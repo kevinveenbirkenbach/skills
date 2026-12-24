@@ -2,15 +2,14 @@ from __future__ import annotations
 
 import json
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from hub_support import iso
 from kvb_orchestrator import council
 
 
-class TestClaimsCache(unittest.TestCase):
+class TestClaimsCache(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -55,4 +54,4 @@ class TestClaimsCache(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

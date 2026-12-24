@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import json
-import unittest
-from unittest import mock
+from unittest import main, mock
 
 from hub_support import ASK, OPTIONS
 from kvb_orchestrator import handler
@@ -92,4 +91,4 @@ class TestDeckCache(MatchCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

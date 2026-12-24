@@ -59,6 +59,15 @@ def inotify_script() -> tuple[bool, list[int]]:
     return script is not None, [value for value in allowed if whole(value) is not None]
 
 
+def busiest_view(row: dict) -> list[dict]:
+    """Returns:
+        [{name, cpu}] of the row: the programs outside the queue with the
+        most processor time, cpu in percent of every core together.
+    """
+    found = row.get("busiest") if isinstance(row.get("busiest"), list) else []
+    return [{"name": one["name"], "cpu": one["cpu"]} for one in found if isinstance(one, dict) and isinstance(one.get("name"), str) and number(one.get("cpu")) is not None]
+
+
 def inotify_view(row: dict) -> dict:
     """Args:
         row: the newest samples.jsonl row.
@@ -210,7 +219,8 @@ class Machine:
             where a GB or cores level's total is unknown), the whole limits
             object a band save starts from and the file_base() it sends
             back; epp_ready and epp_choices are epp_script() of the newest
-            row, the inotify_* keys inotify_view() of it.
+            row, the inotify_* keys inotify_view() and busiest
+            busiest_view() of it.
         """
         now = time.time()
         rows = rows_between(self.kept / RESOURCES / SAMPLES, now - WINDOW, now, 0)
@@ -230,7 +240,7 @@ class Machine:
             "epp": row.get("epp") if isinstance(row.get("epp"), str) else None, "epp_choices": choices,
             **thermal_view(learned), "held_nice": number(heat.get("held_nice")),
             "bands": bands_of(held), "stops": {metric: number(resolved[metric]["stop"]) if resolved else None for metric in BANDED}, "limits": held, "base": view["base"], "epp_ready": ready,
-            **inotify_view(row),
+            **inotify_view(row), "busiest": busiest_view(row),
         }
 
     def machine_items(self, payload: dict, proof: object) -> tuple[dict | None, list[dict], list[dict]]:

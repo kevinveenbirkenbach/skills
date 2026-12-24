@@ -91,7 +91,7 @@ def host_sys(root: Path) -> Path:
 NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "throttle_pct": None,
                "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None, "cores": None, "swap_total": None}
 SAMPLED = ["clock_max_mhz", "clock_mhz", "cores", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "inotify_holders", "inotify_instances", "inotify_instances_max", "inotify_watches", "inotify_watches_max", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "swap_total", "t", "temp_c", "throttle_pct", "throughput_pct"]
-TRACKED = ["temp_max_c", "temp_median_c", "temp_min_c", "thermal_counts", "thermal_limits", "thermal_step"]
+TRACKED = ["busiest", "temp_max_c", "temp_median_c", "temp_min_c", "thermal_counts", "thermal_limits", "thermal_step"]
 
 
 def row(t: int, cpu: float, used: int, waiting: int, gpu: dict) -> dict:
@@ -470,7 +470,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], ["df", "nvidia-smi", "queue.py"] * 2)
         self.assertEqual(calls[2], ["queue.py", "list", "--json", str(self.council)])
         self.assertTrue(all(ASLEEP not in " ".join(call) for call in calls), calls)
-        self.assertEqual(sorted(path.name for path in samples.parent.iterdir()), ["cpu.json", "samples.jsonl"])
+        self.assertEqual(sorted(path.name for path in samples.parent.iterdir()), ["cpu.json", "procs.json", "samples.jsonl"])
 
     def test_an_empty_queue_starts_no_queue_script(self):
         (self.council / "queue.json").write_text(json.dumps({"entries": []}), encoding="utf-8")

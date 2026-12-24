@@ -2,8 +2,13 @@
   const DIFFS_KEPT = 50;
   const DIFFS_AHEAD = 5;
   const BUILD_FAILED = "build_failed";
+  const HAND_MS = 10000;
+  const SETTLE_MS = 1000;
 
-  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null};
+  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null};
+  ["pointermove", "pointerdown", "wheel", "touchmove", "keydown"].forEach((type) => window.addEventListener(type, () => {
+    matchFeed.hand = Date.now();
+  }, {capture: true, passive: true}));
 
   /**
    * @returns {Promise<void>} settled when this read ends, at once while another runs; a response requested before
@@ -51,15 +56,96 @@
   }
 
   /**
+   * @returns {string} the id of the front card while nothing may take its place: it is the release card (092, decision
+   * 6), or the deck shows and the operator is at it: its detail view or a comment draft on it is open, a drag or a press
+   * runs, a text field of the deck has the focus, or the mouse, the wheel, a finger or a key moved within HAND_MS; ""
+   * otherwise.
+   */
+  function heldCard() {
+    if (matchView.shown === RELEASE) {
+      return RELEASE;
+    }
+    if (!matchShown()) {
+      return "";
+    }
+    const field = document.activeElement;
+    const typing = Boolean(field) && field.matches("input, textarea") && matchView.dom.stack.contains(field);
+    const drafting = [...matchView.drafts.keys()].some((key) => key.startsWith(`${matchView.shown}@`));
+    return matchView.focus || matchView.drag || matchView.press || typing || drafting || Date.now() - matchFeed.hand < HAND_MS ? matchView.shown : "";
+  }
+
+  /**
+   * @param {HTMLElement} stack the deck that gets another front card without an act of the operator.
+   * It takes no click and no key for SETTLE_MS, so one meant for the card before never decides the new one; the next
+   * change starts the time anew.
+   */
+  function settleDeck(stack) {
+    const hush = (event) => {
+      if (event.target === document.body || stack.contains(event.target)) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
+    };
+    const timer = window.setTimeout(() => matchFeed.settled(), SETTLE_MS);
+    matchFeed.settled();
+    stack.inert = true;
+    window.addEventListener("keydown", hush, true);
+    matchFeed.settled = () => {
+      window.clearTimeout(timer);
+      stack.inert = false;
+      window.removeEventListener("keydown", hush, true);
+      matchFeed.settled = () => null;
+    };
+  }
+
+  /**
+   * @param {HTMLElement} stack the deck.
+   * @param {HTMLElement} before its front card, which fades out for another one.
+   * @param {boolean} [force] as drawMatch() got it: true behind an act of the operator, whose next one may follow at
+   * once; without it the card left by itself, answered in Claude or withdrawn, and the deck settles. A refresh while
+   * the card already fades changes nothing: whoever sent it away decided whether the deck settles.
+   */
+  function swapFront(stack, before, force) {
+    if (before.dataset.vanishing) {
+      return;
+    }
+    if (!force && matchShown()) {
+      settleDeck(stack);
+    }
+    Object.assign(matchView, {front: null, release: null});
+    vanish(before, () => drawMatch(true));
+  }
+
+  /**
    * @param {Array<object>} cards the cards a read listed.
-   * Reloads the state at once when one of them is new since the last read, so the Tasks badge counts it while another
-   * page is open; the first read only remembers them.
+   * Puts each ask new since the last read in front (NeedsYou.arrived()), as its agent stands still and its dialog in
+   * Claude closes within seconds; an expired one waits in line like any other card. While a card is held (heldCard())
+   * the ask stands right behind it and comes to the front with the first read after the hand rests, unless the operator
+   * moved it; a Backspace finds it at the same place, and a notice says so, as a detail view may stay open for long.
+   * Reloads the state at once when a card is new, so the Tasks badge counts it while another page is open; the first
+   * read reloads nothing.
    */
   function noteArrivals(cards) {
-    const ids = new Set(cards.map((card) => card.id));
     const known = matchFeed.ids;
-    matchFeed.ids = ids;
-    if (known && [...ids].some((id) => !known.has(id))) {
+    const fresh = cards.filter((card) => !known || !known.has(card.id));
+    const asks = fresh.filter((card) => card.kind === "ask" && card.blocked_kind !== "expired").sort((a, b) => a.created_ts - b.created_ts).map((card) => card.id);
+    matchFeed.ids = new Set(cards.map((card) => card.id));
+    const waiting = [...NeedsYou.following(matchView.order, matchFeed.second).filter((id) => matchFeed.ids.has(id)), ...asks];
+    const held = heldCard();
+    if (waiting.length) {
+      matchView.order = NeedsYou.arrived(matchView.order, waiting, held);
+      matchView.history.forEach((step) => {
+        step.order = NeedsYou.arrived(step.order, asks, step.id);
+      });
+    }
+    if (waiting.length && known && !held && matchView.shown && matchShown()) {
+      settleDeck(matchView.dom.stack);
+    }
+    if (known && held && asks.length) {
+      toast("An agent waits for an answer", ["Its card stands right behind this one."], true);
+    }
+    matchFeed.second = {held, asks: held ? waiting : []};
+    if (known && fresh.length) {
       refresh();
     }
   }

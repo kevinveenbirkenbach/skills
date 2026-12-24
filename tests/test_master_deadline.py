@@ -4,9 +4,8 @@ import importlib.util
 import re
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MASTER = REPO_ROOT / "skills" / "kvb-cleanup" / "scripts" / "master.py"
@@ -21,7 +20,7 @@ def isolated():
     return mock.patch.multiple(master, queue_items=mock.Mock(return_value=[]), cache_items=mock.Mock(return_value=[]), sudo_items=mock.Mock(return_value=[]), call_items=mock.Mock(return_value=[]), scratch_items=mock.Mock(return_value=([], [])), swap_items=mock.Mock(return_value=([], [])), legacy_items=mock.Mock(return_value=([], [])))
 
 
-class TestPlanDeadline(unittest.TestCase):
+class TestPlanDeadline(TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
@@ -61,4 +60,4 @@ class TestPlanDeadline(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

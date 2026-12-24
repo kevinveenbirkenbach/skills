@@ -5,9 +5,8 @@ import json
 import shutil
 import subprocess
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock, skipUnless
 
 from hub_support import HUB
 from kvb_orchestrator import handler, harbour, vendorfiles
@@ -195,15 +194,15 @@ def page_models() -> dict:
     return json.loads(PAGE_MODELS.read_text(encoding="utf-8"))
 
 
-class TestFlatVendor(unittest.TestCase):
+class TestFlatVendor(TestCase):
     def test_negative_control_a_three_file_make_vendor_has_not_fetched_fails_naming_it(self):
         missing = {"three-missing.js": ("three/addons/missing.js", vendorfiles.SCRIPT_TYPE)}
         with tempfile.TemporaryDirectory() as scratch, mock.patch.dict(vendorfiles.VENDOR, missing), self.assertRaisesRegex(AssertionError, "missing, run make vendor"):
             flat_vendor(Path(scratch))
 
 
-@unittest.skipUnless(shutil.which("node"), "no node")
-class TestServedImports(unittest.TestCase):
+@skipUnless(shutil.which("node"), "no node")
+class TestServedImports(TestCase):
     def test_every_served_three_file_imports_in_node_beside_the_others_under_its_served_name(self):
         served = sorted(name for name, (path, _) in vendorfiles.VENDOR.items() if path.startswith("three/"))
         with tempfile.TemporaryDirectory() as scratch:
@@ -226,8 +225,8 @@ class TestServedImports(unittest.TestCase):
         self.assertTrue(all(isinstance(count, int) for other, count in found.items() if other != name), found)
 
 
-@unittest.skipUnless(shutil.which("node"), "no node")
-class TestGalaxyLoader(unittest.TestCase):
+@skipUnless(shutil.which("node"), "no node")
+class TestGalaxyLoader(TestCase):
     def test_every_model_of_the_manifest_loads_through_the_vendored_gltf_loader_with_its_listed_triangles(self):
         data = probed()
         listed = {model["name"]: model for model in page_models()["models"]}
@@ -299,4 +298,4 @@ class TestGalaxyLoader(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

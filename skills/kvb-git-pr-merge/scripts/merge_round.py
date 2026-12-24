@@ -55,6 +55,7 @@ LOOKS = 4
 FINAL = ("red", "conflict", "talk", "duty", "gone", "full")
 OF_MERGE = (("dirty", "conflict"), ("gone", "gone"), ("done", "gone"), ("full", "full"))
 DONE = "merge done:"
+UNANSWERED = "merge unanswered:"
 STILL_DRAFT = "merge draft -"
 DRAFT_ONLY = (gate.BLOCKED, STILL_DRAFT, "merge blocked: it is a draft -")
 RUNNING = ("pending", "queued", "in_progress", "waiting", "requested", "expected", "missing")
@@ -250,7 +251,7 @@ def attempt(repo: str, number: int, args: argparse.Namespace) -> list[str]:
         items = held(repo, pull, args) if pull["state"] != "MERGED" else []
         items = items or ([STILL_DRAFT] if pull["isDraft"] and pull["state"] != "MERGED" else [])
     except gate.Unanswered as error:
-        return [f"merge unanswered: {error} -"]
+        return [f"{UNANSWERED} {error} -"]
     if pull["state"] == "MERGED":
         other = moved(pull, args.head, args.base)
         return [f"{DONE} someone else merged it, {other} -"] if other else []
@@ -262,13 +263,15 @@ def settled(repo: str, number: int, args: argparse.Namespace) -> list[str]:
     """Returns:
         What attempt() still names once waiting helps no more: at once for a
         FINAL kind, after args.wait seconds while checks run, after SETTLE
-        for a state GitHub is still working out.
+        for a state GitHub is still working out; one question without an
+        answer changes nothing about how long that is.
     """
-    begun = time.monotonic()
+    begun, patience = time.monotonic(), SETTLE
     while True:
         items = attempt(repo, number, args)
         found = kinds(items)
-        patience = 0 if set(FINAL) & set(found) else args.wait if "running" in found else SETTLE
+        if not any(item.startswith(UNANSWERED) for item in items):
+            patience = 0 if set(FINAL) & set(found) else args.wait if "running" in found else SETTLE
         if not items or time.monotonic() - begun >= patience:
             return items
         time.sleep(STEP)

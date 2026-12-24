@@ -149,7 +149,8 @@
   /**
    * @param {string} id a body or ship of the world.
    * @param {boolean} deeper whether to go one level in: a planet or the citadel lands; a sun always opens its system.
-   * Selects the object, marks it as the focus the map keeps (395 decision 8) and flies to it.
+   * Selects the object, marks it as the focus the map keeps (395 decision 8) and flies to it; a focus the map handed
+   * over that still waits for the scene (galaxyHanded()) is dropped.
    */
   function galaxySelect(id, deeper) {
     const view = galaxyView;
@@ -158,7 +159,7 @@
     if (!body || !view.cam) {
       return;
     }
-    view.focus = id;
+    Object.assign(view, {focus: id, pending: null});
     view.dom.screen.dataset.focus = id;
     if (body.kind === "citadel" && !deeper) {
       galaxyHome();

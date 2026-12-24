@@ -39,6 +39,16 @@ stays pending. `security` and `waivers` scan the whole range and get each
 catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
 still reads them and its folder-items rule still counts `locale/`.
 
+## Before the commits exist
+
+A range can be checked while its commit cards are still open, as `run` keeps
+its answers by the content of the change, not by its commits: in
+a clone of its own, `git reset --soft <base of the range>`, stage the final
+state, note `git write-tree`, then `run --target staged`. Once the commits
+stand, compare: `git rev-parse HEAD^{tree}` is the noted tree and the range
+starts at the same base. Then `run` on the range starts `secrets` alone, which
+reads every commit. With another tree or base the early answers do not count.
+
 ## Waiver (step 7)
 
 `review.py question` prints the question, options and recommended option

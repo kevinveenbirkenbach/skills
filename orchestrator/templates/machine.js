@@ -135,6 +135,16 @@ const MachinePanel = (() => {
   }
 
   /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {string} "Outside the queue: <name> <cpu> %, …" of its busiest, the programs that take the most processor
+   * time there; "" without one.
+   */
+  function outsiders(data) {
+    const found = (Array.isArray(data.busiest) ? data.busiest : []).filter((one) => one && typeof one.name === "string" && finite(one.cpu));
+    return found.length ? `Outside the queue: ${found.map((one) => `${one.name} ${Math.round(one.cpu)} %`).join(", ")}` : "";
+  }
+
+  /**
    * @param {Object} limit an entry of LIMITS.
    * @param {Object} data the /api/machine answer.
    * @returns {Object} {used, max, share, text, tip}: the count and the kernel limit or null each, the count's share of
@@ -153,10 +163,10 @@ const MachinePanel = (() => {
   /**
    * @param {Object} data the /api/machine answer.
    * @returns {Object} the readings a poll refreshes while the controls stage a change: every GAUGES and LIMITS count and
-   * the inotify holders, never a limit a control starts from.
+   * the inotify holders and the busiest programs, never a limit a control starts from.
    */
   function live(data) {
-    return Object.fromEntries([...GAUGES.map((gauge) => gauge.key), ...LIMITS.map((limit) => limit.key), "inotify_holders"].map((key) => [key, data[key]]));
+    return Object.fromEntries([...GAUGES.map((gauge) => gauge.key), ...LIMITS.map((limit) => limit.key), "inotify_holders", "busiest"].map((key) => [key, data[key]]));
   }
 
   /**
@@ -363,7 +373,7 @@ const MachinePanel = (() => {
   }
 
   return {PERCENT, GAUGES, CAP_MARK, BANDS, EDGES, THERMAL, STEPS, SIDES, METRICS, FALLBACK, POLLS, NICE, EPP, LIMITS, INOTIFY, full, holdMark, reading, cores, lines, holders,
-    limitReading, live, watchChoices, initial, bound, thermalSet, thermalConfig, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
+    outsiders, limitReading, live, watchChoices, initial, bound, thermalSet, thermalConfig, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = MachinePanel;

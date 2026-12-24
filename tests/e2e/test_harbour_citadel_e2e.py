@@ -88,6 +88,10 @@ ISLAND = """(async () => {@HELPERS@@WALK@
 OPENS = """(async () => {@HELPERS@@WALK@
   const opened = [];
   for (const spec of HarbourGalaxyCitadel.BUILDINGS) {
+    if (opened.length && screen()) {
+      location.hash = "#radio";
+      await until(() => !screen(), 8000);
+    }
     location.hash = "#harbour/galaxy";
     const missed = await land();
     if (missed) {

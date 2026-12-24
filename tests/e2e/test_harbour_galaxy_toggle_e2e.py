@@ -50,6 +50,10 @@ LEVELS = """(async () => {@HELPERS@@GALAXY@
     }
     return {level: screen().dataset.level, sun: screen().dataset.sun};
   };
+  for (let turn = 0; turn < 20 && spot(MINE).hidden; turn += 1) {
+    stage().dispatchEvent(new WheelEvent("wheel", {deltaY: 100, ...centre(stage()), bubbles: true, cancelable: true}));
+    await sleep(150);
+  }
   const zoomedIn = await wheel(-100, "z1", () => spot(MINE));
   const zoomedOut = await wheel(100, "z0", stage);
   spot(MINE).dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
@@ -111,15 +115,29 @@ CALM = """(async () => {@HELPERS@@GALAXY@
     mixed += 1;
     return mix(...args);
   };
+  let built = false;
+  const attach = HarbourGalaxySteps.attach;
+  HarbourGalaxySteps.attach = (...args) => {
+    const steps = attach(...args);
+    const build = steps.build;
+    steps.build = async (...parts) => {
+      await sleep(3000);
+      built = await build(...parts);
+      return built;
+    };
+    return steps;
+  };
   await sleep(600);
   press(mapStage());
   if (!(await ready())) {
     return {error: "galaxy not ready after V", hash: location.hash};
   }
   spot(MINE).click();
+  const early = !built;
   const reached = await level("z1", 10000);
+  await until(() => built, 20000);
   await sleep(1500);
-  return {hash: location.hash, reached, mixed, posed: seen.size, turning: [...seen].filter(([, poses]) => poses.size > 1).map(([id]) => id)};
+  return {hash: location.hash, early, reached, kept: screen().dataset.level, mixed, posed: seen.size, turning: [...seen].filter(([, poses]) => poses.size > 1).map(([id]) => id)};
 })()"""
 SHOWN = """(async () => {@HELPERS@@GALAXY@
   if (!(await ready())) {
@@ -174,6 +192,7 @@ class TestHarbourGalaxyToggle(base.OrchestratorE2ECase):
         self.assertEqual((landed["hash"], len(landed["notices"])), ("#harbour/bay", 1), landed)
         self.assertNotIn("error", calmed, calmed)
         self.assertEqual((calmed["hash"], calmed["reached"], calmed["mixed"], calmed["turning"]), ("#harbour/galaxy", "z1", 0, []), calmed)
+        self.assertEqual((calmed["early"], calmed["kept"]), (True, "z1"), calmed)
         self.assertGreater(calmed["posed"], 0, calmed)
 
     def test_negative_control_without_reduced_motion_the_galaxy_opens_flies_and_turns(self):

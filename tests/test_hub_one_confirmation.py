@@ -83,7 +83,7 @@ class TestApprovedCommitCard(OneConfirmationCase):
         review_id = self.requested()
         entry = [self.entry("review", review_id, "", "")]
         signer = self.pin()
-        self.released(entry, self.signed(entry, signer), lambda: any(job.get("source") == f"review:{review_id}" for job in self.httpd.hub.jobs.listed()))
+        self.released(entry, self.signed(entry, signer), lambda: any(job.get("source") == f"review:{review_id}" for job in self.httpd.hub.jobs.listed()) and f"review:{review_id}" in self.match_cards())
         return review_id, signer
 
     def test_an_approved_card_stays_greyed_tells_its_agent_and_no_command_card_appears(self):

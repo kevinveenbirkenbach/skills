@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 import os
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import main, mock
 
 import test_hub_galaxy_model
 from kvb_orchestrator import galaxy_hosts, inventory_walk
@@ -232,4 +231,4 @@ class TestHostReaderLimits(HostsCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

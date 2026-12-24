@@ -75,7 +75,8 @@ never learns from a suite; the older signature is `<repo>: <command
 signature>`, which older rows carry. A granted job keeps the footprint it
 was granted on.
 
-Until then the seeds hold: `slot_need_gb[kind]` for disk, the whole
+Until then the seeds hold: `slot_need_gb[kind]` for disk (an operator row
+books what its kind learned, as its script is nearly always new), the whole
 `budget_percent` as footprint. `hold --seed-gb N` books N GiB of RAM in
 place of a learned kind's share until the command's signature has
 `history.MIN_RUNS` runs of its own under that kind; a kind nothing learned

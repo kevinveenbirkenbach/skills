@@ -3,8 +3,7 @@ from __future__ import annotations
 import json
 import secrets
 import time
-import unittest
-from unittest import mock
+from unittest import main, mock
 from urllib.parse import quote
 
 from hub_case import HubCase
@@ -109,4 +108,4 @@ class TestGalaxyOrders(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

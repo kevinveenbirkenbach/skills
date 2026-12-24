@@ -16,13 +16,14 @@ PROBE = r"""
 const vm = require("vm");
 const marked = [];
 const synced = [];
+const painted = [];
 const summary = {addEventListener: () => {}};
 const sandbox = {
   MatchSeen: require(process.argv[2]), FileMode: require(process.argv[3]), diffView: {revealed: new Map()}, document: {visibilityState: "visible"},
   h: (tag, attrs, ...children) => ({tag, attrs, children}),
   fileDetails: () => ({dataset: {}, querySelector: () => summary}),
   markOpened: (key, path) => marked.push(`${key} ${path}`),
-  seenSync: (card, record) => synced.push(record),
+  seenSync: (card, record) => synced.push(record), seenPaint: () => painted.push(sandbox.matchView.focus.page),
   matchFold: () => ({mode: sandbox.filesOnly ? "files" : "open"}), filesOnly: false,
   openedMarks: () => null,
   drawMatch: () => null,
@@ -48,6 +49,9 @@ sandbox.filesOnly = false;
 out.fileView = counted(`${view("file")}; focusSeen(card)`);
 out.oldSide = counted(`${view("file")}; FileMode.changed(fileModeView.views, fileModeKey(filesSource(card), "src/f2.py"), card.files[1], {side: "old"}); focusSeen(card)`);
 out.switched = {otherPage: counted(`${view("diff")}; viewSeen(card, card.files[0])`), thisPage: counted("viewSeen(card, card.files[1])")};
+sandbox.matchView.focus.page = card.files.length;
+painted.splice(0);
+out.summary = {counted: counted("focusSeen(card)"), painted: painted.splice(0)};
 sandbox.twin = {id: "review:8", kind: "commit", diff_sha256: "d8", files: [{path: "a/b#1/x.sh"}, {path: "a/b#1/x.sh", name: "x.sh", pr: "a/b#1", patch: "@@"}], hunks: {"a/b#1/x.sh": ["own"]}, pr_hunks: {"a/b#1/x.sh": ["pr"]}};
 sandbox.matchView.focus = {key: "review:8@d8", page: 1, steps: []};
 vm.runInNewContext("focusSeen(twin)", sandbox);
@@ -193,6 +197,10 @@ class TestFocusPageOpened(unittest.TestCase):
         found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
         self.assertEqual((found["fileView"], found["oldSide"]), ([0, 0], [0, 0]))
         self.assertEqual(found["switched"], {"otherPage": [0, 0], "thisPage": [1, 1]})
+
+    def test_the_summary_page_counts_no_file_and_its_dots_take_their_marks(self):
+        found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))
+        self.assertEqual(found["summary"], {"counted": [0, 0], "painted": [2]})
 
     def test_a_files_only_kind_still_counts_the_page_its_detail_view_draws_open(self):
         found = probed(MATCH.read_text(encoding="utf-8"), SEEN.read_text(encoding="utf-8"))

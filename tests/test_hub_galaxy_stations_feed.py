@@ -3,10 +3,9 @@ from __future__ import annotations
 import json
 import unittest
 
-import test_hub_galaxy_model
 from kvb_orchestrator import galaxy_hosts
 from kvb_orchestrator.galaxy import stations, world
-from test_hub_galaxy_model import NOW, bare
+from test_hub_galaxy_model import NOW, GalaxyCase, bare
 
 INVENTORY_SUN = "github.com/infinito-nexus"
 ONE = "github.com/alpha/one"
@@ -27,7 +26,7 @@ def row(ident: str, code: int, end: float, target: str) -> dict:
     return {"id": f"{ident}-1", "kind": "deploy", "signature": "infinito deploy", "workdir": "/srv", "log": f"{ident}-{end}-log", "start": end - 100, "end": end, "exit": code, stations.TARGET: target}
 
 
-class StationsCase(test_hub_galaxy_model.GalaxyCase):
+class StationsCase(GalaxyCase):
     def setUp(self):
         super().setUp()
         self.file = self.base / "core" / "inventories" / "servers.yml"

@@ -33,26 +33,37 @@ def budget_of(cfg: dict, kinds: dict[str, dict]) -> Budget:
     return Budget(online, size, lambda e: core_span(kinds.get(e["kind"], {}).get(OVERRIDES, []), e, size))
 
 
-def granted_cores(cfg: dict, entries: list[dict], entry: dict, ahead: list[str], budget: Budget) -> tuple[list[int], str | None, int]:
+def lacks_cores(entry: dict, ahead: dict[str, str | None]) -> bool:
+    """Args:
+        ahead: as granted_cores() takes it.
+
+    Returns:
+        Whether entry waits ahead and lacks only cores, by this pass or by its
+        own last poll.
+    """
+    return entry["id"] in ahead and entry["status"] == "waiting" and (ahead[entry["id"]] is None or corespan.floored(entry))
+
+
+def granted_cores(cfg: dict, entries: list[dict], entry: dict, ahead: dict[str, str | None], budget: Budget) -> tuple[list[int], str | None, int]:
     """Args:
         cfg: the config of the granting poll.
         entries: every queue entry.
         entry: the entry being granted.
-        ahead: the ids before it in the grant order.
+        ahead: per id before it in the grant order why it waits in this
+            pass, None for one that may start once it has its cores.
         budget: budget_of() the pass.
 
     Returns:
         (cores.allot() of its span, None, 0) once at least its min cores are
         free past the reserve: the highest min of a job ahead of no light
-        kind that waits on cores alone (corespan.floored()), at most the
-        budget less its own min; else ([], why it waits, the cores it lacks
-        while no job of no light kind waits ahead of it, for reclaim(),
-        else 0).
+        kind that lacks_cores(), at most the budget less its own min; else
+        ([], why it waits, the cores it lacks for reclaim(), or 0 behind such
+        a job).
     """
     light = hubrows.light_kinds(cfg, watch.LIGHT_KIND)
     low, high = budget.span(entry)
-    before = [e for e in entries if e["id"] in ahead and e["status"] == "waiting" and e["kind"] not in light]
-    reserve = min(max((budget.span(e)[0] for e in before if corespan.floored(e)), default=0), budget.size - low)
+    before = [e for e in entries if lacks_cores(e, ahead) and e["kind"] not in light]
+    reserve = min(max((budget.span(e)[0] for e in before), default=0), budget.size - low)
     given = cores.allot(entries, entry["id"], cores.Ask(low, high, entry["kind"] in light, reserve), budget.online, budget.size)
     if given:
         return given, None, 0
@@ -77,11 +88,11 @@ def short_of(entries: list[dict], entry: dict, budget: Budget, low: int, reserve
     return corespan.floor_reason(low, free, budget.size) + kept, low - free
 
 
-def claimed(cfg: dict, entries: list[dict], entry: dict, ahead: list[str], budget: Budget) -> tuple[list[int], str | None, list]:
+def claimed(cfg: dict, entries: list[dict], entry: dict, ahead: dict[str, str | None], budget: Budget) -> tuple[list[int], str | None, list]:
     """Returns:
         granted_cores() of entry with its shortfall dropped; first in line
-        and short only of cores, entries are reclaim()ed for that shortfall
-        and it is granted anew, with reclaim()'s shrunk jobs third ([] when
+        for cores, entries are reclaim()ed for that shortfall and it is
+        granted anew, with reclaim()'s shrunk jobs third ([] when
         none shrank).
     """
     given, reason, short = granted_cores(cfg, entries, entry, ahead, budget)
@@ -97,7 +108,8 @@ def reserve_of(cfg: dict, entries: list[dict], records: list[dict], size: int) -
         The highest min core_span() of an entry of no light kind that waits
         on cores alone (corespan.floored()), 0 without one: the free cores a
         widening leaves; one held by RAM, disk or a barrier reserves
-        nothing until it waits on cores, and reclaim() then frees them.
+        nothing until it waits on cores. reclaim() then frees them, unless
+        a job behind it took what the running ones can spare.
     """
     light = hubrows.light_kinds(cfg, watch.LIGHT_KIND)
     return max((core_span(records, e, size)[0] for e in entries if corespan.floored(e) and e["kind"] not in light), default=0)
@@ -107,7 +119,7 @@ def reclaim(entries: list[dict], need: int, span: Callable[[dict], tuple[int, in
     """Args:
         entries: every queue entry; the running ones that give cores back
             keep corespan.shrunk() of theirs, changed in place.
-        need: the cores the floor of the job first in line lacks.
+        need: the cores the floor of the job first in line for cores lacks.
         span: core_span() of an entry.
 
     Returns:

@@ -5,8 +5,7 @@ import io
 import json
 import re
 import subprocess
-import unittest
-from unittest import mock
+from unittest import main, mock
 
 from merge_fixture import (
     URL,
@@ -156,4 +155,4 @@ class TestUpstreamBranch(MergeFixture):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

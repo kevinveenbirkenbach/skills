@@ -5,9 +5,8 @@ import hashlib
 import json
 import socket
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import main, mock
 from urllib.parse import quote
 
 import hub_support
@@ -75,9 +74,9 @@ class TestGalaxyFeed(GalaxyHubCase):
         worktree = self.outside / "worktrees" / "one-feature-x"
         run_git(one, ["worktree", "add", "-q", "-b", "feature/x", str(worktree)], now - 3600)
         tip = commit(worktree, {"src/x.py": "x = 1\n"}, now - 3600)
-        main = run_git(one, ["rev-parse", "main"], now)
+        trunk = run_git(one, ["rev-parse", "main"], now)
         repos = [
-            entry(one, [hub_support.scan_item("main", str(one), "unmerged", main), hub_support.scan_item("feature/x", str(worktree), "unmerged", tip)]),
+            entry(one, [hub_support.scan_item("main", str(one), "unmerged", trunk), hub_support.scan_item("feature/x", str(worktree), "unmerged", tip)]),
             bare(root / TWO, ["main", "dev"]),
             bare(root / THREE, ["main"]),
         ]
@@ -203,4 +202,4 @@ class TestGalaxyFeed(GalaxyHubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

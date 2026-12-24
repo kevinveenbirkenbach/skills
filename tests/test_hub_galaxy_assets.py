@@ -8,9 +8,8 @@ import re
 import shutil
 import sys
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from hub_case import HubCase
 from hub_support import HUB, REPO_ROOT
@@ -131,7 +130,7 @@ def glb_meshes(name: str) -> list[str]:
     return [mesh.get("name", "") for mesh in document.get("meshes", [])]
 
 
-class TestThreePin(unittest.TestCase):
+class TestThreePin(TestCase):
     def test_every_vendored_three_file_is_the_pinned_npm_file_up_to_its_documented_import_rewrite(self):
         self.assertEqual(pin_breaks(THREE), [])
 
@@ -180,7 +179,7 @@ class TestVendorRoute(HubCase):
                 self.assertEqual(self.get(path)[0], 404)
 
 
-class TestPageManifest(unittest.TestCase):
+class TestPageManifest(TestCase):
     def test_the_page_manifest_is_the_projection_of_the_manifest_with_the_class_budgets(self):
         page = json.loads(PAGE_MODELS.read_text(encoding="utf-8"))
         self.assertEqual(stale(page, manifest()), [])
@@ -219,7 +218,7 @@ class TestPageManifest(unittest.TestCase):
         self.assertEqual(json.loads(TOOL.page_text(page)), page)
 
 
-class TestModelSizes(unittest.TestCase):
+class TestModelSizes(TestCase):
     def test_every_listed_file_holds_the_bytes_the_manifest_lists(self):
         self.assertEqual(sizes(manifest(), MODELS), [])
 
@@ -235,7 +234,7 @@ class TestModelSizes(unittest.TestCase):
             self.assertEqual(sizes(data, folder), [first["name"], last["name"]])
 
 
-class TestMeshNames(unittest.TestCase):
+class TestMeshNames(TestCase):
     def test_every_mesh_is_the_body_a_lamp_or_a_run_time_part_and_the_manifest_lists_the_run_time_parts(self):
         for model in manifest()["models"]:
             with self.subTest(model=model["name"]):
@@ -263,4 +262,4 @@ class TestEveryModelRoute(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

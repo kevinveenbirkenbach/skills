@@ -74,6 +74,13 @@ flowchart TD
 - [x] `agent:Skills` set in Controls › Queue shows only Skills' jobs there,
       only Skills' events in Stream, only Skills in Agents, and only
       Skills' cards in Match.
+- [x] In Match `agent:`, `repo:` and the lifetime of agents (262) hide no
+      question or choice of an agent, no binding card, no CLI card and none
+      that waits for input: an agent may stand still until the operator
+      acts, and a new or renamed one is in no older filter (operator, chat
+      of 2026-12-24 01:41 UTC, on CLI cards; EOC, radio of 01:46 UTC, on
+      questions and binding cards). The Show filter hides them still;
+      commits, commands and rules follow every filter.
 - [x] A key a view does not understand shows greyed with `not used here`
       in that view's funnel menu and filters nothing there.
 - [x] The Stream's kind and view chips and the Artifacts type filter sit

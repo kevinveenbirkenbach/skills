@@ -430,11 +430,11 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
 .match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) > .match-body { grid-area: body; }
 .match-stack[data-full="true"] .match-body > .match-title { margin-bottom: var(--sp-2); }
 .match-stack[data-full="true"] .match-body > .commit-message { max-height: none; margin-bottom: var(--sp-2); overflow: visible; }
-@container match-area (max-width: 1100px) { /* nocheck: coding.parse-incomplete -- tree-sitter-css lacks the named @container rule */
+@container (max-width: 1100px) {
   .match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts) { grid-template: "bar" auto "facts" auto "body" minmax(0, 1fr) / minmax(0, 1fr); }
   .match-stack[data-full="true"] .match-head > .match-facts { max-height: 35vh; border-bottom: 1px solid var(--line); border-left: 0; }
 }
-@container match-area (min-width: 1101px) { /* nocheck: coding.parse-incomplete -- tree-sitter-css lacks the named @container rule */
+@container (min-width: 1101px) {
   .match-stack[data-full="true"] .match-card.front:has(> .match-head > .match-facts:empty) { grid-template-columns: minmax(0, 1fr) 0; }
 }
 .match-stack[data-full="true"] .match-head > .match-facts:empty { padding: 0; border: 0; max-height: 0; }

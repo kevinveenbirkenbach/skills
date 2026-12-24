@@ -64,7 +64,7 @@ def shrunk(running: list[tuple[str, list[int], int]], need: int) -> dict[str, li
     """Args:
         running: (entry id, its cores, the min of its span()) of every
             running job that may give cores back.
-        need: the cores the floor of the job first in line lacks.
+        need: the cores the floor of the job first in line for cores lacks.
 
     Returns:
         {entry id: the cores it keeps} of the jobs that give cores back,

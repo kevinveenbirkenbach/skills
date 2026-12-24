@@ -92,7 +92,8 @@ Args:
             `rasci.py set --drop-after` that lifts it), after every other
             entry, and reserves nothing.
         --need-gb: disk the job takes, in GB; when omitted the need learned
-            for the command's signature, else slot_need_gb[kind].
+            for the command's signature, for an operator row else that of
+            its kind, else slot_need_gb[kind].
         --max-gb: the most resident GiB the command's process tree may
             hold (memcap.py); the first poll past it prints and logs the
             reason, sets it as the entry's reason, ends the tree like a hung
@@ -255,8 +256,8 @@ forever): a job starts only once at least min budget cores are free
 the free ones up to max, cores.WORKER_VARIABLES holding max (ceiling()) and
 cores.JOB naming its entry; every measurement of a running job widens its pin toward
 max with the free budget cores a waiting job's min leaves (widen()), and
-the first job in line waiting only on its min shrinks running jobs' cores
-above their own min, the largest surplus first, until it fits (reclaim());
+the first job in line for cores, past any that waits on something else,
+shrinks running jobs' cores above their own min, the largest surplus first, until it fits (reclaim());
 while a queue job runs or was granted in the pass, a job
 starts only while the live load (measured, plus what young jobs and admits
 still add, plus the pass's grants; live_load()) lies below band_low on CPU

@@ -182,9 +182,12 @@ class SecretsInEveryCommit(GitHubCase):
         self.workflow(CALL)
         self.stamped()
         self.assertIsNone(self.refused("--url", "https://github.com/O/r"))
-        for more in (("--url", "https://github.com/o/another"), ("--branch", "master"), ("--branch", "main")):
+        listed = ("--url", "https://github.com/O/r", "&&", "git", "push")
+        self.assertIsNone(self.refused(*listed, "https://github.com/O/r", "HEAD:feature/y"))
+        for more in (("--url", "https://github.com/o/another"), ("--branch", "master"), ("--branch", "main"), (*listed, "https://github.com/o/another", "HEAD:feature/y")):
             with self.subTest(more=more):
                 self.assertIn("will not run it", self.refused(*more))
+        self.assertIn("one stamp covers one tree", self.refused("--url", "https://github.com/O/r", "&&", "python3", "approval.py", "push", "--url", "https://github.com/O/r", "--tree", "f" * 40))
 
     def test_a_plain_push_is_read_by_the_remote_it_names(self):
         self.workflow(CALL)
@@ -193,7 +196,7 @@ class SecretsInEveryCommit(GitHubCase):
         git(self.repo, "switch", "-q", "-c", "feature/x", "--no-track")
         stamp = script("review_stamp")
         with mock.patch.object(stamp.review_github, "PINS", self.root / "skills/kvb-code-review/scripts/review_github.json"):
-            for command, silent in (("git push origin HEAD:feature/x", False), ("bash -c 'git push --force-with-lease=feature/x:1 origin feature/x'", False), ("git-sign-push", False), ("", False),
+            for command, silent in (("git push origin HEAD:feature/x", False), ("git fetch origin && approval.py push --worktree /x --url https://github.com/O/r", False), ("git fetch origin; approval.py push --worktree /x --url https://github.com/O/r", False), ("bash -c 'git push --force-with-lease=feature/x:1 origin feature/x'", False), ("git-sign-push", False), ("", False),
                                     ("git push elsewhere HEAD:feature/x", True), ("git push --repo=elsewhere", True), ("git push origin HEAD:feature/x && git push elsewhere HEAD:feature/x", True), ("git push git@github.com:o/another.git HEAD:feature/x", True), ("git push 'open", True)):
                 with self.subTest(command=command):
                     self.assertEqual(stamp.unchecked(self.repo, {"left": True}, command), silent)
@@ -210,6 +213,23 @@ class SecretsInEveryCommit(GitHubCase):
         self.assertIsNone(self.refused())
         git(self.repo, "commit", "-q", "--amend", "-m", "workflow [skip ci]")
         self.assertIn("will not run it", self.refused())
+
+    def test_a_commit_name_that_is_an_option_writes_no_file(self):
+        self.workflow(CALL)
+        self.stamped()
+        written = self.root / "written"
+        self.assertIn("no clean review", self.refused(f"--sha=--output={written}"))
+        self.assertFalse(written.exists())
+
+    def test_a_git_push_sends_only_the_tree_the_stamp_covers(self):
+        self.workflow(CALL)
+        self.stamped()
+        for sent in ("HEAD:feature/x", "HEAD:feature/x 2>&1 > /tmp/x", "+HEAD:feature/x;", "--delete feature/old"):
+            with self.subTest(sent=sent):
+                self.assertIsNone(self.refused("&&", "git", "push", "origin", sent))
+        for sent in ("HEAD~1:feature/y", "$B", "--all", "HEAD:feature/x' 'HEAD~1:feature/y"):
+            with self.subTest(sent=sent):
+                self.assertIn("no clean review", self.refused("&&", "git", "push", "origin", f"'{sent}'"))
 
     def stamped(self) -> None:
         self.reviewed([])

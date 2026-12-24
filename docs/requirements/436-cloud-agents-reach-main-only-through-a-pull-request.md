@@ -24,10 +24,10 @@ merge I allowed.
    beside a personal one. All Claude accounts connect to it.
 2. **Only where cloud agents work**: the user is invited to the repositories
    of one list, `skills/kvb-org-parallel/cloud-repositories.json`. Everywhere
-   else GitHub already refuses it. infinito-nexus/core stands there only for
-   the page, without lock and invitation, because its own rule already locks its main branch (pull request, required
-   checks, update, no deletion), cloud agents work there through the fork, and
-   a second rule would only put the bot that merges there at risk.
+   else GitHub already refuses it. infinito-nexus/core first stood there
+   without lock and invitation, as its own rule already locked its main
+   branch. Since the evening of 23 December 2026 it has both like the others;
+   its entry names the bots that go on merging there.
 3. **One rule per repository**: the default branch and the release branches
    change only through a pull request and cannot be overwritten or deleted.
    Where nobody but the operator merged in the last 90 days, nobody else can
@@ -105,8 +105,10 @@ flowchart TD
       the address of every page and what the operator sees afterwards.
 - [ ] A push of the cloud user to a main branch is refused by GitHub, proven
       by the text of the refusal in the report of the test agent.
-- [ ] A release with `pkgmgr release` still pushes branch and tag as the
-      operator.
+- [ ] A release still goes out: the version comes in through a pull request
+      and the operator pushes the tag.
+- [x] No name a cloud agent may give its branch is one the lock leaves out
+      for robots.
 - [x] An agent that finds itself under the operator's name closes its draft
       and stops.
 

@@ -14,8 +14,9 @@ result.
    unset) without an error, so it is not a cloud path on this account.
    `claude --cloud` refuses a piped stdout ("requires an interactive
    terminal"); started under `script` it created a cloud session (exit 0).
-   The lane therefore starts cloud sessions only through operator CLI rows
-   that wrap `claude --cloud` in `script`.
+   The first lanes therefore started through operator CLI rows that wrapped
+   `claude --cloud` in `script`; today `cloud_round.py` gives it a terminal
+   of its own.
 2. **Main stays protected**: no cloud run on infinito-nexus/core before a
    ruleset on `main` without bypass for the GitHub access the cloud uses.
    The Claude GitHub proxy blocks branch deletion and tags only, and GitHub

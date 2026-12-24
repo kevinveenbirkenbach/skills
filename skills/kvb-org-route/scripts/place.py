@@ -12,7 +12,7 @@ CLOUD, LOCAL, AUTO = "cloud", "local", "auto"
 RETIRED_START, ROW_START, HUB_START = "agent", "operator-row", "hub"
 STARTS = {ROW_START: "operator-cli", HUB_START: "hub"}
 PASSED = "passed"
-BRANCH = re.compile(r"(?:feature|fix|update|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+(?<!\.lock)")
+BRANCH = re.compile(r"(?!chore/(?:lifecycle-wave-|i18n-autotranslate))(?:feature|fix|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*(?<!\.lock))+")
 
 
 def load(folder: Path, name: str) -> ModuleType:

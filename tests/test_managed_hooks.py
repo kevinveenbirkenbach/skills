@@ -17,7 +17,7 @@ CLIENT = REPO_ROOT / "orchestrator" / "client"
 RENDER = REPO_ROOT / "scripts" / "managed-hooks.sh"
 PATCHER = REPO_ROOT / "scripts" / "enable-plugins.js"
 ORCHESTRATOR = REPO_ROOT / "scripts" / "orchestrator.sh"
-HUB_EVENTS = ("PermissionRequest", "PostToolUse", "Stop", "UserPromptSubmit", "SubagentStop", "SessionEnd")
+HUB_EVENTS = ("PermissionRequest", "PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit", "SubagentStop", "SessionEnd")
 MUST = {
     *((event, "permission_hook.py", "--bound") for event in HUB_EVENTS),
     ("UserPromptSubmit", "radio.py", "hook"),

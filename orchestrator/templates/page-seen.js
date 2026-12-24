@@ -140,11 +140,12 @@
    * @param {object} card the focused front card, its focus page just scrolled into view.
    * Counts the file of that page opened (markOpened(), own files only) and its hunks seen (seenSync()) while the page
    * draws its patch (patchShown()); a pull request file the card cannot show (prUnshown()) and the summary page count
-   * nothing.
+   * nothing, but the dots of a fresh draw take their marks (seenPaint()).
    */
   function focusSeen(card) {
     const file = (card.files || [])[matchView.focus.page];
     if (!file || !patchShown(card, file)) {
+      seenPaint();
       return;
     }
     if (!file.pr) {

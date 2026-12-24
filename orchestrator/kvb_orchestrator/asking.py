@@ -173,7 +173,8 @@ class Asking:
                 agent_id (agent_id_of()), repo (rule_scopes.repo_field()), bound and raw (flag_of()) and closer
                 (closer_of()), whose digest alone the ask keeps as
                 closer_digest. A raw ask, a Bash one without a diff, keeps
-                signing.raw_digest() as diff_sha256.
+                signing.raw_digest() as diff_sha256. No rule answers an ask whose
+                timeout is 0, which only its dialog can (permission_hook.told()).
         """
         payload = decode(body)
         shipped = shipped_diff(payload, self.settings.get()["diffs"]["never"])
@@ -195,7 +196,8 @@ class Asking:
             ask_id = self.asks.fresh()
             store_shipped(self.reviews.pages, ask_id, shipped)
             record = self.asks.insert(ask_id, {**fields, "created_ts": created, "expires": created + lifetime})
-        self.automate("ask", record)
+        if lifetime:
+            self.automate("ask", record)
         return {"id": record["id"], "status": record["status"]}
 
     def ask_ran(self, body: bytes) -> dict:

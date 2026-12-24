@@ -71,7 +71,7 @@ DOCK = """(async () => {@HELPERS@@HOME@@KIT@
   const sameFrame = {queue: queueOf(), match: matchOf()};
   await saving;
   const jobs = (await (await fetch("/api/state", {cache: "no-store"})).json()).queue_jobs || [];
-  const skills = {jobs: jobs.filter((job) => job.agent === "Skills").map((job) => job.id), cards: window.e2eMatch.filter((card) => card.agent === "Skills").map((card) => card.id)};
+  const skills = {jobs: jobs.filter((job) => job.agent === "Skills").map((job) => job.id), cards: window.e2eMatch.filter((card) => card.agent === "Skills" || ["ask", "decision"].includes(card.kind)).map((card) => card.id)};
   await until(() => matchOf().length && matchOf().every((id) => skills.cards.includes(id)), 4000);
   const after = {match: matchOf()};
   await sleep(600);

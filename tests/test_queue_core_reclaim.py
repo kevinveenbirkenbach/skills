@@ -42,7 +42,7 @@ class TestClaimed(unittest.TestCase):
         mine = entries[-1]
         with mock.patch.object(self.queue.cores, "online", return_value=HOST):
             budget = self.queue.budget_of(cfg, kinds)
-            return self.queue.claimed(cfg, entries, mine, [e["id"] for e in entries[:-1]], budget)
+            return self.queue.claimed(cfg, entries, mine, {e["id"]: e.get("verdict") for e in entries[:-1]}, budget)
 
     def test_a_gate_first_in_line_shrinks_a_test_job_at_8_and_starts_on_its_floor(self):
         entries = [running("t", "test", list(range(8)), 4242), waiting("q", "quality-high")]
@@ -53,6 +53,28 @@ class TestClaimed(unittest.TestCase):
         entries = [running("t", "test", list(range(8)), 4242), waiting("g", "quality-high"), waiting("q", "quality-high")]
         given, _, shrunk = self.claimed(entries, [], CFG)
         self.assertEqual([given, shrunk, entries[0]["cores"]], [[], [], list(range(8))])
+
+    def test_a_gate_behind_a_job_that_waits_on_ram_shrinks_a_test_job(self):
+        ahead = {**waiting("g", "quality-high"), "verdict": "would reach 95 % RAM > target 90 %"}
+        entries = [running("t", "test", list(range(8)), 4242), ahead, waiting("q", "quality-high")]
+        given, _, shrunk = self.claimed(entries, [], CFG)
+        self.assertEqual([given, shrunk], [list(range(5, 17)), [(4242, list(range(8)), list(range(5)))]])
+
+    def test_negative_control_a_gate_behind_a_job_that_waits_on_cores_shrinks_nothing(self):
+        for told in ({"verdict": "would reach 95 % RAM > target 90 %", "reason": "needs 12 free cores, 9 of the 17 budget cores are free"}, {"verdict": None, "reason": "settles: the last grant was 2 s ago"}):
+            with self.subTest(told=told):
+                entries = [running("t", "test", list(range(8)), 4242), {**waiting("g", "quality-high"), **told}, waiting("q", "quality-high")]
+                self.assertEqual(self.claimed(entries, [], CFG)[2], [])
+
+    def test_free_cores_stay_for_a_ready_gate_ahead_until_it_takes_them(self):
+        gate = {**waiting("g", "quality-high"), "reason": "settles: the last grant was 2 s ago"}
+        entries = [running("t", "test", list(range(12)), 4242), {**gate, "verdict": None}, waiting("s", "test")]
+        given, reason, shrunk = self.claimed(entries, [], CFG)
+        self.assertFalse(given or shrunk)
+        self.assertIn("kept for the floor of a job ahead", reason)
+        entries[1]["verdict"] = "would reach 95 % RAM > target 90 %"
+        self.assertTrue(set(self.claimed(entries, [], CFG)[0]).isdisjoint(range(12)))
+        self.assertTrue(self.claimed(entries, [], CFG)[0])
 
     def test_negative_control_a_gate_whose_floor_is_the_whole_budget_shrinks_nothing_behind_a_waiting_job(self):
         entries = [running("t", "test", list(range(8)), 4242), waiting("g", "test"), waiting("q", "quality-high")]

@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from cloudnames import OWN_BRANCH
 from cloudpulls import BRANCH, epoch, key_of
 from cloudtalk import NOTE_CHARS, OPERATOR, WORD_CHARS, plain
 
@@ -21,9 +22,7 @@ ACCOUNT = re.compile(r'^Script started on .*\[ACCOUNT="(account-[1-9][0-9]*)"')
 FAILED = re.compile(r"^failed: (.+)$", re.MULTILINE)
 PART = r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*"
 TOPIC = re.compile(PART)
-PREFIXES = ("feature", "fix", "update", "chore", "documentation", "agent")
-OWN_BRANCH = rf"(?:{'|'.join(PREFIXES)})(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+"
-NAMED = re.compile(rf"^branch:?[ \t]+`?({OWN_BRANCH})", re.IGNORECASE | re.MULTILINE)
+NAMED = re.compile(rf"^(?i:branch):?[ \t]+`?({OWN_BRANCH})(?![\w/-]|\.\w)", re.MULTILINE)
 WORD = re.compile(r"[A-Za-z0-9]+(?:[._][A-Za-z0-9]+)*")
 REPOSITORY = re.compile(r"^(?:repository:|task \S+ in)\s*([\w.-]+/[\w.-]+)", re.IGNORECASE | re.MULTILINE)
 OWNER = re.compile(r"^owner:[ \t]*(.+)$", re.IGNORECASE | re.MULTILINE)

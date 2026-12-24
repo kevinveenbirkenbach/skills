@@ -5,9 +5,8 @@ import importlib
 import json
 import os
 import subprocess
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import main, mock
 
 from fixture_rules import rules_dir
 from hub_case import HubCase
@@ -117,4 +116,4 @@ class TestUpstreamBranchCard(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

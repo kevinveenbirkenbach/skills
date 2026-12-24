@@ -4,15 +4,17 @@ import datetime
 import itertools
 import json
 import os
-import shlex
+import re
 import socket
 import sqlite3
 from pathlib import Path
 
 import review_github
+import review_push
 import review_scope
 import review_store
 import review_tiers
+import review_vars
 from parsers import SEVERITIES
 from review_lenses import BLOCKING
 
@@ -28,16 +30,12 @@ WAIVE = "Waive"
 KEEP = "Keep blocked"
 SPEND, REREAD, SPENT = "waive", "waived", "confirmed"
 HUB_SECONDS = 10
-OPERATORS = ("&&", "||", ";", "|")
 PUSHED = "pushed:"
+ADDED = re.compile(r"(operator\.py|\$\w+|\$\{\w+\})[\"']?(\s|\\\n)+add\b")
 FLAGS = ("--check", "--dir", "--command")
-PUSH_TOOLS = ("gipsn", "git-sign-push")
-APPROVAL = "approval.py"
 DIRECT = ("push", "commit", "tree-commit")
 HOOK_ONLY = ("tree-commit",)
-PUSH_WORDS = ("push", "gipsn")
 COLUMNS = ("Severity", "Lens", "File:line", "Finding", "Skeptic", "Evidence")
-QUOTES = "'\""
 DOOR_FOLDER = "kvb-mcp-proxy"
 DOOR_LIMIT = 1 << 16
 ANCESTRY_LIMIT = 64
@@ -287,97 +285,6 @@ def waive(repo: Path, message: str, answer: str, agent: str, signed: object) -> 
     return tree
 
 
-def options(tokens: list[str], flags: tuple[str, ...]) -> dict[str, str]:
-    """Args:
-        tokens: the shell words after `operator.py add` or `approval.py push`.
-        flags: the options to read, FLAGS for a row.
-
-    Returns:
-        The last value of each of flags up to the first shell operator, as
-        `--flag value` or `--flag=value`.
-    """
-    found = {}
-    for position, item in enumerate(tokens):
-        if item in OPERATORS:
-            break
-        name, joined, value = item.partition("=")
-        if joined and name in flags:
-            found[name] = value
-        elif item in flags and position + 1 < len(tokens):
-            found[item] = tokens[position + 1]
-    return found
-
-
-def approval_steps(words: list[str]) -> list[tuple[int, str]]:
-    """Returns:
-        (position, step) of each approval.py step the words run: the word
-        after one whose name is APPROVAL.
-    """
-    return [(position, words[position + 1]) for position, word in enumerate(words[:-1]) if word == APPROVAL]
-
-
-def pushes(command: str) -> bool:
-    try:
-        words = [Path(word.strip(QUOTES)).name for part in shlex.split(command) for word in part.split()]
-    except ValueError:
-        return any(word in command for word in PUSH_WORDS)
-    pushed = any(step == "push" for _, step in approval_steps(words))
-    return pushed or any(word in PUSH_TOOLS for word in words) or any(word == "git" and "push" in words[position + 1:] for position, word in enumerate(words))
-
-
-def pushed_value(command: str, flag: str) -> str | None:
-    """Returns:
-        The value of flag of the first approval.py push the command runs;
-        None for a command without one.
-    """
-    try:
-        words = [word for part in shlex.split(command) for word in part.split()]
-    except ValueError:
-        return None
-    for position, step in approval_steps([Path(word).name for word in words]):
-        if step == "push":
-            return options(words[position + 2 :], (flag,)).get(flag)
-    return None
-
-
-def pushed_tree(command: str) -> str | None:
-    """Returns:
-        The tree the push names, which its stamp must cover.
-    """
-    return pushed_value(command, "--tree")
-
-
-def named_remotes(words: list[str]) -> list[str | None]:
-    """Returns:
-        The remote or address each git push in the words names, None for one
-        that names none.
-    """
-    named = []
-    for start in [at for at, word in enumerate(words) if word == "push" and "git" in {Path(before).name for before in words[:at]}]:
-        rest = list(itertools.takewhile(lambda word: word not in OPERATORS, words[start + 1 :]))
-        named.append(next((word for word in rest if not word.startswith("-")), options(rest, ("--repo",)).get("--repo")))
-    return named
-
-
-def pushed_to(repo: Path, command: str) -> list[str]:
-    """Returns:
-        The address of every push of the command: the --url of approval.py
-        push, else that of the remote each git push names, else of the
-        branch's own one; the name itself for one the repository does not
-        know, empty for a command nobody can read.
-    """
-    url = pushed_value(command, "--url")
-    if url is not None:
-        return [url]
-    try:
-        words = [word.strip(QUOTES) for part in shlex.split(command) for word in part.split()]
-    except ValueError:
-        return [""]
-    known, named = review_scope.git(repo, "remote").split(), named_remotes(words)
-    names = [name if name else review_scope.remote(repo) for name in (named if named else [None])]
-    return [review_scope.git(repo, "remote", "get-url", "--push", name).strip() if name in known else name for name in names]
-
-
 def unchecked(repo: Path, entry: dict, command: str) -> bool:
     """Returns:
         Whether the quality check was left() to GitHub and GitHub will not
@@ -387,8 +294,8 @@ def unchecked(repo: Path, entry: dict, command: str) -> bool:
     """
     if entry.get("left") is not True:
         return False
-    current, sha = review_scope.branch(repo), pushed_value(command, "--sha")
-    nowhere = not all(map(review_github.pins, pushed_to(repo, command))) or any(review_tiers.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
+    current, sha = review_scope.branch(repo), review_push.pushed_value(command, "--sha")
+    nowhere = not all(map(review_github.pins, review_push.pushed_to(repo, command))) or any(review_push.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
     return nowhere or review_github.silent(repo, sha if sha else "HEAD")
 
 
@@ -401,51 +308,95 @@ def direct_step(command: str) -> str | None:
         it runs none.
     """
     try:
-        tokens = shlex.split(command)
+        tokens = review_push.shell_words(command)
     except ValueError:
-        return next((step for step in DIRECT if f"{APPROVAL} {step}" in command), None)
-    handed = {start + offset + 1 for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token == "--command"}
-    handed |= {start + offset for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token.startswith("--command=")}
-    every = [(at, Path(word.strip(QUOTES)).name) for at, token in enumerate(tokens) for word in token.split()]
-    hooked = next((step for _, step in approval_steps([word for _, word in every]) if step in HOOK_ONLY), None)
+        return next((step for step in DIRECT if f"{review_push.APPROVAL} {step}" in command), None)
+    handed = {start + offset + 1 for start in adds(tokens) for offset, token in enumerate(row_at(tokens, start)) if token == "--command"}
+    handed |= {start + offset for start in adds(tokens) for offset, token in enumerate(row_at(tokens, start)) if token.startswith("--command=")}
+    every = [(at, Path(word.strip(review_push.QUOTES)).name) for at, token in enumerate(tokens) for word in token.split()]
+    hooked = next((step for _, step in review_push.approval_steps([word for _, word in every]) if step in HOOK_ONLY), None)
     if hooked is not None:
         return hooked
     words = [word for at, word in every if at not in handed]
-    return next((step for _, step in approval_steps(words) if step in DIRECT), None)
+    return next((step for _, step in review_push.approval_steps(words) if step in DIRECT), None)
 
 
 def target(found: dict[str, str]) -> str | None:
     check = found.get("--check")
     if check is not None and check.startswith(PUSHED):
         return check.removeprefix(PUSHED)
-    if "--command" in found and "--dir" in found and pushes(found["--command"]):
-        return found["--dir"]
-    return None
+    if "--command" not in found or not review_push.pushes(found["--command"]):
+        return None
+    if "--dir" not in found:
+        raise ValueError("its --dir is not written out")
+    return found["--dir"]
 
 
 def adds(tokens: list[str]) -> list[int]:
-    return [start + 2 for start, token in enumerate(tokens[:-1]) if Path(token).name == "operator.py" and tokens[start + 1] == "add"]
-
-
-def pushed_rows(command: str) -> list[tuple[str, str]]:
     """Returns:
+        Where the words of each `operator.py add` begin, a variable in the
+        place of operator.py included.
+    """
+    return [start + 2 for start, token in enumerate(tokens[:-1]) if (Path(token).name == "operator.py" or "$" in token) and tokens[start + 1] == "add"]
+
+
+def row_at(tokens: list[str], start: int) -> list[str]:
+    """Returns:
+        The words of the `add` from start to the end of its command.
+    """
+    return list(itertools.takewhile(lambda word: not review_push.ended(word), tokens[start:]))
+
+
+def add_words(command: str, around: dict[str, str | None]) -> list[str]:
+    """Args:
+        around: the variables of the command this one stands in.
+
+    Returns:
+        The shell words of a command that may add a push row, none for one
+        that cannot; ValueError for an add nobody can read.
+    """
+    known = " ".join([command, *filter(None, around.values())])
+    if "operator.py" not in known or not any(word in known for word in review_push.PUSH_WORDS):
+        return []
+    try:
+        return review_vars.unpacked(review_push.shell_words(command), around)
+    except ValueError:
+        if ADDED.search(command):
+            raise
+        return []
+
+
+def texts_run(tokens: list[str]) -> list[tuple[int, str]]:
+    """Returns:
+        Position and text of the words that are commands themselves: given
+        to a shell or holding a $(...).
+    """
+    return [(at, text) for at, (before, text) in enumerate(itertools.pairwise(["", *tokens])) if review_push.SHELL_TEXT.fullmatch(before) or "$(" in text or "`" in text]
+
+
+def pushed_rows(command: str, around: dict[str, str | None] | None = None) -> list[tuple[str, str]]:
+    """Args:
+        around: the variables of the command this one stands in, None for one
+            that stands alone.
+
+    Returns:
         Per push row in the shell command, in order, its directory and its
         --command, empty for a `--check pushed:<dir>` row without one: each
         `operator.py add` with `--check pushed:<dir>`, or whose --command
-        runs git push, gipsn or git-sign-push in its --dir.
+        pushes() in its --dir, also in a text given to a shell or a $(...);
+        a variable reads as what review_vars.held() tells. ValueError for an
+        add nobody can read.
     """
-    if "operator.py" not in command or not any(word in command for word in PUSH_WORDS):
-        return []
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return []
-    rows = []
+    outer = {} if around is None else around
+    tokens = add_words(command, outer)
+    inner = [(text, review_vars.held(tokens, at, outer)) for at, text in texts_run(tokens)]
+    rows = [row for text, values in inner for row in pushed_rows(review_vars.whole(text, values), values)]
     for start in adds(tokens):
-        found = options(tokens[start:], FLAGS)
+        values, given = review_vars.held(tokens, start, outer), review_push.options(tokens[start:], FLAGS)
+        found = {flag: value if flag == "--dir" else review_vars.filled(value, values) for flag, value in given.items()}
         directory = target(found)
         if directory is not None:
-            rows.append((directory, found.get("--command", "")))
+            rows.append((os.path.expanduser(review_vars.filled(directory, values)), found.get("--command", "")))
     return rows
 
 
@@ -467,6 +418,16 @@ def unverified(entry: dict, tree: str) -> str | None:
     return None
 
 
+def only_sends(repo: Path, command: str, tree: str) -> None:
+    """Raises:
+        ValueError: a git push of the command sends another tree than the
+            one whose stamp is asked for.
+    """
+    other = next((source for source in review_push.sources(command) if review_scope.tree_of(repo, source) != tree), None)
+    if other is not None:
+        raise ValueError(f"git push sends {other}, which is not the reviewed tree {tree}")
+
+
 def refusal(directory: str, command: str = "") -> str | None:
     """Args:
         command: the push row's --command, whose destination sets the tier
@@ -479,10 +440,11 @@ def refusal(directory: str, command: str = "") -> str | None:
         waiver that is not unverified().
     """
     repo = Path(directory)
-    named = pushed_tree(command)
     try:
+        named = review_push.pushed_tree(command)
         tree, entry = entry_of(repo) if named is None else (named, stamp_of(repo, named))
-        occasion = review_tiers.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
+        only_sends(repo, command, tree)
+        occasion = review_push.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
         verdict = None if entry is None else entry.get("verdict")
         nowhere = verdict == CLEAN and unchecked(repo, entry, command)
     except (review_scope.ScopeError, ValueError, TypeError, OSError, sqlite3.Error) as error:
@@ -494,5 +456,18 @@ def refusal(directory: str, command: str = "") -> str | None:
     if nowhere:
         return f"the review of tree {tree} left the quality check to GitHub, which will not run it for this commit message or this target: review range {review_scope.default_ref(repo)}..HEAD with --occasion merge"
     if not review_tiers.covers(entry, occasion):
-        return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}"
+        return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}, and a target in a variable counts as a {review_tiers.MERGE}: write its name in the row"
     return None
+
+
+def refused(command: str) -> str | None:
+    """Returns:
+        Why the shell command may not run: it brings a push row nobody can
+        read or one refusal() names; None when it may.
+    """
+    try:
+        rows = pushed_rows(command)
+    except ValueError as error:
+        return f"nobody can read which push this row brings: {error}; write the add as a command of its own"
+    found = ((directory, refusal(directory, pushed)) for directory, pushed in rows)
+    return next((f"{reason}; review {directory} with kvb-code-review or get the operator's signed waiver first" for directory, reason in found if reason is not None), None)

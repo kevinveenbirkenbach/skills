@@ -3,9 +3,8 @@ from __future__ import annotations
 import io
 import json
 import time
-import unittest
 from contextlib import redirect_stderr
-from unittest import mock
+from unittest import main, mock
 from urllib.parse import quote
 
 import hub_support
@@ -96,4 +95,4 @@ class TestGalaxyFacts(GalaxyHubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

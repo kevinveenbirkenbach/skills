@@ -100,7 +100,7 @@
 
   const MATCH_SHOWS = [...Object.entries(MATCH_KINDS).map(([kind, [word]]) => [kind, word]), ["expired", "Expired"], ["stale", "Stale"], ["failed", "Failed"], ["waiting", "Waiting"], ["greyed", "Greyed"], ["cli", "CLI only"], ...GitHubInbox.SOURCES];
   const SHOW_GROUPS = [["Source", GitHubInbox.SOURCES.map(([key]) => key)], ["Kind", Object.keys(MATCH_KINDS)], ["State", ["expired", "stale", "failed", "waiting", "greyed", "cli"]]];
-  const SHOW_STATES = {stale: "stale", expired: "expired", claude: "expired", running: "greyed", queued: "greyed", terminal: "cli", blocked: "greyed", failed: "failed", waiting: "waiting", missed: "waiting", handed: "waiting", done: "greyed", approval_expired: "expired"};
+  const SHOW_STATES = {stale: "stale", expired: "expired", running: "greyed", queued: "greyed", terminal: "cli", blocked: "greyed", failed: "failed", waiting: "waiting", missed: "waiting", handed: "waiting", done: "greyed", approval_expired: "expired"};
   const showState = (card) => SHOW_STATES[greyStamp(card)] || "";
   const SHARED_CARD_KEYS = ["agent", "repo"];
   const MATCH_QUERY = {views: () => ["match"], keys: SHARED_CARD_KEYS};
@@ -108,14 +108,14 @@
   /**
    * @param {object} card a Match card.
    * @returns {boolean} whether the shared filter of every task view (156) lets it through: its agent: and repo:
-   * values apply to the card's agent and repository; the task keys a card lacks leave it alone.
+   * values apply to the card's agent and repository; a key it lacks and a card shownCard() always shows stay free.
    */
   function sharedShown(card) {
     const text = TaskQuery.appliedQuery(taskView.q, SHARED_CARD_KEYS);
     return !text || TaskQuery.matches(TaskQuery.parse(text), {task: card.id, worker: card.agent || "-", roles: {}, repo: card.repo || "", title: card.title || ""}, taskQueryContext());
   }
 
-  const shownCard = (card, hidden) => !hidden.has(card.kind) && !hidden.has(showState(card)) && GitHubMatch.sourceShown(card, hidden) && sharedShown(card) && agentRowShown(card.agent) && expiryShown(card);
+  const shownCard = (card, hidden) => !hidden.has(card.kind) && !hidden.has(showState(card)) && GitHubMatch.sourceShown(card, hidden) && (["ask", "bind", "decision", "needs_you", "terminal"].some((word) => word === card.kind || word === card.blocked_kind) || (sharedShown(card) && agentRowShown(card.agent))) && expiryShown(card);
 
   /**
    * @param {Array<object>} open the undecided cards.
@@ -565,7 +565,8 @@
   function matchOrder(cards) {
     const ids = new Set(cards.map((card) => card.id));
     const kept = matchView.order.filter((id) => ids.has(id) || id === RELEASE);
-    const fresh = cards.filter((card) => !kept.includes(card.id)).sort((a, b) => Number(Boolean(a.blocked)) - Number(Boolean(b.blocked)) || Number(a.stale) - Number(b.stale) || (a.created_ts || 0) - (b.created_ts || 0));
+    const place = (card) => (card.blocked_kind === "claude" ? 0 : card.blocked ? 2 : 1);
+    const fresh = cards.filter((card) => !kept.includes(card.id)).sort((a, b) => place(a) - place(b) || Number(a.stale) - Number(b.stale) || (a.created_ts || 0) - (b.created_ts || 0));
     const open = new Set(cards.filter((card) => !decisionOf(card)).map((card) => card.id));
     matchView.order = releaseLast(kept, fresh.map((card) => card.id), open, matchView.shown);
     const byId = new Map(cards.map((card) => [card.id, card]));
@@ -3378,8 +3379,7 @@
     }
     const before = dom.stack.querySelector(".match-card.front");
     if (!instant && before && !before.dataset.fly && before.dataset.card !== (rotation[0] || null)) {
-      Object.assign(matchView, {front: null, release: null});
-      vanish(before, () => drawMatch(true));
+      swapFront(dom.stack, before, force);
       return;
     }
     matchView.openBefore = waiting.length;

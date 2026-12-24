@@ -35,12 +35,16 @@ FLOW = """(async () => {@HELPERS@
   await sleep(600);
   const greyedOff = card() ? card().dataset.card : null;
   await Funnel.flip("tasks/match", "show", "greyed", false);
+  await ViewStore.set("filter.query", "agent:zz-nobody");
+  await sleep(600);
+  const otherAgent = card() ? card().dataset.card : null;
+  await ViewStore.set("filter.query", "");
   await Funnel.flip("tasks/match", "show", "cli", true);
   await until(() => !card(), 4000);
   const cliOff = card() ? card().dataset.card : null;
   await Funnel.flip("tasks/match", "show", "cli", false);
   await until(card, 4000);
-  return {looked, greyedOff, cliOff, back: card() ? card().dataset.card : null, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
+  return {looked, greyedOff, otherAgent, cliOff, back: card() ? card().dataset.card : null, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""
 
 
@@ -71,7 +75,7 @@ class TestMatchCliOnly(HubCase):
                 self.assertIn("its reason says CLI ONLY", looked["title"], found)
                 self.assertIn("operator.py run in your terminal", looked["title"], found)
                 self.assertEqual(looked["badge"], ["1", "0 to decide · 1 CLI only: open Match", "badge"], found)
-                self.assertEqual((found["greyedOff"], found["cliOff"], found["back"]), ("operator:operator/swap", None, "operator:operator/swap"), found)
+                self.assertEqual((found["greyedOff"], found["otherAgent"], found["cliOff"], found["back"]), ("operator:operator/swap", "operator:operator/swap", None, "operator:operator/swap"), found)
                 self.assertFalse(found["wide"], found)
 
 

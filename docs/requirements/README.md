@@ -445,3 +445,5 @@ skill defines the format.
 - [461 - A Command Card Says What It Is For](461-a-command-card-says-what-it-is-for.md)
 - [462 - An Info Card Explains and Asks Nothing](462-an-info-card-explains-and-asks-nothing.md)
 - [463 - A Large Card Is a List to Tick](463-a-large-card-is-a-list-to-tick.md)
+- [464 - Packages of Cloud Agents](464-packages-of-cloud-agents.md)
+- [467 - The Hub Is Made of Modules](467-the-hub-is-made-of-modules.md)

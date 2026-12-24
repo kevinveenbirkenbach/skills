@@ -4,8 +4,7 @@ import json
 import os
 import shutil
 import time
-import unittest
-from unittest import mock
+from unittest import TestCase, main, mock
 
 import hub_support
 import inotify_usage as stage
@@ -20,7 +19,7 @@ def found(watches: int, watches_max: int | None, instances: int, instances_max: 
     return {"inotify_watches": watches, "inotify_watches_max": watches_max, "inotify_instances": instances, "inotify_instances_max": instances_max, "inotify_holders": []}
 
 
-class TestStages(unittest.TestCase):
+class TestStages(TestCase):
     def test_either_limit_at_80_percent_warns_and_at_95_stops(self):
         self.assertEqual([stage.stage_of(found(watches, 100, 1, 100)) for watches in (79, 80, 94, 95, 120)], ["ok", "warn", "warn", "stop", "stop"])
         self.assertEqual(stage.stage_of(found(1, 100, 820, 1024)), "warn")
@@ -76,4 +75,4 @@ class TestWatchAlerts(Council):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

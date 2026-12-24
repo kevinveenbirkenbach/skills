@@ -15,7 +15,7 @@ def silent(repo: Path, commit: str) -> bool:
     """Returns:
         Whether the message of the commit tells GitHub to run nothing.
     """
-    return SILENCED.search(review_scope.git(repo, "log", "-1", "--format=%B", commit)) is not None
+    return SILENCED.search(review_scope.git(repo, "-c", "log.showSignature=false", "log", "-1", "--format=%B", "--end-of-options", commit)) is not None
 
 
 def pins(url: str) -> dict[str, str]:

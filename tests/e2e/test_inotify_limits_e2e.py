@@ -12,9 +12,8 @@ import shutil
 import sys
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import main, mock, skipUnless
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -71,7 +70,7 @@ SAVE = """(async () => {@HELPERS@
 PICK = scripts_e2e.PICK.replace('"epp"', '"watches"').replace('"performance"', '"8388608"').replace("epp=performance", "watches=8388608")
 
 
-@unittest.skipUnless(shutil.which("chromium"), "no Chromium")
+@skipUnless(shutil.which("chromium"), "no Chromium")
 class TestInotifyLimits(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
@@ -127,4 +126,4 @@ class TestInotifyLimits(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

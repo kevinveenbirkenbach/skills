@@ -274,14 +274,14 @@ class TestMatchShowFilter(unittest.TestCase):
         self.assertEqual(self.data["before"], [])
 
     def test_every_card_counts_once_for_its_kind_once_for_its_state_and_once_for_its_source(self):
-        self.assertEqual(self.data["counts"], {"commit": 2, "command": 1, "ask": 3, "decision": 1, "rule": 1, "bind": 0, "expired": 2, "stale": 1, "failed": 0, "waiting": 0, "greyed": 3, "cli": 0, "agents": 8, "prs": 0, "issues": 0})
-        self.assertEqual(self.data["states"], ["", "stale", "greyed", "", "expired", "expired", "greyed", "greyed"])
+        self.assertEqual(self.data["counts"], {"commit": 2, "command": 1, "ask": 3, "decision": 1, "rule": 1, "bind": 0, "expired": 1, "stale": 1, "failed": 0, "waiting": 0, "greyed": 3, "cli": 0, "agents": 8, "prs": 0, "issues": 0})
+        self.assertEqual(self.data["states"], ["", "stale", "greyed", "", "expired", "", "greyed", "greyed"])
         self.assertEqual(self.data["extraStates"], ["failed", "waiting", "waiting", "waiting"])
 
     def test_the_menu_lists_fifteen_ticked_checkboxes_with_their_counts_then_show_all(self):
         self.assertEqual(self.data["items"], [
             ["Commit", "2", True], ["Command", "1", True], ["Ask", "3", True], ["Decision", "1", True], ["Rule", "1", True], ["Bind", "0", True],
-            ["Expired", "2", True], ["Stale", "1", True], ["Failed", "0", True], ["Waiting", "0", True], ["Greyed", "3", True], ["CLI only", "0", True], ["Agents", "8", True], ["GitHub PRs", "0", True], ["GitHub issues", "0", True],
+            ["Expired", "1", True], ["Stale", "1", True], ["Failed", "0", True], ["Waiting", "0", True], ["Greyed", "3", True], ["CLI only", "0", True], ["Agents", "8", True], ["GitHub PRs", "0", True], ["GitHub issues", "0", True],
             ["Show all", "every kind and state", None],
         ])
 
@@ -353,7 +353,7 @@ class TestMatchSourceFilter(unittest.TestCase):
         self.assertEqual(self.data["panel"][3][1], [["hidden-cards", "false"]])
 
     def test_negative_control_without_the_source_term_unticked_prs_stay_in_the_deck(self):
-        found = probed({"page-match.js": (" && GitHubMatch.sourceShown(card, hidden) && sharedShown(card)", " && sharedShown(card)")})
+        found = probed({"page-match.js": (" && GitHubMatch.sourceShown(card, hidden) && (", " && (")})
         self.assertIn("gh:core#1", found["sources"]["noPrs"])
 
     def test_negative_control_a_from_term_that_ignores_the_kind_keeps_the_prs_under_only_issues(self):

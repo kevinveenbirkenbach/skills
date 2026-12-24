@@ -286,6 +286,20 @@ class TestMerge(RoundCase):
         self.assertEqual((code, self.did()), (1, [READY, UNDO]))
         self.assertIn("HTTP 502", err)
 
+    def test_one_question_without_an_answer_ends_no_wait_for_running_checks(self):
+        lost, running = merge_round.gate.Unanswered("HTTP 502"), opened(mergeStateStatus="BLOCKED", commits=commits_of("PENDING", ended("lint", None)))
+        answers = iter([running, lost, opened()])
+
+        def fetch(*_: object) -> dict:
+            found = next(answers)
+            if found is lost:
+                raise lost
+            return found
+
+        args = merge_round.argparse.Namespace(head=HEAD, base="main", wait=1200)
+        with unittest.mock.patch.object(merge_round.gate, "fetch", fetch), unittest.mock.patch.object(merge_round, "held", lambda _repo, pull, _args: ["check lint pending -"] if pull is running else []), unittest.mock.patch.object(merge_round, "gh", lambda *_: []):
+            self.assertEqual(merge_round.settled(REPO, 7, args), [])
+
     def test_a_merge_github_did_itself_after_ready_counts_as_merged(self):
         self.assertEqual(self.merge([pull(), opened(mergeStateStatus="CLEAN") | {"state": "MERGED"}]), (0, ""))
         self.assertEqual(self.did(), [READY])

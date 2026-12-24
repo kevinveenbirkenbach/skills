@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import json
 import re
+import shlex
 from pathlib import Path
 
 from .errors import ToolError
@@ -16,7 +17,8 @@ COMMAND_LIMIT = 500
 ENTRY_LIMIT = 40
 EXAMPLE_LIMIT = 12
 PREFIX = "readonly:"
-COMMENT = re.compile(r"gh (?:pr|issue) comment(?: (?:'[^']*'|\"[^\"$`\\]*\"|[^\s'\"$`\\;&|<>(){}])+)+")
+FROM_FILE = re.compile(r"-\w*F.*|--body-file(?:=.*)?", re.DOTALL)
+COMMENT = re.compile(r"(?![^@]*@)gh (?:pr|issue) comment(?: (?:'[^']*'|\"[^\"$`\\]*\"|[^\s'\"$`\\;&|<>(){}*?\[\]])+)+")
 EVERY_DIRECTORY = scopes.typed(scopes.EVERYWHERE, "")
 DEFAULTS = json.loads(Path(__file__).with_name("readonly.json").read_text(encoding="utf-8"))
 
@@ -111,9 +113,11 @@ def matching(entries: list[dict], tool: str, command: str) -> list[dict]:
 def harmless(entries: list[dict], tool: str, command: str) -> bool:
     """Returns:
         Whether the command is matching() a form that only reads, or is one
-        COMMENT and nothing else, so it changes no code of a pull request.
+        COMMENT that calls nobody and nothing else and shows its text, so it
+        changes no code of a pull request.
     """
-    return COMMENT.fullmatch(command) is not None or bool(matching(entries, tool, command))
+    shown = COMMENT.fullmatch(command) is not None and not any(map(FROM_FILE.fullmatch, shlex.split(command)))
+    return shown or bool(matching(entries, tool, command))
 
 
 def chosen(picks: object, offered: list[dict]) -> dict | None:

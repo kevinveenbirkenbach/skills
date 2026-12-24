@@ -6,7 +6,7 @@ import argparse
 import itertools
 import re
 import shlex
-from collections.abc import Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import NamedTuple
 
@@ -16,17 +16,29 @@ REPO = re.compile(r"[A-Za-z0-9_.-]{1,100}/[A-Za-z0-9_.-]{1,100}")
 ENDS = "();<>|&`"
 SHELLS = ("bash", "sh", "zsh", "dash", "ksh", "eval", "$SHELL", "su", "flock", "script", "parallel", "watch", "ssh")
 TEXTS = (*SHELLS, "env")
+WHOLE = ("eval", "ssh", "watch", "parallel")
+TEXT_FLAG = re.compile(r"-[a-z]*c|-S|--(?:command|split-string)")
+READERS = ("source", ".")
+STARTERS = ("sudo", "doas", "env", "exec", "nohup", "command", "time", "timeout", "nice", "ionice", "setsid", "stdbuf", "systemd-run", "busybox")
+OPENERS = ("{", "!", "if", "then", "elif", "else", "while", "until", "do")
 INNER = ("$(", "`")
+PRINTED = re.compile(r"\$|\$\(.*|`.*", re.DOTALL)
 QUOTING = str.maketrans("", "", "\"'\\$")
 EXPANDED = re.compile(r"[$`{}*?\[]")
 MENTION = re.compile(r"(?<![\w.-])(?<!\.config/)gh(?![\w./-])")
 REDIRECTED = re.compile(r"(?<=\s)\d(?=[<>])")
-API = re.compile(r"/merges?(?=$|[?#])|mergePullRequest|mergeBranch|enqueuePullRequest|enablePullRequestAutoMerge")
+API = re.compile(r"/merges?(?=$|[?#])|mergePullRequest|mergeBranch|enqueuePullRequest|enablePullRequestAutoMerge|updateRefs?|createRef|createCommitOnBranch")
+WRITTEN = ((re.compile(r"git/refs(?=$|[/?#])"), ("GET", "DELETE")), (re.compile(r"/contents/"), ("GET",)))
+FIELD = re.compile(r"-[fF].*|--(?:raw-)?field.*|--input.*", re.DOTALL)
 ROW_FLAG = re.compile(r"--co(m|mm|mma|mman|mmand)?")
 SOMEWHERE_ELSE = re.compile(r"\$(\w+|\{[^}]*\}|\(.*\))?|`.*`|", re.DOTALL)
 ASSIGNED = re.compile(r"\w+=")
+LASTING = re.compile(r"[\d.]+[smhd]?")
+READS_INPUT = re.compile(r"-[a-z]*s[a-z]*")
+VALUED = re.compile(r"[-+]\w*[oO]|--rcfile|--init-file")
 SWITCHES = (("--admin",), ("--disable-auto",), ("--delete-branch", "-d"), ("--merge", "-m"), ("--rebase", "-r"), ("--squash", "-s"))
-TEXT_FLAGS = ("--subject", "--body", "--title", "--message", "--notes", "-t", "-b", "-m", "-n")
+GIT_TEXT = re.compile(r"-[a-zA-Z]*m|--message")
+GH_TEXT = re.compile(r"-[tbn]|--(?:subject|body|title|notes)")
 VALUES = (("--body", "-b"), ("--body-file", "-F"), ("--subject", "-t"), ("--author-email", "-A"))
 
 
@@ -75,12 +87,35 @@ def merge_at(words: list[str], place: str | None) -> Merge:
     return Merge(repo, int(number), pinned if pinned else "")
 
 
+def writes_branch(words: list[str]) -> bool:
+    """Args:
+        words: what follows `gh`, from api on.
+
+    Returns:
+        Whether the call moves a branch or commits to one through the API.
+    """
+    asked = [*behind(words, ("-X", "--method").__contains__), *(word[2:] for word in words if word.startswith("-X") and word != "-X")]
+    method = asked[-1].upper() if asked else "POST" if any(map(FIELD.fullmatch, words)) else "GET"
+    return any(method not in harmless and any(map(address.search, words)) for address, harmless in WRITTEN)
+
+
+def refuse_detour(words: list[str]) -> None:
+    """Raises:
+        ValueError: gh merges here in a way no gate reads.
+    """
+    if words[:1] == ["api"] and any(map(API.search, words)):
+        raise ValueError("nobody can gate a merge through gh api; use gh pr merge")
+    if words[:1] == ["api"] and writes_branch(words):
+        raise ValueError("gh api moves a branch here that no gate reads; push it or merge its pull request")
+    if [word for word in words if not word.startswith("-")][:2] in (["alias", "set"], ["alias", "import"]):
+        raise ValueError("a new name for a gh call hides what it runs; write the call out")
+
+
 def merge_of(words: list[str]) -> Merge | None:
     """Args:
         words: what follows one `gh`.
     """
-    if words[:1] == ["api"] and any(API.search(word) for word in words):
-        raise ValueError("nobody can gate a merge through gh api; use gh pr merge")
+    refuse_detour(words)
     if words[:1] != ["pr"]:
         return None
     outer = reader()
@@ -108,15 +143,35 @@ def mentions(command: str) -> int:
     return len(MENTION.findall(text)) if "merge" in text else 0
 
 
+def written_out(words: Iterable[str]) -> list[str]:
+    """Returns:
+        The words with each `...` as $(...), so both read alike, also behind
+        the = of a variable or a flag.
+    """
+    found, opened = [""], False
+    for word in words:
+        if "`" not in word or not ending(word):
+            found.append(word)
+            continue
+        for mark in word:
+            if mark != "`":
+                found.append(mark)
+                continue
+            glued = found.pop() if not opened and found[-1].endswith("=") else ""
+            found += [")"] if opened else [f"{glued}$", "("]
+            opened = not opened
+    return found[1:]
+
+
 def words_of(command: str) -> list[str]:
     """Returns:
-        The words of the command, a run of ENDS as a word of its own; none
-        when no shell can read it and it merges nothing.
+        The words of the command, a run of ENDS as a word of its own and
+        written_out(); none when no shell can read it and it merges nothing.
     """
-    lexer = shlex.shlex(REDIRECTED.sub("", command), posix=True, punctuation_chars=ENDS)
+    lexer = shlex.shlex(REDIRECTED.sub("", command.replace("\\\n", " ")), posix=True, punctuation_chars=ENDS)
     lexer.whitespace_split, lexer.commenters = True, ""
     try:
-        return list(lexer)
+        return written_out(lexer)
     except ValueError as error:
         if mentions(command):
             raise ValueError(f"a command that merges cannot be read: {error}") from error
@@ -127,11 +182,59 @@ def ending(word: str) -> bool:
     return bool(word) and set(word) <= set(ENDS)
 
 
+def in_front(before: str, word: str) -> bool:
+    """Returns:
+        Whether the word behind one of STARTERS still belongs to it: a flag,
+        what a flag is given, a variable, a time or the next starter.
+    """
+    return before.startswith("-") or word.startswith("-") or Path(word).name in STARTERS or bool(ASSIGNED.match(word) or LASTING.fullmatch(word))
+
+
+def program(part: list[str]) -> list[str]:
+    """Returns:
+        The command from its program on, a shell also where it may be what a
+        flag in front is given.
+    """
+    words = list(itertools.dropwhile(lambda word: word in OPENERS or ASSIGNED.match(word), part))
+    if not words or Path(words[0]).name not in STARTERS:
+        return words
+    starts = (at for at, (before, word) in enumerate(itertools.pairwise(words), 1) if Path(word).name in SHELLS or not in_front(before, word))
+    return words[next(starts, len(words)):]
+
+
 def waiting(part: list[str]) -> bool:
     """Returns:
-        Whether a shell is started without a command, so it reads its input.
+        Whether the program of the command is a shell without a command of
+        its own, or one of READERS without a file, so it runs what its input
+        says.
     """
-    return any(Path(word).name in SHELLS and all(after.startswith("-") for after in part[index + 1:]) for index, word in enumerate(part))
+    words = program(part)
+    if not words or (words[0] not in READERS and Path(words[0]).name not in SHELLS):
+        return False
+    ends = (at for at, (before, word) in enumerate(itertools.pairwise(words), 1) if not word.startswith(("-", "+")) and not VALUED.fullmatch(before))
+    end = next(ends, len(words))
+    return end == len(words) or any(map(READS_INPUT.fullmatch, words[1:end]))
+
+
+def unfolded(words: list[str]) -> Iterator[list[str]]:
+    """Returns:
+        Every simple command, a $(...) in it as the word $ and the commands
+        inside that one in front of it.
+    """
+    levels: list[list[str]] = [[]]
+    for word in words:
+        if not ending(word):
+            levels[-1].append(word)
+            continue
+        for mark in word:
+            if mark == "(":
+                levels.append([])
+            elif mark == ")" and len(levels) > 1:
+                yield levels.pop()
+            elif mark in ";|&":
+                yield levels[-1]
+                levels[-1] = []
+    yield from levels
 
 
 def inner(part: list[str]) -> list[str]:
@@ -142,23 +245,83 @@ def inner(part: list[str]) -> list[str]:
     return [word for word in part if any(mark in word for mark in marks)]
 
 
-def commands(command: str) -> Iterator[list[str]]:
+def runs_text(part: list[str], word: str) -> bool:
     """Returns:
-        The words of every simple command, also of the ones inside a text
-        given to one of TEXTS or that a substitution holds; raises
-        ValueError when a shell reads a merge from its input.
+        Whether a program in front of the word takes it as a command: one of
+        WHOLE always, another of TEXTS behind a flag that says so; what
+        follows gh is no program.
     """
-    parts = [list(group) for ended, group in itertools.groupby(words_of(command), key=ending) if not ended]
-    if any(map(waiting, parts)) and mentions(command):
-        raise ValueError("a shell reads its commands from its input here; write the merge as a command of its own")
-    for part in parts:
+    before = list(itertools.takewhile(lambda one: not is_gh(one), part[:part.index(word)]))
+    names = {Path(one).name for one in before}
+    return not names.isdisjoint(WHOLE) or (not names.isdisjoint(TEXTS) and any(map(TEXT_FLAG.fullmatch, before)))
+
+
+def runs_printed(command: str) -> bool:
+    """Returns:
+        Whether what $(...) prints stands where a program does and no pr
+        follows it, also in a text given to one of TEXTS.
+    """
+    for part in unfolded(words_of(command)):
+        words = program(part)
+        if words and PRINTED.fullmatch(words[0]) and words[1:2] != ["pr"]:
+            return True
+        if any(runs_printed(word if runs_text(part, word) else f": {word}") for word in inner(part)):
+            return True
+    return False
+
+
+def commands(command: str, cut: Callable[[list[str]], list[str]]) -> Iterator[list[str]]:
+    """Args:
+        cut: what stays of the words of one simple command.
+
+    Returns:
+        The words of every simple command, also of the ones inside a text
+        given to one of TEXTS or that a substitution holds.
+    """
+    for group in [list(group) for ended, group in itertools.groupby(words_of(command), key=ending) if not ended]:
+        part = cut(group)
         yield part
         for word in inner(part):
-            yield from commands(word)
+            yield from commands(word, cut)
+
+
+def without_rows(part: list[str]) -> list[str]:
+    """Returns:
+        The words of the command without the ones an `add` hands on as the
+        command of a row.
+    """
+    start = part.index("add") if "add" in part else len(part)
+    return [*part[:start], *(word for before, word in itertools.pairwise(["", *part[start:]]) if not ROW_FLAG.fullmatch(before) and not ROW_FLAG.fullmatch(word.partition("=")[0]))]
+
+
+def behind(words: list[str], wanted: Callable[[str], object]) -> Iterator[str]:
+    """Args:
+        words: the words of one simple command.
+        wanted: tells whether a flag is meant.
+
+    Returns:
+        What each such flag is given, joined by = or as the next word.
+    """
+    rest = iter(words)
+    for word in rest:
+        flag, joined, value = word.partition("=")
+        if wanted(flag):
+            yield value if joined else next(rest, "")
 
 
 def is_gh(word: str) -> bool:
     return MENTION.search(word) is not None and Path(word.rpartition("=")[2]).name == "gh"
+
+
+def named_last(part: list[str]) -> list[str]:
+    """Returns:
+        The command with a --repo right behind its first gh moved to the end,
+        where gh reads it alike, so what gh does stands behind gh.
+    """
+    start = next((index for index, word in enumerate(part) if is_gh(word)), len(part)) + 1
+    flag, joined, _ = "".join(part[start:start + 1]).partition("=")
+    end = start if flag not in ("-R", "--repo") else start + 1 if joined else start + 2
+    return [*part[:start], *part[end:], *part[start:end]]
 
 
 def unclear(part: list[str], words: list[str]) -> bool:
@@ -167,32 +330,58 @@ def unclear(part: list[str], words: list[str]) -> bool:
         words: what follows a gh in it.
 
     Returns:
-        Whether xargs, the shell or a flag in front hides what gh does.
+        Whether xargs, the shell or, before a merge or a variable, a flag in
+        front hides what gh does.
     """
-    if "xargs" in part and (not words or (words[0] == "pr" and not "".join(words[1:2])[:1].isalpha())):
+    if "xargs" in part and not all("".join(words[at:at + 1])[:1].isalpha() for at in range(2 if words[:1] == ["pr"] else 1)):
         return True
-    return bool(words) and (EXPANDED.search(words[0]) is not None or (words[0].startswith("-") and len(words) > 1))
+    return bool(words) and (EXPANDED.search(words[0]) is not None or (words[0].startswith("-") and any("merge" in word or EXPANDED.search(word) for word in words)))
 
 
 def told(parts: list[list[str]]) -> int:
     """Returns:
-        How often a title, a message or a body given to git or gh talks of gh.
+        How often a title, a message or a body given to git or gh talks of
+        gh; one that is only its name or read as a command already counts as
+        a call.
     """
-    return sum(len(MENTION.findall(after)) for part in parts if "git" in part or any(map(is_gh, part)) for flag, after in itertools.pairwise(part) if flag in TEXT_FLAGS)
+    texts = [text for part in parts for text in behind(part, (GIT_TEXT if "git" in part else GH_TEXT).fullmatch) if text not in inner(part) and ("git" in part or any(map(is_gh, part)))]
+    return sum(len(MENTION.findall(text)) for text in texts if not is_gh(text))
+
+
+def known_late(parts: list[list[str]], calls: list[tuple[list[str], list[str]]]) -> bool:
+    """Args:
+        calls: per gh its simple command and what follows it.
+
+    Returns:
+        Whether a call is unclear(), or gh api takes its address from a
+        variable while one is set that says merge.
+    """
+    kept = any(ASSIGNED.match(word) and "merge" in word for part in parts for word in part)
+    return any(itertools.starmap(unclear, calls)) or (kept and any(words[:1] == ["api"] and "$" in "".join(words) for _, words in calls))
+
+
+def by_address(part: list[str]) -> bool:
+    """Returns:
+        Whether the command asks GitHub's API by its address for what may be
+        a merge.
+    """
+    return any("api.github.com" in word for word in part) and any(map(API.search, part))
 
 
 def refuse_unread(command: str, parts: list[list[str]]) -> None:
     """Args:
-        parts: commands() of the command.
+        parts: commands() of the command, each named_last().
 
     Raises:
         ValueError: the command may merge where no gate reads it, as it
             names gh more often than its words call it.
     """
-    if any(any("api.github.com" in word for word in part) and any(map(API.search, part)) for part in parts):
+    if any(map(by_address, parts)):
         raise ValueError("nobody can gate a merge through the address of GitHub's API; use gh pr merge")
+    if mentions(command) and (any(map(waiting, parts)) or runs_printed(command)):
+        raise ValueError("a shell runs what its input or another command prints here; write the merge as a command of its own")
     calls = [(part, part[index + 1:]) for part in parts for index, word in enumerate(part) if is_gh(word)]
-    if any(itertools.starmap(unclear, calls)):
+    if known_late(parts, calls):
         raise ValueError("what follows gh is known only once the row runs; write the call out")
     if mentions(command) > len(calls) + told(parts):
         raise ValueError("the merge gate cannot read every gh call of this row; write each as a command of its own, and a long text into a file")
@@ -212,7 +401,7 @@ def targets(command: str) -> list[Merge]:
         Every merge of a pull request in command; raises ValueError when one
         cannot be read or does not name its repository.
     """
-    parts = list(commands(command))
+    parts = [named_last(part) for part in commands(command, list)]
     refuse_unread(command, parts)
     found = [merge_of(words) for part in parts for words in calls_of_gh(part)]
     return [merge for merge in found if merge is not None]
@@ -226,27 +415,22 @@ def suspicious(command: str) -> bool:
     return "operator.py" in text and ("merge" in text or MENTION.search(text) is not None)
 
 
-def row_of(part: list[str]) -> Iterator[str]:
+def kept_aside(command: str) -> bool:
     """Returns:
-        What stands behind the command flag of an `add`, whatever stands for
-        operator.py.
+        Whether a variable set beside the rows, not inside one, keeps a call
+        of gh.
     """
-    start = part.index("add") if "add" in part else len(part)
-    for word, after in itertools.pairwise([*part[start:], ""]):
-        flag, joined, value = word.partition("=")
-        if ROW_FLAG.fullmatch(flag):
-            yield value if joined else after
+    return any(ASSIGNED.match(word) and MENTION.search(word) for part in commands(command, without_rows) for word in part)
 
 
 def merge_rows(command: str) -> list[str]:
     """Returns:
-        The command of every row that command adds; raises ValueError when it
-        stands somewhere else, or when it holds a variable while another one
-        keeps a call of gh.
+        The command of every row an `add` in command brings, whatever stands
+        for operator.py; raises ValueError when it stands somewhere else, or
+        when it holds a variable while one is kept_aside().
     """
-    parts = list(commands(command))
-    rows = [row for part in parts for row in row_of(part)]
-    aside = any(ASSIGNED.match(word) and MENTION.search(word) for part in parts for word in part)
+    rows = [row for part in commands(command, list) if "add" in part for row in behind(part[part.index("add"):], ROW_FLAG.fullmatch)]
+    aside = kept_aside(command)
     if any(SOMEWHERE_ELSE.fullmatch(row) or (aside and "$" in row) for row in rows):
         raise ValueError("the command of the row stands in a variable or another file; write it out, so the merge gate can read it")
     return rows

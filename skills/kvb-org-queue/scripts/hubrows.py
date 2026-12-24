@@ -98,6 +98,18 @@ def approval_steps(command: str, watch: ModuleType) -> bool:
         return False
 
 
+def learned_gb(kind: str, kinds: dict[str, dict]) -> int | None:
+    """Args:
+        kinds: the kind map of history.learn().
+
+    Returns:
+        What the rows of OPERATOR_KIND took of the disk, for the next one, as
+        its script is nearly always a new one; None for every other kind and
+        while that one is not learned.
+    """
+    return kinds[kind]["need_gb"] if kind == OPERATOR_KIND and kind in kinds else None
+
+
 def seeded(entry: dict, aliases: tuple[str, ...], signatures: dict, kinds: dict, history: ModuleType, light: str) -> dict[str, float] | None:
     """Args:
         entry: a waiting queue entry whose kind history.footprint() does not

@@ -15,7 +15,7 @@
     {"name": "infinito-nexus/gui", "lock": true, "invite": true, "bots": ["infinito-nexus-gui-updater[bot]"], "robots": ["refs/heads/chore/i18n-autotranslate"], "tags": [], "guard": {"kind": "code-owner"}},
     {"name": "infinito-nexus/i8-role-slides", "lock": true, "invite": true, "bots": [], "robots": [], "tags": ["refs/tags/v*"]},
     {"name": "infinito-nexus/security", "lock": true, "invite": false, "bots": [], "robots": [], "tags": []},
-    {"name": "infinito-nexus/core", "lock": true, "invite": true, "bots": ["infinito-nexus-merger[bot]"], "robots": [], "tags": [], "guard": {"kind": "code-owner"}},
+    {"name": "infinito-nexus/core", "lock": true, "invite": true, "bots": ["infinito-nexus-merger[bot]", "infinito-nexus-updater[bot]"], "robots": ["refs/heads/chore/lifecycle-wave-*"], "tags": [], "guard": {"kind": "code-owner"}},
     {"name": "kevinveenbirkenbach/weather", "lock": true, "invite": true, "bots": [], "robots": [], "tags": []},
     {"name": "kevinveenbirkenbach/passledger", "lock": true, "invite": true, "bots": [], "robots": [], "tags": []},
     {"name": "infinito-nexus/movie", "lock": true, "invite": true, "bots": [], "robots": [], "tags": []}

@@ -8,9 +8,8 @@ import shutil
 import subprocess
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock, skipUnless
 
 import hub_support
 import inotify_usage
@@ -58,7 +57,7 @@ def fake_proc(root: Path) -> Path:
     return proc
 
 
-class TestSampler(unittest.TestCase):
+class TestSampler(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -87,7 +86,7 @@ class TestSampler(unittest.TestCase):
         self.assertEqual(json.loads(json.dumps(row))["inotify_holders"][0]["name"], "claude")
 
 
-class TestHub(unittest.TestCase):
+class TestHub(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -137,7 +136,7 @@ class TestHub(unittest.TestCase):
         self.assertIn("not installed yet", refused)
 
 
-class TestScript(unittest.TestCase):
+class TestScript(TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
@@ -191,6 +190,7 @@ const vm = require("vm");
 const [dir, raw] = process.argv.slice(1);
 const data = JSON.parse(raw);
 El.prototype.removeAttribute = function remove(name) { delete this.attrs[name]; };
+Object.defineProperty(El.prototype, "textContent", {...Object.getOwnPropertyDescriptor(El.prototype, "textContent"), set(value) { this.replaceChildren(String(value)); }});
 Object.defineProperty(El.prototype, "classList", {configurable: true, get() { const node = this; return {contains: () => false, toggle: () => {}}; }});
 const calls = {signed: [], sent: []};
 const context = vm.createContext({
@@ -226,16 +226,18 @@ const Panel = context.MachinePanel;
   const missing = Panel.limitReading(Panel.LIMITS[0], {});
   const unready = {...data, inotify_ready: false, inotify_choices: []};
   console.log(JSON.stringify({gauges, shown, options, before, staged, signed: calls.signed, sent: calls.sent, missing,
+    busiest: view.dom.busiest.textContent, live: Panel.live(data).busiest,
     choices: Panel.watchChoices({inotify_choices: [524288, 8388608], inotify_watches_max: 4194304}), unchanged: Panel.changes(data, Panel.initial(data)),
     instancesTip: Panel.limitReading(Panel.LIMITS[1], data).tip, unready: Panel.watchChoices(unready)}));
 })();
 """
 DATA = {"t": 1_800_000_000, "inotify_watches": 1004083, "inotify_watches_max": 4194304, "inotify_instances": 105, "inotify_instances_max": 8192, "inotify_ready": True, "inotify_choices": WATCH_LIMITS,
-        "inotify_holders": [{"name": "code-oss", "watches": 605112}, {"name": "claude", "watches": 231411}, {"name": "node", "watches": 9}], "epp": "default", "epp_choices": ["default"], "epp_ready": True}
+        "inotify_holders": [{"name": "code-oss", "watches": 605112}, {"name": "claude", "watches": 231411}, {"name": "node", "watches": 9}], "epp": "default", "epp_choices": ["default"], "epp_ready": True,
+        "busiest": [{"name": "claude", "cpu": 12.4}, {"name": "<b>x</b>", "cpu": 5}]}
 
 
-@unittest.skipUnless(shutil.which("node"), "no node")
-class TestPanel(unittest.TestCase):
+@skipUnless(shutil.which("node"), "no node")
+class TestPanel(TestCase):
     @classmethod
     def setUpClass(cls):
         done = subprocess.run(["node", "-e", PROBE, str(TEMPLATES), json.dumps(DATA)], capture_output=True, text=True, timeout=60, check=False)
@@ -253,6 +255,10 @@ class TestPanel(unittest.TestCase):
     def test_the_watch_gauges_tooltip_names_the_top_three_holders_by_process_name(self):
         self.assertTrue(self.data["gauges"][0][4].endswith("top holders: code-oss 605112, claude 231411, node 9"), self.data["gauges"][0][4])
         self.assertNotIn("top holders", self.data["instancesTip"])
+
+    def test_the_panel_names_the_busiest_programs_outside_the_queue_also_while_a_control_stages_a_change(self):
+        self.assertEqual(self.data["busiest"], "Outside the queue: claude 12 %, <b>x</b> 5 %")
+        self.assertEqual(self.data["live"], DATA["busiest"])
 
     def test_negative_control_a_sample_without_the_fields_shows_a_dash_and_no_fill(self):
         self.assertEqual(self.data["missing"], {"used": None, "max": None, "share": 0, "text": "–", "tip": machine_tip()})
@@ -277,4 +283,4 @@ def machine_tip() -> str:
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

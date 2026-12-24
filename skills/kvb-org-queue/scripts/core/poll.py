@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import copy
 import functools
+import itertools
 import sys
 import time
 from dataclasses import dataclass, field, replace
@@ -264,7 +265,7 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     own["trace"] = steps[entry_id]
     if verdicts[entry_id] is None:
         granting.append(True)
-        ahead = list(verdicts)[:list(verdicts).index(entry_id)]
+        ahead = dict(itertools.takewhile(lambda told: told[0] != entry_id, verdicts.items()))
         given, verdicts[entry_id], outcome.shrunk = claimed(cfg, view["entries"], own, ahead, budget_of(cfg, kinds))
         if verdicts[entry_id] is not None:
             granting.clear()

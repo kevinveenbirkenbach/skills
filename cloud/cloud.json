@@ -17,11 +17,13 @@
     "kvb-code-review/scripts/review_memory.py",
     "kvb-code-review/scripts/review_own.py",
     "kvb-code-review/scripts/review_pins.py",
+    "kvb-code-review/scripts/review_push.py",
     "kvb-code-review/scripts/review_run.py",
     "kvb-code-review/scripts/review_scope.py",
     "kvb-code-review/scripts/review_stamp.py",
     "kvb-code-review/scripts/review_store.py",
     "kvb-code-review/scripts/review_tiers.py",
+    "kvb-code-review/scripts/review_vars.py",
     "kvb-code-review/scripts/review_words.py",
     "kvb-code-review/scripts/waivers.py",
     "kvb-code-review/tiers.md",
@@ -34,7 +36,6 @@
     "kvb-org-parallel/scripts/cloudpulls.py",
     "kvb-org-parallel/scripts/cloudshare.py",
     "kvb-org-parallel/scripts/cloudstat.py",
-    "kvb-org-parallel/scripts/cloudtalk.py",
     "kvb-org-parallel/scripts/rulesets.py"
   ],
   "carry": [

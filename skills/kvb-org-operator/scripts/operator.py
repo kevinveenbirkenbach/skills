@@ -1902,7 +1902,8 @@ def cmd_remind(rasci: ModuleType, _: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("add")
+    # Exception: the review hook reads the full names of the flags, so a row with --comm would go past it.
+    p = sub.add_parser("add", allow_abbrev=False)
     p.add_argument("slug")
     for flag in ("--dir", "--reason", "--check", "--recommended", "--session", "--sid", "--not-before", "--not-after", "--after-check", "--after", "--kind", "--handover"):
         p.add_argument(flag)

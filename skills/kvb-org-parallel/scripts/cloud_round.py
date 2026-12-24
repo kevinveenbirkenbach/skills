@@ -56,12 +56,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_door as door
-from cloudlanes import NAMED, OWN_BRANCH, matched
+from cloudlanes import NAMED, matched
+from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
 
 LEAKS = Path(__file__).resolve().parents[2] / "kvb-check-leaks" / "scripts" / "leaks.py"
 CONFIG = Path.home() / ".claude.json"
 CACHE = Path.home() / ".cache"
-BRIEF_BYTES = 6144
 START_SECONDS = door.STARTING
 END_SECONDS = 10
 LOCK_SECONDS = 10
@@ -69,8 +69,8 @@ NOTE_LINES = 30
 NOTE_CHARS = 300
 SCREEN = struct.pack("HHHH", 50, 200, 0, 0)
 FIELDS = {
-    "topic": re.compile(r"[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*(?<!\.lock)"),
-    "branch": re.compile(rf"(?!.*\.lock(?:/|$)){OWN_BRANCH}"),
+    "topic": re.compile(OWN_TOPIC),
+    "branch": re.compile(OWN_BRANCH),
     "repository": re.compile(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+"),
     "base": re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9_/-]|\.(?!\.))*"),
     "model": re.compile(r"[a-z][a-z0-9.-]*"),

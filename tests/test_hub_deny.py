@@ -300,7 +300,7 @@ class TestHubDeny(HubCase):
         self.assertEqual(permission_hook.decision(signed, item, self.trust(), False), {"behavior": "deny", "message": f"{permission_hook.DENIED} Reason: run the gate"})
         long = permission_hook.decision(self.answer(signer, item, "post", "a\x1b[2Jb" + "x" * 3000), item, self.trust(), False)["message"]
         self.assertTrue(long.startswith(f"{permission_hook.DENIED} Reason: a?[2Jb"), long[:80])
-        self.assertLessEqual(len(long), len(permission_hook.DENIED) + 10 + permission_hook.REASON_LIMIT)
+        self.assertLessEqual(len(long), len(permission_hook.DENIED) + 10 + permission_hook.window_asks.REASON_LIMIT)
         fresh = self.answer(signer, item, "post", "run the gate")
         for name, answer, about in (
             ("no reason", {"status": "denied"}, item),

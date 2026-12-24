@@ -32,7 +32,7 @@
 #            (requirement 282), a system unit the root rows of make runner-check install, runs as kvb-runner
 #   hook    register the PermissionRequest hook in ~/.claude/settings.json,
 #            waiting the hub Settings' hook wait (else HOOK_TIMEOUT), and the
-#            same client as async PostToolUse, Stop, UserPromptSubmit and SubagentStop hook
+#            same client as async PostToolUse, PostToolUseFailure, Stop, UserPromptSubmit and SubagentStop hook
 #            and as SessionEnd hook, which close the session's cards in the
 #            hub, replacing an earlier entry, keeping everything else and the
 #            file mode, after a copy to settings.json.before-kvb-orchestrator-hook;
@@ -116,7 +116,7 @@ has_systemd() {
 # Args:
 #   settings file, marker every dropped hook command contains, then
 #   optionally the command, the PermissionRequest timeout and the timeout of
-#   the closing hooks (PostToolUse, Stop, UserPromptSubmit, SubagentStop, SessionEnd) to
+#   the closing hooks (PostToolUse, PostToolUseFailure, Stop, UserPromptSubmit, SubagentStop, SessionEnd) to
 #   append.
 # Exception: SessionEnd runs in the foreground, since Claude Code may exit
 # before an async hook ran.
@@ -128,7 +128,7 @@ from pathlib import Path
 path, (marker, *added) = Path(sys.argv[1]), sys.argv[2:]
 settings = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
 mode = path.stat().st_mode & 0o777 if path.exists() else 0o600
-events = {"PermissionRequest": ("*", False), "PostToolUse": ("*", True), "Stop": (None, True), "UserPromptSubmit": (None, True), "SubagentStop": (None, True), "SessionEnd": (None, False)}
+events = {"PermissionRequest": ("*", False), "PostToolUse": ("*", True), "PostToolUseFailure": ("*", True), "Stop": (None, True), "UserPromptSubmit": (None, True), "SubagentStop": (None, True), "SessionEnd": (None, False)}
 hooks = settings.setdefault("hooks", {})
 for event, (matcher, background) in events.items():
     entries = [entry for entry in hooks.get(event, []) if not any(marker in hook.get("command", "") for hook in entry.get("hooks", []))]

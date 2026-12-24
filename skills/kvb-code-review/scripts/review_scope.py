@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import glob
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,7 @@ ROOT = "root"
 GH_SECONDS = 30
 MAX_BYTES = 1024 * 1024
 BINARY = "binary"
+PLACES = re.compile(rb"^(?:index .*|@@ .*? @@)", re.MULTILINE)
 CATALOG = re.compile(r"^(?P<root>(?:.*/)?)locale/[^/]+/LC_MESSAGES/(?P<name>[^/]+)\.pot?$")
 ROOT_IDENTITY = {
     "GIT_AUTHOR_NAME": "kvb-code-review",
@@ -113,6 +115,18 @@ def remote(repo: Path) -> str:
     told = git(repo, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{name}").strip() if name else ""
     names = git(repo, "remote").split()
     return told if told in names else ORIGIN if ORIGIN in names else names[0] if len(names) == 1 else ""
+
+
+def push_url(repo: Path, name: str | None) -> str:
+    """Args:
+        name: a remote, None for the one the branch pushes to by itself.
+
+    Returns:
+        Where a push there goes; the name itself for a remote the repository
+        does not know.
+    """
+    wanted = name if name else remote(repo)
+    return git(repo, "remote", "get-url", "--push", wanted).strip() if wanted in git(repo, "remote").split() else wanted
 
 
 def address(url: str) -> str:
@@ -330,10 +344,13 @@ def branch(repo: Path) -> str | None:
 
 
 def patch_id(repo: Path, scope: Scope) -> str:
-    patch = git_bytes(repo, ["diff", *diff_args(scope)], None)
-    if not patch.strip():
-        return ""
-    return git_bytes(repo, ["patch-id", "--stable"], patch).decode().split()[0]
+    """Returns:
+        A digest of the change without PLACES, so it stays the same when the
+        change moves onto another base; "" for no change.
+    """
+    patch = git_bytes(repo, ["diff", "--binary", *diff_args(scope)], None)
+    # Exception: git patch-id skips white space, so a line of Python moved into another block would keep its answers.
+    return hashlib.sha256(PLACES.sub(b"", patch)).hexdigest() if patch.strip() else ""
 
 
 def trees(repo: Path, base: str, head: str, published: list[str]) -> list[str]:
@@ -383,6 +400,10 @@ def line_text(repo: Path, blob: str, line: int | None) -> str:
 
 def tree(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD^{tree}").strip()
+
+
+def tree_of(repo: Path, name: str) -> str:
+    return git(repo, "rev-parse", "--verify", "--end-of-options", f"{name}^{{tree}}").strip()
 
 
 def dirty(repo: Path) -> bool:

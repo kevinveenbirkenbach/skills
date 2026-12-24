@@ -95,7 +95,7 @@ class TestWantedOfABusyHub(PrDiffCase):
 
 class TestAskOnAPullRequest(PrDiffCase):
     def test_an_ask_waits_for_the_diff_of_the_pull_request_it_names_unless_it_reads_or_comments(self):
-        commands = {VIEW: False, "gh pr view 7 -R c/d --json mergeable": False, "gh pr comment 7 -R c/d --body 'read (all) of it; thanks'": False, "gh pr comment 7 -R c/d --body \"$(cat x)\"": True, "gh pr comment 7 -R c/d --body x && git push": True,
+        commands = {VIEW: False, "gh pr view 7 -R c/d --json mergeable": False, "gh pr comment 7 -R c/d --body 'read (all) of it; thanks'": False, "gh pr comment 7 -R c/d --body \"$(cat x)\"": True, "gh pr comment 7 -R c/d -F x": True, "gh pr comment 7 -R c/d --body-file=x": True, "gh pr comment 7 -R c/d '-F' x": True, "gh pr comment 7 -R c/d --body''-file x": True, "gh pr comment 7 -R c/d --body 'use -F here'": False, "gh pr comment 7 -R c/d --body x && git push": True, "gh pr comment 7 -R c/d --body 'thanks\n@dependabot recreate'": True, "gh pr comment 7 -R c/d ?Fnote.md": True, "gh pr comment 7 -R c/d --body 'why?'": False,
                     "gh pr checkout 7 -R c/d && git push origin HEAD:main": True, "gh pr review 7 -R c/d --approve": True, "gh pr mer\"\"ge 7 -R c/d": True, MERGE: True, f"{VIEW} && {MERGE}": True, "gh api graphql -f query='mutation{enablePullRequestAutoMerge}' # c/d#7": True}
         asked = [self.create_ask({**ASK, "command": command}) for command in commands]
         cards = self.cards()

@@ -106,8 +106,10 @@ class TestRow(Fixture):
         council.mkdir()
         sessions.mkdir(parents=True)
         (sessions / "s1.json").write_text('{"sessionId": "s1", "name": "One"}', encoding="utf-8")
+        python = Path(sys.executable).resolve()
+        loose = [python] if os.access(python, os.W_OK) or os.access(python.parent, os.W_OK) else []
         added = subprocess.run(
-            [sys.executable, str(OPERATOR), *words[2:], "--pin", f"{self.pkgmgr}={digest(self.pkgmgr)}"],
+            [sys.executable, str(OPERATOR), *words[2:], *(part for path in (self.pkgmgr, *loose) for part in ("--pin", f"{path}={digest(path)}"))],
             env={**self.env, "AGENTS_COUNCIL_ROOT": str(council), "CLAUDE_CODE_SESSION_ID": "s1"}, capture_output=True, text=True, check=False,
         )
         self.assertEqual(added.returncode, 0, added.stderr)

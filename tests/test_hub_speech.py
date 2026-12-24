@@ -254,9 +254,8 @@ class TestHubSpeech(HubCase):
 
 
 class TestSpeechImage(unittest.TestCase):
-    def test_the_hub_has_a_cpu_limit_and_never_swaps(self):
+    def test_the_hub_never_swaps(self):
         service = yaml.safe_load((HUB / "compose.yml").read_text(encoding="utf-8"))["services"]["hub"]
-        self.assertGreater(service["cpus"], engines.TTS_CORES)
         self.assertEqual(service["memswap_limit"], service["mem_limit"])
 
     def test_every_directory_a_chmod_without_search_bit_creates_is_opened_again(self):

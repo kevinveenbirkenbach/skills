@@ -92,11 +92,6 @@ FLOW = """(async () => {@HELPERS@
       seen[id].pages = await seeFiles();
       key("d");
     } else {
-      key("d");
-      seen[id].sheet = Boolean(await until(() => document.querySelector(".sheet-box .rule-request"), 3000));
-      document.querySelector(".sheet-box .sheet-head button").click();
-      await sleep(200);
-      seen[id].stayed = card() && card().dataset.card === id;
       key("a");
       const feedback = await until(() => document.querySelector(".sheet-box .match-feedback"), 3000);
       feedback.value = "too broad";
@@ -165,7 +160,7 @@ class TestMatchWaiting(HubCase):
         self.assertEqual(seen[ask]["pages"], [0], found)
         self.assertEqual((seen[PICK]["options"], seen[PICK]["acts"]["Accept"], seen[PICK]["acts"]["Reject"]), (["Merge now", "Wait"], False, False), found)
         self.assertEqual((seen[choice]["acts"]["Accept"], seen[choice]["acts"]["Reject"], seen[choice]["refused"]), (True, True, True), found)
-        self.assertEqual((seen[rule]["rule"], seen[rule]["sheet"], seen[rule]["stayed"]), (True, True, True), found)
+        self.assertEqual((seen[rule]["rule"], seen[rule]["acts"]["Accept"], seen[rule]["acts"]["Reject"]), (True, False, False), found)
         expected = [[PICK, "accept", "Accept: Wait"], [ask, "accept", "Accept"], [choice, "accept", "Accept: Merge now"], [rule, "reject", "Reject"]]
         self.assertEqual(sorted(found["rows"]), sorted(expected), found)
         self.assertFalse(found["wide"], found)

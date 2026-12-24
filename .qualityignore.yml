@@ -98,3 +98,30 @@
 - rule: clean.folder-items
   paths: ["skills/kvb-org-parallel/scripts"]
   reason: cloud_brief.py is one file too many; hub and rows name the others by path, so they move into subfolders together with the folders of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
+- rule: clean.clones
+  paths: ["tests"]
+  reason: the hub and browser tests repeat their imports, their set-up and the steps that open a page; moving those blocks into the shared kits is a step of its own right after the release, issue 40 (the operator decides it with the approval card of this commit, 2026-12-24)
+- rule: clean.clones
+  paths:
+    - cloud/agent/memory.py
+    - orchestrator/client/signing.py
+    - orchestrator/kvb_orchestrator/asking.py
+    - orchestrator/kvb_orchestrator/cloudasking.py
+    - orchestrator/kvb_orchestrator/galaxy/deploys.py
+    - orchestrator/templates/page-deny.js
+    - orchestrator/templates/page-leafpager.js
+    - orchestrator/templates/page-machine-controls.js
+    - orchestrator/templates/page-machine.js
+    - orchestrator/templates/page-reject.js
+    - orchestrator/templates/page-rooms.js
+    - orchestrator/templates/page-rowcolumns.js
+    - orchestrator/templates/page-rows.js
+    - skills/kvb-ci-tend/scripts/tend.py
+    - skills/kvb-org-queue/scripts/core/signatures.py
+  reason: ten pairs of short blocks that were written side by side on the hub line v0.4.0; they are folded into one place each together with the split of requirement 467, issue 40 (the operator decides it with the approval card of this commit, 2026-12-24)
+- rule: legal.foreign-origin
+  paths: ["docs/requirements/445-sky-and-ground.md"]
+  reason: three sentences name the terms under which a weather service may be used; no licence text and no code is taken over (the operator decides it with the approval card of this commit, 2026-12-24)
+- rule: legal.foreign-copyright
+  paths: ["tests/test_check_legal.py"]
+  reason: made-up copyright lines are what the licence check is tested with; no holder of them has written anything here (the operator decides it with the approval card of this commit, 2026-12-24)

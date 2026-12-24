@@ -439,11 +439,10 @@ def cmd_hook(_args: argparse.Namespace) -> int:
     if step is not None:
         print(f"kvb-code-review: an agent never runs approval.py {step} itself; hand it over as an operator row (operator.py run drops the session), a commit ask is rewritten by the permission hook", file=sys.stderr)
         return REFUSED
-    for directory, pushed in review_stamp.pushed_rows(command if isinstance(command, str) else ""):
-        reason = review_stamp.refusal(directory, pushed)
-        if reason is not None:
-            print(f"kvb-code-review: {reason}; review {directory} with kvb-code-review or get the operator's signed waiver first", file=sys.stderr)
-            return REFUSED
+    reason = review_stamp.refused(command if isinstance(command, str) else "")
+    if reason is not None:
+        print(f"kvb-code-review: {reason}", file=sys.stderr)
+        return REFUSED
     return OK
 
 

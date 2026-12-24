@@ -3,10 +3,9 @@ from __future__ import annotations
 import json
 import tempfile
 import time
-import unittest
 from datetime import datetime
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 from docker_support import docker_status
 from hub_case import HubCase
@@ -46,7 +45,7 @@ def room(view: dict, sample: dict, containers: dict) -> dict:
     return citadel.engine_room(view, sample, containers)
 
 
-class TestEngineRoom(unittest.TestCase):
+class TestEngineRoom(TestCase):
     def test_a_sample_with_n_cores_yields_n_furnaces_from_the_least_to_the_most_flame(self):
         furnaces = room(MACHINE, SAMPLE, board([]))["furnaces"]
         self.assertEqual([(furnace["core"], furnace["load"]) for furnace in furnaces], [(core["core"], core["load"]) for core in SAMPLE["cores"]])
@@ -117,7 +116,7 @@ class TestEngineRoom(unittest.TestCase):
         self.assertIsNone(room({**MACHINE, "cpu": None}, {}, board([]))["smoke"])
 
 
-class TestCitadelReadings(unittest.TestCase):
+class TestCitadelReadings(TestCase):
     def test_the_archive_counts_the_audit_rows_since_local_midnight_in_the_store(self):
         now = time.time()
         start = datetime.fromtimestamp(now).replace(hour=0, minute=0, second=0, microsecond=0).timestamp()
@@ -203,4 +202,4 @@ class TestCitadelRoute(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

@@ -85,21 +85,6 @@ class TestLevels(unittest.TestCase):
 
 
 class TestDestination(unittest.TestCase):
-    def test_the_push_command_and_branch_name_the_occasion(self):
-        cases = [
-            ("git push --no-verify origin 1a2b:refs/heads/master", "feature/x", tiers.MERGE),
-            ("git push origin master", "feature/x", tiers.MERGE),
-            ("git push origin HEAD:refs/heads/feature/x", "master", tiers.PUSH),
-            ("git push --follow-tags", "feature/x", tiers.RELEASE),
-            ("git push origin v1.2.0:refs/tags/v1.2.0", "master", tiers.RELEASE),
-            ("gipsn", "master", tiers.MERGE),
-            ("gipsn", "feature/x", tiers.PUSH),
-            ("", "master", tiers.MERGE),
-        ]
-        for command, branch, occasion in cases:
-            with self.subTest(command=command, branch=branch):
-                self.assertEqual(tiers.occasion_of(command, branch, "master"), occasion)
-
     def test_a_stamp_covers_only_the_occasions_its_tier_allows(self):
         cases = [
             ({"tier": tiers.SMALL, "occasion": tiers.PUSH}, tiers.PUSH, True),
@@ -230,6 +215,8 @@ class TestReviewCli(unittest.TestCase):
             f"operator.py add --dir /w --check manual --command 'python3 {client} tree-commit --dir /w --tree t --parent p --branch main --message eA=='": "tree-commit",
             f"operator.py add --dir /w --check manual --command='python3 {client} tree-commit --dir /w'": "tree-commit",
             f"python3 {client} request --port 1 --title t": None,
+            f"operator.py add --dir /w --command 'make test'; flock /x --command 'python3 {client} push --worktree /w'": "push",
+            f"operator.py add --dir /w --command 'make test'&&python3 {client} push --worktree /w": "push",
         }
         self.assertEqual({command: review_stamp.direct_step(command) for command in cases}, cases)
         script = self.root / "skills" / "kvb-code-review" / "scripts" / "review_hook.py"

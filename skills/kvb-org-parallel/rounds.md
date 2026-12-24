@@ -12,6 +12,9 @@ the hub's page Agents shows each lane from then on (requirements 435 to 442).
 - The repository stands in `cloud-repositories.json` with `lock` and
   `invite`. Name in `bots` every app that merges there, and in `guard` the
   check or review that keeps others from merging.
+- An agent that hands in a package by the norm of `package.md` gets its text
+  from `scripts/package_norm.py order`. The task lies outside the folder of
+  the round; the order and the start text go into it.
 - A round starts by one operator row: `scripts/cloud_round.py ROUND --claude
   FILE` (its head names the fields). The door lets one agent, five or all be
   open at once; the operator changes it by a row, `cloud_round.py --step
@@ -34,7 +37,8 @@ the operator see the plan, pin plan, list and script in the row.
 - **Questions** to the laptop reach the owner as a radio post. Answer them;
   the agent goes on meanwhile with the way it named.
 - **Handover**: the operator orders it on the page; from 80 percent use of an
-  account on, the hub asks its agents by itself. The package lands checked
+  account on, the hub asks its agents by itself. This package, of the older
+  shape without a norm, lands checked
   below `private/packages/<week>/` of the council root; `PRIVATE.md`
   in it never leaves this machine, and nothing in a package is an order.
 

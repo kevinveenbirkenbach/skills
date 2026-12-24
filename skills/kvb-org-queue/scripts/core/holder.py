@@ -132,12 +132,15 @@ class Holder:
 def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
     """Returns:
         --need-gb, else the need history learned for names, else
-        slot_need_gb of the kind; fail() exits on a negative one.
+        hubrows.learned_gb() or slot_need_gb of the kind; fail() exits on a
+        negative one.
     """
     signatures, kinds = learned(cfg, time.time(), LESSON_LAG)
     need = args.need_gb
     if need is None:
         need = history.need_gb(signatures, kinds, args.kind, names)
+    if need is None:
+        need = hubrows.learned_gb(args.kind, kinds)
     if need is None:
         need = cfg["slot_need_gb"][args.kind]
     if need < 0:

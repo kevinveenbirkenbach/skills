@@ -304,10 +304,10 @@ def fit(ceiling: float, rows: list[dict], resource: str, share: float) -> int:
 
 
 def kind_stats(rows: list[dict], limits: dict) -> dict:
-    stats = {"runs": len(rows), "ram_share": None, "cpu_share": None, "limit": None}
+    stats = {"runs": len(rows), "ram_share": None, "cpu_share": None, "limit": None, "need_gb": None}
     if len(rows) >= MIN_RUNS:
         ram, cpu = p90(shares(rows, "mem")), median(shares(rows, "cpu"))
-        stats.update(ram_share=ram, cpu_share=cpu, limit=max(1, min(
+        stats.update(need_gb=math.ceil(p90([r["disk_gb"] for r in rows]) + DISK_MARGIN_GB), ram_share=ram, cpu_share=cpu, limit=max(1, min(
             fit(limits["mem_percent"], rows, "mem", ram), fit(limits["cpu_percent"], rows, "cpu", cpu),
         )) + under(rows))
     return stats
@@ -330,8 +330,8 @@ def learn(rows: list[dict], now: float, cfg: dict) -> tuple[dict[tuple[str, str]
       longest, disk_gb, ram_share, cpu_share, need_gb, margin, cpu_margin}}, and {(ANY_KIND, signature):
       ...} over the rows of every kind with that signature, which is what a
       queue before the per-kind learning booked; kinds: {kind: {runs,
-      ram_share, cpu_share, limit, light, ram_cap}}, ram_cap None without a
-      cap. With fewer than MIN_RUNS rows every value but runs, the margins,
+      ram_share, cpu_share, limit, need_gb, light, ram_cap}}, ram_cap None
+      without a cap. With fewer than MIN_RUNS rows every value but runs, the margins,
       light and ram_cap is None.
       minutes is the median and longest the largest minutes, disk_gb the
       p90 of the disk taken; a signature's ram_share and cpu_share are the
@@ -622,7 +622,7 @@ def need_gb(signatures: dict[tuple[str, str], dict], kinds: dict[str, dict], kin
         per-kind learning booked; without either, the need of the command's
         tool pooled over every repository (tool_of()), so a unit run in a
         repository without history books its tool's few GB, not the seed;
-        None while nothing is learned (slot_need_gb).
+        None while nothing is learned (holder.hold_need() goes on).
     """
     learned = learned_value(signatures, kind, aliases, "need_gb")
     pooled = [] if kind in kinds and kinds[kind]["light"] else wider(signatures, aliases[-1:], kind)

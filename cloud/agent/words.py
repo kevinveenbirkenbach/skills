@@ -20,7 +20,7 @@ import talk
 
 DONE, SILENT, REFUSED, STOPPED = 0, 1, 2, 3
 TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
-BRANCH = re.compile(r"(?:feature|fix|update|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*)+(?<!\.lock)")
+BRANCH = re.compile(r"(?!chore/(?:lifecycle-wave-|i18n-autotranslate))(?:feature|fix|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*(?<!\.lock))+")
 DUTY = ("kvb-code-review", "kvb-check-security", "kvb-code-clean", "kvb-check-legal", "kvb-create-requirement")
 ASKS = ("money", "access", "delete", "public-name", "risk")
 RESULTS = ("clean", "open", "not-needed")
@@ -111,7 +111,7 @@ def spelled(args: argparse.Namespace) -> None:
     if not TOPIC.fullmatch(args.topic):
         raise door.Refused("a topic holds small letters, digits and dashes")
     if not BRANCH.fullmatch(args.branch):
-        raise door.Refused("a branch begins with feature/, fix/, update/, chore/, documentation/ or agent/ and goes on in small letters")
+        raise door.Refused("a branch begins with feature/, fix/, chore/, documentation/ or agent/, goes on in small letters and is no name of a robot")
 
 
 def opened(agent: lane.Lane, args: argparse.Namespace) -> int:

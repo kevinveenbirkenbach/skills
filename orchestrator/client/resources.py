@@ -5,8 +5,7 @@
         vram_total} | {name, asleep: true}], queue: {waiting, active, head,
         hung, jobs}, psi_some, psi_full, swap_out_mb_min, temp_c,
         throttle_pct, clock_mhz, clock_max_mhz, throughput_pct, cores, epp,
-        epp_choices, epp_script, inotify_*}; t in epoch seconds, used,
-        total and vram in bytes, cpu, ram, swap and util in percent, load the
+        epp_choices, epp_script, inotify_*, busiest}; t in epoch seconds, used, total and vram in bytes, cpu, ram, swap and util in percent, load the
         1-minute load average, a GPU named by its PCI address. head is {id,
         kind, waited_s, reason} of the first waiting row of one `queue.py
         list --json` run per sample, hung the ids of its active rows whose
@@ -24,7 +23,7 @@
         name, requirement 308), throttle_pct throttle_since(), clock_mhz,
         clock_max_mhz, throughput_pct and cores cpuclock.clock_since() (314, 396), swap_total the SwapTotal of /proc/meminfo in KiB, epp and
         epp_choices epp_of(), epp_script epp_script() of the operator
-        scripts install, inotify_* inotify_usage.usage() of this user (418); each None where its file is missing, every
+        scripts install, inotify_* inotify_usage.usage() of this user (418), busiest outsiders.busiest(); each None where its file is missing, every
         file read world-readable, so the unit needs no root. An NVIDIA GPU
         whose PCI runtime_status is not active is recorded asleep, and
         nvidia-smi is not run for it; an awake one nvidia-smi gives no
@@ -109,6 +108,7 @@ from pathlib import Path
 import cpuclock
 import inotify_usage
 import opscripts
+import outsiders
 import queue_live
 import thermaltrack
 import usage_tags as tags
@@ -690,11 +690,9 @@ def queue_mean(rows: list[dict]) -> dict:
 
 def mean_row(start: int, width: int, rows: list[dict]) -> dict:
     """Returns:
-        The mean of rows in the bucket of width seconds at start, each row
-        weighted by weight(): per mount and per GPU the mean of the rows that
-        list it, a GPU asleep in every row stays asleep, cores None as no mean
-        keeps a core; the last row's thermaltrack.last() fields; span the
-        seconds the rows sampled together, width the bucket's.
+        The weight()ed mean of rows in the bucket of width seconds at start, per mount and per GPU of the rows
+        that list it: a GPU asleep in every row stays asleep, cores is None as no mean keeps a core, the last
+        row's thermaltrack.last() fields stay, span is the seconds the rows sampled together.
     """
     host = {key: average([(weight(row), row.get(key)) for row in rows], digits) for key, digits in HOST_DIGITS}
     gpu_rows = [gpu_mean(name, readings) for name, readings in grouped(listed(rows, "gpus"), "name").items()]
@@ -1114,7 +1112,7 @@ def main() -> int:
     args.state.mkdir(parents=True, exist_ok=True)
     if args.command == "sample":
         row = {**sample(args.proc, args.sys, functools.partial(queue_state, args.council, args.queue, command), command, attempt, args.state, sensor(args.queue), opscripts.INSTALLED), **thermaltrack.track(args.sys, args.council, args.queue, args.fan_state)}
-        record(args.state, row, row["t"])
+        record(args.state, {**row, **outsiders.busiest((args.proc, args.state, args.council), time.time, (read_json, replace))}, row["t"])
     else:
         count_tokens(args.transcripts, args.council, args.state, time.time(), BUDGET)
     return 0

@@ -41,6 +41,9 @@ vm.runInNewContext(`
   toBack("release");
   matchOrder([card("b", 2), card("e", 5)]);
   out.skipped = ids();
+  matchView.order = [];
+  matchOrder([{...card("grey", 1), blocked: "runs", blocked_kind: "running"}, card("b", 2), {...card("dialog", 3), blocked: "there", blocked_kind: "claude"}]);
+  out.dialog = ids();
 `, sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
@@ -119,6 +122,9 @@ class TestReleaseCardLast(unittest.TestCase):
 
     def test_a_skipped_release_card_takes_new_cards_before_it_again(self):
         self.assertEqual(self.data["skipped"], "b,e,release")
+
+    def test_a_dialog_only_claude_can_answer_stands_first_as_its_agent_stands_still(self):
+        self.assertEqual(self.data["dialog"], "dialog,b,grey")
 
 
 if __name__ == "__main__":

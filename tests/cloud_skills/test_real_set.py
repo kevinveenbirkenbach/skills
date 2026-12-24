@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import ast
 import contextlib
 import io
 import json
@@ -70,6 +71,15 @@ class TestRealSet(unittest.TestCase):
             for name in BESIDE.findall(text) + (NEXT_DOOR.findall(text) if page.name == "cloud.md" else []):
                 with self.subTest(page=f"{page.parent.name}/{page.name}", names=name):
                     self.assertTrue((page.parent / name).exists())
+
+    def test_no_program_imports_a_neighbour_that_stays_on_the_laptop(self):
+        for script in self.skills.glob("*/scripts/**/*.py"):
+            beside = REPO_ROOT / "skills" / script.parent.relative_to(self.skills)
+            for node in ast.parse(script.read_text(encoding="utf-8")).body:
+                names = [node.module] if isinstance(node, ast.ImportFrom) and node.module else [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
+                for name in names:
+                    with self.subTest(script=script.relative_to(self.skills).as_posix(), name=name):
+                        self.assertTrue((script.parent / f"{name}.py").exists() or not (beside / f"{name}.py").exists())
 
     def test_the_programs_need_no_checkout_of_these_skills(self):
         calls = (("kvb-org-rasci/scripts/rasci.py", "set", "topic", "--objective", "a goal"), ("kvb-org-rasci/scripts/rasci.py", "set", "topic", "--status", "done"),

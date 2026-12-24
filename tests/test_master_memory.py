@@ -4,9 +4,8 @@ import importlib.util
 import os
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 MASTER = REPO_ROOT / "skills" / "kvb-cleanup" / "scripts" / "master.py"
@@ -20,7 +19,7 @@ def info(swap_used_mb: int, available_mb: int) -> dict[str, int]:
     return {"SwapTotal": 60000 * MB, "SwapFree": (60000 - swap_used_mb) * MB, "MemAvailable": available_mb * MB}
 
 
-class TestSwap(unittest.TestCase):
+class TestSwap(TestCase):
     def test_meminfo_reads_kibibyte_fields_as_bytes(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "meminfo"
@@ -54,7 +53,7 @@ class TestSwap(unittest.TestCase):
         self.assertNotIn("--command", words)
 
 
-class TestScratchOnTheRamDisk(unittest.TestCase):
+class TestScratchOnTheRamDisk(TestCase):
     def test_only_entries_that_may_go_are_offered_and_expire_deletes_them(self):
         old = [master.ramswap.Entry(Path("/scratch/big"), 9 * MB, 0.0, ""), master.ramswap.Entry(Path("/scratch/kept"), 5 * MB, 0.0, "holds a socket"), master.ramswap.Entry(Path("/scratch/small"), 2 * MB, 0.0, "")]
         with mock.patch.object(master.ramswap, "old", return_value=old):
@@ -77,7 +76,7 @@ class TestScratchOnTheRamDisk(unittest.TestCase):
         self.assertIn("rasci.json", warning)
 
 
-class TestPreparedCalls(unittest.TestCase):
+class TestPreparedCalls(TestCase):
     def test_only_calls_older_than_a_day_are_offered_and_removed(self):
         with tempfile.TemporaryDirectory() as base:
             folder = Path(base) / "tmp"
@@ -96,4 +95,4 @@ class TestPreparedCalls(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

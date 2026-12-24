@@ -5,9 +5,8 @@ import os
 import shutil
 import sys
 import tempfile
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import main, mock, skipUnless
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -261,7 +260,7 @@ def drawn_models(found: dict) -> dict[str, int]:
     return {name: triangles for holder in found["drawn"] for name, triangles in holder["models"]}
 
 
-@unittest.skipUnless(shutil.which("chromium") or "CHROMIUM" in os.environ, "no Chromium")
+@skipUnless(shutil.which("chromium") or "CHROMIUM" in os.environ, "no Chromium")
 class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
     def setUp(self):
         super().setUp()
@@ -352,4 +351,4 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

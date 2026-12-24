@@ -133,6 +133,19 @@ class TestReviewLevels(ReviewCase):
         self.ok("stamp", "--repo", str(self.repo), "--target", self.target)
         self.assertEqual(self.ok("status", "--repo", str(clone)).strip(), "review: clean")
 
+    def test_a_line_moved_into_another_block_reruns_the_diff_lenses(self):
+        change(self.repo, {"src/app.py": "if CHECKED:\n    guard()\n    act()\n"}, "guarded")
+        self.reviewed([])
+        self.assertEqual(self.lens("security")["status"], "cached")
+        change(self.repo, {"src/app.py": "if CHECKED:\n    guard()\nact()\n"}, "unguarded")
+        self.assertEqual(self.lens("security")["status"], "run")
+
+    def test_other_bytes_in_a_binary_file_rerun_the_diff_lenses(self):
+        change(self.repo, {"src/mark.bin": "\0one"}, "binary")
+        self.reviewed([])
+        change(self.repo, {"src/mark.bin": "\0two"}, "other bytes")
+        self.assertEqual(self.lens("security")["status"], "run")
+
 
 class TestStoreMigration(ReviewCase):
     def legacy(self) -> dict:

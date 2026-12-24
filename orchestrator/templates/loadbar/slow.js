@@ -36,7 +36,7 @@ const SlowRequests = (() => {
       }
     };
     load();
-    const again = h("button", {type: "button", class: "btn small", on: {click: load}}, "Refresh");
+    const again = iconBtn("bi-arrow-clockwise", "Refresh", "btn small soft", load, "Refresh: read the slow requests again");
     return h("section", {class: "card", "aria-label": "Slow requests"}, h("h3", {}, "Slow requests"), note, list, again);
   };
 

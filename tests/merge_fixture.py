@@ -8,9 +8,8 @@ import secrets
 import subprocess
 import tempfile
 import time
-import unittest
 from pathlib import Path
-from unittest import mock
+from unittest import TestCase, mock
 
 from fixture_rules import rules_dir
 from hub_support import GIT_ENV, ORIGIN, key
@@ -32,7 +31,7 @@ def config(name: str) -> str:
     return IDENTITY.get(name, "")
 
 
-class MergeFixture(unittest.TestCase):
+class MergeFixture(TestCase):
     """Attributes:
         repo: the working directory, a repository whose main merges side,
             the merge in progress with conf.txt resolved and staged as tree.
