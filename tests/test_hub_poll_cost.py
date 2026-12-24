@@ -33,13 +33,13 @@ const results = {};
 const timers = () => {
   const intervals = [];
   const listeners = {};
-  const calls = {sky: 0, relayout: 0, radio: 0, closed: 0, match: 0};
+  const calls = {sky: 0, relayout: 0, radio: 0, closed: 0, match: 0, glass: 0};
   const document = {hidden: true, addEventListener: (type, fn) => { (listeners[type] = listeners[type] || []).push(fn); }};
   const context = {
     document, window: {setInterval: (fn, ms) => intervals.push([fn, ms])}, MOVE: 1, RELAYOUT: 15000, tree: {dom: null}, CLOSED_POLL: 2000,
     poll: () => {}, follow: () => {}, fetchTree: () => {}, fetchMatch: () => { calls.match += 1; }, live: () => true, watchClosed: () => { calls.closed += 1; },
     drawSky: () => { calls.sky += 1; }, relayout: () => { calls.relayout += 1; }, syncRadio: () => { calls.radio += 1; },
-    waveHands: () => {}, Waits: {WAVE_MS: 1000},
+    syncTick: () => { calls.glass += 1; }, waveHands: () => {}, Waits: {WAVE_MS: 1000},
   };
   vm.runInNewContext(`${read("page-timers.js")}\nstartTimers();`, context);
   const run = (ms) => intervals.forEach(([fn, every]) => { for (let n = 0; n < Math.floor(ms / every); n += 1) fn(); });
@@ -357,6 +357,10 @@ class TestPagePolls(unittest.TestCase):
     def test_the_closed_card_poll_runs_every_2_s_only_while_the_tab_is_shown(self):
         found = self.data["timers"]
         self.assertEqual((found["hidden"]["closed"], found["shown"]["closed"], found["watched"]["closed"], found["after"]["closed"]), (0, 0, 5, 5), found)
+
+    def test_the_countdown_beside_the_hourglass_moves_every_second_only_while_the_tab_is_shown(self):
+        found = self.data["timers"]
+        self.assertEqual((found["hidden"]["glass"], found["shown"]["glass"], found["watched"]["glass"], found["after"]["glass"]), (0, 0, 10, 10), found)
 
     def test_a_moved_closed_count_fetches_match_and_the_state_once_and_the_first_read_or_an_unchanged_one_nothing(self):
         found = self.data["closed"]
