@@ -9,7 +9,7 @@ from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
 NAMES = (
-    "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "HAND_MS", "SETTLE_MS", "fetchMatch", "heldCard", "settleDeck", "swapFront", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
+    "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "HAND_MS", "SETTLE_MS", "fetchMatch", "heldCard", "settleDeck", "swapFront", "askedFor", "keepView", "takePlace", "noteVersions", "judgedOf", "focusedOn", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
     "bareFiles", "matchDiff", "BUILD_FAILED", "brokenCard", "withUnshown", "bindRow", "bindKey", "signsAlone", "bindCards",
 )
@@ -25,7 +25,7 @@ const timers = [];
 const sandbox = {
   AbortController, TypeError, console, STORE: {dropped: "dropped", handed: "handed"}, storage: {}, swaps: [], sent: [], answers: [], refreshes: 0, now: 1e12,
   RELEASE: "release", listeners: new Set(), addEventListener: (type, run) => sandbox.listeners.add(run), removeEventListener: (type, run) => sandbox.listeners.delete(run),
-  matchView: {cards: null, order: [], shown: "", focus: null, drag: null, press: null, drafts: new Map(), history: [], loading: false, epoch: 0, fetched: 0, backlog: [], timer: null, turn: 0, dom: {stack: {isConnected: true, inert: false, contains: (node) => Boolean(node && node.inDeck)}, reach: {hidden: true, textContent: ""}}},
+  draftKeep: {cards: new Map()}, matchView: {cards: null, decisions: new Map(), judged: new Map(), order: [], shown: "", focus: null, drag: null, press: null, drafts: new Map(), history: [], loading: false, epoch: 0, fetched: 0, backlog: [], timer: null, turn: 0, dom: {stack: {isConnected: true, inert: false, contains: (node) => Boolean(node && node.inDeck)}, reach: {hidden: true, textContent: ""}}},
   matchFeed: {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null}, toasts: [], settings: {match: {refresh: 5}},
   document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5,
   prJoined: (card) => card, unshownOf: () => [], unshownWords: () => "", placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
@@ -183,7 +183,7 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
   };
   const nobody = {held: "", asks: []};
   fresh(["review:a", "review:b"], nobody);
-  sandbox.matchView.history = [{id: "review:b", order: ["review:b", "review:a"]}];
+  sandbox.matchView.history = [{id: "review:b", front: "review:b", order: ["review:b", "review:a"]}];
   const pair = [ask("ask:p1", 1), ask("ask:p2", 2)];
   out.promoted = [await arrival(pair)];
   out.undone = sandbox.matchView.history[0].order.join(" ");
@@ -225,6 +225,19 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
   out.arrivals.later = await arrival([ask("ask:x", 1)]);
   Object.assign(sandbox.matchView, {order: ["release", "review:a"], shown: "release", drafts: new Map()});
   out.arrivals.release = await arrival([ask("ask:y", 1)]);
+  const version = (id, hash, branch, parent) => card(id, {hash, branch, parent, title: "feat: x", handover: {task: `operator/${id}`, command: `commit --review ${id}`, directory: "/w"}, worktree: `/w/${branch}`});
+  const resent = async (hash, branch, parent, verdict) => {
+    const old = version("review:v1", "tree-1", "feature/x", "p1");
+    const order = ["review:a", "review:v1", "review:b"];
+    Object.assign(sandbox.matchView, {cards: [card("review:a"), old, card("review:b")], order, shown: "review:v1", decisions: new Map(verdict ? [["review:v1", {verdict}]] : []), judged: new Map([["review:v1@tree-1", new Map([["a.py", "fine"]])]]), focus: {key: "review:v1@tree-1", page: 3, released: ["a.py"]}, drafts: new Map(), history: [{id: "review:v1", front: "review:v1", order, decision: {verdict: "reject"}}, {id: "review:a", front: "review:a", order, decision: {verdict: "reject"}}]});
+    sandbox.draftKeep.cards = new Map([["review:v1", {id: "review:v1", hash: "tree-1"}]]);
+    Object.assign(sandbox.matchFeed, {second: {held: "review:v1", asks: []}});
+    sandbox.answers.push([200, {cards: [card("review:a"), card("review:b"), version("review:v2", hash, branch, parent)], bindings: []}, `"${sandbox.sent.length}"`]);
+    await sandbox.fetchMatch();
+    const next = `review:v2@${hash}`;
+    return {order: sandbox.matchView.order.join(" "), undo: [sandbox.matchView.history[0].id, sandbox.matchView.history[0].front, ...sandbox.matchView.history[0].order].join(" "), undone: sandbox.matchView.history.map((step) => Boolean(step.decision)), shown: sandbox.matchView.shown, focus: {...sandbox.matchView.focus}, verdicts: [...(sandbox.matchView.judged.get(next) || [])], comments: (sandbox.draftKeep.cards.get("review:v2") || {}).id || ""};
+  };
+  out.versions = [await resent("tree-1", "feature/x", "p1", ""), await resent("tree-2", "feature/x", "p1", ""), await resent("tree-1", "feature/y", "p1", ""), await resent("tree-1", "feature/x", "p2", ""), await resent("tree-1", "feature/x", "p1", "reject")];
   console.log(JSON.stringify(out));
 })().catch((error) => {
   console.error(error.stack);
@@ -323,6 +336,18 @@ class TestMatchFeed(unittest.TestCase):
 
     def test_a_refresh_while_the_card_already_fades_does_not_settle_the_deck(self):
         self.assertFalse(self.data["fading"])
+
+    def test_a_commit_card_sent_again_takes_the_place_the_comments_and_with_the_same_content_the_open_view(self):
+        same, changed, stranger, *_ = self.data["versions"]
+        placed = {"order": "review:a review:v2 review:b", "undo": "review:v1 review:v2 review:a review:v2 review:b", "undone": [False, True], "shown": "review:v2", "comments": "review:v1"}
+        self.assertEqual(same, {**placed, "focus": {"key": "review:v2@tree-1", "page": 3, "released": None}, "verdicts": [["a.py", "fine"]]})
+        self.assertEqual(changed, {**placed, "focus": {"key": "review:v1@tree-1", "page": 3, "released": ["a.py"]}, "verdicts": []})
+        self.assertEqual((stranger["order"], stranger["shown"], stranger["verdicts"], stranger["comments"]), ("review:a review:v1 review:b", "review:v1", [], ""))
+
+    def test_the_same_tree_on_another_parent_closes_the_open_view_and_a_waiting_reject_keeps_its_comments(self):
+        *_, moved, rejected = self.data["versions"]
+        self.assertEqual((moved["order"], moved["focus"]["key"], moved["verdicts"]), ("review:a review:v2 review:b", "review:v1@tree-1", []))
+        self.assertEqual((rejected["order"], rejected["comments"]), ("review:a review:v2 review:b", ""))
 
     def test_a_second_change_starts_the_pause_anew_and_leaves_one_listener(self):
         self.assertEqual(self.data["twice"], [1, True, 0, False])

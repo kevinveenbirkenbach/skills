@@ -303,6 +303,47 @@ class TestBoundDecision(OneConfirmationCase):
         self.assertNotIn(f"decision:{decision_id}", cards)
         self.assertEqual((cards["operator:operator/bound-x"]["kind"], cards["operator:operator/bound-x"].get("progress")), ("command", None))
 
+    def asked_again(self) -> tuple[dict, str]:
+        """Returns:
+            (the card of a row whose approval ran out in the runner, the id
+            of the choice its agent then asked again for the same row).
+        """
+        self.picked()
+        self.httpd.hub.jobs.transition(self.job_of("operator/bound-x")["id"], "queued", {"status": "refused", "output": "refused: the signature has expired", "finished": time.time()})
+        card = next(card for card in self.match_cards().values() if card["ref"] == "operator/bound-x")
+        self.assertEqual((card["blocked"], self.waiting()), ("", 1))
+        return card, self.asked(bound_options(str(self.pages)))["structuredContent"]["id"]
+
+    def test_a_choice_asked_again_takes_the_card_of_its_lapsed_row_out_of_the_deck_while_it_waits(self):
+        card, again = self.asked_again()
+        cards = self.match_cards()
+        self.assertEqual((card["id"] in cards, f"decision:{again}" in cards, self.waiting()), (False, True, 1))
+        self.httpd.hub.decisions.change(again, {"expires": time.time() - 1})
+        self.assertIn(card["id"], self.listed_ids())
+
+    def listed_ids(self) -> set[str]:
+        return {card["id"] for card in self.httpd.hub.match_cards()["cards"]}
+
+    def waiting(self) -> int:
+        """Returns:
+            How many cards the badge counts that wait on the operator.
+        """
+        hub = self.httpd.hub
+        return hub.match_open(hub.inbox(time.time(), read_register(self.council / REGISTER), mock.Mock()))[0]
+
+    def test_a_snoozed_choice_gives_the_row_its_own_card_back(self):
+        card, again = self.asked_again()
+        self.httpd.hub.marks.put(f"decision:{again}", {"until": time.time() + 60, "pinned": False})
+        self.assertIn(card["id"], self.listed_ids())
+        self.assertEqual(self.waiting(), 1)
+
+    def test_a_release_of_a_choice_and_the_card_of_the_row_it_starts_is_refused_and_names_the_row(self):
+        card, again = self.asked_again()
+        own = {**self.entry("operator", card["ref"], "", card["sha256"]), "payload": card["hash"]}
+        status, _, body = self.post_json("/api/sign", {"items": [self.entry("decision", again, OPTIONS[0]["label"], ""), own]}, self.guard(self.host))
+        self.assertEqual(status, 400, body)
+        self.assertIn(b"operator/bound-x", body)
+
     def test_a_rule_never_decides_a_decision_that_binds_a_row(self):
         self.signed_rule(self.pin(), {"kind": "decision", "tool": "", "pattern": "*", "scope": "*", "expires": time.time() + 3600})
         with mock.patch.object(batches, "UNDO", 0.05):

@@ -544,7 +544,7 @@
    * Keeps the order and the card's decision from before the step, so Backspace can put both back.
    */
   function logStep(id) {
-    matchView.history.push({id, order: [...matchView.order], decision: matchView.decisions.get(id)});
+    matchView.history.push({id, front: id, order: [...matchView.order], decision: matchView.decisions.get(id)});
   }
 
   function undoStep() {

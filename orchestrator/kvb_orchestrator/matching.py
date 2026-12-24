@@ -159,9 +159,9 @@ class Matching:
     def match_cards(self) -> dict:
         """Returns:
             {"now", "cards"}: every card waiting on the operator, none held
-            by a release in its undo window or while it applies and none
-            dismissed (Triage.hidden_refs()); a held
-            command card keeps its snapshot, so an undo shows it unchanged;
+            by a release in its undo window or while it applies, none another
+            card hands over (replaced_rows()) and none dismissed
+            (Triage.hidden_refs()); such a command card keeps its snapshot;
             an expired ask or decision stays, greyed by lapsed_card(),
             until the operator denies it or, for a bound one, a hook closes
             it.
@@ -176,12 +176,14 @@ class Matching:
         consoles = self.consoles()
         cards = [{**self.commit_card(review, born_of(senders[review["id"]], names, claims), labels), "to": requester_of(claims, senders[review["id"]])[0]} for review in reviews if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"])]
         tasks = read_register(self.council / REGISTER)
+        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        items = self.inbox(now, tasks, directory)
         blocked = self.blocked_rows(now)
         marks = cli_marks(tasks)
         hub = self.hub_jobs()
         kinds = blocked_kinds(self.jobs.listed(), marks)
         rows = [row for row in operator_rows(tasks) if row["check"] != "decision"]
-        releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])}
+        releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])} | {f"operator:{task}" for task in self.replaced_rows(tasks, items)}
         roots = denied_roots(self.settings_files()[0])
         scan = self.tree.get()
         verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
@@ -200,8 +202,6 @@ class Matching:
                     "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
             cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
         cards += self.done_cards(handed, rows, now, backdrop)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
-        items = self.inbox(now, tasks, directory)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
         cards += [lapsed_card(self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels), item) for item in self.lapsed_items(now, directory) if self.waits(item)]
         asked = {row["task"] for row in operator_rows(tasks) if row["check"] == "decision"}
@@ -333,13 +333,12 @@ class Matching:
             without a row_blocked() reason, the inbox items waits() keeps
             and the sessions that wait for the passkey, each a Bind card
             (385 decision 6); cli the command cards of terminal rows (CLI
-            only), which row_blocked() keeps out of decide. No row held by a
-            release and none dismissed counts.
+            only), which row_blocked() keeps out of decide.
         """
-        hidden = self.hidden_refs()
+        hidden, replaced = self.hidden_refs(), self.replaced_rows(read_register(self.council / REGISTER), inbox)
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
-        rows = [row for row in self.open_rows() if not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
+        rows = [row for row in self.open_rows() if row["task"] not in replaced and not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
         free = sum(1 for row in rows if not row_blocked(row, {}))
         binds = len(self.callers_view()["pending"])
         return reviews + free + binds + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
@@ -533,6 +532,7 @@ class Matching:
         """
         payload = decode(body)
         expect(payload, ("card", "record", "verdict", "ask"))
+        self.seen_hunks.marks.inherit(operator, payload["card"], lambda: self.earlier_versions(payload["card"]))
         return self.seen_hunks.marks.mark(operator, payload["card"], payload["record"], payload["verdict"], payload["ask"])
 
     def match_snapshot(self, body: bytes) -> dict:

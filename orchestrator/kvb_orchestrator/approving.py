@@ -105,8 +105,8 @@ def signed_of(items: list[dict]) -> list[dict]:
 
 
 def distinct(keys: list[tuple[str, str]], words: str) -> list[tuple[str, str]]:
-    if len(set(keys)) != len(keys):
-        raise ToolError(words)
+    if twice := {key[1] for key in keys if keys.count(key) > 1}:
+        raise ToolError(f"{words}: {', '.join(sorted(twice))}")
     return keys
 
 
@@ -410,7 +410,7 @@ class Approving:
         green_or_bulk(items)
         handed = self.handed_items(items)
         items = [item for item in items if not rehanded(item, handed)]
-        keys = distinct([(item["kind"], item["id"]) for item in items + handed], "a handed-over row is approved with its review only")
+        keys = distinct([(item["kind"], item["id"]) for item in items + handed], "two cards of this release start the same row, keep one of them")
         if any(self.batches.holds(kind_name, item_id) for kind_name, item_id in keys):
             raise Conflict({"status": "held"})
         return items + handed

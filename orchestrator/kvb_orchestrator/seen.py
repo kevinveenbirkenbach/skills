@@ -5,8 +5,11 @@ import json
 import re
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
+from .clientload import limits
+from .diffs import MOVED
 from .errors import ToolError
 from .records import read_json, read_jsonl, write_atomic
 
@@ -65,6 +68,26 @@ def hunks_of(diff: list[dict]) -> dict[str, list[str]]:
         hashes = hunk_hashes(entry["path"], entry.get("patch") or "")
         found[entry["path"]] = [*hashes, *([head_hash(entry)] if headed(entry) else [])] if hashes else [bare_hash(entry)]
     return found
+
+
+def whole(entry: dict) -> bool:
+    """Returns:
+        Whether a file's hashes change with its content: a binary by its
+        note (hub_limits.BINARY), any other one without a note, not moved
+        from another path and with its patch or no changed line. A masked,
+        withheld, unshown or moved file can change under the same hash.
+    """
+    if entry.get("note"):
+        return limits.BINARY.fullmatch(entry["note"]) is not None
+    return MOVED not in entry and (bool(entry.get("patch")) or not entry["additions"] + entry["deletions"])
+
+
+def whole_hunks(diff: list[dict]) -> set[str]:
+    """Returns:
+        The hashes of hunks_of() of the whole() files of a card's diff.
+    """
+    found = {entry["path"] for entry in diff if whole(entry)}
+    return {value for path, hashes in hunks_of(diff).items() if path in found for value in hashes}
 
 
 def headed(entry: dict) -> bool:
@@ -200,6 +223,33 @@ class HunkMarks:
                 self.cards = newest(sorted(fresh.items(), key=lambda pair: pair[1]["at"]))
                 write_atomic(self.file, json.dumps(self.cards, sort_keys=True).encode("utf-8"))
             return {"seen": [value for value in ask if value in seen], "verdicts": {value: verdicts[value] for value in ask if value in verdicts}}
+
+    def inherit(self, operator: str, card: str, earlier: Callable[[], dict[str, set[str]]]) -> None:
+        """Args:
+            operator: the principal whose marks these are.
+            card: the id of the Match card the page asks for.
+            earlier: finds its earlier versions, newest first, each with the
+                hashes of card's hunks whose marks from there still hold;
+                called without the lock, only while card holds no marks.
+
+        Returns:
+            Nothing, once a card without marks holds those of its newest
+            earlier version with any (376 decision 7), of the hashes earlier
+            names alone, so the marks never outgrow the card's own hunks.
+        """
+        key = marks_key(operator, card)
+        if key in self.cards:
+            return
+        versions = earlier()
+        with self.lock:
+            found = next(((*self.held(before), hashes) for other, hashes in versions.items() if (before := marks_key(operator, other)) in self.cards), None)
+            if found is None or key in self.cards:
+                return
+            seen, verdicts, hashes = found
+            own = {"at": time.time(), "seen": sorted(seen & hashes), "verdicts": {value: verdict for value, verdict in verdicts.items() if value in hashes}}
+            if own["seen"] or own["verdicts"]:
+                self.cards = newest([*sorted(self.cards.items(), key=lambda pair: pair[1]["at"]), (key, own)])
+                write_atomic(self.file, json.dumps(self.cards, sort_keys=True).encode("utf-8"))
 
 
 def marks_key(operator: str, card: str) -> str:

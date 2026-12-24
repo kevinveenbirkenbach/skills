@@ -89,6 +89,42 @@ class TestHandoverSpec(unittest.TestCase):
     def test_negative_control_a_page_without_the_approval_expired_stamp_greys_a_plain_block(self):
         self.assertEqual(page_stamps(MATCH.read_text(encoding="utf-8").replace('approval_expired: "APPROVAL EXPIRED", ', "", 1)), ["blocked", "greyed"])
 
+    def replaced(self, agent: str, running: set[str], until: float, dropped: bool) -> tuple[set[str], set[str]]:
+        """Args:
+            agent: who asks for the waiting review and decision.
+            running: the rows with a queued or running job.
+            until: when the snoozed decision is back, 0.0 for one not snoozed.
+            dropped: whether the operator dropped both cards.
+
+        Returns:
+            The replaced_rows() of a register whose row operator/commit-x
+            Skills added, once for a waiting review and once for a waiting
+            decision that hand it over.
+        """
+        row = {"row": handover.row_spec(spec())}
+        decision = {"agent": agent, "options": [{"label": "No"}, {"label": "Yes", **row}]}
+        inbox = [] if dropped else [{"kind": "decision", "id": "d", "until": until}]
+        found = []
+        for reviews, items in (([{"id": REVIEW, "agent": agent, **row}], []), ([], inbox)):
+            hub = handing.Handing()
+            hub.reviews, hub.decisions = mock.Mock(), mock.Mock()
+            hub.reviews.pending.return_value, hub.decisions.get.return_value = reviews, decision
+            hub.hidden_refs, hub.open_jobs, hub.review_hidden = mock.Mock(), mock.Mock(return_value=running), mock.Mock(return_value=dropped)
+            found.append(hub.replaced_rows({"operator/commit-x": {"roles": {"Skills": "A"}}}, items))
+        return found[0], found[1]
+
+    def test_a_waiting_card_replaces_only_the_free_row_of_its_own_agent(self):
+        row = {"operator/commit-x"}
+        self.assertEqual(self.replaced("Skills", set(), 0.0, False), (row, row))
+        self.assertEqual(self.replaced("Skills session", set(), 0.0, False), (row, row))
+        self.assertEqual(self.replaced("Cosmos", set(), 0.0, False), (set(), set()))
+        self.assertEqual(self.replaced("", set(), 0.0, False), (set(), set()))
+        self.assertEqual(self.replaced("Skills", row, 0.0, False), (set(), set()))
+
+    def test_a_choice_the_operator_dropped_or_snoozed_gives_the_row_its_own_card_back(self):
+        self.assertEqual(self.replaced("Skills", set(), 0.0, True), (set(), set()))
+        self.assertEqual(self.replaced("Skills", set(), 1.0, False)[1], set())
+
     def settled_order(self) -> list[str]:
         """Returns:
             The ids Approving.apply() settles a batch of a slow decision, an

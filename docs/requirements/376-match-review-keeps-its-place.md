@@ -35,6 +35,19 @@ and never fight the page.
    hint until its row has run. No accept, nothing runs. Rejected: hiding
    the card until its row ran (a terminal step could be forgotten).
 
+7. **A card sent again is the same card** (operator 2026-12-24, chat): a
+   commit card its agent sends again for the same worktree and branch takes
+   the place of the version it replaces and its comments, and the hub hands
+   it that version's marks, each by its hunk hash, so decision 4 holds across
+   versions too. A masked, withheld, unshown or moved file can change under
+   the same hash, so it keeps its mark only with the same tree and parent.
+   When tree, parent, shown hunks, message, gate, score and row are the same,
+   the open detail view stays on its page. Why: a lapsed approval made an agent send one card
+   three times with the same tree; the operator had marked all 29 files, and
+   17 s later every mark was gone. A decision is never taken over: each
+   version is accepted anew, a masked file is revealed anew, and the comments
+   of a reject not yet released stay with that reject, never twice.
+
 ## Approach
 
 ```mermaid
@@ -98,6 +111,22 @@ flowchart TD
       and keeps every other file's mark.
 - [ ] Tab on the summary page confirms every went-over file as fine; after
       moving to a file page and back, the summary shows them confirmed.
+
+### A card sent again
+
+- [x] The hub answers for a commit card without marks those of the newest
+      earlier version of the same repository, worktree and branch, by hunk
+      hash; another branch and another operator get none.
+- [x] A card takes only the marks of its own hunks; a file whose content the
+      card does not show keeps its mark only with the same tree and parent
+      (`tests/test_hub_hunk_marks.py`).
+- [x] The new version stands where the one it replaces stood, behind
+      Backspace too, and takes its comments; when it asks for the very same
+      the open detail view stays on its page with every verdict, and Accept
+      must be made ready anew; on another parent the view closes
+      (`tests/test_hub_match_feed_js.py`).
+- [ ] The same in the browser while the summary is open; Chromium and
+      Firefox (`tests/e2e/test_match_keeps_place_e2e.py`).
 
 ### D on a CLI-only card
 

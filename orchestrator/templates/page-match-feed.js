@@ -38,6 +38,7 @@
       matchFeed.unreachable = 0;
       matchFeed.failed.clear();
       if (epoch === matchView.epoch) {
+        noteVersions(cards);
         noteArrivals(cards);
         matchView.cards = cards;
       }
@@ -117,6 +118,69 @@
   }
 
   /**
+   * @param {object} card a commit card.
+   * @returns {string} what its Accept is given for, without the id and row name each version gets anew.
+   */
+  function askedFor(card) {
+    const row = card.handover;
+    return JSON.stringify([card.hash, card.parent, card.view, card.upstream, card.hunks, card.title, card.message, card.gate, card.score, row ? [row.command.replaceAll(card.ref, ""), row.directory] : null]);
+  }
+
+  /**
+   * @param {object} before a commit card the deck does not list any more.
+   * @param {object} card the version its agent sent again, which asks for the very same (askedFor()).
+   * Keeps every verdict and the open detail view on its page; an Accept made ready there must be made ready anew.
+   */
+  function keepView(before, card) {
+    matchView.judged.set(cardKey(card), new Map(judgedOf(before)));
+    if (focusedOn(before)) {
+      Object.assign(matchView.focus, {key: cardKey(card), released: null});
+    }
+  }
+
+  /**
+   * @param {object} before a commit card the deck does not list any more.
+   * @param {object} card the version its agent sent again.
+   * Puts it where the old one stood: in the deck, in front, behind Backspace and before the asks that wait behind the
+   * held card (matchFeed.second); an undo step keeps its id and loses a decision on the old version, so Backspace puts
+   * none on the new one and brings no reject back whose comments moved on.
+   */
+  function takePlace(before, card) {
+    const moved = (id) => (id === before.id ? card.id : id);
+    matchView.order = matchView.order.map(moved);
+    matchView.shown = moved(matchView.shown);
+    matchView.history.forEach((step) => {
+      Object.assign(step, {order: step.order.map(moved), front: moved(step.front), decision: step.id === before.id ? undefined : step.decision});
+    });
+    matchFeed.second.held = moved(matchFeed.second.held);
+  }
+
+  /**
+   * @param {Array<object>} cards the cards a read listed.
+   * Gives a commit card its agent sent again (another id, same worktree and branch) the place of the version it
+   * replaces and its comments (settleDrafts()), unless a reject of that version waits to send them; the hub hands it the
+   * marks, keepView() the open detail view.
+   */
+  function noteVersions(cards) {
+    const listed = new Set(cards.map((card) => card.id));
+    const gone = (matchView.cards || []).filter((card) => card.kind === "commit" && card.worktree && !listed.has(card.id));
+    cards.filter((card) => card.kind === "commit" && !matchView.order.includes(card.id)).forEach((card) => {
+      const before = gone.find((one) => one.worktree === card.worktree && one.branch === card.branch);
+      if (!before) {
+        return;
+      }
+      takePlace(before, card);
+      const decision = matchView.decisions.get(before.id);
+      if (draftKeep.cards.has(before.id) && !(decision && decision.verdict === "reject")) {
+        draftKeep.cards.set(card.id, draftKeep.cards.get(before.id));
+      }
+      if (askedFor(before) === askedFor(card)) {
+        keepView(before, card);
+      }
+    });
+  }
+
+  /**
    * @param {Array<object>} cards the cards a read listed.
    * Puts each ask new since the last read in front (NeedsYou.arrived()), as its agent stands still and its dialog in
    * Claude closes within seconds; an expired one waits in line like any other card. While a card is held (heldCard())
@@ -135,7 +199,7 @@
     if (waiting.length) {
       matchView.order = NeedsYou.arrived(matchView.order, waiting, held);
       matchView.history.forEach((step) => {
-        step.order = NeedsYou.arrived(step.order, asks, step.id);
+        step.order = NeedsYou.arrived(step.order, asks, step.front);
       });
     }
     if (waiting.length && known && !held && matchView.shown && matchShown()) {

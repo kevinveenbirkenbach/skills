@@ -44,6 +44,17 @@ derived from the process start: it lives in the stored proof.
    hub; every renewal is a new passkey signature, and `approval.py verify`
    still refuses a staged tree or parent other than the signed one.
 
+5. **One card per row** (operator order 2026-12-24, message
+   2698038bf57985a5): a waiting commit card or choice that hands an open row
+   over again takes the row's own card out of the deck until it is decided,
+   only for the agent that added the row and never while the row waits or
+   runs. A release that still approves one row twice is refused as a whole
+   and names the row. Why: at 05:39 five approved rows ran out of time in a
+   full runner and stayed in the deck; their agent asked again, the operator
+   accepted both, and the hub refused all 19 decisions without saying which.
+   Rejected: folding the row into the new card at the release (the deck binds
+   the row to the content it showed, the fold would drop that binding).
+
 ## Approach
 
 ```mermaid
@@ -84,6 +95,16 @@ flowchart TD
   the row again; its card reads handed.
 - [x] An operator entry whose signed item differs from the handover, or
   that binds a payload or carries a label, does not fold into it.
+
+### One card per row
+
+- [x] While a card of the same agent that hands an open row over again
+  waits, the deck and its count leave the row's own card out; after a reject
+  it is back.
+- [x] A request of another agent, a dropped or snoozed card, a choice that
+  ran out and a row that waits or runs change nothing in the deck.
+- [x] A release of two cards that start one row answers 400 and names the
+  row.
 
 ### Tests
 
