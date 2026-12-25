@@ -128,20 +128,25 @@ def scanned(root: Path, base: str, caught: Caught) -> dict[str, list[dict]]:
     Returns:
         The findings of every changed file by its key, scanned in the parts()
         a review makes; none for a part without a file the scanner reads;
-        Refused for a part of which not every file it reads was kept.
+        Refused, with the reason of every such part, when a scan broke off or
+        not every file it reads was kept. All parts share DEADLINE.
     """
     medusa = shutil.which("medusa")
     there = [path for path in security.changed(root, base, []) if os.path.lexists(root / path)]
+    broken, end = [], time.monotonic() + DEADLINE
     for part in security.imported("kvb_answer_shelf", security.SHELF).parts(sorted(there)):
         before = len(caught.scans)
         try:
-            files = security.scan(medusa, root, part, caught, security.TIMEOUT, DEADLINE)[0]
+            files = security.scan(medusa, root, part, caught, security.TIMEOUT, max(1, int(end - time.monotonic())))[0]
         except security.Unscanned:
             continue
-        except (security.Incomplete, security.Unreadable, security.Uncovered) as error:
-            raise Refused(str(error)) from error
+        except (security.Incomplete, security.Unreadable, security.Uncovered, OSError, subprocess.TimeoutExpired) as error:
+            broken.append(str(error))
+            continue
         if len(caught.scans) - before < files:
-            raise Refused(f"{len(caught.scans) - before} of {files} files have an answer")
+            broken.append(f"{len(caught.scans) - before} of {files} files have an answer")
+    if broken:
+        raise Refused("\n".join(broken))
     return caught.scans
 
 

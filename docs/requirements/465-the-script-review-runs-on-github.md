@@ -25,7 +25,8 @@ same evening many runners of GitHub stood idle.
 2. **The answer travels locked**: the job encrypts it with `openssl cms` for a
    certificate in the repository and puts it up as an artifact, filled up to whole
    MiB so that its size tells nothing. The key lies only on the laptop, and GitHub
-   needs no secret. Rejected: a private repository for answers, which needs a token in
+   needs no secret. A scan that breaks off locks its log the same way, or nobody could
+   tell why. Rejected: a private repository for answers, which needs a token in
    a public workflow; code scanning alerts, which the login of the agents cannot read.
 3. **The upload of a branch starts the scan**, not its pull request. For a pull request
    GitHub runs the workflow of the merge with the branch it goes into, so a second pull
@@ -108,6 +109,7 @@ flowchart TD
 
 - [ ] The upload of a working branch starts the scan without a click, and its log holds only the word green or red beside the steps.
 - [ ] A test change with a known finding is green, and neither its log nor its summary names the rule, the file or a number.
+- [ ] A scan that breaks off hands in its log, and only the key on the laptop opens it.
 - [ ] A scan that stops early, times out or leaves out a file it reads is red; a file no scanner reads is named in the review on the laptop.
 - [ ] The job has only `contents: read` and keeps no sign-in in the checkout.
 - [ ] The artifact opens only with the key of the laptop, and two answers of different length have the same size below one MiB.

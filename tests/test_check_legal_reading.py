@@ -94,8 +94,8 @@ class TestForms(TestCase):
 
 class TestNotes(legal.LegalCase):
     def test_a_holder_below_other_words_of_a_notice_stays_foreign(self):
-        self.on_main({"LICENSE": legal.LICENCE, "NOTICE": "Own\nCopyright 2020 Own Company\nAll rights reserved.\nCopyright 2021 Second Own\n\nHolds software of others.\nCopyright 2010 Near One\n"})
-        self.commit({"b.c": "/* Copyright 2010 Near One */\n", "own.c": "// Copyright 2021 Own Company\n// Copyright 2021 Second Own\n", "h.php": "/**\n * @copyright Other GmbH\n */\n"})
+        self.on_main({"LICENSE": legal.LICENCE, "NOTICE": "Own\nCopyright 2020 Own Company\nAll rights reserved.\nCopyright 2021 Second Own\n\nHolds software of others.\nCopyright 2010 Near One\n"})  # nocheck: legal.foreign-copyright -- invented holders in a throwaway repository of this test
+        self.commit({"b.c": "/* Copyright 2010 Near One */\n", "own.c": "// Copyright 2021 Own Company\n// Copyright 2021 Second Own\n", "h.php": "/**\n * @copyright Other GmbH\n */\n"})  # nocheck: legal.foreign-copyright -- invented holders in a throwaway repository of this test
         self.assertEqual({row[2] for row in self.rows()}, {"b.c", "h.php"})
 
     def test_a_licence_named_in_the_head_of_a_file_is_listed(self):

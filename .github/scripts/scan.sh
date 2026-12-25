@@ -30,6 +30,9 @@ ln -s "$(command -v git)" "$(command -v openssl)" "$(command -v docker)" "$(comm
 ln -s "$(command -v python3)" "$programs/python"
 
 if ! PATH="$programs" python3 scripts/answer.py lock --repo "$repo" --base "$base" --certificate script-review.pem --out "$RUNNER_TEMP/script-review.cms" > scan.log 2>&1; then
+  echo >> scan.log
+  truncate --size=%1M scan.log
+  openssl cms -encrypt -binary -aes-256-gcm -outform DER -recip script-review.pem -keyopt rsa_padding_mode:oaep -in scan.log -out "$RUNNER_TEMP/script-review-log.cms"
   echo "::error::The script review did not run to its end. The laptop runs it instead."
   exit 1
 fi

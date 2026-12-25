@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import shutil
 import subprocess
 import sys
@@ -11,6 +12,7 @@ import unittest
 from pathlib import Path
 
 import yaml
+from hub_support import openssl
 from review_support import script
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,11 +74,12 @@ class TestScanWorkflow(unittest.TestCase):
         base = Path(tmp.name)
         for folder in ("bin", "runner"):
             (base / folder).mkdir()
-        for path in (".github/scripts/launch.py", ".github/script-review.pem", "skills/kvb-check-security/scripts/answer.py"):
+        for path in (".github/scripts/launch.py", "skills/kvb-check-security/scripts/answer.py"):
             (base / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / path, base / path)
+        openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test", "-keyout", str(base / "key.pem"), "-out", str(base / ".github/script-review.pem")], b"")
         (base / "skills/more.py").write_text("raise SystemExit(9)\n", encoding="utf-8")
-        for name, text in (("python3", SCAN), ("nix", "#!/bin/sh\n"), ("git", "#!/bin/sh\necho HEAD\n"), ("docker", "#!/bin/sh\n"), ("openssl", "#!/bin/sh\n")):
+        for name, text in (("python3", SCAN), ("nix", "#!/bin/sh\n"), ("git", "#!/bin/sh\necho HEAD\n"), ("docker", "#!/bin/sh\n"), ("openssl", f'#!/bin/sh\nexec {shlex.quote(shutil.which("openssl"))} "$@"\n')):
             (base / "bin" / name).write_text(text, encoding="utf-8")
             (base / "bin" / name).chmod(0o755)
         env = {"PATH": f"{base / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(base / "runner"), "DEFAULT": "main", "FAKE_EXIT": code, "SEEN": str(base / "seen")}
@@ -89,6 +92,15 @@ class TestScanWorkflow(unittest.TestCase):
                 done = self.scan(code)
                 self.assertEqual(str(done.returncode), code, done.stderr)
                 self.assertNotIn(SECRET, done.stdout + done.stderr)
+
+    def test_a_scan_that_broke_off_locks_its_log_for_the_laptop_in_whole_mebibytes(self):
+        self.scan("0")
+        self.assertFalse((self.base / "runner/script-review-log.cms").exists())
+        self.scan("1")
+        locked = self.base / "runner/script-review-log.cms"
+        self.assertNotIn(SECRET.encode(), locked.read_bytes())
+        told = openssl(["cms", "-decrypt", "-binary", "-inform", "DER", "-recip", str(self.base / ".github/script-review.pem"), "-inkey", str(self.base / "key.pem"), "-in", str(locked)], b"")
+        self.assertEqual((told.rstrip(b"\0\n").decode().splitlines(), len(told) % (1 << 20)), ([SECRET, SECRET], 0))
 
     def test_the_scan_sees_only_its_own_programs_and_no_other_code_of_the_commit(self):
         self.scan("0")

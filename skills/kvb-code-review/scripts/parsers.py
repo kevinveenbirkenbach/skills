@@ -29,7 +29,10 @@ def security_findings(data: object) -> tuple[list[dict], str | None]:
         return [], "unreadable report"
     if data.get("security") is None:
         return [], f"{NOTHING if data.get('nothing') is True else ''}{data.get('problem')}"
-    found = [finding("security", entry, entry["severity"], entry.get("rule") or "", f"MEDUSA {entry.get('rule') or 'finding'}") for entry in data.get("findings", [])]
+    found = []
+    for entry in data["findings"]:
+        rule = "" if entry["rule"] is None else entry["rule"]
+        found.append(finding("security", entry, entry["severity"], rule, f"MEDUSA {rule}".rstrip()))
     if data.get("not_covered"):
         aside = data["not_covered"]
         found.append(finding("security", {"path": aside[0]}, "low", "not-covered", f"no scanner reads {', '.join(aside)}: read by hand"))

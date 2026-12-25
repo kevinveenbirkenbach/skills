@@ -7,7 +7,7 @@ import os
 import shutil
 import subprocess
 import sys
-import unittest
+import unittest.mock
 from collections.abc import Callable
 from pathlib import Path
 
@@ -142,6 +142,41 @@ class TestAnswer(unittest.TestCase):
         self.commit()
         self.assertEqual(self.lock(FAKE_MEDUSA_LOSE="plain.py").returncode, 1)
         self.assertFalse(self.locked.exists())
+
+    def test_a_scan_that_breaks_off_in_two_parts_names_both_reasons(self):
+        self.limits(lines="3")
+        for name in ("one.py", "two.py"):
+            self.write(name, "a = 1\n" * 9)
+        for number in range(test_security.security_module().imported("kvb_test_shelf", ANSWER.with_name("shelf.py")).PART_FILES):
+            self.write(f"part{number:03}.json", "{}\n")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "two long files")
+        done = self.lock()
+        self.assertEqual((done.returncode, self.locked.exists()), (1, False), done.stderr)
+        self.assertIn("one.py has", done.stdout)
+        self.assertIn("two.py has", done.stdout)
+
+    def test_the_parts_share_one_time_budget_and_a_program_that_fails_keeps_the_reasons_before_it(self):
+        security = test_security.security_module()
+        with unittest.mock.patch.dict(sys.modules, {"security": security}):
+            answer = security.imported("kvb_test_answer", ANSWER)
+        names = [f"part{number:03}.json" for number in range(3 * security.imported("kvb_test_shelf", security.SHELF).PART_FILES)]
+        for name in names:
+            self.write(name, "{}\n")
+        left, clock = [], [0.0]
+
+        def scan(*given: object) -> tuple[int, list, list]:
+            left.append(given[-1])
+            clock[0] += answer.DEADLINE / 2 + 1
+            raise (security.Incomplete("ran too long"), OSError("no room"), security.Uncovered("never read"))[len(left) - 1]
+
+        with (
+            unittest.mock.patch.object(security, "scan", scan), unittest.mock.patch.object(security, "changed", lambda *_: names),
+            unittest.mock.patch.object(answer.time, "monotonic", lambda: clock[0]), self.assertRaises(answer.Refused) as refused,
+        ):
+            answer.scanned(self.repo, "HEAD", answer.Caught())
+        self.assertEqual(left, [answer.DEADLINE, answer.DEADLINE // 2 - 1, 1])
+        self.assertEqual(str(refused.exception), "ran too long\nno room\nnever read")
 
     def test_a_change_in_parts_gets_the_keys_of_the_parts_a_review_makes(self):
         limit = test_security.security_module().imported("kvb_test_shelf", ANSWER.with_name("shelf.py")).PART_FILES
