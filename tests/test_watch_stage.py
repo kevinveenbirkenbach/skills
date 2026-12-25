@@ -5,12 +5,12 @@ import os
 import subprocess
 import tempfile
 import time
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from watch_support import CALM, LIMITS, LIVE_MEMORY, OLD_MEMORY, PAGE, _load
 
+mock = unittest.mock
 GB_PER_MINUTE_PAGES = 1_400_000_000 // PAGE
 MEMINFO = "MemTotal: 1000 kB\nMemAvailable: 120 kB\nSwapTotal: 2000 kB\nSwapFree: 300 kB\n"
 PSI = "some avg10=30.00 avg60=1.00 avg300=0.50 total=1\nfull avg10=12.50 avg60=0.80 avg300=0.10 total=1\n"

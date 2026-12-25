@@ -8,11 +8,12 @@ import signal
 import subprocess
 import sys
 import time
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from security_support import HAND, SECURITY, SecurityCase, security_module
+
+mock = unittest.mock
 
 
 def gone(pid: int, wait: float = 5.0) -> bool:

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from hub_support import runner, signing
 from relayed_actions_support import (
@@ -20,6 +19,8 @@ from relayed_actions_support import (
     item,
     sample,
 )
+
+mock = unittest.mock
 
 
 class TestGithubItem(unittest.TestCase):

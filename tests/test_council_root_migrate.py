@@ -8,11 +8,12 @@ import io
 import json
 import os
 import re
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from council_root_support import Home, rows
+
+mock = unittest.mock
 
 
 class TestMigrate(Home):

@@ -4,13 +4,14 @@ import json
 import secrets
 import threading
 import time
-import unittest
-from unittest import mock
+import unittest.mock
 
 from hub_support import key, signing
 from kvb_orchestrator import batches, skill_scripts
 from kvb_orchestrator.errors import Conflict
 from match_support import TOLD, ReleaseCase, git
+
+mock = unittest.mock
 
 
 class TestMatchRelease(ReleaseCase):

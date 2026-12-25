@@ -7,9 +7,8 @@ import re
 import shutil
 import subprocess
 import sys
-import unittest
+import unittest.mock
 from collections.abc import Callable
-from unittest import mock
 
 from watch_support import (
     CALM,
@@ -23,6 +22,7 @@ from watch_support import (
     _load,
 )
 
+mock = unittest.mock
 HEAVY_LIVE = ("make compose-deploy ROLE=x", "docker build .", "docker pull nginx", "make swarm-deploy", "make roundtrip", "make worktree-up")
 
 

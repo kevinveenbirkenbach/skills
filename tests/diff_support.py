@@ -6,13 +6,13 @@ import json
 import os
 import subprocess
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from fixture_rules import rules_dir
 from hub_support import GIT_ENV
 
+mock = unittest.mock
 staged_diff = importlib.import_module("staged_diff")
 sandbox_paths = importlib.import_module("sandbox_paths")
 hub_limits = importlib.import_module("hub_limits")

@@ -3,12 +3,13 @@ from __future__ import annotations
 import itertools
 import os
 import time
-import unittest
+import unittest.mock
 from collections.abc import Callable
 from pathlib import Path
-from unittest import mock
 
 from watch_support import HeavyCase
+
+mock = unittest.mock
 
 
 class TestHeavy(HeavyCase):

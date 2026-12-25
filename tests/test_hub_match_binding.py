@@ -6,15 +6,15 @@ import importlib.util
 import json
 import secrets
 import subprocess
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from fixture_rules import rules_dir
 from hub_support import signing
 from kvb_orchestrator import batches, diffs
 from match_support import ReleaseCase, approval, git, staged_diff, staged_repo
 
+mock = unittest.mock
 runner = importlib.import_module("runner")
 
 

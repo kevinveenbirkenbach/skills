@@ -8,10 +8,10 @@ import subprocess
 import sys
 import tempfile
 import time
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
+mock = unittest.mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 PRINTF = shutil.which("printf")
 WATCH =REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"

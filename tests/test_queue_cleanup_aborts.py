@@ -3,10 +3,11 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import unittest
-from unittest import mock
+import unittest.mock
 
 from cleanup_round_support import WINDOW, QueueCleanupCase
+
+mock = unittest.mock
 
 
 def ids_of(entries: list[dict]) -> list[str]:

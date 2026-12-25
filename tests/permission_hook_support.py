@@ -5,12 +5,12 @@ import os
 import subprocess
 import sys
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from stubs import stub
 
+mock = unittest.mock
 ROOT = Path(__file__).resolve().parents[1]
 CLIENT = ROOT / "orchestrator" / "client"
 sys.path[:0] = [str(CLIENT)]

@@ -2,9 +2,8 @@ from __future__ import annotations
 
 import json
 import os
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from diff_support import (
     StagedDiffCase,
@@ -14,6 +13,8 @@ from diff_support import (
     staged_diff,
     write_settings,
 )
+
+mock = unittest.mock
 
 
 class TestStagedDiff(StagedDiffCase):

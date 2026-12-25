@@ -5,13 +5,13 @@ import json
 import re
 import shutil
 import subprocess
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from council_root_support import QUEUE, REPO_ROOT, Home, load, rows
 from stubs import stub
 
+mock = unittest.mock
 TOOLS = ("bash", "python3", "dirname", "rm", "find", "mkdir", "mktemp", "install", "grep", "sed", "ln", "cat", "id")
 
 

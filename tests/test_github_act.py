@@ -3,9 +3,8 @@ from __future__ import annotations
 import json
 import os
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from hub_support import runner
 from relayed_actions_support import (
@@ -23,6 +22,8 @@ from relayed_actions_support import (
     item,
 )
 from stubs import stub
+
+mock = unittest.mock
 
 
 class Moving(Gh):

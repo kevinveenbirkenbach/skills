@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 import os
-import unittest
-from unittest import mock
+import unittest.mock
 
 from diff_support import (
     APP_CLEAR,
@@ -22,6 +21,7 @@ from diff_support import (
 from fixture_rules import RULES
 from kvb_orchestrator import diffs
 
+mock = unittest.mock
 ARMOURED = "before\n-----BEGIN EXAMPLE-----\nplain words only\n-----END EXAMPLE-----\nafter\n"
 
 

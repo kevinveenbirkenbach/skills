@@ -4,14 +4,14 @@ import json
 import os
 import tempfile
 import types
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from acks_support import EARLY, NOW, REPO_ROOT, T, message, receipt
 from kvb_orchestrator import receipts
 from kvb_orchestrator.names import Directory
 
+mock = unittest.mock
 WINDOW = (T, T + 100)
 
 

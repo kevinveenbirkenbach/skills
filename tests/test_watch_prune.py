@@ -7,13 +7,13 @@ import shlex
 import shutil
 import sys
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
-from unittest import mock
 
 from stubs import stub
 from watch_support import PRINTF, _load
 
+mock = unittest.mock
 LISTED = ["images", "--filter", "dangling=true", "--format", "{{.ID}} {{.Repository}} {{.Digest}}"]
 LISTING = (
     "aaaaaaaaaaaa <none> <none>\n"

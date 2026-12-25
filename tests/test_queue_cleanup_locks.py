@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import os
-import unittest
-from unittest import mock
+import unittest.mock
 
 from cleanup_round_support import QueueCleanupCase
 
+mock = unittest.mock
 FORGED = {"session": "s9", "name": "Main", "pid": 1, "pid_start": "1", "child": 2, "child_start": "2", "beat": 0,
           "host": True, "granted": 0, "workdir": "/elsewhere"}
 

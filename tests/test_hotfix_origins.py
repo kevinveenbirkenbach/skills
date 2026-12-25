@@ -3,10 +3,11 @@ from __future__ import annotations
 import os
 import shutil
 import tempfile
-import unittest
-from unittest import mock
+import unittest.mock
 
 from hotfix_support import HotfixCase, load_hotfix
+
+mock = unittest.mock
 
 
 class TestOriginUrls(unittest.TestCase):
