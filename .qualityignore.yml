@@ -1,0 +1,3 @@
+- rule: security.secret
+  paths: ["skills/kvb-release-cut/pin.json"]
+  reason: the search takes three file names for the name of a secret, yamlkeys.py and twice tokens.py, because their sha256 stands beside them; the pin holds nothing but names, paths, versions and public digests
