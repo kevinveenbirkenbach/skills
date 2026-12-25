@@ -44,7 +44,7 @@ PROBE = """(async () => {@HELPERS@
   const eta = (await sheetOf("q-3")).querySelector('[data-time="eta"] .queue-eta');
   const sheet = await sheetOf("q-2");
   const terms = sheet ? all("dd[data-time]", sheet).map((node) => node.dataset.time) : [];
-  return {tops, parts, rings, clamp, eta: {text: text(eta), tip: eta.title}, terms,
+  return {tops, parts, rings, clamp, eta: {text: text(eta), tip: eta.title}, terms, sheet: text(sheet),
     wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -89,6 +89,7 @@ class TestQueueCardRows(HubCase):
                 self.assertTrue(found["eta"]["text"].startswith("≈ "), found["eta"])
                 self.assertIn("kind", found["eta"]["tip"])
                 self.assertEqual(found["terms"], ["queued", "since", "eta"])
+                self.assertNotIn("null", found["sheet"])
                 self.assertFalse(found["wide"])
 
 

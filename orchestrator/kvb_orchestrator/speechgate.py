@@ -13,6 +13,7 @@ from .records import READ_FLAGS, epoch, parse_line
 FRESH = 120
 TAIL = 1 << 16
 ALWAYS = 100
+CGROUP = Path("/sys/fs/cgroup")
 
 
 def tail_lines(path: Path, size: int) -> list[str]:
@@ -58,11 +59,28 @@ def latest_cpu(path: Path, now: float) -> float | None:
     return None
 
 
+def memory_room(group: Path) -> int | None:
+    """Args:
+        group: a control group folder as the kernel lists it (cgroup v2).
+
+    Returns:
+        The bytes left below its memory limit, file pages the kernel drops
+        first counted as free; None without a limit or a readable file.
+    """
+    try:
+        limit, used = (int((group / name).read_text(encoding="ascii")) for name in ("memory.max", "memory.current"))
+        rows = dict(line.split() for line in (group / "memory.stat").read_text(encoding="ascii").splitlines())
+        return limit - used + int(rows["inactive_file"])
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 @dataclass(frozen=True)
 class CpuGate:
     samples: Path
     threshold: Callable[[], int]
     clock: Callable[[], float]
+    late: Callable[[], bool]
 
     def state(self) -> dict:
         """Returns:
@@ -78,14 +96,18 @@ class CpuGate:
     def admit(self, line: str) -> None:
         """Args:
             line: the uncached line about to be rendered in a voice the hub
-                hands out; a procedure word line always renders, it is the
-                same few lines per voice and outlives the cache trim.
+                hands out; a procedure word line renders whatever the CPU,
+                it is the same few lines per voice and outlives the cache
+                trim.
 
         Returns:
-            None when the line may render; otherwise, while the gate is shut,
-            it raises Held unknown without a fresh sample and Held busy with
-            one.
+            None when the line may render; otherwise it raises Held busy for
+            every line while readers wait for the hub (late), and while the
+            gate is shut Held unknown without a fresh sample and Held busy
+            with one.
         """
+        if self.late():
+            raise Held("busy")
         if line in PROCEDURE_LINES:
             return
         gate = self.state()

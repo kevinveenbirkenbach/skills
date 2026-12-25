@@ -1,5 +1,7 @@
 ---
 name: kvb-org-perform
+metadata:
+  cloud: true
 description: Alias of kvb-org-route.
 ---
 
@@ -11,6 +13,11 @@ in the `kvb-org-rasci` register as R.
 This skill keeps the spawn log (`scripts/log.py`, its PreToolUse hook logs
 every Agent spawn and refuses one at MemAvailable < 25 % or memory PSI
 avg10 >= 20) and the hub model lookup (`scripts/models.py`).
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) no hook runs and no hub
+answers: read `cloud.md` of `kvb-org-route`, let `route.py resolve --log
+"<description>"` log the spawn, and keep at most three subagents at once
+yourself.
 
 ## Feedback
 

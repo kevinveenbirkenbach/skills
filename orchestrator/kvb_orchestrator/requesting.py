@@ -1,11 +1,12 @@
 from __future__ import annotations
 
+import json
 import time
 
 from .denying import request_status, request_words, requester_of
 from .errors import Conflict, Missing, ToolError
 from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds
-from .records import iso_epoch
+from .records import digest, iso_epoch
 from .rules import EVERY_AGENT, rule_fields, rule_matches, signed_fields, subject_of
 from .signed import scopes, signing, signing_env
 
@@ -59,7 +60,7 @@ def matched(record: dict, subjects: list[dict], now: float) -> int:
     return sum(rule_matches(rule, record["kind"], subject, now) for subject in subjects)
 
 
-def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
+def answers_of(rule: dict, subjects: list[dict], now: float) -> list[bool]:
     """Args:
         rule: kind, tool, pattern and scope of a stored or draft rule, with
             agents when it applies to one agent or group only.
@@ -67,10 +68,25 @@ def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
         now: the current time in epoch seconds.
 
     Returns:
-        How many subjects matched() lets the rule approve, on or off,
-        expired or not.
+        Per subject whether the rule would approve it, on or off, expired
+        or not.
     """
-    return matched({**rule, "id": COUNT_ID, "expires": now + RECENT_DAYS * 86400}, subjects, now)
+    draft = unsigned_rule({**rule, "id": COUNT_ID, "expires": now + RECENT_DAYS * 86400})
+    return [rule_matches(draft, rule["kind"], subject, now) for subject in subjects]
+
+
+def content(record: dict) -> str:
+    """Returns:
+        One text per content of a rule or of what it is matched against.
+    """
+    return digest(json.dumps(record, sort_keys=True, default=sorted))
+
+
+def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
+    """Returns:
+        How many of answers_of() are yes.
+    """
+    return sum(answers_of(rule, subjects, now))
 
 
 def window_count(rule: dict, subjects: list[dict], now: float) -> dict:
@@ -143,10 +159,29 @@ class Requesting:
 
         Returns:
             window_count() of each rule by id over the last MATCH_WINDOW
-            records of its kind.
+            records of its kind. rule_answers keeps each answer until its
+            rule or record changes or the record leaves the window.
         """
-        subjects = {kind_name: self.last_subjects(kind_name) for kind_name in {rule["kind"] for rule in stored}}
-        return {rule["id"]: window_count(rule, subjects[rule["kind"]], now) for rule in stored}
+        windows = {kind_name: [(content(subject), subject) for subject in self.last_subjects(kind_name)] for kind_name in {rule["kind"] for rule in stored}}
+        known, kept, counts = dict(self.rule_answers), {}, {}
+        for rule in stored:
+            name, window = content({**rule, "id": COUNT_ID, "expires": 0, "enabled": True, "proof": None}), windows[rule["kind"]]
+            fresh = {(name, seen): subject for seen, subject in window if (name, seen) not in known}
+            kept |= {(name, seen): known[name, seen] for seen, _ in window if (name, seen) in known}
+            kept |= zip(fresh, answers_of(rule, list(fresh.values()), now), strict=True)
+            counts[rule["id"]] = {"matched": sum(kept[name, seen] for seen, _ in window), "of": len(window)}
+        self.keep_answers(known, kept)
+        return counts
+
+    def keep_answers(self, known: dict, kept: dict) -> None:
+        """Args:
+            known: the answers rule_counts() started from.
+            kept: those it ends with; the others of known go, one another
+                request added meanwhile stays.
+        """
+        self.rule_answers.update(kept)
+        for left in known.keys() - kept.keys():
+            self.rule_answers.pop(left, None)
 
     def match_rule(self, body: bytes) -> dict:
         """Args:

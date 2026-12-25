@@ -99,6 +99,8 @@ const context = {
 };
 context.openSheet = (title, body) => log.sheets.push({title, body: body.flat(Infinity)});
 context.closeSheet = () => null;
+context.sheetDraft = () => () => null;
+context.composerDraft = () => null;
 context.decide = (card, verdict, feedback) => log.decided.push([verdict, feedback]);
 vm.createContext(context);
 vm.runInContext(`${sources.join("\n")}

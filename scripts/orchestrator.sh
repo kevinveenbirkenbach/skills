@@ -86,11 +86,11 @@ MASTER_UNIT="${NAME}-master"
 MASTER_APPLY_UNIT="${NAME}-master-apply"
 INSTALLED_SKILLS="${HOME}/.claude/skills"
 QUEUE_CONFIG="${AGENTS_COUNCIL_CONFIG:-${HOME}/.claude/agents-council/config.json}"
-HOST_SCRIPTS=(kvb-org-organize/scripts/council.py kvb-org-organize/scripts/nofollow.py kvb-org-organize/scripts/councilroot.py kvb-org-rasci/scripts/rasci.py kvb-org-operator/scripts/operator.py kvb-org-radio/scripts/radio.py)
+HOST_SCRIPTS=(kvb-org-organize/scripts/council.py kvb-org-organize/scripts/nofollow.py kvb-org-organize/scripts/councilroot.py kvb-org-rasci/scripts/rasci.py kvb-org-rasci/scripts/core/setoptions.py kvb-org-operator/scripts/operator.py kvb-org-radio/scripts/radio.py)
 TREE_DIR="${HOME}/.local/state/pkgmgr/tree"
 PKGMGR_REPO="${PKGMGR_REPO:-https://github.com/kevinveenbirkenbach/package-manager.git}"
 IMAGE="${NAME}:local"
-FLOOR_GB=15
+FLOOR_GB=15 CPUS=8
 FAILED=0
 TOOK_RUNNER=0
 TOOK_HOOK=0 DRAINED=0
@@ -240,8 +240,8 @@ install_hub() {
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
 	log "skills: approvals need a pinned passkey: settings, 'Passkey registrieren', then 'make orchestrator-pin CREDENTIAL=<blob>'; until then every executor refuses"
 	mkdir -p "$(dirname -- "${QUEUE_CONFIG}")"
-	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG_NAME=%s\nKVB_ORCHESTRATOR_OPERATOR_SCRIPTS=%s\n' \
-		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" "${REPO_ROOT}/operator-scripts" >>"${HUB}/.env"
+	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG_NAME=%s\nKVB_ORCHESTRATOR_OPERATOR_SCRIPTS=%s\nKVB_ORCHESTRATOR_CPUS=%s\n' \
+		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" "${REPO_ROOT}/operator-scripts" "$(($(nproc) < CPUS ? $(nproc) : CPUS))" >>"${HUB}/.env"
 	if ! docker compose --file "${HUB}/compose.yml" build; then
 		docker compose --file "${HUB}/compose.yml" stop || true
 		warn "skills: building the Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds."
@@ -436,7 +436,7 @@ offices_unit() {
 	fi
 	if ! skills_current; then
 		systemctl --user disable --now "${OFFICES_UNIT}.path" >/dev/null 2>&1 || true
-		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, operator.py or radio.py than this tree; run 'make install' to enable ${OFFICES_UNIT}.path."
+		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, setoptions.py, operator.py or radio.py than this tree; run 'make install' to enable ${OFFICES_UNIT}.path."
 		return 0
 	fi
 	cp -f "${HUB}/systemd/${OFFICES_UNIT}.service" "${HUB}/systemd/${OFFICES_UNIT}.path" "${UNITS}/"
@@ -552,7 +552,7 @@ runner() {
 	fi
 	if ! skills_current; then
 		systemctl --user disable --now "${RUNNER}" >/dev/null 2>&1 || true
-		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, operator.py or radio.py than this tree; run 'make install' to enable ${RUNNER}."
+		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, setoptions.py, operator.py or radio.py than this tree; run 'make install' to enable ${RUNNER}."
 		return 1
 	fi
 	runner_unit

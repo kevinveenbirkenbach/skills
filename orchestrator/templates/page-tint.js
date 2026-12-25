@@ -77,13 +77,6 @@
   const tintCard = (article, card) => paintTint(article, CardTint.tintOf(matchTintLook(card)), article.querySelector(":scope > .match-head"));
 
   /**
-   * @param {HTMLElement} row a row of the Stream.
-   * @param {Object} entry its entry.
-   * @returns {HTMLElement} the row tinted by source and kind with its poles and the tooltip.
-   */
-  const tintEntry = (row, entry) => paintTint(row, CardTint.tintOf(streamTintLook(entry)), row);
-
-  /**
    * @param {number} hue the hue of a source or a kind.
    * @returns {HTMLElement} the swatch of its card tint, beside its checkbox in a filter menu.
    */

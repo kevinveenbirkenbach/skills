@@ -48,6 +48,19 @@ def decision_status(decision: dict, now: float) -> str:
     return "expired" if decision["status"] == "pending" and decision.get("expires", now + 1) <= now else decision["status"]
 
 
+def hub_answers(item: dict) -> bool:
+    """Args:
+        item: a checked inbox item of an operator batch.
+
+    Returns:
+        Whether the hub sends the item's answer itself, through
+        answer_choice() or answer_row(), and so verifies its signature.
+    """
+    if item["note"] is not None or item["signed"] is None:
+        return False
+    return item["kind"] == "decision" or (item["kind"] == "operator" and bool(item["label"]) and not item.get("handover"))
+
+
 def answer_text(decision: dict, label: str) -> str:
     return signing.choice_text(decision["id"], decision["question"], label)
 
@@ -131,8 +144,9 @@ class Choosing:
     def answer_choice(self, item: dict, proof: dict) -> str:
         """Args:
             item: a checked decision item whose signed is answer_signed().
-            proof: the relayed signature; the hub sends the answer itself,
-                so it verifies the signature here, once.
+            proof: the relayed signature; approve() verified it on receipt,
+                expiry and replay included, so a batch settled after the
+                proof expired still answers; here only still_signed().
 
         Returns:
             The outcome words for the stream.
@@ -143,7 +157,9 @@ class Choosing:
         status = decision_status(record, time.time())
         if status != "pending":
             return f"already {status}"
-        self.operator_proven(proof, item["signed"])
+        self.still_signed(proof, item["signed"])
+        if record.get("lane"):
+            return self.answer_lane(item, proof)
         if record.get("hooked"):
             decided, changed = self.decisions.decide(item["id"], {"status": "decided", "choice": item["label"], "proof": proof})
             return "decided · answered through the permission hook" if changed else f"already {decided['status']}"
@@ -160,8 +176,8 @@ class Choosing:
         """Args:
             item: a checked operator item of a decision row whose label is
                 the picked option and whose signed is row_answer_signed().
-            proof: the relayed signature, verified here once, as the hub
-                sends the answer itself.
+            proof: the relayed signature, which approve() verified on
+                receipt; here only still_signed().
 
         Returns:
             The outcome words for the stream; the row stays open until its
@@ -171,7 +187,7 @@ class Choosing:
         row = next((row for row in operator_rows(tasks) if row["task"] == item["id"]), None)
         if row is None or not picks(row, item["label"]) or row_answer_signed(row, adder(tasks[item["id"]]), item["label"]) != item["signed"]:
             return "refused: the row changed since the release"
-        self.operator_proven(proof, item["signed"])
+        self.still_signed(proof, item["signed"])
         with self.answers.changed:
             if answered(self.answers.get(item["id"]), row):
                 return "already answered"

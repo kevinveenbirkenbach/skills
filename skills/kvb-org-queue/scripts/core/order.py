@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import shlex
 from collections import Counter
+from collections.abc import Callable, Iterator
 
 from kvbq_common import (
     BARRIER,
@@ -22,6 +24,45 @@ from kvbq_common import (
 )
 from kvbq_settings import order_rule, profile_knobs, rules_of
 from kvbq_signatures import claims
+
+REGISTER: dict[str, object] = {}
+HELD, MERGED, STORED = "held", "merged", "stored"
+
+
+@contextlib.contextmanager
+def remembered() -> Iterator[None]:
+    """Yields:
+        A block in which remember() reads each register view once; a block
+        inside another shares the outer one's views.
+    """
+    if REGISTER:
+        yield
+        return
+    REGISTER[HELD] = True
+    try:
+        yield
+    finally:
+        REGISTER.clear()
+
+
+def remember(name: str, read: Callable[[], dict]) -> dict:
+    """Args:
+        name: the key of the view.
+        read: reads the view.
+
+    Returns:
+        read(), called once per remembered() block, and on every call
+        outside one.
+    """
+    if not REGISTER:
+        return read()
+    if name not in REGISTER:
+        REGISTER[name] = read()
+    return REGISTER[name]
+
+
+def register_view() -> dict[str, dict]:
+    return remember(MERGED, lambda: sibling("rasci").merged(False))
 
 
 def mode_of(entry: dict, rules: list[dict], strict: dict[str, tuple[int, int]] | None = None) -> tuple[str, str | None]:
@@ -256,7 +297,7 @@ def ladder_steps_of(cfg: dict, order: list[dict]) -> dict[str, str]:
 
 def register_ranks() -> dict[str, int]:
     rasci = sibling("rasci")
-    return {task: index for index, task in enumerate(rasci.ranked(rasci.merged(False)))}
+    return {task: index for index, task in enumerate(rasci.ranked(register_view()))}
 
 
 def register_scores() -> dict[str, float]:
@@ -265,7 +306,7 @@ def register_scores() -> dict[str, float]:
         has one, for the WSJF order rule.
     """
     rasci = sibling("rasci")
-    return {task: score[2] for task, row in rasci.merged(False).items() if (score := rasci.wsjf(row)) is not None}
+    return {task: score[2] for task, row in register_view().items() if (score := rasci.wsjf(row)) is not None}
 
 
 def agent_ranks() -> dict[str, int]:
@@ -297,7 +338,7 @@ def after_waits(entries: list[dict], rules: list[dict] | None = None, knobs: dic
         admits past the band (mode_of() under rules).
     """
     rasci = sibling("rasci")
-    register = rasci.load()
+    register = remember(STORED, rasci.load)
     named = priorities.by_name({}) if knobs is None else knobs
     waits = {}
     for entry in entries:

@@ -14,26 +14,33 @@
   /**
    * @param {Object} item a rule request.
    * @param {string} label the toast and passkey prompt label.
+   * @param {function(Object): boolean} gone whether an answer of the hub says the request is gone; it then tells the operator.
    * @returns {Promise<Object|null>} the accept body with the rule and its passkey assertion, null when the server refused or the operator cancelled.
    */
-  function signRule(item, label) {
+  function signRule(item, label, gone) {
     const shown = {kind: item.rule.kind, tool: item.rule.tool, pattern: item.rule.pattern, scope: item.rule.scope, expires: item.rule.expires};
-    return signedRule(`/api/rule-requests/${encodeURIComponent(item.id)}/sign`, shown, label, shown, (prepared) => closeGone(prepared, [keyOf(item)], label));
+    return signedRule(`/api/rule-requests/${encodeURIComponent(item.id)}/sign`, shown, label, shown, gone);
   }
 
   /**
    * @param {Object} item a rule request.
-   * @returns {Promise<boolean>} whether the rule was created.
+   * @returns {Promise<boolean>} whether the rule was created or needs no answer any more, so the next request may be
+   * asked (432).
    */
   async function acceptRule(item) {
     const label = `Rule: ${short(item.title)}`;
+    let closed = false;
+    const gone = (answer) => {
+      closed = closeGone(answer, [keyOf(item)], label);
+      return closed;
+    };
     ui.busy = true;
-    const body = await signRule(item, label);
+    const body = await signRule(item, label, gone);
     const result = body ? await sendJson(`/api/rule-requests/${encodeURIComponent(item.id)}/accept`, body) : null;
     ui.busy = false;
-    if (result && !closeGone(result, [keyOf(item)], label)) {
+    if (result && !gone(result)) {
       toast(result.ok ? `Created: ${short(item.title)}` : `${label}: not created`, result.ok ? [] : fail(result), result.ok);
     }
     await load();
-    return Boolean(result && result.ok);
+    return closed || Boolean(result && result.ok);
   }

@@ -138,6 +138,7 @@
     }
     stage();
     drawSpawn();
+    drawCloudBoard();
     drawHome();
     drawHierarchy(force);
     drawToolbar();

@@ -354,6 +354,22 @@ def program(part: Segment) -> Segment:
     return Segment(text, values, part.piped, part.end, part.words[count:], head(values))
 
 
+@functools.lru_cache(maxsize=CACHE)
+def single_quoted(part: Segment) -> str:
+    """Returns:
+        The segment's text with each word that is one double-quoted span
+        without a single quote in it written in single quotes: the same
+        words to bash, as quoted() refuses all that double quotes expand.
+    """
+    pieces, start = [], 0
+    for written, value in zip(part.words, part.values, strict=True):
+        at = part.text.index(written, start)
+        spans = written.startswith(DOUBLE) and quoted(written, 0)[0] == len(written) and SINGLE not in value
+        pieces += [part.text[start:at], f"{SINGLE}{value}{SINGLE}" if spans else written]
+        start = at + len(written)
+    return "".join(pieces) + part.text[start:]
+
+
 def environment(part: Segment) -> dict[str, str]:
     """Returns:
         {name: value} of what the segment's plain env prefix sets

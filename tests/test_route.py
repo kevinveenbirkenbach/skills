@@ -15,7 +15,10 @@ TIERS = ["fast", "balanced", "deep"]
 SPAWN_FLAGS = ("harness: ", "model: ", "effort: ", "-c ")
 QUALITY = {"quality": 1.0, "speed": 0.0, "tokens": 0.0}
 TOKENS = {"quality": 0.0, "speed": 0.0, "tokens": 1.0}
-HUB = {"tiers": {"claude-code": {"fast": "tiny", "standard": "mid", "deep": "opus"}, "codex": {"fast": "gpt-mini", "deep": "gpt-5"}, "hermes": {"fast": "kvb-fast"}}}
+HUB = {"tiers": {"claude-code": {"fast": "tiny", "standard": "mid", "deep": "large"}, "codex": {"fast": "gpt-mini", "deep": "gpt-5"}, "hermes": {"fast": "kvb-fast"}}}
+
+SHIPPED = {name: adapter["tiers"] for name, adapter in json.loads(MATRIX.read_text(encoding="utf-8"))["adapters"].items()}
+FAST, BALANCED, DEEP = (f"model: {SHIPPED['claude-code'][tier]}" for tier in TIERS)
 
 
 def load_route():
@@ -102,12 +105,23 @@ class TestRouteCli(unittest.TestCase):
         path.write_text(json.dumps(data), encoding="utf-8")
         return str(path)
 
+    def inheriting(self) -> str:
+        """Returns:
+            The path of a matrix whose Claude Code adapter leaves the deep tier
+            on the caller's model.
+        """
+        path = Path(self.matrix())
+        data = json.loads(path.read_text(encoding="utf-8"))
+        data["adapters"]["claude-code"]["tiers"]["deep"] = "inherit"
+        path.write_text(json.dumps(data), encoding="utf-8")
+        return str(path)
+
     def test_without_a_hub_the_shipped_adapters_resolve_each_harness(self):
         lookup = self.lines("resolve", "lookup", "--harness", "claude-code")
-        self.assertEqual(lookup[:3], ["model: haiku", "effort: low", "mode: serial"])
+        self.assertEqual(lookup[:3], [FAST, "effort: low", "mode: serial"])
         self.assertTrue(lookup[-1].startswith("reason: lookup on claude-code: fast: matrix tier, 0 runs < 20; point q=0.5 s=0.2 t=0.3"), lookup[-1])
-        self.assertEqual(self.flags("judgement", "claude-code"), ["effort: high"])
-        self.assertEqual(self.flags("judgement", "codex"), ["-c model_reasoning_effort=high"])
+        self.assertEqual(self.flags("judgement", "claude-code"), [DEEP, "effort: high"])
+        self.assertEqual(self.flags("judgement", "codex"), [f"-c model={SHIPPED['codex']['deep']}", "-c model_reasoning_effort=high"])
         self.assertEqual(self.flags("lookup", "openclaw"), [])
         self.assertIn("openclaw adapter unverified", self.labelled("reason", "resolve", "lookup", "--harness", "openclaw"))
 
@@ -115,13 +129,14 @@ class TestRouteCli(unittest.TestCase):
         (self.council / "models.json").write_text(json.dumps(HUB), encoding="utf-8")
         self.assertEqual(self.flags("lookup", "claude-code"), ["model: tiny", "effort: low"])
         self.assertEqual(self.flags("review-lens", "claude-code"), ["model: mid", "effort: medium"])
-        self.assertEqual(self.flags("judgement", "claude-code"), ["effort: high"])
+        self.assertEqual(self.flags("judgement", "claude-code"), ["model: large", "effort: high"])
+        self.assertEqual(self.flags("judgement", "claude-code", "--matrix", self.inheriting()), ["effort: high"])
         self.assertEqual(self.flags("judgement", "codex"), ["-c model=gpt-5", "-c model_reasoning_effort=high"])
         self.assertEqual(self.flags("lookup", "hermes"), ["model: kvb-fast"])
         (self.council / "models.json").write_text("{", encoding="utf-8")
         self.assertEqual(self.run_cli("resolve", "lookup", "--harness", "claude-code").returncode, 2)
         (self.council / "models.json").write_text(json.dumps({"resolved": {}}), encoding="utf-8")
-        self.assertEqual(self.flags("lookup", "claude-code"), ["model: haiku", "effort: low"])
+        self.assertEqual(self.flags("lookup", "claude-code"), [FAST, "effort: low"])
         (self.council / "models.json").write_text(json.dumps({"tiers": {"codex": {}}}), encoding="utf-8")
         found = self.run_cli("resolve", "lookup", "--harness", "claude-code")
         self.assertEqual((found.returncode, found.stdout), (2, ""))
@@ -140,8 +155,8 @@ class TestRouteCli(unittest.TestCase):
                 self.assertEqual((found.returncode, found.stdout), (2, ""))
 
     def test_a_checked_class_starts_one_tier_lower_and_escalates_once_on_red(self):
-        self.assertEqual(self.flags("spec-fix", "claude-code"), ["model: haiku", "effort: medium"])
-        self.assertEqual(self.flags("spec-fix", "claude-code", "--red"), ["model: sonnet", "effort: medium"])
+        self.assertEqual(self.flags("spec-fix", "claude-code"), [FAST, "effort: medium"])
+        self.assertEqual(self.flags("spec-fix", "claude-code", "--red"), [BALANCED, "effort: medium"])
 
     def test_logged_runs_sum_rework_and_skip_unknown_tokens(self):
         rows = []
@@ -155,9 +170,9 @@ class TestRouteCli(unittest.TestCase):
         self.log.parent.mkdir()
         self.log.write_text("".join(json.dumps({"kind": "run", "session": "s1", "description": row["task"], "task_class": "judgement", **row}) + "\n" for row in rows), encoding="utf-8")
         found = self.lines("resolve", "judgement", "--harness", "claude-code")
-        self.assertEqual(found[:2], ["model: haiku", "effort: high"])
+        self.assertEqual(found[:2], [FAST, "effort: high"])
         self.assertIn("fast: best score 0.355 of fast 0.355, deep 0.000", found[-1])
-        self.assertEqual(self.flags("lookup", "claude-code"), ["model: haiku", "effort: low"])
+        self.assertEqual(self.flags("lookup", "claude-code"), [FAST, "effort: low"])
 
     def test_without_a_hub_every_effective_value_comes_from_the_general_level(self):
         found = self.labelled("effective", "resolve", "lookup", "--harness", "codex", "--agent", "Stage", "--package", "t1")
@@ -186,8 +201,8 @@ class TestRouteCli(unittest.TestCase):
 
     def test_an_agents_allowed_tiers_lift_a_class_below_them(self):
         self.routing({"agents": {"Stage": {"tiers": ["balanced", "deep"]}}})
-        self.assertEqual(self.flags("lookup", "claude-code", "--agent", "Stage"), ["model: sonnet", "effort: low"])
-        self.assertEqual(self.flags("lookup", "claude-code"), ["model: haiku", "effort: low"])
+        self.assertEqual(self.flags("lookup", "claude-code", "--agent", "Stage"), [BALANCED, "effort: low"])
+        self.assertEqual(self.flags("lookup", "claude-code"), [FAST, "effort: low"])
 
     def test_a_package_tier_is_used_as_set_and_says_so(self):
         self.routing({"packages": {"t1": {"tier": "balanced"}}})
@@ -221,7 +236,7 @@ class TestRouteCli(unittest.TestCase):
         self.assertEqual(self.labelled("mode", "resolve", "lookup", "--harness", "claude-code", *files), "mode: parallel, lanes 4")
 
     def test_a_planned_class_resolves_its_deep_planner_and_another_class_refuses_one(self):
-        self.assertEqual(self.flags("judgement", "codex", "--planner", "--matrix", self.planned()), ["-c model_reasoning_effort=high"])
+        self.assertEqual(self.flags("judgement", "codex", "--planner", "--matrix", self.planned()), [f"-c model={SHIPPED['codex']['deep']}", "-c model_reasoning_effort=high"])
         self.assertIn("planned: the executor runs the brief", self.labelled("reason", "resolve", "judgement", "--harness", "codex", "--matrix", self.planned()))
         refused = self.run_cli("resolve", "lookup", "--harness", "codex", "--planner")
         self.assertEqual((refused.returncode, refused.stdout), (2, ""))
@@ -237,7 +252,7 @@ class TestRouteCli(unittest.TestCase):
         self.lines("resolve", "lookup", "--harness", "codex", "--log", "find the callers")
         [line] = [json.loads(text) for text in self.log.read_text(encoding="utf-8").splitlines()]
         self.assertEqual({key: line[key] for key in ("kind", "description", "task_class", "harness", "tier", "model", "effort", "mode")},
-                         {"kind": "spawn", "description": "find the callers", "task_class": "lookup", "harness": "codex", "tier": "fast", "model": "inherit", "effort": "low", "mode": "serial"})
+                         {"kind": "spawn", "description": "find the callers", "task_class": "lookup", "harness": "codex", "tier": "fast", "model": SHIPPED["codex"]["fast"], "effort": "low", "mode": "serial"})
 
 
 class TestDowngrades(unittest.TestCase):

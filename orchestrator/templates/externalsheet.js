@@ -89,7 +89,7 @@
         box.replaceChildren(h("p", {class: "muted"}, externalsDom.error || "No principal"), btn("Retry", "btn small soft", () => redraw("")));
         return;
       }
-      box.replaceChildren(accessForm(row, node.label, redraw), row.signed ? tokenRow(row, node.label, redraw, issued) : null, row.offers.includes("assign") ? assignForm(row, node.label) : null);
+      box.replaceChildren(...[accessForm(row, node.label, redraw), row.signed ? tokenRow(row, node.label, redraw, issued) : null, row.offers.includes("assign") ? assignForm(row, node.label) : null].filter(Boolean));
     };
     const sheet = h("details", {class: "principal-sheet external-sheet"}, h("summary", {}, externalMark("bi-shield-lock", "Access, key and token"), " Access …"), box);
     sheet.addEventListener("toggle", () => {

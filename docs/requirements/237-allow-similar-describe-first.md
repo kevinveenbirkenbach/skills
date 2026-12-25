@@ -77,6 +77,16 @@ flowchart TD
       `gh api -X GET repos/x/y/pulls` and refuses `gh api -X POST …` and
       `gh api --method PATCH …` (`readonly.py` DEFAULTS,
       `tests/test_allow_readonly.py`).
+- [x] The two gh forms answer only for what a list allows: GitHub as the
+      host, GET as the method, read options, an `Accept` header of a GitHub
+      media type, field values gh reads from no file and jq words that
+      compute from the answer alone. So no such call shows an environment
+      variable, sends a file or reaches another host; a word off the list
+      asks the operator (`gh_calls.py` problem(), `tests/test_gh_calls.py`).
+- [x] They answer for no call outside the sandbox and for none that runs
+      with another gh login than the agents' own: the hook sends both to the
+      hub as raw asks, which no form and no rule covers
+      (`permission_hook.py` summary() and other_login()).
 - [x] The assistant cannot set a pattern outside the safe classes; such a
       reply is refused with a message (`assisting.py` reply_of).
 

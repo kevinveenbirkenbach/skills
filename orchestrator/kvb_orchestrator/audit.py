@@ -95,6 +95,16 @@ class Audit(Database):
             found = db.execute("SELECT MAX(seq) AS seq FROM audit WHERE kind = ? AND seq < ?", (kind, below if below is not None else 2**62)).fetchone()
         return int(found["seq"] or 0)
 
+    def count_between(self, start: float, end: float) -> int:
+        """Returns:
+            How many rows were written from start to end, epoch seconds,
+            both included, counted by the store without reading a row.
+        """
+        with self.reading() as db:
+            # nocheck: clean.inline-sql -- every query of the audit store is inline
+            found = db.execute("SELECT COUNT(*) AS n FROM audit WHERE ts BETWEEN ? AND ?", (start, end)).fetchone()
+        return int(found["n"])
+
     def rows(self) -> list[dict]:
         with self.reading() as db:
             return [dict(row) for row in db.execute(f"SELECT {', '.join(COLUMNS)} FROM audit ORDER BY seq")]

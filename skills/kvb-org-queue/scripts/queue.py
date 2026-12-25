@@ -101,7 +101,8 @@ Args:
         --seed-gb: the RAM in GiB the job books in place of its learned
             kind's share until its command signature has history.MIN_RUNS
             runs of its own under the kind (load.footprint()); an unlearned
-            kind still books budget_percent.
+            kind but a review still books budget_percent; the kind's
+            ram_cap_percent binds all of them.
         --hotfix: the slug of the register row hotfix/<slug> the job proves;
             hotfix jobs go first.
         --session: the caller's session for runtimes other than Claude Code.
@@ -251,8 +252,8 @@ pinned cores (sizing(), cores.capped()); each kind has a core span min..max
 cores_max overrides beat both; clamped to the budget, so no floor waits
 forever): a job starts only once at least min budget cores are free
 (corespan.floor_reason(); a light kind then shares cores) and is pinned to
-the free ones up to max, as cores.WORKER_VARIABLES too, with cores.JOB
-naming its entry; every measurement of a running job widens its pin toward
+the free ones up to max, cores.WORKER_VARIABLES holding max (ceiling()) and
+cores.JOB naming its entry; every measurement of a running job widens its pin toward
 max with the free budget cores a waiting job's min leaves (widen()), and
 the first job in line waiting only on its min shrinks running jobs' cores
 above their own min, the largest surplus first, until it fits (reclaim());
@@ -268,7 +269,7 @@ optional, the operator's hard cap of concurrent jobs of a kind, a kind
 missing there has no count cap (history.slot_limits only reports what
 history would fit); ram_cap_percent {kind: percent above 0 up to
 100}, optional, caps the RAM share history.footprint and history.ceiling
-book for a job of that kind, the learned shares stay raw; exclusive_kinds [kind] and light_kinds [kind],
+book for a job of that kind, and its share before it is learned, the learned shares stay raw; exclusive_kinds [kind] and light_kinds [kind],
 optional: a job of an exclusive kind runs only beside jobs of light kinds, and
 no job of another kind starts beside it; queue_enforce (bool), optional, read by block only;
 no setting moves a job by the time it waited: equal priority runs first in,

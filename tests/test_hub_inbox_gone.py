@@ -7,7 +7,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["signitems.js", "scriptpick.js", "linekinds.js", "page-constants.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-api.js", "page-passkey.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "page-deny.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
+MODULES = ["urllinks.js", "signitems.js", "scriptpick.js", "linekinds.js", "page-constants.js", "page-reveal.js", "page-dom.js", "page-dialog.js", "page-api.js", "page-passkey.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "page-deny.js", "page-inbox.js", "page-grant.js", "page-console.js", "page-rule-request.js", "page-load.js"]
 GONE = "operator/gui-agentbox-merge-push"
 NOTICE = "already done or removed elsewhere"
 PROBE = r"""
@@ -15,10 +15,16 @@ const fs = require("fs");
 const vm = require("vm");
 const [dir, names, GONE] = [process.argv[1], JSON.parse(process.argv[2]), process.argv[3]];
 class El {
-  constructor() { Object.assign(this, {children: [], attrs: {}, dataset: {}, style: {}, textContent: ""}); }
+  constructor() { Object.assign(this, {children: [], attrs: {}, dataset: {}, style: {}, on: {}, textContent: "", value: ""}); }
   setAttribute(key, value) { this.attrs[key] = String(value); }
   append(...nodes) { this.children.push(...nodes); }
-  addEventListener() {}
+  getAttribute(key) { return key in this.attrs ? this.attrs[key] : null; }
+  removeAttribute(key) { delete this.attrs[key]; }
+  addEventListener(name, run) { this.on[name] = run; }
+  whole() { return this.children.map((child) => (child instanceof El ? child.whole() : child)).join(""); }
+  within() { return this.children.filter((child) => child instanceof El).flatMap((child) => [child, ...child.within()]); }
+  querySelectorAll(wanted) { return this.within().filter((node) => wanted.slice(1, -1) in node.attrs).map((node) => ({textContent: node.whole()})); }
+  focus() {}
   remove() {}
 }
 const document = {
@@ -37,12 +43,12 @@ const items = {
   rule: {...base, kind: "rule", id: "1123456789abcdef", title: "Rule ask Bash make deploy", runnable: false, rule: {kind: "ask", tool: "Bash", pattern: "make deploy", scope: "/repo", expires: now + 3600}},
 };
 const context = {
-  console, document, crypto: globalThis.crypto, TextEncoder, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean, Error, AbortController, setTimeout, setImmediate,
+  console, document, Node: El, crypto: globalThis.crypto, TextEncoder, JSON, Math, Date, Intl, Promise, Set, Map, Number, String, Array, Object, RegExp, Boolean, Error, AbortController, setTimeout, setImmediate,
   window: {location: {hash: "", hostname: "localhost", port: "8737", pathname: "/"}, setTimeout: () => 0, clearTimeout: () => {}, setInterval: () => 0, clearInterval: () => {}, getSelection: () => "", matchMedia: () => ({matches: false})},
   ResizeObserver: class { observe() {} unobserve() {} },
   state: {inbox: [], radio: [], settings: {}, now}, inboxDom: null,
   ui: {screen: "inbox", busy: false, selected: new Set(), cursor: 0, snoozed: false, asOf: null, playing: false, offline: false},
-  known: {batches: new Set()}, motion: {current: new Map([["x", {}]]), asOf: null}, settingsSig: "{}",
+  known: {batches: new Set()}, motion: {current: new Map([["x", {}]]), asOf: null}, settingsSig: "{}", settings: {undo: 0},
   windowQuery: () => "", adoptSettings: () => {}, tuneMusic: () => {}, drawSky: () => {}, announce: () => {}, drawTime: () => {}, drawAgent: () => {}, withHumans: (next) => next, drawPerson: () => {}, drawQueueJobs: () => {}, relayout: () => {}, pulses: () => {}, tick: () => {}, forgetRevealed: () => {}, matchRevealKeys: () => [], fieldMarksAll: () => {},
   GONE, items, now,
 };
@@ -56,6 +62,15 @@ let atLoad = null;
 let loads = 0;
 let reloaded = null;
 let replies = {};
+let sheet = [];
+openSheet = (label, body) => { sheet = body; };
+closeSheet = () => {};
+mentionWire = () => "";
+answerBook = {clouded: new Set()};
+repaintReview = () => {};
+const notes = [];
+radioSend = async (message) => { notes.push(message.text.split("\\n")[0]); return true; };
+const pressed = (tone) => sheet.flat(Infinity).filter(Boolean).flatMap((node) => node.within()).find((node) => node.attrs.class === tone).on.click();
 toast = (title, lines, good) => { toasts.push([title, lines, good]); return {remove() {}}; };
 render = (force) => { renders.push(force); };
 drawStream = () => {};
@@ -68,7 +83,8 @@ load = async () => {
 };
 fetch = async (path) => {
   posts.push(path);
-  const answer = replies[path] || [500, "unexpected " + path];
+  const given = replies[path] || [500, "unexpected " + path];
+  const answer = Array.isArray(given[0]) ? given.shift() : given;
   if (answer === "offline") {
     throw new TypeError("Failed to fetch");
   }
@@ -83,13 +99,17 @@ async function scenario(name, shown, given, act, after) {
   ui.busy = false;
   toasts.length = 0;
   posts.length = 0;
+  notes.length = 0;
+  state.reasons = [];
+  diffView.marks.clear();
+  state.inbox.forEach((item) => diffView.marks.set(keyOf(item), [{id: 1, path: "a.py", from: 3, until: 3, comment: "please rename x", kind: "feedback"}]));
   renders = [];
   atLoad = null;
   loads = 0;
   reloaded = after || null;
   replies = given;
   await act();
-  results[name] = {inbox: state.inbox.map((item) => item.id), atLoad, loads, renders: renders.length, toasts: [...toasts], posts: [...posts], busy: ui.busy};
+  results[name] = {inbox: state.inbox.map((item) => item.id), atLoad, loads, renders: renders.length, toasts: [...toasts], posts: [...posts], commented: [...diffView.marks.keys()], notes: [...notes], busy: ui.busy};
 }
 const grantBoth = () => submit(state.inbox.map((item) => entryOf(item, "approve", "")), "Grant selection: 2 entries", undefined, viewOf(state.inbox));
 (async () => {
@@ -100,8 +120,18 @@ const grantBoth = () => submit(state.inbox.map((item) => entryOf(item, "approve"
   await scenario("rule_404", ["rule", "kept"], {["/api/rule-requests/" + items.rule.id + "/sign"]: missing}, () => acceptRule(state.inbox[0]));
   await scenario("run_409", ["gone", "kept"], {"/api/sign": reply(409, '{"id": "operator/kept", "status": "changed"}')}, () => approveOne(state.inbox[1]));
   await scenario("run_offline", ["gone", "kept"], {"/api/sign": "offline"}, () => approveOne(state.inbox[1]));
-  await scenario("bulk_404", ["gone", "kept"], {"/api/sign": missing}, grantBoth, ["kept"]);
-  await scenario("bulk_approve_404", ["gone", "kept"], {"/api/sign": reply(200, '{"payload": null}'), "/api/inbox/approve": missing}, grantBoth, ["kept"]);
+  const signs = reply(200, '{"payload": null}');
+  const taken = reply(200, '{"id": "batch", "due": 0}');
+  await scenario("bulk_404", ["gone", "kept"], {"/api/sign": [missing, signs], "/api/inbox/approve": taken}, grantBoth, ["kept"]);
+  await scenario("bulk_approve_404", ["gone", "kept"], {"/api/sign": signs, "/api/inbox/approve": [missing, taken]}, grantBoth, ["kept"]);
+  await scenario("sheet_grant_404", ["gone", "kept"], {"/api/sign": [missing, signs], "/api/inbox/approve": taken}, () => {
+    bulk(state.inbox, "Grant selection", false);
+    return pressed("btn primary");
+  }, ["kept"]);
+  await scenario("sheet_deny_404", ["gone", "kept"], {"/api/sign": [missing, signs], "/api/inbox/approve": taken}, () => {
+    bulk(state.inbox, "Deny selection", true);
+    return pressed("btn danger");
+  }, ["kept"]);
   await scenario("bulk_404_none_gone", ["gone", "kept"], {"/api/sign": missing}, grantBoth, ["gone", "kept"]);
   await scenario("bulk_409", ["gone", "kept"], {"/api/sign": reply(409, '{"status": "held"}')}, grantBoth, ["kept"]);
   state.inbox = [items.gone, items.kept, items.later].map((item) => ({...item}));
@@ -160,12 +190,18 @@ class TestInboxGoneRows(unittest.TestCase):
                 self.assertEqual(found["inbox"], [GONE, "operator/kept"], found)
                 self.assertEqual(found["toasts"], [["Run: echo kept: not possible", [line], False]], found)
 
-    def test_a_404_for_a_selection_reloads_once_and_closes_the_cards_that_are_gone_with_the_notice(self):
-        for name in ("bulk_404", "bulk_approve_404"):
+    def test_a_404_for_a_selection_closes_the_card_that_is_gone_with_the_notice_and_signs_the_other(self):
+        for name, posts in (("bulk_404", ["/api/sign", "/api/sign", "/api/inbox/approve"]), ("bulk_approve_404", ["/api/sign", "/api/inbox/approve"] * 2)):
             with self.subTest(name=name):
                 found = self.data[name]
-                self.assertEqual((found["inbox"], found["loads"]), (["operator/kept"], 1), found)
-                self.assertEqual(found["toasts"], [[f"Grant selection: 2 entries: {NOTICE}", [], True]], found)
+                self.assertEqual((found["inbox"], found["posts"]), (["operator/kept"], posts), found)
+                self.assertEqual(found["toasts"][0], [f"Grant selection: 2 entries: {NOTICE}", ["git merge --no-ff --no-verify -F msg"], True], found)
+                self.assertEqual([good for _, _, good in found["toasts"]], [True, True], found)
+
+    def test_a_sheet_sends_comments_and_forgets_them_only_for_what_was_signed(self):
+        granted, denied = self.data["sheet_grant_404"], self.data["sheet_deny_404"]
+        self.assertEqual((granted["notes"], granted["commented"]), (["Granted: echo kept. Notes:"], [f"operator:{GONE}"]), granted)
+        self.assertEqual((denied["notes"], denied["commented"]), ([], [f"operator:{GONE}"]), denied)
 
     def test_a_404_for_a_selection_whose_reload_still_lists_every_card_keeps_the_error(self):
         found = self.data["bulk_404_none_gone"]

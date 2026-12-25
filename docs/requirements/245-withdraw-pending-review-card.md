@@ -121,6 +121,6 @@ flowchart TD
   - [x] hub API: request, withdraw, 403, 409 after approval, commit
         refused after withdraw, `review_wait` returns `withdrawn`.
 - E2E:
-  - [ ] Chromium at 1366 and 390 px: a pending card in the Match deck,
+  - [x] Chromium at 1366 and 390 px: a pending card in the Match deck,
         withdrawn through the API, leaves the deck and the toast shows the
         agent and reason.

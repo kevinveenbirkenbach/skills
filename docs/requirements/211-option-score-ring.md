@@ -97,7 +97,7 @@ flowchart TD
 - Unit:
   - [x] the colour grade and the overall formula over fixed sub-scores.
 - Integration:
-  - [ ] `decision_request` with scores stores, fills and refuses as above;
+  - [x] `decision_request` with scores stores, fills and refuses as above;
         the model fill is mocked and called only for a gap.
 - E2E:
   - [x] Chromium: ring on an option, orbit on hover, fade after leave,

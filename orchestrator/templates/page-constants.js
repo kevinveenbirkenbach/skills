@@ -52,7 +52,6 @@
   const NODE_KINDS = {operator: "Operator", chair: "Chair", session: "Session", subagent: "Subagent", person: "Principal"};
   const RADIUS = {operator: 30, chair: 22, session: 15, subagent: 6, person: 15};
   const RINGS = [150, 300];
-  const FEED_LIMIT = 300;
   const MOVE = 2000;
   const RELAYOUT = 60000;
   const SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
@@ -74,6 +73,10 @@
     signedHunks: "kvb-orchestrator.signed-hunks",
     motion: "kvb-orchestrator.motion",
     motionHint: "kvb-orchestrator.motion-hint",
+    stopped: "kvb-orchestrator.hub-stopped",
+    drafts: "kvb-orchestrator.drafts",
+    cloudFolded: "kvb-orchestrator.cloud-folded",
+    cloudShown: "kvb-orchestrator.cloud-shown",
   };
   const PRESENCE = {
     working: ["Working", "bi-gear-fill", "info"],

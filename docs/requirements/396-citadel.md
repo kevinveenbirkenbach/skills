@@ -90,31 +90,31 @@ flowchart TD
 
 ### Sun island
 
-- [ ] The citadel's world position is the galaxy origin in every read of the feed (unit).
+- [x] The citadel's world position is the galaxy origin in every read of the feed (unit).
 - [ ] The first visit of `#harbour/galaxy` in a browser profile opens with the citadel in the centre of the stage (e2e with empty storage).
 - [ ] Each of the thirteen buildings of decision 2 has one focusable spot whose accessible name carries the building's name and its live reading (e2e count and names).
-- [ ] Three open Match cards light three windows of the Match office; fourteen light twelve (unit).
-- [ ] The lighthouse beam is red when any planet's CI is red, amber when none is red and one is pending, green when all known are green, dark when none is known (unit over the four cases).
-- [ ] A mayday on the radio within the last minute turns the radio tower's light red (unit with a clock fixture).
-- [ ] One open credential leak shows one red seal on the vault; none shows none (unit).
+- [x] Three open Match cards light three windows of the Match office; fourteen light twelve (unit).
+- [x] The lighthouse beam is red when any planet's CI is red, amber when none is red and one is pending, green when all known are green, dark when none is known (unit over the four cases).
+- [x] A mayday on the radio within the last minute turns the radio tower's light red (unit with a clock fixture).
+- [x] One open credential leak shows one red seal on the vault; none shows none (unit).
 - [ ] Activating a building's spot opens the hub page of its "Opens" column (e2e over the thirteen).
-- [ ] At a Cosmos stage of night the lantern layer of every building is visible; at noon it is hidden (unit over the stage-to-light map).
+- [x] At a Cosmos stage of night the lantern layer of every building is visible; at noon it is hidden (unit over the stage-to-light map).
 
 ### Engine room
 
-- [ ] A resource sample with n cores yields n furnaces, and a core at 0 % and one at 100 % the minimum and maximum flame (unit).
-- [ ] The tank level equals the used RAM share of the sample within one percent, and its gauge shows one mark per band edge of the limits (unit).
-- [ ] The pressure gauge reads the used swap share; without swap it rests at zero and is labelled "no swap" (unit).
-- [ ] Each disk of the sample is one silo filled to its used share (unit over two disks).
-- [ ] A sample without a GPU shows the dynamo standing and labelled "no GPU reading", never a guessed speed (unit).
-- [ ] The thermometer shows the sampled temperature; a missing reading shows "unknown" and the neutral room tint (unit).
-- [ ] A running container turns, an exited one stands, and 30 reported containers yield 24 machines plus one sign naming the 6 not shown (unit).
+- [x] A resource sample with n cores yields n furnaces, and a core at 0 % and one at 100 % the minimum and maximum flame (unit).
+- [x] The tank level equals the used RAM share of the sample within one percent, and its gauge shows one mark per band edge of the limits (unit).
+- [x] The pressure gauge reads the used swap share; without swap it rests at zero and is labelled "no swap" (unit).
+- [x] Each disk of the sample is one silo filled to its used share (unit over two disks).
+- [x] A sample without a GPU shows the dynamo standing and labelled "no GPU reading", never a guessed speed (unit).
+- [x] The thermometer shows the sampled temperature; a missing reading shows "unknown" and the neutral room tint (unit).
+- [x] A running container turns, an exited one stands, and 30 reported containers yield 24 machines plus one sign naming the 6 not shown (unit).
 - [ ] Opening the engine room adds no request beyond the Harbour's read cycle (e2e over the network log for 60 s).
 - [ ] Choosing "restart" on a container machine opens a Match card and sends nothing before its signature (e2e; the card's kind is asserted in 399).
 
 ### Interiors
 
-- [ ] Each of the thirteen buildings has an interior with at least one inspectable object, listed in the scene's object table (unit over the table).
+- [x] Each of the thirteen buildings has an interior with at least one inspectable object, listed in the scene's object table (unit over the table).
 - [ ] Entering a building sets `data-level="z3"` and `data-building` to its name; leaving restores Z2 at the door (e2e).
 
 ### Relation to 346
@@ -125,7 +125,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Building signs, the beam, the light layer, every engine room mapping including the missing-reading cases.
+  - [x] Building signs, the beam, the light layer, every engine room mapping including the missing-reading cases.
 - Integration:
   - [ ] The engine room model built from a recorded answer of `/api/machine`, `/api/resources` and `/api/containers` of the real workstation.
 - E2E:

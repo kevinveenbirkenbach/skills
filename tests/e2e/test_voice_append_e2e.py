@@ -62,6 +62,7 @@ TWO_TAKES = """(async () => {@HELPERS@
     return [await take(find), await take(find)];
   };
   await screenShown(8000);
+  await wholeEntry(await untilPaged(() => document.querySelector("#main li.entry.k-decision.waiting"), 15000));
   const choice = await takes(other);
   await radioPage();
   const radio = await takes(composer);

@@ -49,6 +49,10 @@
         held.children.push(...twigs(id));
       }
     }
+    for (const node of cloudNodes()) {
+      const helpers = node.cloud.subagents.map((one, at) => ({id: `${node.id}/${at}`, kind: node.kind, label: revealed(one.text), running: one.state === "running", failed: one.state === "failed", children: []}));
+      (byId.get(node.parent) || byId.get(chairKey()) || root).children.push({...entry(node), running: CloudBoard.runs(node.cloud), children: helpers});
+    }
     return root;
   }
 
@@ -88,12 +92,15 @@
   }
 
   function spawnItem(entry) {
-    const running = entry.running === null ? null : entry.running ? chip("bi-play-circle", "running", "ok") : chip("bi-check-circle", "finished", "neutral");
+    const cloud = entry.node && entry.node.cloud ? CloudBoard.stateOf(entry.node.cloud) : "";
+    const kind = cloud ? cloudKind(entry.node) : NODE_KINDS[entry.kind] || "Subagent";
+    const own = cloud ? [CloudBoard.ICONS[cloud], cloud, CloudBoard.LOUD.includes(cloud) ? "warn" : "neutral"] : entry.failed ? ["bi-x-circle", "failed", "neutral"] : null;
+    const running = own ? chip(...own) : entry.running === null ? null : entry.running ? chip("bi-play-circle", "running", "ok") : chip("bi-check-circle", "finished", "neutral");
     const open = entry.kind === "twig" ? () => focusSub(entry.session, entry.row.id) : entry.kind === "operator" ? null : () => select(entry.id);
     const name = open ? h("button", {type: "button", class: "linkish", title: entry.kind === "twig" ? "Show transcript in the stream" : `Open ${entry.label}`, "data-pick": entry.kind === "twig" ? null : entry.id, on: {click: open}}, entry.label) : h("strong", {}, entry.label);
-    const meta = entry.kind === "twig" ? h("span", {class: "muted"}, `Depth ${entry.row.depth} · `, when(entry.row.started)) : h("span", {class: "muted"}, NODE_KINDS[entry.kind]);
+    const meta = entry.kind === "twig" ? h("span", {class: "muted"}, `Depth ${entry.row.depth} · `, when(entry.row.started)) : h("span", {class: "muted"}, kind);
     return h("li", {"data-key": entry.id, "data-kind": entry.kind, "data-running": entry.running === null ? null : String(entry.running)},
-      h("div", {class: entry.running ? "spawn-row is-working" : "spawn-row"}, h("span", {class: "state", role: "img", ...named(NODE_KINDS[entry.kind] || "Subagent")}, icon(SPAWN_KINDS[entry.kind])), name, entry.kind === "session" || entry.kind === "chair" ? presenceMark(entry.id, false) : null, running, meta),
+      h("div", {class: entry.running ? "spawn-row is-working" : "spawn-row"}, h("span", {class: "state", role: "img", ...named(kind)}, icon(cloud ? "bi-cloud" : SPAWN_KINDS[entry.kind])), name, entry.kind === "session" || entry.kind === "chair" ? presenceMark(entry.id, false) : null, running, meta),
       entry.children.length ? h("ul", {class: "spawn-tree"}, entry.children.map(spawnItem)) : null);
   }
 
@@ -118,7 +125,21 @@
     fadeSwap(spawn.dom.list, [
       h("div", {class: "inbox-head"}, h("h2", {class: "group-title"}, "Spawn tree", counter(all.length)), h("span", {class: "muted"}, `${running} running · ${all.length - running} finished · Operator → Chair → Sessions → Subagents`)),
       agentAncestry(root),
-      ...spawnPage(root)]);
+      ...spawnPage(root)], keepFrame);
+  }
+
+  /**
+   * @param {Element} list the card of the tree.
+   * @param {Function} swap replaces what the card holds; its family picture starts with the Operator in the middle and
+   * stays where it was scrolled to, also when it grows wider.
+   */
+  function keepFrame(list, swap) {
+    const frame = () => list.querySelector(".ancestry-frame");
+    const middle = (node) => (node.scrollWidth - node.clientWidth) / 2;
+    const was = frame();
+    const [scrollTop, aside] = was ? [was.scrollTop, was.scrollLeft - middle(was)] : [0, 0];
+    swap();
+    Object.assign(frame(), {scrollTop, scrollLeft: middle(frame()) + aside});
   }
 
   /**

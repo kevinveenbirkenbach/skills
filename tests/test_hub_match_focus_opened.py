@@ -58,9 +58,9 @@ ACCEPT_PROBE = r"""
 const vm = require("vm");
 const log = {toasts: [], decided: [], synced: [], marked: [], draws: 0};
 const sandbox = {
-  MatchSeen: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, log,
+  MatchSeen: require(process.argv[2]), FileMode: require(process.argv[3]), MatchRisk: {riskOf: () => ""}, log,
   h: (tag, attrs, ...children) => ({tag, attrs, children}), icon: () => null, revealed: (text) => text,
-  refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, matchSeenView: (card) => card,
+  refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, acceptLabel: () => "", matchSeenView: (card) => card,
   toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),
   seenSync: (card, record) => log.synced.push(record), markOpened: (key, path) => log.marked.push(path), drawMatch: () => { log.draws += 1; },
   AbortController, focusSpy: () => null, handScrolled: () => null,
@@ -83,6 +83,30 @@ sandbox.log.direct.then(async () => {
   out.waiting = {blocked: Boolean(vm.runInNewContext("acceptBlock(waiting)", sandbox)), unseen: vm.runInNewContext("unseenOf(waiting).map((file) => file.path)", sandbox)};
   await vm.runInNewContext("acceptCard(waiting)", sandbox).catch(() => null);
   Object.assign(out.waiting, {toasts: sandbox.log.toasts.length, focus: sandbox.matchView.focus && sandbox.matchView.focus.key});
+  sandbox.failed = {...sandbox.waiting, pr_diffs: [{slug: "a/b#1", state: "error", error: "gh: Not Found (HTTP 404)", files: []}]};
+  out.why = ["waiting", "failed"].map((name) => vm.runInNewContext(`acceptBlock(${name})`, sandbox));
+  sandbox.reading = {...sandbox.waiting, id: "ask:9", kind: "ask", wants_diff: false};
+  sandbox.log.decided = [];
+  await vm.runInNewContext("acceptCard(reading)", sandbox);
+  await vm.runInNewContext("acceptCard({...reading, wants_diff: true})", sandbox).catch(() => null);
+  out.reading = {blocked: Boolean(vm.runInNewContext("acceptBlock(reading)", sandbox)), decided: sandbox.log.decided};
+  Object.assign(sandbox, {state: {inbox: [{kind: "rule", id: "9"}]}, keyOf: (item) => `${item.kind}:${item.id}`, acceptRule: async (item) => log.signed.push(item.id), fetchMatch: async () => log.signed.push("read again")});
+  sandbox.log.signed = [];
+  await vm.runInNewContext('acceptCard({id: "rule:9", hash: "h", kind: "rule", files: []})', sandbox);
+  out.rule = sandbox.log.signed;
+  const joined = (file) => ({id: "ask:0123456789abcdef", ref: "0123456789abcdef", hash: "h1", kind: "ask", wants_diff: true, files: [{path: "a/b#1/x", name: "x", pr: "a/b#1", status: "M", patch: "", additions: 0, deletions: 0, ...file}], pr_hunks: {"a/b#1/x": ["new"]}});
+  const tried = async (card, before) => {
+    Object.assign(sandbox, {tried: card});
+    Object.assign(sandbox.matchView, {front: card, focus: null});
+    Object.assign(sandbox.log, {toasts: [], decided: []});
+    vm.runInNewContext(before, sandbox);
+    await vm.runInNewContext("acceptCard(tried)", sandbox);
+    return {decided: sandbox.log.decided, toasts: sandbox.log.toasts, opened: Boolean(sandbox.matchView.focus), diff: vm.runInNewContext("diffShown(tried, tried.files[0])", sandbox)};
+  };
+  out.picture = await tried(joined({capped: false}), "");
+  out.large = await tried(joined({capped: true}), "");
+  out.leftOut = await tried(joined({capped: false, additions: 5000}), "");
+  out.fileView = await tried(joined({pr: undefined, patch: "@@"}).pr_hunks && {...joined({pr: undefined, patch: "@@"}), wants_diff: false, pr_hunks: {}, hunks: {"a/b#1/x": ["new"]}}, 'FileMode.changed(fileModeView.views, fileModeKey(filesSource(tried), "a/b#1/x"), tried.files[0], {mode: "file"})');
   console.log(JSON.stringify(out));
 });
 """
@@ -133,17 +157,23 @@ def probed(match: str, seen: str) -> dict:
     return node(PROBE, "\n".join(parts), str(MATCHSEEN), str(HUB / "templates" / "filemode.js"))
 
 
-def accepted(match: str) -> dict:
+def accepted(match: str, prdiffs: str = "") -> dict:
     """Args:
         match: the text of page-match.js, real or mutated.
+        prdiffs: a mutated text of page-prdiffs.js, "" for the real one.
 
     Returns:
         What three clicks on the release card's Accept entry and three Accepts of the card itself did while the release
         card holds the front and two of the card's three files are unseen; under waiting, what Accept showed and did for
-        a front card whose own file is seen and whose pull request diff is loading.
+        a front card whose own file is seen and whose pull request diff is loading; under why, the reasons for that card
+        and for one whose diff failed; under reading, what Accept did for the same ask once it only reads and once not;
+        under picture, large and fileView, what Accept did for an ask whose only unseen file GitHub sent no patch for,
+        is too large for the card, or was left in the File view, and under leftOut for a text whose patch GitHub left out.
     """
     names = ("acceptCard", "acceptBlock", "focusStart", "focusEnd", "openFocus", "focusGo", "menuEntry", "unseenOf", "unseenWords", "unseenWhy", "cardKey", "UNOPENED_WHY")
-    return node(ACCEPT_PROBE, "\n".join(picked(match, names) + picked(PRDIFFS.read_text(encoding="utf-8"), ("prWaiting",))), str(MATCHSEEN))
+    parts = picked(match, names) + picked(prdiffs or PRDIFFS.read_text(encoding="utf-8"), ("prWaiting", "prUnshown", "prMute", "leadToUnseen"))
+    parts += picked(FILEMODE.read_text(encoding="utf-8"), ("fileModeView", "fileModeKey", "filesSource", "diffShown"))
+    return node(ACCEPT_PROBE, "\n".join(parts), str(MATCHSEEN), str(HUB / "templates" / "filemode.js"))
 
 
 class TestFocusPageOpened(unittest.TestCase):
@@ -214,13 +244,44 @@ class TestAcceptOffTheFront(unittest.TestCase):
     def test_a_pull_request_whose_diff_is_loading_keeps_accept_closed_with_its_reason_and_opens_nothing(self):
         self.assertEqual(self.found["waiting"], {"blocked": True, "unseen": ["a/b#1"], "toasts": 1, "focus": None})
 
+    def test_the_reason_names_the_pull_request_and_what_github_answered(self):
+        loading, failed = self.found["why"]
+        self.assertIn("a/b#1", loading)
+        self.assertIn("a/b#1", failed)
+        self.assertIn("gh: Not Found (HTTP 404)", failed)
+
+    def test_accept_on_a_rule_card_signs_the_rule_without_opening_its_row_first(self):
+        self.assertEqual(self.found["rule"], ["9", "read again"])
+
+    def test_an_ask_that_only_reads_is_accepted_while_the_diff_of_its_pull_request_is_missing_and_any_other_is_not(self):
+        self.assertEqual(self.found["reading"], {"blocked": False, "decided": ["accept"]})
+
+    def test_negative_control_a_gate_blind_to_reading_asks_keeps_them_closed(self):
+        found = accepted(MATCH.read_text(encoding="utf-8").replace('|| card.wants_diff ||', "||", 1).replace('card.kind !== "ask" ||', "true ||", 1))
+        self.assertEqual(found["reading"], {"blocked": True, "decided": []})
+
     def test_negative_control_without_the_waiting_pull_requests_accept_opens_on_seen_own_files(self):
         found = accepted(MATCH.read_text(encoding="utf-8").replace("[...prWaiting(card), ...MatchSeen.blocking(", "[...MatchSeen.blocking(", 1))
         self.assertEqual((found["waiting"]["blocked"], found["waiting"]["unseen"]), (False, []))
 
     def test_negative_control_accept_on_a_waiting_pull_request_jumps_into_file_mode(self):
-        found = accepted(MATCH.read_text(encoding="utf-8").replace("if (unseen[0].waiting || !openFocus(", "if (!openFocus(", 1))
+        found = accepted(MATCH.read_text(encoding="utf-8"), PRDIFFS.read_text(encoding="utf-8").replace("if (next.waiting || !openFocus(", "if (!openFocus(", 1))
         self.assertEqual((found["waiting"]["toasts"], found["waiting"]["focus"]), (0, "review:9@h9"))
+
+    def test_a_picture_of_a_pull_request_keeps_no_accept_back(self):
+        self.assertEqual((self.found["picture"]["decided"], self.found["picture"]["opened"]), (["accept"], False))
+
+    def test_a_file_too_large_for_the_card_opens_its_page_and_says_where_to_read_it(self):
+        for name in ("large", "leftOut"):
+            with self.subTest(name):
+                self.assertEqual((self.found[name]["decided"], self.found[name]["opened"], self.found[name]["toasts"]), ([], True, ["Accept: open this file on GitHub first"]))
+
+    def test_negative_control_a_gate_blind_to_the_line_counts_lets_a_large_text_through_unread(self):
+        found = accepted(MATCH.read_text(encoding="utf-8"), PRDIFFS.read_text(encoding="utf-8").replace(" && !(file.additions + file.deletions)", "", 1))
+        self.assertEqual(found["leftOut"]["decided"], ["accept"])
+
+    def test_accept_leads_to_a_file_left_in_the_file_view_in_the_view_that_counts_it(self):
+        self.assertEqual((self.found["fileView"]["opened"], self.found["fileView"]["diff"]), (True, True))
 
 
 if __name__ == "__main__":

@@ -8,7 +8,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-WHOLE = ("page-agentlife.js", "page-expiry.js", "queue/row.js", "page-stream.js")
+WHOLE = ("page-agentlife.js", "page-expiry.js", "queue/row.js", "page-stale.js", "page-stream.js")
 PIECES = {
     "page-match.js": ("SHARED_CARD_KEYS", "MATCH_QUERY", "sharedShown", "shownCard"),
     "page-tasks.js": ("shownTasks",),
@@ -44,9 +44,9 @@ const sandbox = {
   HUMAN: "Operator", taskView: {q: ""}, taskQueryContext: () => context, stored: () => null, keep: () => null,
   state: {tasks: [], queue_jobs: [], radio: [], messages: [], inbox: [], now: NOW, graph: {nodes: []}},
   ui: {screen: "stream", preset: 0, offline: false, views: {agents: "orbit"}},
-  stream: {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list: new El()}, error: "", tag: ""},
-  STREAM_KEEP: 2000, STREAM_WAIT: 20, FEED_LIMIT: 400, pagedRows: (key, rows) => ({shown: rows, pager: null}), live: () => false, nowSeconds: () => NOW, activeWaiting: () => false,
-  emptyState: () => new El(), h: () => new El(), tintEntry: (row) => row, keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(),
+  stream: {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list: new El(), box: {name: "all"}, footer: null, footing: ""}, error: "", tag: ""},
+  STREAM_KEEP: 2000, STREAM_WAIT: 20, filter: {view: "all"}, drawRowBox: () => true, syncRows: () => null, repaintConsoles: () => null, live: () => false, nowSeconds: () => NOW, activeWaiting: () => false,
+  emptyState: () => new El(), h: () => new El(), keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(),
   fadeSwap: (box, nodes) => box.replaceChildren(...nodes), queueJobShown: () => true, showState: () => "", GitHubMatch: {sourceShown: () => true},
   setAttr: () => null, setText: () => null, fillChip: () => null, document: {activeElement: null}, logLine: (row) => ({row}),
   patchList: (list, nodes) => {

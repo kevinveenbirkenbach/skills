@@ -74,7 +74,7 @@
     const log = back.querySelector(".match-live-log");
     const text = LiveLog.lines(job.output, Ansi.parse).join("\n") || (jobOpen(job) ? "No output yet." : "No output.");
     if (log.textContent !== text) {
-      log.textContent = text;
+      showText(log, text);
       log.scrollTop = log.scrollHeight;
     }
     back.dataset.status = job.status;

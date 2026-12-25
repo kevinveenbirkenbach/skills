@@ -14,7 +14,7 @@ PICKS = {
     "page-funnel.js": ("QUEUE_WIDGET", "TILE_SECTIONS", "RETIRED_PICKS", "keepsPicks", "sectionOf", "pageWidgets", "dropTilePicks"),
     "page-tasks-filter.js": ("redrawFiltered",),
     "page-accounts.js": ("ACCOUNT_COLUMNS", "ACCOUNT_PAGE", "accountColumnsShown"),
-    "page-stream.js": ("streamRows",),
+    "page-stream.js": ("entryWaits", "entryShown", "streamRows"),
     "page-home.js": ("homeStream",),
 }
 PROBE = r"""
@@ -23,7 +23,7 @@ const sandbox = {
   out: {}, pins: [], draws: {tasks: 0, match: 0, home: 0, paint: 0, instant: false}, setTimeout: () => 0, clearTimeout: () => null,
   ui: {screen: "home", preset: 0}, state: {inbox: []}, stream: {events: [], entries: [], key: "k"},
   live: () => false, nowSeconds: () => 100, staleRequests: () => [], homeFetch: () => null, fetchEvents: () => null, stored: () => null,
-  streamHides: (entry) => Boolean(entry.muted), agentRowShown: (session, agent) => agent !== "Hidden",
+  streamHides: (entry) => Boolean(entry.muted), agentRowShown: (session, agent) => agent !== "Hidden", agentPicked: (keys) => !keys.includes("Unpicked"),
   homeWait: (words) => ({wait: words}), eventRow: (entry) => entry.id, h: (tag, attrs, ...kids) => ({tag, attrs, kids: kids.flat()}),
 };
 sandbox.document = {querySelectorAll: (selector) => (selector === "#main .home-tile[data-pin]" ? sandbox.pins.map((pin) => ({dataset: {pin}})) : [])};
@@ -67,7 +67,7 @@ vm.runInContext(`
   out.dropped = ViewStore.get("funnel.widgets");
 
   stream.events = [{id: "ev1", ts: 40, agent: "Skills"}];
-  stream.entries = [{id: "e1", ts: 30, agent: "Skills"}, {id: "e2", ts: 20, agent: "Hidden"}, {id: "e3", ts: 10, agent: "Skills", muted: true}, {id: "e4", ts: 50, agent: "Main 2.0"}];
+  stream.entries = [{id: "e1", ts: 30, agent: "Skills"}, {id: "e2", ts: 20, agent: "Hidden"}, {id: "e3", ts: 10, agent: "Skills", muted: true}, {id: "e4", ts: 50, agent: "Main 2.0"}, {id: "e5", ts: 5, agent: "Hidden", waiting: true, kind: "review"}, {id: "e6", ts: 4, agent: "Unpicked", waiting: true, kind: "review"}];
   out.stream = {page: streamRows([]).map((entry) => entry.id), widget: homeStream({w: 6, h: 4}).kids};
 
   redrawFiltered();
@@ -168,12 +168,12 @@ class TestWidgetFilters(unittest.TestCase):
         found = probed({"page-funnel.js": ("RETIRED_PICKS.includes(widget));", "Panels.filterKey(widget) !== widget && !keepsPicks(widget));")})
         self.assertNotIn("panel:radio-log", found["dropped"])
 
-    def test_the_stream_widget_lists_the_rows_of_its_page(self):
-        self.assertEqual(self.data["stream"], {"page": ["e4", "ev1", "e1"], "widget": ["e4", "ev1", "e1"]})
+    def test_the_stream_widget_lists_the_rows_of_its_page_and_what_waits_stays_when_its_agent_went_silent(self):
+        self.assertEqual(self.data["stream"], {"page": ["e4", "ev1", "e1", "e5"], "widget": ["e4", "ev1", "e1", "e5"]})
 
     def test_negative_control_every_entry_in_the_stream_widget_shows_rows_its_page_hides(self):
         found = probed({"page-home.js": ("streamRows(staleRequests())", "[...stream.events, ...stream.entries].sort((a, b) => b.ts - a.ts)")})
-        self.assertEqual(found["stream"]["widget"], ["e4", "ev1", "e1", "e2", "e3"])
+        self.assertEqual(found["stream"]["widget"], ["e4", "ev1", "e1", "e2", "e3", "e5", "e6"])
 
     def test_a_filter_change_redraws_match_and_the_home_widgets_off_the_match_page(self):
         self.assertEqual(self.data["redraw"], {"tasks": 1, "match": 1, "home": 1, "paint": 1, "instant": True})

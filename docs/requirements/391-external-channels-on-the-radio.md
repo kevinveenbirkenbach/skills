@@ -117,6 +117,8 @@ flowchart TD
       within one channels cycle, once.
 - [ ] A row to all, a row to another name and a row the principal sent
       itself reach no room.
+- [ ] A post to an external name with no map entry fails with a message
+      naming the missing entry.
 
 ### Secrets
 

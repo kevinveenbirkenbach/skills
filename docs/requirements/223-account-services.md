@@ -185,7 +185,7 @@ flowchart TD
       nothing and says why; the prompt names the code and the fingerprint the
       page computed, only a confirmed pairing pins, and `--code` prints the
       code and the fingerprint (`connections.js` hostFingerprint, pinHost,
-      sealingKey; `page-connections.js` pairHost, hostRow;
+      sealingKey; `hostlink.js` pairHost, hostRow;
       `tests/test_hub_principal_credentials.py`
       test_negative_control_a_host_key_other_than_the_one_this_browser_pinned_or_no_pin_seals_nothing,
       test_negative_control_the_page_pins_the_key_it_computed_and_refuses_any_other_seal,
@@ -197,7 +197,7 @@ flowchart TD
       real host still pairs it, a wrong code gets a clear error naming no
       offer, and no key whose code was not typed pairs; an unproven flood of
       setups spends no nonce (`hostkey.py` pair_offer, code_commitment,
-      typed_code; `hostpair.py` offered; `page-connections.js` hostRow;
+      typed_code; `hostpair.py` offered; `hostlink.js` hostRow;
       `tests/test_hub_principal_credentials.py`
       test_negative_control_the_code_is_fresh_per_offer_and_never_derived_from_the_public_keys,
       test_negative_control_a_flood_of_64_offers_never_hides_the_typed_code_and_pairs_no_key_whose_code_was_not_typed,
@@ -223,7 +223,7 @@ flowchart TD
       field for the code the host shows with a Pair button, no offer list;
       pairing needs the offering key's own signature, its typed code and the
       operator's passkey, and a hand-edited pairing file pairs nothing
-      (`page-connections.js` hostRow; `hostpair.py`; TestHostPairing).
+      (`hostlink.js` hostRow; `hostpair.py`; TestHostPairing).
 - [x] Only the paired host client reports connection states
       (`tests/test_hub_account_services.py`
       test_the_paired_host_client_may_report_github_and_nobody_else).

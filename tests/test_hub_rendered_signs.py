@@ -153,7 +153,7 @@ const bound = async (diff) => digest(canonical(SignItems.boundReview(diff, "cd".
     viewed: outcome(await inbox.inboxSigned(unshippedGrant, inbox.viewOf([unshipped]))),
     carded: outcome(await inbox.inboxSigned(unshippedGrant, {cards: new Map([["review:r4", {...commit, diff_sha256: "", sealed_sha256: "", files_sha256: "", files: null}]])})),
   };
-  const page = new Function("Answers", "diffView", "revealedKeys", `${process.argv[3]}\\nreturn {judgedCards};`)({pair: () => false}, diffView, shown.revealedKeys);
+  const page = new Function("Answers", "diffView", "revealedKeys", "keyOf", `${process.argv[3]}\\nreturn {judgedCards};`)({pair: () => false}, diffView, shown.revealedKeys, keyOf);
   state.inbox = [{...review, branch: "main-old"}, row];
   const refetched = {...commit, branch: "main-old", id: "review:r1", ref: "r1", entry: "review"};
   const view = page.judgedCards([[refetched, {verdict: "accept", label: "", card: {...refetched, branch: "main"}}]]);
@@ -187,7 +187,7 @@ const bound = async (diff) => digest(canonical(SignItems.boundReview(diff, "cd".
   const message = I.message("Skills", "call", "line one\\nline two", "", "n1", "d");
   const prompt = {messages: firewall.promptText("Call to Skills", {payload: {kind: "approve"}}, [message]), bare: firewall.promptText("Call to Skills", {payload: {kind: "approve"}}, [])};
   let offer = {kind: "host-pair", sign: "S", seal: "SEAL", fingerprint: "fp", after: 7};
-  const connections = new Function("signedProof", "sendJson", "toast", "fail", "Connections", "answerBound", `${read("page-connections.js")}\\nreturn {pairHost};`)(
+  const connections = new Function("signedProof", "sendJson", "toast", "fail", "Connections", "answerBound", `${read("hostlink.js")}\\nreturn {pairHost};`)(
     async (path, fields, label, handled, expected) => { const data = {item: offer}; await label(data); return expected.answerBound(data) ? {proof: "p"} : null; },
     async () => ({ok: true, data: {}}), () => {}, () => [], {hostFingerprint: async () => "fp", pinHost: () => {}}, (derive) => ({answerBound: derive}));
   const pairing = {shown: await connections.pairHost("CODE", 7)};
@@ -215,7 +215,7 @@ def extracted(pieces: tuple[tuple[str, str], ...]) -> str:
 
 
 def judging() -> str:
-    return extracted((("page-match.js", r"^  const lapsedCard = [^\n]*;$"), ("page-match.js", r"^  function matchEntry\(.*?^  }$"), ("page-match.js", r"^  const judgedCards = .*?^  }\)\)}\);$")))
+    return extracted((("page-inbox.js", r"^  const requestKey = [^\n]*;$"), ("page-match.js", r"^  const lapsedCard = [^\n]*;$"), ("page-match.js", r"^  function matchEntry\(.*?^  }$"), ("page-match.js", r"^  const judgedCards = .*?^  }\)\)}\);$")))
 
 
 def drawing() -> str:

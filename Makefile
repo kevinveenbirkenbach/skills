@@ -11,7 +11,7 @@ project:
 	@test -n "$(TARGET)" || { echo "usage: make project TARGET=/path/to/repo"; exit 2; }
 	@TARGET="$(TARGET)" bash scripts/install.sh
 
-# Param: REPO the lane checkout the cloud setup line (cloud/setup.sh) passes as "$PWD"; its Makefile's agent-setup target runs after the skills.
+# Param: REPO a checkout whose Makefile's agent-setup target runs after the skills. A cloud environment takes the text cloud/setup.sh prints instead.
 cloud:
 	@test -n "$(REPO)" || { echo "usage: make cloud REPO=/path/to/checkout"; exit 2; }
 	@npx --yes skills experimental_install

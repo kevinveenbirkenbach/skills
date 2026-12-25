@@ -39,7 +39,7 @@ const context = {
   proofFor: async (items, label) => { log.proofs.push({items, label}); return proofAnswer; },
   sendJson: async (path, body) => { log.sent.push({path, body}); return {ok: true, data: {jobs: ["j"]}}; },
   fail: () => ["failed"], fetch: async () => ({ok: false}), drawTasks: () => {}, drawGithubPanel: () => {}, drawMatch: () => {}, drawSkips: () => {},
-  openSheet: (title, body) => log.sheets.push({title, body}), closeSheet: () => {}, mentionWire: (field) => field.value,
+  openSheet: (title, body) => log.sheets.push({title, body}), closeSheet: () => {}, sheetDraft: () => () => {}, strayNotes: () => {}, mentionWire: (field) => field.value,
   marksOf: (card) => marks.get(card.id) || [], judgedOf: (card) => judged.get(card.id) || new Map(), markLine: (mark) => `${mark.line ? `${mark.path}:${mark.line}` : mark.path}: ${mark.comment}`,
   FOCUS_VERDICTS: {fine: ["Fine", "ok"], flag: ["Flagged", "bad"], "": ["Not judged", "neutral"]},
   laterCard: (card) => log.later.push(card.id), flyOff: (verdict, then) => then(), keep: () => {}, stored: (key, fallback) => fallback, STORE: {githubRead: "r"}, settings: {skips: []},

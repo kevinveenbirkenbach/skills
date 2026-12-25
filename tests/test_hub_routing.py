@@ -201,14 +201,14 @@ class TestHubRouting(HubCase):
         found = self.agreement()
         self.assertFalse({key: pair for key, pair in found.items() if pair[0] != pair[1]})
         self.assertNotEqual(found[("spec-fix", "claude-code", ())], found[("spec-fix", "claude-code", ("--red",))])
-        self.assertEqual({found[("lookup", "claude-code", ())][0], found[("verify", "codex", ())][0], found[("judgement", "claude-code", ())][0], found[("judgement", "codex", ())][0]},
-                         {"sonnet", "gpt-5", "inherit", UNSET})
+        self.assertEqual({found[("lookup", "claude-code", ())][0], found[("verify", "codex", ())][0], found[("judgement", "claude-code", ())][0], found[("judgement", "codex", ())][0], found[("verify", "hermes", ())][0]},
+                         {"sonnet", "gpt-5", "opus", json.loads(MATRIX.read_text(encoding="utf-8"))["adapters"]["codex"]["tiers"]["deep"], UNSET})
         clean = self.council.parent / "work" / "a.py"
         clean.parent.mkdir()
         clean.write_text("import os\n", encoding="utf-8")
         self.assertTrue(self.resolve("verify", "--harness", "claude-code", "--files", str(clean))[-1].endswith("where local: rule class:verify"))
         self.assertTrue(self.resolve("judgement", "--harness", "claude-code", "--files", str(clean))[-1].endswith("where local: rule branch"))
-        self.assertEqual((self.models_model("review-small", "claude-code"), self.models_model("language", "claude-code"), self.models_model("language", "hermes")), ("inherit", "opus", "kvb-deep"))
+        self.assertEqual((self.models_model("review-small", "claude-code"), self.models_model("language", "claude-code"), self.models_model("language", "hermes")), ("opus", "opus", "kvb-deep"))
         status, _, body = self.get("/api/models")
         self.assertEqual(json.loads(body)["resolved"], json.loads((self.council / "models.json").read_text(encoding="utf-8"))["resolved"])
 

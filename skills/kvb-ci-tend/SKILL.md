@@ -18,9 +18,10 @@ tend.py poll
 
 ## Pass
 
-1. Per repository and area (`prs`, `issues`, `security`) one conditional
-   `gh api` request with the last ETag; a 304 costs no rate limit and starts
-   nothing.
+1. Per repository and area (`prs`, `issues`, `code scanning`,
+   `secret scanning`, `Dependabot`) one conditional `gh api` request with the
+   last ETag; a 304 costs no rate limit and starts nothing. A source that is
+   switched off or fails is named in the timer's journal; the others run.
 2. A changed area adds its targets to `track.py` of `kvb-ci-observe` and
    polls them.
 3. Each fingerprint not called yet and not acked becomes one radio call to

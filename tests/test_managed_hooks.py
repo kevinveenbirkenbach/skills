@@ -22,6 +22,7 @@ MUST = {
     *((event, "permission_hook.py", "--bound") for event in HUB_EVENTS),
     ("UserPromptSubmit", "radio.py", "hook"),
     ("PostToolBatch", "radio.py", "tool"),
+    ("SessionStart", "radio.py", "listen"),
     ("Stop", "radio.py", "listen"),
     ("Stop", "radio.py", "mailbox"),
     ("PreToolUse", "radio.py", "block"),
@@ -125,6 +126,36 @@ class TestManagedHooks(unittest.TestCase):
         self.user_files()
         self.assertEqual(self.user_hooks() & MUST, set())
         self.assertLessEqual(OPTIONAL, shape(self.local))
+
+    def test_a_project_without_the_skills_gets_the_hooks_of_the_home_and_one_with_them_its_own(self):
+        for name, own in (("bare", False), ("others", False), ("full", True)):
+            with self.subTest(project=name):
+                claude = self.root / name / ".claude"
+                gate = claude / "skills" / "kvb-org-organize" / "scripts" / "council.py"
+                {"bare": claude, "others": claude / "skills" / "deploy", "full": gate.parent}[name].mkdir(parents=True)
+                if own:
+                    gate.touch()
+                self.run_command(["node", str(PATCHER), str(claude / "settings.local.json")])
+                hooks = json.loads((claude / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
+                commands = [hook["command"] for entries in hooks.values() for entry in entries for hook in entry["hooks"]]
+                expected = claude if own else self.home / ".claude"
+                self.assertEqual([command for command in commands if f"{expected}/skills/" not in command], [])
+
+    def test_a_managed_file_older_than_a_must_have_hook_leaves_that_hook_in_the_user_file(self):
+        self.render()
+        older = json.loads((self.out / "managed-settings.json").read_text(encoding="utf-8"))
+        older["hooks"]["SessionStart"] = [entry for entry in older["hooks"]["SessionStart"] if "radio.py" not in entry["hooks"][0]["command"]]
+        self.managed.write_text(json.dumps(older), encoding="utf-8")
+        self.user_files()
+        self.user_files()
+        self.assertEqual(self.user_hooks() & MUST, {("SessionStart", "radio.py", "listen")})
+
+    def test_the_listener_starts_on_a_resume_exactly_as_after_a_turn(self):
+        self.user_files()
+        hooks = json.loads(self.local.read_text(encoding="utf-8"))["hooks"]
+        (resumed,), (stopped,) = ([entry for entry in hooks[event] if entry["hooks"][0]["command"].endswith('radio.py" listen')] for event in ("SessionStart", "Stop"))
+        self.assertEqual(resumed, {"matcher": "resume", **stopped})
+        self.assertIs(stopped["hooks"][0]["asyncRewake"], True)
 
     def test_the_install_row_installs_the_render_and_leaves_no_user_file_with_a_must_have_hook(self):
         self.user_files()

@@ -10,6 +10,10 @@
         diffs of the pull requests the hub's open Match cards name
         (github_diffs.sync(), requirement 135) into diffs.json beside
         github.json.
+    --council, --cloudstat: the council root and cloudstat.py of the
+        installed kvb-org-parallel; with both each run also writes the list
+        of the cloud agents (cloud_agents.sync(), requirement 423) into
+        cloud-agents.json beside github.json, then runs cloudparts.sync().
 
 Returns:
     Runs on the host every 5 minutes through kvb-orchestrator-github.timer
@@ -62,6 +66,9 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import checkruns
+import cloud_agents
+import cloudparts
 import github_belts
 import github_ci
 import github_diffs
@@ -135,7 +142,7 @@ fragment Pr on PullRequest {{
   reviewThreads(first: {THREADS_LIMIT}) {{ nodes {{ isResolved }} }}
   reviewRequests(first: {LIST_LIMIT}) {{ nodes {{ requestedReviewer {{ __typename ... on User {{ login }} ... on Team {{ slug }} ... on Bot {{ login }} ... on Mannequin {{ login }} }} }} }}
   latestReviews(first: {LIST_LIMIT}) {{ nodes {{ author {{ login }} state submittedAt }} }}
-  commits(last: 1) {{ nodes {{ commit {{ oid committedDate statusCheckRollup {{ state }} }} }} }}
+  commits(last: 1) {{ nodes {{ commit {{ oid committedDate statusCheckRollup {{ state {checkruns.FIELDS} }} }} }} }}
   files(first: {FILES_LIMIT}) {{ nodes {{ path additions deletions changeType }} }}
   closingIssuesReferences(first: {LIST_LIMIT}) {{ {REFERENCE} }}
 }}
@@ -507,11 +514,6 @@ def head_commit(node: dict) -> dict:
     return commit if isinstance(commit, dict) else {}
 
 
-def checks(node: dict) -> str:
-    rollup = head_commit(node).get("statusCheckRollup")
-    return text(rollup.get("state")) if isinstance(rollup, dict) else ""
-
-
 def new_review(node: dict, viewer: str) -> bool:
     """Returns:
         Whether someone other than viewer submitted a review after the PR's
@@ -564,7 +566,7 @@ def open_threads(node: dict) -> int:
 
 
 def own_reasons(node: dict, viewer: str) -> list[str]:
-    return [reason for reason, holds in (("new_review", new_review(node, viewer)), ("red_checks", checks(node) in RED)) if holds]
+    return [reason for reason, holds in (("new_review", new_review(node, viewer)), ("red_checks", checkruns.rollup(head_commit(node)) in RED)) if holds]
 
 
 def item(node: dict) -> dict | None:
@@ -585,7 +587,7 @@ def item(node: dict) -> dict | None:
         return {**shared, "assignees": [login(person) for person in nodes(node.get("assignees"))], "prs": references(node.get("closedByPullRequestsReferences"))}
     return {
         **shared, "reviews": reviews_of(node), "draft": node.get("isDraft") is True, "review_decision": text(node.get("reviewDecision")), "reviewers": [name for name in map(reviewer, nodes(node.get("reviewRequests"))) if name],
-        "checks": checks(node), "open_threads": open_threads(node), "base": text(node.get("baseRefName")), "head": text(node.get("headRefName")), "files": whole(node.get("changedFiles")),
+        "checks": checkruns.rollup(head_commit(node)), "runs": checkruns.runs(head_commit(node)), "open_threads": open_threads(node), "base": text(node.get("baseRefName")), "head": text(node.get("headRefName")), "files": whole(node.get("changedFiles")),
         "paths": changed_files(node), "pushed": text(head_commit(node).get("committedDate")), "sha": text(head_commit(node).get("oid")), "closes": references(node.get("closingIssuesReferences")),
     }
 
@@ -927,12 +929,12 @@ def change(row: dict, event: str, review: dict | None, now: float) -> dict:
     """Returns:
         The Stream change of row: id url@updated, ts its updated epoch (now
         without one), event, the item's kind, repo, number, title and url,
-        actor the reviewer of a review, else the item's author, and state
-        the review's or the item's.
+        actor the reviewer of a review, else the item's author, state the
+        review's or the item's, and head a PR's head branch, None for an issue.
     """
     return {
         "id": f"{row['url']}@{row['updated']}", "ts": epoch_of(row["updated"]) or int(now), "event": event, "kind": row["kind"], "repo": row["repo"], "number": row["number"],
-        "title": row["title"], "url": row["url"], "actor": review["author"] if review else row["author"], "state": review["state"] if review else row.get("state", ""),
+        "title": row["title"], "url": row["url"], "actor": review["author"] if review else row["author"], "state": review["state"] if review else row.get("state", ""), "head": row.get("head"),
     }
 
 
@@ -1047,6 +1049,8 @@ def main() -> int:
     parser.add_argument("--out", type=Path, required=True, help=f"the directory, not a file, that receives {OUTPUT} and {STATE}; created when missing")
     parser.add_argument("--sources", type=Path, required=True, help=f"the host file {github_sources.HOST_PATH}, which picks owners and sources and which the hub cannot write")
     parser.add_argument("--port", type=int, help=f"the hub's port on 127.0.0.1, whose open Match cards name the pull requests whose diffs go to {github_diffs.OUTPUT}; none without it")
+    parser.add_argument("--council", type=Path, help="the council root, whose rows/cloud-*/ are the rounds of cloud agents")
+    parser.add_argument("--cloudstat", type=Path, help=f"cloudstat.py of the installed kvb-org-parallel, whose list goes to {cloud_agents.OUTPUT}; none without it and --council")
     args = parser.parse_args()
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
@@ -1054,6 +1058,10 @@ def main() -> int:
     github_belts.sync(args.out, sample(args.out, args.sources, gh_graphql, time.time())["repos"], gh_graphql, time.time(), read_json, replace)
     if args.port is not None:
         pr_diffs(args.out, args.port)
+    if args.council is not None and args.cloudstat is not None:
+        paths = (args.out, args.council, args.cloudstat)
+        cloud_agents.sync(paths, time.time(), read_json, cloudparts.packed(read_json, replace))
+        cloudparts.sync(paths, time.time(), read_json, replace)
     return 0
 
 

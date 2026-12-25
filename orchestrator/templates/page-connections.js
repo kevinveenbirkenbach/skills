@@ -46,79 +46,12 @@
 
   function serviceRows() {
     const dom = accountDom;
-    return h("ul", {class: "account-services", "aria-label": "Services"}, Connections.rows(dom.view, nowSeconds(), Boolean(dom.error)).map((row) => h("li", {
+    const linked = !Connections.sealingKey(dom.view, globalThis.localStorage).error;
+    return h("ul", {class: "account-services", "aria-label": "Services"}, Connections.rows(dom.view, nowSeconds(), Boolean(dom.error), linked).map((row) => h("li", {
       class: "account-service", "data-service": row.id, "data-connected": row.connected === null ? "" : String(row.connected)},
     h("span", {class: "account-service-glyph"}, icon(row.glyph)),
-    h("span", {class: "account-service-text"}, h("strong", {}, row.label), h("span", {class: "muted connection-state", title: row.detail || row.state}, row.state)),
+    h("span", {class: "account-service-text"}, h("strong", {}, row.label), h("span", {class: "muted connection-state", title: row.detail || row.state}, row.state), row.next ? h("span", {class: "account-service-next"}, row.next) : null),
     h("button", {type: "button", class: "btn small soft account-service-open", "data-open": row.id, title: `${row.action} ${row.label}: a few short steps`, on: {click: () => serviceSheet(row.id)}}, `${row.action} ›`))));
-  }
-
-  /**
-   * @param {string} typed the code kvb-orchestrator-connections --code printed.
-   * @param {number} slot the pairing slot the host row shows (host_view() after); the passkey signs only an offer
-   * anchored to it, never one the hub moved ahead.
-   * @returns {Promise<boolean>} whether the passkey paired the offered key; the passkey prompt names the code and the
-   * key fingerprint this page computes from the offered keys, which the operator compares with the one the host
-   * printed, and this browser then pins that key, replacing any older pin.
-   */
-  async function pairHost(typed, slot) {
-    let shown = null;
-    const label = async (data) => {
-      const item = data && data.item;
-      shown = item && typeof item.sign === "string" && typeof item.seal === "string" ? {seal: item.seal, fingerprint: await Connections.hostFingerprint(item.sign, item.seal)} : null;
-      return shown ? `Pair the host with code ${typed}, key fingerprint ${shown.fingerprint}` : `Pair the host with code ${typed}`;
-    };
-    const offered = (data) => {
-      const item = data && data.item;
-      const shaped = item && shown && Object.keys(item).sort().join() === "after,fingerprint,kind,seal,sign" && item.kind === "host-pair" && item.seal === shown.seal && item.fingerprint === shown.fingerprint && item.after === slot;
-      return shaped ? [{kind: "host-pair", sign: item.sign, seal: item.seal, fingerprint: shown.fingerprint, after: item.after}] : null;
-    };
-    const signed = await signedProof("/api/host/pair/sign", {code: typed}, label, undefined, answerBound(offered));
-    if (!signed || !shown) {
-      return false;
-    }
-    const result = await sendJson("/api/host/pair", {code: typed, proof: signed.proof});
-    if (!result.ok || !result.data) {
-      toast("Host client not paired", fail(result), false);
-      return false;
-    }
-    Connections.pinHost(globalThis.localStorage, shown);
-    return true;
-  }
-
-  /**
-   * @returns {Element|null} the host client's pairing: paired with its fingerprint, or why no secret can be sent yet,
-   * a warning when the hub's key is not the one this browser pinned, and one field for the code the host client
-   * prints, which the passkey pairs; no offer is listed. Null while unread.
-   */
-  function hostRow() {
-    const host = accountDom.view && accountDom.view.host;
-    if (!host) {
-      return null;
-    }
-    const code = h("input", {class: "field", type: "text", name: "code", required: true, autocomplete: "off", spellcheck: "false", placeholder: "ABCD-EFGH-IJKL",
-      "aria-label": "Enter the code the host shows", "data-no-history": "a pairing code is typed once"});
-    const button = h("button", {type: "submit", class: "btn small primary"}, "Pair");
-    const form = h("form", {class: "account-pair", novalidate: true}, h("label", {class: "acct-label"}, "Enter the code the host shows", code), button, h("span", {class: "muted pair-slot"}, `Pairing slot #${host.after}`));
-    form.addEventListener("submit", async (event) => {
-      event.preventDefault();
-      const typed = code.value.trim();
-      if (!typed) {
-        toast("Host client not paired", ["code must be the one kvb-orchestrator-connections --code prints"], false);
-        return;
-      }
-      button.disabled = true;
-      const paired = await pairHost(typed, host.after);
-      button.disabled = false;
-      if (paired) {
-        code.value = "";
-        await refreshAccount();
-      }
-    });
-    const pinned = Connections.sealingKey(accountDom.view, globalThis.localStorage);
-    return h("div", {class: "account-host", "data-paired": String(Boolean(host.paired))},
-      h("p", {}, host.paired ? "Host client paired · fingerprint " : "No host client is paired: no secret can be sent yet.", host.paired ? h("code", {}, host.fingerprint) : null),
-      host.paired && pinned.error ? h("p", {class: "account-pin-warning", role: "alert"}, pinned.error) : null, form);
   }
 
   /**
@@ -178,21 +111,33 @@
     const failed = dom.error ? h("div", {class: "account-error", role: "alert"}, h("p", {}, `Your connections could not be read. ${dom.error}`),
       Connections.advice(dom.error) ? h("p", {class: "muted"}, Connections.advice(dom.error)) : null, btn("Retry", "btn small", retryAccount)) : null;
     const pending = dom.view && dom.view.pending ? accountConfirm(dom.view.pending, refreshAccount) : null;
-    dom.body.replaceChildren(...(failed ? [failed] : []), hostRow(), ...(pending ? [pending] : []), serviceRows(), agentLoginSection(), h("p", {class: "muted account-foot"}, "Your keys stay in the Secret Service of this computer; the hub never shows them."));
+    const foot = h("p", {class: "muted account-foot"}, "Your keys stay in the Secret Service of this computer; the hub never shows them.");
+    dom.body.replaceChildren(...[failed, hostRow(), pending, serviceRows(), agentLoginSection(), foot].filter(Boolean));
   }
 
+  const pairingSlot = (view) => (view && view.host ? view.host.after : null);
+
+  /**
+   * @returns {Promise<void>} once the connections are read again and drawn; a code field that holds the cursor or a code
+   * stays as it is until the pairing slot moves, since the code then belongs to an older pairing.
+   */
   async function refreshAccount() {
     const dom = accountDom;
     if (!dom) {
       return;
     }
+    const slot = pairingSlot(dom.view);
     const read = await readConnections();
     if (accountDom !== dom) {
       return;
     }
     dom.view = read.view || dom.view;
     dom.error = read.error || "";
-    drawAccount();
+    const code = dom.body.querySelector(".account-pair input");
+    const used = code && (code.value || code === document.activeElement);
+    if (!used || pairingSlot(dom.view) !== slot) {
+      drawAccount();
+    }
   }
 
   /**
@@ -241,8 +186,10 @@
     const step = sheet.trail[sheet.trail.length - 1];
     const [, label, glyph] = Connections.ROWS.find(([id]) => id === sheet.service);
     const back = h("button", {type: "button", class: "btn small ghost acct-back", title: sheet.trail.length > 1 ? "Back to the previous step" : "Back to your services", on: {click: sheetBack}}, "‹ Back");
+    const unlinked = sheet.service !== "gravatar" && accountDom.view && Connections.sealingKey(accountDom.view, globalThis.localStorage).error;
     accountDom.body.replaceChildren(h("section", {class: "acct-sheet", "data-sheet": sheet.service, "data-step": step, "aria-label": `Set up ${label}`},
-      h("div", {class: "acct-nav"}, back, h("h3", {}, icon(glyph), ` ${label}`)), h("div", {class: "acct-error", role: "alert"}), stepView(sheet.service, step)));
+      h("div", {class: "acct-nav"}, back, h("h3", {}, icon(glyph), ` ${label}`)), h("div", {class: "acct-error", role: "alert"}),
+      unlinked ? h("p", {class: "acct-unlinked"}, "This computer is not linked yet, so nothing can be saved here. Go back and do step 1 first.") : null, stepView(sheet.service, step)));
   }
 
   /**
@@ -253,7 +200,7 @@
     const box = accountDom && accountDom.body.querySelector(".acct-error");
     if (box) {
       const fix = Connections.advice(reason);
-      box.replaceChildren(...(reason ? [h("p", {}, fix || reason), fix ? h("p", {class: "muted"}, reason) : null] : []));
+      box.replaceChildren(...[reason ? h("p", {}, fix || reason) : null, fix ? h("p", {class: "muted"}, reason) : null].filter(Boolean));
     }
   }
 
@@ -487,8 +434,8 @@
     const found = Connections.verdict(service, read.view || null, sheet.since, nowSeconds(), sheet.patient);
     const fix = found.state === "fail" ? Connections.advice(found.text) : "";
     out.dataset.state = found.state;
-    out.replaceChildren(pill({ok: "connected", wait: "testing", fail: "not connected"}[found.state], {ok: "ok", wait: "neutral", fail: "bad"}[found.state]), " ", found.text,
-      fix ? h("p", {}, fix) : null, found.state === "wait" && sheet.authorize ? h("p", {class: "muted"}, "No tab opened? ", newTab(sheet.authorize, "Open OpenProject to allow")) : null);
+    out.replaceChildren(...[pill({ok: "connected", wait: "testing", fail: "not connected"}[found.state], {ok: "ok", wait: "neutral", fail: "bad"}[found.state]), " ", found.text,
+      fix ? h("p", {}, fix) : null, found.state === "wait" && sheet.authorize ? h("p", {class: "muted"}, "No tab opened? ", newTab(sheet.authorize, "Open OpenProject to allow")) : null].filter(Boolean));
     if (found.state === "wait") {
       sheet.timer = window.setTimeout(() => runTest(service, out), Connections.TEST_EVERY);
     }

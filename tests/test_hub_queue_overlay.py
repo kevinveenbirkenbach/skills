@@ -160,7 +160,9 @@ class TestQueueOrderRuns(unittest.TestCase):
         self.assertEqual(order.get(one, 1000.0 + queue_order.ORDER_SECONDS - 1), ROWS)
         self.assertEqual(calls(order.script), ["list --json"])
         order.get(two, 1010.0)
+        order.order_refresh.join()
         order.get(two, 1010.0 + queue_order.ORDER_SECONDS)
+        order.order_refresh.join()
         self.assertEqual(order.get(frozenset(), 5000.0), [])
         self.assertEqual(calls(order.script), ["list --json"] * 3)
 

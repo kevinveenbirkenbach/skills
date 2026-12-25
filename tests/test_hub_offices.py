@@ -255,7 +255,7 @@ class TestHostOffices(unittest.TestCase):
                     self.assertEqual(result["status"], "refused", result)
                     self.assertIn("holder changed", result["reason"])
                     self.assertEqual(self.holder("chair"), swapped)
-        self.assertEqual(self.files(), ["chair", "chair/claim.json"])
+        self.assertEqual(self.files(), [".offices.json", ".offices.lock", "chair", "chair/claim.json"])
 
     def test_a_claim_council_would_not_read_is_never_reported_recalled(self):
         (self.council / "chair").mkdir()

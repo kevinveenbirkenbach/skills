@@ -9,9 +9,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from focus_support import MATCH, SHORTCUTS, probed
+from focus_support import MATCH, PROBE, SHORTCUTS, extracted, probed
 from hub_support import HUB
 
+__all__ = ["PROBE", "extracted"]
 KEYBOARD = HUB / "templates" / "page-keyboard.js"
 
 

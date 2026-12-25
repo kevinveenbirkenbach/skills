@@ -59,19 +59,19 @@ Args:
         untrusted.wake_line(); an entry taken WAKE_RETRY seconds ago is due
         again, up to WAKE_TRIES takes, and the addressee's receipt of the
         call removes it. Entries leave the list after WINDOW.
-    listen: Stop hook with asyncRewake; polls every POLL_SECONDS until a
-        radio row reaches this session, prints it to stderr and exits 2.
-        Every poll renews the mtime of radio-listen/<session>.pid as its
-        heartbeat (kvb-org-organize listeners.py judges it, never the pid);
-        a pid file that vanished or names a listener without heartbeat is
-        rewritten, and it exits 0 only once the file names another listener
-        with a heartbeat or its session ended. After LISTEN_RENEW seconds,
-        before the hook timeout of enable-plugins.js kills it, it exits 2
-        with a renewal line, so the turn it wakes ends and the next Stop
-        starts a fresh listener. Its start, every pid file renewal, every
-        error and its exit with the reason are appended to
-        radio-listen/<session>.log; LISTEN_RETRIES errors in a row exit 2
-        naming the error.
+    listen: Stop hook, and SessionStart hook of a resumed session, with
+        asyncRewake; polls every POLL_SECONDS until a radio row reaches this
+        session, prints it to stderr and exits 2. Every poll renews the mtime
+        of radio-listen/<session>.pid as its heartbeat (kvb-org-organize
+        listeners.py judges it, never the pid); a pid file that vanished or
+        names a listener without heartbeat is rewritten, and it exits 0 only
+        once the file names another listener with a heartbeat or its session
+        ended. After LISTEN_RENEW seconds, before the hook timeout of
+        enable-plugins.js kills it, it exits 2 with a renewal line, so the
+        turn it wakes ends and the next Stop starts a fresh listener. Its
+        start, every pid file renewal, every error and its exit with the
+        reason are appended to radio-listen/<session>.log; LISTEN_RETRIES
+        errors in a row exit 2 naming the error.
     block: PreToolUse hook; while a mayday holds, exits 2 for Edit, Write,
         MultiEdit, NotebookEdit and every Bash command but a plain call of
         this radio.py by absolute or ~/ path and a command a never_block or
@@ -79,11 +79,11 @@ Args:
         quote or backslash outside single quotes, or any parse error, blocks.
         The mayday's sender and its helpers pass. Never fails.
     show [--all] [--since <n>s|m|h|d] [--full] [--session <id>]: print
-        the active silence and the undelivered rows, or with --all one line
-        per class and sender with the count and the newest row, receipts
-        left out; --full prints every row instead; --since keeps the rows of
-        that last span, all in one untrusted.framed() frame. --summary is
-        accepted and changes nothing.
+        the active silence, the undelivered rows and, once, the missed()
+        calls, or with --all one line per class and sender with the count
+        and the newest row, receipts left out; --full prints every row
+        instead; --since keeps the rows of that last span, all in one
+        untrusted.framed() frame. --summary is accepted and changes nothing.
     feedback set post|call [--session <id>]: store the channel feedback
         send uses for the session, in <root>/radio-feedback.json; post unless
         set. operator.py does not use it: a row's stored session gets a call
@@ -607,18 +607,13 @@ def cmd_assist(args: argparse.Namespace) -> int:
 def seen(row: dict, name: str, sid: str, prompt: float, state: dict, since: float) -> bool:
     """Args:
         row: a news.jsonl row with a numeric ts.
-        name: the session's name, as name_of() gives it.
-        sid: the session's id; a row pinned to it in to_sessions is for it
-            under any name.
-        prompt: the session's prompt mark, as prompt_mark() gives it.
-        state: the session's radio-seen state; the mark of the row's channel
-            holds the ts of the newest row the session took on it.
-        since: rows at or before it count as taken; the hooks pass the start
-            of WINDOW, a reader of the marks alone NEVER.
+        name, sid: the session; a row pinned to sid is for it under any name.
+        prompt: the session's prompt_mark().
+        state: its radio-seen state, per channel the newest ts it took.
+        since: rows at or before it count as taken; NEVER for the marks alone.
 
     Returns:
-        Whether the session has taken the row: it is for the session and its
-        ts is not after the prompt mark, since or the mark of its channel.
+        Whether the row is for the session and the session has taken it.
     """
     return for_me(row, name, sid) and not row["ts"] > max(prompt, since, mark(state, channel(row)))
 
@@ -626,6 +621,15 @@ def seen(row: dict, name: str, sid: str, prompt: float, state: dict, since: floa
 def pending(sid: str, name: str, state: dict, family: str) -> list[dict]:
     prompt, since = prompt_mark(sid), time.time() - WINDOW
     return [row for row in items() if channel(row) == family and for_me(row, name, sid) and not seen(row, name, sid, prompt, state, since)]
+
+
+def missed(sid: str, name: str, state: dict) -> list[dict]:
+    """Returns:
+        The newest SHOWN calls a hook took since show last ran: the turn it
+        spoke into may have been over.
+    """
+    prompt, since = prompt_mark(sid), max(time.time() - WINDOW, mark(state, "shown"))
+    return [row for row in items() if kind(row) == "call" and row["ts"] > since and seen(row, name, sid, prompt, state, NEVER)][-SHOWN:]
 
 
 def take(sid: str, family: str, wanted: Callable[[list[dict]], bool], room: int) -> tuple[list[dict], int]:
@@ -658,24 +662,15 @@ def receipts_only(rows: list[dict]) -> bool:
 
 
 def acknowledge(sid: str, rows: list[dict]) -> None:
-    calls = [
-        row
-        for row in rows
-        if kind(row) == "call" and isinstance(row.get("from"), str) and isinstance(row.get("text"), str)
-    ]
+    calls = [row for row in rows if kind(row) == "call" and isinstance(row.get("from"), str) and isinstance(row.get("text"), str)]
     if not calls:
         return
     me = name_of(sid)
-    receipts = [
-        {"from": me, "to": [row["from"]], "text": row["text"], "class": "receipt", "v": VERSION, "call": row["ts"]}
-        for row in calls
-    ]
-    try:
-        with organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
-            store(receipts)
+    receipts = [{"from": me, "to": [row["from"]], "text": row["text"], "class": "receipt", "v": VERSION, "call": row["ts"]} for row in calls]
+    with contextlib.suppress(OSError):
         unwake(sid, calls)
-    except OSError:
-        return
+    with contextlib.suppress(OSError), organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
+        store(receipts)
 
 
 def cmd_hook(_: argparse.Namespace) -> int:
@@ -925,7 +920,9 @@ def cmd_show(args: argparse.Namespace) -> int:
         sid, _ = council().caller(args.session)
         name = name_of(sid)
         with session(sid) as state:
-            rows = ordered(pending(sid, name, state, "radio") + pending(sid, name, state, "mail"))
+            now, rows = time.time(), ordered(missed(sid, name, state) + pending(sid, name, state, "radio") + pending(sid, name, state, "mail"))
+            if args.since is None:
+                save(sid, {**state, "shown": now})
     if args.since is not None:
         cutoff = time.time() - args.since
         rows = [row for row in rows if row["ts"] >= cutoff]

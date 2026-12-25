@@ -46,12 +46,13 @@ IMPORT = """(async () => {@HELPERS@@READ@@KIT@
   changed(choice(), "keep");
   await until(() => choice() && choice().value === "keep", 5000);
   const ready = !apply().disabled;
+  const preview = text(sheet());
   let applied = null;
   if (@APPLY@) {
     apply().click();
     applied = Boolean(await until(() => sheet().hidden && rows().length === 3, 5000));
   }
-  return {links, exported, blocked, statuses, ready, applied, page: wide(), violations: window.e2eViolations || null};
+  return {links, exported, blocked, statuses, ready, preview, applied, page: wide(), violations: window.e2eViolations || null};
 })()"""
 
 
@@ -92,6 +93,7 @@ class TestAccountsImport(HubCase):
                 self.assertEqual(found["blocked"], {"disabled": True, "missing": "Missing: email"})
                 self.assertEqual(found["statuses"], ["update", "new"])
                 self.assertTrue(found["ready"])
+                self.assertNotIn("null", found["preview"])
                 self.assertEqual(found["applied"], True if index == last else None)
                 self.assertEqual(found["page"], {"wide": False})
                 self.assertEqual(w4.quiet(found["violations"]), [])

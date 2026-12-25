@@ -44,14 +44,16 @@ per work class by the hub's Rules › Routing; `auto` checks as `cloud` does),
 it names `--files`, no file matches a secret rule (`matrix.json`
 `cloud.secrets`, overridden by the hub's Rules › Routing), and
 `kvb-check-leaks/scripts/leaks.py`'s scan finds no secret in one; then
-`--branch cloud/<topic>` names the result branch (`branch`), and
+`--branch feature/<topic>` names the result branch (`branch`), and
 `scripts/refs.py` finds, offline, every file tracked and clean
 (`untracked`, `dirty`) and HEAD in a remote-tracking ref of a GitHub
 repository (`unpushed`) on the hub's opted-in list `cloud.repos`
 (`opt-in:<owner/name>`). The secret checks come first, so no reason line
 asks to commit a secret. Code that only reads a secret stays cloud-fit. The
 `cloud.start` mode is `operator-row` (348 stage 1: one row per round runs
-the adapter's `operator-cli` argv) or `hub` (stage 2: the adapter's
+`cloud_round.py` of `kvb-org-parallel` on the pinned briefs; the row
+`route.py` raises itself runs the adapter's `operator-cli` argv, which only
+opens `claude --cloud` by hand) or `hub` (stage 2: the adapter's
 routine, none yet); a sandboxed agent never starts a session, so an `agent`
 start saved before reads as `operator-row`. Every decision appends one line
 to `routing.jsonl` beside the hub's files, names only, which the hub's audit
@@ -61,7 +63,7 @@ view counts and explains.
 
 | Harness | Tier to model | Effort | Status | Cloud |
 | --- | --- | --- | --- | --- |
-| `claude-code` | `fast` haiku, `balanced` sonnet, `deep` inherit; the hub's Controls → Models overrides fast and balanced | Agent `effort` | verified | smoke passed: `claude --cloud` under `script` (340); `operator-cli` argv, no hub routine, session `claude.ai/code`, result a branch |
-| `codex` | the hub's model for the tier as `-c model=<id>`, else inherit | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified | none: resolves local (340 decision 11) |
+| `claude-code` | `fast` haiku, `balanced` and `deep` opus; the hub's Controls → Models overrides them | Agent `effort` | verified | smoke passed (340); rounds start through `cloud_round.py`, no hub routine, session `claude.ai/code`, result a branch |
+| `codex` | `gpt-6.3-astra` for every tier as `-c model=<id>`; the hub's Controls → Models overrides it | `-c model_reasoning_effort=<level>` (`codex exec` ignores the effort of `config.toml`) | verified | none: resolves local (340 decision 11) |
 | `hermes` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: Hermes' own model and effort config keys were not checked against its docs | none: resolves local |
 | `openclaw` | the hub's LiteLLM alias `kvb-<tier>`, else inherit | inherit | unverified: OpenClaw's own model and effort config keys were not checked against its docs | none: resolves local |

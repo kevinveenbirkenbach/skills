@@ -59,6 +59,11 @@ class TestWakeList(unittest.TestCase):
     def _named(self, lines: list[str]) -> list[str]:
         return [line.removeprefix(PREFIX).partition(": ")[0] for line in lines if line.startswith(PREFIX)]
 
+    def test_show_prints_a_call_a_hook_took_exactly_once(self):
+        self._operator_call("Two", "s2")
+        self.assertIn(RESULT, "".join(self._context("s2")))
+        self.assertEqual([self._run(RADIO, self.home, "s2", "", "show").stdout.count(RESULT) for _ in range(2)], [1, 0])
+
     def _entries(self) -> list[dict]:
         path = self.root / "radio-wake.json"
         return json.loads(path.read_text(encoding="utf-8"))["entries"] if path.exists() else []
@@ -134,6 +139,13 @@ class TestWakeList(unittest.TestCase):
         prompted = self._hook("hook", "s2")
         self.assertIn(f"Operator to Two: {RESULT}", prompted.stdout)
         self.assertEqual([e["to"] for e in self._entries()], ["Three"])
+
+    def test_a_call_that_was_read_wakes_nobody_also_where_its_receipt_found_no_place(self):
+        self._operator_call("Two", "s2")
+        with (self.root / "news.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertIn(RESULT, self._hook("hook", "s2").stdout)
+        self.assertEqual((self._entries(), self._wakes("s3")), ([], []))
 
     def test_a_planted_wake_list_never_breaks_a_hook(self):
         self.root.mkdir(mode=0o700)

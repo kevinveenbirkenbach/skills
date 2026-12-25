@@ -9,12 +9,15 @@ import sys
 import tempfile
 import threading
 import unittest
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import ClassVar
 from unittest import mock
 
 from kvb_orchestrator import agentkeys, callers
 
 mcp_proxy = importlib.import_module("mcp_proxy")
+preparedcalls = importlib.import_module("preparedcalls")
 hostkey = importlib.import_module("hostkey")
 URL = "http://127.0.0.1:8484/mcp"
 
@@ -82,6 +85,32 @@ class TestWire(unittest.TestCase):
                     "http://user:pass@127.0.0.1:1/mcp", "http://127.0.0.1:1/mcp#f"):
             with self.subTest(url=url), self.assertRaises(ValueError):
                 mcp_proxy.Proxy(url, send=FakeHub([]))
+
+
+class Redirecting(BaseHTTPRequestHandler):
+    seen: ClassVar[list[str]] = []
+
+    def do_POST(self):
+        self.seen.append(self.path)
+        self.send_response(302)
+        self.send_header("Location", "/elsewhere")
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    do_GET = do_POST
+
+    def log_message(self, *_):
+        return
+
+
+class TestPosted(unittest.TestCase):
+    def test_a_redirect_is_answered_as_it_stands_and_never_followed(self):
+        server = HTTPServer(("127.0.0.1", 0), Redirecting)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        status, _, _ = mcp_proxy.posted(f"http://127.0.0.1:{server.server_port}/mcp", b"{}", {})
+        self.assertEqual((status, Redirecting.seen), (302, ["/mcp"]))
 
 
 class TestRelay(unittest.TestCase):
@@ -231,40 +260,41 @@ class TestPrepared(unittest.TestCase):
 
     def test_call_prepared_relays_the_exact_prepared_bytes_signed_and_answers_the_hubs_result(self):
         body = call_line("review_request", {"agent": "Main 2.0", "title": "feat: x"}, 1)
-        descriptor = mcp_proxy.prepared(body)
-        self.assertEqual((Path(descriptor["path"]).parent, Path(descriptor["path"]).stat().st_mode & 0o777, descriptor["call"]), (self.folder, 0o600, mcp_proxy.PREPARED_TOOL))
+        descriptor = preparedcalls.prepared(body)
+        self.assertEqual((Path(descriptor["path"]).parent, Path(descriptor["path"]).stat().st_mode & 0o777, descriptor["call"]), (self.folder, 0o600, preparedcalls.PREPARED_TOOL))
         hub = FakeHub([bound('{"id": "r1"}')])
         proxy = mcp_proxy.Proxy(URL, send=hub)
-        answer = json.loads(proxy.relay(call_line(mcp_proxy.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]}, 9)))
+        answer = json.loads(proxy.relay(call_line(preparedcalls.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]}, 9)))
         self.assertEqual((answer["id"], answer["result"]["content"][0]["text"]), (9, '{"id": "r1"}'))
         self.assertEqual(hub.sent[0][0], body)
+        self.assertFalse(Path(descriptor["path"]).exists())
         self.assertEqual(hub.keys(), [proxy.public()])
         caller = hub.sent[0][1][mcp_proxy.CALLER_HEADER]
         listed = {name: [hub.sent[0][1][name]] for name in agentkeys.SIGNED_HEADERS}
         self.assertIsNone(agentkeys.signature_problem(listed, ("POST", "/mcp", caller, body), agentkeys.raw_key(caller), float(hub.sent[0][1][mcp_proxy.TIME_HEADER]), 0)[0])
 
     def test_call_prepared_refuses_a_tool_outside_its_scope_and_sends_nothing(self):
-        for tool in ("decision_request", callers.BIND_TOOL, "principal_act", mcp_proxy.PREPARED_TOOL, "review_list"):
+        for tool in ("decision_request", callers.BIND_TOOL, "principal_act", preparedcalls.PREPARED_TOOL, "review_list"):
             with self.subTest(tool=tool):
-                descriptor = mcp_proxy.prepared(call_line(tool, {}))
+                descriptor = preparedcalls.prepared(call_line(tool, {}))
                 hub = FakeHub([])
-                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(mcp_proxy.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]})))
-                self.assertEqual((answer["result"]["isError"], answer["result"]["content"][0]["text"], hub.sent), (True, mcp_proxy.OUT_OF_SCOPE, []))
+                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(preparedcalls.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]})))
+                self.assertEqual((answer["result"]["isError"], answer["result"]["content"][0]["text"], hub.sent), (True, preparedcalls.OUT_OF_SCOPE, []))
         for body in (b'{"jsonrpc": "2.0", "method": "tools/call", "params": {"name": "review_request"}}', b"[]", b"not json", json.dumps({"jsonrpc": "2.0", "id": 1, "method": "ping"}).encode()):
             with self.subTest(body=body[:20]):
-                descriptor = mcp_proxy.prepared(body)
+                descriptor = preparedcalls.prepared(body)
                 hub = FakeHub([])
-                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(mcp_proxy.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]})))
-                self.assertEqual((answer["result"]["content"][0]["text"], hub.sent), (mcp_proxy.OUT_OF_SCOPE, []))
+                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(preparedcalls.PREPARED_TOOL, {"path": descriptor["path"], "sha256": descriptor["sha256"]})))
+                self.assertEqual((answer["result"]["content"][0]["text"], hub.sent), (preparedcalls.OUT_OF_SCOPE, []))
 
     def test_call_prepared_refuses_a_changed_file_a_wrong_digest_a_link_a_pipe_and_a_missing_file_alike(self):
         body = call_line("credential_leak_list", {})
-        descriptor = mcp_proxy.prepared(body)
+        descriptor = preparedcalls.prepared(body)
         link = self.folder / "link.json"
         link.symlink_to(descriptor["path"])
         pipe = self.folder / "pipe.json"
         os.mkfifo(pipe)
-        changed = mcp_proxy.prepared(body)
+        changed = preparedcalls.prepared(body)
         Path(changed["path"]).write_bytes(body.replace(b"list", b"lisT"))
         for case, arguments in (
             ("changed", {"path": changed["path"], "sha256": changed["sha256"]}),
@@ -276,30 +306,50 @@ class TestPrepared(unittest.TestCase):
         ):
             with self.subTest(case):
                 hub = FakeHub([])
-                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(mcp_proxy.PREPARED_TOOL, arguments)))
-                self.assertEqual((answer["result"]["isError"], answer["result"]["content"][0]["text"], hub.sent), (True, mcp_proxy.NOT_PREPARED, []))
+                answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(call_line(preparedcalls.PREPARED_TOOL, arguments)))
+                self.assertEqual((answer["result"]["isError"], answer["result"]["content"][0]["text"], hub.sent), (True, preparedcalls.NOT_PREPARED, []))
         for arguments in ({"path": descriptor["path"]}, {"path": descriptor["path"], "sha256": descriptor["sha256"].upper()}, {**descriptor}, None):
             with self.subTest(arguments=arguments):
-                answer = json.loads(mcp_proxy.Proxy(URL, send=FakeHub([])).relay(call_line(mcp_proxy.PREPARED_TOOL, arguments)))
+                answer = json.loads(mcp_proxy.Proxy(URL, send=FakeHub([])).relay(call_line(preparedcalls.PREPARED_TOOL, arguments)))
                 self.assertTrue(answer["result"]["isError"])
 
     def test_a_hub_refusal_of_the_prepared_call_is_an_error_result_and_an_unknown_key_rekeys(self):
-        descriptor = mcp_proxy.prepared(call_line("operator_message", {"id": "m1", "text": "x", "purpose": "waive"}))
+        descriptor = preparedcalls.prepared(call_line("operator_message", {"id": "m1", "text": "x", "purpose": "waive"}))
         arguments = {"path": descriptor["path"], "sha256": descriptor["sha256"]}
         hub = FakeHub([refused(callers.REFUSED), refused(callers.UNKNOWN_KEY), reply({"result": {}})])
         proxy = mcp_proxy.Proxy(URL, send=hub)
-        first = json.loads(proxy.relay(call_line(mcp_proxy.PREPARED_TOOL, arguments)))
+        first = json.loads(proxy.relay(call_line(preparedcalls.PREPARED_TOOL, arguments)))
         self.assertEqual((first["result"]["isError"], first["result"]["content"][0]["text"]), (True, "refused"))
         old = proxy.public()
-        proxy.relay(call_line(mcp_proxy.PREPARED_TOOL, arguments, 2))
+        proxy.relay(call_line(preparedcalls.PREPARED_TOOL, arguments, 2))
         self.assertEqual(hub.methods()[-1], ("initialize", None))
         self.assertNotEqual(proxy.public(), old)
+
+    def test_a_call_the_hub_refused_and_a_file_of_another_name_stay(self):
+        body = call_line("credential_leak_list", {})
+        kept, other = preparedcalls.prepared(body), self.folder / "mine.json"
+        other.write_bytes(body)
+        error = reply({"result": {"content": [{"type": "text", "text": "no"}], "isError": True}})
+        for path, answer in ((kept["path"], error), (str(other), bound("{}"))):
+            with self.subTest(path=path):
+                mcp_proxy.Proxy(URL, send=FakeHub([answer])).relay(call_line(preparedcalls.PREPARED_TOOL, {"path": path, "sha256": kept["sha256"]}))
+                self.assertTrue(Path(path).exists())
+
+    def test_a_file_that_took_the_place_of_the_call_stays(self):
+        sent = preparedcalls.prepared(call_line("credential_leak_list", {}))
+
+        def hub(_url: str, _body: bytes, _headers: dict) -> tuple[int, dict, bytes]:
+            Path(sent["path"]).write_text("another call", encoding="utf-8")
+            return bound("{}")
+
+        mcp_proxy.Proxy(URL, send=hub).relay(call_line(preparedcalls.PREPARED_TOOL, {"path": sent["path"], "sha256": sent["sha256"]}))
+        self.assertEqual(Path(sent["path"]).read_text(encoding="utf-8"), "another call")
 
     def test_tools_list_gains_call_prepared_and_keeps_the_hubs_tools(self):
         hub = FakeHub([reply({"result": {"tools": [{"name": "review_list"}]}})])
         answer = json.loads(mcp_proxy.Proxy(URL, send=hub).relay(line("tools/list", {})))
-        self.assertEqual([tool["name"] for tool in answer["result"]["tools"]], ["review_list", mcp_proxy.PREPARED_TOOL])
-        self.assertEqual(set(mcp_proxy.PREPARED_SPEC["inputSchema"]["required"]), {"path", "sha256"})
+        self.assertEqual([tool["name"] for tool in answer["result"]["tools"]], ["review_list", preparedcalls.PREPARED_TOOL])
+        self.assertEqual(set(preparedcalls.PREPARED_SPEC["inputSchema"]["required"]), {"path", "sha256"})
 
 
 class TestDoor(unittest.TestCase):

@@ -27,14 +27,14 @@ LENS_SCRIPTS = {
 OUTPUTS = {"security": {"security": 100, "findings": []}, "principles": [], "performance": {"efficiency": 90, "speed": 95}, "quality": {"findings": []}}
 FAKE = """import json, os, subprocess, sys, time
 NAME = {name!r}
+if NAME == "quality" and sys.argv[1:] == ["--version"]:
+    print("quality 0.3.0")
+    sys.exit(0)
 with open(os.environ["REVIEW_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps([NAME, time.time(), sys.argv[1:]]) + "\\n")
 if NAME == "queue":
     done = subprocess.run(sys.argv[sys.argv.index("--") + 1:], check=False)
     sys.exit(done.returncode)
-if NAME == "quality" and sys.argv[1:] == ["--version"]:
-    print("quality 0.3.0")
-    sys.exit(0)
 plan = json.loads(os.environ.get("REVIEW_FAKE", "{{}}")).get(NAME, {{}})
 time.sleep(plan.get("sleep", 0))
 print(json.dumps(plan.get("out", {default!r})))
@@ -251,7 +251,7 @@ TIERED = ("plan", "run", "brief", "record", "verdict", "stamp")
 
 
 class ReviewCase(unittest.TestCase):
-    with_quality = False
+    with_quality = True
     tier = "full"
 
     def setUp(self):

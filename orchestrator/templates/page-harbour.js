@@ -246,11 +246,18 @@
    * DOM overlay of one labelled, focusable spot per station, pier, worker, human, crate and boom above it, and the
    * filters, the search and the zoom in the page's tool bar. Coming from another screen it opens on the whole bay; the
    * #harbour/queue view (the third mode of Tasks › Queue, decision 21) flies to the crane queue; the #harbour/island
-   * view is the three.js island of islandScreen() (346).
+   * view is the three.js island of islandScreen() (346), the citadel's old home; the #harbour/galaxy view is the 3D
+   * galaxy of galaxyScreen() (394, 395), which V toggles with this map, the object in focus kept on both sides.
    */
   function harbourScreen() {
     const entering = drawn.screen !== "harbour";
     const shown = Nav.route(window.location.hash).view;
+    if (shown === HARBOUR_GALAXY) {
+      harbourClose(true);
+      islandClose();
+      return galaxyScreen();
+    }
+    galaxyClose();
     if (shown === HARBOUR_ISLAND) {
       harbourClose(true);
       return islandScreen();
@@ -260,10 +267,10 @@
     if (entering) {
       harbourView.cam = null;
     }
-    harbourView.aim = HARBOUR_AIMS[shown] || null;
+    harbourView.aim = HARBOUR_AIMS[shown] || galaxyHandoff();
     const canvas = h("canvas", {class: "harbour-canvas", "aria-hidden": "true"});
     const layer = h("div", {class: "harbour-layer", role: "group", "aria-label": "Stations, piers, workers and crates"});
-    const stage = h("div", {class: "harbour-stage", tabindex: "0", ...named("Harbour picture", harbourStageTip())}, canvas, layer);
+    const stage = h("div", {class: "harbour-stage", tabindex: "0", ...named("Harbour picture", harbourStageTip()), on: {keydown: galaxyFromBay}}, canvas, layer);
     const screen = h("section", {class: "harbour-screen", "aria-label": "Harbour", "data-focus": "", "data-panel": shown ? `harbour/${shown}` : null});
     harbourView.dom = {screen, stage, canvas, layer, ctx: canvas.getContext("2d")};
     harbourView.store = harbourView.store || HarbourAtlas.store();
@@ -314,6 +321,10 @@
   }
 
   function drawHarbour() {
+    if (galaxyView.dom) {
+      galaxyDraw();
+      return;
+    }
     if (islandView.dom) {
       islandDraw();
       return;

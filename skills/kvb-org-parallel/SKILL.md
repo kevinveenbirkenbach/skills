@@ -1,5 +1,7 @@
 ---
 name: kvb-org-parallel
+metadata:
+  cloud: true
 description: >
   Run work with disjoint files in parallel sidetrees until 90/5, else a
   proposal. Trigger when delegating or parallelizing.
@@ -7,11 +9,10 @@ description: >
 
 # Parallel
 
+`CLAUDE_CODE_REMOTE=true`: read `cloud.md` first.
+
 The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial.
-
-The main line receives only changes that earned it; the rest stays in a
-sidetree or leaves as a proposal.
 
 ## The bar
 
@@ -43,6 +44,8 @@ sidetree or leaves as a proposal.
    - scratch only in `<session scratchpad>/lanes/<task>/`; logs and test
      output in the log directory, outside sidetree and lane (`--scratch`,
      `--logs`).
+
+   Lanes in the cloud: read `rounds.md` next to this file.
 2. **Sidetree.** Its own worktree and branch from the exact base commit, so
    its edits never land under a running gate or deploy. Use the host's
    worktree isolation if any. A sidetree or line

@@ -69,7 +69,7 @@ const page = {
   KIND_WORDS: {task: "Task", command: "Command", hotfix: "Hotfix", queue: "Queue job"}, MATCH_KINDS: {commit: ["Commit"], command: ["Command"], ask: ["Ask"], decision: ["Decision"], rule: ["Rule"]},
   revealed: String, h: (tag, attrs) => new Node(tag, attrs),
 };
-vm.runInNewContext(`${pageSource}\nglobalThis.probe = {matchTintLook, streamTintLook, tintCard, tintEntry, tintSwatch};`, page);
+vm.runInNewContext(`${pageSource}\nglobalThis.probe = {matchTintLook, streamTintLook, tintCard, tintSwatch};`, page);
 const P = page.probe;
 const article = new Node("article");
 article.head = new Node("header");
@@ -79,11 +79,8 @@ const github = new Node("article");
 github.head = new Node("header", {title: "kept"});
 P.tintCard(github, {id: "gh:1", github: true, kind: "pr", repo: "acme/web", branch: "fix/x", agent: "someone"});
 out.github = {tint: github.dataset.tint, kind: github.dataset.tintKind, poles: github.dataset.poles, tip: github.head.title};
-const row = new Node("li");
-P.tintEntry(row, {kind: "github", ref: {item: "issue", repo: "acme/web"}});
-const operator = new Node("li", {title: "blocked: waits"});
-P.tintEntry(operator, {kind: "operator", ref: {check: "decision", repo: 7}});
-out.stream = {row: [row.dataset.tint, row.dataset.poles, row.title], operator: [operator.dataset.tint, operator.dataset.tintKind, operator.dataset.poles, operator.title]};
+const [issued, decided] = [{kind: "github", ref: {item: "issue", repo: "acme/web"}}, {kind: "operator", ref: {check: "decision", repo: 7}}].map(P.streamTintLook);
+out.stream = {issued: [issued.source, issued.kind, issued.repo], decided: [decided.source, decided.kind, decided.repo]};
 out.looks = [P.streamTintLook({kind: "review", ref: {}}).kind, P.streamTintLook({kind: "register", ref: {}}).kind, P.streamTintLook({kind: "radio", ref: {}}).kind, P.matchTintLook({kind: "ask"}).kindWord];
 const swatch = P.tintSwatch(270);
 out.swatch = [swatch.attrs.class, swatch.attrs["aria-hidden"], swatch.props["--swatch-hue"]];
@@ -177,9 +174,7 @@ class TestPageGlue(unittest.TestCase):
         self.assertEqual(self.data["github"], {"tint": "prs", "kind": "", "poles": "2", "tip": "kept"})
 
     def test_stream_rows_tint_by_source_and_kind(self):
-        self.assertEqual(self.data["stream"]["row"][:2], ["issues", "2"])
-        self.assertIn("Source: GitHub issues", self.data["stream"]["row"][2])
-        self.assertEqual(self.data["stream"]["operator"], ["agents", "decision", "0", "blocked: waits"])
+        self.assertEqual(self.data["stream"], {"issued": ["issues", "", "acme/web"], "decided": ["agents", "decision", ""]})
         self.assertEqual(self.data["looks"], ["commit", "task", "", "Ask"])
 
     def test_the_swatch_carries_its_hue(self):

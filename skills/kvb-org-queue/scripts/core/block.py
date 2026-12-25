@@ -17,6 +17,7 @@ from kvbq_common import (
     BASH_RULE,
     DESCRIPTION,
     GATE,
+    LESSON_LAG,
     RULE_PART,
     SCRIPT,
     THROUGH_QUEUE,
@@ -46,6 +47,8 @@ from kvbq_load import (
 from kvbq_settings import band, cap_problem
 from kvbq_signatures import aliases, workdir
 from kvbq_store import living, store
+
+HELP = (["--help"], ["-h"])
 
 
 def settings_files(project: Path) -> list[Path]:
@@ -100,7 +103,17 @@ def held_words(command: str) -> list[list[str]]:
 
 
 def held_commands(command: str) -> list[list[str]]:
-    return [cli().parse_args(["hold", *words]).command for words in held_words(command)]
+    """Returns:
+        The argv each `queue.py hold` of command runs, none for one that is
+        nothing but HELP: the shell may drop a word this split keeps, as in
+        `git push ${x:+ --help }`, so a hold that names a command never
+        counts as a call for help.
+
+    Raises:
+        SystemExit: a hold the parser refuses, or one that asks for help
+            beside other words.
+    """
+    return [cli().parse_args(["hold", *words]).command for words in held_words(command) if words not in HELP]
 
 
 def expanded(word: str) -> str:
@@ -210,7 +223,7 @@ def admit(cfg: dict, kind: str, argv: list[str], *sample: tuple[float, float, di
         return problem
     (cpu, mem, busy), calm = sample
     now = time.time()
-    signatures, kinds = learned(cfg, now)
+    signatures, kinds = learned(cfg, now, LESSON_LAG)
     mine = {"id": ADMIT, "status": "waiting", "kind": kind, ALIASES: list(aliases(workdir(), argv, os.getcwd()))}
     share = ram_share(mine, signatures, kinds)
     need = (footprint(mine, signatures, kinds) or {"cpu": 0.0})["cpu"]

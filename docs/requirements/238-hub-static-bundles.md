@@ -71,7 +71,7 @@ flowchart TD
 - [x] `index.html.j2` has no `<style>` element and no executable `<script>`
       without `src`; it holds one `<link rel="stylesheet" nonce>` and one
       `<script nonce src>` pointing at `/static/app.<sha>.css|js`.
-- [ ] `app.css` equals today's rendered style block plus the icon sheet,
+- [x] `app.css` equals today's rendered style block plus the icon sheet,
       byte for byte apart from the surrounding tags.
 - [x] `app.js` equals today's four rendered script blocks in order.
 

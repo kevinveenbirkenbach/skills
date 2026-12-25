@@ -139,10 +139,10 @@ class TestHubSurface(HubCase):
         def texts(q: str) -> list[str]:
             return [f"{row['kind']}:{row['agent'] or row['title']}:{row['text'] or row['title']}" for row in self.events(f"kinds={','.join(events.EVENT_KINDS)}&q={quote(q)}")["events"]]
 
-        self.assertEqual(texts("deploy"), ["radio:Docs:old deploy", "radio:Docs:fresh deploy", "radio:Ops:deploy done", "review:feat: deploy:feat: deploy"])
+        self.assertEqual(texts("deploy"), ["radio:Docs:old deploy", "radio:Docs:fresh deploy", "radio:Ops:deploy done", "review:Skills:feat: deploy"])
         self.assertEqual(texts("agent:Docs"), ["radio:Docs:old deploy", "radio:Docs:fresh deploy"])
         self.assertEqual(texts("kind:radio deploy"), ["radio:Docs:old deploy", "radio:Docs:fresh deploy", "radio:Ops:deploy done"])
-        self.assertEqual(texts("kind:review"), ["review:feat: deploy:feat: deploy"])
+        self.assertEqual(texts("kind:review"), ["review:Skills:feat: deploy"])
         self.assertEqual(texts("since:1h agent:Docs"), ["radio:Docs:fresh deploy"])
         self.assertEqual(texts("since:5m done"), ["radio:Ops:deploy done"])
         since = time.strftime("%Y-%m-%dT%H:%M", time.localtime(now - 600))

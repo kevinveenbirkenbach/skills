@@ -174,7 +174,7 @@ li.waits-row { min-width: 0; border-left: 3px solid var(--warn); }
 .waits-sub[hidden] { display: none; }
 .waits-sub-row { display: grid; gap: 4px; padding: 6px 10px; border-top: 1px solid var(--line); border-right: 1px solid var(--line); border-bottom: 1px solid var(--line); border-radius: 10px; }
 .waits-row .cmd-chip.waits-cmd { justify-self: stretch; max-width: 100%; }
-.waits-question { min-width: 0; overflow-wrap: anywhere; }
+.waits-question { min-width: 0; overflow-wrap: anywhere; white-space: pre-line; }
 .waits-hand { display: inline-block; width: 1.4em; text-align: center; line-height: 1; }
 .waits-badge { display: inline-flex; align-items: center; gap: 2px; }
 button.waits-badge { border: 0; cursor: pointer; font: inherit; }

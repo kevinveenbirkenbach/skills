@@ -158,10 +158,20 @@ def refs_of(row: dict) -> list[str]:
     return [ref for ref in raw[:AFTER_SHOWN] if isinstance(ref, str) and signing.TASK_REF.fullmatch(ref)] if isinstance(raw, list) else []
 
 
+def repo_of(row: dict) -> str:
+    """Returns:
+        The planet id a register row names as its repo (a build order,
+        requirement 401), cut to TEXT_SHOWN; "" for none.
+    """
+    repo = row.get("repo")
+    return repo[:TEXT_SHOWN] if isinstance(repo, str) else ""
+
+
 def task_row(task: str, row: dict, trees: list[dict]) -> dict:
     estimates = estimates_of(row)
     ended = status_of(row) in ENDED
     shown_row = {key: value[:TEXT_SHOWN] if isinstance(value, str) else value for key, value in register_row(task, row).items()}
+    place = located(row, trees, not ended)
     return {
         **shown_row,
         "source": "agent",
@@ -182,7 +192,9 @@ def task_row(task: str, row: dict, trees: list[dict]) -> dict:
         "base": shown(row.get("base"))[:TEXT_SHOWN],
         "roles": roles_of(row),
         "queue": None,
-        **located(row, trees, not ended),
+        **place,
+        "repo": place["repo"] or repo_of(row),
+        "task_kind": shown(row.get("kind"))[:TEXT_SHOWN],
     }
 
 

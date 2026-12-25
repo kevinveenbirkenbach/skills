@@ -210,7 +210,7 @@ const sandbox = {
   document: {getElementById: () => ({textContent: JSON.stringify({funnel: {widgets: {}}})})}, setTimeout: () => 0, clearTimeout: () => null,
   matchView: {decisions: new Map()}, taskView: {q: ""}, taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
   agentRowShown: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
-  fetchMatch: () => null, matchOrder: (cards) => cards, githubCards: () => [], toast: () => null, rowTitle: String, releasedRows: () => [],
+  fetchMatch: () => null, matchOrder: (cards) => cards, githubCards: () => [], settleDrafts: () => null, toast: () => null, rowTitle: String, releasedRows: () => [],
   NeedsYou: {front: (order) => order}, ReleaseStates: {cardShows: () => false}, focusedOn: () => false, followFile: () => null, liveJob: () => null,
   deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null,peeksShown: () => false, vanish: () => null, icon: (name) => node("svg", {"data-icon": name}, []),
   named: (label, hint) => ({title: hint || label, "aria-label": label}), matchGlass: () => node("button", {class: "match-glass large", "aria-label": "Refresh"}, []),

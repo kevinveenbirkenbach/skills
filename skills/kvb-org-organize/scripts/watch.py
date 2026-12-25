@@ -864,12 +864,12 @@ def measure_and_act(cfg: dict, state: dict, now: float, problem: str | None) -> 
     sample = None if problem else memory()
     was_short = state.get("memory_stage", "ok")
     if sample is not None:
-        state["memory_stage"], state["memory_below"] = settled_memory(
-            was_short, memory_stage(sample, cfg), state.get("memory_below", 0)
-        )
+        state["memory_stage"], state["memory_below"] = settled_memory(was_short, memory_stage(sample, cfg), state.get("memory_below", 0))
     due =now - state.get("caches_checked", 0) >= cfg["cache_interval_seconds"]
     if due:
         state["caches_checked"] = now
+    with contextlib.suppress(*UNUSABLE):
+        loaded("inotify_usage", Path.home() / ".local/share/kvb-orchestrator/client/inotify_usage.py").act(state, PROC, alert)
     write_json(STATE, state)
     limit_file.publish(ROOT, limit_totals(cfg))
     if stage != previous:

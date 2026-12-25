@@ -157,7 +157,7 @@ class TestEppCard(unittest.TestCase):
         (folder / "samples.jsonl").write_text(json.dumps({"t": int(time.time()), "epp": "default", "epp_script": script}) + "\n", encoding="utf-8")
         panel = Panel(Path(tmp.name))
         try:
-            return panel, panel.save_machine(json.dumps({"limits": None, "base": None, "config": {}, "epp": "power", "proof": None}).encode())
+            return panel, panel.save_machine(json.dumps({"limits": None, "base": None, "config": {}, "epp": "power", "inotify": None, "proof": None}).encode())
         except machine.ToolError as error:
             return panel, str(error)
 

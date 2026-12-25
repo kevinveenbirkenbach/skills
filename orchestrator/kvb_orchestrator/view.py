@@ -4,6 +4,7 @@ import json
 import sys
 import time
 
+from . import lastrun
 from .agentlife import Signs, lived, newest
 from .agentmode import mode_view
 from .asking import ask_row, decision_row
@@ -214,6 +215,7 @@ class View:
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
         return {
             "settings": settings,
+            "stopped": lastrun.read(self.settings.file.parent / lastrun.NOTICE),
             "schedules": self.schedule_settings.view(),
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
@@ -415,15 +417,17 @@ class View:
             nonce: the response's script and style nonce.
 
         Returns:
-            The hub page and its CSP. Once SSO binds browsers its state and
-            view islands hold null, since the cookie alone loads the page:
-            the page fetches both through the API with its tab's token.
+            The hub page and its CSP. Once SSO binds browsers its state, view
+            and cloud agents islands hold null, since the cookie alone loads
+            the page: the page fetches them through the API with its tab's
+            token.
         """
         now = time.time()
         embedded = not self.sso_enforced()
         state = self.state(now - RADIO_WINDOW, now, now, 0) if embedded else None
         view = self.view_store.get() if embedded else None
-        page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=view, icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES), git_grants=limits.GIT_GRANTS)
+        cloud_agents = self.cloud_agents() if embedded else None
+        page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=view, cloud_agents=cloud_agents, icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES), git_grants=limits.GIT_GRANTS)
         return page, INDEX_CSP.format(nonce, " ".join(["'self'", *media_origins(self.settings.get())]))
 
     def encoder(self, nonce: str) -> tuple[str, str]:

@@ -10,6 +10,7 @@ from .council import HUMAN, read_claims
 from .council import agent as radio_name
 from .denying import requester_of
 from .errors import ToolError
+from .presence import read_snapshot
 from .skill_scripts import RADIO
 
 CALLER_KIND = "caller"
@@ -146,6 +147,19 @@ class Rebinding:
                    for row in asks]
         bound = [{"agent": row["agent"], "fingerprint": shown(row["key"]), "since": row["since"], "until": row["issued"] + CALLER_SECONDS} for row in self.caller_desk.listed(now, True)]
         return {"pending": pending, "bound": bound}
+
+    def bound_sessions(self, now: float) -> dict[str, str]:
+        """Returns:
+            Per session id the agent name the operator bound: of each running
+            session whose live name, as the host reports it, is alike() a
+            bound one and that no second running session goes by. A claim
+            keeps the name its session had when it claimed, while
+            operator_message answers under the bound name alone.
+        """
+        bound = {alike(row["agent"]): radio_name(row["agent"]) for row in self.caller_desk.listed(now, True)}
+        live = [(session, alike(record.get("name"))) for session, record in read_snapshot(self.agent_sessions, now).items() if record.get("running") is True]
+        held = collections.Counter(name for _, name in live)
+        return {session: bound[name] for session, name in live if name in bound and held[name] == 1}
 
     def rebound(self, row: dict) -> str:
         """Args:

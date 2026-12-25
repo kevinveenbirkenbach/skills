@@ -7,6 +7,8 @@ description: >
   AUTOMATICALLY while coding and before every commit or stage request.
 ---
 
+Cloud (`CLAUDE_CODE_REMOTE=true`): only `${CLAUDE_SKILL_DIR}/cloud.md`.
+
 Run first, unasked; step 2 also binds while coding. Target: added lines of
 `git diff` and `git diff --cached`. Never stage to run a check; re-stage
 exactly what was staged. Steps 1 to 3 take `--staged` (index only) or

@@ -2,6 +2,7 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const settingsPath = process.argv[2];
@@ -99,7 +100,9 @@ for (const entries of Object.values(data.hooks)) {
     }
   }
 }
-const skills = path.join(path.dirname(settingsPath), "skills");
+// Exception: a project may run the hooks of the home without a copy of the skills; a hook on a missing file blocks every edit there.
+const beside = path.join(path.dirname(settingsPath), "skills");
+const skills = settingsPath.endsWith("settings.local.json") && !fs.existsSync(path.join(beside, COUNCIL_GATE[0])) ? path.join(os.homedir(), ".claude", "skills") : beside;
 data.hooks.UserPromptSubmit = data.hooks.UserPromptSubmit || [];
 const alreadyRegistered = JSON.stringify(data.hooks.UserPromptSubmit);
 for (const skill of REMINDERS) {
@@ -112,7 +115,7 @@ for (const skill of REMINDERS) {
 
 data.hooks.PreToolUse = data.hooks.PreToolUse || [];
 const [councilScript, councilEvent, councilMatcher, councilSub] = COUNCIL_GATE;
-if (!hookSet.held(managed, councilScript, councilSub) && !JSON.stringify(data.hooks[councilEvent]).includes(councilScript)) {
+if (!hookSet.held(managed, councilEvent, councilScript, councilSub) && !JSON.stringify(data.hooks[councilEvent]).includes(councilScript)) {
   data.hooks[councilEvent].push({
     matcher: councilMatcher,
     hooks: [{ type: "command", command: councilCommand(skillFile(skills, councilScript), councilSub) }],
@@ -132,7 +135,7 @@ for (const [script, event, sub] of DISPATCHED) {
 }
 const managedDropped = hookSet.dropManaged(data, managed);
 for (const [script, event, matcher, sub, extra] of SCRIPT_HOOKS) {
-  if (hookSet.held(managed, script, sub)) continue;
+  if (hookSet.held(managed, event, script, sub)) continue;
   data.hooks[event] = data.hooks[event] || [];
   const file = skillFile(skills, script);
   const command = scriptCommand(file, sub);

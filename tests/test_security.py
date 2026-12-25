@@ -10,8 +10,18 @@ import sys
 import unittest
 from pathlib import Path
 
-from security_support import GIT_DIR, HAND, SECURITY, SecurityCase, security_module
+from security_support import (
+    BASE,
+    CONFIG,
+    GIT_DIR,
+    HAND,
+    PARALLEL,
+    SECURITY,
+    SecurityCase,
+    security_module,
+)
 
+__all__ = ["BASE", "CONFIG", "PARALLEL"]
 PLACEHOLDER = "placeholder-value-never-shown"
 MEDUSA_RULES = json.dumps([
     ["MEDUSA-MM-SCAN-058", "CRITICAL", "PLA|parameter.*learning.*attack.*adversar.*image"],

@@ -17,7 +17,7 @@ class TestMergeTarget(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
-        self.env = install(self.root, False)
+        self.env = install(self.root, True)
         remote, self.repo = self.root / "remote.git", self.root / "repo"
         subprocess.run(["git", "init", "--bare", "-b", "main", str(remote)], env={**os.environ, **GIT_ENV}, capture_output=True, check=True)
         self.repo.mkdir()

@@ -166,7 +166,15 @@ class Denying:
         return f"denied · {self.tell(item, proof)}"
 
     def addressee(self, who: str) -> tuple[str, str]:
-        return requester_of(read_claims(self.council), who)
+        """Args:
+            who: an agent name or a session.
+
+        Returns:
+            The name and radio address who answers under: the bound name of
+            a session bound_sessions() lists, else requester_of().
+        """
+        name = self.bound_sessions(time.time()).get(who)
+        return (name, name) if name else requester_of(read_claims(self.council), who)
 
     def pickable(self, channel: str, name: object) -> bool:
         """Returns:

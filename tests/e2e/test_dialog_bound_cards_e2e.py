@@ -71,9 +71,9 @@ STREAM = """(async () => {@HELPERS@
   await streamShowsAll();
   const entry = (words) => all("#main .feed > li").find((row) => text(row).includes(words));
   const pills = (row) => (row ? all(".msg-meta .pill", row).map(text) : null);
-  const decision = pills(await untilPaged(() => entry("@QUESTION@"), 8000));
-  const ask = await untilPaged(() => entry("make deploy"), 8000);
-  return {decision, ask: pills(ask), blocked: ask ? ask.getAttribute("title") : null};
+  const decision = pills(await wholeEntry(await untilPaged(() => entry("@QUESTION@"), 8000)));
+  const ask = await wholeEntry(await untilPaged(() => entry("make deploy"), 8000));
+  return {decision, ask: pills(ask), blocked: ask ? rowBlocked(ask) : null};
 })()"""
 INBOX = """(async () => {@HELPERS@@REPORT@
   const row = () => document.querySelector('#main .inbox-list > li[data-ref="ask:@LAPSED@"]');

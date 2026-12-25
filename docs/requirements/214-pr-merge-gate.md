@@ -34,6 +34,28 @@ with an ignored comment.
    and the hotfix merge rows; the pre-bash hook refuses `operator.py add`
    of a `gh pr merge` command while the gate fails, as it does for push
    rows without a review stamp.
+5. **The lock blocks nobody who may merge** (agent decision 2026-12-23,
+   Skills, Security 2.0 and Walle Support): since the default branches
+   accept only the operator's login (436), GitHub answers `BLOCKED` to
+   every agent, also for a finished pull request. The gate reads the rules
+   of the base branch and passes `BLOCKED` only when that lock alone
+   blocks; a rule, a wish or an app it does not know keeps it closed, and
+   so does everything the word `BLOCKED` hides: a conflict, a draft, a
+   review that asks for changes, a check that is not green, a branch that
+   has to be current and is not. Rejected: accepting the line
+   `merge blocked` in every row script (each copy drifts).
+6. **A run that never started is no green**: such a run leaves no check, so
+   the gate also reads the workflow runs of the head commit. The newest run
+   of every workflow that was not skipped must have ended well and one
+   started by a pull request, a push or by hand must have passed. Evidence:
+   walle PR 35 was `CLEAN` on 2026-12-23 while its only run was a
+   `startup_failure`.
+7. **Every merge row is bound to the gated commit**: the operator's login
+   passes every rule, with `--admin` or without, so each row names the head in
+   `--match-head-commit`. `merge_row.py` reads the row word by word as `gh`
+   does, also inside `bash -c`; every merge of a row is gated, and what it
+   cannot read is refused. Known limit: a script file is not read, it asks the
+   gate itself.
 
 ## Approach
 
@@ -71,12 +93,25 @@ flowchart TD
 - [x] A later side post that neither links nor quotes the item leaves it
       open; one with its URL, its `#anchor` or a `>` quote of one of its
       lines answers it (`test_only_a_later_side_post_that_links_or_quotes_the_item_answers_it`).
+- [x] `BLOCKED` passes when only the lock of 436 blocks, and stays open for
+      any other rule GitHub does not already check at the push, a foreign app
+      behind a required check, a branch behind its base where a rule wants it
+      current, and for each hidden reason, which is named (`TestFacts`).
+- [x] A run that never started, has no job yet or was cancelled is named, also
+      behind a later skipped one; a head without a passed run is named where
+      pull requests ran workflows in the last 30 days (`TestFacts`).
 
 ### Callers
 
 - [x] The skills of decision 4 run the gate before their merge step.
 - [x] `operator.py add` with `gh pr merge` is refused while the gate
       fails, and accepted once it passes.
+- [x] A merge row is refused without the gated head commit, the second merge of
+      a row is gated too, and a gate that fails to read refuses (`TestRow`).
+- [x] A merge is found however it is written, and one that cannot be read is
+      refused (`tests/test_merge_row.py`).
+- [x] The Merge card of 207 writes its row with the gated head commit, and with
+      `--admin` only where the lock blocks (`tests/test_tend_prs.py`).
 
 ### Tests
 

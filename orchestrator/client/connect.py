@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Args:
+    accounts: run linking.py, which links this computer to the hub and opens
+        the set up of each service in turn (requirement 422).
     openproject --url URL: write URL into the OpenProject host file through
         openproject.py pick, keeping the ticked projects and boards while the
         URL stays the same, then store the API token in the keyring.
@@ -18,8 +20,8 @@ Returns:
     items: secret-tool asks for the token on the terminal, so the token never
     reaches the hub, an agent or a shell history. Exit code 2 without
     touching anything when CLAUDECODE or SANDBOX_RUNTIME is set or an input
-    is refused, else the exit code of the first step that failed, 0 after the
-    last one.
+    is refused, else the exit code of the first step that failed, INTERRUPTED
+    after Ctrl+C, 0 after the last one.
 """
 
 from __future__ import annotations
@@ -28,6 +30,7 @@ import argparse
 import json
 import os
 import shlex
+import signal
 import subprocess
 import sys
 from pathlib import Path
@@ -41,10 +44,14 @@ OUTSIDE = "connect.py runs only in the operator's own terminal, never in an agen
 CONFIG = Path.home() / ".config" / "kvb-orchestrator"
 MATRIX_FILE = CONFIG / "matrix.json"
 SOURCE = Path.home() / ".local" / "state" / "kvb-orchestrator" / "source.json"
+HUB = Path(__file__).resolve().parent.parent
+PORT_LINE = "KVB_ORCHESTRATOR_PORT="
+STORE_PROGRAM = "/usr/bin/secret-tool"
 MATRIX_STORE = ["secret-tool", "store", "--label=Orchestrator Matrix", *LOOKUP]
 RESTART = "Restart every Claude Code session (or run /hooks in each) so it loads the restored hooks."
 MODES = {"mode-guarded": "guarded", "mode-free": "free"}
 MODE_RESTART = "Restart every Claude Code session so it starts in the new mode."
+INTERRUPTED = 128 + signal.SIGINT
 
 
 class Refused(Exception):
@@ -100,7 +107,28 @@ def checkout() -> str:
     return repo
 
 
+def accounts() -> list[str]:
+    """Returns:
+        linking.py for the port this install's .env names, run by its
+        client-venv, which holds python-cryptography; Refused without a port
+        or without that environment.
+    """
+    try:
+        lines = (HUB / ".env").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        lines = []
+    ports = [line.removeprefix(PORT_LINE) for line in lines if line.startswith(PORT_LINE)]
+    if not ports or not ports[-1].isdigit():
+        raise Refused(f"{HUB / '.env'} names no port; run make orchestrator-install in the skills repository once")
+    python = HUB / "client-venv" / "bin" / "python"
+    if not python.is_file():
+        raise Refused(f"{python} is missing; run make orchestrator-install in the skills repository once")
+    return [str(python), str(HUB / "client" / "linking.py"), "--port", ports[-1], "--secret-tool", STORE_PROGRAM]
+
+
 def steps(args: argparse.Namespace) -> list[list[str]]:
+    if args.kind == "accounts":
+        return [accounts()]
     if args.kind == "openproject":
         return openproject(args.url)
     if args.kind == "matrix":
@@ -116,6 +144,7 @@ def steps(args: argparse.Namespace) -> list[list[str]]:
 def parser() -> argparse.ArgumentParser:
     top = argparse.ArgumentParser(prog="connect.py", description=__doc__.splitlines()[1].strip())
     kinds = top.add_subparsers(dest="kind", required=True)
+    kinds.add_parser("accounts")
     kinds.add_parser("openproject").add_argument("--url", required=True)
     kinds.add_parser("matrix").add_argument("--homeserver", required=True)
     kinds.add_parser("hooks")
@@ -135,7 +164,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"connect: {error}", file=sys.stderr)
         return 2
     for step in planned:
-        code = run(step)
+        try:
+            code = run(step)
+        except KeyboardInterrupt:
+            code = INTERRUPTED
         if code != 0:
             return code
     if args.kind == "hooks":

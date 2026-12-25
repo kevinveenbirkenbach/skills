@@ -1,9 +1,9 @@
 import {spawn} from "node:child_process";
-import {mkdtempSync, rmSync, writeFileSync} from "node:fs";
+import {mkdtempSync, writeFileSync} from "node:fs";
 import {createServer} from "node:net";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {connect, readPlan} from "./driver.mjs";
+import {connect, dial, discard, readPlan} from "./driver.mjs";
 
 // Args: <firefox binary> <plan.json>; the plan lists steps {width, height, url, wait, keys, drag, probe, shot, gesture} and
 // an optional init like cdp.mjs.
@@ -22,35 +22,16 @@ const port = await new Promise((resolve) => {
 // Trip-wire: Firefox still starts "crashreporter --ping-cleanup", which ignores MOZ_CRASHREPORTER_DISABLE and can dump core.<pid> into its cwd; the throwaway profile takes it.
 const browser = spawn(binary, ["--headless", "--no-remote", "--profile", profile, "--remote-debugging-port", String(port), "about:blank"], {cwd: profile, stdio: ["ignore", "ignore", "pipe"], env: {...process.env, MOZ_CRASHREPORTER_DISABLE: "1"}});
 
-const address = await new Promise((resolve, reject) => {
-  let text = "";
-  const timer = setTimeout(() => reject(new Error(`no BiDi address: ${text.slice(-500)}`)), 60000);
-  browser.stderr.on("data", (chunk) => {
-    text += chunk;
-    const found = /WebDriver BiDi listening on (ws:\/\/\S+)/.exec(text);
-    if (found) {
-      clearTimeout(timer);
-      resolve(found[1]);
-    }
-  });
-  browser.on("exit", (code) => reject(new Error(`browser exited with ${code}: ${text.slice(-500)}`)));
-});
-
-const socket = new WebSocket(`${address}/session`);
-await new Promise((resolve, reject) => {
-  socket.onopen = resolve;
-  socket.onerror = reject;
-});
 const errors = [];
-const call = connect(socket, browser, "BiDi", (data) => (data.type === "error" ? new Error(`${data.error}: ${data.message}`) : null), (data) => {
-  if (data.method === "log.entryAdded" && data.params.level === "error" && data.params.type === "javascript") {
-    errors.push(data.params.text);
-  }
-});
-const send = (method, params) => call({method, params});
-
 const results = [];
 try {
+  const socket = await dial(browser, /WebDriver BiDi listening on (ws:\/\/\S+)/, "/session", 60000);
+  const call = connect(socket, browser, "BiDi", (data) => (data.type === "error" ? new Error(`${data.error}: ${data.message}`) : null), (data) => {
+    if (data.method === "log.entryAdded" && data.params.level === "error" && data.params.type === "javascript") {
+      errors.push(data.params.text);
+    }
+  });
+  const send = (method, params) => call({method, params});
   await send("session.new", {capabilities: {alwaysMatch: {acceptInsecureCerts: true}}});
   await send("session.subscribe", {events: ["log.entryAdded"]});
   if (plan.init) {
@@ -92,9 +73,6 @@ try {
   }
   await send("browser.close", {}).catch(() => null);
 } finally {
-  socket.close();
-  browser.kill();
-  await sleep(300);
-  rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
+  await discard(browser, profile);
 }
 console.log(JSON.stringify({results, errors}));

@@ -1,5 +1,7 @@
 ---
 name: kvb-skill-transcend
+metadata:
+  cloud: true
 description: >
   Carry the session's skill use and own scripts into the skills repo.
 ---
@@ -8,6 +10,9 @@ What an agent improvised in one session (a scratchpad helper script, a
 command sequence run five times, a skill it worked around) goes into the
 operator's skills repository for the next agent. Nothing changes before the
 operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: inventory
 

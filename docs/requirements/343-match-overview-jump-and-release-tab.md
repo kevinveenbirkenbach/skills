@@ -51,7 +51,7 @@ flowchart TD
 
 ### Summary
 
-- [ ] On file page 3 of a card, C shows the summary page; C again shows file page 3 (unit and e2e).
+- [x] On file page 3 of a card, C shows the summary page; C again shows file page 3 (unit and e2e).
 - [x] Comma does the same as C (unit).
 - [x] X sets every file's verdict to fine; Shift+X removes every verdict; both buttons on the summary page do the same (unit).
 - [ ] After X with one file never opened, Accept stays disabled and names that file (unit).

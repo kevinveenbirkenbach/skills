@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import ast
 import json
 import os
 import shutil
@@ -12,6 +11,7 @@ from pathlib import Path
 
 from hub_case import HubCase
 from hub_support import GIT_ENV, HUB, signing
+from installed_pkgmgr import compose_downs
 from kvb_orchestrator import tree
 from reclaim_support import DONE_TIP, FAKE_PKGMGR, KEPT_PATCH, OTHER_TIP, host
 
@@ -295,17 +295,17 @@ class TestHubCleanup(HubCase):
 
     @unittest.skipUnless(INSTALLED_PKGMGR, "no pkgmgr installed")
     def test_every_volume_text_states_the_compose_down_argv_of_the_installed_pkgmgr(self):
-        found = subprocess.run([str(Path(INSTALLED_PKGMGR).parent / "python"), "-I", "-c", "import pkgmgr.actions.branch.gc as gc; print(gc.__file__)"], capture_output=True, text=True, timeout=60, check=True)
-        sources = sorted(Path(found.stdout.strip()).parent.rglob("*.py"))
-        calls = [node for source in sources for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))) if isinstance(node, ast.Call) and "_docker" in (getattr(node.func, "id", None), getattr(node.func, "attr", None)) and node.args and isinstance(node.args[0], ast.List)]
-        downs = [["docker", *(part.value if isinstance(part, ast.Constant) else "{project}" for part in call.args[0].elts)] for call in calls if any(isinstance(part, ast.Constant) and part.value == "down" for part in call.args[0].elts)]
+        marked, downs = compose_downs(INSTALLED_PKGMGR, "demo-feature-done")
         self.assertEqual(len(downs), 1, downs)
-        command = " ".join(downs[0]).format(project="demo-feature-done")
-        self.ready(True, True, "pr#12", {})
-        plan = self.branches()["feature/done"]["plan"]
-        self.assertIn(f"branch gc would run {command}, which deletes the volumes of demo-feature-done", plan)
         self.assertIn("-v", downs[0])
-        self.assertFalse([text for text in plan if "without -v" in text])
+        kept = [part for part in downs[0] if part != "-v"]
+        for actions, command, does in (([f"{marked}demo-feature-done"], downs[0], "deletes"), ([], kept, "keeps")):
+            with self.subTest(does=does):
+                self.ready(True, True, "pr#12", {})
+                data = json.loads(self.tree_file.read_text(encoding="utf-8"))
+                next(item for item in data["repos"][0]["items"] if item["branch"] == "feature/done")["actions"] = actions
+                self.tree_file.write_text(json.dumps(data), encoding="utf-8")
+                self.assertIn(f"branch gc would run {' '.join(command)}, which {does} the volumes of demo-feature-done", self.branches()["feature/done"]["plan"])
 
     def test_a_signed_delete_becomes_a_job_without_any_command(self):
         item = self.ready(True, False, "ancestor", {})

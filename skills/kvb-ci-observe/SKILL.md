@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-observe
+metadata:
+  cloud: true
 description: >
   Watch CI runs, PRs, issues, alerts or logs; triage new failures. Trigger
   to keep monitoring.
@@ -7,7 +9,8 @@ description: >
 
 Keep a target under watch and act only when it degrades: the loop watches,
 triage responds. Never re-investigate a failure already resolved this
-session, and never poll work the harness will notify you about.
+session, and never poll work the harness will notify you about. In a cloud
+session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## Before you start: fix the target
 

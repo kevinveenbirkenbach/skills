@@ -83,7 +83,7 @@ flowchart TD
 - [x] Est. $ for a fixture model equals the hand-computed price; an unknown
       model gives null.
 - [x] Cache hit rate = cache read / (input + cache read) per row.
-- [ ] The panel's group select, period select and row click filter as
+- [x] The panel's group select, period select and row click filter as
       described; sorting by est. $ orders descending.
 
 ### Tests

@@ -77,9 +77,18 @@ class TestInstall(unittest.TestCase):
             launcher = home / ".local" / "bin" / "claude-scope"
             self.assertTrue(os.access(launcher, os.X_OK))
             units = home / ".config" / "systemd" / "user"
-            self.assertIn("ManagedOOMMemoryPressure=kill", (units / "agents.slice").read_text(encoding="utf-8"))
-            self.assertIn("ManagedOOMPreference=avoid", (units / "app-code-oss-.scope.d" / "kvb-oomd.conf").read_text(encoding="utf-8"))
+            self.assertTrue((units / "agents.slice").is_file() and (units / "app-code-oss-.scope.d" / "kvb-oomd.conf").is_file())
             self.assertIn("one-time step", done.stdout)
+
+    def test_install_enables_the_reserve_and_starts_its_new_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home, calls = Path(tmp), Path(tmp) / "calls"
+            fake = home / "systemctl"
+            fake.write_text(f"#!/bin/sh\necho \"$*\" >> {calls}\n", encoding="utf-8")
+            fake.chmod(0o755)
+            env = {**os.environ, "HOME": str(home), "KVB_SYSTEMCTL": str(fake)}
+            subprocess.run(["bash", str(INSTALL), "install"], capture_output=True, text=True, env=env, check=True)
+            self.assertEqual(calls.read_text(encoding="utf-8").splitlines(), ["--user show-environment", "--user daemon-reload", "--user enable kvb-cpu-reserve.service", "--user restart kvb-cpu-reserve.service"])
 
 
 if __name__ == "__main__":

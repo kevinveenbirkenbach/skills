@@ -16,8 +16,9 @@ Args:
         (requirements 213, 330, 350).
 
 Exit codes:
-    2 no file, unknown purpose or harness, or no model set for the
-        purpose's tier.
+    2 no file, unknown purpose or harness, no model set for the purpose's
+        tier, or a cloud session (CLAUDE_CODE_REMOTE=true) without --file: it
+        has no hub, route.py of kvb-org-route names its models.
 """
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -38,6 +40,18 @@ def council_models() -> Path:
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return Path(module.root()) / MODELS
+
+
+def hub_models() -> Path:
+    """Returns:
+        council_models(), the file the hub writes.
+
+    Raises:
+        LookupError: a cloud session, which has no hub.
+    """
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        raise LookupError("a cloud session has no hub; ask kvb-org-route: route.py resolve <class> --harness claude-code")
+    return council_models()
 
 
 def load(path: Path) -> dict:
@@ -86,7 +100,7 @@ def main(argv: list[str] | None = None) -> int:
     rendering.add_argument("target", choices=("codex", "litellm"))
     args = parser.parse_args(argv)
     try:
-        data = load(args.file or council_models())
+        data = load(args.file or hub_models())
         if args.command == "render":
             print(data["codex"] if args.target == "codex" else json.dumps({"model_list": data["litellm"]}, indent=1))
             return 0

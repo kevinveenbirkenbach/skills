@@ -111,23 +111,43 @@ const music = () => {
 };
 
 const streamDraws = async () => {
-  const list = new El();
+  class Box extends El {
+    constructor() { super(); Object.assign(this, {dataset: {}, classList: {toggle: () => null}}); }
+    addEventListener() {}
+    getBoundingClientRect() { return {width: 1200, height: 800}; }
+    contains() { return false; }
+    querySelectorAll() { return []; }
+    querySelector() { return null; }
+    replaceWith() {}
+    matches() { return false; }
+  }
   const requests = [];
+  const rewound = [];
   let answer = null;
-  const entry = (id, text) => ({id, ts: 100, kind: "radio", waiting: false, text});
+  let built = 0;
+  const entry = (id, text) => ({id, ts: 100, kind: "radio", waiting: false, text, agent: "One"});
+  const view = (box) => {
+    built += 1;
+    box.rows.forEach((row) => box.shown.push(row.key));
+    return {first: 0, last: box.rows.length, page: 0, pages: 1, pager: null, open: () => null};
+  };
   const context = {
-    El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal,
-    stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list}, error: "", tag: ""},
-    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false}, FEED_LIMIT: 400, pagedRows: (key, rows) => ({shown: rows, pager: null}),
-    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new El(), agentRowShown: () => true, lifeSig: () => "[]", lifeLine: () => null,
-    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new El(), tintEntry: (row) => row, repaintConsoles: () => {}, stored: () => null,
-    fadeSwap: (box, nodes, around) => (around ? around(box, () => box.replaceChildren(...nodes)) : box.replaceChildren(...nodes)),
+    El, STREAM_KEEP: 2000, STREAM_WAIT: 20, AbortSignal, RowViews: require(`${dir}/rowviews.js`), ViewStore: {get: () => ({})}, filter: {view: "all"}, document: {activeElement: null},
+    stream: {key: null, events: [entry("radio:1", "a")], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: null, error: "", tag: ""},
+    state: {inbox: []}, ui: {screen: "stream", preset: 0, offline: false, asOf: null},
+    live: () => true, nowSeconds: () => 200, activeWaiting: () => false, emptyState: () => new Box(), agentRowShown: () => true, agentPicked: () => true, lifeSig: () => "[]", lifeLine: () => null,
+    keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(), h: () => new Box(), repaintConsoles: () => {}, stored: () => null, ROOM_TOP: {}, leafRooms: {stream: {}, audit: {}}, roomRewind: (key) => rewound.push(key), roomFree: () => null, staleFooter: () => null, syncRows: () => {}, footFilled: (foot, fill) => fill(), tinted: () => {}, withoutOutput: (item) => item,
+    HUMAN: "Operator", beside: {rings: "free", ledger: null, feedback: []}, isAgent: Boolean, principalRings: () => context.beside.rings, RadioSet: {ledgerOf: () => context.beside.ledger}, Receipts: {strip: () => ({shown: []})},
+    Diffs: {feedbackOf: () => context.beside.feedback}, lineMarksOf: () => [], keyOf: (item) => item.id,
+    rowLinesView: view, rowSplitView: view, rowCardsView: view, rowGroupedView: view, rowColumnsView: view, rowTimelineView: view,
     windowKey: () => "w", windowQuery: () => "from=0", filterQuery: () => "kinds=radio",
     fetch: async (url, options) => { requests.push(options.headers["If-None-Match"] || ""); return answer; },
   };
-  vm.runInNewContext(`${read("expiry.js")}\n${read("page-expiry.js")}\n${read("page-stream.js")}\neventRow = () => new El();`, context);
+  vm.runInNewContext(`${read("expiry.js")}\n${read("page-expiry.js")}\n${read("page-rows.js")}\n${read("page-stream.js")}
+    stream.dom = {count: new El(), list: new El(), views: {fill: () => null}, footer: null, footing: "",
+      box: rowBox("all", {label: "Stream entries", list: "feed", pager: "stream", who: "Agent", empty: streamEmpty}, () => drawStream("paged"))};`, context);
   const draws = [];
-  const note = (name) => draws.push([name, list.replaced]);
+  const note = (name) => draws.push([name, built]);
   context.drawStream(true);
   note("first");
   context.drawStream(true);
@@ -144,7 +164,25 @@ const streamDraws = async () => {
   answer = {status: 304, ok: false, headers: {get: () => '"t1"'}, json: async () => { throw new Error("no body"); }};
   await context.fetchEvents();
   note("not modified");
-  return {draws, requests, events: context.stream.events.length, tag: context.stream.tag, offline: context.ui.offline};
+  context.beside.rings = "absolute";
+  context.drawStream(true);
+  note("rings");
+  context.beside.ledger = {id: "m1", text: "changed"};
+  context.drawStream(true);
+  note("ledger");
+  context.state.inbox = [{kind: "review", id: "r1"}];
+  context.stream.events = [{id: "review:r1", ts: 100, kind: "review", waiting: true, ref: {id: "r1"}}];
+  context.drawStream(true);
+  note("review");
+  context.beside.feedback = [{text: "Feedback on r1"}];
+  context.drawStream(true);
+  note("feedback");
+  context.drawStream(true);
+  note("still");
+  const kept = [...rewound];
+  context.filter.view = "radio";
+  context.drawStream(true);
+  return {draws, requests, rewound: [kept, rewound], events: context.stream.events.length, tag: context.stream.tag, offline: context.ui.offline};
 };
 
 (async () => {
@@ -335,9 +373,12 @@ class TestPagePolls(unittest.TestCase):
 
     def test_a_poll_with_unchanged_rows_replaces_none(self):
         found = self.data["stream"]
-        self.assertEqual(found["draws"], [["first", 1], ["same", 1], ["forced", 2], ["content", 3], ["fetched", 3], ["not modified", 3]], found)
+        self.assertEqual(found["draws"], [["first", 1], ["same", 1], ["forced", 2], ["content", 3], ["fetched", 3], ["not modified", 3], ["rings", 4], ["ledger", 5], ["review", 6], ["feedback", 7], ["still", 7]], found)
         self.assertEqual(found["requests"], ["", '"t1"'], found)
         self.assertEqual((found["events"], found["tag"], found["offline"]), (1, '"t1"', False), found)
+
+    def test_another_sub_view_starts_on_its_first_page(self):
+        self.assertEqual(self.data["stream"]["rewound"], [[], ["stream"]])
 
 
 if __name__ == "__main__":

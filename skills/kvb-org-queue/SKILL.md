@@ -31,7 +31,7 @@ sheet streams after a passkey; the queue cleanup removes it.
 - A job starts once its kind's min cores are free, runs pinned to up to
   its max, widens while it runs and gives surplus back to a floor first in
   line; read `cores.md` before changing spans, pins or worker counts. Its
-  worker variables hold the start count and `KVB_QUEUE_JOB` its id. Each
+  worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
   poll appends its load line to `<council>/load-history.jsonl`.
 - The Bash call's description becomes the job's hub title; describe it well.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other

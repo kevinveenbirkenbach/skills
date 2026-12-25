@@ -78,6 +78,7 @@
   funnelBoot();
   FullText.boot(document);
   CommandChip.boot(document);
+  draftsBoot();
   apply();
   drawTime();
   motion.asOf = ui.asOf;
