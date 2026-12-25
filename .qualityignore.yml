@@ -13,3 +13,6 @@
 - rule: coding.implicit-namespace
   paths: ["tests/*.py", "tests/e2e/*.py"]
   reason: pytest collects the top-level test modules in rootdir mode with conftest.py on sys.path; an __init__.py would switch them to package imports; the move into packages comes with the planned tests regrouping (operator decision bb68458a, 2026-12-17)
+- rule: security.secret
+  paths: ["skills/kvb-release-cut/pin.json"]
+  reason: the search takes three file names for the name of a secret, yamlkeys.py and twice tokens.py, because their sha256 stands beside them; the pin holds nothing but names, paths, versions and public digests
