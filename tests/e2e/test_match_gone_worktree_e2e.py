@@ -51,6 +51,7 @@ STEPS = """
     key("d");
     await until(() => window.e2eCalls.some(([url]) => url !== "/api/sign") || words().length, 20000);
     await sleep(2500);
+    await until(() => card() && card().dataset.card === "@ID@", 30000);
     return true;
   };
 """

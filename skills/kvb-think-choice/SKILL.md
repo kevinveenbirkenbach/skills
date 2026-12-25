@@ -1,5 +1,7 @@
 ---
 name: kvb-think-choice
+metadata:
+  cloud: true
 description: >
   Offer the open decisions as multiple choice and checkboxes. Trigger on
   "auswahl", "offene punkte".
@@ -8,6 +10,9 @@ description: >
 The operator decides faster by picking than by reading prose. This skill
 collects every decision still open and offers each as a choice with the
 recommended option first.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: collect
 

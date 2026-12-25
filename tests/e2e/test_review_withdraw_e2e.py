@@ -21,7 +21,7 @@ REASON = "the bundle misses the migration"
 LONG = ("migration " * REASON_LIMIT)[: REASON_LIMIT - 100] + "y" * 100
 WIDTHS = ((1366, 900), (390, 844))
 STREAM = """(async () => {@HELPERS@
-  const row = await untilPaged(() => document.querySelector('#main li.entry.k-review[data-item$="/review:@ID@"]'), 8000);
+  const row = await wholeEntry(await untilPaged(() => document.querySelector('#main li.entry.k-review[data-item$="/review:@ID@"]'), 8000));
   const reason = row ? row.querySelector(".text.reason") : null;
   if (!reason) {
     return {error: text(document.getElementById("main")).slice(0, 300)};

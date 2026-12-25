@@ -205,7 +205,7 @@
     const count = bubbles.picked === item ? said.length : wordsRead(item);
     const text = said.slice(0, count).join(" ") || "…";
     if (view.words.textContent !== text) {
-      view.words.textContent = text;
+      showText(view.words, text);
       view.words.scrollTop = view.words.scrollHeight;
     }
     Object.assign(view.node.dataset, {state: item.quiet ? "quiet" : item.started ? "speaking" : bubbles.picked === item ? "picked" : "waiting", words: String(count)});

@@ -11,6 +11,7 @@ from .skill_scripts import OPERATOR_SCRIPT
 CONNECT_SCRIPT = "~/.local/share/kvb-orchestrator/client/connect.py"
 CONNECT_ADDER = "Operator"
 KINDS = {
+    "accounts": ("connect-accounts", None, "Link this computer to the hub and connect your services, one after the other: the step shows a code to type into the hub, then opens the set up of Matrix, OpenProject and GitHub; every secret goes into the Secret Service of this computer only."),
     "openproject": ("connect-openproject", "--url", "Connect the hub to OpenProject: writes the host file and asks for the API token in your terminal; the token never reaches the hub."),
     "matrix": ("connect-matrix", "--homeserver", "Connect the hub to Matrix: writes the homeserver file and asks for the access token in your terminal; the token never reaches the hub."),
     "hooks": ("restore-agent-hooks", None, "Restore the agent hooks: make install and make orchestrator-hook in your skills checkout write the PermissionRequest hook back into ~/.claude/settings.json; restart the Claude sessions after."),
@@ -43,8 +44,8 @@ def connect_command(kind: str, url: str) -> str:
 class Connecting:
     def connect_row(self, body: bytes) -> dict:
         """Args:
-            body: {"kind": a KINDS key, "url": str}, url empty for hooks,
-                mode-guarded and mode-free.
+            body: {"kind": a KINDS key, "url": str}, url empty for the kinds
+                without a flag.
 
         Returns:
             The queued operator row, marked --cli: the hub greys it as a

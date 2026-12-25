@@ -98,7 +98,7 @@ function rig(clockStart) {
     },
     h, icon: (name) => h("svg", {icon: name}), named: (label, hint) => ({title: hint || label, "aria-label": label}), caret: () => h("svg", {}), iconBtn: () => h("button", {}),
     actionOf: () => ["clear-mayday", "Cancel mayday", "Lift it?", "Cancel mayday: hint"], micGap: () => "", voiceReplay: () => h("audio", {}),
-    context: () => sound, wavOf: async () => "wav", wavDigest: async () => "d1", rememberRecording: () => null, mentionWire: (field) => field.value,
+    context: () => sound, wavOf: async () => "wav", wavDigest: async () => "d1", rememberRecording: () => null, mentionWire: (field) => field.value, composerDraft: () => {},
     send: async (path) => {
       log.stored.push(path);
       return {ok: true, data: {id: "n1", sha256: "d1"}};

@@ -70,6 +70,10 @@
 .md-view .md-table .md-align-center { text-align: center; }
 .md-view .md-table .md-align-right { text-align: right; }
 .md-view .md-mermaid svg { max-width: 100%; height: auto; }
+.md-view .md-mermaid[data-state="drawn"] { cursor: zoom-in; }
+.md-view .md-mermaid[data-state="drawn"]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.md-zoom { max-height: 78vh; overflow: auto; overscroll-behavior: contain; }
+.md-zoom svg { max-width: none; height: auto; font: 16px "trebuchet ms", verdana, arial, sans-serif; }
 .md-view .md-mermaid svg, body > div[id^="dmd-mermaid-"] svg { font: 16px "trebuchet ms", verdana, arial, sans-serif; }
 .file-framed { padding: var(--sp-1); }
 .file-frame { display: block; width: 100%; height: min(60vh, 640px); border: 1px solid var(--line); border-radius: 8px; background: var(--panel); }

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import argparse
 import functools
+import math
 import os
 import shlex
 import signal
@@ -15,9 +16,11 @@ from types import ModuleType
 from kvbq_block import title_of
 from kvbq_common import (
     ALIASES,
+    CAP_RAM,
     CLAIMS,
     CODE,
     HOTFIX,
+    LESSON_LAG,
     LOG,
     REVIEW_FLOOR,
     REVIEW_KIND,
@@ -49,10 +52,19 @@ from kvbq_hold import (
 )
 from kvbq_joblog import flushed, forwarded, job_log, outlet, stream_fd
 from kvbq_learning import learned
+from kvbq_load import host_ram
 from kvbq_overrides import layer_of
 from kvbq_poll import wait
 from kvbq_settings import config, fresh
-from kvbq_signatures import aliases, claims_for, niced, origin, repository, workdir
+from kvbq_signatures import (
+    aliases,
+    claims_for,
+    niced,
+    origin,
+    repository,
+    target_field,
+    workdir,
+)
 from kvbq_store import (
     drop_log,
     enqueue,
@@ -63,6 +75,7 @@ from kvbq_store import (
     read_store,
     update,
 )
+from kvbq_widen import ceiling
 
 
 def check_hold(args: argparse.Namespace, cfg: dict, row: str | None, names: tuple[str, ...]) -> None:
@@ -119,12 +132,15 @@ class Holder:
 def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
     """Returns:
         --need-gb, else the need history learned for names, else
-        slot_need_gb of the kind; fail() exits on a negative one.
+        hubrows.learned_gb() or slot_need_gb of the kind; fail() exits on a
+        negative one.
     """
-    signatures, kinds = learned(cfg, time.time())
+    signatures, kinds = learned(cfg, time.time(), LESSON_LAG)
     need = args.need_gb
     if need is None:
         need = history.need_gb(signatures, kinds, args.kind, names)
+    if need is None:
+        need = hubrows.learned_gb(args.kind, kinds)
     if need is None:
         need = cfg["slot_need_gb"][args.kind]
     if need < 0:
@@ -136,14 +152,16 @@ def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> fl
     return need
 
 
-def seeded_ram(seed_gb: float | None) -> dict[str, float]:
-    """Returns:
-        {SEED: --seed-gb as percentage points of MemTotal}, {} without it.
+def ram_bounds(seed_gb: float | None, max_gb: float | None) -> dict[str, float]:
+    """Args:
+        seed_gb: --seed-gb of the hold, None without it.
+        max_gb: its --max-gb, None without it.
+
+    Returns:
+        {SEED: --seed-gb, CAP_RAM: --max-gb} as percentage points of
+        MemTotal, each only when given.
     """
-    if seed_gb is None:
-        return {}
-    total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
-    return {SEED: 100 * seed_gb * memcap.GB / total}
+    return {key: 100 * gb * memcap.GB / host_ram() for key, gb in ((SEED, seed_gb), (CAP_RAM, max_gb)) if gb is not None}
 
 
 def armed(forward: Callable[[int, object], None]) -> int:
@@ -197,12 +215,13 @@ def abandon(copier: object, given: list[int | None], logged: str | None) -> None
         drop_log({LOG: logged})
 
 
-def spawn(holder: Holder, place: tuple[int, str, list[int]], given: list[int | None], copier: object,
+def spawn(holder: Holder, place: tuple[int, str, list[int], int], given: list[int | None], copier: object,
           logged: str | None) -> subprocess.Popen | None:
     """Args:
         holder: the hold.
         place: (the hold's lock, which the command keeps, the entry id, the
-            cores granted_cores() gave it, pinned with cores.pin()).
+            cores granted_cores() gave it, pinned with cores.pin(), the
+            worker count of cores.environment(), ceiling() of the entry).
         given: the descriptors the command writes to.
         copier: the copier of outlet() or None.
         logged: the job log's name, else None.
@@ -213,13 +232,13 @@ def spawn(holder: Holder, place: tuple[int, str, list[int]], given: list[int | N
         cannot start, its log dropped. The copier's copies of given close
         either way.
     """
-    lock_fd, entry_id, pinned = place
+    lock_fd, entry_id, pinned, workers = place
     command = holder.args.command
     try:
         cores.pin(pinned)
         return subprocess.Popen(
             niced(command, heat(holder.cfg)["held_nice"]), start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1],
-            env=cores.environment(pinned, entry_id),
+            env=cores.environment(workers, entry_id),
         )
     except OSError as error:
         if logged is not None:
@@ -250,7 +269,7 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
         abandon(copier, given, logged)
         return 128 + caught[0]
     pinned, host = grant[3], cores.online()
-    child = spawn(holder, (lock_fd, entry["id"], pinned), given, copier, logged)
+    child = spawn(holder, (lock_fd, entry["id"], pinned, ceiling(cfg, entry, host)), given, copier, logged)
     if child is None:
         return 2
     holder.running.append(child)
@@ -279,17 +298,17 @@ def kept_row(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, l
         run: (start epoch seconds, exit code, samples, standstill's probe
             or None, the job log's name or None) of the command; record()
             keeps its row with tree_usage(), its learning layer
-            (layer_of()) and memcap.CAPPED when the cap hit; a failed row
-            is told, never raised, so the exit code comes through.
+            (layer_of(), of any lesson the council has, so the job holds its
+            slot for no learning) and memcap.CAPPED when the cap hit; a
+            failed row is told, never raised, so the exit code comes through.
     """
     start, code, samples, hung, logged = run
     concurrent, overridden, booked, _ = grant
     cfg = holder.cfg
     try:
-        total = watch.meminfo_kb(watch.MEMINFO.read_text(encoding="utf-8"))["MemTotal"] * 1024
-        layer = layer_of(entry, learned(cfg, start)[1])
+        layer = layer_of(entry, learned(cfg, time.time(), math.inf)[1])
         job = {**finished(entry, next(iter(holder.names), ""), hung, overridden, booked), "task": entry["task"], **({LOG: logged} if logged is not None else {}),
-               **tree_usage(samples, time.time() - start, total, len(watch.core_times())), **({history.LAYER: layer["layer"]} if layer else {}),
+               **tree_usage(samples, time.time() - start, host_ram(), len(watch.core_times())), **({history.LAYER: layer["layer"]} if layer else {}),
                **({memcap.CAPPED: holder.cap.hit} if holder.cap.hit else {})}
         record(fresh(cfg), job, start, code, samples, concurrent)
     except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed history row must not hide the job's exit code
@@ -366,8 +385,26 @@ def passed_through(command: list[str]) -> int:
     return code if code >= 0 else 128 - code
 
 
+def teach(holder: Holder) -> None:
+    """Args:
+        holder: a hold whose entry left the queue: the run that ended is
+            learned now for every waiting hold (learned()), so neither its
+            slot nor a waiting one's poll pays for it; a command that never
+            ran has nothing to teach. No command is left to forward a signal
+            to, so each forwarded() one ends the hold itself again.
+    """
+    if not holder.running:
+        return
+    for signum in forwarded():
+        signal.signal(signum, signal.SIG_DFL)
+    try:
+        learned(fresh(holder.cfg), time.time(), 0)
+    except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed lesson must not hide the job's exit code
+        failsafe.told(error, "the job's run was not learned; the next poll learns it")
+
+
 def cmd_hold(args: argparse.Namespace) -> int:
-    title = title_of(sys.argv[2:])
+    title, called = title_of(sys.argv[2:]), time.time()
     cfg = config()
     args.kind, explicit = split_kind(args.kind)
     if args.kind == REVIEW_KIND and inside_review():
@@ -394,12 +431,15 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "kind": args.kind, "task": args.task, "need_gb": need, "hotfix": args.hotfix,
             "workdir": here, "session": session, "name": council.live_sessions().get(session) or session,
             "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
-            "child_start": None, "status": "waiting", "enqueued": time.time(), "granted": None,
+            "child_start": None, "status": "waiting", "enqueued": called, "granted": None,
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_for(here, shlex.join(args.command)),
             cores.CPUS: args.cpus, history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
-            history.REPOSITORY: (origin if args.kind == REVIEW_KIND else repository)(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **seeded_ram(args.seed_gb),
+            history.REPOSITORY: (origin if args.kind == REVIEW_KIND else repository)(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **ram_bounds(args.seed_gb, args.max_gb),
+            **target_field(args.command),
         })
         try:
-            return granted_run(holder, entry, wake, lock_fd)
+            code = granted_run(holder, entry, wake, lock_fd)
         finally:
             leave(entry["id"])
+        teach(holder)
+        return code

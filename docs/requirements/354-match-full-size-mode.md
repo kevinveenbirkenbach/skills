@@ -63,13 +63,13 @@ flowchart TD
 
 ### Layout
 
-- [ ] With the mode on at 1920×1080 and at 1366×768, the card spans the
+- [x] With the mode on at 1920×1080 and at 1366×768, the card spans the
       viewport width minus the two rails and the height from the
       navigation's bottom edge to the bottom bar's top edge (bounding
       boxes, 2 px tolerance).
-- [ ] The left rail holds every deck avatar; the right rail holds ✓, ↑
+- [x] The left rail holds every deck avatar; the right rail holds ✓, ↑
       and ✕ top to bottom; both stay in view while the document scrolls.
-- [ ] The head is one line high and keeps the agent's gradient; the deck
+- [x] The head is one line high and keeps the agent's gradient; the deck
       dots stay as the avatar rail on the left.
 - [ ] On a commit card with a multi-file diff and with the facts column
       shown, at 1920×1080 and at 1366×768, the head bar spans the card
@@ -91,9 +91,9 @@ flowchart TD
   - [x] Shift+F toggles the mode; typed into a text field it does not; F
         stays the comment key.
 - Integration:
-  - [ ] n/a: browser-only state, no hub API.
+  - [x] n/a: browser-only state, no hub API.
 - E2E:
-  - [ ] The layout checks above at both viewport sizes, Shift+F at
+  - [x] The layout checks above at both viewport sizes, Shift+F at
         1366×768 and 390×844, and the reload.
   - [ ] The whole-width check of decision 7 on a commit card with a
         multi-file diff, at both viewport sizes; it fails on the layout of

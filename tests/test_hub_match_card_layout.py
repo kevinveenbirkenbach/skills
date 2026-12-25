@@ -199,7 +199,7 @@ class TestMatchCardLayout(unittest.TestCase):
 
     def test_negative_control_the_cut_title_hides_the_end_of_the_question(self):
         found = probed(
-            "revealed(card.title_full || card.title)),", "revealed(card.title)),"
+            "(card.title_full || card.title)),", "(card.title)),"
         )
         self.assertEqual(
             found["leads"]["cut"], [["h2", "Which of the three head bar layouts …"]]

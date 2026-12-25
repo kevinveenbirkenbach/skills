@@ -10,7 +10,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_case import HubCase, mcp_proxy
+from hub_case import HubCase, preparedcalls
 from hub_support import REPO_ROOT, key
 from kvb_orchestrator import batches, callers
 from kvb_orchestrator.leaks import (
@@ -113,7 +113,7 @@ class TestStore(LeakCase):
         body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "decision_request", "arguments": {}}}).encode()
         foreign.write_bytes(body)
         refused = self.prepared(json.dumps({"call": "call_prepared", "path": str(foreign), "sha256": hashlib.sha256(body).hexdigest()}))[0]
-        self.assertEqual((refused["isError"], refused["content"][0]["text"]), (True, mcp_proxy.OUT_OF_SCOPE))
+        self.assertEqual((refused["isError"], refused["content"][0]["text"]), (True, preparedcalls.OUT_OF_SCOPE))
         self.assertFalse(self.prepared(posted.stdout)[0]["isError"])
         self.assertEqual(len(self.rows()), 1)
 

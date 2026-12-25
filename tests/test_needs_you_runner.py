@@ -126,6 +126,26 @@ class TestNeedsYouRunner(Answering):
         self.assertEqual(self.cli_calls(), [["cli", "token", f"--command={DEVICE_JOB}", f"--dir={self.outside}", f"--why={ended['cli']}"]])
         self.assertEqual(self.snapshot()["needs_you"], [])
 
+    def test_a_job_that_says_it_waits_frees_its_place_without_a_time_limit_until_its_next_line(self):
+        go, end = self.outside / "go", self.outside / "end"
+        until = "until [ -e {} ]; do sleep 0.1; done"
+        waits = f"echo '{runner.prompts.WAITS}green main, open https://github.com/o/r'; {until.format(go)}; echo working; {until.format(end)}"
+        rows = runner.Rows(1)
+        self.addCleanup(rows.join)
+        self.addCleanup(end.touch)
+        first, second = self.queued("upload", waits), self.queued("lint", "echo second")
+        self.cycle(rows)
+        self.settle(lambda: self.job(first)["output"] != "")
+        self.settle(rows.free)
+        self.cycle(rows)
+        self.settle(lambda: self.job(second)["status"] == "done")
+        time.sleep(PARK)
+        self.assertEqual((self.job(first)["status"], self.job(first).get("needs_you"), self.cli_calls()), ("running", None, []))
+        go.touch()
+        self.settle(lambda: not rows.free())
+        end.touch()
+        self.settle(lambda: self.job(first)["status"] == "done")
+
     def test_a_confirm_job_gets_the_signed_yes_through_the_hub(self):
         signer = self.pin()
         rows = runner.Rows(2)

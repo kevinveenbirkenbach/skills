@@ -207,6 +207,13 @@ class TestAlertsAndIssues(Base):
         self.assertEqual(sum(argv[1].endswith("/locations") for argv in gh.calls), 1)
         self.assertEqual(self.hints, [])
 
+    def test_a_dependabot_alert_names_its_advisory_manifest_and_package_and_asks_no_other_source(self):
+        target = self.add("alerts", REPO, "--dependabot")
+        gh = FakeGh({f"/repos/{REPO}/dependabot/alerts?state=open&per_page=30": (0, '{"number": 3, "rule": "GHSA-aaaa-bbbb-cccc", "path": "requirements.txt", "package": "requests"}\n', "")})
+        code, lines, _ = self.poll(gh, target)
+        self.assertEqual((code, [line.split("\t")[1:] for line in lines]), (track.NEW, [[target, "dependabot GHSA-aaaa-bbbb-cccc", "1", "requirements.txt requests"]]))
+        self.assertEqual((self.poll(gh, target)[:2], len(gh.calls)), ((0, []), 2))
+
     def test_issues_pass_the_labels_and_mask_the_title(self):
         target = self.add("issues", REPO, "--label", "bug", "--label", "ci")
         gh = FakeGh({"issue list": (0, json.dumps([{"number": 12, "title": "Leak token=abc in log"}]), "")})

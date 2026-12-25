@@ -1,9 +1,6 @@
 .audit-filters { display: flex; flex-wrap: wrap; gap: 8px; }
 .audit-filters .field { min-width: 0; flex: 1 1 160px; }
 .audit-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; }
-.audit-row details { border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; }
-.audit-row.broken details { border-color: var(--bad); }
-.audit-row summary { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; cursor: pointer; }
 .audit-when { color: var(--muted); font-variant-numeric: tabular-nums; }
 .audit-item { overflow-wrap: anywhere; }
 .audit-broken-mark { color: var(--bad); }

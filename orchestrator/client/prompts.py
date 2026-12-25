@@ -12,6 +12,7 @@ SECRET = "secret"
 TERMINAL = "terminal"
 KINDS = (DEVICE, CONFIRM, ENTER, SECRET, TERMINAL)
 BLOCK = 6
+WAITS = "KVB-WAITS "
 PROMPT_LIMIT = 200
 URL_LIMIT = 300
 SECRET_LINE = re.compile(r"^\s*.{0,40}?\b(?:password|passphrase|passcode|pin|unlock\s+disk)\b.{0,160}:\s*$", re.IGNORECASE)
@@ -163,5 +164,14 @@ class Tail:
     def text(self) -> str:
         return "".join(self.lines) + self.partial
 
+    def waits(self) -> bool:
+        """Returns:
+            Whether the newest line that is no empty one names something
+            outside the job waits for, WAITS and what that is, and asks the
+            operator for no password and no yes.
+        """
+        last = next((line for line in (self.partial, *reversed(self.lines)) if line.strip()), "")
+        return last.startswith(WAITS) and not self.sealed and CONFIRM_LINE.search(last) is None
+
     def prompt(self) -> dict | None:
-        return classify([*self.lines, self.partial])
+        return None if self.waits() else classify([*self.lines, self.partial])

@@ -75,6 +75,7 @@ function page(still, drawn) {
     document: {getElementById: (id) => (id === "bubbles" ? layer : toggle), querySelectorAll: () => [], fonts: {add: () => null}},
     window: {innerWidth: 1366, innerHeight: 768, requestAnimationFrame: () => 1, cancelAnimationFrame: () => null, setTimeout: () => 0, clearTimeout: () => null},
     performance: {now: () => 1000},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);

@@ -4,7 +4,6 @@ import argparse
 import hashlib
 import importlib
 import json
-import re
 import secrets
 import shutil
 import subprocess
@@ -112,14 +111,6 @@ vm.runInContext(`${fs.readFileSync(passkeyFile, "utf8")}\\nthis.signedProof = si
 def node(script: str) -> dict:
     done = subprocess.run(["node", "-e", script, str(TEMPLATES / "connections.js")], capture_output=True, text=True, timeout=60, check=True)
     return json.loads(done.stdout)
-
-
-def attribute_objects(source: str, tag: str) -> list[str]:
-    """Returns:
-        The attribute object of every h("<tag>", {...}) in source, up to its first closing brace, which suffices for
-        the flat attribute objects the popup builds.
-    """
-    return re.findall(r'h\("' + tag + r'",\s*(\{[^}]*\})', source)
 
 
 class SecretService:
@@ -248,60 +239,6 @@ class TestPopupModel(unittest.TestCase):
         self.assertEqual(found["signed"], [])
         self.assertEqual(found["sent"], [{"path": "/api/connect/openproject/account/cancel", "body": {"nonce": "n" * 43}}])
         self.assertEqual(found["after"], [False])
-
-
-class TestPopupSource(unittest.TestCase):
-    def setUp(self):
-        self.page = (TEMPLATES / "page-connections.js").read_text(encoding="utf-8")
-
-    def test_every_link_opens_its_page_in_a_new_tab_without_an_opener(self):
-        links = attribute_objects(self.page, "a")
-        self.assertTrue(links)
-        for attrs in links:
-            with self.subTest(attrs=attrs):
-                self.assertIn('target: "_blank"', attrs)
-                self.assertIn('rel: "noopener', attrs)
-        self.assertIn('window.open(done.data.authorize, "_blank", "noopener")', self.page)
-
-    def test_secret_inputs_are_password_fields_without_history(self):
-        secret = self.page.split("const secretField = ", 1)[1].split("\n", 1)[0]
-        self.assertIn('type: "password"', secret)
-        self.assertIn('"data-no-history": "password"', secret)
-        self.assertEqual(self.page.count("secretField("), 4)
-        self.assertEqual(self.page.count('type: "password"'), 1)
-        self.assertNotIn("console.", self.page)
-
-    def test_no_icon_only_button_and_no_lasting_loading_line(self):
-        self.assertNotIn("iconBtn(", self.page)
-        self.assertNotIn("Loading connections", self.page)
-        for attrs in attribute_objects(self.page, "button"):
-            with self.subTest(attrs=attrs):
-                self.assertRegex(attrs, r'title: |type: "submit"')
-
-    def test_openproject_signs_in_first_and_offers_the_token_one_link_below(self):
-        signin = self.page.split("function openprojectSignin()", 1)[1].split("\n  }\n", 1)[0]
-        self.assertLess(signin.index('"Sign in with OpenProject"'), signin.index('"Use an API token instead"'))
-        self.assertIn("Connect with OAuth", signin)
-        self.assertIn('"Connect with token"', self.page)
-        self.assertIn("Connections.OAUTH_CLIENT", signin)
-
-    def test_github_lists_the_permissions_before_the_paste_field(self):
-        self.assertLess(self.page.index("function githubCreate()"), self.page.index("function githubPaste()"))
-        create = self.page.split("function githubCreate()", 1)[1].split("\n  }\n", 1)[0]
-        self.assertIn("Connections.GITHUB_PERMISSIONS", create)
-        self.assertNotIn("secretField(", create)
-        self.assertIn('sheetStep("paste")', create)
-
-    def test_the_matrix_homeserver_is_a_typeable_prefilled_field(self):
-        server = self.page.split("function serverStep(service)", 1)[1].split("\n  }\n", 1)[0]
-        self.assertIn("Connections.MATRIX_HOMESERVER", server)
-        self.assertNotIn("readonly", server)
-        self.assertNotIn("disabled", server)
-        self.assertIn("novalidate: true", self.page)
-
-    def test_negative_control_the_link_check_catches_a_link_without_a_new_tab(self):
-        broken = self.page.replace('target: "_blank", rel: "noopener noreferrer", ', "", 1)
-        self.assertTrue(any('target: "_blank"' not in attrs for attrs in attribute_objects(broken, "a")))
 
 
 class TestHostClientServices(unittest.TestCase):

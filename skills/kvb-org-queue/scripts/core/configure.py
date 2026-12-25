@@ -42,7 +42,7 @@ from kvbq_heat import (
     shipped,
     thermal_state,
 )
-from kvbq_learning import history_rows, learned, limits
+from kvbq_learning import history_rows, limits, taught
 from kvbq_overrides import live_overrides, steered
 from kvbq_settings import (
     caps,
@@ -138,7 +138,7 @@ def control_rows(cfg: dict, kinds: dict[str, dict]) -> list[dict]:
 def cmd_learned(_: argparse.Namespace) -> int:
     cfg = config()
     now = time.time()
-    signatures, kinds = learned(cfg, now)
+    signatures, kinds = taught(cfg, now)
     data = read_store()
     records = live_overrides(data.get(OVERRIDES), now, {e["id"] for e in data.get("entries", [])})
     print(json.dumps(learnings(cfg, signatures, steered(kinds, records, cfg["load_limits"]), history_rows()) | controls_of(cfg, data, now), indent=1))

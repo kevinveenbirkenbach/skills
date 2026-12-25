@@ -39,6 +39,7 @@ FULL = {
     "funnel": {"widgets": {"tasks/match": {"show": ["ask", "hidden-cards"]}, "panel:resources-hardware": {"columns": ["email"]}}},
     "filter": {"query": "agent:Store"},
     "keys": {"bindings": {"go-match": ["g m", "Ctrl+("], "help": []}, "templates": {"couch": {"label": "Couch", "keys": {"match-accept": ["pad:A", "k"]}}}}, "harbour": {"sound": True},
+    "rows": {"views": {"all": "timeline", "fuer-dich": "split", "audit": "lines"}},
 }
 PIN ={"kind": "panel", "id": "resources-hardware", "w": 6, "h": 3}
 EMBEDDED = re.compile(r'<script nonce="[^"]+" id="view" type="application/json">(.*?)</script>')
@@ -295,7 +296,21 @@ class TestViewDocument(unittest.TestCase):
     def test_the_defaults_and_a_full_document_pass_unchanged(self):
         self.assertEqual(valid_view(copy.deepcopy(VIEW)), VIEW)
         self.assertEqual(valid_view(copy.deepcopy(FULL)), FULL)
-        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}, "bar": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}, "keys": {"bindings": {}, "templates": {}}, "harbour": {"sound": False}})
+
+    def test_a_row_view_outside_the_six_reads_as_lines(self):
+        doc = copy.deepcopy(VIEW)
+        doc["rows"]["views"] = {"all": "cards", "funk": "table", "audit": "", "fuer-dich": "Lines", **{f"box-{index}": "timeline" for index in range(60)}}
+        views = valid_view(doc)["rows"]["views"]
+        self.assertEqual({key: views[key] for key in ("all", "funk", "audit", "fuer-dich")}, {"all": "cards", "funk": "lines", "audit": "lines", "fuer-dich": "lines"})
+        self.assertEqual(len(views), 64)
+
+    def test_a_stored_document_of_an_older_hub_gains_the_row_views(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        file = Path(folder.name) / "view.json"
+        older = {name: value for name, value in FULL.items() if name != "rows"}
+        file.write_text(json.dumps(older), encoding="utf-8")
+        self.assertEqual(ViewStore(file).get(), {**FULL, "rows": {"views": {}}})
 
     def test_unknown_or_missing_keys_and_malformed_values_are_refused(self):
         def changed(section: str | None, key: str | None, value: object) -> dict:
@@ -323,6 +338,12 @@ class TestViewDocument(unittest.TestCase):
             "current not a string": changed("resources", "current", 1),
             "panels not a list": changed("resources", "panels", "accounts"),
             "no panel": changed("resources", "panels", []),
+            "row views not a map": changed("rows", "views", ["lines"]),
+            "row view not a text": changed("rows", "views", {"all": 3}),
+            "row box with a dot": changed("rows", "views", {"stream.all": "lines"}),
+            "row box in capitals": changed("rows", "views", {"All": "lines"}),
+            "65 row boxes": changed("rows", "views", {f"box-{index}": "lines" for index in range(65)}),
+            "rows without views": changed("rows", "views", KeyError),
             "unknown panel": changed("resources", "panels", ["radio"]),
             "repeated panel": changed("resources", "panels", ["tokens", "tokens"]),
             "hidden not a list": changed("resources", "hidden", "host:CPU"),

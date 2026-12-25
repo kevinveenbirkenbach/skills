@@ -61,10 +61,11 @@ SIGNATURE = re.compile(r"[A-Za-z0-9_-]{8,200}")
 CODE_LENGTH = 12
 CODE = re.compile(r"[A-Z2-7]{12}")
 COMMIT = re.compile(r"[0-9a-f]{64}")
+OFFER_SECONDS = 600
 SECRET_SECONDS = 15
 NO_LIBRARY = "the host client needs python-cryptography for its key pair; install it and run the client again"
-UNPAIRED = "this host client is not paired; run kvb-orchestrator-connections --code and type the code it prints into the account popup"
-V1_AFTER_V2 = "a host client that holds a post-quantum key opens v2 seals only and takes no v1 pairing; run kvb-orchestrator-connections --code and pair it again"
+UNPAIRED = "this computer is not linked to the hub; click your picture in the hub and press Link this computer"
+V1_AFTER_V2 = "a host client that holds a post-quantum key opens v2 seals only and takes no v1 pairing; click your picture in the hub and press Link this computer again"
 
 
 def point_of(spki: object) -> bytes | None:

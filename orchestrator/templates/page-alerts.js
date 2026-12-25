@@ -106,6 +106,7 @@
       }
     }
     toastWithdrawn(state.withdrawn || []);
+    toastStopped(state.stopped || {});
   }
 
   /**
@@ -128,4 +129,17 @@
       }
     }
     known.withdrawn = new Set([...(known.withdrawn || []), ...rows.map((row) => row.id)]);
+  }
+
+  /**
+   * @param {Object} stop {title, at, cause}: the last time the hub went silent or ended without a clean stop, when it
+   * last answered before and why (431), {} for none; each browser shows it once.
+   */
+  function toastStopped(stop) {
+    if (!stop.at || (known.stopped || stored(STORE.stopped, 0)) === stop.at) {
+      return;
+    }
+    known.stopped = stop.at;
+    keep(STORE.stopped, stop.at);
+    toast(stop.title, [`Last answer ${absolute.format(stop.at * 1000)}: ${stop.cause}`], false);
   }

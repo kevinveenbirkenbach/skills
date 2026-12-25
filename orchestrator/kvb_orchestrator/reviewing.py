@@ -44,7 +44,7 @@ from .handover import PLACEHOLDER, add_args, row_spec
 from .records import iso_epoch, linked_status
 from .rendering import HTML, framed, kind_of, rendered
 from .review_page import review_files
-from .seen import REJECTED, SEEN, hunks_of
+from .seen import REJECTED, SEEN, hunks_of, whole_hunks
 from .signed import limits, review_signed, signing
 from .skill_scripts import OPERATOR_SCRIPT, RADIO
 
@@ -60,6 +60,8 @@ OPTIONAL = ("agent", "agent_session", "diff", "sealed", "files", "salt", *PART_D
 SIDES = ("old", "new")
 LISTED = ("id", "created", "worktree", "branch", "tree", "title")
 STATE = ("id", "status", "tree", "decided")
+PLACE = ("repo", "worktree", "branch")
+CONTENT = ("tree", "parent")
 DENIAL = ("channel", "reason", "to")
 SETTLED = ("superseded_by", "withdrawn_reason", "withdrawn_by", *DENIAL)
 APPROVED = "Operator approved"
@@ -118,6 +120,10 @@ def folded(name: str) -> str:
         to the same name as HUMAN.
     """
     return radio_name(unicodedata.normalize("NFKC", name)).casefold()
+
+
+def picked(review: dict, names: tuple[str, ...]) -> list:
+    return [review.get(name) for name in names]
 
 
 def declared_agent(arguments: dict) -> str:
@@ -383,6 +389,35 @@ class Reviewing:
     def pending(self, arguments: dict) -> dict:
         expect(arguments, ())
         return {"reviews": [{key: review[key] for key in LISTED} for review in self.reviews.pending()]}
+
+    def carded(self, card: object) -> dict | None:
+        """Returns:
+            The review of a commit card a page names, None for any other id.
+        """
+        return self.reviews.get(card.removeprefix("review:")) if isinstance(card, str) and card.startswith("review:") else None
+
+    def earlier_versions(self, card: object) -> dict[str, set[str]]:
+        """Args:
+            card: the Match card id a page names.
+
+        Returns:
+            Per card id of a review sent before it for the same repository,
+            worktree and branch, newest first, the hashes of card's hunks
+            whose marks from there still hold: every one when that review
+            has the same tree and parent, else its whole_hunks(); {} for any
+            card but a commit card the deck lists.
+        """
+        review = self.carded(card)
+        if review is None:
+            return {}
+        try:
+            files = self.match_diff(card)["files"] or []
+        except Missing:
+            return {}
+        every = {value for hashes in hunks_of(files).values() for value in hashes}
+        whole = whole_hunks(files)
+        older = self.reviews.copied(lambda each: picked(each, PLACE) == picked(review, PLACE) and each["created"] < review["created"])
+        return {f"review:{each['id']}": every if picked(each, CONTENT) == picked(review, CONTENT) else whole for each in sorted(older, key=lambda each: each["created"], reverse=True)}
 
     def withdraw(self, review_id: str, token: object, reason: str, by: str, now: float) -> dict:
         """Args:

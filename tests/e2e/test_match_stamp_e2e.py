@@ -45,6 +45,8 @@ STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
     Object.assign(card().querySelector(".match-title").style, {position: "absolute", inset: "0", margin: "0"});
     bar.append(card().querySelector(".match-title"));
   }
+  const growing = (node) => node.getAnimations().some((motion) => motion.playState === "running" && motion.effect.getComputedTiming().endTime !== Infinity);
+  await until(() => face() && ![card(), face()].some(growing), 5000);
   await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
   const reach = px("--avatar-ring-reach");
   const clips = (node) => {

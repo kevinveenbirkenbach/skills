@@ -12,11 +12,14 @@
   window.fetch = (input, init = {}) => {
     const held = token();
     const target = new URL(input instanceof Request ? input.url : String(input), window.location.href);
-    if (!held || target.origin !== window.location.origin) {
+    if (target.origin !== window.location.origin) {
       return native(input, init);
+    }
+    if (!held) {
+      return LoadBar.track(target.pathname, native(input, init));
     }
     const headers = new Headers(init.headers || (input instanceof Request ? input.headers : undefined));
     headers.set(HEADER, held);
-    return native(input, {...init, headers});
+    return LoadBar.track(target.pathname, native(input, {...init, headers}));
   };
 })();

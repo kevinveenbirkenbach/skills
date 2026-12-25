@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-track
+metadata:
+  cloud: true
 description: >
   Alias of kvb-ci-observe.
 ---

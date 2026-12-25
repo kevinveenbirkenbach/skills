@@ -80,6 +80,8 @@ const terms = (root) => walk(root).filter((node) => node.tag === "dd" && node.ge
   const P = page;
   const chip = P.commandChip(given.multi, "job-cmd");
   out.chip = chipOf(chip);
+  const inline = P.commandChip(given.multi, "in-line");
+  out.inline = {...chipOf(inline), stopped: fire(inline, "click").stopped, opened: record.shown.length};
   out.approve = chipOf(P.commandChip(given.multi, "match-command approve"));
   out.click = fire(chip, "click").stopped;
   out.enter = fire(chip, "keydown", {key: "Enter"}).defaulted;
@@ -132,7 +134,8 @@ class El {
   removeAttribute(key) { delete this.attrs[key]; }
   addEventListener(name, run) { (this.listeners[name] ||= []).push(run); }
   append(...nodes) {
-    for (const node of nodes) {
+    for (const given of nodes) {
+      const node = typeof given === "string" ? {textContent: given} : given;
       node.parentElement = this;
       this.kids.push(node);
     }
@@ -237,7 +240,8 @@ def highlight_probe(room: tuple[int, int], change: tuple[str, str] | None = None
         if change[0] not in code:
             raise AssertionError(f"cmdchip.js lost {change[0]!r}")
         code = code.replace(*change, 1)
-    payload = {"code": code, "fulltext": (TEMPLATES / "fulltext.js").read_text(encoding="utf-8"), "room": list(room), "size": [min(600, room[0] - 20), 200],
+    links = (TEMPLATES / "urllinks.js").read_text(encoding="utf-8")
+    payload = {"code": f"{links}\n{code}", "fulltext": (TEMPLATES / "fulltext.js").read_text(encoding="utf-8"), "room": list(room), "size": [min(600, room[0] - 20), 200],
                "raw": f"make test{RLO}\n  --fast", "shown": "make test⟨U+202E⟩\n  --fast"}
     done = subprocess.run(["node", "-e", HIGHLIGHT, json.dumps(payload)], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
@@ -279,6 +283,11 @@ class TestChip(unittest.TestCase):
         self.assertEqual((self.data["click"], self.data["enter"]), (True, True))
         self.assertEqual(self.data["shown"], [["cmd-chip job-cmd", f"make test{RLO}\n  --fast", "make test⟨U+202E⟩\n  --fast"]] * 2)
 
+    def test_a_chip_in_a_line_is_no_control_and_leaves_the_click_to_its_line(self):
+        inline = self.data["inline"]
+        self.assertEqual((inline["role"], inline["tabindex"], inline["popup"], inline["stopped"], inline["opened"]), (None, None, None, False, 0))
+        self.assertEqual((inline["text"], inline["full"]), (self.data["chip"]["text"], self.data["chip"]["full"]))
+
     def test_the_tooltip_of_158_shows_the_whole_command_of_a_cut_or_broken_chip_and_nothing_on_a_short_one(self):
         self.assertEqual(self.data["tooltip"], ["make test⟨U+202E⟩\n  --fast", None, LONG])
 
@@ -291,7 +300,7 @@ class TestChip(unittest.TestCase):
         self.assertEqual(data["approve"]["text"], "make test⟨U+202E⟩ ⏎   --fast")
 
     def test_negative_control_a_chip_without_its_full_text_leaves_the_tooltip_empty(self):
-        data = page_probe({"page-dom.js": ('"aria-haspopup": "dialog", "data-full": shown,', '"aria-haspopup": "dialog",')})
+        data = page_probe({"page-dom.js": ('"cmd-chip", "data-full": shown}', '"cmd-chip"}')})
         self.assertEqual(data["tooltip"], [None, None, None])
 
 

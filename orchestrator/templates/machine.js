@@ -33,6 +33,15 @@ const MachinePanel = (() => {
     tip: "Jobs nachrangig: queue jobs run under nice 10 and idle ionice and yield to your sessions; queue config load_limits.held_nice"};
   const EPP = {name: "Energy preference", icon: "bi-battery-half", tip: "Energy preference: energy_performance_preference of the CPU, set as root by the set_epp script (requirement 307)",
     missing: "Energy preference: not installed yet; the set_epp script of requirement 307 sets it once installed"};
+  const LIMITS = [
+    {id: "watches", key: "inotify_watches", max: "inotify_watches_max", name: "inotify watches", icon: "bi-eye",
+      tip: "inotify watches: the inotify lines of /proc/<pid>/fdinfo/<fd> over every anon_inode:inotify fd of your processes, against fs.inotify.max_user_watches; the hub's path units fail once it is full"},
+    {id: "instances", key: "inotify_instances", max: "inotify_instances_max", name: "inotify instances", icon: "bi-collection",
+      tip: "inotify instances: the anon_inode:inotify fds of your processes, against fs.inotify.max_user_instances"},
+  ];
+  const INOTIFY = {name: "inotify watch limit", icon: "bi-eye",
+    tip: "inotify watch limit: fs.inotify.max_user_watches, about 1 KB of kernel memory per watch, set as root with 8192 instances by the set_inotify script (requirement 418), which restarts the hub's failed path units",
+    missing: "inotify watch limit: not installed yet; the set_inotify script of requirement 418 sets it once installed"};
   const BAND_STEP = 1;
   const BAND_PAGE = 10;
   const BAND_KEYS = {ArrowLeft: -BAND_STEP, ArrowDown: -BAND_STEP, ArrowRight: BAND_STEP, ArrowUp: BAND_STEP, PageDown: -BAND_PAGE, PageUp: BAND_PAGE};
@@ -117,15 +126,73 @@ const MachinePanel = (() => {
 
   /**
    * @param {Object} data the /api/machine answer.
+   * @returns {string} "<name> <watches>" of its inotify_holders, the processes holding the most watches, joined by
+   * ", "; "" without one.
+   */
+  function holders(data) {
+    const found = Array.isArray(data.inotify_holders) ? data.inotify_holders : [];
+    return found.filter((one) => one && typeof one.name === "string" && finite(one.watches)).map((one) => `${one.name} ${one.watches}`).join(", ");
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {string} "Outside the queue: <name> <cpu> %, …" of its busiest, the programs that take the most processor
+   * time there; "" without one.
+   */
+  function outsiders(data) {
+    const found = (Array.isArray(data.busiest) ? data.busiest : []).filter((one) => one && typeof one.name === "string" && finite(one.cpu));
+    return found.length ? `Outside the queue: ${found.map((one) => `${one.name} ${Math.round(one.cpu)} %`).join(", ")}` : "";
+  }
+
+  /**
+   * @param {Object} limit an entry of LIMITS.
+   * @param {Object} data the /api/machine answer.
+   * @returns {Object} {used, max, share, text, tip}: the count and the kernel limit or null each, the count's share of
+   * the limit from 0 to 1 (0 without both), text "<used> / <max> · <percent> %" ("–" without both) and the tooltip, the
+   * watch gauge's naming the holders().
+   */
+  function limitReading(limit, data) {
+    const used = finite(data[limit.key]) ? data[limit.key] : null;
+    const max = finite(data[limit.max]) && data[limit.max] > 0 ? data[limit.max] : null;
+    const known = used !== null && max !== null;
+    const held = limit.id === "watches" ? holders(data) : "";
+    return {used, max, share: known ? Math.min(1, used / max) : 0, text: known ? `${used} / ${max} · ${Math.round((used / max) * PERCENT)} %` : "–",
+      tip: held ? `${limit.tip}; top holders: ${held}` : limit.tip};
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {Object} the readings a poll refreshes while the controls stage a change: every GAUGES and LIMITS count and
+   * the inotify holders and the busiest programs, never a limit a control starts from.
+   */
+  function live(data) {
+    return Object.fromEntries([...GAUGES.map((gauge) => gauge.key), ...LIMITS.map((limit) => limit.key), "inotify_holders", "busiest"].map((key) => [key, data[key]]));
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
+   * @returns {number[]} the watch limits the dropdown offers: the set_inotify schema's inotify_choices, and the limit
+   * in force where the schema lacks it, ascending.
+   */
+  function watchChoices(data) {
+    const choices = Array.isArray(data.inotify_choices) ? data.inotify_choices.filter(finite) : [];
+    const current = finite(data.inotify_watches_max) && !choices.includes(data.inotify_watches_max) ? [data.inotify_watches_max] : [];
+    return [...choices, ...current].sort((a, b) => a - b);
+  }
+
+  /**
+   * @param {Object} data the /api/machine answer.
    * @returns {Object} the values the controls start from: cpu and ram {lower, upper} (null without limits in force),
    * steps a copy of the queue's thermal steps {hold, light} of {upper, lower} {metric: °C} maps and polls (both null
-   * without a thermal gate in the feed), nice true unless held_nice is 0, epp the current preference.
+   * without a thermal gate in the feed), nice true unless held_nice is 0, epp the current preference, inotify the watch
+   * limit in force or null.
    */
   function initial(data) {
     const bands = data.bands || {};
     const gate = data.thermal && data.thermal.steps ? data.thermal : null;
     const steps = gate ? Object.fromEntries(STEPS.map((step) => [step, Object.fromEntries(SIDES.map((side) => [side, {...gate.steps[step][side]}]))])) : null;
-    return {cpu: bands.cpu || null, ram: bands.ram || null, steps, polls: gate ? gate.polls : null, nice: data.held_nice !== 0, epp: data.epp || null};
+    return {cpu: bands.cpu || null, ram: bands.ram || null, steps, polls: gate ? gate.polls : null, nice: data.held_nice !== 0, epp: data.epp || null,
+      inotify: finite(data.inotify_watches_max) ? data.inotify_watches_max : null};
   }
 
   /**
@@ -252,10 +319,11 @@ const MachinePanel = (() => {
   /**
    * @param {Object} data the /api/machine answer.
    * @param {Object} now the controls' values in initial() shape.
-   * @returns {Object|null} {limits, base, config, epp} of the save, null while nothing changed: limits the whole limits
-   * object with the moved bands (null when no band moved), base the data.base of the limits.json it was built on,
-   * which the hub refuses with 409 once another save replaced the file (null without limits), config {key: plain
-   * number text} of the changed step values and polls (thermalConfig()) and toggle, epp the new preference or null.
+   * @returns {Object|null} {limits, base, config, epp, inotify} of the save, null while nothing changed: limits the
+   * whole limits object with the moved bands (null when no band moved), base the data.base of the limits.json it was
+   * built on, which the hub refuses with 409 once another save replaced the file (null without limits), config {key:
+   * plain number text} of the changed step values and polls (thermalConfig()) and toggle, epp the new preference or
+   * null, inotify the new watch limit or null.
    */
   function changes(data, now) {
     const before = initial(data);
@@ -263,18 +331,19 @@ const MachinePanel = (() => {
     const limits = moved.size && data.limits ? Object.fromEntries(Object.entries(data.limits).map(([metric, levels]) => [metric, moved.has(metric) ? {...levels, lower: now[metric].lower, upper: now[metric].upper} : levels])) : null;
     const config = {...thermalConfig(before, now), ...(now.nice !== before.nice ? {[NICE.key]: now.nice ? "1" : "0"} : {})};
     const epp = now.epp && now.epp !== before.epp ? now.epp : null;
-    return limits || Object.keys(config).length || epp ? {limits, base: limits ? data.base : null, config, epp} : null;
+    const inotify = finite(now.inotify) && now.inotify !== before.inotify ? now.inotify : null;
+    return limits || Object.keys(config).length || epp || inotify ? {limits, base: limits ? data.base : null, config, epp, inotify} : null;
   }
 
   /**
    * @param {Object} data the /api/machine answer now was staged against.
    * @param {Object} now the controls' values in initial() shape.
-   * @returns {Object} the staged values a limits conflict leaves alone: steps, polls, nice and epp where now moved
-   * them from data, never a band.
+   * @returns {Object} the staged values a limits conflict leaves alone: steps, polls, nice, epp and inotify where now
+   * moved them from data, never a band.
    */
   function unbanded(data, now) {
     const before = initial(data);
-    return Object.fromEntries(["steps", POLLS, "nice", "epp"].filter((key) => JSON.stringify(now[key]) !== JSON.stringify(before[key])).map((key) => [key, now[key]]));
+    return Object.fromEntries(["steps", POLLS, "nice", "epp", "inotify"].filter((key) => JSON.stringify(now[key]) !== JSON.stringify(before[key])).map((key) => [key, now[key]]));
   }
 
   /**
@@ -303,8 +372,8 @@ const MachinePanel = (() => {
       ...entries.filter(([key]) => !key.startsWith(`${THERMAL.key}.`)).map(([key, value]) => ({kind: "queue", argv: ["config", "set", key, value]}))];
   }
 
-  return {PERCENT, GAUGES, CAP_MARK, BANDS, EDGES, THERMAL, STEPS, SIDES, METRICS, FALLBACK, POLLS, NICE, EPP, full, holdMark, reading, cores, lines, initial, bound, thermalSet,
-    thermalConfig, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
+  return {PERCENT, GAUGES, CAP_MARK, BANDS, EDGES, THERMAL, STEPS, SIDES, METRICS, FALLBACK, POLLS, NICE, EPP, LIMITS, INOTIFY, full, holdMark, reading, cores, lines, holders,
+    outsiders, limitReading, live, watchChoices, initial, bound, thermalSet, thermalConfig, top, bounds, moved, keyed, pointed, nearest, changes, unbanded, rebuild, signed};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = MachinePanel;

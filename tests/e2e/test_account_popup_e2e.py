@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import importlib
 import json
 import os
 import shutil
@@ -14,6 +15,8 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+
+hostkey = importlib.import_module("hostkey")
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-191-shots")))
 WIDTHS = ((1366, 768), (390, 844))
@@ -61,6 +64,51 @@ FAILING = """(async () => {@HELPERS@
   const state = filled ? Object.fromEntries(filled.map((node) => [node.dataset.service, [node.dataset.connected, text(node.querySelector(".connection-state")), text(node.querySelector("button"))]])) : null;
   const unlabelled = all("#popup button").filter((node) => !text(node) && !node.getAttribute("aria-label") && !node.getAttribute("title")).length;
   return {rows: rows ? rows.length : 0, drawnIn, failed: text(failed), retry: Boolean(retry), loading, state, unlabelled};
+})()"""
+GUIDED = """(async () => {@HELPERS@
+  const sheet = await until(() => document.querySelector('#popup .acct-sheet[data-sheet="openproject"][data-step="server"]'), 8000);
+  if (!sheet) {
+    return {error: "the link opened no OpenProject set up"};
+  }
+  const warned = Boolean(sheet.querySelector(".acct-unlinked"));
+  document.querySelector("#popup .acct-back").click();
+  const link = await until(() => document.querySelector("#popup .account-host .account-link"), 2000);
+  const body = document.querySelector("#popup .account-connections");
+  const next = all("[data-service]", body).filter((node) => node.querySelector(".account-service-next")).map((node) => node.dataset.service);
+  const face = document.querySelector("#popup .popup-head > .agent-avatar");
+  const covered = () => {
+    const rings = face.querySelector(".avatar-rings");
+    const reach = -parseFloat(getComputedStyle(rings, "::before").left);
+    const {left, top, right, bottom} = rings.getBoundingClientRect();
+    const areas = [{left: left - reach, top: top - reach, right: right + reach, bottom: bottom + reach}, face.querySelector(".rank-badge-slot").getBoundingClientRect()];
+    const under = (box) => areas.some((area) => area.left < box.right && box.left < area.right && area.top < box.bottom && box.top < area.bottom);
+    return all("#popup h2, #popup h3, #popup p, #popup .muted, #popup button").filter((node) => under(node.getBoundingClientRect())).map((node) => text(node));
+  };
+  const roomy = covered();
+  face.style.margin = "0";
+  const tight = covered();
+  face.style.margin = "";
+  const found = {warned, next, field: Boolean(body.querySelector('.account-pair input[name="code"]')), overflows: body.scrollWidth > body.clientWidth, nulls: text(body).split(/\\s+/u).includes("null"), covered: roomy, seen: tight.length > 0};
+  link.click();
+  await sleep(500);
+  return found;
+})()"""
+CURSOR = """(async () => {@HELPERS@
+  const code = await until(() => document.querySelector('#popup .account-pair input[name="code"]:focus'), 8000);
+  const fold = code && code.closest("details");
+  const body = document.querySelector("#popup .account-connections");
+  const frame = code ? code.closest(".mic-frame") : body;
+  const style = getComputedStyle(frame);
+  const reach = parseFloat(style.outlineWidth) + parseFloat(style.outlineOffset);
+  const [clip, box] = [body, frame].map((node) => node.getBoundingClientRect());
+  return {cursor: Boolean(code), unfolded: fold ? fold.open : null, overflows: body.scrollWidth > body.clientWidth, ringed: reach > 0 && box.left - reach >= clip.left && box.right + reach <= clip.right};
+})()"""
+TYPED = """(async () => {@HELPERS@
+  return {typed: document.querySelector('#popup .account-pair input[name="code"]').value};
+})()"""
+LINKED = """(async () => {@HELPERS@
+  const shown = await until(() => document.querySelector('#popup .account-host[data-paired="true"] p code'), 15000);
+  return {linked: text(shown), asks: Boolean(document.querySelector("#popup .account-host h3"))};
 })()"""
 MATRIX_OPEN = """(async () => {@HELPERS@
   document.querySelector('#popup [data-open="matrix"]').click();
@@ -259,6 +307,40 @@ class TestAccountServices(base.OrchestratorE2ECase):
         (OUT / f"chromium-account-services-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         return data
+
+    def test_chromium_the_guided_steps_link_opens_a_service_and_the_button_adds_the_terminal_row(self):
+        for width, height in WIDTHS:
+            with self.subTest(width=width):
+                self.scripts.calls.clear()
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?guided-{width}#home?open=account:openproject", "wait": 1500, "probe": GUIDED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-guided-{width}.png")}
+                data = self.drive([step], None)
+                self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+                [found] = data["results"]
+                self.assertEqual(found, {"warned": True, "next": ["matrix", "openproject", "github"], "field": True, "overflows": False, "nulls": False, "covered": [], "seen": True}, found)
+                self.assertEqual([args[:2] for _, args in self.scripts.calls if args[:1] == ["add"]], [["add", "connect-accounts"]])
+
+    def test_chromium_the_terminals_link_puts_the_cursor_into_the_code_field_and_code_and_enter_link_the_computer(self):
+        key = hostkey.generated()
+        public = hostkey.public_of(key)
+        code, offer = hostkey.pair_offer(key)
+        status, _, body = self.host_call(key, "POST", "/api/host/offer", offer)
+        self.assertEqual(status, 200, body)
+        narrow, wide = [{"width": width, "height": height} for width, height in sorted(WIDTHS)]
+
+        def opened(name: str, size: dict) -> dict:
+            return {**size, "url": f"http://localhost:{self.port}/?{name}-{size['width']}#home?open=account:services", "wait": 1500, "probe": CURSOR, "shot": str(OUT / f"chromium-account-{name}-{size['width']}.png")}
+
+        steps = [
+            opened("code", narrow), opened("code", wide),
+            {**wide, "wait": 100, "type": hostkey.shown_code(code), "probe": TYPED},
+            {**wide, "wait": 100, "keys": ["Enter"], "probe": LINKED},
+            opened("linked", wide), opened("linked", narrow),
+        ]
+        data = self.drive([{**step, "probe": step["probe"].replace("@HELPERS@", base.HELPERS)} for step in steps], self.authenticator())
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        unlinked = {"cursor": True, "unfolded": None, "overflows": False, "ringed": True}
+        again = {**unlinked, "unfolded": True}
+        self.assertEqual(data["results"], [unlinked, unlinked, {"typed": hostkey.shown_code(code)}, {"linked": hostkey.fingerprint(public["sign"], public["seal"]), "asks": False}, again, again])
 
     def test_chromium_lists_four_not_connected_rows_opens_each_sheet_and_retries_a_failed_read(self):
         for width, height in WIDTHS:

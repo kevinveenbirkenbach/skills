@@ -125,7 +125,7 @@ const press = (key) => handlers.keydown({key, ctrlKey: false, metaKey: false, al
 const stock = pressed.splice(0);
 Shortcuts.use(Shortcuts.TABLE.map((entry) => (entry.id === "harbour-fit" ? {...entry, keys: ["f"]} : entry)));
 ["0", "f"].forEach(press);
-out.keys = {stock, rebound: pressed.splice(0), problems: Shortcuts.problems(Shortcuts.TABLE), clash: Shortcuts.problems([...Shortcuts.TABLE, {id: "e2e-zero", page: "general", keys: ["0"], label: "Zero"}])};
+out.keys = {stock, rebound: pressed.splice(0), problems: Shortcuts.problems(Shortcuts.TABLE), clash: Shortcuts.problems([...Shortcuts.TABLE, {id: "e2e-zero", page: "harbour", keys: ["0"], label: "Zero"}])};
 Shortcuts.use(Shortcuts.TABLE);
 
 const capped = [job("c1", "waiting", 1, {reason: "package 92 °C reaches the cap 90 °C"}), job("c2", "waiting", 2, {reason: "waits in line behind c1"})];

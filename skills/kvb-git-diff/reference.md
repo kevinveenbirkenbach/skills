@@ -63,7 +63,10 @@ review then reads `withdrawn`.
   add `--record <file>` to the step 4 call.
 - `superseded`: a newer request for the same worktree and branch replaced
   the review.
-- A review's approval holds two hours.
+- A review's approval holds two hours; signed in one Match release with
+  other cards, it holds the 15 minutes of that signature. A lapsed one is
+  renewed by `Re-approve n and run` on its row, which runs the row again
+  while the tree is unchanged.
 - A `kvb-org-operator` row chaining `approval.py verify` runs only once
   every review is approved: `operator.py run` skips it until then, and its
   hub card offers `Approve n and run`. An `approval.py commit` row comes only

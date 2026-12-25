@@ -82,7 +82,7 @@ flowchart TD
 - [x] The Resources chart offers clock, temperature and throughput lines;
       turning one off hides it and survives a reload
       (`tests/e2e/test_clock_throughput_e2e.py`).
-- [ ] Every name stays on one line at 900 px.
+- [x] Every name stays on one line at 900 px.
 
 ### Tests
 

@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import re
+import threading
+import time
 from collections.abc import Iterable
 from pathlib import Path
 
@@ -29,6 +31,8 @@ CHAIR_OFFICE = "chair"
 GROUPS = ("work", "cluster")
 CLAIM_FILES = ("*/claim.json", "*/*/claim.json")
 OFFICE = re.compile(r"[a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?")
+CLAIMS_TTL = 2.0
+CLAIMS = {"lock": threading.Lock(), "held": {}, "busy": set()}
 
 
 def agent(name: object) -> str:
@@ -182,6 +186,32 @@ def claim_row(office: str, data: dict) -> dict:
 
 
 def read_claims(council: Path) -> list[dict]:
+    """Args:
+        council: the council directory.
+
+    Returns:
+        Its claims as scan_claims() lists them, at most CLAIMS_TTL seconds
+        old; while one caller rescans, the others get the previous list
+        instead of scanning too, since a scan walks every second-level
+        directory and stalls behind busy request threads.
+    """
+    key, now = str(council), time.monotonic()
+    with CLAIMS["lock"]:
+        held = CLAIMS["held"].get(key)
+        if held is not None and CLAIMS_TTL > 0 and (now - held[0] < CLAIMS_TTL or key in CLAIMS["busy"]):
+            return [dict(row) for row in held[1]]
+        CLAIMS["busy"].add(key)
+    try:
+        found = scan_claims(council)
+        with CLAIMS["lock"]:
+            CLAIMS["held"][key] = (time.monotonic(), found)
+    finally:
+        with CLAIMS["lock"]:
+            CLAIMS["busy"].discard(key)
+    return [dict(row) for row in found]
+
+
+def scan_claims(council: Path) -> list[dict]:
     found = []
     for pattern in CLAIM_FILES:
         for path in council.glob(pattern):

@@ -73,7 +73,29 @@ const NeedsYou = (() => {
     return [...ahead, ...order.filter((id) => !ahead.includes(id))];
   }
 
-  return {STAMP, ASKS, byTask, count, safeUrl, words, sheet, front};
+  /**
+   * @param {string[]} order the deck order: card ids and the release card.
+   * @param {string[]} asks the ids of the asks new to the deck, oldest first: their agents stand still.
+   * @param {string} held the id of the front card while the operator's hand is on it, "" otherwise.
+   * @returns {string[]} order with the asks in front, or right behind held, so no card changes under a click.
+   */
+  function arrived(order, asks, held) {
+    const rest = order.filter((id) => !asks.includes(id));
+    const at = held ? rest.indexOf(held) + 1 : 0;
+    return [...rest.slice(0, at), ...asks, ...rest.slice(at)];
+  }
+
+  /**
+   * @param {string[]} order the deck order: card ids and the release card.
+   * @param {Object} second {held, asks}: the held card and the ids of the asks arrived() last put behind it.
+   * @returns {string[]} those of them that still stand right behind it, so none the operator moved since.
+   */
+  function following(order, second) {
+    const at = order.indexOf(second.held);
+    return at < 0 ? [] : second.asks.filter((id) => order.includes(id)).filter((id, index) => order[at + 1 + index] === id);
+  }
+
+  return {STAMP, ASKS, byTask, count, safeUrl, words, sheet, front, arrived, following};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = NeedsYou;

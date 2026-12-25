@@ -221,7 +221,7 @@
 
   /**
    * @returns {Element[]|null} the metric fields of the status strip, each shown again with the "+N" hidden and the strip
-   * no longer crowded; null, the strip left as it is, before the strip is drawn or while a field's pop is open.
+   * neither tight nor crowded; null, the strip left as it is, before the strip is drawn or while a field's pop is open.
    */
   function unfoldStrip() {
     const dom = rateView.dom;
@@ -229,7 +229,7 @@
     if (!dom || nodes.some((node) => node.open)) {
       return null;
     }
-    document.getElementById("strip").removeAttribute("data-crowded");
+    ["data-crowded", "data-tight"].forEach((name) => document.getElementById("strip").removeAttribute(name));
     nodes.forEach((node) => node.removeAttribute("data-fold"));
     dom.more.hidden = true;
     return nodes;
@@ -246,8 +246,9 @@
 
   /**
    * @param {() => boolean} toolsSpill whether the page tools beside the strip leave their one row.
-   * @returns {boolean} whether the status strip sits in the bottom bar, every metric field unfolded first, then the
-   * trailing ones folded into its "+N" while the strip or the tools have no room.
+   * @returns {boolean} whether the status strip sits in the bottom bar, every metric field unfolded first; a cut sun line
+   * then makes the strip tight, so that the line and not the tools gives up its room, and the trailing metric fields
+   * fold into the "+N" while the strip or the tools still have no room.
    */
   function foldStrip(toolsSpill) {
     const dom = rateView.dom;
@@ -256,6 +257,8 @@
     if (!nodes || fields.closest("#sheet") || !fields.clientWidth) {
       return false;
     }
+    const note = document.getElementById("sky-note");
+    document.getElementById("strip").toggleAttribute("data-tight", note.scrollWidth > note.clientWidth);
     PageBar.foldTail(nodes, () => stripSpills() || toolsSpill(), (node, folded) => {
       node.setAttribute("data-fold", "");
       dom.more.hidden = false;

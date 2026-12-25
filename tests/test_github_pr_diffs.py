@@ -4,6 +4,7 @@ client/github_diffs.py against a stubbed gh."""
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
 import os
 import shutil
@@ -11,6 +12,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -255,6 +258,30 @@ class TestGhRest(SyncCase):
         with mock.patch.object(sampler, "gh_rest", side_effect=AssertionError("gh must not run")), mock.patch("sys.stderr"):
             sampler.pr_diffs(self.out, port)
         self.assertFalse((self.out / github_diffs.OUTPUT).exists())
+
+
+class BusyHub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(0.5)
+        body = json.dumps({"refs": [{"repo": "a/b", "number": 44, "sha": ""}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        return None
+
+
+class TestWantedOfABusyHub(unittest.TestCase):
+    def test_the_client_waits_for_a_hub_that_builds_its_deck_longer_than_a_poll_may_take(self):
+        with http.server.HTTPServer(("127.0.0.1", 0), BusyHub) as hub:
+            served = threading.Thread(target=hub.handle_request)
+            served.start()
+            with mock.patch.object(github_diffs.hub_api, "SLACK", 0.1):
+                found = github_diffs.wanted(hub.server_address[1])
+            served.join(10)
+        self.assertEqual(found, [{"repo": "a/b", "number": 44, "sha": ""}])
 
 
 if __name__ == "__main__":

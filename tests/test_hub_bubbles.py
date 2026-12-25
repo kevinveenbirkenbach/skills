@@ -350,6 +350,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
       },
     },
     performance: {now: () => clock.now}, calm: {matches: false},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);
@@ -436,6 +437,7 @@ function run(scenario) {
     document: {getElementById: (id) => (id === "bubbles" ? layer : toggle), querySelectorAll: () => [], fonts: {add: () => null}},
     window: {innerWidth: 1366, innerHeight: 768, requestAnimationFrame: (next) => frames.push(next), cancelAnimationFrame: () => null, setTimeout: () => 0, clearTimeout: () => null},
     performance: {now: () => 2000}, calm: {matches: false},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);

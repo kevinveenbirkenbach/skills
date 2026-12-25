@@ -3,7 +3,17 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass
 
-from kvbq_backfill import backfills, banded, lonely_reason, resting
+from kvbq_backfill import (
+    backfills,
+    banded,
+    floored,
+    lonely_reason,
+    machine_reason,
+    promised,
+    reserved,
+    resting,
+    startable,
+)
 from kvbq_common import (
     BARRIER,
     DRAINED,
@@ -23,21 +33,19 @@ from kvbq_reasons import (
     band_reason,
     blocking,
     disk_reason,
+    disk_room,
     drain_ahead,
     fitted,
-    floor_reason,
     holders,
     host_reason,
     hotfix_ahead,
     last_slot,
     loaded_exclusive,
-    machine_reason,
     plus,
     settle_reason,
     silent,
     slot_reason,
     takes,
-    unstartable,
 )
 from kvbq_signatures import claims
 
@@ -58,7 +66,8 @@ class Ledger:
         counts: the active and granted entries per kind.
         lines: {claim: the entry holding it}.
         running: the ids of the active entries.
-        never: {waiting entry id: unstartable() of it}.
+        never: {waiting entry id: why no running job's end lets it start
+            (startable()), else None}.
         could: the waiting entries that could start with no queue job
             running.
         drain: the entry the pass drains for, else None.
@@ -66,7 +75,7 @@ class Ledger:
         verdicts: {entry id: None when granted, else why not}, in grant
             order.
         blocked: the blocked entries, in grant order.
-        able: the blocked entries not unstartable().
+        able: the blocked entries never names no reason for.
         reserve: (footprint, need, apart, reason, id, kind) of the head, else
             None.
         machine: the entries that wait for the machine only.
@@ -79,7 +88,7 @@ class Ledger:
         subs: the active and granted entries per subkind.
         lonely: lonely_reason() of the running or granted job whose
             profile wants others alone, else None.
-        in_line: the blocked entries resting() in line.
+        in_line: the blocked entries resting().
         bar: the waiting BARRIER entry the pass reached, else None.
         by_id: {entry id: entry} of the order.
     """
@@ -124,7 +133,9 @@ class Turn:
         owners: the entries holding a line it keeps.
         lead: behind() of it.
         alone: alone_reason() of it.
-        slot: slot_reason() of its kind, else of its subkind.
+        slot: slot_reason() of its kind, else of its subkind; None for one
+            whose profile admits past the band, which skips the slots
+            (forced()).
         reserving: whether its profile reserves (admit not priorities.QUEUE).
     """
 
@@ -188,22 +199,6 @@ def loads(active: list[dict], overrides: dict[str, str | None], view: Pass) -> t
     return used, beside
 
 
-def startable(active: list[dict], order: list[dict], view: Pass,
-              halted: dict[str, str]) -> tuple[dict[str, str | None], set[str]]:
-    """Returns:
-        ({entry id of order: unstartable() of it}, the entries of order that
-        could start with no queue job running: startable, not marked
-        failsafe.UNGRANTED nor halted, and no load holds them that no queue
-        job causes).
-    """
-    never = {e["id"]: unstartable(e, view.free_gb, view.floor, view.slot_limits) for e in order}
-    could = {
-        e["id"] for e in order if not never[e["id"]] and failsafe.UNGRANTED not in e and e["id"] not in halted
-        and not (e["id"] in view.loaded and (not active or isinstance(view.loaded[e["id"]], Outside)))
-    }
-    return never, could
-
-
 def judge(ledger: Ledger, entry: dict) -> None:
     if held_out(ledger, entry):
         return
@@ -252,7 +247,8 @@ def turned(ledger: Ledger, entry: dict) -> Turn:
         entry=entry, mine=mine, share=view.footprints[entry["id"]], taken=sum(ledger.counts.values()),
         lifted=lifted, passed=passed, owners={lines[c] for c in kept if c in lines}, lead=behind(ledger, entry, kept),
         alone=alone_reason(entry["kind"], ledger.counts, view.exclusive, view.light),
-        slot=slot_reason(entry["kind"], view.slot_limits, ledger.counts) or slot_reason(entry.get(history.SUBKIND), view.slot_limits, ledger.subs),
+        slot=None if knob and knob["admit"] == priorities.PAST_BAND else (
+            slot_reason(entry["kind"], view.slot_limits, ledger.counts) or slot_reason(entry.get(history.SUBKIND), view.slot_limits, ledger.subs)),
         reserving=bool(knob) and knob["admit"] != priorities.QUEUE,
     )
 
@@ -276,7 +272,7 @@ def behind(ledger: Ledger, entry: dict, kept: list[str]) -> tuple[str, str] | No
         hotfix_ahead(); an entry enqueued before it shares one of the claims
         kept (lines maps a claim to the first entry holding it); or
         drain_ahead() for the head's reserve, else the pass's drain unless
-        it rests in line (resting()).
+        it rests (resting()).
     """
     lines = ledger.lines
     ahead = [(c, lines[c]) for c in kept if c in lines]
@@ -288,18 +284,19 @@ def behind(ledger: Ledger, entry: dict, kept: list[str]) -> tuple[str, str] | No
 def first_reason(ledger: Ledger, turn: Turn) -> tuple[str | None, str | None]:
     """Returns:
         (blocking() of the turn's line, disk, host, slot, exclusive room,
-        band, settle window, heat (machine_reason()), floor and live load or its
+        band, settle window, heat (machine_reason()), floor, then the disk
+        running jobs booked (disk_room()), live load or its
         failsafe.UNGRANTED mark, the trace step: the lead's when one leads,
         else that reason).
     """
     view, entry, lead = ledger.view, turn.entry, turn.lead
-    need = entry["need_gb"]
+    full, booked = disk_room(view, entry["need_gb"], ledger.available)
     reason = blocking(
-        lead and lead[0], disk_reason(view.stage, need),
+        lead and lead[0], disk_reason(view.stage, entry["need_gb"]),
         host_reason(view.memory, view.silenced, view.memory_why) or turn.slot or turn.alone
-        or machine_reason(view, entry, turn.share["ram"]) or (crowd_reason(ledger, turn) if turn.taken else None),
-        None if ledger.available - need >= view.floor else floor_reason(need, view.floor),
-        view.loaded.get(entry["id"]) or entry.get(failsafe.UNGRANTED),
+        or machine_reason(view, entry, turn.share["ram"], ledger.used["ram"]) or (crowd_reason(ledger, turn) if turn.taken else None),
+        full,
+        booked or view.loaded.get(entry["id"]) or entry.get(failsafe.UNGRANTED),
     )
     return reason, lead[1] if lead else reason
 
@@ -440,7 +437,7 @@ def withhold(ledger: Ledger, turn: Turn, traced: tuple[list[str], str | None], r
     entry = turn.entry
     ledger.steps[entry["id"]] = [*traced[0], str(traced[1])]
     ledger.blocked.append(entry)
-    rest = resting(entry, turn.lead and turn.lead[0], ledger.active, ledger.view.light)
+    rest = resting(entry, reason, ledger.active, ledger.view.light)
     ledger.in_line |= {entry["id"]} if rest else set()
     ledger.able += [] if ledger.never[entry["id"]] or rest or failsafe.UNGRANTED in entry else [entry]
     if ledger.reserve is None and not rest and heads(ledger, turn, reason):
@@ -468,10 +465,11 @@ def reserve_of(ledger: Ledger, turn: Turn, reason: str) -> Reserve:
     entry, view = turn.entry, ledger.view
     apart = entry["kind"] in view.exclusive or reason == turn.alone
     pool = ledger.beside if apart else ledger.used
-    crowded = entry["id"] in view.loaded or bool(turn.taken) and band_reason(pool, turn.share, view.band) is not None
+    crowded = (entry["id"] in view.loaded or floored(view, entry, turn.share["ram"], promised(view, ledger.used["ram"])) is not None
+               or bool(turn.taken) and band_reason(pool, turn.share, view.band) is not None)
     drains = crowded and (not turn.reserving or entry["id"] == ledger.drain)
     held = f"waits behind hotfix {entry['id']}" if entry["hotfix"] else f"{DRAINED if drains else 'reserved for '}{entry['id']}"
-    return turn.share, entry["need_gb"], apart, held, entry["id"], entry["kind"]
+    return reserved(view, entry, turn.share), entry["need_gb"], apart, held, entry["id"], entry["kind"]
 
 
 def main_holds(ledger: Ledger, turn: Turn) -> bool:

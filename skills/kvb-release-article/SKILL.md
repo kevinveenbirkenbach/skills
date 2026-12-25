@@ -1,5 +1,7 @@
 ---
 name: kvb-release-article
+metadata:
+  cloud: true
 description: >
   Write a release's long form from its brief: blog article, LinkedIn article,
   newsletter.
@@ -9,6 +11,9 @@ Long form tells one audience why the release matters. Input: `brief.yml` and
 `listen.yml` from the `kvb-release` skill, the channel, and the project's
 channel facts (voice, length bounds, links, template) when a project skill
 passes them. No project facts live here.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file too: where the two differ, it counts.
 
 ## 1. Listen
 

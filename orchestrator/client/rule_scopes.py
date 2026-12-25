@@ -17,6 +17,7 @@ NAMELESS = ("", ".", "..")
 CLONES = (".state", ".worktrees")
 GIT = ".git"
 ANYWHERE = "*"
+NUL = "\0"
 ESCAPED = re.compile(r"\[([*?[])\]")
 WILD = re.compile(r"[*?[]")
 
@@ -94,20 +95,24 @@ def allows(scope: str, cwd: object) -> bool:
             directory alone for directory, it and every directory below it
             for worktree and repo, every directory for global. A scope of
             the glob form must match both cwd as written and its real path,
-            so it never reaches further than it did before 261.
+            so it never reaches further than it did before 261. The file
+            system is asked only where the answer depends on it: the hub
+            holds every rule against its last 200 asks.
         cwd: the working directory of the ask; nothing but an absolute path
             matches.
     """
+    if not isinstance(cwd, str) or not cwd.startswith(SEPARATOR) or NUL in cwd or problem(scope):
+        return False
+    kind = kind_of(scope)
+    if scope == ANYWHERE or kind == EVERYWHERE:
+        return True
+    if not kind and not fnmatch.fnmatchcase(cwd, scope):
+        return False
     real = resolved(cwd)
     if real is None:
         return False
-    kind = kind_of(scope)
     if not kind:
-        return fnmatch.fnmatchcase(cwd, scope) and fnmatch.fnmatchcase(real, scope)
-    if problem(scope):
-        return False
-    if kind == EVERYWHERE:
-        return True
+        return fnmatch.fnmatchcase(real, scope)
     wanted, held = parts_of(path_of(scope)), parts_of(real)
     if len(held) < len(wanted) or (kind == EXACT and len(held) != len(wanted)):
         return False

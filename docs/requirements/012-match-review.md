@@ -19,8 +19,8 @@ terminal prompts.
    decision card shows its options with the recommended one marked; a pick is
    that card's decision and goes out with the same single passkey, the hub
    posting the answer to the row's agent. A choice cannot be rejected. A rule
-   card can be rejected with feedback; accepting opens its row, because the
-   passkey signs the rule itself.
+   card can be rejected with feedback; accepting signs the rule at once
+   (operator 2026-12-23; before, it opened its row).
 2. **Place**: a Match view under the Tasks tab; the Tasks tab badge counts
    every waiting entry as 001 defines it, the cards included (operator
    2026-11-17: asks and decisions stay visible in the badge). Rejected: a
@@ -152,8 +152,8 @@ flowchart TD
       leaves the stack until its question changes, and its agent receives the
       pick as a call.
 - [x] A decision card's option buttons record the pick; a choice's reject is
-      refused; a rule card's accept opens its row and its reject carries the
-      feedback.
+      refused; a rule card's accept signs exactly the shown rule at once and
+      its reject carries the feedback.
 - [x] Every card shows the score labels its text carries, 💰 value included.
 
 ### Tests

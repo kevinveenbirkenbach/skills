@@ -14,7 +14,7 @@ SIGNATURE = "w: review.py"
 LIMITS = {"load_limits": {"mem_percent": 90, "cpu_percent": 90}}
 AFTER = 3600.0
 P95 = 30.0
-CPU = 30.0 * 1.2
+CPU = 30.0
 
 
 def overshooting(seq: int, kind: str) -> dict:
@@ -57,7 +57,7 @@ class TestMarginLivelock(Passes, unittest.TestCase):
         return {**job(1, kind="test"), "aliases": [SIGNATURE]}, self.learned(stuck_rows())
 
     def eased(self, entries: list[dict], learned: tuple[dict, dict], mem: float, at: float) -> None:
-        self.queue.ease_margins(LIMITS, entries, learned, self.queue.Live(cpu=0, mem=mem, admitted=0, now=at), AFTER)
+        self.queue.ease_margins(LIMITS, entries, learned, self.queue.Live(cpu=0, mem=mem, admitted=0, now=at, ramp=self.queue.RAMP_SECONDS), AFTER)
 
     def share(self, entry: dict, learned: tuple[dict, dict]) -> dict:
         return self.queue.footprint(entry, *learned)
@@ -103,7 +103,7 @@ class TestMarginLivelock(Passes, unittest.TestCase):
     def test_an_entry_the_queue_load_holds_does_not_ease(self):
         entry, learned = self.stuck()
         settled = {**job(2, kind="test", status="active", granted=NOW - 600), "aliases": [SIGNATURE], "footprint": {"ram": P95, "cpu": 1}}
-        live = self.queue.Live(cpu=0, mem=50, admitted=0, now=NOW)
+        live = self.sample(0, 50, 0)
         held = self.queue.held_back(LIMITS, [settled, entry], *learned, live)[entry["id"]]
         self.assertNotIsInstance(held, self.queue.Outside)
         self.eased([settled, entry], learned, 50, NOW)
@@ -130,8 +130,8 @@ class TestMarginLivelock(Passes, unittest.TestCase):
     def test_the_review_floor_books_the_full_margin_of_an_eased_entry(self):
         view = types.SimpleNamespace(available=40.0, hot=None, step=None, light=set())
         review = {**job(1, kind="review"), self.queue.FULL_RAM: 30.0}
-        self.assertEqual(self.queue.machine_reason(view, review, 15.0), "review RAM floor 20 %")
-        self.assertIsNone(self.queue.machine_reason(view, {**job(1, kind="review")}, 15.0))
+        self.assertEqual(self.queue.machine_reason(view, review, 15.0, 60.0), "review RAM floor 20 %: books 30 % of 40 % available")
+        self.assertIsNone(self.queue.machine_reason(view, {**job(1, kind="review")}, 15.0, 60.0))
 
     def test_the_swap_line_costs_an_eased_entry_at_its_full_margin(self):
         entry, learned = self.stuck()
@@ -144,16 +144,16 @@ class TestMarginLivelock(Passes, unittest.TestCase):
         entry, learned = self.stuck()
         self.eased([entry], learned, 40, NOW)
         polling = {**entry, "polled": NOW}
-        self.queue.rejoin({"seq": 1}, polling, NOW + 1)
+        self.queue.rejoin(polling, NOW + 1)
         self.assertIn(self.queue.MARGIN_LEFT, polling)
         silent = {**entry, "polled": NOW - 10 * self.queue.CLAIM_SECONDS}
-        self.queue.rejoin({"seq": 1}, silent, NOW)
+        self.queue.rejoin(silent, NOW)
         self.assertNotIn(self.queue.OUTSIDE_SINCE, silent)
         self.assertNotIn(self.queue.MARGIN_LEFT, silent)
 
     def test_an_eased_entry_fits_the_live_guard_it_never_fit_at_full_margin(self):
         entry, learned = self.stuck()
-        live = self.queue.Live(cpu=0, mem=40, admitted=0, now=NOW)
+        live = self.sample(0, 40, 0)
         self.assertIn(entry["id"], self.queue.held_back(LIMITS, [entry], *learned, live))
         self.eased([entry], learned, 40, NOW)
         self.eased([entry], learned, 40, NOW + AFTER)
@@ -161,12 +161,12 @@ class TestMarginLivelock(Passes, unittest.TestCase):
 
     def test_an_outside_reason_says_it_never_fits_even_with_the_queue_empty(self):
         entry, learned = self.stuck()
-        live = self.queue.Live(cpu=0, mem=40, admitted=0, now=NOW)
+        live = self.sample(0, 40, 0)
         alone = self.queue.held_back(LIMITS, [entry], *learned, live)[entry["id"]]
         self.assertIsInstance(alone, self.queue.Outside)
         self.assertEqual(alone, "RAM 40 % used + 60 % still to come reach the limit 90 %; never fits even with the queue empty")
         young = {**job(2, kind="test", status="active", granted=NOW - 60), "aliases": [SIGNATURE], "footprint": {"ram": P95, "cpu": 1}}
-        crowded = self.queue.held_back(LIMITS, [young, entry], *learned, self.queue.Live(cpu=0, mem=20, admitted=0, now=NOW))
+        crowded = self.queue.held_back(LIMITS, [young, entry], *learned, self.sample(0, 20, 0))
         self.assertNotIsInstance(crowded[entry["id"]], self.queue.Outside)
         self.assertNotIn(self.queue.NEVER_FITS, crowded[entry["id"]])
 

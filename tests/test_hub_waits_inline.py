@@ -41,7 +41,7 @@ const tasks = [
 ];
 const inbox = [
   item("operator/follow-me"), item("operator/work/slug/push"), item("operator/main-step", {agent: "Main"}), item("operator/lonely", {agent: "Nobody"}),
-  item("operator/own-after"), item("operator/two-step", {agent: "Two"}), item("operator/ended-agent", {agent: "Gone"}), item("operator/decide", {check: "decision", title: "Merge now?"}),
+  item("operator/own-after"), item("operator/two-step", {agent: "Two"}), item("operator/ended-agent", {agent: "Gone"}), item("operator/decide", {check: "decision", title: "Merge now?\nToday."}),
   item("operator/settled", {settled: true}), {kind: "review", id: "r-1", title: "review"},
 ];
 const found = W.plan(tasks, inbox);
@@ -77,7 +77,7 @@ const walk = (node) => (node && typeof node === "object" ? [node, ...node.childr
 const went = [];
 const page = {
   console, Object, Array, String, Number, Boolean, Map, Set, JSON, Math, require: (name) => require(`${dir}/${name.replace("./", "")}`),
-  h: (tag, attrs, ...children) => make(tag, attrs, children), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String,
+  h: (tag, attrs, ...children) => make(tag, attrs, children), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: (text) => String(text).replace(/\n/g, "U+000A"), revealedLines: String,
   named: (label, hint) => ({title: hint || label, "aria-label": label}), iconBtn: (name, label, cls, run) => make("button", {class: `${cls} icon-only`, "aria-label": label, on: {click: run}}, []),
   commandChip: (command, cls) => make("code", {class: `cmd-chip ${cls}`, "data-full": command}, [String(command).split("\n").join(" ⏎ ")]),
   go: (screen, view) => went.push([screen, view]), KIND_TONES: {decision: "violet"}, calm: {matches: false}, cliPill: () => null,
@@ -183,7 +183,7 @@ class TestGrouping(unittest.TestCase):
             self.assertNotIn(hung, rows)
         self.assertLess(rows.index("operator/lonely"), rows.index("operator/old"))
         self.assertIn("operator/old", rows)
-        self.assertEqual(self.data["synthetic"], [["operator/two-step", "command", "run operator/two-step", "Two"], ["operator/decide", "command", "Merge now?", "-"]])
+        self.assertEqual(self.data["synthetic"], [["operator/two-step", "command", "run operator/two-step", "Two"], ["operator/decide", "command", "Merge now?\nToday.", "-"]])
 
     def test_a_row_whose_task_is_not_shown_stands_alone(self):
         loose, kept = self.data["parentless"]
@@ -236,7 +236,7 @@ class TestPage(unittest.TestCase):
         self.assertEqual(entry["pill"], [["Waits on you", "warn"]])
         self.assertEqual(entry["chip"], ["make operator/lonely ⏎ second line", "make operator/lonely\nsecond line"])
         self.assertEqual(entry["went"], [["inbox", None]])
-        self.assertEqual(self.data["decision"], "Merge now?")
+        self.assertEqual(self.data["decision"], "Merge now?\nToday.")
 
     def test_the_badge_counts_the_rows_under_a_task_and_opens_them_on_click(self):
         self.assertEqual(self.data["shut"], [True, "false", "1"])

@@ -54,4 +54,4 @@ flowchart TD
 
 - [x] Unit: setting bounds, `Voice.fresh`, the speech and bubble probes.
 - [x] Integration: n/a: covered by the settings route test.
-- [ ] E2E: set 1 min on the clock, queue an old row: it is neither spoken nor shown.
+- [x] E2E: set 1 min on the clock, queue an old row: it is neither spoken nor shown.

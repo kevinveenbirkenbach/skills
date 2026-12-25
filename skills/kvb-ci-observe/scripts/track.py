@@ -16,8 +16,9 @@ Args:
         threads whose last comment is not its author's and the conversation
         comments after the author's last one: CodeRabbit, Quality, other
         bots and people; terminal once it is closed or merged.
-    add alerts <owner/repo> [--codeql] [--secrets]: the open code scanning
-        and secret scanning alerts; at least one flag.
+    add alerts <owner/repo> [--codeql] [--secrets] [--dependabot]: the open
+        code scanning, secret scanning and Dependabot alerts; at least one
+        flag.
     add issues <owner/repo> [--label <name> ...]: the open issues carrying
         every label given.
         add prints the target id; adding a tracked target again keeps its
@@ -36,6 +37,8 @@ Args:
         interval seconds inside this process until a poll exits 10, 20 or
         30, ERRORS polls in a row exit 3, or the next poll would start after
         the timeout; run it as a background task, its end wakes the agent.
+        In a cloud session (rest.py) one call ends after nine minutes at the
+        latest, and add prints one target id per kind of alert.
     ack <fingerprint> --verdict <text>: silence a triaged cluster in every
         target, as an Alertmanager silence does.
 
@@ -47,7 +50,8 @@ Output:
     decorations, the count its failed jobs and the text the masked,
     normalised failing line, followed by the first kvb-git-hotfix signature
     that matches the masked line; for an alert the rule id or secret type
-    and path:line, never a secret value; for an issue `#<n>` and its masked
+    and path:line, never a secret value, for a Dependabot one the advisory
+    id with the manifest and package; for an issue `#<n>` and its masked
     title; for a comment `thread <login>` with path:line and the masked first
     line of the last comment, or `comment <login>` and its masked first line. Logs are fetched with --allow-escape-sequences and never printed
     whole; every cell keeps only printable characters, whitespace controls
@@ -91,7 +95,7 @@ ENDS = (NEW, TERMINAL, STUCK)
 ERRORS = 3
 ACKS = "acks.json"
 NUMBERED = ("run", "pr", "comments")
-ALERTS = ("codeql", "secrets")
+ALERTS = ("codeql", "secrets", "dependabot")
 PICKS = ("first", "last")
 SIDES = ("before", "after")
 TEXT = 200
@@ -99,10 +103,11 @@ LINE = 400
 PAGE = "per_page=30"
 ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
-JOBS = ".jobs[] | {id, name, status, conclusion}"
-RUNS = ".workflow_runs[] | {id, status}"
+JOBS = ".jobs[] | {id, name, status, conclusion, run_id, run_attempt}"
+RUNS = ".workflow_runs[] | {id, status, conclusion}"
 CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
+DEPENDABOT = ".[] | {number, rule: .security_advisory.ghsa_id, path: .dependency.manifest_path, package: .dependency.package.name}"
 LOCATION = ".[0].details | {path, line: .start_line}"
 REPO = re.compile(r"[A-Za-z0-9._-]+/[A-Za-z0-9._-]+")
 NUMBER = re.compile(r"[1-9][0-9]*")
@@ -133,6 +138,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 CI = load("ci_failures", SKILLS / "kvb-ci-artifacts" / "scripts" / "ci_failures.py")
 COUNCIL = load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py")
+REST = load("rest", SKILLS / "kvb-ci-observe" / "scripts" / "rest.py")
 
 
 @functools.cache
@@ -329,7 +335,7 @@ def run_jobs(clients: Clients, state: dict, run_id: str, rules: dict) -> None:
         line = masked(job_line(clients, state["repo"], job, rules))[:LINE]
         label = job_label(job["name"], rules)
         text = CI.normalise(line)
-        state["jobs"][key] = {"fp": fingerprint(label, text), "label": label, "text": text, "line": line}
+        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, job)), "label": label, "text": text, "line": line}
 
 
 def scan_run(clients: Clients, state: dict) -> tuple[list[dict], bool]:
@@ -429,6 +435,12 @@ def scan_alerts(clients: Clients, state: dict) -> tuple[list[dict], bool]:
         ]
     if "secrets" in state["flags"]:
         found += secret_alerts(clients, state)
+    if "dependabot" in state["flags"]:
+        listing = out(clients, ["api", "--paginate", f"/repos/{repo}/dependabot/alerts?state=open&{PAGE}", "--jq", DEPENDABOT])
+        found += [
+            {"fp": fingerprint("dependabot", repo, str(int(item["number"]))), "label": f"dependabot {item['rule']}", "text": f"{place(item)} {item['package']}", "line": None}
+            for item in rows(listing)
+        ]
     return found, False
 
 
@@ -552,7 +564,7 @@ def identity(args: argparse.Namespace) -> tuple[str, list[str]]:
     if args.kind == "alerts":
         flags = [name for name in ALERTS if getattr(args, name)]
         if not flags:
-            raise ValueError("add alerts needs --codeql, --secrets or both")
+            raise ValueError("add alerts needs at least one of --codeql, --secrets and --dependabot")
         return "+".join(flags), flags
     if args.label is None:
         return "open", []
@@ -631,11 +643,13 @@ def parser() -> argparse.ArgumentParser:
 
 def main(argv: Sequence[str] | None = None) -> int:
     args = parser().parse_args(argv)
-    clients = Clients(gh, hotfix_hint)
+    clients = Clients(REST.tracked if REST.cloud() else gh, hotfix_hint)
     try:
         folder = COUNCIL.directory(COUNCIL.root(), "track")
         if args.command == "add":
-            print(add(folder, args))
+            for one in REST.singles(args):
+                print(add(folder, one))
+            REST.announce(args)
             return 0
         if args.command == "ack":
             ack(folder, args.fingerprint, args.verdict)
@@ -646,7 +660,7 @@ def main(argv: Sequence[str] | None = None) -> int:
             return poll(folder, args.targets, clients)
         if args.interval < 1 or args.timeout < args.interval:
             raise ValueError("wait needs --interval of at least 1 and a --timeout no shorter than it")
-        return wait(folder, args.targets, clients, args.interval, args.timeout)
+        return wait(folder, args.targets, clients, *REST.capped("track", args.interval, args.timeout))
     except (OSError, ValueError) as error:
         print(f"track: {error}", file=sys.stderr)
         return USAGE

@@ -73,7 +73,7 @@ const CommandChip = (() => {
     FullText.hide();
     view.anchor = anchor;
     view.text = String(text);
-    view.body.textContent = String(shown);
+    view.body.replaceChildren(...UrlLinks.nodes(view.document, String(shown)));
     relabel(view.copy, "bi-clipboard", "Copy");
     view.box.style.left = "0px";
     view.box.style.top = "0px";

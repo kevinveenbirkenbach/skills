@@ -1,5 +1,7 @@
 ---
 name: kvb-create-plan
+metadata:
+  cloud: true
 description: >
   Turn a request into an objective-oriented plan for kvb-org-robot.
   Trigger on plan, breakdown or strategy requests before work starts.
@@ -8,6 +10,9 @@ description: >
 Produce a plan whose every item is an outcome with a check, then execute it
 autonomously. A plan of activities instead of objectives cannot be verified,
 and an unverifiable plan cannot be handed to a robot.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first: no step waits there.
 
 ## Procedure
 

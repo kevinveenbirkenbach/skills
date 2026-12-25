@@ -19,7 +19,7 @@ and CPU serve only the work that must stay local.
    repositories by default (private code in VMs); opt-in only (least
    offloading).
 2. **Staged start** (pick 66ec4261): stage 1, the chair bundles every cloud
-   lane of a swarm round into one operator CLI row (`cloud_round.sh`, briefs
+   lane of a swarm round into one operator CLI row (`cloud_round.py`, briefs
    pinned by sha256, guards in the script), so the operator clicks once per
    round. Stage 2, the hub starts lanes itself through the Routines API (a
    routine's token starts only that routine; the answer carries the session
@@ -32,7 +32,8 @@ and CPU serve only the work that must stay local.
 3. **Guards in both stages**: public repository or opted in; a ruleset on the
    default branch without bypass (340 decision 2 for every repository); the
    Claude GitHub App installed; brief and touched files pass leaks.py and the
-   secret rules; branch `cloud/<topic>`, one branch per lane, since the CI
+   secret rules; branch `feature/<topic>` or another of the six names of
+   2026-12-23, `cloud/<topic>` before, one branch per lane, since the CI
    concurrency per ref cancels a run on a shared branch; the limits of
    decision 4 free.
 4. **Limits gate** (picks 95c46b9c and f25dd0bb): before every start the hub
@@ -58,7 +59,7 @@ and CPU serve only the work that must stay local.
    Infinito.Nexus core before the card of core requirement 146 decision 1 is
    answered.
 7. **Results unchanged** (340 decisions 4, 9, 10): a lane's result is a
-   proposal on `cloud/<topic>`; the review stamp, MEDUSA and the leak check
+   proposal on its own branch; the review stamp, MEDUSA and the leak check
    come before any card; the operator deletes the session once the result
    landed or was dropped.
 
@@ -78,7 +79,7 @@ flowchart TD
     end
     A3 -- "🟢 yes" --> B1
     subgraph B["🚀 B · Stage 1 start"]
-        B1["📦 cloud_round.sh: one row per round, pinned briefs"] --> B2["🔗 Session id and URL into the register, cloud plate"]
+        B1["📦 cloud_round.py: one row per round, pinned briefs"] --> B2["🔗 Session id and URL into the register, cloud plate"]
         B2 --> B3{"🧪 Integration green?"}
         B3 -- "🔴 no: fix" --> B1
         B3 -- "🟢 yes" --> BF{"💬 Operator feedback after one real round?"}
@@ -108,17 +109,18 @@ flowchart TD
 
 ### Stage 1 start
 
-- [ ] `cloud_round.sh` starts one `claude --cloud` per pinned brief under
-      `script` and records each lane's session id and URL in the register.
-- [x] `cloud_round.sh` exits non-zero before any start when a brief's sha256
+- [ ] `cloud_round.py` starts one `claude --cloud` per pinned brief and
+      records each lane's session id and URL in the register.
+- [x] `cloud_round.py` exits non-zero before any start when a brief's sha256
       differs from its pin.
-      Evidence: cloud_round.sh pin check; tests/test_cloud_round.py:80.
+      Evidence: tests/test_cloud_round.py,
+      test_each_guard_refuses_before_any_lane_starts.
 
 ### Guards
 
 - [x] Each guard refuses with its own message: private repository without
       opt-in, missing ruleset, missing App, leak finding, secret-rule file,
-      branch outside `cloud/<topic>`, a branch two lanes share, a core lane
+      branch without one of these names, a branch two lanes share, a core lane
       before the 146 card.
       Evidence: place.py:70 place, refs.py confirm_refusal (ruleset and app for every repository,
       card146 for infinito-nexus/core only; operator pick d167bc7f); tests/test_route_cloud_gates.py (core and non-core card146 tests),
@@ -158,8 +160,8 @@ flowchart TD
   - [ ] Scope resolution per class and visibility, each guard, each limit
         including the fuse at 0 and above 0, the switch.
 - Integration:
-  - [x] `cloud_round.sh` with a stubbed `claude` records two lanes and
+  - [x] `cloud_round.py` with a stubbed `claude` starts two lanes and
         refuses a changed brief.
 - E2E:
-  - [ ] One real round of two docs-only lanes returns two `cloud/<topic>`
+  - [ ] One real round of two docs-only lanes returns two
         branches through the local review stamp.

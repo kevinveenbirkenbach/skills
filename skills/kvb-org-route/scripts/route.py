@@ -3,7 +3,7 @@
 Args:
     resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files
         PATH ...] [--busy PATH ...] [--red] [--planner] [--log DESCRIPTION]
-        [--round ROUND] [--branch cloud/TOPIC] [--ci-jobs N]:
+        [--round ROUND] [--branch BRANCH] [--ci-jobs N]:
         prints the spawn parameters of CLASS for HARNESS, one per line: the
         harness when a pin moves the spawn to another one, the model flag
         (none when the tier maps to inherit), the effort flag (none for
@@ -107,7 +107,7 @@ class Ask:
         red: the checked class came back red on its start tier.
         planner: resolve the planner of a planned class.
         round: the swarm round an operator-row start raises its one row for.
-        branch: the cloud/<topic> branch a cloud session pushes its result
+        branch: the own branch a cloud session pushes its result
             to, one per lane (348 decision 3).
         jobs: the CI jobs the lane starts, which the CI cap counts (348
             decision 4).
@@ -496,4 +496,4 @@ def main(argv: list[str] | None = None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(load(SCRIPTS, "cloud").main(sys.modules[__name__], sys.argv[1:]) if os.environ.get("CLAUDE_CODE_REMOTE") == "true" else main())

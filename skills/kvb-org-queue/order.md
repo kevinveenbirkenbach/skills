@@ -20,8 +20,12 @@ Every 20 s each waiting hold evaluates the queue, locked:
    jobs, but the head (a blocked hotfix, an exclusive job running jobs keep
    out, one stuck a minute or an hour old, or for other lines a Main job
    whose line runs or awaits the machine) only taking nothing it lacks, and
-   only light while it is a hotfix, exclusive or held by queue load.
-4. An unblocked job counts as granted for the jobs behind it.
+   only light while it is a hotfix, exclusive or held by queue load. Past a
+   review the RAM floor holds, short jobs start, later reviews and long jobs
+   wait; one that no ending job can help is no head and holds nobody back, a
+   hotfix neither.
+4. An unblocked job counts as granted for the jobs behind it. A hold that
+   has not polled for a minute is skipped and keeps its place.
 5. Every job, alone too, needs CPU, and RAM used plus what it and the
    running jobs may still take, below the live guard `load_limits`; outside load makes no
    head and holds no line.

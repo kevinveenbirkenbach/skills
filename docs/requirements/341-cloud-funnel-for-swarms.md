@@ -83,16 +83,16 @@ flowchart TD
 ### Routing log and audit
 
 - [x] Every `route.py` decision writes exactly one `routing.jsonl` line with time, task, harness, class, where, rule or scan, session (unit).
-- [ ] The audit view shows counts per `where` and per rule for a chosen range and links each line to its rule (e2e in CI).
+- [x] The audit view shows counts per `where` and per rule for a chosen range and links each line to its rule (e2e in CI).
 
 ### Start and harnesses
 
-- [ ] With the default mode the agent starts its cloud session itself; with operator-row mode `route.py` adds one row per swarm round instead (unit per mode).
+- [x] With the default mode the agent starts its cloud session itself; with operator-row mode `route.py` adds one row per swarm round instead (unit per mode).
 - [x] A harness adapter without a passing smoke result resolves `where: local` (unit).
 
 ### Display
 
-- [ ] A remote agent's avatar shows the cloud plate and a link to its session (e2e in CI).
+- [x] A remote agent's avatar shows the cloud plate and a link to its session (e2e in CI).
 - [ ] The Harbour shows a ship to the cloud island per running cloud task (Harbour requirement 346, its e2e).
 
 ### Tests

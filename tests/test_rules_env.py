@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import importlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -242,7 +243,8 @@ class TestHubEnvRules(HubCase):
 
     def hooked(self, command: str, timeout: str) -> subprocess.Popen:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json")]
-        process = subprocess.Popen([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        agents = {**os.environ, "GH_CONFIG_DIR": AGENTS_DIR, "GH_TOKEN": "", "GITHUB_TOKEN": ""}
+        process = subprocess.Popen([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], env=agents, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write(json.dumps({**HOOK, "tool_input": {**HOOK["tool_input"], "command": command}}))
         process.stdin.close()
         self.addCleanup(process.stdout.close)

@@ -27,18 +27,14 @@ Returns:
 from __future__ import annotations
 
 import base64
-import hashlib
-import hmac
 import json
 import os
-import re
 import resource
 import secrets
 import socket
 import stat
 import struct
 import sys
-import tempfile
 import threading
 import time
 import urllib.error
@@ -47,7 +43,8 @@ from collections.abc import Callable
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from hub_limits import DIFF_BODY_LIMIT
+from hub_api import OPENER
+from preparedcalls import PREPARED_TOOL, listed, parsed, prepared_body, spent
 from proxy_rekey import NAME_HELD, Rekeying
 
 try:
@@ -66,24 +63,11 @@ STARTING = -32004
 UNREACHABLE = -32000
 REFUSED = -32003
 BIND_TOOL = "caller_bind"
-PREPARED_TOOL = "call_prepared"
-PREPARED_TOOLS = ("review_request", "operator_message", "credential_leak_report", "credential_rotated", "credential_leak_list")
 DOOR_SCOPE = {"operator_message": ("purpose", "waived")}
 DOOR_FOLDER = "kvb-mcp-proxy"
 DOOR_LIMIT = 1 << 16
 ANCESTRY_LIMIT = 64
-DIGEST = re.compile(r"[0-9a-f]{64}")
-PREPARED_SPEC = {
-    "name": PREPARED_TOOL,
-    "description": ("Send a call a script prepared (approval.py request, kvb-check-leaks leaks.py) to the hub, signed by this session: "
-                    "path and sha256 exactly as the script printed them. Only " + ", ".join(PREPARED_TOOLS) + " are relayed; "
-                    "the hub answers as that tool does."),
-    "inputSchema": {"type": "object", "properties": {"path": {"type": "string"}, "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
-                    "required": ["path", "sha256"], "additionalProperties": False},
-}
-NOT_PREPARED = "no call is prepared at that path with that sha256: run the script again and pass the path and sha256 it printed"
-OUT_OF_SCOPE = f"a prepared call must be one JSON-RPC tools/call of {', '.join(PREPARED_TOOLS)}"
-NOT_SESSION = "this socket answers only processes of the agent session that started this proxy"
+NOT_SESSION = "this socket answers only processes of the session that started this proxy"
 OUT_OF_DOOR = "this socket relays only the operator_message waiver re-read (purpose waived)"
 WINDOW = 60
 TIMEOUT = 120
@@ -143,25 +127,16 @@ def hub_url(text: str) -> str:
 def posted(url: str, body: bytes, headers: dict) -> tuple[int, dict, bytes]:
     """Returns:
         (status, headers by lower-case name, body) of one POST, sent
-        straight to the hub: no proxy of the environment ever sees it; the
-        answer may take BIND_WAIT seconds more, while the hub holds a call
+        straight to the hub: no proxy of the environment ever sees it and no
+        redirect is followed; the answer may take BIND_WAIT seconds more, while the hub holds a call
         of a key that waits for its binding.
     """
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
     request = urllib.request.Request(url, data=body, headers=headers, method="POST")
     try:
-        with opener.open(request, timeout=TIMEOUT + BIND_WAIT) as response:
+        with OPENER.open(request, timeout=TIMEOUT + BIND_WAIT) as response:
             return response.status, {name.lower(): value for name, value in response.getheaders()}, response.read()
     except urllib.error.HTTPError as error:
         return error.code, {name.lower(): value for name, value in error.headers.items()}, error.read()
-
-
-def parsed(body: bytes) -> dict:
-    try:
-        answer = json.loads(body)
-    except (ValueError, RecursionError):
-        return {}
-    return answer if isinstance(answer, dict) else {}
 
 
 def error_code(answer: dict) -> object:
@@ -179,70 +154,6 @@ def tool_error(request_id: object, text: str) -> bytes:
 
 def refusal(text: str) -> dict:
     return {"jsonrpc": "2.0", "id": None, "error": {"code": REFUSED, "message": text}}
-
-
-def prepared(body: bytes) -> dict:
-    """Args:
-        body: one JSON-RPC tools/call of a PREPARED_TOOLS tool, as a script
-            would have posted it to the hub.
-
-    Returns:
-        {"call", "path", "sha256"}: the file (mode 0600, in the temporary
-        folder) holding body and its sha256, what the agent hands the local
-        tool call_prepared, which relays body signed by its session key.
-    """
-    descriptor, path = tempfile.mkstemp(prefix="kvb-call-", suffix=".json")
-    with os.fdopen(descriptor, "wb") as handle:
-        handle.write(body)
-    return {"call": PREPARED_TOOL, "path": path, "sha256": hashlib.sha256(body).hexdigest()}
-
-
-def prepared_body(arguments: object) -> bytes:
-    """Args:
-        arguments: call_prepared's {path, sha256}.
-
-    Returns:
-        The exact bytes of the file at path, read without following a link
-        and without blocking on a pipe, when it is a regular file of this
-        account of at most DIFF_BODY_LIMIT bytes whose sha256 is sha256 and
-        which holds one tools/call of a PREPARED_TOOLS tool; ValueError
-        naming nothing of the file otherwise, so the unsandboxed proxy tells
-        a sandboxed agent nothing about a file it may not read.
-    """
-    if not isinstance(arguments, dict) or set(arguments) != {"path", "sha256"} or not isinstance(arguments["path"], str) or not isinstance(arguments["sha256"], str) or not DIGEST.fullmatch(arguments["sha256"]):
-        raise ValueError("call_prepared takes exactly path and sha256 (64 lower-case hex digits)")
-    try:
-        descriptor = os.open(arguments["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC)
-    except (OSError, ValueError) as error:
-        raise ValueError(NOT_PREPARED) from error
-    try:
-        found = os.fstat(descriptor)
-        if not stat.S_ISREG(found.st_mode) or found.st_uid != os.getuid():
-            raise ValueError(NOT_PREPARED)
-        with os.fdopen(descriptor, "rb", closefd=False) as handle:
-            body = handle.read(DIFF_BODY_LIMIT + 1)
-    except OSError as error:
-        raise ValueError(NOT_PREPARED) from error
-    finally:
-        os.close(descriptor)
-    if not body or len(body) > DIFF_BODY_LIMIT or not hmac.compare_digest(hashlib.sha256(body).hexdigest(), arguments["sha256"]):
-        raise ValueError(NOT_PREPARED)
-    request = parsed(body)
-    params = request.get("params")
-    if request.get("jsonrpc") != "2.0" or request.get("method") != "tools/call" or "id" not in request or not isinstance(params, dict) or params.get("name") not in PREPARED_TOOLS:
-        raise ValueError(OUT_OF_SCOPE)
-    return body
-
-
-def listed(answer: dict) -> bytes | None:
-    """Returns:
-        The hub's tools/list answer with call_prepared added, None for an
-        answer that lists no tools.
-    """
-    result = answer.get("result")
-    if not isinstance(result, dict) or not isinstance(result.get("tools"), list):
-        return None
-    return json.dumps({**answer, "result": {**result, "tools": [*result["tools"], PREPARED_SPEC]}}).encode()
 
 
 def door_folder() -> Path:
@@ -391,6 +302,8 @@ class Proxy(Rekeying):
         """Returns:
             call_prepared's answer: the hub's result of the prepared call as
             this tool's result, or an error result naming why nothing was sent.
+            The file goes once the hub took the call, and stays for another
+            try after a refusal.
         """
         try:
             answer = self.exchange(prepared_body(arguments))
@@ -399,6 +312,8 @@ class Proxy(Rekeying):
         except OSError as error:
             return tool_error(request_id, f"the hub is not reachable: {error}")
         if isinstance(answer.get("result"), dict):
+            if answer["result"].get("isError") is not True:
+                spent(arguments)
             return json.dumps({"jsonrpc": "2.0", "id": request_id, "result": answer["result"]}).encode()
         error = answer.get("error")
         return tool_error(request_id, str(error.get("message")) if isinstance(error, dict) else "the hub gave no answer")

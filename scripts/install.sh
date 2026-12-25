@@ -27,7 +27,7 @@ council_root="${REPO_ROOT}/skills/kvb-org-organize/scripts/councilroot.py"
 has_user_systemd() { command -v systemctl &>/dev/null && systemctl --user show-environment &>/dev/null; }
 resume_units() {
 	bash "${REPO_ROOT}/scripts/orchestrator.sh" start || true
-	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer || true; fi
+	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer || true; fi
 }
 # Args: extra councilroot.py migrate arguments. Returns its exit code; on 3
 # or 5 every file it left behind or kept beside its namesake is named on stderr.
@@ -92,7 +92,7 @@ fi
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	install -d -m 0700 "$(python3 "${council_root}" durable)"
 	if has_user_systemd; then
-		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service &>/dev/null || true
+		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service kvb-orchestrator-merge.timer kvb-orchestrator-merge.service &>/dev/null || true
 	fi
 	if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" stop; then
 		resume_units
@@ -168,6 +168,10 @@ if command -v node &>/dev/null; then
 	node "${REPO_ROOT}/scripts/enable-plugins.js" "${settings}"
 	if [[ "${TARGET}" -ef "${HOME}" ]]; then
 		node "${REPO_ROOT}/scripts/council-deny.js" "${HOME}/.claude/settings.json"
+		while IFS= read -r project; do
+			log "skills: refreshing the hooks of ${project}"
+			node "${REPO_ROOT}/scripts/enable-plugins.js" "${project}"
+		done < <(node "${REPO_ROOT}/scripts/hook-set.js" projects "${HOME}/.claude.json")
 	fi
 else
 	warn "skills: node not found; skipped auto-enabling caveman/ponytail plugins."
@@ -175,18 +179,18 @@ fi
 
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	if has_user_systemd; then
-		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timer"
+		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timers"
 		units="${HOME}/.config/systemd/user"
 		mkdir -p "${units}"
 		cp -f "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.service" "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.timer" "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-organize/systemd/kvb-schedules."{service,timer,path} "${units}/"
-		cp -f "${REPO_ROOT}/skills/kvb-ci-tend/systemd/kvb-orchestrator-tend."{service,timer} "${units}/"
+		cp -f "${REPO_ROOT}/skills/kvb-ci-tend/systemd/kvb-orchestrator-"{tend,merge}.{service,timer} "${units}/"
 		systemctl --user daemon-reload
-		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer
+		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer
 		systemctl --user start kvb-schedules.service || warn "skills: the first kvb-schedules round failed; its timer retries in 5 minutes."
 	else
-		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timer."
+		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timers."
 	fi
 	bash "${REPO_ROOT}/scripts/agent-scopes.sh" install || warn "skills: the claude-scope launcher and agents.slice stay uninstalled (see above)."
 	if command -v docker &>/dev/null; then

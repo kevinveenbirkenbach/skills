@@ -10,7 +10,7 @@ from hub_support import HUB
 MATCH = HUB / "templates" / "page-match.js"
 INBOX = HUB / "templates" / "page-inbox.js"
 NOTICE = "already done or removed elsewhere"
-FUNCTIONS = ("handedBack", "handBack", "leaveDeck", "releaseMatch")
+FUNCTIONS = ("handedBack", "handBack", "leaveDeck", "signPairs", "releaseMatch")
 CONSTANTS = ("UNOPENED_WHY", "HELD_WHY", "RELEASE_OFFLINE", "HANDED_HOLD_MS", "HANDED_KEPT", "cardKey", "operatorsWhy", "backlogWhy", "cardContext", "rowTitle")
 PROBE = r"""
 const vm = require("vm");
@@ -19,7 +19,7 @@ const log = {};
 const sandbox = {
   STORE: {handed: "handed", dropped: "dropped"}, OPEN_WORDS: "Open every file before Grant", REVEAL_WORDS: "Reveal masked code before Grant", SIGNED_ELSE: "The hub asked to sign something else.",
   stored: (key, fallback) => (key in store ? JSON.parse(store[key]) : fallback), keep: (key, value) => { store[key] = JSON.stringify(value); },
-  state: {inbox: []}, ui: {offline: false}, refusedIds: new Map(), matchView: null, onLoad: () => null,
+  state: {inbox: []}, ui: {offline: false}, refusedIds: new Map(), settledIds: new Set(), matchView: null, onLoad: () => null, onSubmit: () => null,
   decided: (cards) => cards.map((card) => [card, sandbox.matchView.decisions.get(card.id)]).filter(([, decision]) => decision),
   releasePlan: (picked) => ({skipped: [], lone: [], rest: picked, dismissals: [], gone: [], held: [], bad: []}),
   matchEntry: (card) => ({kind: "review", id: card.ref, verb: "approve"}),
@@ -29,18 +29,18 @@ const sandbox = {
     return sandbox.state.inbox.some((item) => item.id === entries[0].id) ? {entries, items: [], diffs: []} : {gone: true};
   },
   rejectSigned: async (messages) => { log.rejects.push(messages.map((message) => message.text)); return true; },
-  submit: async (entries) => { log.submits.push(entries.map((entry) => entry.id)); return true; },
+  submit: async (entries) => { log.submits.push(entries.map((entry) => entry.id)); sandbox.onSubmit(entries); return true; },
   load: async () => { log.loads += 1; sandbox.onLoad(); },
   toast: (title, lines) => { log.toasts.push([title, lines]); },
   notice: (spec) => { log.toasts.push([spec.title, []]); },
-  settleRelease: async () => null, toFront: () => null, drawMatch: () => null, leftOutList: () => [], handOwners: () => [], decisionWords: (count) => `${count} decisions`, unreleasable: () => "",
+  settleRelease: async (done) => { log.released.push(...done.map(([one]) => one.id)); }, toFront: () => null, drawMatch: () => null, leftOutList: () => [], handOwners: () => [], decisionWords: (count) => `${count} decisions`, unreleasable: () => "",
 };
 const [definitions, notice] = [process.argv[1], process.argv[2]];
 sandbox.GONE_NOTICE = notice;
 vm.runInNewContext(definitions, sandbox);
 const card = {id: "review:x", ref: "x", hash: "h1", title: "fix x", agent: "Store", kind: "commit"};
 async function scenario(onLoad, inbox = []) {
-  Object.assign(log, {judged: [], rejects: [], submits: [], toasts: [], loads: 0});
+  Object.assign(log, {judged: [], rejects: [], submits: [], toasts: [], released: [], loads: 0});
   sandbox.state.inbox = inbox;
   sandbox.ui.offline = false;
   sandbox.onLoad = onLoad;
@@ -54,6 +54,9 @@ async function scenario(onLoad, inbox = []) {
   out.fresh = await scenario(() => null, [{id: card.ref}]);
   out.listed = await scenario(() => { sandbox.state.inbox = [{id: card.ref}]; });
   out.gone = await scenario(() => null);
+  sandbox.onSubmit = (entries) => sandbox.settledIds.add(entries[0].id);
+  out.settled = await scenario(() => null, [{id: card.ref}]);
+  sandbox.onSubmit = () => null;
   out.offline = await scenario(() => { sandbox.ui.offline = true; });
   console.log(JSON.stringify(out));
 })().catch((error) => { console.error(error && error.stack || error); process.exit(1); });
@@ -113,6 +116,12 @@ class TestReleaseGone(unittest.TestCase):
         self.assertEqual((found["loads"], found["submits"], found["rejects"]), (1, [], []), found)
         self.assertEqual((found["cards"], found["order"], found["decisions"], found["dropped"]), ([], [], [], []), found)
         self.assertEqual(found["toasts"], [[f"Release: 1 {NOTICE}", ["fix x"]]], found)
+
+    def test_a_card_answered_elsewhere_leaves_the_deck_and_goes_back_to_no_agent(self):
+        found = self.data["settled"]
+        self.assertEqual((found["submits"], found["released"], found["rejects"]), ([["x"]], [], []), found)
+        self.assertEqual((found["cards"], found["decisions"], found["releasing"]), ([], [], False), found)
+        self.assertEqual(self.data["fresh"]["released"], ["review:x"], self.data["fresh"])
 
     def test_a_failed_load_refuses_the_release_and_changes_nothing(self):
         found = self.data["offline"]

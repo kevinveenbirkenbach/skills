@@ -4,6 +4,7 @@ import json
 import os
 import subprocess
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -158,12 +159,42 @@ class TestLearnedShared(unittest.TestCase):
         self.assertEqual(first["learned"], LEARNED)
         self.assertEqual(calls(self.order.script), ["learned --json", "priority list --json"])
 
-    def test_the_window_end_and_a_stale_queue_run_it_again(self):
-        self.order.learned(1000.0)
-        self.order.learned(1000.0 + queue_order.LEARNED_SECONDS)
+    def test_a_stale_queue_runs_it_again_before_it_answers(self):
+        first = self.order.learned(1000.0)
         self.order.stale()
-        self.order.learned(1000.0 + queue_order.LEARNED_SECONDS)
-        self.assertEqual(len(calls(self.order.script)), 6)
+        again = self.order.learned(1000.0)
+        self.assertIsNot(again, first)
+        self.assertIs(self.order.learned(1000.0), again)
+        self.assertEqual(len(calls(self.order.script)), 4)
+
+    def test_after_the_window_everyone_gets_the_last_answer_while_one_thread_runs_it_again(self):
+        first = self.order.learned(1000.0)
+        late = 1000.0 + queue_order.LEARNED_SECONDS
+        running, go, runs = threading.Event(), threading.Event(), []
+        output = queue_order.queue_output
+
+        def held(script: Path, args: tuple[str, ...], *rest: object) -> str | None:
+            runs.append(args)
+            running.set()
+            go.wait(30)
+            return output(script, args, *rest)
+
+        with mock.patch.object(queue_order, "queue_output", held):
+            self.assertIs(self.order.learned(late), first)
+            self.assertTrue(running.wait(10))
+            self.assertIs(self.order.learned(late), first)
+            go.set()
+            with self.order.learned_lock:
+                second = self.order.learned_read[2]
+        self.assertIsNot(second, first)
+        self.assertEqual(runs, [queue_order.LEARNED_ARGS, queue_order.PRIORITY_ARGS])
+        self.assertIs(self.order.learned(late), second)
+
+    def test_a_refresh_that_gets_no_thread_keeps_the_last_answer_and_frees_the_lock(self):
+        first = self.order.learned(1000.0)
+        with mock.patch.object(threading, "Thread", side_effect=RuntimeError("can't start new thread")):
+            self.assertIs(self.order.learned(1000.0 + queue_order.LEARNED_SECONDS), first)
+        self.assertFalse(self.order.learned_lock.locked())
 
 
 if __name__ == "__main__":

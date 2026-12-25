@@ -27,8 +27,8 @@ PATH, HELD = "hold.upper.median", 88
 EPP = "power"
 UPPER = min(BALANCED["cpu"]["upper"] + len(STEPS), BALANCED["cpu"]["stop"] - 1)
 LOWERED = BALANCED["cpu"]["upper"] - 1
-CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
-KEPT = {"limits": None, "base": None, "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP}
+CHANGE = {"limits": {**BALANCED, "cpu": {**BALANCED["cpu"], "upper": UPPER}}, "base": MACHINE["base"], "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP, "inotify": None}
+KEPT = {"limits": None, "base": None, "config": {f"load_limits.thermal.{PATH}": str(HELD)}, "epp": EPP, "inotify": None}
 TARGET = {"cpu": 84, "ram": 80.5}
 PAGE_PROBE = DOM_STUB + r"""
 const fs = require("fs");
@@ -49,7 +49,7 @@ const context = vm.createContext({
   console, JSON, Math, Object, Array, String, Number, Boolean, Promise, Map, Set, Date,
   Nav: require(`${dir}/nav.js`), MachinePanel: require(`${dir}/machine.js`), Limits: require(`${dir}/limits.js`), SignItems: require(`${dir}/signitems.js`),
   h, s: h, icon, named, document: doc, window: {setInterval: () => 1, setTimeout: () => 0, addEventListener: () => {}},
-  ui: {offline: false}, PageBar: {tools: (screen, node) => node}, boxHead: (label, cls, ...kids) => h("div", {class: "box-head", "aria-label": label}, ...kids),
+  ui: {offline: false}, PageBar: {tools: (screen, node) => node}, SlowRequests: {section: () => null}, boxHead: (label, cls, ...kids) => h("div", {class: "box-head", "aria-label": label}, ...kids),
   RESOURCE: {left: 40, right: 8, top: 8, bottom: 20, wide: 40}, homeFetch: () => null, revealed: (text) => text, stored: (name, fallback) => fallback, keep: () => {},
   drawResources: () => {}, fail: (result) => [String(result.status)], toast: (title) => calls.toasts.push(title), fetch: async () => ({ok: false}), openSheet: (title) => calls.sheets.push(title),
   signedProof: async (path, payload, label, extra, items) => { calls.signed.push({path, payload, label, items}); return given.cancel ? null : {proof: "page-proof"}; },
@@ -406,7 +406,7 @@ class TestMachineLeaves(unittest.TestCase):
 
     def test_controls_machine_holds_the_energy_preference_alone_and_signs_it_without_a_band(self):
         energy = self.data["energy"]
-        self.assertEqual((energy["panel"], energy["controls"], energy["steering"]), (["Energy", "energy"], ["epp"], 0))
+        self.assertEqual((energy["panel"], energy["controls"], energy["steering"]), (["Machine", "energy"], ["epp", "inotify"], 0))
         self.assertEqual((energy["before"], energy["shownSave"]), (True, True))
         self.assertEqual(energy["signed"], [["/api/machine/sign", EPP, None]])
 

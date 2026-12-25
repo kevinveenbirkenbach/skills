@@ -14,7 +14,10 @@
 - **Widen and shrink.** While it runs, each tick widens it toward its max
   as cores free up, leaving a waiting job's min free. The first job in line
   short only of cores shrinks running jobs toward their own min, the
-  largest surplus first, and starts in the same pass. Every tick moves each
+  largest surplus first, and starts in the same pass. An `operator` row
+  gives back its last core too and shares the ones it ran on until it
+  widens again: it pushes, merges or waits for GitHub, and what is heavy
+  holds a place of its own. Every tick moves each
   thread of the job's tree that is outside its stored pin onto it; a
   narrower pin a subprocess set stays.
 - **Load.** Held cores count at the larger of their measured busy share
@@ -24,7 +27,8 @@
   less than `ramp_seconds` ago books its learned CPU (an unlearned kind one
   core) on top, for queue grants and `watch.py admit` alike.
 - **Known limit.** `INFINITO_WORKER_CPU`, `OMP_NUM_THREADS`,
-  `OPENBLAS_NUM_THREADS` and `PYTEST_XDIST_AUTO_NUM_WORKERS` keep the start
-  count, so a widened job does not start more workers and a shrunk one runs
-  more workers than cores. Work a container daemon runs for the job escapes
-  the pin.
+  `OPENBLAS_NUM_THREADS` and `PYTEST_XDIST_AUTO_NUM_WORKERS` hold the span
+  max, so worker pools size to the most cores the job may hold: below it,
+  started on its min or shrunk, a job time-slices its workers on its pin
+  and spreads as each tick widens it. Work a container daemon runs for the
+  job escapes the pin.

@@ -65,13 +65,13 @@ flowchart TD
 ### Tests
 
 - Unit (`tests/test_hub_master.py`, `tests/test_master_cleanup.py`):
-  - [ ] plan load with and without a stored plan, age formatting;
+  - [x] plan load with and without a stored plan, age formatting;
   - [x] negative control: an open handler that calls the planner fails
         the test.
 - Integration:
   - [x] fake runner: opening the sheet records zero runs; ↻ Plan records
         exactly one dry-run set.
 - E2E:
-  - [ ] Chromium (`tests/e2e/test_master_cleanup_e2e.py`): open the
+  - [x] Chromium (`tests/e2e/test_master_cleanup_e2e.py`): open the
         sheet twice, assert no run and the shown age; click ↻ Plan,
         assert one run and a fresh age.

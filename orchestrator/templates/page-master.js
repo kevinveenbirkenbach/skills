@@ -22,7 +22,7 @@
   const MASTER_LOOKS = ["neutral", "relevant", "danger"];
   const MASTER_SOURCES = {disk: "Disk", ram: "RAM", swap: "Swap"};
   const MASTER_CLICK = "click opens the master cleanup";
-  const master = {view: null, ticks: new Set(), seen: new Set(), opened: new Map(), problem: "", dom: null, asking: false, timer: 0};
+  const master = {view: null, ticks: new Set(), seen: new Set(), opened: new Map(), problem: "", dom: null, asking: false, plans: 0, timer: 0};
 
   /**
    * @param {Object} raw the hub's storage level (274): {level, red, source, value, band, limit}; any field may be missing.
@@ -126,14 +126,22 @@
 
   const masterPlanning = () => master.asking || Boolean(master.view && master.view.planning);
 
+  /**
+   * @param {boolean} request as in masterSource(); an answer to a read that began before the newest answer to a plan request is dropped.
+   */
   async function fetchMaster(request) {
+    const plans = master.plans;
     const found = await masterSource(request);
+    if (!request && plans !== master.plans) {
+      return;
+    }
     if (found.view) {
       master.view = found.view;
       seedMaster(found.view.items);
     }
     master.problem = found.problem;
     if (request) {
+      master.plans += 1;
       master.asking = false;
     }
     drawMasterIcon();

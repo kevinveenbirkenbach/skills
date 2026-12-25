@@ -26,10 +26,23 @@ AUDIT = """(async () => {@HELPERS@
   select.dispatchEvent(new Event("change"));
   await until(() => all("#main .audit-row").every((row) => row.dataset.kind === "score.set"), 5000);
   const filtered = rows();
-  const opened = document.querySelector("#main .audit-row summary");
-  opened.click();
-  await sleep(200);
-  return {first, warn, filtered, payload: text(document.querySelector("#main .audit-row details[open] .audit-payload")), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const opened = await wholeEntry(document.querySelector("#main .audit-row"));
+  return {first, warn, filtered, payload: text(opened ? opened.querySelector(".audit-payload") : null), wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()"""
+TILE = """(async () => {@HELPERS@
+  await screenShown(8000);
+  await ViewStore.update("home.pins", () => [{kind: Panels.PANEL, id: "stream/audit", w: 12, h: 6}]);
+  const drawn = () => document.querySelector("#main .home-tile .audit-tab");
+  const rows = () => all("#main .home-tile .audit-row").map((row) => row.dataset.seq);
+  if (!(await until(() => rows().length, 10000))) {
+    return {error: text(document.getElementById("main")).slice(0, 400)};
+  }
+  const [before, first] = [rows(), drawn()];
+  const answered = window.fetch;
+  window.fetch = (path, ...more) => (String(path).startsWith("/api/audit?") ? new Promise(() => null) : answered(path, ...more));
+  await ViewStore.update("home.bar", (bars) => Panels.barToggle(bars, "panel:stream/audit"));
+  const anew = await until(() => drawn() !== first, 8000);
+  return {before, anew: Boolean(anew), after: rows()};
 })()"""
 DATA = """(async () => {@HELPERS@
   const stores = await until(() => all("#main .data-store").length ? all("#main .data-store") : null, 10000);
@@ -78,6 +91,13 @@ class TestAuditTab(base.OrchestratorE2ECase):
         self.assertEqual(stored["tabs"], ["audit", "gates", "review", "security-accepted", "aware", "flows", "people", "jobs", "register"])
         self.assertEqual(stored["heads"], ["seq", "ts", "kind", "actor", "item", "payload", "prev", "hash"])
         self.assertFalse(stored["wide"], stored)
+
+    def test_chromium_a_home_tile_drawn_anew_shows_its_audit_rows_before_the_hub_answers(self):
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?tile#home", "wait": 1500, "probe": TILE.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-audit-tile")}
+        found = self.drive([step], None)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertTrue(found["anew"], found)
+        self.assertEqual(found["after"], found["before"])
 
 
 if __name__ == "__main__":

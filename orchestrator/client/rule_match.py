@@ -3,6 +3,7 @@ from __future__ import annotations
 import fnmatch
 import re
 
+import gh_calls
 import hub_limits
 import rule_scopes
 import shell_segments
@@ -34,6 +35,29 @@ def env_refusal(part: shell_segments.Segment) -> str:
     return f"the command sets {name}: {problem}" if name else ""
 
 
+def gh_words(part: shell_segments.Segment) -> tuple[str, ...] | None:
+    """Returns:
+        The words past the first word of the segment, its plain env prefix
+        aside, whose base name is gh_calls.GH, wherever it stands, so a
+        launcher no list names hides no gh call; None without such a word.
+    """
+    values = shell_segments.program(part).values
+    return next((values[index + 1:] for index, value in enumerate(values) if basename(value) == gh_calls.GH), None)
+
+
+def gh_refusal(part: shell_segments.Segment) -> str:
+    """Returns:
+        gh_calls.expanding() or gh_calls.problem() of the segment's
+        gh_words() as a sentence, "" for none.
+    """
+    words = gh_words(part)
+    if words is None:
+        return ""
+    written = shell_segments.program(part).words
+    found = gh_calls.expanding(words, written[len(written) - len(words):]) or gh_calls.problem(words)
+    return f"the gh call {found}" if found else ""
+
+
 def env_allowed(rule: dict, settings: dict[str, str]) -> bool:
     """Args:
         rule: an ask rule payload or record; its optional signing.ENV maps
@@ -50,13 +74,24 @@ def env_allowed(rule: dict, settings: dict[str, str]) -> bool:
     return all(not signing.env_value_problem(name, value) and name in listed and fnmatch.fnmatchcase(value, listed[name]) for name, value in settings.items())
 
 
+def pattern_allowed(rule: dict, part: shell_segments.Segment) -> bool:
+    """Returns:
+        Whether the rule's pattern (signing.command_allowed()) allows the
+        program past the segment's plain env prefix (shell_segments.program())
+        as written, or with its double-quoted words in single quotes
+        (shell_segments.single_quoted()), which bash reads the same.
+    """
+    run = shell_segments.program(part)
+    spelled = shell_segments.single_quoted(run)
+    return signing.command_allowed(rule, run.text) or (spelled != run.text and signing.command_allowed(rule, spelled))
+
+
 def segment_allowed(rule: dict, part: shell_segments.Segment) -> bool:
     """Returns:
         Whether the rule allows one segment: env_allowed() of what its plain
-        env prefix sets, and its pattern (signing.command_allowed()) the
-        program past that prefix as written (shell_segments.program()).
+        env prefix sets, and pattern_allowed() of the program past it.
     """
-    return env_allowed(rule, shell_segments.environment(part)) and signing.command_allowed(rule, shell_segments.program(part).text)
+    return env_allowed(rule, shell_segments.environment(part)) and pattern_allowed(rule, part)
 
 
 def basename(word: str) -> str:
@@ -120,14 +155,14 @@ def refusal(command: str) -> str:
     """Returns:
         Why no rule ever allows the command, whatever its pattern: a flags()
         label, the shell_segments.blocked() text of what stops the parse,
-        or the first env_refusal() of a segment; "" for a command some rule
-        may allow.
+        or the first env_refusal() or gh_refusal() of a segment; "" for a
+        command some rule may allow.
     """
     flagged = flags(command)
     if flagged:
         return f"the command {flagged[0]}, which no rule allows"
     parts, refused = shell_segments.parsed(command)
-    return refused or next(filter(None, map(env_refusal, parts)), "")
+    return refused or next(filter(None, (check(part) for part in parts for check in (env_refusal, gh_refusal))), "")
 
 
 def old_form_stop(command: str) -> str:
@@ -211,6 +246,7 @@ def typed_problem(typed: list[dict], parts: tuple[shell_segments.Segment, ...], 
     missed = next((part for part in parts if not any(segment_allowed(rule, part) for rule in typed)), None)
     return None if missed is None else segment_problem(typed, missed)
 
+
 def segment_problem(typed: list[dict], missed: shell_segments.Segment) -> str:
     """Args:
         typed: ask rules of a typed scope, none of which allows the segment.
@@ -220,7 +256,7 @@ def segment_problem(typed: list[dict], missed: shell_segments.Segment) -> str:
         Why: a pattern fits its program but no rule lists every variable it
         sets, else no pattern matches it.
     """
-    if any(signing.command_allowed(rule, shell_segments.program(missed).text) for rule in typed):
+    if any(pattern_allowed(rule, missed) for rule in typed):
         return f"no rule allows every variable `{missed.text}` sets"
     return f"no pattern matches `{missed.text}`"
 

@@ -230,6 +230,6 @@ flowchart TD
   - [x] A run on a fixture with a planted high finding ends `blocked`; the
         same run again starts no lens.
 - E2E:
-  - [ ] Hub e2e: the waiver decision card is signed with the virtual
+  - [x] Hub e2e: the waiver decision card is signed with the virtual
         passkey, `review.py waive` records it and the hook then allows the
         row.

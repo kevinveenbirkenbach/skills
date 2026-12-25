@@ -98,6 +98,7 @@ const context = {
     frame.found = {".mic-foot": foot};
     return frame;
   },
+  composerDraft: () => null,
 };
 vm.createContext(context);
 vm.runInContext(`${sources.join("\n")}

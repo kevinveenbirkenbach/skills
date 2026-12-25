@@ -1,7 +1,9 @@
   function orbit() {
     const nodes = lifeNodes();
-    positions = layout(nodes);
-    const svg = chartFrame(400, "Orbit: operator in the middle; whoever works or radios together moves closer, the silent drift outward");
+    const clouds = lifeClouds();
+    const edges = cloudEdges(clouds);
+    positions = layout([...nodes, ...clouds]);
+    const svg = chartFrame(Math.max(400, RINGS[1] + Math.max(...edges.values()) + 10), "Orbit: operator in the middle; whoever works or radios together moves closer, the silent drift outward");
     svg.append(...RINGS.map((r) => s("circle", {class: "ring", r})));
     const edgeLayer = s("g", {});
     const halos = new Map();
@@ -29,9 +31,9 @@
       edgeLayer.append(s("path", {class: `edge t-${shade}`, d: `M${fixed(start.x)},${fixed(start.y)} Q${fixed(control.x)},${fixed(control.y)} ${fixed(end.x)},${fixed(end.y)}`, "stroke-width": fixed(width(link.count)), "marker-end": `url(#tip-${shade})`},
         s("title", {}, `${link.source} → ${link.target}: ${words}`)));
     }
-    const nodeLayer = s("g", {}, nodes.map((node) => nodeMark(node, positions.get(node.id), node.kind === "operator" || node.kind === "subagent" ? null : RADIUS[node.kind] + 9)));
+    const nodeLayer = s("g", {}, nodes.map((node) => nodeMark(node, positions.get(node.id), node.kind === "operator" || node.kind === "subagent" ? null : edges.has(node.id) ? edges.get(node.id) : RADIUS[node.kind] + 9)));
     const pulseLayer = s("g", {});
-    svg.append(edgeLayer, nodeLayer, pulseLayer);
+    svg.append(edgeLayer, cloudMarks(clouds, positions), nodeLayer, pulseLayer);
     graphDom.pulses = pulseLayer;
     return svg;
   }
@@ -93,7 +95,10 @@
       arcs.append(s("line", {class: `tick t-${fan.shade}`, x1: fixed((radius + 22) * Math.cos(angle)), y1: fixed((radius + 22) * Math.sin(angle)), x2: fixed((radius + 22 + length) * Math.cos(angle)), y2: fixed((radius + 22 + length) * Math.sin(angle)), "stroke-width": 4},
         s("title", {}, `${fan.source} to all: ${fan.count}×`)));
     }
-    svg.append(arcs, s("g", {}, nodes.map((node) => nodeMark(node, spots.get(node.id), 74))));
+    const clouds = lifeClouds();
+    const edges = cloudEdges(clouds);
+    placeMoons(spots, clouds, Space.cloud);
+    svg.append(arcs, cloudMarks(clouds, spots), s("g", {}, nodes.map((node) => nodeMark(node, spots.get(node.id), edges.has(node.id) ? edges.get(node.id) : 74))));
     return svg;
   }
 
@@ -163,7 +168,7 @@
     for (const grant of state.grants) {
       arrows("grant", grant.ts, chairKey(), [grant.target], `Queue grant ${grant.kind} (${grant.id})`);
     }
-    svg.append(marks);
+    svg.append(marks, cloudLives((id) => y.get([id, chairKey(), HUMAN].find((key) => y.has(key))), x, [begin, end]));
     return svg;
   }
 
@@ -191,5 +196,5 @@
     const toolbar = agentsToolbar();
     graphDom = {stage: stageBox, pulses: null, toolbar};
     const body = view === "tree" ? spawnScreen() : view === "hierarchy" ? hierarchyScreen() : h("div", {class: "card stage-card", "data-panel": `agents/${view}`}, stageBox, view === "3d" ? null : legend());
-    return h("div", {class: "graph"}, PageBar.tools("agents", boxHead("Agents", "", scopeSwitch(), view === "3d" ? layoutTools("agents") : null, toolbar.bar)), body);
+    return h("div", {class: "graph"}, PageBar.tools("agents", boxHead("Agents", "", scopeSwitch(), view === "3d" ? layoutTools("agents") : null, toolbar.bar)), cloudBoardBox(), body);
   }

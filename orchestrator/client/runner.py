@@ -126,7 +126,9 @@ Returns:
     without --radio, --rasci and --council or into such a council, GitHub
     actions without --github, --gh and --sources, and every other job. Runs
     a signed agent start (requirement 324) through agentrun.launch() once
-    agentrun.refusal() lets it pass, one at a time. Posts the last 200 output lines
+    agentrun.refusal() lets it pass, one at a time, and a signed answer to a
+    cloud agent (requirement 423) through cloudanswer.launch() once
+    cloudanswer.refusal() lets it pass. Posts the last 200 output lines
     back while it runs and the exit code at its end. A command row reads
     the operator's answers on a pipe and its output is watched for a
     prompt (requirement 277, prompts.classify()): the job is reported
@@ -180,6 +182,9 @@ from typing import NamedTuple
 
 import agentrun
 import assistant
+import cloudanswer
+import cloudlane
+import cloudorders
 import desktop
 import docker_jobs
 import drain
@@ -208,6 +213,8 @@ HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
 MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
 ROWS = 8
+ASLEEP = 32
+ORDERS = 16
 ROW_WRAPPER = "runner-row"
 ROW_DIR = Path(__file__).resolve().parent
 ROW_COMMAND = "KVB_ROW_COMMAND"
@@ -234,6 +241,7 @@ SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = source_items.KIND
+HEADLESS = {agentrun.KIND: agentrun, cloudanswer.KIND: cloudanswer}
 DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB})
 DETAILS_WANTED = "/api/sources/wanted"
 DETAILS_POST = "/api/sources/details"
@@ -313,10 +321,11 @@ class Host(NamedTuple):
 
 class Park(NamedTuple):
     """Args:
-        hold: called from the row's thread with True once its job waits for
-            the operator, which frees its place among the Rows, and with
-            False once it runs on or ends.
-        seconds: how long a parked job waits for input before it is
+        hold: called from the row's thread with True while its job waits for
+            the operator or says that it waits for something outside
+            (prompts.WAITS, requirement 469), which frees its place among
+            the Rows, and with False once it runs on or ends.
+        seconds: how long a job waits for input before it is
             cancelled and handed to the CLI (requirement 277).
     """
 
@@ -328,7 +337,8 @@ class Rows:
     """Args:
         cap: how many command rows run side by side, each in a thread of
             its own; a row past it stays queued at the hub until a thread
-            ends or parks (park(), requirement 277).
+            ends or parks (park(), requirement 277). ASLEEP rows more than
+            that are the most this runner keeps at all.
     """
 
     def __init__(self, cap: int) -> None:
@@ -341,7 +351,7 @@ class Rows:
         with self.lock:
             self.threads = [thread for thread in self.threads if thread.is_alive()]
             self.parked &= set(self.threads)
-            return len([thread for thread in self.threads if thread not in self.parked]) < self.cap
+            return len(self.threads) - len(self.parked) < self.cap and len(self.threads) < self.cap + ASLEEP
 
     def park(self, on: bool) -> None:
         thread = threading.current_thread()
@@ -1041,8 +1051,8 @@ def hub_mark(host: Host, job: dict) -> str | None:
         job: the claimed command row about to run.
 
     Returns:
-        Why the row must not run: a live CLI mark holds it, so it never runs
-        twice (`climark.py hub-mark` exit HELD with its reason); None once
+        Why the row must not run: it was stopped meanwhile, or a live CLI
+        mark holds it (`climark.py hub-mark` exit HELD with its reason); None once
         the row carries the runner's HUB mark with this process id, for a
         job marks_rows() leaves out, or when climark.py fails, which is
         printed to stderr and lets the row run.
@@ -1053,7 +1063,7 @@ def hub_mark(host: Host, job: dict) -> str | None:
     if done is None:
         return None
     if done.returncode == HELD:
-        return f"refused: {done.stdout.strip()}; the hub runs a row only while no terminal runs it"
+        return f"refused: {done.stdout.strip()}"
     if done.returncode != 0:
         print(f"runner: no hub mark on {job['task']}: exit {done.returncode}: {done.stderr.strip()[-ERROR_LIMIT:]}", file=sys.stderr)
     return None
@@ -1445,16 +1455,15 @@ class Waiting:
             and why the job must be cancelled and handed to the CLI now: a
             password or passphrase (SECRET_CLI) or a missing terminal
             (TERMINAL_CLI) at once, any other prompt after park.seconds
-            without input (PARKED_CLI), else None. The first prompt parks the job, its end unparks it.
+            without input (PARKED_CLI), else None.
         """
         if found is None:
-            self.hold(False)
+            self.since = None
             return None, None
         if found["kind"] in (prompts.SECRET, prompts.TERMINAL):
             return found, SECRET_CLI if found["kind"] == prompts.SECRET else TERMINAL_CLI
         if self.since is None:
             self.since = time.monotonic()
-            self.park.hold(True)
         left = self.park.seconds - (time.monotonic() - self.since)
         if left <= 0:
             return found, PARKED_CLI.format(minutes=round(self.park.seconds / 60))
@@ -1468,11 +1477,6 @@ class Waiting:
             self.stdin.write(f"{answer}\n".encode())
             self.stdin.flush()
         self.since = time.monotonic()
-
-    def hold(self, on: bool) -> None:
-        if not on and self.since is not None:
-            self.since = None
-            self.park.hold(False)
 
 
 def stop(process: subprocess.Popen) -> int:
@@ -1553,7 +1557,7 @@ def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callabl
                     break
     finally:
         if waiting:
-            waiting.hold(False)
+            waiting.park.hold(False)
             with contextlib.suppress(OSError):
                 process.stdin.close()
     reader.join(DRAIN)
@@ -1586,10 +1590,11 @@ def beat(tail: prompts.Tail, lock: threading.Lock, waiting: Waiting | None, repo
         the hub's reply otherwise.
     """
     with lock:
-        output, found = tail.text(), tail.prompt() if waiting else None
+        output, found, waits = tail.text(), tail.prompt() if waiting else None, tail.waits()
     if waiting is None:
         return {}, cancel_asked(report({"output": output, "code": None, "refused": False}))
     needs, cli = waiting.needs(found)
+    waiting.park.hold(waits or needs is not None)
     if cli:
         return {"cli": cli, "needs_you": needs}, None
     reply = report({"output": output, "code": None, "refused": False, "needs_you": needs})
@@ -1617,8 +1622,8 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
     kind, register = claimed.get("kind"), scripts.register
     if kind == assistant.KIND:
         return assistant.refusal(claimed)
-    if kind == agentrun.KIND:
-        return agentrun.refusal(claimed, trust, time.time())
+    if kind in HEADLESS:
+        return HEADLESS[kind].refusal(claimed, trust, time.time())
     if kind == GITHUB_JOB:
         return UNFORGED if forged.sample is None or forged.gh is None or forged.sources is None else github_refusal(claimed, trust, time.time(), forged)
     if kind == SOURCE_JOB:
@@ -1640,8 +1645,8 @@ def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callab
     kind = claimed.get("kind")
     if kind == assistant.KIND:
         assistant.run(claimed, send)
-    elif kind == agentrun.KIND:
-        agentrun.launch(claimed, scripts.register, host.hub, send, spawn)
+    elif kind in HEADLESS:
+        HEADLESS[kind].launch(claimed, scripts.register, host.hub, send, spawn)
     elif kind == GITHUB_JOB:
         forge(claimed, github_actions.gh_runner(forged.gh), forged, send)
     elif kind == SOURCE_JOB:
@@ -1700,7 +1705,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
     """
     own = rows or Rows(ROWS)
     for job in call(base, "/api/runner/jobs", None)["jobs"]:
-        if not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
+        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
             continue
         try:
             claimed = call(base, f"/api/runner/{job['id']}/claim", {})
@@ -1721,6 +1726,12 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
             finish(claimed, scripts, host, forged, send)
     if rows is None:
         own.join()
+
+
+def cloud_lane(base: str, trust: verifier.Trust, host: Host, forged: Forge, scripts: Scripts) -> cloudlane.Lane:
+    hub = cloudlane.Hub(jobs=lambda: call(base, "/api/runner/jobs", None)["jobs"], claim=lambda job_id: call(base, f"/api/runner/{job_id}/claim", {}), sender=lambda job_id: sender(base, job_id), trust=trust)
+    desk = cloudlane.desk_of(github_actions.gh_runner(forged.gh) if forged.gh else lambda _argv, _stdin: (127, "", UNFORGED), trust.replay, scripts.register and scripts.register.rasci, forged.sample)
+    return cloudlane.Lane(hub, (host.markers, host.drain), desk, cloudlane.Rows(orders=Rows(ORDERS), messages=Rows(1)))
 
 
 def restart(base: str, markers: Path, scope: dict | None = None) -> None:
@@ -1803,6 +1814,11 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     restart(base, host.markers)
     drain.resume(host.drain)
     hub_reset(host)
+    lane = cloud_lane(base, trust, host, forged, scripts)
+    if args.once:
+        lane.once()
+    else:
+        lane.start(args.interval)
     while True:
         if previewed is None or time.monotonic() - previewed >= PREVIEW_SECONDS:
             previewed = time.monotonic()
@@ -1821,8 +1837,10 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
             post_details(base, forged)
         if args.once:
             rows.join()
+            lane.close()
             return 0
-        if paused == drain.SWAPPING and rows.idle() and holds.idle():
+        if paused == drain.SWAPPING and rows.idle() and holds.idle() and lane.idle():
+            lane.close()
             print("runner: no row and no hold left; it restarts on the newly installed code", file=sys.stderr)
             return 0
         time.sleep(args.interval)

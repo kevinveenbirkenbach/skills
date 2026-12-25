@@ -11,7 +11,7 @@ project:
 	@test -n "$(TARGET)" || { echo "usage: make project TARGET=/path/to/repo"; exit 2; }
 	@TARGET="$(TARGET)" bash scripts/install.sh
 
-# Param: REPO the lane checkout the cloud setup line (cloud/setup.sh) passes as "$PWD"; its Makefile's agent-setup target runs after the skills.
+# Param: REPO a checkout whose Makefile's agent-setup target runs after the skills. A cloud environment takes the text cloud/setup.sh prints instead.
 cloud:
 	@test -n "$(REPO)" || { echo "usage: make cloud REPO=/path/to/checkout"; exit 2; }
 	@npx --yes skills experimental_install
@@ -45,8 +45,11 @@ unit: vendor
 test: lint unit
 
 # Param: ONLY test-name substrings to run, e.g. make e2e ONLY="test_match_ test_home_"; E2E_JOBS parallel spec files (default 3).
+# Param: SHARD n/m runs only the n-th of m even parts of the spec files, e.g. make e2e SHARD=2/8 (default: all).
+E2E_SPECS = $(if $(SHARD),$(shell ls tests/e2e/test_*_e2e.py | awk -v shard=$(SHARD) 'BEGIN { split(shard, part, "/") } NR % part[2] == part[1] % part[2]'),tests/e2e)
+
 e2e: vendor
-	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(E2E_JOBS),3) --dist loadfile tests/e2e $(if $(ONLY),-k "$(subst $(space), or ,$(strip $(ONLY)))"); else python3 -m unittest discover -s tests/e2e -p "test_*_e2e.py" $(addprefix -k ,$(ONLY)); fi
+	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(E2E_JOBS),3) --dist loadfile $(E2E_SPECS) $(if $(ONLY),-k "$(subst $(space), or ,$(strip $(ONLY)))"); else python3 -m unittest discover -s tests/e2e -p "test_*_e2e.py" $(addprefix -k ,$(ONLY)); fi
 
 # The whole gate in order: MEDUSA, then the fast tests, then E2E. It stops at a critical finding (security.py exit 1)
 # or any other red step; a score below 100 without a critical (exit 3) goes on, the commit's score gate asks then.

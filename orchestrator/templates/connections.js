@@ -25,21 +25,26 @@ const Connections = (() => {
   const SCRIPT_NONCE = typeof document === "object" && document.currentScript ? document.currentScript.nonce : "";
   const VERIFIER_PURPOSE = "oauth-verifier";
   const UNPAIRED = "no host client is paired: the page sends no secret until your passkey paired the host client's key";
-  const UNPINNED = "This browser has not paired the host client: type the code kvb-orchestrator-connections --code prints into the pairing field first.";
+  const UNPINNED = "This browser has not paired the host client yet: click your picture in the hub, press Link this computer and type the code your terminal shows.";
+  const LINK_FIRST = "Link this computer first, step 1 above.";
+  const START = "Not set up yet. Press Set up, it takes a few short steps.";
   const KEY_CHANGED = "The host key changed since you paired. Pair again.";
   const PIN_KEY = "kvb-host-pin";
   const SECURE = /^https:\/\/[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:\/[A-Za-z0-9._~-]{1,100}){0,8}$/u;
   const ADVICE = [
-    [/no host client is paired/u, "Pair the host client first: it offers its key within a minute, then press Pair with passkey above and compare the fingerprint."],
+    [/no host client is paired|has not paired the host client/u, "Link this computer first: go back to your services and press Link this computer."],
+    [/host key changed/u, "This browser was linked with another key. Go back to your services and press Link this computer again."],
+    [/is not set up|in the Secret Service|no OpenProject url/u, START],
     [/nonce is unknown, spent or expired/u,"This setup expired or was already sent. Press the button again; your passkey signs a fresh one."],
-    [/not signed|passkey|KeePassXC/iu, "Your passkey did not sign. Unlock KeePassXC, then press the button again."],
+    [/refused: no valid operator signature/u, "The host client refused an unsigned change. Start this setup again."],
+    [/not signed|passkey|KeePassXC/iu, "Your passkey did not sign. Unlock KeePassXC, then try again."],
     [/token must be|no credential/iu, "That does not look like a whole token. Copy it again and paste all of it."],
     [/password must be/iu, "The password holds a character that cannot be sent. Type it again."],
     [/url must be|no https base|homeserver/iu, "Type the address starting with https://, for example https://matrix.example."],
     [/account must be|names no Matrix user/iu, "Type your Matrix user name, for example kevin or @kevin:matrix.example."],
-    [/M_FORBIDDEN|HTTP 403/u, "The user name or the password is wrong. Check both and sign in again."],
-    [/refused the stored token|M_UNKNOWN_TOKEN|HTTP 401/u, "The service did not accept the token. Create a new one and paste it."],
-    [/not the one the passkey signed|refused: no valid operator signature/iu, "The host client refused an unsigned change. Start this setup again."],
+    [/oauth\/token: HTTP/u, "OpenProject ended this sign-in. Press Set up and sign in again."],
+    [/M_FORBIDDEN|\/login: HTTP 403/u, "The user name or the password is wrong. Check both and sign in again."],
+    [/refused the stored token|M_UNKNOWN_TOKEN|: HTTP 40[13]/u, "The service did not accept the token. Create a new one and paste it."],
     [/has not reported yet|did not report/iu, "The host client has not answered yet. It runs every minute; if this stays, enable kvb-orchestrator-connections.timer."],
     [/no answer within|did not answer|Failed to fetch|NetworkError/iu, "The hub did not answer. Check that it runs, then press Retry."],
   ];
@@ -72,21 +77,25 @@ const Connections = (() => {
    * @param {Object|null} view /api/connections, null while unread or unreadable.
    * @param {number} now the current epoch in seconds.
    * @param {boolean} failed whether the last read failed.
+   * @param {boolean} linked whether sealingKey() gives this browser a key; without one no service can be set up here.
    * @returns {Array<Object>} one row per service of ROWS: {id, label, glyph, connected (null while unknown), state,
-   * detail, action}; the state is short, the reason waits in detail for the tooltip and the sheet.
+   * detail, next, action}; the state is short, next is the one thing to do about a missing connection in plain words,
+   * the reason waits in detail for the tooltip and the sheet.
    */
-  function rows(view, now, failed) {
+  function rows(view, now, failed, linked) {
     return ROWS.map(([id, label, glyph]) => {
       if (!view) {
-        return {id, label, glyph, connected: null, state: failed ? "Unknown" : "Checking …", detail: "", action: "Set up"};
+        return {id, label, glyph, connected: null, state: failed ? "Unknown" : "Checking …", detail: "", next: "", action: "Set up"};
       }
       if (id === "gravatar") {
         const email = typeof view.gravatar === "string" ? view.gravatar : "";
-        return {id, label, glyph, connected: Boolean(email), state: email ? `Picture of ${email}` : "No e-mail yet", detail: "", action: email ? "Change" : "Set up"};
+        return {id, label, glyph, connected: Boolean(email), state: email ? `Picture of ${email}` : "No e-mail yet", detail: "", next: "", action: email ? "Change" : "Set up"};
       }
       const row = view.services && view.services[id] ? view.services[id] : null;
       const connected = Boolean(row && row.connected);
-      return {id, label, glyph, connected, state: connected ? summary(row, now) : "Not connected", detail: row && !connected ? row.reason || "" : "", action: connected ? "Change" : "Set up"};
+      const detail = row && !connected ? row.reason || "" : "";
+      const next = linked ? advice(detail) || detail || START : LINK_FIRST;
+      return {id, label, glyph, connected, state: connected ? summary(row, now) : "Not connected", detail, next: connected ? "" : next, action: connected ? "Change" : "Set up"};
     });
   }
 
@@ -287,7 +296,7 @@ const Connections = (() => {
    * @param {string} sign the host client's signing key, base64url SPKI DER.
    * @param {string} seal its sealing key.
    * @returns {Promise<string>} the first 128 bits of the sha256 of "sign.seal" in groups of four hex digits, as
-   * hostkey.fingerprint() and kvb-orchestrator-connections --code write it; computed here, never taken from the hub.
+   * hostkey.fingerprint() and linking.py write it; computed here, never taken from the hub.
    */
   async function hostFingerprint(sign, seal) {
     const bytes = await globalThis.crypto.subtle.digest("SHA-256", new TextEncoder().encode(`${sign}.${seal}`));

@@ -1,5 +1,5 @@
   const MACHINE_SCOPES = {queue: {parts: ["bands", "thermal", "nice"], title: "Machine band", tip: "the band, the thermal steps and Jobs nachrangig"},
-    energy: {parts: ["epp"], title: "Energy", tip: "the energy preference"}};
+    energy: {parts: ["epp", "inotify"], title: "Machine", tip: "the energy preference and the inotify watch limit"}};
 
   /**
    * @param {Object} band an entry of MachinePanel.BANDS.
@@ -177,6 +177,35 @@
     return {set, root};
   }
 
+  /**
+   * @returns {Object} {root, set}: the inotify watch limit of 418 decision 3, one dropdown of MachinePanel.watchChoices();
+   * a pick stages it as a number, which Save sends to the hub, which adds the set_inotify card. set(data, value) shows
+   * value, disabled while the hub reports set_inotify not installed, its tooltip saying so.
+   */
+  function machineInotify() {
+    const spec = MachinePanel.INOTIFY;
+    let listed = null;
+    const select = h("select", {class: "mach-select", "aria-label": spec.name, on: {change: (event) => {
+      machineView.now.inotify = Number(event.target.value);
+      machineStaged();
+    }}});
+    const root = h("div", {class: "mach-control", "data-control": "inotify", "aria-label": spec.name},
+      h("span", {class: "mach-name"}, icon(spec.icon), h("span", {class: "mach-label"}, spec.name)), select);
+    const set = (data, value) => {
+      const tip = data.inotify_ready ? spec.tip : spec.missing;
+      const choices = MachinePanel.watchChoices(data).map(String);
+      if (choices.join("\n") !== listed) {
+        listed = choices.join("\n");
+        select.replaceChildren(...choices.map((choice) => h("option", {value: choice}, choice)));
+      }
+      select.value = value === null ? "" : String(value);
+      select.disabled = !data.inotify_ready;
+      select.setAttribute("data-tip", tip);
+      root.setAttribute("data-tip", tip);
+    };
+    return {set, root};
+  }
+
   function machineStaged() {
     const dom = machineView.steer;
     if (dom) {
@@ -186,7 +215,7 @@
 
   /**
    * @param {string} scope a MACHINE_SCOPES key.
-   * @returns {Object} the controls of that scope: {bands?, thermal?, nice?, epp?}, each built once.
+   * @returns {Object} the controls of that scope: {bands?, thermal?, nice?, epp?, inotify?}, each built once.
    */
   function machineParts(scope) {
     const wanted = MACHINE_SCOPES[scope].parts;
@@ -194,7 +223,7 @@
       machineView.now[band.metric] = next;
       machineStaged();
     }));
-    const makers = {bands, thermal: machineThermal, nice: machineNice, epp: machineEpp};
+    const makers = {bands, thermal: machineThermal, nice: machineNice, epp: machineEpp, inotify: machineInotify};
     return Object.fromEntries(wanted.map((part) => [part, makers[part]()]));
   }
 
@@ -215,12 +244,13 @@
     machineView.kept = {};
     if (!dom.parts) {
       dom.parts = machineParts(dom.scope);
-      dom.controls.replaceChildren(...[...(dom.parts.bands || []), dom.parts.thermal, dom.parts.nice, dom.parts.epp].filter(Boolean).map((part) => part.root));
+      dom.controls.replaceChildren(...[...(dom.parts.bands || []), dom.parts.thermal, dom.parts.nice, dom.parts.epp, dom.parts.inotify].filter(Boolean).map((part) => part.root));
     }
     const now = machineView.now;
     const parts = dom.parts;
     (parts.bands || []).forEach((part, index) => part.set(now[MachinePanel.BANDS[index].metric], MachinePanel.top(data, MachinePanel.BANDS[index].metric)));
-    [["thermal", () => parts.thermal.set(data, now)], ["nice", () => parts.nice.set(now.nice)], ["epp", () => parts.epp.set(data, now.epp)]].forEach(([part, set]) => parts[part] && set());
+    [["thermal", () => parts.thermal.set(data, now)], ["nice", () => parts.nice.set(now.nice)], ["epp", () => parts.epp.set(data, now.epp)], ["inotify", () => parts.inotify.set(data, now.inotify)]]
+      .forEach(([part, set]) => parts[part] && set());
     machineStaged();
   }
 
@@ -241,7 +271,7 @@
       }
       return data;
     }
-    return view.now && MachinePanel.changes(view.data, view.now) ? {...view.data, ...MachinePanel.GAUGES.reduce((kept, gauge) => ({...kept, [gauge.key]: data[gauge.key]}), {})} : data;
+    return view.now && MachinePanel.changes(view.data, view.now) ? {...view.data, ...MachinePanel.live(data)} : data;
   }
 
   /**
@@ -289,7 +319,7 @@
 
   /**
    * @param {string} [scope] a MACHINE_SCOPES key: "energy" for the Controls › Machine leaf (313, the energy preference
-   * alone since 334 decision 3), "queue" for Tasks › Queue › Controls (one dual-thumb slider per band, the thermal
+   * since 334 decision 3 and the inotify watch limit of 418), "queue" for Tasks › Queue › Controls (one dual-thumb slider per band, the thermal
    * steps and polls of 410 decision 7 and "Jobs nachrangig").
    * @returns {Element} the panel with its controls and one Save, hidden until a value changed; the queue panel is kept
    * while it stays the one in view, so a queue redraw keeps its staged values.

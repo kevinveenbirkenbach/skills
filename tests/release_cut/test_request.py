@@ -289,11 +289,47 @@ class TestAttestation(Fixture):
         self.assertEqual((code, document["state"]), (0, "green"))
         self.assertIn("skipped", document["reason"])
 
-    def test_rejected_seeds_come_back_as_acceptance_rows(self):
-        self.respond(self.attestation(), 0)
-        code, document = self.run_cut("attest", "--invocations", "4", "--tokens", "120000", "--minutes", "14")
-        self.assertEqual((code, document["state"], document["accepted"]), (0, "green", ROWS))
-        self.assertEqual(self.ran()["argv"][0], "attest")
+    def test_rejected_seeds_come_back_as_acceptance_rows_and_stop_the_release(self):
+        for verdict, exit_code in (("partial", 1), ("pass", 0)):
+            with self.subTest(verdict=verdict):
+                self.respond(self.attestation(verdict=verdict, accepted=ROWS), exit_code)
+                code, document = self.run_cut("attest", "--invocations", "4", "--tokens", "120000", "--minutes", "14")
+                self.assertEqual((code, document["state"], document["accepted"]), (1, "partial", ROWS))
+                self.assertEqual(self.ran()["argv"][0], "attest")
+
+    def test_the_audit_finds_the_pinned_medusa_before_any_other_and_still_the_callers_programs(self):
+        stub("exit/0.sh", self.tmp / "bin" / "medusa")
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertEqual(self.ran()["medusa"], str(self.scanner))
+        self.assertIn(str(self.tmp / "bin"), self.ran()["path"])
+
+    def test_no_program_of_the_audited_repository_reaches_the_audit(self):
+        inside, link = self.repo / ".git" / "tools", self.tmp / "link"
+        stub("exit/0.sh", inside / "bandit")
+        link.symlink_to(inside)
+        self.env["PATH"] = os.pathsep.join([str(inside), str(link), "tools", self.env["PATH"]])
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertFalse({str(inside), str(link), "tools"} & set(self.ran()["path"]))
+
+    def test_a_linked_worktree_keeps_the_programs_of_its_main_checkout_out(self):
+        inside, linked = self.repo / ".git" / "tools", self.tmp / "linked"
+        inside.mkdir()
+        self.git("worktree", "add", "-q", str(linked), "-b", "side")
+        self.env["PATH"] = os.pathsep.join([str(inside), self.env["PATH"]])
+        self.repo = linked
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertNotIn(str(inside), self.ran()["path"])
+
+    def test_a_missing_or_not_executable_pinned_medusa_refuses_the_audit(self):
+        stub("exit/0.sh", self.tmp / "bin" / "medusa")
+        self.respond(self.plan(), 0)
+        for spoil in (lambda: self.scanner.chmod(0o600), self.scanner.unlink):
+            spoil()
+            code, document = self.run_cut("prepare")
+            self.assertEqual((code, document["state"], self.ran()), (1, "refused", None))
 
     def test_a_confirmed_high_finding_blocks(self):
         high = dict(ZERO_SEVERITIES) | {"high": 1}

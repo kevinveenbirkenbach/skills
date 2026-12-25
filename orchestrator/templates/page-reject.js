@@ -99,6 +99,7 @@
   function rejectSheet(card, how) {
     const words = h("textarea", {class: `field match-feedback ${how.field}`.trim(), rows: 6, maxlength: how.limit, "aria-label": how.label, "data-skills": card.repo || "", "data-history": "comment"});
     words.value = how.prefill;
+    const forget = sheetDraft(card.id, words);
     const hints = answerHintLine(words, how.server);
     const subject = how.subject ? RejectSheet.subject(revealed(how.subject[0]), revealed(how.subject[1])) : null;
     const ticked = RejectSheet.preselected(card, HUMAN);
@@ -148,15 +149,16 @@
       const plan = RejectSheet.request(picked);
       closeSheet();
       answerKeep("comment", answerBeyond(how.prefill, picked.text));
-      const done = how.reject(plan.comment, picked.mode);
-      if (plan.messages.length) {
-        Promise.resolve(done).then((sent) => sent !== false && rejectMessages(plan.messages));
-      }
+      const done = Promise.resolve(how.reject(plan.comment, picked.mode)).then((sent) => sent !== false && (!plan.messages.length || rejectMessages(plan.messages)));
+      done.then((sent) => sent && forget());
     }
 
     paint();
     const head = subject ? h("p", {class: "muted reject-subject", title: subject.whole}, subject.line) : null;
     openSheet(how.title, [head, offered.length > 1 ? modes.list : null, words, hints, note, message, why,
-      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), confirm)], false);
+      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", () => {
+        forget();
+        closeSheet();
+      }), confirm)], false);
     words.focus();
   }

@@ -10,7 +10,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
-from . import NAME
+from . import NAME, slowlog, timing
 from .errors import (
     Conflict,
     EngineError,
@@ -46,6 +46,7 @@ class Exchange(BaseHTTPRequestHandler):
     sys_version = ""
     timeout = 60
     mutating = False
+    phases: timing.Phases | None = None
 
     def log_request(self, code: int | str = "-", size: int | str = "-") -> None:
         """Exception: logs the method and the path only, so a query such as
@@ -56,7 +57,19 @@ class Exchange(BaseHTTPRequestHandler):
             size: the body size.
         """
         method, _, target = self.requestline.partition(" ")
-        self.log_message('"%s %s" %s %s', method, urlsplit(target.split(" ")[0]).path, int(code) if isinstance(code, HTTPStatus) else code, size)
+        path = urlsplit(target.split(" ")[0]).path
+        self.log_message('"%s %s" %s %s', method, path, int(code) if isinstance(code, HTTPStatus) else code, size)
+        if self.phases is not None:
+            slowlog.record(self.server.hub.own_state, method, path, int(code), self.phases)
+
+    def parse_request(self) -> bool:
+        self.phases = timing.begin()
+        return super().parse_request()
+
+    def end_headers(self) -> None:
+        if self.phases is not None:
+            self.send_header(timing.HEADER, self.phases.header())
+        super().end_headers()
 
     def send(self, status: HTTPStatus, content_type: str, body: bytes, headers: dict[str, str]) -> None:
         if self.mutating:

@@ -160,7 +160,7 @@
         toast(result.ok ? `${row.agent} unbound` : "Unbind failed", result.ok ? [] : fail(result), result.ok);
         await redraw();
       }, `Unbind ${row.agent}: its key is never taken again; no passkey needed, it only takes rights away`);
-      box.replaceChildren(
+      box.replaceChildren(...[
         h("h3", {}, "Waiting for your passkey"),
         h("ul", {class: "mini caller-pending"}, view.pending.length ? view.pending.map((raw) => h("li", {class: "row", "data-caller": raw.fingerprint},
           h("span", {}, `${raw.agent} · key `, h("code", {}, raw.fingerprint), raw.replaces ? [" ", replacedKey(raw.replaces)] : null, raw.contested ? ` · ${askedAgo(raw.contested)}` : null),
@@ -168,7 +168,7 @@
         bindAll,
         h("h3", {}, "Bound"),
         h("ul", {class: "mini caller-bound"}, view.bound.length ? view.bound.map((row) => h("li", {class: "row", "data-caller": row.fingerprint},
-          h("span", {}, `${row.agent} · key `, h("code", {}, row.fingerprint)), h("span", {class: "spacer"}), unbind(row))) : h("li", {class: "muted"}, "No session is bound.")));
+          h("span", {}, `${row.agent} · key `, h("code", {}, row.fingerprint)), h("span", {class: "spacer"}), unbind(row))) : h("li", {class: "muted"}, "No session is bound."))].filter(Boolean));
     };
     const sheet = h("details", {class: "principal-sheet caller-sheet"}, h("summary", {}, "Agent sessions …"), box);
     sheet.addEventListener("toggle", () => {

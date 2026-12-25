@@ -4,9 +4,11 @@ Args:
     --skills DIR: the first-party skills; one joins when its SKILL.md
         frontmatter carries metadata cloud: true.
     --third DIR: the third-party skills skills-lock.json restored; the ones
-        cloud.json names join.
+        cloud.json names join. Without it none does.
     --config FILE: cloud.json, {"third_party": [skill names], "exclude":
-        [skill/relative/path, ...]}.
+        [skill/relative/path, ...], "carry": [files of laptop-only skills a
+        cloud skill loads], "allow": {skill/relative/path: [rules that file
+        may break]}}.
     --contract FILE: the cloud lane contract, written byte for byte to
         HOME/.claude/CLAUDE.md.
     --home DIR: the home whose .claude/skills receives the set.
@@ -14,8 +16,9 @@ Args:
 Exit codes:
     1 refused: one line per finding names the skill, the rule and the file;
         nothing is installed.
-    2 a skill cloud.json names is missing, or an exclusion matches no file
-        of the set.
+    2 a skill or file cloud.json names is missing, an exclusion matches no
+        file of the set, or an allowance names a rule its file does not
+        break.
 """
 
 from __future__ import annotations
@@ -25,6 +28,7 @@ import json
 import re
 import shutil
 import sys
+from collections import defaultdict
 from pathlib import Path
 
 KEYS = {"name", "description", "license", "compatibility", "metadata", "allowed-tools"}
@@ -150,6 +154,44 @@ def planned(skills: list[Path], exclude: list[str]) -> dict[Path, list[Path]]:
     return plan
 
 
+def carried(skills: Path, names: list[str], plan: dict[Path, list[Path]]) -> dict[Path, list[Path]]:
+    """Returns:
+        Per laptop-only skill the files of it that come along. It stays no
+        skill in the cloud, for its SKILL.md is not among them.
+
+    Raises:
+        LookupError: a file is missing or comes with its skill already.
+    """
+    paths = [Path(name) for name in names]
+    wrong = [path.as_posix() for path in paths if not (skills / path).is_file() or skills / path.parts[0] in plan or path.name == "SKILL.md"]
+    if wrong:
+        raise LookupError(f"cloud.json carries {', '.join(wrong)}: missing, a SKILL.md or part of a cloud skill")
+    found = defaultdict(list)
+    for path in paths:
+        found[skills / path.parts[0]].append(path.relative_to(path.parts[0]))
+    return dict(found)
+
+
+def refusals(plan: dict[Path, list[Path]], ours: Path, allow: dict[str, list[str]]) -> list[str]:
+    """Args:
+        plan: each skill with the files it installs.
+        ours: the folder of the first-party skills.
+        allow: per skill/relative/path the rules cloud.json lets it break.
+
+    Returns:
+        One line per rule a file breaks without an allowance.
+
+    Raises:
+        LookupError: an allowance names a rule its file does not break.
+    """
+    broken = [(skill.name, relative.as_posix(), rule) for skill, paths in plan.items() for relative in paths for rule in findings(skill, relative, skill.parent == ours)]
+    allowed = {(*name.split("/", 1), rule) for name, rules in allow.items() for rule in rules}
+    stale = sorted(allowed - set(broken))
+    if stale:
+        raise LookupError("cloud.json allows " + ", ".join(f"{rule} in {name}/{relative}" for name, relative, rule in stale) + ", which that file does not break")
+    return [f"cloud: refused {name}: {rule} in {relative}" for name, relative, rule in broken if (name, relative, rule) not in allowed]
+
+
 def installed(plan: dict[Path, list[Path]], target: Path) -> None:
     for skill, paths in plan.items():
         destination = target / skill.name
@@ -164,22 +206,23 @@ def installed(plan: dict[Path, list[Path]], target: Path) -> None:
 
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description="Install the cloud skill set and the cloud lane contract.")
-    for flag in ("--skills", "--third", "--config", "--contract", "--home"):
+    for flag in ("--skills", "--config", "--contract", "--home"):
         parser.add_argument(flag, required=True, type=Path)
+    parser.add_argument("--third", type=Path)
     args = parser.parse_args(argv)
     config = json.loads(args.config.read_text(encoding="utf-8"))
     try:
-        plan = planned(chosen(args.skills, args.third, config["third_party"]), config["exclude"])
+        plan = planned(chosen(args.skills, args.third, config["third_party"] if args.third else []), config["exclude"])
+        extra = carried(args.skills, config["carry"], plan)
+        refused = refusals({**plan, **extra}, args.skills, config["allow"])
     except LookupError as error:
         print(f"cloud: {error}", file=sys.stderr)
         return 2
-    refused = [f"cloud: refused {skill.name}: {rule} in {relative}" for skill, paths in plan.items() for relative in paths
-               for rule in findings(skill, relative, skill.parent == args.skills)]
     if refused:
         print("\n".join(refused), file=sys.stderr)
         return 1
     claude = args.home / ".claude"
-    installed(plan, claude / "skills")
+    installed({**plan, **extra}, claude / "skills")
     contract = claude / "CLAUDE.md"
     contract.unlink(missing_ok=True)
     shutil.copyfile(args.contract, contract)

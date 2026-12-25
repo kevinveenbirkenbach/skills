@@ -50,7 +50,7 @@
   function matchLead(card) {
     const lines = (card.message || "").split("\n");
     const body = card.kind === "commit" && [card.title, card.title_full].includes(lines[0].trim()) ? lines.slice(1).join("\n").replace(/^\s*\n/, "") : card.message;
-    return [h("h2", {class: "match-title"}, revealed(card.title_full || card.title)),
+    return [h("h2", {class: "match-title"}, (card.kind === "decision" ? revealedLines : revealed)(card.title_full || card.title)),
       card.kind === "commit" && body ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(body)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null];
   }

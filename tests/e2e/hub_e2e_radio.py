@@ -45,6 +45,7 @@ CALL = """(async () => {@HELPERS@
   field.value = "E2E call ping";
   field.dispatchEvent(new Event("input", {bubbles: true}));
   document.querySelector('#popup button[type="submit"]').click();
+  await wholeEntry(await untilPaged(() => all("#main .entry").find((row) => row.textContent.includes("E2E call ping")), 20000));
   const entry = await until(() => all("#main .entry").find((row) => row.textContent.includes("E2E call ping") && row.querySelector('.reader[data-acked="true"] .ack')), 20000);
   const read = all("#main .entry .pill").filter((pill) => text(pill) === "Read").length;
   return {to: text(someone), receipt: entry ? entry.querySelector('.reader[data-acked="true"]').title : null, read, sent: all("#main .entry").filter((row) => row.textContent.includes("E2E call ping")).length};
@@ -272,6 +273,7 @@ PTT_HOLD = """(async () => {@HELPERS@@SPOT_OPEN@@PTT_KIT@
     ptt.click();
   });
   const sent = await until(() => toasts().find((toast) => !before.has(toast) && toast.startsWith("Call to")), 60000);
+  await until(() => field.value === "", 5000);
   await sleep(300);
   return {
     channels: all("option", channel).map((option) => option.value),

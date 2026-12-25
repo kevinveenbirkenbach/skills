@@ -27,12 +27,14 @@ TILE = """
 PIN = """(async () => {@HELPERS@@TILE@
   await screenShown(8000);
   await ViewStore.update("home.pins", () => []);
-  const inner = await until(() => document.querySelector('#main [data-panel="stream/queue"] [data-area="Queue cards"]'), 10000);
-  if (!inner) {
+  const cards = () => document.querySelector('#main [data-panel="stream/queue"] [data-area="Queue cards"]');
+  const found = await until(cards, 10000);
+  if (!found) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  inner.scrollIntoView({block: "center"});
+  found.scrollIntoView({block: "center"});
   await sleep(200);
+  const inner = await until(cards, 3000);
   const box = inner.getBoundingClientRect();
   inner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(box.left + 2), clientY: Math.round(box.top + 2)}));
   const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);

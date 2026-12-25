@@ -22,15 +22,15 @@ PAIR_ROUTE = "/api/host/pair"
 PAIR_ACTIONS = {PAIR_SIGN: "sign_pairing", PAIR_ROUTE: "confirm_pairing"}
 HOST_FILE = "host-client.json"
 OFFERS_LIMIT = 256
-OFFER_SECONDS = 600
+OFFER_SECONDS = hostkey.OFFER_SECONDS
 SEEN_LIMIT = 4096
 OFFER_SEEN_LIMIT = 4096
 SENT = "the request was sent before: each signed request is taken once"
 CROWDED = "too many signed host key offers within two minutes: the host client offers again within a minute"
 BEFORE_START = f"the hub restarted: it takes requests stamped more than {hostkey.WINDOW} seconds after its start only; sign this one again with a new time and nonce once that passed"
-NO_OFFER = "host key: no host client offered this code within ten minutes; type the code kvb-orchestrator-connections --code prints"
+NO_OFFER = "host key: no computer offered this code within ten minutes; type the code your terminal shows, Enter there makes a new one"
 FULL = "host key: too many offers wait for a code; offer again in a few minutes"
-UNPAIRED = "no host client is paired: run kvb-orchestrator-connections --code, type the code it prints into the account popup and pair it with your passkey; until then the hub takes no secret"
+UNPAIRED = "no host client is paired: click your picture in the hub and press Link this computer; until then the hub takes no secret"
 PAIR_AUDIT = "host.pair"
 
 
@@ -233,10 +233,12 @@ class HostPairing:
                 code the host client printed, never the code.
 
         Returns:
-            {paired, fingerprint}: the key pair waits OFFER_SECONDS for the
-            operator to type its code and sign with the passkey; an offer
-            changes nothing that is paired. A v1 offer of the signing key
-            paired with a post-quantum one is refused (V1_AFTER_V2).
+            {paired, fingerprint}, paired whether the hub holds this very
+            pairing already: the key pair waits OFFER_SECONDS for the
+            operator to type its code and sign with the passkey, a paired
+            one too, since each browser pins the key it paired itself; an
+            offer changes nothing that is paired. A v1 offer of the signing
+            key paired with a post-quantum one is refused (V1_AFTER_V2).
         """
         payload = decode(body)
         expect(payload, ("sign", "seal", "salt", "commit"))
@@ -252,12 +254,10 @@ class HostPairing:
         if refusal:
             raise Unsigned(f"forbidden: {refusal}")
         paired = self.paired_host()
-        if paired == item:
-            return {"paired": True, "fingerprint": item["fingerprint"]}
         if paired and paired["sign"] == item["sign"] and hostkey.seal_version(item["seal"]) < hostkey.seal_version(paired["seal"]):
             raise ToolError(f"host key: {hostkey.V1_AFTER_V2}")
         self.host_desk.offer(item, payload["commit"], payload["salt"], time.time())
-        return {"paired": False, "fingerprint": item["fingerprint"]}
+        return {"paired": paired == item, "fingerprint": item["fingerprint"]}
 
     def offered_item(self, payload: dict) -> dict:
         item = self.host_desk.offered(payload["code"], time.time())

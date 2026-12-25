@@ -80,13 +80,13 @@
     }}});
     const start = h("button", {type: "button", class: "btn primary small", "data-agent-start-send": shown.task, disabled: Boolean(shown.reason), ...named("Start with passkey", "Your passkey signs the task, worktree, prompt digest, runtime, profile and caps shown here"),
       on: {click: () => sendAgentStart(shown)}}, "🔑 Start");
-    body.replaceChildren(
+    body.replaceChildren(...[
       agentStartFacts(shown),
       h("label", {class: "stack"}, "Note", note),
       shown.prompt ? h("pre", {class: "notes agent-start-prompt", "data-agent-prompt": ""}, String(shown.prompt).split("\n").map(revealed).join("\n")) : null,
       shown.reason ? h("p", {class: "agent-start-reason", role: "alert", "data-reason": ""}, icon("bi-slash-circle"), ` ${revealed(shown.reason)}`) : null,
       shown.running ? agentRunningLine(shown.running) : null,
-      h("div", {class: "actions"}, start));
+      h("div", {class: "actions"}, start)].filter(Boolean));
   }
 
   /**

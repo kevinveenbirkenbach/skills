@@ -9,7 +9,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import ASK, HUB, OPTIONS, key, signing
-from kvb_orchestrator import batches, choosing, messaging, skill_scripts
+from kvb_orchestrator import approving, batches, choosing, messaging, skill_scripts
 
 REQUEST = "send me your open decisions as choices"
 DOCUMENTS = [{"path": "docs/206.md", "text": "# 206\n"}]
@@ -199,17 +199,28 @@ class TestHubChoices(HubCase):
         found = self.check(message_id, answer["text"], "Stage")["structuredContent"]
         self.assertEqual((found["match"], found["text"]), (True, answer["text"]))
 
-    def test_an_answer_signed_by_no_pinned_key_decides_nothing_and_sends_nothing(self):
+    def test_an_answer_signed_by_no_pinned_key_is_refused_on_receipt_and_sends_nothing(self):
         self.pin()
         decision_id, _ = self.decide("Pick a name?")
         entry = self.entry("decision", decision_id, "Wait", "")
         stranger = key(-7, "stranger").proof(self.prepare([entry])["payload"], self.origin)
-        with mock.patch.object(batches, "UNDO", 0.05):
-            self.assertEqual(self.approve([entry], stranger)[0], 202)
-            self.settle(lambda: any(row["text"].startswith("failed: not signed") for row in self.events("kinds=approval")["events"]))
+        self.assertEqual(self.approve([entry], stranger)[:3:2], (400, b"not signed: the signing key is not pinned\n"))
         state = self.tool("decision_wait", {"id": decision_id, "timeout_seconds": 0})["structuredContent"]
         self.assertEqual((state["status"], state["message"], state["answer"]), ("pending", None, None))
         self.assertEqual((self.scripts.calls, self.httpd.hub.messages.listed()), ([], []))
+
+    def test_a_batch_the_hub_settles_after_its_signature_expired_still_answers(self):
+        signer = self.pin()
+        decision_id, answer = self.decide("Pick a name?")
+        entry = self.entry("decision", decision_id, "Wait", "")
+        proof = signer.proof(self.prepare([entry])["payload"], self.origin)
+        late = mock.Mock(time=lambda: time.time() + signing.LIFETIME + 60)
+        with mock.patch.object(batches, "UNDO", 0.3):
+            self.assertEqual(self.approve([entry], proof)[0], 202)
+            with mock.patch.object(approving, "time", late):
+                self.settle(lambda: self.choice(decision_id) == "Wait")
+        state = self.tool("decision_wait", {"id": decision_id, "timeout_seconds": 0})["structuredContent"]
+        self.assertEqual((state["status"], state["answer"]), ("decided", answer["text"]))
 
     def test_the_tasks_feed_lists_every_kind_that_waits_on_the_operator_and_no_choices_column(self):
         self.create_ask(ASK)

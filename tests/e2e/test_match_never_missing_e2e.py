@@ -76,7 +76,11 @@ BADGE = """(async () => {@HELPERS@
 DIFF = """(async () => {@HELPERS@
   const listed = (await (await fetch("/api/match", {cache: "no-store"})).json()).cards;
   const loads = performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname + new URL(entry.name).search);
-  const card = await until(() => document.querySelector("#main .match-card.front"), 10000);
+  const front = (kind) => document.querySelector(`#main .match-card.front[data-card^="${kind}:"]`);
+  if (await until(() => front("ask"), 10000)) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "s", bubbles: true, cancelable: true}));
+  }
+  const card = await until(() => front("review"), 10000);
   await sleep(500);
   const shown = (performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname + new URL(entry.name).search)).filter((path) => path.startsWith("/api/match/diff"));
   return {texts: listed.flatMap((one) => (one.files || []).filter((file) => "patch" in file || "content" in file)).length, loadsBefore: loads.filter((path) => path.startsWith("/api/match/diff")).length,

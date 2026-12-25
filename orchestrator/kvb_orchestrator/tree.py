@@ -20,6 +20,7 @@ INVALID = "invalid"
 TREE_HEARTBEAT = "tree-heartbeat"
 GC_SKILL = "kvb-pkgmgr-gc"
 GC_COMPOSE_DOWN = ("docker", "compose", "-p", "{project}", "down", "-v", "--remove-orphans")
+GC_VOLUMES = "volumes:"
 LOCAL_PLAN = "local-plan.json"
 
 
@@ -117,6 +118,27 @@ def local_upstreams(items: list[dict]) -> dict[str, str]:
     return found
 
 
+def gc_lines(item: dict) -> list[str]:
+    """Returns:
+        What branch gc would do instead of the cleanup for an item with a
+        worktree.
+    """
+    lines = [held_by(item["worktree"]), f"branch gc would remove the worktree {item['worktree']} and the local branch {item['branch']}"]
+    for name in item["compose_projects"]:
+        emptied = f"{GC_VOLUMES}{name}" in item["actions"]
+        down = " ".join(part for part in GC_COMPOSE_DOWN if emptied or part != "-v").format(project=name)
+        lines.append(f"branch gc would run {down}, which {'deletes' if emptied else 'keeps'} the volumes of {name}")
+    return lines + [f"branch gc would remove the image {name}" for name in item["images"]]
+
+
+def action_line(item: dict, action: str) -> str:
+    if action == "local-branch":
+        return f"deletes the local branch {item['branch']}"
+    if action.startswith("remote"):
+        return f"stays: {action} (local only; the host refuses a plan that deletes it)"
+    return action
+
+
 def dry_run(item: dict, kept: str) -> list[str]:
     """Args:
         item: one tree item.
@@ -129,32 +151,18 @@ def dry_run(item: dict, kept: str) -> list[str]:
         remote branch stays, the runner refuses a plan that deletes one. A
         branch held by a worktree it skips, and one the `--local` dry run
         keeps or has not planned it does not delete; their lines name what
-        branch gc would do instead, its `docker compose down -v` deleting
-        the stack's volumes.
+        branch gc would do instead, and whether its `docker compose down`
+        deletes the stack's volumes: only when the plan names them with
+        GC_VOLUMES.
     """
     tip = (item["local_sha"] or item["head"] or "")[:12]
     merged = f", merged by {item['merged_by']}" if item["merged_by"] else ""
     lines = [f"{item['branch']} @ {tip}: {item['state']}{merged}"]
     if item["worktree"]:
-        lines.append(held_by(item["worktree"]))
-        lines.append(f"branch gc would remove the worktree {item['worktree']} and the local branch {item['branch']}")
-        for name in item["compose_projects"]:
-            down = " ".join(GC_COMPOSE_DOWN).format(project=name)
-            lines.append(f"branch gc would run {down}, which deletes the volumes of {name}")
-        lines += [f"branch gc would remove the image {name}" for name in item["images"]]
-        return lines
+        return lines + gc_lines(item)
     if kept:
-        lines.append(kept)
-        lines += [f"branch gc would delete the local branch {item['branch']}" if action == "local-branch" else f"branch gc would delete {action}" for action in item["actions"]]
-        return lines
-    for action in item["actions"]:
-        if action == "local-branch":
-            lines.append(f"deletes the local branch {item['branch']}")
-        elif action.startswith("remote"):
-            lines.append(f"stays: {action} (local only; the host refuses a plan that deletes it)")
-        else:
-            lines.append(action)
-    return lines
+        return [*lines, kept, *(f"branch gc would delete the local branch {item['branch']}" if action == "local-branch" else f"branch gc would delete {action}" for action in item["actions"])]
+    return lines + [action_line(item, action) for action in item["actions"]]
 
 
 def branch(item: dict, path: str, default: object, planned: dict | None, upstream_of: str, stale: str) -> dict:
@@ -255,6 +263,15 @@ def read_tree(path: Path) -> dict:
 
 def inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(f"{folder.rstrip('/')}/")
+
+
+def prefixes(path: str) -> set[str]:
+    """Returns:
+        path and every folder above it, without a trailing slash: path lies
+        inside() a folder when the folder, stripped of trailing slashes, is
+        one of them.
+    """
+    return {path, *(path[:at] for at, char in enumerate(path) if char == "/")}
 
 
 def owns(row: dict, path: str, name: str) -> bool:

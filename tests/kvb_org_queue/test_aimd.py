@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import unittest
 
 from kvb_org_queue import support as fixtures
@@ -130,32 +131,32 @@ class TestLearnedSizes(unittest.TestCase):
     def learn(self, rows: list[dict]) -> tuple[dict, dict]:
         return self.history.learn(rows, NOW, {"load_limits": {"mem_percent": 80, "cpu_percent": 90}})
 
-    def test_the_margin_grows_by_the_overshoot_shrinks_slowly_and_stays_between_1_and_2(self):
-        margin, booked = self.history.margin, {"ram": 10, "cpu": 100}
+    def test_the_margin_grows_by_the_overshoot_shrinks_by_the_undershoot_and_stays_between_1_and_2(self):
+        margin, booked = functools.partial(self.history.margin, resource="ram"), {"ram": 10, "cpu": 100}
         self.assertEqual(margin([peak(1, 12, 30, predicted=booked)]), 1.2)
-        self.assertAlmostEqual(margin([peak(1, 12, 30, predicted=booked), peak(2, 5, 30, predicted=booked)]), 1.15)
-        self.assertAlmostEqual(margin([peak(2, 5, 30, predicted=booked), peak(1, 12, 30, predicted=booked)]), 1.15)
+        self.assertAlmostEqual(margin([peak(1, 18, 30, predicted=booked), peak(2, 7.5, 30, predicted=booked)]), 1.35)
+        self.assertAlmostEqual(margin([peak(2, 7.5, 30, predicted=booked), peak(1, 18, 30, predicted=booked)]), 1.35)
         self.assertEqual(margin([peak(1, 40, 30, predicted=booked)]), 2.0)
         self.assertEqual(margin([peak(n, 5, 30, predicted=booked) for n in range(3)]), 1.0)
         self.assertEqual(margin([peak(1, 30, 30, predicted={"ram": 10, "cpu": 20})]), 2.0)
         self.assertEqual(margin([peak(1, 40, 30), peak(2, 40, 30, predicted={"ram": 0, "cpu": True})]), 1.0)
-        shrunk = [peak(1, 20, 30, predicted=booked), *(peak(n + 2, 5, 30, predicted=booked) for n in range(4))]
-        self.assertAlmostEqual(margin(shrunk), 1.8)
+        shrunk = [peak(1, 20, 30, predicted=booked), peak(2, 7.5, 30, predicted=booked)]
+        self.assertAlmostEqual(margin(shrunk), 1.5)
 
     def test_the_footprint_is_the_p95_of_the_peaks_times_the_learned_margin_cpu_at_most_1_2_and_the_band_refuses_it(self):
         shares = (5, 5, 10, 15, 15)
         plain = [peak(n, ram, 30) for n, ram in enumerate(shares)]
         signatures, kinds = self.learn(plain)
         self.assertEqual(self.history.footprint("test", ("make test",), signatures, kinds), {"ram": 15, "cpu": 30})
-        predicted = [{"ram": 10, "cpu": 100}] * 4 + [{"ram": 15, "cpu": 100}]
+        predicted = [{"ram": 10, "cpu": 20}] * 4 + [{"ram": 15, "cpu": 20}]
         taught = [{**row, "predicted": booked} for row, booked in zip(plain, predicted)]
         signatures, kinds = self.learn(taught)
-        self.assertAlmostEqual(signatures["test", "make test"]["margin"], 1.45)
+        self.assertAlmostEqual(signatures["test", "make test"]["margin"], 1.5)
         share = self.history.footprint("test", ("make test",), signatures, kinds)
-        self.assertAlmostEqual(share["ram"], 21.75)
+        self.assertAlmostEqual(share["ram"], 22.5)
         self.assertAlmostEqual(share["cpu"], 36.0)
         running, waiting = fixtures.job(1, status="active"), fixtures.job(2, task="work/b", workdir="/b")
-        rules = {**fixtures.BASE, "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
+        rules = {**fixtures.BASE, "order": self.queue.order_rule({}), "band": {**BAND, "target": {"ram": 70.0, "cpu": 90.0}}, "load": {"ram": 50.0, "cpu": 20.0}}
         verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": share}}))[0]
         self.assertEqual(verdicts, {"j2": "would reach 72 % RAM > target 70.0 %"})
         verdicts = self.queue.evaluate([running, waiting], self.queue.Pass(**{**rules, "footprints": {"j1": {"ram": 0, "cpu": 0}, "j2": {"ram": 15, "cpu": 30}}}))[0]

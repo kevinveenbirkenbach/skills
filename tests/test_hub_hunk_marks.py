@@ -5,13 +5,15 @@ import json
 import shutil
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import HUB, PAGE
-from kvb_orchestrator import handler, records, seen
+from hub_support import HUB, PAGE, iso
+from kvb_orchestrator import handler, ledger, records, seen
+from kvb_orchestrator.clientload import limits
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.handler import MARKS_ROUTE as ROUTE
 from kvb_orchestrator.seen import OPERATOR, SEEN, HunkMarks, SeenHunks, hunk_hashes
@@ -119,6 +121,39 @@ class TestHunkMarks(StoreCase):
                 self.store.mark(OPERATOR, f"review:{card}", digests(10**7 + card * seen.OPENED_ASK, seen.OPENED_ASK), "flag", [])
         self.assertGreater(sum(len(entry["verdicts"]) for entry in self.kept().values()), seen.MARKS_KEPT)
 
+    def test_a_card_without_marks_takes_those_of_its_newest_marked_version_once(self):
+        self.store.mark(OPERATOR, "review:1", OLD, "flag", [])
+        self.store.mark(OPERATOR, "review:2", OLD, "fine", [])
+        self.store.mark(OPERATOR, "review:2", OLD, SEEN, [])
+        self.store.inherit(OPERATOR, "review:4", lambda: {card: set(OLD) for card in ("review:3", "review:2", "review:1")})
+        self.assertEqual(self.store.mark(OPERATOR, "review:4", [], SEEN, NEW), {"seen": NEW[:1], "verdicts": {NEW[0]: "fine"}})
+        self.store.mark(OPERATOR, "review:4", OLD, "", [])
+        self.store.inherit(OPERATOR, "review:4", lambda: self.fail("a card with marks asks for no earlier version"))
+        self.assertEqual(SeenHunks(self.file).marks.mark(OPERATOR, "review:4", [], SEEN, OLD), {"seen": OLD, "verdicts": {}})
+        self.assertEqual(self.store.mark(OPERATOR, "review:2", [], SEEN, OLD)["verdicts"], dict.fromkeys(OLD, "fine"))
+
+    def test_another_operator_inherits_nothing_and_a_card_without_a_marked_version_writes_nothing(self):
+        self.store.mark(OPERATOR, "review:1", OLD, "fine", [])
+        with mock.patch.object(seen, "write_atomic", wraps=seen.write_atomic) as written:
+            self.store.inherit("someone-else", "review:2", lambda: {"review:1": set(OLD)})
+            self.store.inherit(OPERATOR, "review:2", dict)
+            self.store.inherit(OPERATOR, "review:2", lambda: {"review:1": set(OTHER)})
+        self.assertEqual((written.call_count, sorted(self.kept())), (0, [seen.marks_key(OPERATOR, "review:1")]))
+
+    def test_a_card_inherits_only_the_hashes_of_its_own_hunks(self):
+        self.store.mark(OPERATOR, "review:1", OLD, SEEN, [])
+        self.store.mark(OPERATOR, "review:1", OLD, "fine", [])
+        self.store.inherit(OPERATOR, "review:2", lambda: {"review:1": set(NEW)})
+        self.assertEqual({name: value for name, value in self.kept()[seen.marks_key(OPERATOR, "review:2")].items() if name != "at"}, {"seen": NEW[:1], "verdicts": {NEW[0]: "fine"}})
+
+    def test_a_file_that_can_change_under_the_same_hash_is_not_whole(self):
+        binary = f"binary changed, 12 bytes, sha256 {'a' * 64}"
+        diff = [{"path": path, "status": "M", "mode": "100644", "additions": 1, "deletions": 1, "patch": text, "note": note} for path, text, note in (
+            ("a.py", patch("-a\n+b"), ""), ("b.png", "", binary), ("c.py", patch("-a\n+b"), limits.MASKED), ("d.bin", "", limits.EXTERNAL), ("e.txt", "", limits.WITHHELD), ("f.txt", "", limits.OVER_DIFF), ("g.py", "", ""))]
+        diff.append({"path": "h.py", "from": "old.py", "status": "R", "mode": "100644", "additions": 0, "deletions": 0, "patch": "", "note": ""})
+        hunks = seen.hunks_of(diff)
+        self.assertEqual(seen.whole_hunks(diff), {*hunks["a.py"], *hunks["b.png"]})
+
     def test_a_malformed_card_verdict_or_hash_is_refused(self):
         for card, record, verdict in (("", OTHER, SEEN), ("review 1", OTHER, SEEN), ("review:1", OTHER, "approved"), ("review:1", ["abc"], SEEN), ("review:1", "x" * 64, SEEN)):
             with self.subTest(card=card, verdict=verdict), self.assertRaises(ToolError):
@@ -146,13 +181,44 @@ class TestVerdictsBack(unittest.TestCase):
 
 
 def review(case: HubCase, browse) -> dict:
-    result = case.tool("review_request", {**case.arguments("feat: marks", "", case.page("marks.html", PAGE)), **case.branched("feature/marks"), "agent": "Skills", "diff": [
-        {"path": "app.py", "status": "M", "mode": "100644", "additions": 2, "deletions": 2, "patch": patch("-a\n+b", "-c\n+d"), "note": ""},
-    ]})
+    return sent(case, browse, "feature/marks", 0)
+
+
+def sent(case: HubCase, browse, branch: str, age: float) -> dict:
+    return listed(case, browse, requested(case, branch, "", ""), age)
+
+
+def listed(case: HubCase, browse, arguments: dict, age: float) -> dict:
+    """Args:
+        case: the hub test that sends the card.
+        browse: its GET for a method and a path.
+        arguments: the requested() of the card.
+        age: how many seconds ago it was sent.
+
+    Returns:
+        The commit card as /api/match lists it.
+    """
+    with mock.patch.object(ledger, "stamp", return_value=iso(time.time() - age)):
+        result = case.tool("review_request", arguments)
     case.assertFalse(result["isError"], result)
     status, _, body = browse("GET", "/api/match")
     case.assertEqual(status, 200, body)
     return next(card for card in json.loads(body)["cards"] if card["id"] == f"review:{result['structuredContent']['id']}")
+
+
+def requested(case: HubCase, branch: str, tree: str, note: str) -> dict:
+    """Args:
+        case: the hub test that sends the card.
+        branch: the branch the card commits on.
+        tree: its staged tree, "" for the one every card of the case has.
+        note: the note of its second file, "" for a card of one file.
+
+    Returns:
+        The review_request arguments of the card.
+    """
+    files = [{"path": "app.py", "status": "M", "mode": "100644", "additions": 2, "deletions": 2, "patch": patch("-a\n+b", "-c\n+d"), "note": ""}]
+    files += [{"path": "big.bin", "status": "M", "mode": "100644", "additions": 0, "deletions": 0, "patch": "", "note": note}] if note else []
+    return {**case.arguments("feat: marks", "", case.page("marks.html", PAGE)), **case.branched(branch), "agent": "Skills", "diff": files, **({"tree": tree} if tree else {})}
 
 
 class TestMarksThroughTheHub(HubCase):
@@ -166,6 +232,23 @@ class TestMarksThroughTheHub(HubCase):
         self.assertEqual(self.marks({"card": card["id"], "record": hashes, "verdict": SEEN, "ask": []}, self.guard(self.host)), (200, {"seen": [], "verdicts": {}}))
         self.assertEqual(self.marks({"card": card["id"], "record": hashes, "verdict": "flag", "ask": hashes}, self.guard(self.host)), (200, {"seen": hashes, "verdicts": dict.fromkeys(hashes, "flag")}))
         self.assertEqual(self.marks({"card": "review:other", "record": [], "verdict": SEEN, "ask": hashes}, self.guard(self.host)), (200, {"seen": [], "verdicts": {}}))
+
+    def test_a_card_sent_again_for_its_branch_brings_the_marks_back_and_another_branch_does_not(self):
+        cards = [sent(self, lambda method, path: self.get(path), branch, age) for branch, age in (("feature/marks", 30), ("feature/marks", 20), ("feature/else", 10))]
+        hashes = cards[0]["hunks"]["app.py"]
+        self.marks({"card": cards[0]["id"], "record": hashes, "verdict": "fine", "ask": []}, self.guard(self.host))
+        asked = [self.marks({"card": card["id"], "record": [], "verdict": SEEN, "ask": hashes}, self.guard(self.host))[1]["verdicts"] for card in cards]
+        self.assertEqual(asked, [dict.fromkeys(hashes, "fine"), dict.fromkeys(hashes, "fine"), {}])
+
+    def test_a_file_nobody_could_read_keeps_its_mark_only_while_the_content_is_the_very_same(self):
+        def version(tree: str, age: float) -> dict:
+            return listed(self, lambda method, path: self.get(path), requested(self, "feature/marks", tree, limits.EXTERNAL), age)
+
+        first = version("a" * 40, 30)
+        hashes = [value for path in ("app.py", "big.bin") for value in first["hunks"][path]]
+        self.marks({"card": first["id"], "record": hashes, "verdict": "fine", "ask": []}, self.guard(self.host))
+        asked = [self.marks({"card": version(tree, age)["id"], "record": [], "verdict": SEEN, "ask": hashes}, self.guard(self.host))[1]["verdicts"] for tree, age in (("a" * 40, 20), ("b" * 40, 10))]
+        self.assertEqual(asked, [dict.fromkeys(hashes, "fine"), dict.fromkeys(first["hunks"]["app.py"], "fine")])
 
     def test_negative_control_a_post_without_the_host_guard_or_from_a_foreign_origin_is_refused_and_stores_nothing(self):
         payload = {"card": "review:1", "record": OTHER, "verdict": SEEN, "ask": []}

@@ -161,6 +161,12 @@ class TestRetarget(unittest.TestCase):
         self.assertEqual(corespan.retarget([pid], [0, 1], [0, 1]), 1)
         self.assertEqual([sorted(os.sched_getaffinity(wide)), sorted(os.sched_getaffinity(narrow))], [[0, 1], [1]])
 
+    def test_a_job_that_gave_back_every_core_runs_on_where_it_was_and_later_takes_the_whole_new_pin(self):
+        corespan, (pid, *tids) = self.threads([[0, 1], [0, 1]])
+        for previous, given, moved, runs_on in (([0, 1], [], 0, [0, 1]), ([], [0, 1, 2], 2, [0, 1, 2])):
+            self.assertEqual(corespan.retarget([pid], previous, given), moved)
+            self.assertEqual([sorted(os.sched_getaffinity(tid)) for tid in tids], [runs_on, runs_on])
+
 
 if __name__ == "__main__":
     unittest.main()

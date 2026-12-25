@@ -144,7 +144,7 @@ REPLAY = """(async () => {@HELPERS@@READ@
   await sleep(1500);
   const held = label() === paused && !liveButton().disabled;
   play().click();
-  const ended = Boolean(await until(() => liveButton().disabled && label().endsWith("· live"), 45000));
+  const ended = Boolean(await until(() => liveButton().disabled && label().endsWith("· live") && play().getAttribute("aria-label") === "Replay", 45000));
   return {paused: !paused.endsWith("· live"), held, ended, window: windowText(), playing: play().getAttribute("aria-label"), violations: window.e2eViolations || null};
 })()"""
 NINE = """(async () => {@HELPERS@@READ@

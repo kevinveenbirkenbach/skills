@@ -17,6 +17,14 @@
    "sha256": "3d894eed794479f3ba042af058da23c265c1aad9d624cff38062e0bad004aa0f"
   },
   {
+   "name": "set_inotify",
+   "description": "Set the inotify watch limit and 8192 instances now and at boot, then restart the hub's failed path units",
+   "file": "inotify_limit.sh",
+   "params": {"type": "object", "properties": {"watches": {"type": "integer", "enum": [524288, 1048576, 2097152, 4194304, 8388608]}}, "required": ["watches"]},
+   "needs_root": true,
+   "sha256": "eb8d9dbad5626501e3339a4a9b585fb494035994694c1f850bd8bfe05610d956"
+  },
+  {
    "name": "slow_diag",
    "description": "Print load, pressure, memory, swap, CPU, Docker and disk figures of a slow host",
    "file": "slow_diag.sh",

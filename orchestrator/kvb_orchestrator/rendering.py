@@ -14,7 +14,8 @@
         without allow-scripts, no script source, no network source.
 
 The highlighting is a small line lexer in place of Pygments, which the hub
-image does not install (orchestrator/requirements.txt holds Jinja only).
+image does not install (orchestrator/requirements.txt holds Jinja and PyYAML,
+no highlighter).
 """
 
 from __future__ import annotations

@@ -67,9 +67,10 @@ STAGE = """(async () => {@HELPERS@@READ@
   await set("slot_limits.test", "2");
   const apply = await until(() => panel().querySelector("[data-queue-apply]"), 4000);
   const staged = all('[aria-label="Staged settings"] li', panel()).map((node) => node.dataset.staged);
+  const bar = text(apply.parentElement);
   apply.click();
   await until(() => !panel().querySelector("[data-queue-apply]"), 8000);
-  return {staged, signs, wide: wide()};
+  return {staged, bar, signs, wide: wide()};
 })()"""
 
 
@@ -105,6 +106,7 @@ class TestQueueTab(HubCase):
         found = self.drive(steps, self.authenticator())["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual(found["staged"], ["budget_percent.cpu", "slot_limits.test"])
+        self.assertNotIn("null", found["bar"])
         self.assertEqual(found["signs"], [[{"kind": "queue", "argv": ["config", "set", "budget_percent.cpu", "180"]}, {"kind": "queue", "argv": ["config", "set", "slot_limits.test", "2"]}]])
         jobs = queue_kit.queue_jobs(self)
         self.assertEqual(sorted(job["argv"][2:] for job in jobs), [["budget_percent.cpu", "180"], ["slot_limits.test", "2"]])

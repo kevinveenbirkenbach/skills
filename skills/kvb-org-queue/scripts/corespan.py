@@ -64,7 +64,7 @@ def shrunk(running: list[tuple[str, list[int], int]], need: int) -> dict[str, li
     """Args:
         running: (entry id, its cores, the min of its span()) of every
             running job that may give cores back.
-        need: the cores the floor of the job first in line lacks.
+        need: the cores the floor of the job first in line for cores lacks.
 
     Returns:
         {entry id: the cores it keeps} of the jobs that give cores back,
@@ -111,9 +111,10 @@ def retarget(pids: list[int], previous: list[int], cores: list[int]) -> int:
         cores: its stored pin now, widened, shrunk or unchanged; a thread
             on exactly previous or running on any core outside cores (a
             shrink or a pin that diverged from the store) runs on cores from
-            now on; a thread a member pinned inside cores (taskset, a
-            cpuset) keeps its own pin; one that vanished or refuses is
-            skipped.
+            now on, and so does every thread of a job that had given back
+            its last core; a thread a member pinned inside cores (taskset,
+            a cpuset) keeps its own pin otherwise; one that vanished or
+            refuses is skipped.
 
     Returns:
         How many threads took the new pin.
@@ -122,7 +123,7 @@ def retarget(pids: list[int], previous: list[int], cores: list[int]) -> int:
     for tid in (tid for pid in pids for tid in tasks(pid)):
         with contextlib.suppress(OSError):
             pinned = os.sched_getaffinity(tid)
-            if pinned != set(cores) and (pinned == set(previous) or not pinned <= set(cores)):
+            if pinned != set(cores) and (not previous or pinned == set(previous) or not pinned <= set(cores)):
                 os.sched_setaffinity(tid, cores)
                 done += 1
     return done

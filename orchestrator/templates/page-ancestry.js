@@ -127,7 +127,7 @@
     const svg = s("svg", {viewBox: `0 0 ${width} ${plan.height}`, width, height: plan.height, class: "chart ancestry", role: "group", "aria-label": label});
     const curve = (link) => `M${fixed(link.x1)},${fixed(link.y1)} C${fixed(link.x1)},${fixed((link.y1 + link.y2) / 2)} ${fixed(link.x2)},${fixed((link.y1 + link.y2) / 2)} ${fixed(link.x2)},${fixed(link.y2)}`;
     svg.append(s("g", {}, plan.links.map((link) => mark.edge(link, curve(link)))), s("g", {}, plan.nodes.map((node) => mark.node(node))));
-    return h("div", {class: "ancestry-frame", "data-item": mark.item || null}, svg);
+    return h("div", {class: mark.scrolls ? "ancestry-frame data-scroll" : "ancestry-frame", "data-item": mark.item || null}, svg);
   }
 
   function branchAncestry(repo) {
@@ -176,7 +176,7 @@
 
   function agentAncestry(root) {
     const flat = spawnFlat(root);
-    const plan = Ancestry.layout(flat.map(({entry}) => ({id: entry.id, label: entry.label, kind: entry.kind})), flat.filter(({parent}) => parent).map(({entry, parent}) => ({child: entry.id, parent: parent.id, source: "recorded"})));
+    const plan = Ancestry.layout(flat.map(({entry}) => ({id: entry.id, label: entry.label, kind: entry.kind, cloud: entry.node && entry.node.cloud ? entry.node : null})), flat.filter(({parent}) => parent).map(({entry, parent}) => ({child: entry.id, parent: parent.id, source: "recorded"})));
     const open = (node) => {
       const found = flat.find(({entry}) => entry.id === node.id);
       if (found && found.entry.kind === "twig") {
@@ -186,20 +186,23 @@
       }
     };
     return ancestryChart(plan, "Ancestry: operator, chair, sessions, subagents", {
+      scrolls: plan.nodes.some((node) => node.cloud),
       edge: (link, d) => s("path", {class: "ancestry-edge", d, "data-child": link.child, "data-parent": link.parent}),
       node: (node) => {
         const faced = look.faces && Object.hasOwn(TOP, node.kind);
         const r = faced ? AGENT_R.face : AGENT_R.dot;
+        const kind = node.cloud ? kindOf(node.cloud) : NODE_KINDS[node.kind] || "Subagent";
         return s("g", {
-          class: `node ancestry-node k-${node.kind}`, transform: `translate(${fixed(node.x)} ${fixed(node.y)})`, tabindex: 0, role: "button", "aria-label": node.label,
-          "data-agent": node.id, "data-kind": node.kind, "data-generation": node.generation, "data-face": faced ? node.id : null,
+          class: `node ancestry-node k-${node.kind}${node.cloud ? " k-cloud" : ""}`, transform: `translate(${fixed(node.x)} ${fixed(node.y)})`, tabindex: 0, role: "button", "aria-label": node.cloud ? `${node.label}, ${kind}` : node.label,
+          "data-state": node.cloud ? CloudBoard.stateOf(node.cloud.cloud) : null, "data-agent": node.id, "data-kind": node.kind, "data-generation": node.generation, "data-face": faced ? node.id : null,
           on: {click: () => open(node), keydown: (event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               open(node);
             }
           }},
-        }, s("title", {}, `${node.label} · ${NODE_KINDS[node.kind] || "Subagent"}`), s("circle", {r}),
+        }, s("title", {}, `${node.label} · ${kind}`), s("circle", {r}),
+        node.cloud ? cloudSign(r) : null,
         faced ? nodeFace(node.id, r) : null,
         s("text", {class: "label", y: r + 17, "text-anchor": "middle"}, short(node.label).slice(0, 24)));
       },

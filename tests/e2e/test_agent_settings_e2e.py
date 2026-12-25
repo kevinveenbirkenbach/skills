@@ -58,6 +58,7 @@ STREAM = """(async () => {@HELPERS@@KIT@
   await screenShown(8000);
   location.hash = "#stream";
   await streamShowsAll();
+  await rowView("cards");
   await until(() => shown("#main .entry button.agent-link"), 10000);
   await sleep(400);
   const found = {

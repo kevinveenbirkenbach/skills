@@ -33,7 +33,10 @@ GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = "source"
 CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, GITHUB_JOB, SOURCE_JOB)
 AGENT_JOB = agentstart.KIND
-ROWLESS = (*CHANGES, AGENT_JOB)
+CLOUD_JOB = "cloud-answer"
+CLOUD_ORDER = "cloud-order"
+CLOUD_MESSAGE = "cloud-message"
+ROWLESS = (*CHANGES, AGENT_JOB, CLOUD_JOB, CLOUD_ORDER, CLOUD_MESSAGE)
 ARGV_LIMIT = 100
 ARGV_KEYS = ("kind", "argv")
 UNRUNNABLE = "The hub runner needs a command and an absolute directory, and this row lacks one; run it with operator.py run in a terminal."
@@ -64,13 +67,16 @@ def runner_job(job: dict) -> dict:
         change with kind and argv, and not_before when the signed item
         holds the job back until then, and a GitHub job the signed items of
         its card, and an agent start (requirement 324) its signed item and
-        prompt; a runner that predates such changes verifies them as an
+        prompt, and an answer or an order to cloud agents (requirements 423,
+        435) its signed item, and an agent's own message to one its words; a runner that predates such changes verifies them as an
         operator command and refuses them.
     """
     change = {"kind": job["kind"], "argv": job["argv"]} if job.get("kind") in CHANGES else {}
     change = {**change, "items": job.get("items")} if job.get("kind") in (GITHUB_JOB, SOURCE_JOB) else change
     change = {"kind": ASSIST_KIND, **{key: job[key] for key in ("harness", "model", "prompt")}} if job.get("kind") == ASSIST_KIND else change
     change = {"kind": AGENT_JOB, "item": job["item"], "prompt": job["prompt"]} if job.get("kind") == AGENT_JOB else change
+    change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER) else change
+    change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
     head = {"head": job["head"]} if job.get("head") else {}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
     queued = {key: job[key] for key in ROW_QUEUE if job.get(key)}
@@ -326,6 +332,15 @@ def row_blocked(row: dict, reasons: dict[str, str]) -> str:
     return "" if row["check"] == "decision" or runnable(row) else UNRUNNABLE
 
 
+def goes_on(job: dict) -> bool:
+    """Returns:
+        Whether a restart of the runner puts the job back into the queue: a
+        stop of cloud agents, whose rest must hear of it without a new
+        signature.
+    """
+    return job.get("kind") == CLOUD_ORDER and job["item"]["action"] == signing.CLOUD_SWITCHES[0]
+
+
 class Jobs:
     def hub_jobs(self) -> set[str]:
         return {job["task"] for job in self.jobs.copied(lambda job: job["status"] in JOB_OPEN)}
@@ -507,7 +522,7 @@ class Jobs:
             {"failed": ids}: every running job of that scope, which the
             restart of its runner killed, turned failed with RESTARTED as its
             output, code None and finished now, its row closed like a failed
-            run.
+            run; one that goes_on() is queued again instead.
         """
         payload = decode(body or b"{}")
         expect(payload, tuple(key for key in ("scope",) if key in payload))
@@ -517,6 +532,9 @@ class Jobs:
         failed = []
         for job in self.jobs.listed():
             if (not job.get("kind") and signing.docker_row(job.get("command"))) != docker:
+                continue
+            if goes_on(job):
+                self.jobs.transition(job["id"], "running", {"status": "queued"})
                 continue
             record, changed = self.jobs.transition(job["id"], "running", {"status": "failed", "code": None, "output": RESTARTED, "finished": time.time()})
             if changed:
@@ -549,6 +567,10 @@ class Jobs:
             return {"id": job["id"], "status": status, "code": code, "runs": [], "told": []}
         if job.get("kind") == QUEUE_JOB:
             self.queue_order.stale()
+        if job.get("kind") == CLOUD_JOB:
+            self.lane_answered(job)
+        if job.get("kind") == CLOUD_MESSAGE:
+            self.message_told(job)
         runs = self.close_row(job, status, code, checked)
         tail = "\n".join(job["output"].splitlines()[-20:])
         self.log.add({"kind": "run", "title": f"{status}: {job['command'][:200]}", "text": tail, "ref": {"job": job["id"], "task": job["task"], "code": code, "status": status}})

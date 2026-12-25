@@ -80,6 +80,13 @@ flowchart TD
 - [x] `operator.py add` with the command `gh auth refresh --hostname
       github.com` stores the row with `terminal: true`; `gh pr view 1`
       does not.
+- [x] Such a program marks the row wherever the command or a pinned shell
+      script runs it, also in the code for `eval`, `trap`, `su -c`, `runuser
+      -c`, `script -c` or `flock -c` and from a variable that holds it; as
+      an argument, in a message or in a pinned file of another kind it is
+      data and marks none. A pinned file is a shell script by its suffix
+      (`.sh`, `.bash`, `.dash`, `.ksh`, `.zsh`), by a `#!` line that names a
+      shell, or as text with neither, as in `bash /x/run`.
 - [x] A job printing `First copy your one-time code: ABCD-1234` and
       `https://github.com/login/device` is marked `needs_you` with kind
       `device`, code `ABCD-1234` and that URL within one beat.
@@ -110,6 +117,9 @@ flowchart TD
   - [x] the extended `PROMPTED` pattern for each listed command and three
         look-alikes that must not match; negative control: today's pattern
         misses `gh auth refresh`.
+  - [x] every way a script runs such a program and every way it only names
+        it; negative control: without the handed code and the variables
+        those forms stay unseen: `tests/test_needs_you_prompted.py`.
   - [x] the prompt classifier for device, confirm, secret and plain output.
 - Integration:
   - [x] a fake job that prints a device code is parked, the next job runs,

@@ -39,7 +39,7 @@
   function paintConsole(view, job) {
     const text = job.output || (jobOpen(job) ? "No output yet." : "No output.");
     if (view.out.textContent !== text) {
-      view.out.textContent = text;
+      showText(view.out, text);
     }
     view.box.dataset.status = job.status;
     view.box.classList.toggle("is-working", job.status === "running");

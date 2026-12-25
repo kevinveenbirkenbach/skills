@@ -87,6 +87,21 @@ class TestTail(unittest.TestCase):
         tail.feed(b"Delete 3 files?\nContinue? [y/N] ")
         self.assertEqual(tail.prompt(), {"kind": "confirm", "prompt": "Continue? [y/N]"})
 
+    def test_a_waiting_line_waits_until_the_next_one_and_never_hides_a_question(self):
+        for text, waits, kind in (
+            ("KVB-WAITS green main, open https://github.com/o/r\n\n", True, None),
+            ("KVB-WAITS gre", True, None),
+            ("KVB-WAITS green main\nuploading", False, None),
+            ("I print KVB-WAITS later\n", False, None),
+            ("KVB-WAITS Password: ", False, prompts.SECRET),
+            ("KVB-WAITS the new password:\nmore\n", False, prompts.SECRET),
+            ("KVB-WAITS Continue? [y/N] ", False, prompts.CONFIRM),
+        ):
+            with self.subTest(text=text):
+                tail = prompts.Tail(200)
+                tail.feed(text.encode())
+                self.assertEqual((tail.waits(), (tail.prompt() or {}).get("kind")), (waits, kind))
+
 
 class TestHubSide(unittest.TestCase):
     def test_needs_of_keeps_one_prompt_line_an_http_url_and_refuses_other_kinds(self):

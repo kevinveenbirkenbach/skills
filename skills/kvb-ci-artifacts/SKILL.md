@@ -1,11 +1,14 @@
 ---
 name: kvb-ci-artifacts
+metadata:
+  cloud: true
 description: >
   Pull failed CI job logs, clustered by error line, and cause-holding
   artifacts. Trigger to explain a CI failure.
 ---
 
-A job log tells you what broke. An artifact tells you why.
+A job log tells you what broke. An artifact tells you why. In a cloud session
+(`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## Getting the log
 

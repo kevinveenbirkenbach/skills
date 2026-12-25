@@ -42,9 +42,16 @@ from kvbq_common import (
 )
 from kvbq_decision import Poll, decide, labelled, stored_target
 from kvbq_heat import gate_heat, heat_line, shipped
-from kvbq_learning import durations_of, learned, limits, run_spread, timing_of
+from kvbq_learning import (
+    durations_of,
+    learned,
+    limits,
+    run_spread,
+    taught,
+    timing_of,
+)
 from kvbq_load import need_of
-from kvbq_order import ladder_steps_of, mode_of
+from kvbq_order import ladder_steps_of, mode_of, register_view, remembered
 from kvbq_overrides import (
     core_span,
     disk_need,
@@ -103,33 +110,48 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], aim:
     Returns:
         {entries, verdicts (labelled()), signatures, kinds, register, ladder
         (ladder_steps_of()), failed, arrival, halt, sample, heat (heat_line()
-        of the values the next poll decides on)} of one pass under the store
-        lock over the pruned entries, the quarantine sounded; a pass that
-        raises falls back to arrival order (failsafe.unranked()), failed
-        naming its error.
+        of the values the next poll decides on)} of one pass over the pruned
+        entries, the quarantine sounded; the store lock holds only the store
+        read, prune and write, the learning and register read before it and
+        the ranking after it; a pass that raises falls back to arrival order
+        (failsafe.unranked()), failed naming its error.
     """
-    rasci = sibling("rasci")
+    sibling("rasci")
     found = {"failed": None, "arrival": False, "heat": ""}
-    with store() as data:
-        sibling("quarantine").sound(data, now, ALIASES)
-        entries = list(data["entries"])
-        found["halt"] = pausing.record(data, now)
+    with remembered():
+        maps, register = failsafe.attempted(lambda: learned(cfg, now, 0)), failsafe.attempted(register_view)
+        with store() as data:
+            sibling("quarantine").sound(data, now, ALIASES)
+            found["halt"] = pausing.record(data, now)
+            overrides = failsafe.attempted(lambda: pruned(data, now))
+            entries = data["entries"]
         try:
-            data["entries"] = entries = prune(entries)
-            signatures, kinds = learned(cfg, now)
-            kinds = steered(kinds, kept_overrides(data, now), cfg["load_limits"])
+            signatures, kinds = maps()
+            kinds = steered(kinds, overrides(), cfg["load_limits"])
             hot, _ = gate_heat(cfg, data.get(READINGS, []), SYS, now)
             found["heat"] = heat_line(hot, data.get(THERMAL))
             poll = Poll(free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded={}, load=None, drain=data.get(DRAIN),
                         target=aim, memory=None, granted=data.get(GRANTED), hot=hot, pause=found["halt"], step=data.get(THERMAL))
             verdicts, _, polled = decide(cfg, entries, poll, trace=steps)
-            found.update(ladder=ladder_steps_of(cfg, polled), register=rasci.merged(False))
+            found.update(ladder=ladder_steps_of(cfg, polled), register=register())
         except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed ranking falls back to arrival order
             signatures, kinds, verdicts = {}, {}, failsafe.unranked(entries, error, steps)
             found.update(failed=error, arrival=True, register={}, ladder={})
         found.update(entries=entries, signatures=signatures, kinds=kinds, sample=data.get(SAMPLE),
                      verdicts=labelled(verdicts, (data.get(STALL) or {}).get("fired", [])))
     return found
+
+
+def pruned(data: dict, now: float) -> list[dict]:
+    """Args:
+        data: the store data, changed in place.
+        now: epoch seconds.
+
+    Returns:
+        kept_overrides() of data after prune() of its entries.
+    """
+    data["entries"] = prune(list(data["entries"]))
+    return kept_overrides(data, now)
 
 
 def json_rows(cfg: dict, found: dict, rows: list[tuple], seen: tuple[float, int | None, float]) -> list[dict]:
@@ -419,6 +441,6 @@ def tab_line(fields: list[object]) -> str:
 
 def cmd_history(_: argparse.Namespace) -> int:
     cfg = config()
-    signatures, kinds = learned(cfg, time.time())
+    signatures, kinds = taught(cfg, time.time())
     print(sibling("tables").report(signatures, kinds, limits(cfg, kinds, []), history), end="")
     return 0

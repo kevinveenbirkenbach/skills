@@ -11,6 +11,8 @@ an unlearned kind books `budget_percent`. Behind a reserving head a job
 starts only while load plus the head's and its own footprint stays within
 `band_high`, its last capped slot included; else it waits `reserved for
 <head>`, and `drained for <head>` only when the head cannot fit even alone.
+A head that waits in line or for a slot of its own kind (`review slots 2/2`)
+reserves nothing; the next one that could start reserves in its place.
 Keep the live guard
 `mem_percent` above `band_high`, or it holds jobs first.
 

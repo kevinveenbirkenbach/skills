@@ -63,7 +63,7 @@ const context = {
   pill: (text) => make("span", {}, [text]), revealed: String, btn: (label, cls, run) => make("button", {class: cls, on: {click: run}}, [label]),
   HUMAN: "Operator", CLASSES: {post: "Post", call: "Call", broadcast: "Broadcast"}, FEEDBACK_LIMIT: 2000, OTHER_LIMIT: 1000,
   state: {claims: [{agent: "Skills"}, {agent: "Stage"}, {agent: "Operator"}], reasons: []},
-  openSheet: (title, body) => log.sheets.push({title, body}), closeSheet: () => {}, mentionWire: (field) => field.value,
+  openSheet: (title, body) => log.sheets.push({title, body}), closeSheet: () => {}, sheetDraft: () => () => {}, mentionWire: (field) => field.value,
   answerCloud: () => make("div", {class: "chips answer-cloud"}, []), answerHintLine: () => make("p", {class: "muted answer-hints"}, []),
   answerKeep: (kind, text) => log.kept.push([kind, text]), answerBeyond: (prefill, sent) => sent, MATCH_KINDS: {command: ["Command"], ask: ["Ask"]},
   toast: (title, lines, ok) => log.toasts.push([title, ok]), fail: () => ["failed"], load: () => {},
@@ -405,7 +405,7 @@ class TestSheet(unittest.TestCase):
         self.assertEqual((found["agentOpen"]["mode"], found["agentOpen"]["toggle"]), (["comment"], True))
 
     def test_negative_control_a_sheet_that_ignores_the_toggle_never_messages(self):
-        found = paged({"page-reject.js": ("if (plan.messages.length) {", "if (false) {")})
+        found = paged({"page-reject.js": ("(!plan.messages.length || rejectMessages(plan.messages))", "true")})
         self.assertEqual(found["message"]["signed"], [])
         self.assertEqual(found["githubBoth"]["messages"], [])
 

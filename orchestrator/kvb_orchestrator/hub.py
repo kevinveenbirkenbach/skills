@@ -26,6 +26,8 @@ from .bundles import Bundles, built
 from .callers import CallerDesk, Callers
 from .choosing import Choosing
 from .cleanup import Cleaning, Spool
+from .cloudasking import CloudAsking, CloudDesk
+from .cloudordering import CloudOrdering
 from .connecting import Connecting
 from .connections import Connections, ConnectQueue
 from .containers import ContainerBoard, Containers
@@ -40,6 +42,7 @@ from .flowing import Flowing
 from .flows import FLOWS_DB, FLOWS_SPOOL, Flows
 from .flowtime import FlowTiming
 from .following import Following
+from .galaxy.checkouts import Checkouts
 from .gating import Gating
 from .githubacting import GithubActing
 from .handing import Handing
@@ -159,7 +162,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -195,6 +198,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     model: Model
     timers: Path
     kept: Path
+    own_state: Path
     settings: Settings
     redirects: Redirects
     speech: Speech
@@ -229,12 +233,14 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     leaks: Ledger
     log_grants: LogGrants = field(default_factory=LogGrants)
     source_details: SourceDetails = field(default_factory=SourceDetails)
+    galaxy_checkouts: Checkouts = field(default_factory=Checkouts)
     connects: ConnectQueue = field(default_factory=ConnectQueue)
     principal_desk: PrincipalDesk = field(default_factory=PrincipalDesk)
     switch: SigningState = field(default_factory=SigningState)
     host_desk: HostDesk = field(default_factory=HostDesk)
     access_desk: AccessDesk = field(default_factory=AccessDesk)
     caller_desk: CallerDesk = field(default_factory=CallerDesk)
+    cloud_desk: CloudDesk = field(default_factory=CloudDesk)
     match_watch: MatchWatch = field(default_factory=MatchWatch)
     sso_desk: SsoDesk = field(default_factory=SsoDesk)
     enrol_desk: EnrolDesk = field(default_factory=EnrolDesk)
@@ -242,6 +248,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     job_cancels: JobCancels = field(default_factory=JobCancels)
     docker_admissions: Admissions = field(default_factory=Admissions)
     container_board: ContainerBoard = field(default_factory=ContainerBoard)
+    rule_answers: dict[tuple[str, str], bool] = field(default_factory=dict)
     sso_loopback: bool = False
 
     def hosts(self) -> tuple[str, str]:
@@ -393,6 +400,14 @@ def trackers(state: Path, places: Places, live_ttl: float) -> dict:
     }
 
 
+def settled(hub: Hub) -> Hub:
+    hub.sweep_sealed()
+    hub.mirror_never()
+    hub.mirror_models()
+    hub.access_records()
+    return hub
+
+
 def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_state: Path, transcripts: Path, scripts: Runner, templates: Path, places: Places, model: Model, engines: Engines, approvers: Path, redirects: Redirects, live_ttl: float) -> Hub:
     uploads = state / "uploads"
     uploads.mkdir(exist_ok=True)
@@ -402,11 +417,13 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
     settings = Settings(state / "settings.json")
     audit = Audit(state / AUDIT_DB)
     pages_env = environment(templates)
-    hub = Hub(
+    tracked = trackers(state, places, live_ttl)
+    samples = places.kept / RESOURCES / SAMPLES
+    return settled(Hub(
         **ledgers(state),
         **spools(state, places),
-        **trackers(state, places, live_ttl),
-        speech_gate=CpuGate(samples=places.kept / RESOURCES / SAMPLES, threshold=lambda: settings.get()["speech"]["threshold"], clock=time.time),
+        **tracked,
+        speech_gate=CpuGate(samples=samples, threshold=lambda: settings.get()["speech"]["threshold"], clock=time.time, late=tracked["live_state"].busy),
         vendor=places.vendor,
         icons=sheet(places.vendor, templates),
         bundles=built(pages_env),
@@ -424,6 +441,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         model=model,
         timers=places.timers,
         kept=places.kept,
+        own_state=state,
         council=council,
         history=History(council / queue_live.HISTORY),
         queue_order=QueueOrder(script=scripts.skills / QUEUE_SCRIPT, council=council, home=state),
@@ -437,9 +455,4 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         transcripts=Transcripts(transcripts),
         scripts=scripts,
         templates=pages_env,
-    )
-    hub.sweep_sealed()
-    hub.mirror_never()
-    hub.mirror_models()
-    hub.access_records()
-    return hub
+    ))
