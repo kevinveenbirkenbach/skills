@@ -1,12 +1,10 @@
 from __future__ import annotations
 
-import contextlib
 import importlib.util
 import io
 import json
 import os
 import signal
-import sqlite3
 import subprocess
 import sys
 import time
@@ -135,10 +133,6 @@ class TestSecurity(SecurityCase):
         argv.unlink()
         self.scan(env={**self.env, "MEDUSA_TRACE_RULES": "1"})
         self.assertTrue(argv.exists())
-
-    def stored(self, sql: str) -> None:
-        with contextlib.closing(sqlite3.connect(self.base / "council" / "review.sqlite3")) as connection, connection:
-            connection.execute(sql)
 
     def test_an_expired_or_tampered_cache_entry_runs_medusa(self):
         self.write("app.py", "print(2)\n")

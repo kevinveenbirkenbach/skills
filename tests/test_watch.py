@@ -1,4 +1,4 @@
-"""Exercise the kvb-org-organize resource watch: which commands count as heavy, and what block and admit do with one."""
+"""Exercise the kvb-org-organize resource watch: which commands count as heavy, block and admit."""
 
 from __future__ import annotations
 

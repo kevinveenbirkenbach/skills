@@ -138,6 +138,10 @@ class SecurityCase(unittest.TestCase):
         with contextlib.closing(sqlite3.connect(store)) as connection:
             return connection.execute("SELECT key, value, at FROM records WHERE section = 'scans'").fetchall()
 
+    def stored(self, sql: str) -> None:
+        with contextlib.closing(sqlite3.connect(self.base / "council" / "review.sqlite3")) as connection, connection:
+            connection.execute(sql)
+
     def limits(
         self, size: str = "2 * 1024 * 1024", lines: str = "50_000",
         timeout: str = 'int(os.environ.get("MEDUSA_SCANNER_TIMEOUT") or 60)',
