@@ -14,8 +14,9 @@ result.
    unset) without an error, so it is not a cloud path on this account.
    `claude --cloud` refuses a piped stdout ("requires an interactive
    terminal"); started under `script` it created a cloud session (exit 0).
-   The lane therefore starts cloud sessions only through operator CLI rows
-   that wrap `claude --cloud` in `script`.
+   The first lanes therefore started through operator CLI rows that wrapped
+   `claude --cloud` in `script`; today `cloud_round.py` gives it a terminal
+   of its own.
 2. **Main stays protected**: no cloud run on infinito-nexus/core before a
    ruleset on `main` without bypass for the GitHub access the cloud uses.
    The Claude GitHub proxy blocks branch deletion and tags only, and GitHub
@@ -67,7 +68,7 @@ flowchart TD
     end
     G2 --> R1
     subgraph R["☁️ B · Routing and start"]
-        R1["🧮 kvb-org-route: where = local | cloud per class and harness"] --> R2["📜 cloud.sh: script -q -e -c claude --cloud, log, session id"]
+        R1["🧮 kvb-org-route: where = local | cloud per class and harness"] --> R2["📜 cloud_round.py: claude --cloud on a terminal of its own, log, session id"]
         R2 --> R3["📝 Operator row per cloud task, register entry with session URL, hub cap"]
         R3 --> R4{"🧪 Unit and integration green?"}
         R4 -- "🔴 no: fix" --> R1
@@ -105,9 +106,9 @@ flowchart TD
 - [x] `matrix.json` of kvb-org-route carries `where` per task class;
       `route.py resolve` prints a `where:` line.
       Evidence: matrix.json agent places, route.py where: line; tests/test_route_cloud.py:121.
-- [x] One script starts `claude --cloud` under `script`, writes the log to
-      a named file and prints the session id and URL from it.
-      Evidence: cloud_round.sh start under script and URL grep; tests/test_cloud_round.py:54.
+- [x] One script starts `claude --cloud` on a terminal of its own, writes
+      the log to a named file and prints the session id and URL from it.
+      Evidence: cloud_round.py watched(); tests/test_cloud_round.py, TestStart.
 - [ ] The cloud brief names the `cloud/<topic>` branch and forbids pushes
       to other branches, merges and tags.
 - [ ] The hub settings show the cloud session cap, default 3; a change
@@ -130,7 +131,7 @@ flowchart TD
         ruleset, fork and bundle refusals, session id parsing from a
         recorded `claude --cloud` log.
 - Integration:
-  - [x] A stubbed `claude` records the `script` wrapper and the brief.
+  - [x] A stubbed `claude` records that it runs on a terminal, and the brief.
 - E2E:
   - [ ] One real docs-only cloud task returns as `cloud/<topic>` and lands
         through the local review stamp.

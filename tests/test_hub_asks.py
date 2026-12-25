@@ -387,7 +387,7 @@ class TestHubAsks(HubCase):
         self.assertEqual(self.httpd.hub.asks.listed(), [])
 
     def test_the_hook_prints_no_control_or_bidi_character_of_a_reason(self):
-        hook = importlib.import_module("permission_hook")
+        hook = importlib.import_module("window_asks")
         reason = f" stop{chr(0x9B)}31m{chr(0x202E)}txt\nnext{chr(0x7F)}{chr(0x2066)} {chr(0x23F1)}{chr(0xFE0F)} 20 "
         self.assertEqual(hook.clean(reason), f"stop?31m?txt?next?? {chr(0x23F1)}{chr(0xFE0F)} 20")
 

@@ -54,6 +54,7 @@ SCAN = """
 STREAM = """(async () => {@HELPERS@@SCAN@
   const field = await until(() => document.querySelector('#page-tools input[type="search"]'), 15000);
   await until(() => field.closest(".mic-frame"), 4000);
+  await wholeEntry(await untilPaged(() => document.querySelector("#main li.entry.k-decision.waiting"), 8000));
   const other = await until(() => document.querySelector("#main .option.other .mic-frame"), 8000);
   const extra = document.body.appendChild(document.createElement("textarea"));
   await sleep(100);

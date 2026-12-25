@@ -343,6 +343,7 @@
       return;
     }
     window.sessionStorage.removeItem("kvb-session");
+    forgetDrafts();
     window.location.assign("/");
   }
 

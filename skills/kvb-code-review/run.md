@@ -5,25 +5,69 @@
 `review.py run --target <spec> --task <register task> [--measure "<command>"]`
 runs in the background (`--measure` only for runnable code). It takes one
 `queue.py hold --kind review/<s|m|l>` (changed files up to 20, 150, more) itself and runs every due lens inside
-it, one at a time, `quality` included; never wrap it in `queue.py hold`
+it, one at a time; never wrap it in `queue.py hold`
 (refused: nested holds deadlocked for 6 h on 2026-12-05). The hold books the
 RAM the queue learned for `review.py held-staged`, `held-all` or `held-base`
-of this repository, 20 GB until it learned it, and ends the whole tree past
+of this repository, 12 GB until it learned it, and ends the whole tree past
 32 GB (`--max-gb`). One run per session; `--dry-run` prints the hold and the
-lens commands. A lens whose own process tree passes 30 GB resident is
+lens commands. `secrets` looks through every commit of the range, of a merge
+only its own; what the default branch of the push remote holds already never
+counts, so a branch that takes main in answers for its own lines alone, and the
+answer for a staged merge holds for its commit. Without its answer the verdict stays pending, a file it
+cannot read (over 5 MiB, a submodule) is a high finding for a skeptic, a first
+push needs one single commit. The hook compares the last tree, not the commits
+before it: a push to another remote than the branch's own needs a review from
+where that one ends, which `stamp` takes as a wider range. A commit message is
+never searched. `quality` is left to GitHub before a push where
+`review_github.json` pins the workflow that runs it, by the blob somebody read;
+one that changed there or in the change runs it here again until it is read and
+pinned anew: `scripts/review_pins.py --write <owner/repo> ...`, with every
+repository of the list, reads the workflows on GitHub and writes it. Merge such a branch only with a green Quality check on GitHub; to
+push the merge or a release from here, first review `range
+origin/<default>..HEAD --occasion merge` on the branch. A lens whose own process tree passes 30 GB resident is
 killed first and reported `capped`, which leaves the verdict pending; the
 next lens still runs. Binary files and files over 1 MiB stay out of the file lists the
-lenses get (`left out:` in the verdict). A target of more than 50 files is
-refused: review the part this side wrote as its own range, or ask for the
-waiver (step 7). Generated gettext catalogs
-(`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as one file
-together and go to no other lens: the `catalogs` lens runs `msgfmt
+lenses get (`left out:` in the verdict). `security` scans a change of more
+than 50 files in parts, one after another in the same hold, and answers for
+the whole change. A lens that broke off, in one part or because its program is
+not on `PATH`, is named, ends the run with exit 1 and leaves the verdict
+pending; a change without a file the scanner reads is only named. Generated
+gettext catalogs (`locale/<lang>/LC_MESSAGES/<name>.po` or `.pot`) count as
+one file together and go to no other lens: the `catalogs` lens runs `msgfmt
 --check-format --check-header` on each changed one and checks that every
 catalog of its domain carries the same msgid set; a failure is a high
 finding, and without `msgfmt` the lens stays unreviewed, so the verdict
 stays pending. `security` and `waivers` scan the whole range and get each
 catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
 still reads them and its folder-items rule still counts `locale/`.
+
+## The scan on GitHub
+
+A push of the skills repository itself leaves `security` to GitHub too, where
+`.github/workflows/scan.yml` scans each pushed branch. It stays here for a
+merge, a release, with `--here`, and for a change of the scan itself, its
+certificate or the scanner, whose answer would not count. The public log says
+green or red alone, and green means only that the scan ran to its end. Before
+the merge, in a clone at the pushed commit:
+
+1. `scripts/review_answer.py --repo <root> --key <key>` takes the locked
+   answer into the memory. `no answer: <why>` means the next step scans here.
+2. `review.py run --here --target "range <base>..HEAD" --task <task>`, the
+   base being the branch the pull request goes into, so that every push of the
+   branch is covered.
+3. Skeptics, verdict and stamp as for any review.
+
+Until then the merge gate refuses the merge, also while a finding is confirmed.
+
+## Before the commits exist
+
+A range can be checked while its commit cards are still open, as `run` keeps
+its answers by the content of the change, not by its commits: in
+a clone of its own, `git reset --soft <base of the range>`, stage the final
+state, note `git write-tree`, then `run --target staged`. Once the commits
+stand, compare: `git rev-parse HEAD^{tree}` is the noted tree and the range
+starts at the same base. Then `run` on the range starts `secrets` alone, which
+reads every commit. With another tree or base the early answers do not count.
 
 ## Waiver (step 7)
 

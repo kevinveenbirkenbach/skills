@@ -456,7 +456,8 @@ Each is fixed and tested with a negative control:
   `-m`/`--message`, `--trailer`, `-s` and quiet flags is grantable as a
   commit; every other line that reaches git passes only as a read-only
   call of decision 7's allow-list, and a commit-tree, merge or any other
-  verb never reaches the hub, so no grant of it runs as a plain allow.
+  verb reaches the hub at most as a card that grants nothing (094), so no
+  grant of it runs as a plain allow.
   The page refuses a commit-verb ask without a bound diff. `tree-commit`
   verifies the grant itself: the rewrite hands it the ask id, the agent's
   command, cwd, session, the salt and the passkey proof, and it recomputes
@@ -482,8 +483,9 @@ Each is fixed and tested with a negative control:
   `GIT_CONFIG_GLOBAL=... git zq8`, `git history fixup`, `git replay`,
   `git subtree split --rejoin`, `git quiltimport`, `git branch -f`,
   `git reset --hard`, `git push . HEAD:refs/heads/x` and
-  `git commit-tree ... >.git/refs/heads/main` never reach the hub, and the
-  page signs none of them even over a bound diff.
+  `git commit-tree ... >.git/refs/heads/main` reach the hub at most as a
+  card that grants nothing (094), and the page signs none of them even over
+  a bound diff.
   Tests: `test_the_hook_refuses_exactly_the_lines_the_page_refuses`,
   `test_the_page_refuses_every_line_the_hook_refuses_even_over_a_bound_diff`,
   `test_the_round_14_lines_never_reach_the_hub_and_the_reviewed_commit_still_becomes_a_tree_commit`,
@@ -650,7 +652,7 @@ reverted. Their negative controls are those reverts in a temporary copy.
 `answerBound()` derives the expected items from the hub's answer. One flow
 keeps it, and the inventory test allows it nowhere else:
 
-- Pairing (`page-connections.js`): the page signs the host key the hub
+- Pairing (`hostlink.js`): the page signs the host key the hub
   offers. The operator compares its fingerprint with the one the host
   prints, and the page pins the pairing slot it showed.
 - Rule ids: `signedRule` accepts the 16-hex id the hub offers. The rule's

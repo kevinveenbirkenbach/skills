@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -15,7 +16,10 @@ LONG_CALLS = {outcome: {"channel": "call", "content": "full"} for outcome in ("s
 FAKE_TOKEN = "gh" + "p_" + "Ab1Cd2" * 6
 TOKEN_ECHO = 't=Ab1Cd2; echo "gh""p_$t$t$t$t$t$t"'
 SHELL = "/bin/sh"
-JOB_CONTROL = (f"{Path(SHELL).name}: ", f"{SHELL}: ")
+WARNED = re.compile(
+    r"(?:/bin/)?sh: (?:\d+: )?|can't access tty; job control turned off"
+    r"|cannot set terminal process group \(-?\d+\): Inappropriate ioctl for device|no job control in this shell"
+)
 
 
 class TestFailTail(unittest.TestCase):
@@ -47,12 +51,12 @@ class TestFailTail(unittest.TestCase):
 
     def _kept(self, slug: str) -> list[str]:
         """Returns:
-            The lines of the slug's log but the job-control warnings `sh -i`
-            prints when its stdin is no terminal, as in these runs: bash
-            starts them with `sh: `, dash with `/bin/sh: `.
+            The lines of the slug's log without the job-control warnings `sh -i`
+            prints when its stdin is no terminal, as in these runs. On a busy
+            machine a line of the command lands in the middle of such a warning.
         """
         lines = (self.logs / f"{slug}.log").read_text(encoding="utf-8").splitlines()
-        return [line for line in lines if not line.startswith(JOB_CONTROL)]
+        return [left for left in (WARNED.sub("", line) for line in lines) if left]
 
     def test_a_failed_row_leaves_a_0600_log_with_exactly_its_last_60_lines(self):
         ran = self._ran("long", "seq 1 120; (exit 3)")

@@ -46,8 +46,7 @@ from kvb_orchestrator.handler import SETTINGS_ROUTE, SETTINGS_SIGN_ROUTE
 from kvb_orchestrator.settings import Settings
 from stubs import stub
 
-approval = importlib.import_module("approval")
-mcp_proxy = importlib.import_module("mcp_proxy")
+approval, mcp_proxy, preparedcalls = map(importlib.import_module, ("approval", "mcp_proxy", "preparedcalls"))
 CALLER = "Skills"
 STATIC_TAG = re.compile(r'<(?:link rel="stylesheet"|script) nonce="[^"]+" (?:href|src)="/static/([^"]+)"')
 
@@ -80,7 +79,7 @@ class HubCase(unittest.TestCase):
             path.mkdir()
         self.masking = rules_dir(base / "masking")
         stub(LOGIN_SHELL_STUB, self.shell)
-        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay)):
+        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay), mock.patch("kvb_orchestrator.council.CLAIMS_TTL", 0)):
             patch.start()
             self.addCleanup(patch.stop)
         self.ids = itertools.count(1)

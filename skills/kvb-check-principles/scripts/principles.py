@@ -2,12 +2,8 @@
 """Report the principle-lens hits of ruff, lizard and jscpd on the lines a change touches.
 
 Args:
-    --repo: a directory inside the git work tree to scan.
-    --staged: scan only the staged changes (git diff --cached); the tools
-        read a snapshot of the index. Without it: every change against HEAD,
-        staged and unstaged, in the working tree.
-    --file: count every line of this file as changed; repeatable, relative
-        to --repo or absolute. Untracked files are in no diff.
+    those of kvb-code-clean's changed_lines.scan_parser(), which --help prints;
+        with --staged the tools read a snapshot of the index.
     --ccn: a function above this cyclomatic complexity is a hit (ruff C901,
         lizard).
     --nloc: a function above this many lines of code, blank and comment
@@ -15,7 +11,6 @@ Args:
     --params: a function above this many parameters is a hit (ruff PLR0913,
         lizard).
     --min-tokens: a clone of at least this many tokens is a hit (jscpd).
-    --json: print the hits as a JSON list instead of tab-separated lines.
 
 Output:
     One line per hit: file:line, lens, tool, message. ruff C901 and PLR0913
@@ -24,11 +19,14 @@ Output:
     touches a changed line, a lizard function when its span does, a jscpd
     clone when either side does. ruff reads Python files, lizard the
     languages it has a reader for, jscpd the whole tree for clone partners.
+    An added line with a mark that can switch lizard or jscpd off is a hit
+    too, a mark of lizard only in a file lizard reads.
 
 Exit codes:
-    0 no hits, 1 hits, 2 usage error, git failure, a tool the change needs
-    missing from PATH, a failed tool or unreadable tool output, or a missing
-    kvb-code-clean/scripts/defaults.py, which parses the diff.
+    0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
+    names the command that fetches it), a tool the change needs missing from
+    PATH, a failed tool or unreadable tool output, or a missing
+    kvb-code-clean/scripts/changed_lines.py, which parses the diff.
 """
 
 from __future__ import annotations
@@ -43,10 +41,11 @@ import subprocess
 import sys
 import tempfile
 from dataclasses import asdict, dataclass
+from itertools import islice
 from pathlib import Path
 from types import ModuleType
 
-DEFAULTS = Path(__file__).resolve().parents[2] / "kvb-code-clean" / "scripts" / "defaults.py"
+CHANGED_LINES = Path(__file__).resolve().parents[2] / "kvb-code-clean" / "scripts" / "changed_lines.py"
 RUFF_LENSES = {
     "C901": "SRP",
     "PLR0913": "SRP",
@@ -66,10 +65,19 @@ LIZARD = frozenset(
         ".f90", ".f95", ".f03", ".f08", ".for", ".ftn", ".fpp",
     }
 )
+MEDIA = frozenset(
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".ico", ".psd", ".pdf", ".mp3", ".mp4", ".mov", ".webm",
+        ".wav", ".ogg", ".woff", ".woff2", ".ttf", ".otf", ".eot", ".zip", ".gz", ".tgz", ".xz", ".bz2", ".zst", ".7z",
+        ".jar", ".class", ".pyc", ".o", ".a", ".so", ".dll", ".exe", ".bin", ".img", ".iso", ".db", ".sqlite",
+    }
+)
 LIZARD_WARNING = re.compile(
     r"^(?P<path>.+?):(?P<line>\d+): warning: "
     r"(?P<message>.+? has \d+ NLOC, \d+ CCN, \d+ token, \d+ PARAM, (?P<length>\d+) length\b.*)$"
 )
+JSCPD_MARK = re.compile(r"jscpd\s*:\s*ignore")
+LIZARD_MARK = re.compile(rf"lizard\s+forgive|GENERATED\s+CODE|{JSCPD_MARK.pattern}")
 REPORT = "jscpd-report.json"
 CORE_SHARE = 0.85
 TOOL_NICE = 10
@@ -80,15 +88,15 @@ def load(path: Path) -> ModuleType:
     if not path.is_file():
         print(f"principles: {path} is missing; it parses the diff", file=sys.stderr)
         sys.exit(2)
-    spec = importlib.util.spec_from_file_location("kvb_code_clean_defaults", path)
+    spec = importlib.util.spec_from_file_location("kvb_code_clean_changed_lines", path)
     module = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = module
     spec.loader.exec_module(module)
     return module
 
 
-defaults = load(DEFAULTS)
-ScanError = defaults.ScanError
+changed_lines = load(CHANGED_LINES)
+ScanError = changed_lines.ScanError
 
 
 @dataclass(frozen=True, order=True)
@@ -108,9 +116,18 @@ class Target:
     def overlaps(self, start: int, end: int) -> bool:
         return self.lines is None or not self.lines.isdisjoint(range(start, end + 1))
 
+    def last(self) -> int | None:
+        return None if self.lines is None else max(self.lines)
+
 
 @dataclass(frozen=True)
 class Scan:
+    """Args:
+        scratch: a folder outside the scanned repository. lizard and jscpd run
+            there, because they obey the settings files of the folder they
+            start in.
+    """
+
     base: Path
     scratch: Path
     targets: dict[str, Target]
@@ -144,14 +161,41 @@ def calmed() -> None:
 
 
 def run(command: list[str], cwd: Path) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
-        preexec_fn=calmed,
-    )
+    try:
+        return subprocess.run(
+            command, cwd=cwd, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False,
+            preexec_fn=calmed,
+        )
+    except OSError as error:
+        raise ScanError(f"{command[0]}: {error.strerror}") from error
 
 
 def failed(result: subprocess.CompletedProcess) -> ScanError:
     return ScanError(f"{result.args[0]} exited {result.returncode}: {result.stderr.strip()}")
+
+
+def marked(target: Target) -> list[tuple[int, str]]:
+    """Returns:
+        The added lines holding a mark of a tool that reads this file, each
+        with that mark.
+    """
+    mark = LIZARD_MARK if target.path.suffix.lower() in LIZARD else JSCPD_MARK
+    if target.path.is_symlink():
+        return []
+    try:
+        with target.path.open("rb") as file:
+            lines = ((number, raw.decode("utf-8", "ignore")) for number, raw in enumerate(islice(file, target.last()), 1))
+            return [(number, found[0]) for number, line in lines if target.overlaps(number, number) and (found := mark.search(line))]
+    except OSError as error:
+        raise ScanError(f"{target.path}: {error.strerror}") from error
+
+
+def marks(scan: Scan) -> list[Hit]:
+    return [
+        Hit(name, number, "waiver", "principles.py", f"{mark!r} can switch a tool off")
+        for name, target in scan.targets.items()
+        for number, mark in marked(target)
+    ]
 
 
 def ruff_lens(code: str | None) -> str | None:
@@ -208,7 +252,7 @@ def lizard(scan: Scan) -> list[Hit]:
             "lizard", "--warnings_only", "--CCN", str(limits.ccn), "--arguments", str(limits.params),
             "--Threshold", f"nloc={limits.nloc}", *paths,
         ],
-        scan.base,
+        scan.scratch,
     )
     if result.returncode not in (0, 1):
         raise failed(result)
@@ -239,7 +283,7 @@ def jscpd(scan: Scan) -> list[Hit]:
             "jscpd", "--min-tokens", str(scan.limits.min_tokens), "--reporters", "json", "--output", str(output),
             "--absolute", "--silent", str(scan.base), *extra,
         ],
-        scan.base,
+        scan.scratch,
     )
     report = output / REPORT
     if not report.is_file():
@@ -280,51 +324,64 @@ def snapshot(root: Path, target: Path) -> None:
         offset = newline + 2 + size
 
 
-def collect(repo: Path, staged: bool, names: list[str], limits: argparse.Namespace) -> list[Hit]:
-    if not repo.is_dir():
-        raise ScanError(f"{repo} is not a directory")
-    root = Path(defaults.git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    changed = defaults.added_lines(root, staged)
+def named_target(args: argparse.Namespace, root: Path, base: Path, name: str) -> tuple[str, Target]:
+    """Args:
+        base: root, or the snapshot of the index, which then gets a copy of the file.
+
+    Returns:
+        The path of a --file argument as a hit shows it, and its target.
+    """
+    shown, source = changed_lines.named_file(args.repo, root, name)
+    if not source.is_relative_to(root):
+        return shown, Target(source, None)
+    if base != root:
+        (base / shown).parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(source, base / shown)
+    return shown, Target(base / shown, None)
+
+
+def known(path: str) -> bool:
+    return Path(path).suffix.lower() not in MEDIA
+
+
+def readable(targets: dict[str, Target]) -> dict[str, Target]:
+    """Returns:
+        The targets without each known file that holds a NUL byte, which is
+        named on stderr.
+    """
+    data = changed_lines.nul_files({name: target.path for name, target in targets.items() if known(name)})
+    return {name: target for name, target in targets.items() if name not in data}
+
+
+def collect(args: argparse.Namespace) -> list[Hit]:
+    root = changed_lines.toplevel(args.repo)
+    changed = changed_lines.added_lines(root, args, known)
     with tempfile.TemporaryDirectory() as tmp:
         scratch = Path(tmp).resolve()
         base = root
-        if staged:
+        if args.staged:
             base = scratch / "index"
             base.mkdir()
             snapshot(root, base)
-        targets = {
-            path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()
-        }
-        for name in names:
-            source = (repo / name).resolve()
-            if not source.is_file():
-                raise ScanError(f"{name}: no such file")
-            if not source.is_relative_to(root):
-                targets[str(source)] = Target(source, None)
-                continue
-            shown = source.relative_to(root).as_posix()
-            if staged:
-                (base / shown).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copyfile(source, base / shown)
-            targets[shown] = Target(base / shown, None)
+        added = {path: Target(base / path, frozenset(lines)) for path, lines in changed.items() if (base / path).is_file()}
+        targets = readable({**added, **dict(named_target(args, root, base, name) for name in args.file)})
         shown = {str(target.path.resolve()): name for name, target in targets.items()}
-        scan = Scan(base, scratch, targets, shown, limits)
-        return sorted(hit for probe in (ruff, lizard, jscpd) for hit in probe(scan))
+        scan = Scan(base, scratch, targets, shown, args)
+        if args.base is not None:
+            for path in scan.files(LIZARD | PYTHON):
+                changed_lines.branch_text(Path(path))
+        return sorted(hit for probe in (marks, ruff, lizard, jscpd) for hit in probe(scan))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--staged", action="store_true")
-    parser.add_argument("--file", action="append", default=[])
+    parser = changed_lines.scan_parser(__doc__.splitlines()[0])
     parser.add_argument("--ccn", type=int, required=True)
     parser.add_argument("--nloc", type=int, required=True)
     parser.add_argument("--params", type=int, required=True)
     parser.add_argument("--min-tokens", type=int, required=True)
-    parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     try:
-        hits = collect(Path(args.repo), args.staged, args.file, args)
+        hits = collect(args)
     except ScanError as error:
         print(f"principles: {error}", file=sys.stderr)
         return 2

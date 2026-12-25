@@ -1,5 +1,5 @@
   const BULK_OVER = "kvb-orchestrator.match-bulk-over";
-  const BULK_HINT = "Accept selected: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
+  const BULK_HINT = "Accept selected commit cards: a sheet lists what each selected commit card carries, then one passkey signature accepts them all without their seen walk";
   const bulkView = {picked: new Set(), watched: false, slot: null, approval: ""};
 
   const bulkOver = () => BulkSheet.threshold(stored(BULK_OVER, undefined));
@@ -42,7 +42,7 @@
       drawMatch(true);
     }}});
     box.checked = bulkView.picked.has(card.id);
-    return h("label", {class: "pill match-bulk-pick", "data-tip": "Select: this commit card joins Accept selected"}, box, "Select");
+    return h("label", {class: "pill match-bulk-pick", "data-tip": "Select: this commit card joins Accept selected commit cards"}, box, "Select");
   }
 
   /**
@@ -60,7 +60,7 @@
       return;
     }
     const count = bulkChosen().length;
-    bulkView.slot.replaceChildren(...(bulkOn() ? [h("button", {type: "button", class: "btn small primary match-bulk-accept", ...named(`Accept selected (${count})`, BULK_HINT), on: {click: bulkSheet}}, icon("bi-check2-all"), `Accept selected ${count}`)] : []));
+    bulkView.slot.replaceChildren(...(bulkOn() ? [h("button", {type: "button", class: "btn small primary match-bulk-accept", ...named(`Accept selected commit cards (${count})`, BULK_HINT), on: {click: bulkSheet}}, icon("bi-check2-all"), `Accept selected commit cards (${count})`)] : []));
   }
 
   /**
@@ -100,14 +100,18 @@
   /**
    * @param {Object[]} cards the selected cards: one submit() signs an approval of every card's review, so each gets
    * the proof a single Accept gives; their files count as opened and revealed (BulkSheet.walked()), and once signed the
-   * cards leave the deck as after a release (settleRelease()).
+   * cards leave the deck as after a release (settleRelease()); one that needed no answer any more leaves it without a
+   * word to its agent (signPairs()).
    */
   async function bulkAccept(cards) {
     const pairs = cards.map((card) => [card, {verdict: "accept", feedback: "", label: "", hash: card.hash, card, risk: true, noted: false}]);
     const walked = BulkSheet.walked(cards, matchOpenKey);
     const view = {...judgedCards(pairs), opened: new Set([...diffView.opened, ...walked]), revealed: new Set([...revealedKeys(), ...walked])};
-    if (await submit(pairs.map((pair) => matchEntry(...pair)), `Accept selected: ${decisionWords(cards.length)}`, new Map(cards.map((card) => [card.ref, card.title])), view)) {
-      cards.forEach((card) => bulkView.picked.delete(card.id));
-      await settleRelease(pairs);
+    const signed = await signPairs(pairs, `Accept selected: ${decisionWords(cards.length)}`, new Map(cards.map((card) => [card.ref, card.title])), view);
+    if (!signed) {
+      drawMatch(true);
+      return;
     }
+    cards.forEach((card) => bulkView.picked.delete(card.id));
+    await settleRelease(signed);
   }

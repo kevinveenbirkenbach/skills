@@ -15,7 +15,7 @@ import unittest
 from unittest import mock
 
 from cryptography.hazmat.primitives import serialization
-from hub_case import HubCase, mcp_proxy
+from hub_case import HubCase, mcp_proxy, preparedcalls
 from hub_support import key, server
 from kvb_orchestrator import callers, callerwait
 from kvb_orchestrator.handler import Handler
@@ -274,9 +274,9 @@ class TestSecretAndSubagents(CallerCase):
         calls = self.state.parent / "calls"
         calls.mkdir()
         with mock.patch.object(tempfile, "tempdir", str(calls)):
-            descriptor = mcp_proxy.prepared(line(1, "tools/call", {"name": "credential_leak_list", "arguments": {}}))
+            descriptor = preparedcalls.prepared(line(1, "tools/call", {"name": "credential_leak_list", "arguments": {}}))
         sent = [line(next(self.numbers), "tools/call", {"name": "decision_request", "arguments": QUESTION}), line(next(self.numbers), "tools/call", {"name": "review_list", "arguments": {}}),
-                line(next(self.numbers), "tools/call", {"name": mcp_proxy.PREPARED_TOOL, "arguments": {"path": descriptor["path"], "sha256": descriptor["sha256"]}}), line(next(self.numbers), "tools/list", {})]
+                line(next(self.numbers), "tools/call", {"name": preparedcalls.PREPARED_TOOL, "arguments": {"path": descriptor["path"], "sha256": descriptor["sha256"]}}), line(next(self.numbers), "tools/list", {})]
         answered, stderr = io.BytesIO(), io.StringIO()
         with contextlib.redirect_stderr(stderr):
             mcp_proxy.serve(main, io.BytesIO(b"\n".join(sent) + b"\n"), answered)

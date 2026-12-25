@@ -9,6 +9,10 @@ session.
 
 ## Decisions (operator-confirmed 2026-12-13; do not re-litigate)
 
+Decision 1 is replaced by requirement 441 (operator-confirmed 2026-12-23,
+answer `c00f9b982be2fa6a`): the setup text of each Claude account loads the
+skills, no script of the single repository does.
+
 1. **One environment setup script** (pick d4a2e74a): the claude.ai cloud
    environment `swarm` runs a one-line setup script that clones this
    repository at a signed tag and runs `make cloud REPO="$PWD"`. Rejected: a

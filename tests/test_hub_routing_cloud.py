@@ -131,7 +131,7 @@ class TestAuditView(unittest.TestCase):
                                             "Local: the leak scan found token-prefix in app/config.py.", "Local: codex has no passing cloud smoke test."])
 
     def test_each_git_branch_and_start_check_of_the_router_is_explained_by_its_own_reason(self):
-        self.assertEqual(self.data["placed"], ["Local: the harness has no hub start.", "Local: no cloud/<topic> branch was named for the result.",
+        self.assertEqual(self.data["placed"], ["Local: the harness has no hub start.", "Local: no branch was named for the result.",
                                                "Local: a.py is not tracked by git.", "Local: a.py has uncommitted changes.",
                                                "Local: no GitHub remote-tracking ref holds HEAD.", "Local: me/demo is not opted in to the cloud."])
 

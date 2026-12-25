@@ -129,6 +129,10 @@ class ClosingCase(MatchCase):
         self.claim("s1", "Skills session")
         self.claim("s2", "Other session")
 
+    def client(self, event: dict, timeout: str) -> subprocess.CompletedProcess:
+        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json"), "--bound"]
+        return subprocess.run([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
+
     def ran(self, payload: dict) -> tuple[int, dict]:
         status, _, body = self.post_json("/api/asks/ran", payload, self.local())
         return status, json.loads(body) if status == 200 else {}
@@ -260,10 +264,6 @@ class TestClosingEvents(ClosingCase):
             self.settle(lambda: self.httpd.hub.dismissals.listed() != [])
         self.assertEqual(self.httpd.hub.asks.get(ask)["status"], "pending")
         self.assertNotIn(f"ask:{ask}", [card["id"] for card in self.cards()])
-
-    def client(self, event: dict, timeout: str) -> subprocess.CompletedProcess:
-        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json"), "--bound"]
-        return subprocess.run([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
 
     def test_the_hook_client_reports_stop_user_prompt_submit_and_session_end_of_its_own_session_and_prints_nothing(self):
         base = {"session_id": "s1", "transcript_path": HOOK["transcript_path"], "cwd": "/repo"}

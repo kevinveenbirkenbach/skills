@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-triage
+metadata:
+  cloud: true
 description: >
   Triage a failing CI run or pipeline to verified root causes and real
   fixes, one cluster per worktree.
@@ -8,13 +10,13 @@ description: >
 Drive a red pipeline green by root cause. Every failing job is its own
 investigation; no fix before its root cause is proven. For GitHub Actions,
 the `kvb-ci-artifacts` skill's `ci_failures.py <run>` does the mechanics of
-steps 0 to 2; the judgement stays yours.
+steps 0 to 2; the judgement stays yours. Cloud (`CLAUDE_CODE_REMOTE=true`):
+read `cloud.md` first.
 
 ## Procedure
 
 0. **Run against HEAD, first**: `git log --oneline <run-sha>..HEAD | wc -l`.
-   Zero: the run speaks for the current tree. Otherwise read `stale-run.md`
-   next to this file before anything else.
+   Zero: the run speaks for the current tree. Else read `stale-run.md` first.
 1. **Enumerate** every job that failed, was cancelled or timed out. An
    aggregate job failing only because an upstream one did is noted, not a
    root cause.

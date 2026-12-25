@@ -1,5 +1,5 @@
 {# Jinja drops each file's last newline and trim_blocks the one after the tag: the blank lines keep consecutive modules on separate lines #}
-{% include "session.js" %}
+{% include "loadbar/bar.js" %}{% include "session.js" %}{% include "loadbar/view.js" %}
 {% include "ambience.js" %}
 
 {% include "islands.js" %}
@@ -45,6 +45,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "leaks.js" %}
 {% include "deckdots.js" %}
 {% include "scriptpick.js" %}
+{% include "draftstore.js" %}
 {% include "linekinds.js" %}
 
 {% include "view-store.js" %}
@@ -55,6 +56,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "pagebar.js" %}
 {% include "hiddeneye.js" %}
 {% include "cardtint.js" %}
+{% include "rowviews.js" %}
 {% include "fulltext.js" %}
 {% include "cmdchip.js" %}
 
@@ -164,10 +166,13 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "rank.js" %}
 
 {% include "prlinks.js" %}
+{% include "urllinks.js" %}
 
 {% include "signitems.js" %}
 
 {% include "agentstart.js" %}
+
+{% include "cloudboard.js" %}
 
 {% include "space-view.js" %}
 
@@ -239,7 +244,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "harbour/island/stage.js" %}
 
-{% include "harbour/island/diorama.js" %}
+{% include "harbour/island/diorama.js" %}{% include "harbour/galaxy/bundle/modules.js.j2" %}
 
 (async () => {
   "use strict";
@@ -263,6 +268,15 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-board.js" %}
 {% include "page-tabflyout.js" %}
 {% include "page-leafpager.js" %}
+{% include "page-rooms.js" %}
+{% include "page-rows.js" %}
+{% include "page-rowacts.js" %}
+{% include "page-rowlines.js" %}
+{% include "page-rowsplit.js" %}
+{% include "page-rowcards.js" %}
+{% include "page-rowgrouped.js" %}
+{% include "page-rowcolumns.js" %}
+{% include "page-rowtimeline.js" %}
 
 {% include "page-screens.js" %}
 
@@ -285,12 +299,13 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "unshown.js" %}{% include "page-diff.js" %}
 {% include "page-opened.js" %}
 
-{% include "page-filemode.js" %}
+{% include "mermaidpopup.js" %}{% include "page-filemode.js" %}
 
 {% include "page-codebox.js" %}
 
 {% include "page-filters.js" %}
 
+{% include "page-stale.js" %}
 {% include "page-stream.js" %}
 
 {% include "page-graph-layout.js" %}
@@ -302,6 +317,11 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-spawn.js" %}
 
 {% include "page-hierarchy.js" %}
+
+{% include "page-cloudboard.js" %}
+
+{% include "page-cloudnodes.js" %}
+{% include "page-cloudorders.js" %}
 
 {% include "page-agent-order.js" %}
 
@@ -337,7 +357,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-kanban.js" %}
 
-{% include "page-waits.js" %}
+{% include "page-waits.js" %}{% include "loadbar/slow.js" %}
 
 {% include "page-tasks-views.js" %}
 
@@ -363,6 +383,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "matchlayout.js" %}
 {% include "matchbind.js" %}
 {% include "page-seen.js" %}
+{% include "page-drafts.js" %}
 {% include "page-deckstrip.js" %}
 {% include "page-released.js" %}
 {% include "matchprogress.js" %}
@@ -466,7 +487,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "harbour/art/page.js" %}
 {% include "harbour/tour/page.js" %}
 {% include "harbour/rest/page.js" %}
-{% include "harbour/island/page.js" %}
+{% include "harbour/island/page.js" %}{% include "harbour/galaxy/bundle/page.js.j2" %}
 {% include "page-models.js" %}
 {% include "routingmath.js" %}{% include "routingaudit.js" %}{% include "page-routing.js" %}
 {% include "page-diffmodes.js" %}
@@ -481,7 +502,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-humans.js" %}
 
-{% include "page-connections.js" %}
+{% include "page-connections.js" %}{% include "hostlink.js" %}
 {% include "page-agentlogin.js" %}
 {% include "page-agentstart.js" %}
 {% include "page-principals.js" %}

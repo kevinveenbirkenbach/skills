@@ -31,6 +31,7 @@ import pr_refs
 OUTPUT = "diffs.json"
 VERSION = 1
 WANTED_ROUTE = "/api/github/wanted"
+WANTED_SECONDS = 90.0
 HEAD_SECONDS = 900
 FILES_LIMIT = 300
 PATH_LIMIT = 1024
@@ -43,12 +44,15 @@ Gh = Callable[[list[str]], tuple[object, str]]
 def wanted(port: int) -> list[object]:
     """Returns:
         The refs the hub on 127.0.0.1:port lists at WANTED_ROUTE, unchecked.
+        A busy hub builds its deck for longer than hub_api.SLACK, and
+        without the refs no card that names a pull request can be accepted,
+        so the call waits WANTED_SECONDS.
 
     Raises:
         OSError, ValueError or TypeError when the hub does not answer with
         a list of refs.
     """
-    data = hub_api.call(urllib.request.Request(f"{hub_api.base_url(port)}{WANTED_ROUTE}", headers=dict(hub_api.GUARD)), hub_api.SLACK)
+    data = hub_api.call(urllib.request.Request(f"{hub_api.base_url(port)}{WANTED_ROUTE}", headers=dict(hub_api.GUARD)), WANTED_SECONDS)
     found = data.get("refs")
     if not isinstance(found, list):
         raise TypeError("the hub listed no refs")

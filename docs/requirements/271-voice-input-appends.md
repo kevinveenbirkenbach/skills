@@ -59,5 +59,5 @@ flowchart TD
 - Integration:
   n/a: the join is pure browser code.
 - E2E:
-  - [ ] Chromium at 1366 px with a stubbed `/api/stt`: two recordings into the
+  - [x] Chromium at 1366 px with a stubbed `/api/stt`: two recordings into the
         decision card's Other field and the radio composer keep both texts.

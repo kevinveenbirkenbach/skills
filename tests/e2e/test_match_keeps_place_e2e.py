@@ -5,6 +5,7 @@ import os
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -193,6 +194,21 @@ READ = HEAD + """  await until(() => fileMarks(card()).length === 4 && fileMarks
   found.rows = rows();
   return found;
 })()"""
+AGAIN = HEAD + """  if (!(await turnTo("e", 0))) {
+    return {error: "no file mode"};
+  }
+  deckKey("d");
+  await until(() => filePage() === 1, 3000);
+  await pageDrawn();
+  deckKey("d");
+  await until(() => filePage() === 2, 3000);
+  await until(() => rows().length === 2 && rows().every((verdict) => verdict === "fine"), 3000);
+  found.marked = rows();
+  found.replaced = Boolean(await until(() => card() && card().dataset.card !== "@CARD@", 20000));
+  await until(() => rows().length === 2, 3000);
+  found.after = {rows: rows(), dots: dots().map(([verdict]) => verdict), page: filePage()};
+  return found;
+})()"""
 PARK = HEAD + """  deckKey("s");
   if (!(await until(() => card() && card().dataset.card === "@CLI@", 3000))) {
     return {error: "the cli card never came to the front"};
@@ -341,6 +357,25 @@ class TestMatchKeepsPlace(HubCase):
         self.assertEqual(reissued["dots"], [["open", "seen"], *marked[1:]], reissued)
         self.assertEqual(reissued["rows"], ["open", *confirmed[1:]], reissued)
 
+    def again(self, browser: str, driver: tuple[str, str]) -> None:
+        files = [plain(f"a{number}.py", patch(5, f"again {number}")) for number in (1, 2)]
+        card = self.review("feat: again", "feature/keeps-again", files, self.now - 300)
+        self.review("feat: older", "feature/keeps-older", [plain("o.py", patch(5, "older"))], self.now - 200)
+        marks = self.httpd.hub.seen_hunks.marks
+        hunks = [digest for found in self.hunks(card).values() for digest in found]
+
+        def send_again() -> None:
+            while len(marks.mark(OPERATOR, card, [], SEEN, hunks)["verdicts"]) < len(hunks):
+                time.sleep(0.1)
+            self.review("feat: again", "feature/keeps-again", files, self.now - 100)
+
+        thread = threading.Thread(target=send_again, daemon=True)
+        thread.start()
+        (found,) = self.driven(browser, driver, [self.step(browser, "again", flow(AGAIN, card), True)], "again")
+        thread.join(timeout=30)
+        self.assertEqual((found["marked"], found["replaced"]), (["fine", "fine"], True), found)
+        self.assertEqual(found["after"], {"rows": ["fine", "fine"], "dots": ["fine", "fine"], "page": 2}, found)
+
     def hunks(self, card: str) -> dict[str, list[str]]:
         status, _, body = self.get("/api/match")
         self.assertEqual(status, 200, body)
@@ -376,6 +411,12 @@ class TestMatchKeepsPlace(HubCase):
 
     def test_firefox_marks_come_back_after_a_reload_in_another_browser_after_a_front_change_and_only_a_changed_hunk_is_new(self):
         self.marks("firefox", FIREFOX)
+
+    def test_chromium_a_card_sent_again_while_its_summary_is_open_keeps_every_mark_and_the_page(self):
+        self.again("chromium", CHROMIUM)
+
+    def test_firefox_a_card_sent_again_while_its_summary_is_open_keeps_every_mark_and_the_page(self):
+        self.again("firefox", FIREFOX)
 
     def test_chromium_d_on_a_cli_only_card_judges_its_went_over_files_fine_and_parks_it_last_without_an_accept(self):
         self.park("chromium", CHROMIUM)

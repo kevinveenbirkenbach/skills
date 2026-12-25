@@ -114,11 +114,13 @@ PROBE = """(async () => {@HELPERS@
   }
   const before = dealt();
   await setQuery("agent:zz-nobody kind:queue");
-  const cut = {front: !(await until(() => !front(), 8000)), menu: await menu(true, false)};
+  const waits = (id) => /^(ask|bind|decision):/.test(id);
+  await until(() => dealt().every(waits), 8000);
+  const cut = {left: dealt(), waits: before.filter(waits), menu: await menu(true, false)};
   await setQuery("agent:zz-nobody OR kind:queue");
   const either = await menu(true, false);
   await setQuery("kind:queue");
-  await until(front, 8000);
+  await until(() => dealt().length === before.length, 8000);
   const kept = dealt();
   const match = await menu(true, true);
   return {list, queue, stream, agents, before, cut, either, kept, match};
@@ -157,7 +159,9 @@ class TestNotUsedHere(base.OrchestratorE2ECase):
                 self.assertEqual(agents["kept"], sorted([*agents["alone"], agents["one"]]), found)
                 self.assertTrue(found["before"], found)
                 self.assertEqual(found["kept"], found["before"], found)
-                self.assertFalse(found["cut"]["front"], found)
+                self.assertTrue(found["cut"]["waits"], found)
+                self.assertLess(len(found["cut"]["waits"]), len(found["before"]), found)
+                self.assertEqual(found["cut"]["left"], found["cut"]["waits"], found)
                 self.assertEqual([chip["word"] for chip in found["cut"]["menu"]["chips"]], ["kind:queue"], found)
                 self.assertEqual([chip["word"] for chip in found["either"]["chips"]], ["OR", "kind:queue"], found)
                 note = found["match"]["note"]

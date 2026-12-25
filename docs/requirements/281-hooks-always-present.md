@@ -101,6 +101,10 @@ flowchart TD
 - [x] A live listener's beat file is never older than 90 s.
 - [x] Killing a listener shows `radio deaf: <agent>` in the dock within
       3 minutes; a new listener clears it.
+- [ ] A session an editor restart resumes has a fresh beat before its first
+      turn: `listen` also runs as the SessionStart hook of a resume. On
+      2026-12-22 the restart at 14:45 left 12 idle sessions without one until
+      their next turn ended.
 
 ### Tests
 

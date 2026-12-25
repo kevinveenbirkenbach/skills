@@ -50,6 +50,36 @@ while its dialog in Claude is still open.
    on PostToolUse, with no choice.
    Rejected: signing each report with a passkey (a click per tool call).
 
+## Decisions of the agent (not confirmed)
+
+The operator reported on 2026-12-23 that a question stood in the window of an
+agent while Match showed no card for it, and ordered the cause found and fixed.
+Measured under load on a copy of the hub's state: the deck lists an ask 0.5 s
+after the hub got it, as its last card.
+
+1. **A new ask comes first**: its agent stands still, and the dialog closes
+   within seconds. It takes the second place while the release card shows (092,
+   decision 6) or the operator is at the front card: a text field, a draft or the
+   detail view is open, or mouse, wheel or a key moved in the last 10 s. Once the
+   hand rests it comes to the front; until then a notice says that it waits. The deck
+   takes no click for one second whenever its front card changes without the
+   operator, so none meant for the card before decides the next. An ask sent to the
+   back stays there.
+2. **Every dialog has a card**: an ask the hook cannot send for a grant (more
+   than 4000 characters, a git line outside the allow-list, a substitution, a
+   hidden character) and a question the hub refuses go to the hub with a wait of 0
+   and the first 300 characters, of a call that writes a file only its name, of a
+   question what it asks; what looks like a login or a secret is left out. A page
+   loaded anew shows such a card first. It says "open in Claude: answer it there"
+   from the start, closes by decision 3 above, and neither a rule nor an approval
+   answers it. The filter for expired cards does not hide it, as it is not expired.
+3. **A call that failed closes its card too**: Claude Code reports it as
+   PostToolUseFailure, which counts as PostToolUse.
+
+Not covered: the badge on Tasks does not count such a card, so another page of the
+hub shows nothing of it. An ask sent while the hub restarts or does not answer within
+15 seconds gets no card.
+
 ## Approach
 
 ```mermaid

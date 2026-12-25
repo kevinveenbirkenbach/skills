@@ -42,6 +42,18 @@
       {
         "why": "a chained command",
         "example": "gh api -X GET repos/x/y && rm -rf x"
+      },
+      {
+        "why": "another host than GitHub",
+        "example": "gh api -X GET https://example.org/x"
+      },
+      {
+        "why": "a request header of its own",
+        "example": "gh api -X GET repos/x/y -HX-Own:1"
+      },
+      {
+        "why": "a filter that reads the environment",
+        "example": "gh api -X GET repos/x/y --jq 'env'"
       }
     ]
   },
@@ -49,7 +61,7 @@
     "id": "gh-view-list",
     "tool": "Bash",
     "title": "Every gh pr, run or issue view or list",
-    "sentence": "gh ‹pr, run or issue› ‹view or list› ‹any options›",
+    "sentence": "gh ‹pr, run or issue› ‹view or list› ‹read options›",
     "pattern": "^gh (?:pr|run|issue) (?:view|list)(?: -?-?[^-\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)*(?: (?:--jq|-q) '[^']*')?$",
     "allows": [
       "gh pr view 12 --comments",
@@ -68,6 +80,18 @@
       {
         "why": "a chained command",
         "example": "gh pr view 12; gh pr merge 12"
+      },
+      {
+        "why": "another host than GitHub",
+        "example": "gh pr view 12 -R example.org/x/y"
+      },
+      {
+        "why": "a filter that reads the environment",
+        "example": "gh pr view 12 --json title --jq 'env'"
+      },
+      {
+        "why": "a browser window",
+        "example": "gh pr view 12 --web"
       }
     ]
   },

@@ -152,6 +152,21 @@ class TestHarbourReleases(unittest.TestCase):
             "ci": None, "tags": [[T + 200.0, "0.2.0"]], "dependabot": 0,
         }, "github.com/me/beta": None, "github.com/me/gamma": None, "gitlab.com/me/delta": None})
 
+    def test_the_queue_history_is_read_once_per_call_and_a_run_belongs_to_each_home_holding_its_workdir(self):
+        reads = []
+
+        class Counted(list):
+            def __iter__(self):
+                reads.append(1)
+                return super().__iter__()
+
+        side = [("gate", "/repos/alpha/.state/side", 410, 0), ("gate", "/repos/alphabet", 420, 0), ("deploy", "/repos/gamma/", 430, 1)]
+        self.history = Counted([*self.history, *({"kind": kind, "workdir": workdir, "end": T + end, "exit": code} for kind, workdir, end, code in side)])
+        found = self.found(self.sampled({**self.facts, "me/gamma": {**self.facts["Me/Alpha"], "tags": [], "merged": []}}, time.time() - 10))
+        self.assertEqual(len(reads), 1)
+        self.assertEqual(found["github.com/me/alpha"]["gates"], [[T + 400.0, True], [T + 410.0, True], [T + 500.0, False]])
+        self.assertEqual(found["github.com/me/gamma"]["deploys"], [[T + 430.0, False]])
+
     def test_open_dependabot_pull_requests_load_the_supply_barge_and_an_untrusted_sample_leaves_it_unknown(self):
         now = time.time()
         bot = {"repo": "Me/Alpha", "author": "dependabot[bot]", "state": "open"}

@@ -2,9 +2,10 @@
     The Machine panel of requirement 308: the host sampler's temperature,
     throttle share, load, clock and throughput (requirement 314) and energy
     preference, the queue's core temperatures, thermal steps and polls
-    (requirement 410) and held-job niceness, the CPU and RAM band, and one
-    signed save of all of them, which Controls › Machine makes (requirement
-    313).
+    (requirement 410) and held-job niceness, the CPU and RAM band, the
+    inotify watches and instances against their limits with the inotify
+    watch limit (requirement 418), and one signed save of all of them,
+    which Controls › Machine makes (requirement 313).
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from .fields import decode, expect
 from .jobs import QUEUE_JOB
 from .limiting import SAVING, checked, limits_module
 from .queueing import QUEUE_TASK, shown_command
+from .register import installed_scripts
 from .resources import RESOURCES, SAMPLES, rows_between
 from .signed import signing
 from .skill_scripts import OPERATOR_SCRIPT
@@ -30,12 +32,58 @@ EPP_SCRIPT = "set_epp"
 EPP_ROW = "machine-epp"
 EPP_REASON = "Machine panel: set the CPU energy performance preference"
 EPP_ADDER = "Machine panel"
-SAVE_KEYS = ("limits", "base", "config", "epp", "proof")
-SIGN_KEYS = ("limits", "base", "config", "epp")
+INOTIFY_SCRIPT = "set_inotify"
+INOTIFY_PARAM = "watches"
+INOTIFY_ROW = "machine-inotify"
+INOTIFY_REASON = "Machine panel: set the inotify watch limit"
+INOTIFY_FIELDS = ("inotify_watches", "inotify_watches_max", "inotify_instances", "inotify_instances_max")
+SAVE_KEYS = ("limits", "base", "config", "epp", "inotify", "proof")
+SIGN_KEYS = ("limits", "base", "config", "epp", "inotify")
 
 
 def number(value: object) -> float | None:
     return float(value) if isinstance(value, int | float) and not isinstance(value, bool) else None
+
+
+def whole(value: object) -> int | None:
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def inotify_script() -> tuple[bool, list[int]]:
+    """Returns:
+        (whether the installed operator scripts hold set_inotify, the watch
+        limits its schema allows), (False, []) while it is not installed.
+    """
+    script = installed_scripts().get(INOTIFY_SCRIPT)
+    allowed = script.params.get(INOTIFY_PARAM, {}).get("enum", []) if script is not None else []
+    return script is not None, [value for value in allowed if whole(value) is not None]
+
+
+def busiest_view(row: dict) -> list[dict]:
+    """Returns:
+        [{name, cpu}] of the row: the programs outside the queue with the
+        most processor time, cpu in percent of every core together.
+    """
+    found = row.get("busiest") if isinstance(row.get("busiest"), list) else []
+    return [{"name": one["name"], "cpu": one["cpu"]} for one in found if isinstance(one, dict) and isinstance(one.get("name"), str) and number(one.get("cpu")) is not None]
+
+
+def inotify_view(row: dict) -> dict:
+    """Args:
+        row: the newest samples.jsonl row.
+
+    Returns:
+        {inotify_watches, inotify_watches_max, inotify_instances,
+        inotify_instances_max, inotify_holders, inotify_ready,
+        inotify_choices}: the row's INOTIFY_FIELDS (None each that is no
+        integer), its [{name, watches}] holders (resources.py, requirement
+        418) and inotify_script().
+    """
+    holders = row.get("inotify_holders") if isinstance(row.get("inotify_holders"), list) else []
+    ready, allowed = inotify_script()
+    return {**{key: whole(row.get(key)) for key in INOTIFY_FIELDS},
+            "inotify_holders": [{"name": one["name"], "watches": one["watches"]} for one in holders if isinstance(one, dict) and isinstance(one.get("name"), str) and whole(one.get("watches")) is not None],
+            "inotify_ready": ready, "inotify_choices": allowed}
 
 
 def throttle_mean(rows: list[dict], now: float) -> float | None:
@@ -128,10 +176,33 @@ def epp_script(row: dict) -> tuple[bool, list[str]]:
     return True, [choice for choice in found.get("choices") or [] if isinstance(choice, str)]
 
 
+def check_watches(watches: object) -> None:
+    """Args:
+        watches: the inotify watch limit a save asks for; ToolError while
+            set_inotify is not installed or its schema does not allow it.
+    """
+    ready, allowed = inotify_script()
+    if not ready:
+        raise ToolError(f"{INOTIFY_SCRIPT} is not installed yet (requirement 418)")
+    if whole(watches) is None or watches not in allowed:
+        raise ToolError(f"{watches!r} is no watch limit the {INOTIFY_SCRIPT} schema allows: {', '.join(map(str, allowed))}")
+
+
 class Machine:
     def epp_state(self) -> tuple[bool, list[str]]:
         now = time.time()
         return epp_script(latest(rows_between(self.kept / RESOURCES / SAMPLES, now - WINDOW, now, 0)))
+
+    def check_epp(self, epp: object) -> None:
+        """Args:
+            epp: the energy preference a save asks for; ToolError while
+                set_epp is not installed or its schema does not allow it.
+        """
+        ready, choices = self.epp_state()
+        if not ready:
+            raise ToolError(f"{EPP_SCRIPT} is not installed yet (requirement 307)")
+        if epp not in choices:
+            raise ToolError(f"{epp!r} is no energy preference the set_epp schema allows: {', '.join(choices)}")
 
     def machine_view(self) -> dict:
         """Returns:
@@ -148,7 +219,8 @@ class Machine:
             where a GB or cores level's total is unknown), the whole limits
             object a band save starts from and the file_base() it sends
             back; epp_ready and epp_choices are epp_script() of the newest
-            row.
+            row, the inotify_* keys inotify_view() and busiest
+            busiest_view() of it.
         """
         now = time.time()
         rows = rows_between(self.kept / RESOURCES / SAMPLES, now - WINDOW, now, 0)
@@ -168,14 +240,16 @@ class Machine:
             "epp": row.get("epp") if isinstance(row.get("epp"), str) else None, "epp_choices": choices,
             **thermal_view(learned), "held_nice": number(heat.get("held_nice")),
             "bands": bands_of(held), "stops": {metric: number(resolved[metric]["stop"]) if resolved else None for metric in BANDED}, "limits": held, "base": view["base"], "epp_ready": ready,
+            **inotify_view(row), "busiest": busiest_view(row),
         }
 
     def machine_items(self, payload: dict, proof: object) -> tuple[dict | None, list[dict], list[dict]]:
         """Args:
-            payload: {limits, base, config, epp}: the whole limits object with
-                the new bands or None, the file_base() it was built on, which
-                the callers check (held_since()), {HEAT_KEYS key: plain number
-                text} and the new energy preference or None.
+            payload: {limits, base, config, epp, inotify}: the whole limits
+                object with the new bands or None, the file_base() it was
+                built on, which the callers check (held_since()), {HEAT_KEYS
+                key: plain number text}, the new energy preference or None
+                and the new inotify watch limit or None.
             proof: the proof a save carries, None for a signing request.
 
         Returns:
@@ -187,12 +261,10 @@ class Machine:
         if not isinstance(config, dict):
             raise ToolError("config is no {key: value} object")
         queue = heat_items(config)
-        epp = payload["epp"]
-        ready, choices = self.epp_state() if epp is not None else (False, [])
-        if epp is not None and not ready:
-            raise ToolError(f"{EPP_SCRIPT} is not installed yet (requirement 307)")
-        if epp is not None and epp not in choices:
-            raise ToolError(f"{epp!r} is no energy preference the set_epp schema allows: {', '.join(choices)}")
+        if payload["epp"] is not None:
+            self.check_epp(payload["epp"])
+        if payload["inotify"] is not None:
+            check_watches(payload["inotify"])
         if payload["limits"] is None:
             return None, [], queue
         module = limits_module(self.scripts.skills)
@@ -216,14 +288,15 @@ class Machine:
 
     def save_machine(self, body: bytes) -> dict:
         """Args:
-            body: {limits, base, config, epp, proof}: as sign_machine() took
-                them and the one proof over its items.
+            body: {limits, base, config, epp, inotify, proof}: as
+                sign_machine() took them and the one proof over its items.
 
         Returns:
             machine_view() after the bands went to limits.json, each config
-            change to the runner as a signed `queue.py config set` job and a
+            change to the runner as a signed `queue.py config set` job, a
             changed energy preference to an operator row that runs the
-            set_epp script of requirement 307 once granted on its card;
+            set_epp script of requirement 307 once granted on its card and
+            a changed watch limit to one that runs set_inotify (418);
             ToolError for nothing to save or an invalid proof and Conflict
             (409) for bands built on limits another save has replaced
             (held_since()), each of which writes nothing. Under SAVING, the
@@ -234,7 +307,7 @@ class Machine:
         expect(payload, SAVE_KEYS)
         with SAVING:
             value, limits, queue = self.machine_items(payload, payload["proof"])
-            if value is None and not queue and payload["epp"] is None:
+            if value is None and not queue and payload["epp"] is None and payload["inotify"] is None:
                 raise ToolError("nothing to save")
             proof = self.proven(payload["proof"], [*limits, *queue])
             if value is not None:
@@ -244,15 +317,20 @@ class Machine:
         if queue:
             self.queued_changes(queue, proof, QUEUE_JOB, QUEUE_TASK, shown_command)
         if payload["epp"] is not None:
-            self.epp_row(payload["epp"])
+            self.script_row(EPP_ROW, EPP_SCRIPT, f"epp={payload['epp']}", EPP_REASON)
+        if payload["inotify"] is not None:
+            self.script_row(INOTIFY_ROW, INOTIFY_SCRIPT, f"{INOTIFY_PARAM}={payload['inotify']}", INOTIFY_REASON)
         return self.machine_view()
 
-    def epp_row(self, epp: str) -> None:
+    def script_row(self, slug: str, script: str, param: str, reason: str) -> None:
         """Args:
-            epp: a value of the set_epp schema; `operator.py add --script`
-                (requirement 307) checks it again and adds the card, which
-                runs only once the operator grants it with the passkey.
+            slug: the operator row's slug.
+            script: an operator script of requirement 307.
+            param: its one `key=value`, a value of its schema;
+                `operator.py add --script` checks it again and adds the card,
+                which runs only once the operator grants it with the passkey.
+            reason: the row's reason.
         """
-        done = self.scripts.run(OPERATOR_SCRIPT, ["add", EPP_ROW, "--script", EPP_SCRIPT, "--param", f"epp={epp}", "--reason", EPP_REASON, "--session", EPP_ADDER])
+        done = self.scripts.run(OPERATOR_SCRIPT, ["add", slug, "--script", script, "--param", param, "--reason", reason, "--session", EPP_ADDER])
         if done["code"] != 0:
             raise ToolError(f"operator.py add failed ({done['code']}): {done['stderr'].strip()[-500:]}")

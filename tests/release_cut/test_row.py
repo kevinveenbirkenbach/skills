@@ -3,18 +3,21 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import pty
 import shlex
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from release_cut.fixture import (
     CUT,
     FOREIGN,
     NASTY,
+    OPERATOR,
     ROWS,
     SLOT,
     TAG,
@@ -27,6 +30,93 @@ from release_cut.fixture import (
 
 
 class TestRow(Fixture):
+    def setUp(self):
+        super().setUp()
+        self.add_github()
+
+    def github_refuses(self, refs: str) -> None:
+        """Args:
+            refs: the shell pattern of the refs no push may change there.
+        """
+        hook = self.github / "hooks" / "update"
+        hook.write_text(f'#!/bin/sh\ncase "$1" in {refs}) exit 1 ;; esac\n', encoding="utf-8")
+        hook.chmod(0o755)
+
+    def run_on_a_terminal(self) -> int:
+        """Returns:
+            The exit code of a new row on a terminal where only Enter is
+            pressed.
+        """
+        command = self.row_command()
+        ours, theirs = pty.openpty()
+        try:
+            os.write(ours, b"\n")
+            return self.run_pinned(command, [], theirs)
+        finally:
+            os.close(ours)
+            os.close(theirs)
+
+    def test_on_a_terminal_the_row_asks_nothing_and_releases(self):
+        self.assertEqual(self.run_on_a_terminal(), 0)
+        self.assertIn("refs/tags/v1.1.0", self.git("ls-remote", "origin"))
+
+    def test_negative_control_a_pkgmgr_that_may_ask_releases_nothing_and_only_the_proof_turns_the_row_red(self):
+        script = self.cut.with_name("release-row.sh")
+        asking = script.read_text(encoding="utf-8").replace(" </dev/null", "")
+        for text, code in ((asking, 3), (asking.rstrip("\n").rpartition("\n")[0] + "\n", 0)):
+            with self.subTest(code=code):
+                script.write_text(text, encoding="utf-8")
+                self.assertEqual(self.run_on_a_terminal(), code)
+                self.assertEqual(self.git("ls-remote", "origin"), "")
+
+    def test_a_branch_that_takes_only_pull_requests_counts_once_the_tag_is_out(self):
+        self.github_refuses("refs/heads/*")
+        self.assertEqual(self.run_row(self.row_command()), 0)
+        self.assertNotIn("refs/heads/", self.git("ls-remote", "origin"))
+
+    def test_a_tag_that_never_left_the_checkout_ends_with_1_and_once_pushed_with_0_without_a_second_release(self):
+        self.github_refuses("*")
+        command = self.row_command()
+        self.assertEqual(self.run_row(command), 1)
+        self.assertIn("v1.1.0", self.git("tag"))
+        self.github_refuses("nothing")
+        self.git("push", "-q", "origin", "v1.1.0")
+        self.assertEqual(self.run_row(command), 0)
+        self.assertEqual(len(self.releases()), 1)
+
+    def test_a_tag_behind_a_commit_nobody_audited_ends_with_1(self):
+        self.pkgmgr_commits("late.py", "CHANGELOG.md")
+        self.assertEqual(self.run_row(self.row_command()), 1)
+        self.assertIn("refs/tags/v1.1.0", self.git("ls-remote", "origin"))
+
+    def test_the_proof_asks_the_remote_pkgmgr_pushes_to(self):
+        cut = load(self.cut)
+        with unittest.mock.patch.dict(os.environ, self.env):
+            self.assertEqual(cut.push_remote(self.repo), "origin")
+            for key in ("branch.main.remote", "remote.pushDefault", "branch.main.pushRemote"):
+                with self.subTest(key=key):
+                    self.git("config", key, f"by-{key}")
+                    self.assertEqual(cut.push_remote(self.repo), f"by-{key}")
+
+    def test_the_printed_row_is_no_terminal_row_though_its_message_and_cut_py_name_programs_that_ask(self):
+        self.message.write_text("Fixed:\n\n- Rows: sudo and gpg ask on the terminal\n", encoding="utf-8")
+        self.respond(self.attestation(), 0)
+        words = shlex.split(self.row()[1]["row"])
+        council, sessions = self.tmp / "council", self.tmp / ".claude" / "sessions"
+        council.mkdir()
+        sessions.mkdir(parents=True)
+        (sessions / "s1.json").write_text('{"sessionId": "s1", "name": "One"}', encoding="utf-8")
+        python = Path(sys.executable).resolve()
+        loose = [python] if os.access(python, os.W_OK) or os.access(python.parent, os.W_OK) else []
+        added = subprocess.run(
+            [sys.executable, str(OPERATOR), *words[2:], *(part for path in (self.pkgmgr, *loose) for part in ("--pin", f"{path}={digest(path)}"))],
+            env={**self.env, "AGENTS_COUNCIL_ROOT": str(council), "CLAUDE_CODE_SESSION_ID": "s1"}, capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(added.returncode, 0, added.stderr)
+        (row,) = json.loads((council / "rasci.json").read_text(encoding="utf-8")).values()
+        self.assertIn("sudo", row["title"])
+        self.assertNotIn("terminal", row)
+
     def test_a_green_attestation_gives_one_release_row(self):
         command = self.row_command()
         words = shlex.split(command)
@@ -51,11 +141,11 @@ class TestRow(Fixture):
         command, pins = self.row_pins()
         script = self.cut.with_name("release-row.sh")
         self.assertEqual(pins, [f"{script}={digest(script)}", f"{self.cut}={digest(self.cut)}"])
-        self.assertEqual(self.run_row(command, pins), 0)
+        self.assertEqual(self.run_pinned(command, pins, subprocess.DEVNULL), 0)
         self.assertEqual(len(self.releases()), 1)
         with script.open("a", encoding="utf-8") as handle:
             handle.write("true\n")
-        self.assertEqual(self.run_row(command, pins), 126)
+        self.assertEqual(self.run_pinned(command, pins, subprocess.DEVNULL), 126)
         self.assertEqual(len(self.releases()), 1)
 
     def test_the_row_releases_the_attested_tree_only(self):
@@ -186,6 +276,8 @@ class TestJudge(unittest.TestCase):
             "tokens": 10,
             "minutes": 1,
             "verdict": "pass",
+            "medusa": {},
+            "sha256": {},
         }
 
     def state(self, **changes) -> str:
@@ -209,7 +301,7 @@ class TestJudge(unittest.TestCase):
 
     def test_a_plan_without_verdict_is_no_pass(self):
         document = {key: self.base[key] for key in ("tree", "range", "profile", "budget", "upstream")}
-        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md"}
+        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md", "medusa": {}}
         self.assertEqual(self.cut.judged(plan, self.request)["state"], "plan")
 
     def test_deferred_units_are_partial(self):

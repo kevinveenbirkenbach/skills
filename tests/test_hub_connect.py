@@ -22,6 +22,7 @@ matrix = connect.matrix
 OPERATOR_SPEC = importlib.util.spec_from_file_location("kvb_operator_for_connect", REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py")
 operator_script = importlib.util.module_from_spec(OPERATOR_SPEC)
 OPERATOR_SPEC.loader.exec_module(operator_script)
+linking = importlib.import_module("linking")
 SCRIPT = "~/.local/share/kvb-orchestrator/client/connect.py"
 
 
@@ -37,6 +38,7 @@ class TestConnectRoute(HubCase):
             ("openproject", "https://op.example.org", "connect-openproject", ["--url", "https://op.example.org"]),
             ("matrix", "https://matrix.example.org", "connect-matrix", ["--homeserver", "https://matrix.example.org"]),
             ("hooks", "", "restore-agent-hooks", []),
+            ("accounts", "", "connect-accounts", []),
         ):
             with self.subTest(kind=kind):
                 status, _, body = self.post_json("/api/operator/connect", {"kind": kind, "url": url}, self.guard(self.host))
@@ -149,6 +151,26 @@ class TestConnectScript(unittest.TestCase):
             self.ran.clear()
             self.assertEqual(self.main("hooks")[0], 2)
         self.assertEqual(len(self.ran), 1)
+
+    def test_accounts_runs_the_guided_step_on_this_installs_port_and_refuses_without_one(self):
+        with mock.patch.object(connect, "HUB", self.home):
+            code, said = self.main("accounts")
+            self.assertEqual((code, self.ran), (2, []))
+            self.assertIn("names no port", said)
+            (self.home / ".env").write_text("OTHER=1\nKVB_ORCHESTRATOR_PORT=4711\n", encoding="utf-8")
+            python = self.home / "client-venv" / "bin" / "python"
+            code, said = self.main("accounts")
+            self.assertEqual((code, self.ran), (2, []))
+            self.assertIn(f"{python} is missing", said)
+            python.parent.mkdir(parents=True)
+            python.touch()
+            self.assertEqual(self.main("accounts")[0], 0)
+        self.assertEqual(self.ran, [[str(python), str(self.home / "client" / "linking.py"), "--port", "4711", "--secret-tool", connect.STORE_PROGRAM]])
+
+    def test_ctrl_c_and_q_give_the_code_that_keeps_the_row_open(self):
+        with mock.patch.object(connect, "run", side_effect=KeyboardInterrupt):
+            self.assertEqual(self.main("matrix", "--homeserver", "https://m.example.org")[0], operator_script.INTERRUPTED)
+        self.assertEqual(linking.INTERRUPTED, operator_script.INTERRUPTED)
 
 
 if __name__ == "__main__":

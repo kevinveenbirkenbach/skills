@@ -133,7 +133,7 @@ class TestSizeBucket(unittest.TestCase):
     def test_the_hold_names_review_and_the_bucket_as_its_kind(self):
         for count, kind in ((3, "review/s"), (80, "review/m"), (400, "review/l")):
             with self.subTest(files=count):
-                hold = self.lenses.hold(["review.py"], "work/a", count)
+                hold = self.lenses.hold(["review.py"], "work/a", count, [])
                 self.assertEqual(hold[hold.index("--kind") + 1], kind)
 
 

@@ -24,6 +24,7 @@ LEAST_COUNTERS = 5
 IDLE_COUNTERS = (3, 4)
 STORE = "cores.json"
 FIELDS = ("clock_mhz", "clock_max_mhz", "throughput_pct")
+CORES = "cores"
 
 Ticks = dict[int, tuple[int, int]]
 Clocks = dict[int, tuple[int, int | None]]
@@ -155,6 +156,17 @@ def throughput(clocks: Clocks, busy: dict[int, float]) -> float | None:
     return min(float(PERCENT), round(PERCENT * sum(work for work, _ in pairs) / total, DIGITS))
 
 
+def loads(busy: dict[int, float]) -> list[dict] | None:
+    """Returns:
+        {core, load} of every core of busy_shares() in core order, core its
+        own number, so an offline core leaves a gap instead of renumbering
+        the rest, and load its busy share in percent, one decimal: the
+        furnaces of the citadel's engine room (396 decision 4); None without
+        a core, as on the first run.
+    """
+    return [{"core": core, "load": round(PERCENT * busy[core], DIGITS)} for core in sorted(busy)] if busy else None
+
+
 def kept(value: object, t: int, gap: int) -> Ticks:
     """Args:
         value: the parsed state file stored() wrote, {t, cores: {N: [idle,
@@ -204,15 +216,17 @@ def clock_since(proc: Path, sys_root: Path, state: Path, t: int, gap: int, files
         {FIELDS} of requirement 314: mean_clock() and top_clock() of the
         online cores under sys_root, and throughput() of their busy shares
         since the ticks kept() reads back, None on the first run and after a
-        longer gap; this run's ticks replace the kept ones. All three are
-        None without cpufreq, which leaves the kept ticks alone.
+        longer gap; this run's ticks replace the kept ones. CORES holds
+        loads() of the same busy shares. All four are None without cpufreq,
+        which leaves the kept ticks alone.
     """
     read, load, write = files
     clocks = online_clocks(sys_root, read)
     if not clocks:
-        return dict.fromkeys(FIELDS)
+        return dict.fromkeys((*FIELDS, CORES))
     found = core_ticks(read(proc / "stat"))
     before = kept(load(state / STORE), t, gap)
     if found:
         write(state / STORE, json.dumps(stored(t, found)))
-    return dict(zip(FIELDS, (mean_clock(clocks), top_clock(clocks), throughput(clocks, busy_shares(before, found))), strict=True))
+    busy = busy_shares(before, found)
+    return {**dict(zip(FIELDS, (mean_clock(clocks), top_clock(clocks), throughput(clocks, busy)), strict=True)), CORES: loads(busy)}

@@ -22,6 +22,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-gith
 NOW = 1_800_000_000
 STREAM = """(async () => {@HELPERS@
   await streamShowsAll();
+  await rowView("cards");
   for (let step = 0; step < 4 && !(document.getElementById("rates").dataset.window || "").startsWith("all"); step += 1) {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "p", bubbles: true, cancelable: true}));
     await sleep(600);

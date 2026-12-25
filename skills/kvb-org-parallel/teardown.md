@@ -34,7 +34,9 @@ assuming it:
    `--running`: the folder stays (exit 3) until that work reports, then run
    it again without. Remove other logs and message files that have served
    their purpose; keep the evidence the report cites until the report is
-   delivered.
+   delivered. A cloud round's folder, `rows/cloud-<round>/` below the council
+   root, goes once each of its lanes is merged or given up: until then the
+   hub's page Agents lists the ones that are not.
 
 A proposal keeps its branch, because that is where the work lives, but loses
 its worktree, stacks and temporary files the same way. An abandoned sidetree is

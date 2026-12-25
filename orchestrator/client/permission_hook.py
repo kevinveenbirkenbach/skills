@@ -14,7 +14,7 @@
         registration then carries the session's closer_token(), the only
         token a closing report closes its cards with.
     stdin: the Claude Code PermissionRequest hook input, or the input of a
-        CLOSING event: the PostToolUse input of a call that ran, a Stop,
+        CLOSING event: the ENDED_CALLS input of a call that ran, a Stop,
         UserPromptSubmit, SubagentStop or SessionEnd input, which report_ran() tells the
         hub and which prints nothing.
 
@@ -49,23 +49,27 @@ Returns:
         allows a commit ask (verifier.check_approved()). The allow of a
         read-only git call of the allow-list carries updatedInput that runs
         git_lines.hardened_line() of it (hardened()). A Bash line that
-        git_lines.git_grant() refuses (unapprovable()) goes to the hub as a
-        raw ask only when raw_card() holds, never for a git line, its
-        signed item bound by signing.raw_digest(); an allow of it only under
-        an approval that lists it alone (verifier.check_alone()) is the
-        plain ALLOW, so it runs exactly as typed. Any other such line never
-        reaches the hub: stderr gets WORKTREE and Claude Code shows its own
-        dialog. An AskUserQuestion call becomes one hub decision per
-        question; once a pinned passkey signed the pick of every question,
-        the allow carries updatedInput with the questions and their
-        answers, the labels of a multi-select pick joined by ", ".
+        git_lines.git_grant() refuses, a call outside the sandbox and a gh
+        call with another login than the agents' own (unapprovable()) go to
+        the hub as a raw ask only when window_asks.raw_card() holds, never
+        for a git line, bound by signing.raw_digest(), so no rule and no
+        read-only form answers them; an allow of it only under an approval
+        that lists it alone (verifier.check_alone()) is the plain ALLOW, so
+        it runs exactly as typed. Any other such line, a value longer than
+        the hub takes and an ask it refuses are told(): a card without a
+        grant beside Claude Code's own dialog, and stderr gets why. An
+        AskUserQuestion call becomes one hub decision per question; once a
+        pinned passkey signed the pick of every question, the allow carries
+        updatedInput with the answers, a multi-select pick joined by ", ".
 """
 
 from __future__ import annotations
 
 import argparse
 import base64
+import contextlib
 import json
+import os
 import secrets
 import shlex
 import subprocess
@@ -77,13 +81,18 @@ from collections.abc import Callable
 from pathlib import Path
 
 import committing
+import gh_calls
 import git_lines
 import hub_api
 import hub_limits
 import passkey
+import rule_match
+import shell_segments
 import signing
+import signing_env
 import staged_diff
 import verifier
+import window_asks
 from sessions import closer_path, closer_token, read_closer, session_mode
 
 POLL = 25.0
@@ -100,7 +109,6 @@ TREE_REPLAY = committing.TREE_REPLAY
 UNSHOWN_COMMIT = "the commit ask reached the hub without its diff, so no grant binds what it records; Claude Code asks instead"
 SALT_BYTES = 32
 ALLOW = {"behavior": "allow"}
-REASON_LIMIT = 2000
 FAILURES = (OSError, ValueError, staged_diff.DiffError)
 MESSAGE_FAILURES = (signing.Refused, OSError, subprocess.SubprocessError)
 QUESTION_TOOL = "AskUserQuestion"
@@ -108,9 +116,10 @@ SHELL = "Bash"
 SHELL_KEYS = frozenset({"command", "description", "timeout", "run_in_background"})
 OPTION_KEYS = ("label", "description", "preview")
 RAN_EVENT = "PostToolUse"
+ENDED_CALLS = (RAN_EVENT, "PostToolUseFailure")
 SESSION_END = "SessionEnd"
 SUBAGENT_STOP = "SubagentStop"
-CLOSING = (RAN_EVENT, "Stop", "UserPromptSubmit", SESSION_END, SUBAGENT_STOP)
+CLOSING = (*ENDED_CALLS, "Stop", "UserPromptSubmit", SESSION_END, SUBAGENT_STOP)
 RAN_TIMEOUT = 2.0
 ANSWERS_LIMIT = 8
 QUESTION_LIMIT = 20_000
@@ -121,7 +130,8 @@ def summary(tool: str, tool_input: object) -> str:
     """Returns:
         What the hub shows and the passkey signs: a Bash call's command when
         it sets nothing beyond SHELL_KEYS and runs in the foreground, else
-        the whole input as sorted JSON.
+        the whole input as sorted JSON, whose lines no rule reads. A call
+        with dangerouslyDisableSandbox is one of the latter.
     """
     if tool == SHELL and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str) and set(tool_input) <= SHELL_KEYS and not tool_input.get("run_in_background"):
         return tool_input["command"]
@@ -186,30 +196,36 @@ def commit_target(ask: dict) -> Path | None:
     return None if parts is None else parts[0]
 
 
+def other_login(command: str) -> bool:
+    """Returns:
+        Whether a gh call of the line (rule_match.gh_words()) would run with
+        another login than the agents' own, the folder signing_env
+        FIXED_VALUES names: this process's environment, which Claude Code
+        gives the call too, holds a token of gh_calls.LOGIN_TOKENS, or names
+        another gh_calls.LOGIN_FOLDER or none. A folder the call's own env
+        prefix names is left to rule_match.env_refusal().
+    """
+    folder = os.environ.get(gh_calls.LOGIN_FOLDER) in signing_env.FIXED_VALUES[gh_calls.LOGIN_FOLDER]
+    token = any(os.environ.get(name) for name in gh_calls.LOGIN_TOKENS)
+    calls = [shell_segments.environment(part) for part in shell_segments.parsed(command)[0] if rule_match.gh_words(part) is not None]
+    return any(token or not (folder or gh_calls.LOGIN_FOLDER in given) for given in calls)
+
+
 def unapprovable(ask: dict) -> bool:
     """Returns:
         Whether the hook cannot verify a Bash ask: git_lines.git_grant()
         refuses its line in its directory, or grants the commit verb to a
-        command that is no commit_target(). Such an ask reaches the hub only
-        raw, and only when raw_card() holds. A segment behind a plain env
-        prefix (shell_segments.program()) is verified as the program it
-        runs, so a rule may cover it, its variables matched apart
-        (rule_match.env_allowed()).
+        command that is no commit_target(), or a gh call of it would run
+        with another login than the agents' own (other_login()). Such an
+        ask reaches the hub only raw, and only when window_asks.raw_card() holds. A
+        segment behind a plain env prefix (shell_segments.program()) is
+        verified as the program it runs, so a rule may cover it, its
+        variables matched apart (rule_match.env_allowed()).
     """
     if ask["tool"] != SHELL:
         return False
     grant = git_lines.git_grant(ask["command"], ask["cwd"])
-    return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None)
-
-
-def raw_card(hook: dict) -> bool:
-    """Returns:
-        Whether the Bash call of an unapprovable() ask may reach the hub
-        raw: git_lines.raw_card() of the command it runs, never of its
-        summary(), whose JSON hides a tab or a newline as an escape.
-    """
-    command = hook["tool_input"].get("command") if isinstance(hook.get("tool_input"), dict) else None
-    return isinstance(command, str) and git_lines.raw_card(command)
+    return grant is None or (grant == git_lines.GRANTS["commit"] and commit_target(ask) is None) or other_login(ask["command"])
 
 
 def no_config(key: str) -> str:
@@ -298,17 +314,6 @@ def commit_diff(ask: dict, rules: Path | None) -> tuple[dict | None, dict]:
         return pinned, {}
 
 
-def clean(text: str) -> str:
-    """Returns:
-        text on one line for the terminal and the agent: every character
-        signing.unseen() names, a C0 or C1 control, a bidi or zero-width
-        character among them, shown as ?, but a selector signing.presented()
-        accepts; cut at REASON_LIMIT.
-    """
-    stripped = text.strip()
-    return "".join("?" if signing.unseen(char) and not signing.presented(stripped, index) else char for index, char in enumerate(stripped))[:REASON_LIMIT]
-
-
 def refusal(error: urllib.error.HTTPError) -> str:
     """Returns:
         The reason the hub sent with an error status, on one line, or the
@@ -318,7 +323,7 @@ def refusal(error: urllib.error.HTTPError) -> str:
         body = error.read().decode("utf-8", "replace")
     except OSError:
         body = ""
-    return clean(body or str(error.reason))
+    return window_asks.clean(body or str(error.reason))
 
 
 def bound(chosen: dict | None, ask: dict, pinned: dict | None) -> dict | None:
@@ -345,7 +350,7 @@ def bound(chosen: dict | None, ask: dict, pinned: dict | None) -> dict | None:
     try:
         now = staged_diff.binding(target)
     except FAILURES as error:
-        return {"behavior": "deny", "message": f"{UNBOUND}: {clean(str(error))}"}
+        return {"behavior": "deny", "message": f"{UNBOUND}: {window_asks.clean(str(error))}"}
     if pinned is None:
         return {"behavior": "deny", "message": UNBOUND}
     return chosen if now == pinned["binding"] else {"behavior": "deny", "message": CHANGED}
@@ -391,7 +396,7 @@ def ran_answers(hook: dict) -> dict[str, str] | None:
 def report_ran(base: str, hook: dict, replay: Path) -> None:
     """Args:
         hook: the input of a CLOSING event; the hub closes, of exactly that
-            session_id, for a PostToolUse the oldest still pending ask and
+            session_id, for ENDED_CALLS the oldest still pending ask and
             per question the oldest decision of call_key_of() as answered in
             Claude, the decisions with ran_answers(); for Stop and
             UserPromptSubmit every still open card of the main agent; for
@@ -413,11 +418,11 @@ def report_ran(base: str, hook: dict, replay: Path) -> None:
     try:
         token = None if path is None else read_closer(path)
         closer = {} if token is None else {"closer": token}
-        if event == RAN_EVENT:
+        if event in ENDED_CALLS:
             key, answers = call_key_of(hook), ran_answers(hook)
             if not key:
                 return
-            body = {"event": event, "call_key": key, "session": session, **({"answers": answers} if answers else {}), **closer}
+            body = {"event": RAN_EVENT, "call_key": key, "session": session, **({"answers": answers} if answers else {}), **closer}
         elif token is None:
             return
         elif event == SUBAGENT_STOP:
@@ -502,6 +507,20 @@ def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> t
     return ask_id, digest
 
 
+def told(base: str, hook: dict, closer: str) -> None:
+    """Args:
+        closer: the session's closer_token(); without one no event would
+            close the card, so none is sent.
+
+    Returns:
+        None once a running hub lists an ask whose wait is over as it
+        arrives: only Claude Code's dialog answers it, no rule, no approval.
+    """
+    if closer:
+        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
+            create(base, {**(ask := facts(hook)), **window_asks.told_words(hook, ask)}, 0.0, {}, called_fields(call_key_of(hook), True, closer, False))
+
+
 def status(base: str, ask_id: str, wait: float) -> dict:
     answer = hub_api.call(urllib.request.Request(f"{base}/api/asks/{ask_id}?wait={wait:.1f}"), wait + hub_api.SLACK)
     if not isinstance(answer.get("status"), str):
@@ -518,7 +537,7 @@ def denied(answer: dict, item: dict, trust: verifier.Trust) -> str:
     except (signing.Refused, OSError) as error:
         print(f"kvb-orchestrator: the reason is not signed, the agent gets the denial without it: {error}", file=sys.stderr)
         return DENIED
-    return f"{DENIED} Reason: {clean(reason)}"
+    return f"{DENIED} Reason: {window_asks.clean(reason)}"
 
 
 def decision(answer: dict, item: dict, trust: verifier.Trust, raw: bool) -> dict | None:
@@ -703,15 +722,15 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
     """
     base = hub_api.base_url(args.port)
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
-    deadline = time.monotonic() + args.timeout
+    deadline, closer = time.monotonic() + args.timeout, ""
     try:
         hook = json.load(sys.stdin)
         if hook.get("hook_event_name") in CLOSING:
             report_ran(base, hook, args.replay)
             return 0
+        closer = closer_token(args.replay, str(hook.get("session_id") or "")) if args.bound else ""
         questions = asked_questions(hook)
         if questions is not None:
-            closer = closer_token(args.replay, str(hook.get("session_id") or "")) if args.bound else ""
             chosen = answers_of(base, hook, questions, args.timeout, trust, deadline, args.bound, closer)
             if chosen is not None:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}))
@@ -720,21 +739,24 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
         too_long = [name for name, limit in LIMITS.items() if len(ask[name]) > limit]
         if too_long:
             print(f"kvb-orchestrator: {', '.join(too_long)} too long to sign in full, Claude Code asks instead", file=sys.stderr)
+            told(base, hook, closer)
             return 0
         raw = unapprovable(ask)
-        if raw and not raw_card(hook):
+        if raw and not window_asks.raw_card(hook):
             print(f"kvb-orchestrator: {WORKTREE}", file=sys.stderr)
+            told(base, hook, closer)
             return 0
         masking = None if raw else rules()
         pinned, shown = (None, {}) if raw else commit_diff(ask, masking)
         salt = secrets.token_hex(SALT_BYTES)
-        called = called_fields(call_key_of(hook), args.bound, closer_token(args.replay, ask["session"]) if args.bound else "", raw)
+        called = called_fields(call_key_of(hook), args.bound, closer, raw)
         ask_id, digest = create(base, ask, args.timeout, bound_shown(shown, salt, staged_diff.rules_digest(masking)), called)
         answer = {"status": "pending"}
         while answer["status"] == "pending" and (left := deadline - time.monotonic()) > 0:
             answer = status(base, ask_id, min(left, POLL))
     except urllib.error.HTTPError as error:
         print(f"kvb-orchestrator: the hub answered {error.code}, Claude Code asks instead: {refusal(error)}", file=sys.stderr)
+        told(base, hook, closer)
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return 0

@@ -118,7 +118,7 @@ flowchart TD
 - Integration:
   - n/a: the change lives in the page script; the hub API is unchanged.
 - E2E:
-  - [ ] Chromium at 1366 and 390 px: E toggles, W/S walk cards then
+  - [x] Chromium at 1366 and 390 px: E toggles, W/S walk cards then
         files, held D stops on the accept page, Space accepts and the next
         card opens in file mode; a stubbed passkey prompt keeps the view;
         screenshots of both modes and the accept page.

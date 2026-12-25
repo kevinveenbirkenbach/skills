@@ -1,0 +1,64 @@
+# Handing in a package
+
+A cloud agent pushes nothing. It commits in its session and hands in one
+folder of a fixed shape; the line that owns the topic joins it. Where your
+task names no place for it, hand it in as a private artifact and give its
+link in your answer. `cloud-agent handover` packs the older shape, not this
+one. What you do before you hand in stands in `procedure.md` beside this page.
+
+| File | When | Content |
+| ---- | ---- | ------- |
+| `HANDOVER.md` | always | done, open, decided, tried, setup, next three steps |
+| `commits.patch` | once work exists | `git format-patch --stdout --binary BASE..HEAD`, unchanged |
+| `EVIDENCE.md` | finished | commands with results, red ones too |
+| `LESSONS.md` | finished | two or three sentences on what held you up |
+| `PULL_REQUEST.md` | `ready`, `proposal` | title, text, labels |
+| `QUESTIONS.md` | when you ask | one `##` heading per question: question, way taken, what it changes |
+| `PRIVATE.md` | security finding | the finding, for the line only |
+| `notes/` | as you like | anything else, but no `AGENTS.md`, `CLAUDE.md` or the like |
+
+`ready` needs `commits.patch`. Finished means `ready`, `proposal` or
+`abandoned`. Go on with your way while a question is open.
+
+You write `package.json` yourself, all but `files`:
+
+```json
+{
+ "norm": 2,
+ "topic": "as in your order",
+ "owner": "as in your order",
+ "repository": "as in your order",
+ "branch": "feature/own-postgres",
+ "base": "as in your order",
+ "skills": "as in your order",
+ "version": 1,
+ "state": "working",
+ "tests": {"passed": 0, "failed": 0, "failed_before": 0, "skipped": 0},
+ "checks": {"static": "not run", "quality": "not run", "medusa": "not run", "lenses": "not run"},
+ "e2e": "not run",
+ "questions": 0,
+ "private": false
+}
+```
+
+Then, from the folder that holds `package` and `order.json`:
+
+```bash
+python3 <this skill>/scripts/package_norm.py seal package --order order.json
+```
+
+- `broken:` repair it and seal again. A sealed file that changes needs a new
+  seal. When it takes a host or an image in `PRIVATE.md` for the place of a
+  finding, write that in other words there.
+- `acts:` the change acts by itself, gives orders to agents or is no text, or
+  a file holds characters nobody sees. Say in `HANDOVER.md` why it is needed,
+  or leave it out.
+- `claims:` a line of a requirement speaks of a decision of the operator
+  without its number, or a criterion has other words. Name where the decision
+  stands. An answer of a line is the word of an agent, never such a decision.
+- Each version is the whole package; leave no file of an older one in it.
+- Set `private` to true once there is a `PRIVATE.md`. Where others can read the
+  store, seal once with it in the folder, which looks for its places in the
+  other files, then leave it out, seal again and give the finding in your last
+  answer.
+- No commit message starts a line with `Package:`; the line writes that one.

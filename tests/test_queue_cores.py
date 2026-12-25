@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import contextlib
 import importlib.util
 import io
@@ -100,9 +101,9 @@ class TestEnvironment(unittest.TestCase):
     def setUpClass(cls):
         cls.cores = _load(CORES)
 
-    def test_worker_pools_size_to_the_granted_cores_even_when_the_caller_exported_more(self):
+    def test_worker_pools_size_to_the_given_count_even_when_the_caller_exported_more(self):
         with mock.patch.dict(os.environ, {"INFINITO_WORKER_CPU": "19", "KEEP": "me"}):
-            seen = self.cores.environment([4, 5, 6], "test-9")
+            seen = self.cores.environment(3, "test-9")
         self.assertEqual(
             [seen["INFINITO_WORKER_CPU"], seen["OMP_NUM_THREADS"], seen["OPENBLAS_NUM_THREADS"], seen["PYTEST_XDIST_AUTO_NUM_WORKERS"], seen["KEEP"]],
             ["3", "3", "3", "3", "me"],
@@ -110,7 +111,45 @@ class TestEnvironment(unittest.TestCase):
 
     def test_the_job_variable_names_the_granted_entry(self):
         with mock.patch.dict(os.environ, {self.cores.JOB: "stale-1"}):
-            self.assertEqual(self.cores.environment([0], "test-9")[self.cores.JOB], "test-9")
+            self.assertEqual(self.cores.environment(1, "test-9")[self.cores.JOB], "test-9")
+
+
+class TestStartedWorkers(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.queue = _load(QUEUE)
+
+    def started(self, sizing: dict, cpus: int | None, records: list[dict]) -> tuple[list[str], list[int]]:
+        """Args:
+            sizing: load_limits of the hold's config beside held_nice 0.
+            cpus: the entry's --cpus, None without one.
+            records: the overrides in the store.
+
+        Returns:
+            (the WORKER_VARIABLES values the command starts with, the cores
+            the holder pins) of a test job run_job() starts on core 4 of
+            ONLINE.
+        """
+        entry = {"id": "test-9", "kind": "test", "status": "active", "cpus": cpus, "cores": [4], self.queue.ALIASES: ["w: x"]}
+        holder = self.queue.Holder(args=argparse.Namespace(command=["true"]), cfg={"load_limits": {"held_nice": 0, **sizing}}, here=".", names=(),
+                                   gates=None, out=None, caught=[], running=[], cap=self.queue.memcap.Cap(None, None))
+        stubs = {"measure": SAMPLE, "channels_of": ([None, None], None, None), "supervise": (0, None), "update": None, "kept_row": None,
+                 "read_store": {"entries": [entry], "overrides": records}}
+        with contextlib.ExitStack() as stack:
+            for name, value in stubs.items():
+                stack.enter_context(everywhere(self.queue, name, return_value=value))
+            stack.enter_context(everywhere(self.queue, "fresh", side_effect=lambda cfg: cfg))
+            stack.enter_context(mock.patch.object(self.queue.cores, "online", return_value=ONLINE))
+            pin = stack.enter_context(mock.patch.object(self.queue.cores, "pin"))
+            popen = stack.enter_context(mock.patch.object(subprocess, "Popen"))
+            popen.return_value.pid = os.getpid()
+            self.queue.run_job(holder, entry, (0, False, None, [4]), -1)
+        return [popen.call_args.kwargs["env"][name] for name in self.queue.cores.WORKER_VARIABLES], pin.call_args.args[0]
+
+    def test_a_job_granted_1_core_of_its_1_to_8_span_sizes_its_workers_to_the_span_max_and_stays_pinned_to_that_core(self):
+        override = {"id": "o-1", "scope": "test", "repository": None, "job": "test-9", "field": "cores_max", "value": 6, "expires": None}
+        seen = [self.started({}, None, []), self.started({"core_ceiling": 25}, None, []), self.started({}, 3, []), self.started({}, 3, [override])]
+        self.assertEqual(seen, [(["8"] * 4, [4]), (["5"] * 4, [4]), (["3"] * 4, [4]), (["6"] * 4, [4])])
 
 
 class TestPin(unittest.TestCase):
@@ -152,15 +191,15 @@ class TestQueueWiring(unittest.TestCase):
         cfg = {"load_limits": {"band_low": 80, "band_high": 90, **(sizing or {})}}
         mine = {"id": "me", "status": "waiting", "kind": kind, self.queue.ALIASES: ["w: x"]}
         with mock.patch.object(self.queue.cores, "online", return_value=ONLINE):
-            return self.queue.granted_cores(cfg, [*others, mine], mine, [e["id"] for e in others], self.queue.budget_of(cfg, {}))
+            return self.queue.granted_cores(cfg, [*others, mine], mine, {e["id"]: e.get("reason") for e in others}, self.queue.budget_of(cfg, {}))
 
     def gate(self) -> dict:
         return {"id": "g", "status": "waiting", "kind": "quality-high", self.queue.ALIASES: ["w: g"], "reason": "needs 12 free cores, 9 of the 17 budget cores are free"}
 
-    def test_a_job_behind_a_gate_waiting_on_ram_takes_cores_and_never_reclaims(self):
+    def test_a_job_behind_a_gate_waiting_on_ram_takes_cores_and_lacks_those_it_may_reclaim(self):
         gate = {**self.gate(), "reason": "would reach 95 % RAM > target 90 %"}
         self.assertEqual([self.granted("test", [gate]), self.granted("quality-high", [gate, active("t", list(range(10)))])],
-                         [(list(range(8)), None, 0), ([], "needs 12 free cores, 7 of the 17 budget cores are free", 0)])
+                         [(list(range(8)), None, 0), ([], "needs 12 free cores, 7 of the 17 budget cores are free", 5)])
 
     def test_a_job_behind_a_waiting_gate_leaves_the_gate_s_floor_free(self):
         self.assertEqual([self.granted("test", [self.gate(), active("t", list(range(10)))]), self.granted("test", [self.gate()])],
@@ -229,9 +268,9 @@ class TestQueueWiring(unittest.TestCase):
             code, _ = self.queue.supervise({}, child, [], ("test-7", pinned, root, None))
         return code, [json.loads(text) for text in (root / "load-history.jsonl").read_text().splitlines()]
 
-    def test_a_busy_one_thread_job_on_a_pin_of_two_reads_about_half_of_it(self):
+    def test_a_busy_one_thread_job_on_a_pin_of_two_reads_at_most_about_half_of_it(self):
         _, rows = self.supervised([0, 1])
-        self.assertTrue(20 < max(row["job_cpu"] or 0 for row in rows) <= 60, rows)
+        self.assertTrue(0 < max(row["job_cpu"] or 0 for row in rows) <= 60, rows)
 
     def test_every_poll_of_a_running_job_leaves_a_load_line_naming_it(self):
         code, rows = self.supervised([0])

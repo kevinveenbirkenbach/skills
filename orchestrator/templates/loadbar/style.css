@@ -1,0 +1,18 @@
+.loadbar { position: fixed; top: 0; left: 0; right: 0; z-index: 40; }
+.loadbar[hidden] { display: none; }
+.loadbar-track { position: relative; height: 8px; overflow: hidden; cursor: pointer; }
+.loadbar-track::after { content: ""; position: absolute; inset: 0 0 auto 0; height: 3px; background: color-mix(in srgb, var(--accent) 18%, transparent); }
+.loadbar-fill { position: absolute; top: 0; left: 0; height: 3px; width: 35%; background: var(--accent); border-radius: 0 2px 2px 0; animation: loadbar-run 1.4s var(--ease) infinite; }
+.loadbar-track[data-busy="false"] .loadbar-fill { display: none; }
+.loadbar-list { position: absolute; top: 10px; right: var(--sp-3); margin: 0; padding: var(--sp-2) var(--sp-3); list-style: none; display: grid; gap: var(--sp-1); min-width: 260px; max-width: min(640px, calc(100vw - 24px)); background: var(--glass-card); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); box-shadow: var(--shadow-lift); font-size: var(--fs-sm); }
+.loadbar-list[hidden] { display: none; }
+.loadbar-row { display: grid; grid-template-columns: 1fr auto; gap: 0 var(--sp-3); }
+.loadbar-route { font-family: var(--mono); overflow-wrap: anywhere; }
+.loadbar-secs { font-variant-numeric: tabular-nums; color: var(--muted); }
+.loadbar-server { grid-column: 1 / -1; color: var(--muted); font-size: var(--fs-xs); }
+.loadbar-done .loadbar-route { color: var(--muted); }
+.slow-requests { display: grid; gap: var(--sp-2); }
+.slow-row { display: grid; grid-template-columns: auto auto 1fr auto; gap: 0 var(--sp-3); font-size: var(--fs-sm); }
+.slow-row small { grid-column: 1 / -1; color: var(--muted); }
+@keyframes loadbar-run { 0% { transform: translateX(-100%); } 100% { transform: translateX(290%); } }
+@media (prefers-reduced-motion: reduce) { .loadbar-fill { animation: none; width: 100%; opacity: .7; } }

@@ -136,7 +136,7 @@ def signed(sign_on: str, seen_source: str = "", opened_source: str = "") -> dict
     """
     seen_text = seen_source or SEEN.read_text(encoding="utf-8")
     opened_text = opened_source or OPENED.read_text(encoding="utf-8")
-    parts = [re.search(rf"^  const {name} = .*;$", text, re.MULTILINE).group(0).replace("const ", "var ", 1) for name, text in (("HUB_HASH", seen_text), ("MARKS_ROUTE", seen_text), ("MARKS_ASK", seen_text), ("cardMarks", seen_text), ("seenStore", opened_text))]
+    parts = [re.search(rf"^  const {name} = .*;$", text, re.MULTILINE).group(0).replace("const ", "var ", 1) for name, text in (("HUB_HASH", seen_text), ("MARKS_ROUTE", seen_text), ("MARKS_ASK", seen_text), ("SEEN_FLUSH_MS", seen_text), ("cardMarks", seen_text), ("seenStore", opened_text))]
     parts += [re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", text, re.MULTILINE | re.DOTALL).group(0) for name, text in (("seenSync", seen_text), ("seenFlush", seen_text), ("marksAsk", seen_text), ("verdictsBack", seen_text), ("seenAsk", opened_text))]
     done = subprocess.run(["node", "-e", SIGN_ON_PROBE, "\n".join(parts), str(HUB / "templates" / "matchseen.js"), sign_on], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:

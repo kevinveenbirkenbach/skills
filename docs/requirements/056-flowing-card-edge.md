@@ -58,5 +58,5 @@ flowchart TD
 
 - [x] Unit: n/a: CSS.
 - [x] Integration: n/a: no server change.
-- [ ] E2E: the edge check of `test_box_heads_e2e.py` asserts the Edge
+- [x] E2E: the edge check of `test_box_heads_e2e.py` asserts the Edge
       checks for every pattern in Chromium and Firefox; screenshots.

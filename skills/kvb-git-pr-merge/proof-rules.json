@@ -1,0 +1,95 @@
+{
+ "guard": [
+  "^\\.github/(?:workflows|actions|scripts)/",
+  "(?:^|/)action\\.ya?ml$",
+  "(?:^|/)proof-rules\\.json$",
+  "^skills/kvb-git-pr-merge/"
+ ],
+ "sums": [
+  "finishpipeline$",
+  "[0-9]gate$",
+  "testtest$"
+ ],
+ "notes": [
+  {"login": "coderabbitai", "match": "<!-- This is an auto-generated comment: summarize by coderabbit\\.ai -->"},
+  {"login": "coderabbitai", "match": "<!-- autopilot:action -->"},
+  {"login": "infinito-nexus-merger", "match": "^<!-- infinito-nexus:superseded:"}
+ ],
+ "moded": "^Dockerfile\n|IS_SWARM|(?:^|[/_])swarm[._/]",
+ "tests": "^files/(?:test|playwright)/",
+ "idle": "^\\s+lifecycle:\\s*[\"']?(?:planned|pre-alpha|deprecated|eol)\\b",
+ "rules": [
+  {
+   "id": "documentation",
+   "path": "^(?!(?:.*/)?(?:SKILL|AGENTS|CLAUDE|GEMINI)\\.md$).*\\.(?:md|rst)$",
+   "jobs": "lint$",
+   "documentation": true
+  },
+  {
+   "id": "playwright",
+   "repo": "^infinito-nexus/core$",
+   "path": "^roles/(?P<role>(?:[a-z0-9]+-){1,2}(?P<short>[a-z0-9-]+))/files/playwright/(?P<spec>(?:.*/)?(?:test-[^/]+|[^/]+\\.spec)\\.js)$",
+   "jobs": "batch.*{short}[0-9]+$",
+   "after": "/test-e2e-playwright/{role}[:/]",
+   "until": "/test-e2e-playwright/[a-z0-9][a-z0-9-]*[:/]",
+   "line": "✓\\s+[0-9]+\\s+tests/{spec}:"
+  },
+  {
+   "id": "image",
+   "repo": "^infinito-nexus/core$",
+   "path": "^Dockerfile$",
+   "jobs": "images(?:amd64|arm64)$",
+   "line": "All [0-9]+ image\\(s\\) built and pushed",
+   "modes": ["amd64", "arm64"],
+   "shared": true
+  },
+  {
+   "id": "test-suite",
+   "repo": "^infinito-nexus/core$",
+   "path": "^tests/(?P<suite>unit|integration|lint|external)/(?:.*/)?test_[^/]+\\.py$",
+   "jobs": "test(?:unit|integration|lintexternal)$",
+   "line": "^✅  test-{suite}(?:-python)?  \\("
+  },
+  {
+   "id": "python-test",
+   "path": "^(?P<file>(?:.*/)?test_[^/]+\\.py)$",
+   "jobs": "(?:unit|integration|e2e|lint|external|tests?)$",
+   "near": "test_[^/ ]+\\.py",
+   "line": "(?:PASSED {file}::|{file}::\\S+ PASSED|{file} [a-zA-Z]*\\.)"
+  },
+  {
+   "id": "role",
+   "repo": "^infinito-nexus/core$",
+   "path": "^roles/(?P<role>(?:web|dsk|drv|gen)-(?:(?:app|svc|opt|gnt)-)?(?P<short>[a-z0-9-]+))/",
+   "jobs": "batch.*{short}[0-9]+$",
+   "after": "^TASK \\[{role} : ",
+   "until": "^TASK \\[",
+   "line": "^(?:ok|changed): \\[",
+   "modes": ["🐝", "🐳"],
+   "tested": true
+  },
+  {
+   "id": "service-role",
+   "repo": "^infinito-nexus/core$",
+   "path": "^roles/(?P<role>svc-[a-z0-9-]+)/",
+   "jobs": "batch.*[0-9]+$",
+   "after": "^TASK \\[{role} : ",
+   "until": "^TASK \\[",
+   "line": "^(?:ok|changed): \\[",
+   "modes": ["🐝", "🐳"],
+   "tested": true,
+   "shared": true
+  },
+  {
+   "id": "shared-role",
+   "repo": "^infinito-nexus/core$",
+   "path": "^roles/(?P<role>(?:sys|dev|user|test)-[a-z0-9-]+)/",
+   "jobs": "batch.*[0-9]+$",
+   "after": "^TASK \\[{role} : ",
+   "until": "^TASK \\[",
+   "line": "^(?:ok|changed): \\[",
+   "modes": ["🐝", "🐳"],
+   "shared": true
+  }
+ ]
+}

@@ -17,7 +17,7 @@ class GateCase(CloudCase):
         self.commits += 1
         cloud = {"start": ROW, "repos": repos, "confirmed": confirmed, "secrets": SECRETS, "hub": self.council}
         files = [self.ready(f"a{self.commits}.py", READS_ENV)]
-        return self.route.place(matrix, ("judgement", "cloud"), "claude-code", self.route.Ask(files=files, branch="cloud/t1", jobs=jobs), cloud)
+        return self.route.place(matrix, ("judgement", "cloud"), "claude-code", self.route.Ask(files=files, branch="feature/t1", jobs=jobs), cloud)
 
     def ok(self, repos: list[str]) -> dict:
         return self.place(repos, {REPO: CONFIRMED}, 2)
@@ -122,7 +122,7 @@ class TestLimits(GateCase):
     def test_resolve_without_a_job_count_stays_local_and_logs_the_rule(self):
         clean = self.ready("b.py", READS_ENV)
         self.asked.return_value = True
-        found = self.resolve("judgement", "claude-code", clean, extra=("--branch", "cloud/t1"))
+        found = self.resolve("judgement", "claude-code", clean, extra=("--branch", "feature/t1"))
         self.assertIn("where: local", found)
         self.assertEqual(self.decisions()[-1]["rule"], "ci:no-jobs")
         self.assertIn("where: cloud", self.resolve("judgement", "claude-code", clean, extra=BRANCH))

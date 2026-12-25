@@ -43,11 +43,15 @@ PAUSE = """(async () => {@HELPERS@
   const first = front().dataset.card;
   await turned(first, 6000);
   const fresh = fill();
-  await sleep(2700);
-  const late = fill();
+  const before = front().dataset.card;
+  const waiting = () => front() && front().dataset.card === before && !front().dataset.fly;
+  let late = fresh;
+  for (const end = Date.now() + 6000; waiting() && Date.now() < end;) {
+    late = fill();
+    await new Promise(requestAnimationFrame);
+  }
   const face = slot().querySelector(".match-act-face");
   const tones = [lightness(getComputedStyle(face).backgroundColor), lightness(getComputedStyle(slot().querySelector(".match-pause-fill")).backgroundColor)];
-  const before = front().dataset.card;
   await turned(before, 6000);
   const held = front().dataset.card;
   slot().click();

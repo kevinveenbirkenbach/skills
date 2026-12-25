@@ -254,10 +254,10 @@ class TestMachinePanel(HubCase):
         self.assertEqual(found["gauges"], 0)
         self.assertFalse(found["wide"])
 
-    def test_controls_machine_holds_the_energy_preference_alone_and_no_band_step_or_nachrangig(self):
+    def test_controls_machine_holds_energy_and_watch_limit_and_no_band_step_or_nachrangig(self):
         found = self.drive([self.step(900, 800, "energy", ENERGY, ENERGY_LEAF)], None, init=w4.GUARD)["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual((found["controls"], found["steering"]), (["epp"], 0))
+        self.assertEqual((found["controls"], found["steering"]), (["epp", "inotify"], 0))
         self.assertTrue(found["disabled"])
         self.assertIn("not installed yet", found["tip"])
 
@@ -271,7 +271,7 @@ class TestMachinePanel(HubCase):
                 self.assertNotIn("error", found, found)
                 self.assertEqual((found["hot"], found["capShown"]), (True, True))
                 self.assertEqual((found["shown"], found["cores"]), (f"{READING['package']:.0f} °C", f"median {READING['median']:.0f} · max {READING['max']:.0f} °C"))
-                self.assertEqual(found["gauges"], ["temp", "throttle", "load", "clock", "throughput"])
+                self.assertEqual(found["gauges"], ["temp", "throttle", "load", "clock", "throughput", "watches", "instances"])
                 self.assertEqual(found["steering"], [])
                 self.assertEqual(found["link"], [CONTROLS, "Controls › Queue"])
                 self.assertEqual(found["steers"], [])

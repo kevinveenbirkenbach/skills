@@ -121,7 +121,7 @@
     }
     const [mode, tone] = NIGHT[state.night] || [state.night, "neutral"];
     const alone = Object.values(state.night_parts).filter((part) => part !== "day").length;
-    toolbar.mode.replaceChildren(pill(mode, tone), alone ? pill(`${alone} alone`, "warn") : null);
+    toolbar.mode.replaceChildren(...[pill(mode, tone), alone ? pill(`${alone} alone`, "warn") : null].filter(Boolean));
     const agents = JSON.stringify(nightAgents());
     if (agents !== toolbar.agents) {
       toolbar.agents = agents;

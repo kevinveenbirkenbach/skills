@@ -73,16 +73,22 @@ BOX = """(async () => {@HELPERS@
   return out;
 })()""".replace("@TRIGGER@", TRIGGER)
 DEEP = """(async () => {@HELPERS@
-  const row = await until(() => document.querySelector('#main .data-row[data-key="@KEY@"]'), 15000);
-  if (!row) {
+  const linked = () => document.querySelector('#main .data-row[data-key="@KEY@"]');
+  if (!(await until(linked, 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  await sleep(500);
+  const newest = () => document.querySelector("#main .data-row").dataset.key;
+  const before = newest();
+  await fetch("/api/data?db=audit&table=audit&q=@TRIGGER@", {cache: "no-store"});
+  if (!(await until(() => newest() !== before, 15000))) {
+    return {error: "the new row did not arrive"};
+  }
+  const row = linked();
   const scroll = document.querySelector("#main .data-scroll").getBoundingClientRect();
   const box = row.getBoundingClientRect();
   return {expanded: row.getAttribute("aria-expanded"), landed: row.classList.contains("data-landed"), json: Boolean(document.querySelector("#main .data-drawer:not([hidden]) pre.audit-payload")),
     seen: box.top >= scroll.top && box.bottom <= scroll.bottom, current: document.querySelector('#main .data-store[aria-current="true"]').dataset.store};
-})()"""
+})()""".replace("@TRIGGER@", TRIGGER)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")

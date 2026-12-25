@@ -32,6 +32,15 @@
     return Mentions.encode(field.value, mentionPicksOf(field));
   }
 
+  /**
+   * @param {HTMLTextAreaElement} field a field slashBind() serves.
+   * @param {string} wire a text as mentionWire() gives it; the field shows it with its agents by name.
+   */
+  function fieldFill(field, wire) {
+    Mentions.picksOf(wire, mentionName).forEach((pick) => mentionKeep(field, pick.shown, pick.wire));
+    field.value = Mentions.named(wire, mentionName);
+  }
+
   function mentionOpen(node) {
     const anchor = () => (node.isConnected ? node : null);
     if (node.dataset.mention === "agent") {

@@ -157,7 +157,7 @@ def simulate(queue, jobs: list[dict], name: str, branch: bool, events: list | No
         args = (entries, free, FLOOR, "stop" if free < FLOOR else "ok", "ok", False, SLOTS, {j["id"]: FP[j["kind"]] for j in entries},
                 BAND, booked, host["ranks"], host["agents"], load, EXCLUSIVE, LIGHT)
         if branch:
-            verdicts, drain, order = queue.evaluate(entries, queue.Pass(*args[1:], data["drain"], t))
+            verdicts, drain, order = queue.evaluate(entries, queue.Pass(*args[1:], data["drain"], t, queue.FIFO))
             data["drain"] = queue.latched(data, drain, t)
             go = [j for j in waiting if verdicts[j["id"]] is None]
             if events is not None:

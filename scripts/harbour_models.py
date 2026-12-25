@@ -16,6 +16,8 @@ RECORD = REPO / "docs" / "harbour-art"
 JOBS = RECORD / "models-jobs.json"
 ASSETS = RECORD / "assets.json"
 FOLDER = REPO / "orchestrator" / harbour.MODEL_FOLDER
+PAGE = Path("templates") / "harbour" / "galaxy" / "assets" / "models.json"
+PAGE_KEYS = ("name", "class", "digest", "triangles")
 BLENDER_SCRIPT = Path(__file__).resolve().with_name("harbour_models_blender.py")
 GALAXY = "galaxy"
 BUDGETS = {"building": 20000, "interior": 30000, "station": 25000, "figure": 15000, "ship": 12000, "machine": 8000, "kit": 3000}
@@ -292,6 +294,29 @@ def entry(name: str, path: Path, made: dict) -> dict:
     return found
 
 
+def page_manifest(data: dict) -> dict:
+    """Args:
+        data: the manifest, models.json.
+
+    Returns:
+        What the hub page loads models by (harbour/galaxy/assets/loader.js): the
+        triangle budget of each class and per model its name, class, digest
+        and triangles, in the manifest's order.
+    """
+    return {"budgets": BUDGETS, "models": [{key: model[key] for key in PAGE_KEYS} for model in data["models"]]}
+
+
+def page_text(page: dict) -> str:
+    """Args:
+        page: a page_manifest().
+
+    Returns:
+        Its JSON text: the budgets on one line, then one model per line.
+    """
+    models = ",\n".join(f"  {json.dumps(model)}" for model in page["models"])
+    return f'{{\n "budgets": {json.dumps(page["budgets"])},\n "models": [\n{models}\n ]\n}}\n'
+
+
 def manifest(folder: Path, jobs: dict) -> dict:
     """Args:
         folder: the models folder.
@@ -299,11 +324,15 @@ def manifest(folder: Path, jobs: dict) -> dict:
 
     Returns:
         The manifest written to folder/models.json: one entry per GLB of the
-        folder, sorted by name.
+        folder, sorted by name. Its page_manifest() goes to PAGE in the
+        templates folder beside it, which the hub page includes.
     """
     made = sources(jobs)
     data = {"unit": "metre", "axes": ["width x", "height y", "depth z"], "models": [entry(path.stem, path, made[path.stem]) for path in sorted(folder.glob("*.glb"))]}
     (folder / harbour.MODELS).write_text(json.dumps(data, indent=1) + "\n", encoding="utf-8")
+    page = folder.parent / PAGE
+    page.parent.mkdir(parents=True, exist_ok=True)
+    page.write_text(page_text(page_manifest(data)), encoding="utf-8")
     return data
 
 

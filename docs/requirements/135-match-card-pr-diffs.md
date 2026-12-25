@@ -27,6 +27,11 @@ would land before I accept it.
    GitHub link. Rejected: file list only.
 5. **Cache**: diffs are cached by `owner/repo@base...sha`; a fetched sha is
    never fetched again, so a card costs one GitHub call per PR per new head.
+6. **A wait with an end** (operator 2026-12-24, chat): while a diff is not
+   here the card shows a slowly turning hourglass and counts down to the next
+   GitHub sync, `Diff loads in 3:20 min`, and `Diff loads now` while that
+   sync runs. The host's timer runs by the clock, so the page counts by
+   itself and the hub serves no extra field.
 
 ## Approach
 
@@ -81,8 +86,9 @@ flowchart TD
       `owner/repo#number`.
 - [x] A file over 400 lines, or files past 3000 lines per card, show name,
       +/- counts and a GitHub link instead of the patch.
-- [x] While no diff is cached yet, the card shows `Diff loads with the
-      next GitHub sync` instead of an empty viewer.
+- [x] While no diff is cached yet, the card shows the hourglass and the
+      countdown of decision 6 instead of an empty viewer; its rhythm is the
+      one of the host's timer (`tests/test_hub_match_pr_diffs_page.py`).
 - [x] GitHub PR cards (req 125) keep their own file view and get no second
       diff.
 

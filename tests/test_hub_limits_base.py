@@ -86,7 +86,7 @@ class TestLimitsBase(HubCase):
 
     def test_a_machine_409_where_no_band_loosens_any_more_still_spends_the_proof(self):
         self.write_council({"limits.json": CALM})
-        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None}
+        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None, "inotify": None}
         signer = self.pin()
         proof = self.proof(signer, MACHINE_SIGN, band)
         fresh = {**band, "base": self.outrun(signer, band["base"])}
@@ -96,7 +96,7 @@ class TestLimitsBase(HubCase):
 
     def test_negative_control_an_unspent_machine_proof_where_no_band_loosens_saves_on_the_base_in_force(self):
         self.write_council({"limits.json": CALM})
-        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None}
+        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None, "inotify": None}
         signer = self.pin()
         proof = self.proof(signer, MACHINE_SIGN, band)
         fresh = {**band, "base": self.outrun(signer, band["base"])}
@@ -132,7 +132,7 @@ class TestLimitsBase(HubCase):
 
     def test_a_machine_proof_refused_with_409_is_spent_and_only_a_fresh_proof_saves_on_the_fresh_base(self):
         self.write_council({"limits.json": CALM})
-        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None}
+        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None, "inotify": None}
         signer = self.pin()
         proof = self.proof(signer, MACHINE_SIGN, band)
         self.post(SAVE, {"limits": TIGHTER, "base": band["base"], "proof": None})
@@ -184,13 +184,13 @@ class TestLimitsBase(HubCase):
             return prove(*args)
 
         with mock.patch.object(limiting, "checked", side_effect=checked), mock.patch.object(type(hub), "proven", side_effect=judged):
-            status = self.post(MACHINE_SAVE, {"limits": LOOSER, "base": base, "config": {}, "epp": None, "proof": None})[0]
+            status = self.post(MACHINE_SAVE, {"limits": LOOSER, "base": base, "config": {}, "epp": None, "inotify": None, "proof": None})[0]
         back.join()
         self.assertEqual((status, blocked, self.stored()), (409, [True], CALM))
 
     def test_negative_control_a_proofless_band_tighter_than_the_limits_in_force_saves(self):
         self.write_council({"limits.json": LOOSEST})
-        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None, "proof": None}
+        band = {"limits": LOOSER, "base": self.view()["base"], "config": {}, "epp": None, "inotify": None, "proof": None}
         self.assertEqual((self.post(MACHINE_SAVE, band)[0], self.stored()), (200, LOOSER))
 
     def test_a_totals_file_an_agent_rewrites_changes_the_view_but_never_refuses_a_save_on_the_file_in_force(self):

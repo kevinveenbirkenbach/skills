@@ -58,18 +58,22 @@ const KeyProfiles = (() => {
   /**
    * @param {Array<object>} table the merged actions.
    * @param {Array<Array>} scopes Shortcuts.SCOPES: [id, title, isPage].
-   * @returns {Array<string>} every key two actions of one scope answer, and every single key of a page that also leads
-   * a sequence there or in the general scope; a page's own key over a general one is no clash, the page's runs.
+   * @param {Function} overlaps Shortcuts.overlaps(item, other): whether two actions answer one key at once, so two
+   * actions of different modes share a key without a clash.
+   * @returns {Array<string>} every key two actions of one scope answer at once, and every single key of a page that
+   * also leads a sequence there or in the general scope; a page's own key over a general one is no clash, the page's
+   * runs.
    */
-  function clashes(table, scopes) {
+  function clashes(table, scopes, overlaps) {
     const found = [];
     for (const [scope, , isPage] of scopes) {
       const owners = new Map();
-      table.filter((item) => item.page === scope).forEach((item) => item.keys.forEach((key) => owners.set(key, [...(owners.get(key) || []), item.id])));
+      table.filter((item) => item.page === scope).forEach((item) => item.keys.forEach((key) => owners.set(key, [...(owners.get(key) || []), item])));
       const leads = table.filter((item) => item.page === scope || (isPage && item.page === "general")).flatMap((item) => item.keys).filter((key) => key.includes(" ")).map((key) => key.split(" ")[0]);
-      for (const [key, ids] of owners) {
-        if (ids.length > 1) {
-          found.push(`${scope}: ${key} taken by ${ids.join(", ")}`);
+      for (const [key, items] of owners) {
+        const taken = items.filter((item) => items.some((other) => other !== item && overlaps(item, other)));
+        if (taken.length) {
+          found.push(`${scope}: ${key} taken by ${taken.map((item) => item.id).join(", ")}`);
         }
         if (!key.includes(" ") && leads.includes(key)) {
           found.push(`${scope}: ${key} is also the lead of a sequence`);

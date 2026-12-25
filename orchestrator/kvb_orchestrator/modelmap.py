@@ -40,8 +40,8 @@ STALE_ROUTER = "The installed route.py predates the work classes (requirement 35
 NO_MATRIX = "No kvb-org-route matrix is installed: the work classes and their models show once the skills are installed."
 DEFAULTS = {
     "tiers": {
-        "claude-code": {"standard": "sonnet", "deep": "opus", "local": ""},
-        "codex": {"fast": "", "standard": "", "deep": "", "local": ""},
+        "claude-code": {"standard": "opus", "deep": "opus", "local": ""},
+        "codex": {"fast": "gpt-6.3-astra", "standard": "gpt-6.3-astra", "deep": "gpt-6.3-astra", "local": ""},
         GATEWAY: {"fast": "", "standard": "", "deep": "", "local": ""},
     },
 }

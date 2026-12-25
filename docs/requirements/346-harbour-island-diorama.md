@@ -93,14 +93,14 @@ flowchart TD
 ### Sky and island
 
 - [ ] The Harbour page loads Cosmos v0.6.4 and no longer loads page-sky.js (static asset test).
-- [ ] The scene fills the viewport between the top bar's bottom edge and the dock's top edge within 1 px (e2e bounding boxes).
-- [ ] Keys 1, 2, 3 and the top-bar buttons switch between three distinct camera matrices (unit).
+- [x] The scene fills the viewport between the top bar's bottom edge and the dock's top edge within 1 px (e2e bounding boxes).
+- [x] Keys 1, 2, 3 and the top-bar buttons switch between three distinct camera matrices (unit).
 - [ ] Weather "rain" from a stubbed Open-Meteo answer shows the rain layer (unit).
 
 ### Life
 
-- [ ] Every agent figure shows a pose sprite matching its state (working, walking, carrying, hammering, typing, waving, sleeping, thinking) and its camera angle (unit over the state-to-sprite map).
-- [ ] A suspended agent shows a dream cloud; a radio post shows a speech bubble for its duration (unit).
+- [x] Every agent figure shows a pose sprite matching its state (working, walking, carrying, hammering, typing, waving, sleeping, thinking) and its camera angle (unit over the state-to-sprite map).
+- [x] A suspended agent shows a dream cloud; a radio post shows a speech bubble for its duration (unit).
 - [ ] The rank patch sits on the chest or shield of its figure (e2e screenshot region check).
 - [ ] A running cloud task shows a ship between the island and the cloud island (unit).
 - [ ] Higgsfield spend for the set stays at or below 800 credits (balance before and after).
@@ -108,7 +108,7 @@ flowchart TD
 ### Bars and sound
 
 - [ ] The Harbour controls appear in the top bar and the dock only while the Harbour page is open (e2e: absent on Home).
-- [ ] Right-click on a ship opens the grouped context menu (e2e).
+- [x] Right-click on a ship opens the grouped context menu (e2e).
 - [ ] The mixer changes one channel's gain without changing the others (unit over the audio graph).
 
 ### Tests

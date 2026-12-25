@@ -26,7 +26,14 @@ const sandbox = {
   diffView: {revealed: new Map()},
   seenSync: (card, hashes) => sandbox.synced.push(hashes),
   settings: {},
-  h: node,
+  h: (tag, attrs, ...children) => Object.assign(node(tag, attrs, ...children), {style: {setProperty: (name, value) => sandbox.styles.push([name, value])}}),
+  styles: [],
+  now: 1800000030 + 100,
+  nowSeconds: () => sandbox.now,
+  Dial: require(process.argv[4]),
+  glassFace: () => node("svg", {name: "glass"}),
+  document: {querySelectorAll: () => sandbox.lines},
+  lines: [{textContent: ""}],
   revealed: (text) => text,
   icon: (name) => node("svg", {name}),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
@@ -81,6 +88,14 @@ out.sections = prDiffSections(joined).map((section) => {
     files: flat(section).filter((one) => one.tag === "li").map((one) => [one.attrs["data-path"], one.attrs["data-index"]]),
   };
 });
+out.styles = [...styles];
+const said = (past) => {
+  now = 1800000000 + past;
+  syncTick();
+  return lines[0].textContent;
+};
+out.countdown = [30, 119, 120, 329, 330].map(said);
+out.starts = [...Array(3600).keys()].filter((past) => said(past) === "Diff loads now" && said(past - 1) !== "Diff loads now");
 const capped = joined.files.find((one) => one.name === "big.txt");
 const head = fileHead(joined, capped);
 const headLink = flat(head).find((one) => one.tag === "a");
@@ -143,7 +158,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
         return text
 
     script = f"{read('diffs.js')}\n{read('diffmodes.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}\n{extracted(read('page-seen.js'), SEEN_NAMES)}"
-    done = subprocess.run(["node", "-e", PROBE, script, CASES, str(TEMPLATES / "matchseen.js")], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, script, CASES, str(TEMPLATES / "matchseen.js"), str(TEMPLATES / "dial.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
@@ -166,8 +181,17 @@ class TestMatchPrDiffsPage(unittest.TestCase):
             "link": {"href": "https://github.com/a/b/pull/44", "target": "_blank", "rel": "noopener noreferrer", "words": "a/b#44"},
             "files": [["a/b#44/src/app.py", 1], ["a/b#44/big.txt", 2]],
         })
-        self.assertEqual((loading["pr"], loading["state"], loading["line"], loading["files"], loading["moved"]), ("c/d#7", "loading", "Diff loads with the next GitHub sync", [], None))
+        self.assertEqual((loading["pr"], loading["state"], loading["line"], loading["files"], loading["moved"]), ("c/d#7", "loading", "Diff loads in 3:20 min", [], None))
+        self.assertEqual(self.data["styles"], [["--match-refresh", "300s"], ["--sync-age", "-100s"]])
         self.assertEqual((error["pr"], error["line"], error["files"]), ("e/f#9", "gh: Not Found (HTTP 404)", []))
+
+    def test_the_waiting_line_counts_down_to_the_next_sync_and_starts_over_after_it(self):
+        self.assertEqual(self.data["countdown"], ["Diff loads now", "Diff loads now", "Diff loads in 3:30 min", "Diff loads in 0:01 min", "Diff loads now"])
+
+    def test_the_page_counts_in_the_rhythm_of_the_hosts_timer(self):
+        timer = (HUB / "systemd" / "kvb-orchestrator-github.timer").read_text(encoding="utf-8")
+        first, step, second = (int(part) for part in re.search(r"^OnCalendar=\*-\*-\* \*:([0-9]+)/([0-9]+):([0-9]+)$", timer, re.MULTILINE).groups())
+        self.assertEqual(self.data["starts"], [60 * minute + second for minute in range(first, 60, step)])
 
     def test_a_capped_file_shows_its_name_counts_and_github_link_instead_of_the_patch(self):
         url = "https://github.com/a/b/pull/44/files#diff-big.txt"

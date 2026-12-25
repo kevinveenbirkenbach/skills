@@ -268,9 +268,9 @@ class TestSheetModel(unittest.TestCase):
     def test_the_pairing_prompt_names_code_and_the_fingerprint_the_page_computed_and_only_a_confirmed_pairing_pins(self):
         public = hostkey.public_of(hostkey.generated())
         fingerprint = hostkey.fingerprint(public["sign"], public["seal"])
-        done = node(PAIR_PROBE, str(TEMPLATES / "page-connections.js"), str(TEMPLATES / "connections.js"), public["sign"], public["seal"], "1")
+        done = node(PAIR_PROBE, str(TEMPLATES / "hostlink.js"),str(TEMPLATES / "connections.js"), public["sign"], public["seal"], "1")
         self.assertEqual((done["paired"], done["labels"], done["pin"]), (True, [f"Pair the host with code ABCD-EFGH-IJKL, key fingerprint {fingerprint}"], {"seal": public["seal"], "fingerprint": fingerprint}))
-        refused = node(PAIR_PROBE, str(TEMPLATES / "page-connections.js"), str(TEMPLATES / "connections.js"), public["sign"], public["seal"], "0")
+        refused = node(PAIR_PROBE, str(TEMPLATES / "hostlink.js"),str(TEMPLATES / "connections.js"), public["sign"], public["seal"], "0")
         self.assertEqual((refused["paired"], refused["pin"]), (False, None))
 
 

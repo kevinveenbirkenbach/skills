@@ -9,10 +9,12 @@ from .choosing import (
     answer_signed,
     answered,
     decision_status,
+    hub_answers,
     picks,
     row_answer_signed,
 )
 from .cleanup import cleanup_request
+from .cloudordering import cloud_request
 from .denying import (
     DENIABLE,
     DENY_KEYS,
@@ -27,7 +29,7 @@ from .fields import decode, expect, field, visible
 from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
-from .handing import withheld
+from .handing import rehanded, settle_rank, withheld
 from .mastercleanup import master_request
 from .offices import office_request
 from .passkeyswitch import UNSIGNED
@@ -103,8 +105,8 @@ def signed_of(items: list[dict]) -> list[dict]:
 
 
 def distinct(keys: list[tuple[str, str]], words: str) -> list[tuple[str, str]]:
-    if len(set(keys)) != len(keys):
-        raise ToolError(words)
+    if twice := {key[1] for key in keys if keys.count(key) > 1}:
+        raise ToolError(f"{words}: {', '.join(sorted(twice))}")
     return keys
 
 
@@ -246,15 +248,13 @@ class Approving:
     def apply(self, batch: dict) -> None:
         """Args:
             batch: its dismissals of a Match release first, through
-                apply_dismissals(), then the rest settled item by item;
-                operator rows after every other item, so a commit row's job
-                never starts before the reviews its verify steps check are
-                decided.
+                apply_dismissals(), then the rest settled item by item in
+                settle_rank() order.
         """
         dismissed = [item for item in batch["items"] if item["verb"] == DISMISS_VERB]
         if dismissed:
             self.apply_dismissals({**batch, "items": dismissed})
-        for item in sorted((item for item in batch["items"] if item["verb"] != DISMISS_VERB), key=lambda item: item["kind"] == "operator"):
+        for item in sorted((item for item in batch["items"] if item["verb"] != DISMISS_VERB), key=settle_rank):
             try:
                 outcome = self.settle_item(item, batch["proof"] if item["signed"] is not None else None)
             except (OSError, ToolError) as error:
@@ -409,7 +409,8 @@ class Approving:
         keys = distinct([(item["kind"], item["id"]) for item in items], "items must be distinct")
         green_or_bulk(items)
         handed = self.handed_items(items)
-        keys = distinct(keys + [(item["kind"], item["id"]) for item in handed], "a handed-over row is approved with its review only")
+        items = [item for item in items if not rehanded(item, handed)]
+        keys = distinct([(item["kind"], item["id"]) for item in items + handed], "two cards of this release start the same row, keep one of them")
         if any(self.batches.holds(kind_name, item_id) for kind_name, item_id in keys):
             raise Conflict({"status": "held"})
         return items + handed
@@ -455,6 +456,8 @@ class Approving:
             signed = self.queue_changes(raw)
         elif github_request(raw):
             signed = self.github_changes(raw)
+        elif cloud_request(raw):
+            signed = self.cloud_changes(raw)
         elif source_request(raw):
             signed = self.source_changes(raw)
         elif schedule_request(raw):
@@ -476,14 +479,17 @@ class Approving:
         """Args:
             body: {"items", "proof"}: the entries released() takes and the
                 one passkey assertion over their signed items; the hub
-                verifies a dismissal's signature itself, since it acts on it.
+                verifies the signature of every item it acts on itself (a
+                dismissal, a choice answer, a row answer) here, on receipt,
+                so a batch the hub settles late keeps a signature that was
+                valid when the operator sent it.
         """
         payload = decode(body)
         expect(payload, ("items", "proof"))
         items = self.released(payload["items"])
         proof = self.covered(payload["proof"], signed_of(items), time.time())
         for item in items:
-            if item["verb"] == DISMISS_VERB:
+            if item["verb"] == DISMISS_VERB or hub_answers(item):
                 self.operator_proven(proof, item["signed"])
         return self.batches.add(items, "operator", proof, self.apply)
 

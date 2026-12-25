@@ -1,12 +1,15 @@
 ---
 name: kvb-git-merge-fix
+metadata:
+  cloud: true
 description: >
   Bring over a described fix: find its commits on any branch and merge them
   here.
 ---
 
 The free text after the skill name is the fix description and the only input.
-If it is missing, ask for it and stop.
+If it is missing, ask for it and stop. In a cloud session
+(`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## 1. Refuse to work on a dirty tree
 

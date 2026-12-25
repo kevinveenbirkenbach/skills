@@ -107,14 +107,18 @@ class TestReviewLevels(ReviewCase):
         self.assertEqual(self.missing("reviewer", "--tier", "small"), [])
 
     def test_a_verdict_counts_only_where_its_model_ranks_at_or_above_the_required_one(self):
-        self.reviewed([MEDIUM])
-        key = self.plan()["skeptics"][0]["key"]
-        self.judge([{"key": key, "role": "lens", "verdict": "confirmed", "evidence": "read"}])
-        self.assertEqual(self.plan()["skeptics"], [])
         table = self.root / "home" / ".local" / "state" / "kvb-orchestrator" / "settings.json"
         table.parent.mkdir(parents=True)
-        table.write_text(json.dumps({"review": {"harnesses": {"claude-code": {"lenses": {"full": {"skeptic": "opus"}}}}}}), encoding="utf-8")
-        self.assertEqual([item["key"] for item in self.plan()["skeptics"]], [key])
+        left = []
+        for skeptic in ("sonnet", "opus"):
+            lenses = {tier: {"skeptic": skeptic} for tier in ("small", "full")}
+            table.write_text(json.dumps({"review": {"harnesses": {"claude-code": {"lenses": lenses}}}}), encoding="utf-8")
+            if not left:
+                self.reviewed([MEDIUM])
+                key = self.plan()["skeptics"][0]["key"]
+                self.judge([{"key": key, "role": "lens", "verdict": "confirmed", "evidence": "read"}])
+            left.append([item["key"] for item in self.plan()["skeptics"]])
+        self.assertEqual(left, [[], [key]])
 
     def test_a_second_clone_of_the_same_change_starts_no_lens(self):
         self.reviewed([])
@@ -128,6 +132,19 @@ class TestReviewLevels(ReviewCase):
         self.assertIn("verdict: clean", self.ok("verdict", "--repo", str(clone), "--target", self.target))
         self.ok("stamp", "--repo", str(self.repo), "--target", self.target)
         self.assertEqual(self.ok("status", "--repo", str(clone)).strip(), "review: clean")
+
+    def test_a_line_moved_into_another_block_reruns_the_diff_lenses(self):
+        change(self.repo, {"src/app.py": "if CHECKED:\n    guard()\n    act()\n"}, "guarded")
+        self.reviewed([])
+        self.assertEqual(self.lens("security")["status"], "cached")
+        change(self.repo, {"src/app.py": "if CHECKED:\n    guard()\nact()\n"}, "unguarded")
+        self.assertEqual(self.lens("security")["status"], "run")
+
+    def test_other_bytes_in_a_binary_file_rerun_the_diff_lenses(self):
+        change(self.repo, {"src/mark.bin": "\0one"}, "binary")
+        self.reviewed([])
+        change(self.repo, {"src/mark.bin": "\0two"}, "other bytes")
+        self.assertEqual(self.lens("security")["status"], "run")
 
 
 class TestStoreMigration(ReviewCase):

@@ -1,5 +1,7 @@
 ---
 name: kvb-org-route
+metadata:
+  cloud: true
 description: >
   Pick model and effort of every subagent from the routing matrix. Run
   AUTOMATICALLY before every spawn.
@@ -10,6 +12,7 @@ others. `matrix.json` beside this file is the one table: per task class a
 tier (`fast`, `balanced`, `deep`), an effort (`low`, `medium`, `high`), an
 optional pin `harness:model`, the flags `planned` and `checked`, and the
 agent place `local` or `cloud`.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file first.
 
 ## Spawn
 
@@ -20,7 +23,7 @@ agent place `local` or `cloud`.
 3. Run `${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness
    <claude-code|codex|hermes|openclaw> --agent <you> --package <task id>
    --files <paths> --busy <paths of running packages> --log
-   "<description>" [--branch cloud/<topic>]` and set exactly the model and
+   "<description>" [--branch feature/<topic>]` and set exactly the model and
    effort lines it prints; a
    missing line means set none (`inherit`). A `harness:` line means the pin
    moves the spawn to that harness. A class marked `checked` starts one tier
@@ -34,7 +37,7 @@ agent place `local` or `cloud`.
    to check, what is ruled out, and an answer cap.
 5. Enter the spawn in the `kvb-org-rasci` register: the subagent as R and as
    `--worker "subagent <type> (<model>, <effort>)"` of the task it serves.
-6. `where: cloud` needs `--branch cloud/<topic>`, one per lane, and files
+6. `where: cloud` needs `--branch feature/<topic>`, one per lane, and files
    tracked, clean and pushed to an opted-in GitHub repository. Never start
    a cloud session yourself: the sandbox hides the Claude login.
    `start: operator-row <slug>` means the operator starts it from that row,

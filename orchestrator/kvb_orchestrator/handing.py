@@ -3,11 +3,13 @@ from __future__ import annotations
 import time
 
 from .choosing import decision_status
+from .council import agent as radio_name
 from .errors import Conflict, ToolError
 from .fields import decode, expect, field
-from .handover import SOURCES, add_args, handover_item, latest_handed
+from .handover import SOURCES, add_args, handed_row, handover_item, latest_handed
 from .multichoice import bound_rows
 from .records import stamp
+from .register import adder
 from .signed import ask_signed, review_signed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
@@ -57,6 +59,36 @@ def withheld(kind_name: str, record: dict) -> bool:
     return kind_name == "ask" and signing.commit_ask(ask_signed(record))
 
 
+def settle_rank(item: dict) -> int:
+    """Returns:
+        Where apply() settles item: a review first, then the row its
+        approval hands over, then every other item, then the other operator
+        rows; a handed commit row thus queues while its signature is fresh,
+        never behind slow decision answers, and no row's job starts before
+        the reviews its verify steps check are decided.
+    """
+    if item["kind"] == "review":
+        return 0
+    if item["kind"] != "operator":
+        return 2
+    return 1 if str(item.get("handover", "")).startswith("review:") else 3
+
+
+def rehanded(item: dict, handed: list[dict]) -> bool:
+    """Args:
+        item: a checked inbox item.
+        handed: the handover_item() list of the same batch.
+
+    Returns:
+        Whether item approves exactly the row a re-approved review hands
+        over again (Re-approve and run of a lapsed commit row): an operator
+        row without label or payload binding whose signed item equals that
+        handover's, which then adds and runs it; a row whose signed item
+        differs stays and is refused as a second approval of the row.
+    """
+    return item["kind"] == "operator" and item["verb"] == "approve" and not item["label"] and not item.get("bound") and any(each["id"] == item["id"] and each["signed"] == item["signed"] for each in handed)
+
+
 class Handing:
     def handed_reviews(self, items: list[dict]) -> list[dict]:
         """Returns:
@@ -78,6 +110,39 @@ class Handing:
             every approved decision with an option that binds one.
         """
         return self.handed_reviews(items) + self.handed_decisions(items)
+
+    def review_rows(self) -> list[tuple[str, dict]]:
+        """Returns:
+            (agent, row_spec()) of each pending review with a row that the
+            operator did not dismiss.
+        """
+        hidden = self.hidden_refs()
+        return [(review.get("agent"), review["row"]) for review in self.reviews.pending() if review.get("row") and not self.review_hidden(hidden, review["id"])]
+
+    def choice_rows(self, inbox: list[dict]) -> list[tuple[str, dict]]:
+        """Returns:
+            (agent, row_spec()) of each option with a row of the choices the
+            inbox lists and the operator did not snooze.
+        """
+        choices = [self.decisions.get(item["id"]) or {} for item in inbox if item["kind"] == "decision" and not item["until"]]
+        return [(choice.get("agent"), option["row"]) for choice in choices for option in choice.get("options", []) if option.get("row")]
+
+    def replaced_rows(self, tasks: dict[str, dict], inbox: list[dict]) -> set[str]:
+        """Args:
+            tasks: the register.
+            inbox: the inbox items, which leave out a dismissed request and
+                an expired choice and name when a snoozed one is back.
+
+        Returns:
+            The task of each row that a review or choice the deck lists, or a
+            release in its undo window holds, hands over again for the agent
+            that added it (419), none with a queued or running job: that card
+            alone starts it, and checked() refuses a release that also
+            approves the row's own card. Another agent's request never hides
+            a row.
+        """
+        offered = {(radio_name(agent), handed_row(spec, "")["task"]) for agent, spec in self.review_rows() + self.choice_rows(inbox) if agent}
+        return {task for agent, task in offered if task in tasks and adder(tasks[task]) == agent} - self.open_jobs()
 
     def hand_over(self, item: dict, proof: dict | None) -> str:
         """Returns:

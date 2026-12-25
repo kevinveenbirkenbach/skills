@@ -68,7 +68,7 @@ class TestLearning(unittest.TestCase):
         rows = [*(measured(n, 6.0, 4.0, half) for n in range(5)), measured(5, 18.0, 4.0, half)]
         self.assertEqual(self.history.under(rows), 0)
         self.assertEqual(self.kind(rows)["limit"], 1)
-        self.assertEqual(self.history.margin(rows), 1.5)
+        self.assertEqual((self.history.margin(rows, "ram"), self.history.margin(rows, "cpu")), (1.5, 1.0))
 
     def test_the_subkind_table_names_e2e_lint_and_unit_runs_and_leaves_other_kinds_alone(self):
         cases = {

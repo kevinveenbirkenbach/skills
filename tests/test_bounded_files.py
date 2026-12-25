@@ -220,9 +220,9 @@ class TestQueue(Council):
     def reads_of_every_reader(self, now: float) -> int:
         queue = self.queue
         with mock.patch.object(queue.history, "read", wraps=queue.history.read) as reads:
-            queue.learned(CFG, now)
+            queue.learned(CFG, now, 0)
             queue.durations_of(now)
-            self.assertTrue(queue.learned({**CFG, "light_kinds": ["test"]}, now)[1]["test"]["light"])
+            self.assertTrue(queue.learned({**CFG, "light_kinds": ["test"]}, now, 0)[1]["test"]["light"])
         return reads.call_count
 
     def test_learned_reads_the_histories_once_until_one_changes(self):
@@ -230,12 +230,12 @@ class TestQueue(Council):
         now = time.time()
         row = self.history_row(now)
         with mock.patch.object(queue.history, "read", wraps=queue.history.read) as reads:
-            first = queue.learned(CFG, now)
-            self.assertIs(queue.learned(CFG, now + 20), first)
+            first = queue.learned(CFG, now, 0)
+            self.assertIs(queue.learned(CFG, now + 20, 0), first)
             self.assertEqual(reads.call_count, 1)
             with queue.watch.HISTORY.open("a", encoding="utf-8") as history:
                 history.write(json.dumps({**row, "id": "j2"}) + "\n")
-            self.assertEqual(queue.learned(CFG, now)[0][("test", "make test")]["runs"], 2)
+            self.assertEqual(queue.learned(CFG, now, 0)[1]["test"]["runs"], 2)
             self.assertEqual(reads.call_count, 2)
 
     def test_learned_durations_and_a_new_config_share_one_read(self):

@@ -88,6 +88,7 @@ def decision_item(base: dict, decision: dict) -> dict:
 
 class Inbox:
     def inbox(self, now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
+        self.ask_lanes()
         claims = read_claims(self.council)
         base = item_base()
         items = []
@@ -97,7 +98,8 @@ class Inbox:
             agent = review.get("agent", "")
             fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass", "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": review.get("diff_files"), "stale": self.review_moved(review)}
             items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
-        items += [self.inbox_ask(base, ask, claims, directory) for ask in self.asks.pending() if ask["expires"] > now]
+        bound = self.bound_sessions(now)
+        items += [self.inbox_ask(ask, claims, directory, bound) for ask in self.asks.pending() if ask["expires"] > now]
         items += [decision_item(base, decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending"]
         held = self.open_jobs()
         reasons = self.blocked_rows(now)
@@ -125,11 +127,12 @@ class Inbox:
             item.update(pinned=mark["pinned"], until=mark["until"] if mark["until"] > now else 0.0, held=self.batches.holds(item["kind"], item["id"]))
         return sorted(items, key=lambda item: (not item["pinned"], -item["ts"], item["id"]))
 
-    def inbox_ask(self, base: dict, ask: dict, claims: list[dict], directory: Directory) -> dict:
+    def inbox_ask(self, ask: dict, claims: list[dict], directory: Directory, bound: dict[str, str]) -> dict:
         warnings = signing.warnings(ask["command"])
         raw = bool(ask.get("raw"))
-        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": directory.now(ask["session"]), "to": requester_of(claims, ask["session"])[0], "green": not warnings and not raw, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
-        return {**base, "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
+        name = bound.get(ask["session"], "")
+        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.now(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
+        return {**item_base(), "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
                 **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}}
 
     def lapsed_items(self, now: float, directory: Directory) -> list[dict]:
@@ -142,7 +145,8 @@ class Inbox:
         """
         claims = read_claims(self.council)
         base = item_base()
-        asks = [lapsed_item(self.inbox_ask(base, ask, claims, directory), ask) for ask in lapsed_of(self.asks.pending(), now, True)]
+        bound = self.bound_sessions(now)
+        asks = [lapsed_item(self.inbox_ask(ask, claims, directory, bound), ask) for ask in lapsed_of(self.asks.pending(), now, True)]
         decisions = [lapsed_item({**decision_item(base, decision), "to": requester_of(claims, decision["agent"])[0]}, decision) for decision in lapsed_of(self.decisions.pending(), now, False)]
         return self.marked_items(self.triaged(asks + decisions), now)
 

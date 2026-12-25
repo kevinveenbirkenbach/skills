@@ -1,5 +1,7 @@
 ---
 name: kvb-org-serial
+metadata:
+  cloud: true
 description: >
   Run work packages one after another in one tree, each reviewed first.
   Trigger on overlapping files or `mode: serial`.
@@ -10,6 +12,9 @@ description: >
 The mode choice comes from `kvb-org-route` (`route.py resolve` prints
 `mode: serial|parallel`); overlapping or undeclared files force serial. No
 sidetree, merge or teardown: every package lands in the one tree.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this
+file first.
 
 ## The bar
 

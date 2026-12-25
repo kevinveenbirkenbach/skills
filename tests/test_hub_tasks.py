@@ -222,7 +222,7 @@ class TestHubTasks(HubCase):
         self.held_lock("7-1")
         queue = {"seq": 2, "entries": [self.queue_job(now, "test-1", "active", "work/a", "7-1", 100), self.queue_job(now, "test-2", "active", "work/b", "7-2", 50)]}
         self.write_council({"queue.json": queue, "queue-history.jsonl": self.jsonl([{"id": "other-9-1", "start": now - 500, "end": now - 400, "exit": 0}])})
-        probe, read = crons.queue_live.holder_gone, crons.queue_live.read_history
+        probe, read = crons.queue_live.holder_gone, crons.queue_live.history_bytes
         reads = []
 
         def leaving(council: Path, tag: object) -> bool:
@@ -231,11 +231,11 @@ class TestHubTasks(HubCase):
                     handle.write(json.dumps({"id": "test-2-1794514233361361126", "start": now - 40, "end": now - 1, "exit": 3}) + "\n")
             return probe(council, tag)
 
-        def counted(path: Path) -> list[dict]:
+        def counted(path: Path) -> bytes | None:
             reads.append(path.name)
             return read(path)
 
-        with mock.patch.object(crons.queue_live, "holder_gone", leaving), mock.patch.object(crons.queue_live, "read_history", counted):
+        with mock.patch.object(crons.queue_live, "holder_gone", leaving), mock.patch.object(crons.queue_live, "history_bytes", counted):
             rows = {row["task"]: row for row in self.snapshot()["tasks"] if row["kind"] == "queue"}
             self.assertEqual((rows["queue/test-2"]["status"], rows["queue/test-2"]["queue"]["exit"]), ("stopped", 3))
             self.assertEqual(rows["queue/test-1"]["status"], "running")

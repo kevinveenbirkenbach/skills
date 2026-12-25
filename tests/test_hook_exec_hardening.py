@@ -663,7 +663,7 @@ class TestPermissionHookInstall(Scratch):
                 self.assertIn(f"--timeout {wait} ", command)
                 self.assertTrue(command.endswith(" --bound"), command)
                 shapes = {event: (entries[-1].get("matcher"), entries[-1]["hooks"][0]["command"], entries[-1]["hooks"][0]["timeout"], entries[-1]["hooks"][0].get("async", False)) for event, entries in hooks.items() if event != "PermissionRequest"}
-                self.assertEqual(shapes, {"PostToolUse": ("*", command, 10, True), "Stop": (None, command, 10, True), "UserPromptSubmit": (None, command, 10, True), "SubagentStop": (None, command, 10, True), "SessionEnd": (None, command, 10, False)})
+                self.assertEqual(shapes, {"PostToolUse": ("*", command, 10, True), "PostToolUseFailure": ("*", command, 10, True), "Stop": (None, command, 10, True), "UserPromptSubmit": (None, command, 10, True), "SubagentStop": (None, command, 10, True), "SessionEnd": (None, command, 10, False)})
 
     def test_a_second_registration_replaces_every_entry_and_a_client_without_bound_is_refused(self):
         self.registered(None)
@@ -671,7 +671,7 @@ class TestPermissionHookInstall(Scratch):
         done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home), "KVB_MANAGED_SETTINGS": str(home / "no-managed-settings.json")}, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         settings = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual({event: len(entries) for event, entries in settings["hooks"].items()}, dict.fromkeys(("PermissionRequest", "PostToolUse", "Stop", "UserPromptSubmit", "SubagentStop", "SessionEnd"), 1))
+        self.assertEqual({event: len(entries) for event, entries in settings["hooks"].items()}, dict.fromkeys(("PermissionRequest", "PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit", "SubagentStop", "SessionEnd"), 1))
         client = home / ".local" / "share" / "kvb-orchestrator" / "client" / "permission_hook.py"
         client.write_text(client.read_text(encoding="utf-8").replace('"--bound"', '"--other"'), encoding="utf-8")
         before = (home / ".claude" / "settings.json").read_text(encoding="utf-8")

@@ -71,11 +71,17 @@ class TestCatalogUnit(CatalogCase):
             entry = store.fetched(connection, "stamps", [tree])[tree]["value"]
         self.assertIn("catalogs", entry["lenses"])
 
-    def test_negative_control_186_other_files_are_refused(self):
+    def scans(self) -> int:
+        self.run_report()
+        return sum(name == "security" for name, _, _ in starts(self.root))
+
+    def test_186_catalogs_leave_the_security_scan_in_one_part(self):
+        change(self.repo, catalogs(186), "catalogs")
+        self.assertEqual(self.scans(), 1)
+
+    def test_negative_control_186_other_files_are_scanned_in_parts(self):
         change(self.repo, {f"notes/l{index:03d}/security.txt": f"{index}\n" for index in range(186)}, "notes")
-        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual(done.returncode, 2)
-        self.assertIn("over 50", done.stderr)
+        self.assertGreater(self.scans(), 1)
 
 
 class TestCatalogsStayInTheirLens(CatalogCase):

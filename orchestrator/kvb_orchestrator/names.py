@@ -70,6 +70,15 @@ class Directory:
             return name
         return pinned or self.find(name, ts) or f"{PSEUDO}{name}"
 
+    def who(self, name: str, ts: float) -> dict:
+        """Returns:
+            The fields that say whose an event is, for the name it was
+            written under at ts: the name of that time, the one the agent
+            goes by now ("" for a name no session held) and its key().
+        """
+        source = self.key(name, ts)
+        return {"agent": self.at(source, ts) or name, "now": self.now(source), "session": source}
+
     def current(self, name: str, ts: float, pinned: str = "") -> str:
         """Returns:
             The name the session key() resolves to goes by now; "" for a

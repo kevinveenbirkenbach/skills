@@ -23,7 +23,7 @@ FAKE_OPERATOR = "import sys\nsys.path.pop(0)\nimport json\nopen(sys.argv[0] + '.
 READS_ENV = 'import os\n\n\ndef token() -> str:\n    return os.environ["TOKEN"]\n'
 LOG_KEYS = {"kind", "time", "task", "harness", "class", "where", "session"}
 FORK, REPO = "https://github.com/me/demo.git", "me/demo"
-BRANCH = ("--branch", "cloud/t1", "--ci-jobs", "2")
+BRANCH = ("--branch", "feature/t1", "--ci-jobs", "2")
 ROW = "operator-row"
 CONFIRMED = {"ruleset": True, "app": True, "card146": True}
 SECRETS = json.loads(MATRIX.read_text(encoding="utf-8"))["cloud"]["secrets"]
@@ -195,7 +195,7 @@ class TestPlace(CloudCase):
 
     def test_a_clean_pushed_file_of_an_opted_in_repository_with_a_cloud_branch_on_a_smoked_harness_goes_to_the_cloud(self):
         clean = self.ready("a.py", READS_ENV)
-        self.assertEqual(self.place("claude-code", [clean], "cloud/t1", ROW, [REPO]), {"where": "cloud", "rule": "default"})
+        self.assertEqual(self.place("claude-code", [clean], "feature/t1", ROW, [REPO]), {"where": "cloud", "rule": "default"})
 
     def test_each_missing_condition_keeps_the_task_local_and_names_the_check_that_failed(self):
         clean = self.ready("a.py", READS_ENV)
@@ -203,27 +203,27 @@ class TestPlace(CloudCase):
         outside = self.base / "outside.py"
         outside.write_text(READS_ENV, encoding="utf-8")
         cases = {
-            "untracked file": (("claude-code", [clean, loose], "cloud/t1", ROW, [REPO]), {"rule": "untracked", "file": loose}),
-            "file outside the repository": (("claude-code", [clean, str(outside)], "cloud/t1", ROW, [REPO]), {"rule": "untracked", "file": str(outside)}),
-            "repository not opted in": (("claude-code", [clean], "cloud/t1", ROW, ["me/other"]), {"rule": "opt-in:me/demo"}),
+            "untracked file": (("claude-code", [clean, loose], "feature/t1", ROW, [REPO]), {"rule": "untracked", "file": loose}),
+            "file outside the repository": (("claude-code", [clean, str(outside)], "feature/t1", ROW, [REPO]), {"rule": "untracked", "file": str(outside)}),
+            "repository not opted in": (("claude-code", [clean], "feature/t1", ROW, ["me/other"]), {"rule": "opt-in:me/demo"}),
             "no result branch": (("claude-code", [clean], None, ROW, [REPO]), {"rule": "branch"}),
-            "branch outside cloud/": (("claude-code", [clean], "feature/t1", ROW, [REPO]), {"rule": "branch"}),
-            "harness without cloud entry": (("codex", [clean], "cloud/t1", ROW, [REPO]), {"rule": "smoke:codex"}),
-            "hub start without routine": (("claude-code", [clean], "cloud/t1", "hub", [REPO]), {"rule": "start:hub"}),
+            "branch of the old way": (("claude-code", [clean], "cloud/t1", ROW, [REPO]), {"rule": "branch"}),
+            "harness without cloud entry": (("codex", [clean], "feature/t1", ROW, [REPO]), {"rule": "smoke:codex"}),
+            "hub start without routine": (("claude-code", [clean], "feature/t1", "hub", [REPO]), {"rule": "start:hub"}),
         }
         for label, (args, expected) in cases.items():
             with self.subTest(label):
                 self.assertEqual(self.place(*args), {"where": "local", **expected})
         Path(clean).write_text(READS_ENV + "X = 1\n", encoding="utf-8")
-        self.assertEqual(self.place("claude-code", [clean], "cloud/t1", ROW, [REPO]), {"where": "local", "rule": "dirty", "file": clean})
+        self.assertEqual(self.place("claude-code", [clean], "feature/t1", ROW, [REPO]), {"where": "local", "rule": "dirty", "file": clean})
 
     def test_a_head_that_no_github_remote_tracking_ref_holds_stays_local_as_unpushed(self):
         clean = self.ready("a.py", READS_ENV)
         self.git("commit", "-q", "--allow-empty", "-m", "local only")
-        self.assertEqual(self.place("claude-code", [clean], "cloud/t1", ROW, [REPO]), {"where": "local", "rule": "unpushed"})
+        self.assertEqual(self.place("claude-code", [clean], "feature/t1", ROW, [REPO]), {"where": "local", "rule": "unpushed"})
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("remote", "set-url", "origin", str(self.base / "clone"))
-        self.assertEqual(self.place("claude-code", [clean], "cloud/t1", ROW, [REPO]), {"where": "local", "rule": "unpushed"})
+        self.assertEqual(self.place("claude-code", [clean], "feature/t1", ROW, [REPO]), {"where": "local", "rule": "unpushed"})
 
 
 class TestStartModes(CloudCase):
@@ -354,10 +354,14 @@ class TestLeaksScan(CloudCase):
         self.assertNotIn(token, done.stdout)
         self.assertNotIn(assigned, done.stdout)
 
-    def test_reading_a_secret_a_digest_or_a_missing_file_finds_nothing(self):
+    def test_reading_a_secret_or_a_digest_finds_nothing_and_a_missing_path_never_reads_like_a_clean_one(self):
         clean = self.file("r.py", READS_ENV + 'DIGEST = "' + "ab12" * 16 + '"\nTOKEN_NAME = "github-token-for-the-release-job"\n')
-        done = self.scan(clean, str(self.work / "missing.py"))
-        self.assertEqual((done.returncode, done.stdout), (0, ""))
+        missing = str(self.work / "missing.py")
+        for paths, code, said in (((clean,), 0, ""), ((missing,), 2, missing), ((clean, missing), 2, missing)):
+            with self.subTest(paths=paths):
+                done = self.scan(*paths)
+                self.assertEqual((done.returncode, done.stdout), (code, ""))
+                self.assertIn(said, done.stderr)
 
     def test_a_folder_is_scanned_file_by_file(self):
         self.file("deep/er/x.env.py", f'SECRET = "{real_token()}"\n')

@@ -47,7 +47,10 @@ nofollow = sibling("nofollow")
 ROOT = sibling("councilroot").root()
 HEARTBEAT_LIMIT = 3600
 OFFICE = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$")
+SEGMENT = re.compile(r"[a-z0-9][a-z0-9._-]*")
 CLAIM = "claim.json"
+INDEX = ".offices.json"
+INDEX_LOCK = ".offices.lock"
 CLAIM_MODE = 0o644
 WORK_WIDTH = 40
 RASCI = Path(__file__).resolve().parents[2] / "kvb-org-rasci" / "scripts" / "rasci.py"
@@ -101,13 +104,64 @@ def is_stale(claim: dict | None, live: dict[str, str | None]) -> bool:
     return time.time() - claim["beat"] > HEARTBEAT_LIMIT
 
 
-def claims() -> list[tuple[str, dict]]:
+def walked() -> list[str]:
+    """Returns:
+        Every office below ROOT that holds a CLAIM: folders whose every name
+        is a SEGMENT, at any depth, reached through no link.
+    """
     found = []
-    for path in sorted(ROOT.glob(f"**/{CLAIM}")):
-        claim = read_claim(path.parent)
-        if claim is not None:
-            found.append((path.parent.relative_to(ROOT).as_posix(), claim))
+    for folder, folders, files in os.walk(ROOT):
+        folders[:] = [name for name in folders if SEGMENT.fullmatch(name)]
+        if CLAIM in files and folder != str(ROOT):
+            found.append(Path(folder).relative_to(ROOT).as_posix())
     return found
+
+
+def indexed() -> list[str] | None:
+    """Returns:
+        The offices INDEX lists, None while it is missing or no list of
+        offices, which sends claims() to walked().
+    """
+    try:
+        offices = json.loads(nofollow.read_text(ROOT, ROOT / INDEX))
+    except (OSError, ValueError, RecursionError):
+        return None
+    shaped = isinstance(offices, list) and all(isinstance(office, str) and OFFICE.fullmatch(office) for office in offices)
+    return offices if shaped else None
+
+
+def claim_order(office: str) -> list[str]:
+    return [*office.split("/"), CLAIM]
+
+
+def claims() -> list[tuple[str, dict]]:
+    """Returns:
+        (office, read_claim()) of every office INDEX lists, of walked()
+        while it is unusable, those without a claim skipped, in the order
+        of their claim paths.
+    """
+    offices = indexed()
+    found = []
+    for office in sorted(set(walked() if offices is None else offices), key=claim_order):
+        claim = read_claim(ROOT / office)
+        if claim is not None:
+            found.append((office, claim))
+    return found
+
+
+def index(office: str) -> None:
+    """Args:
+        office: the office just claimed; INDEX becomes it and walked() under
+            INDEX_LOCK, so every claim write also lists the claims another
+            writer left, and an INDEX that cannot be written is removed, so
+            claims() walks again.
+    """
+    try:
+        with nofollow.locked(ROOT, ROOT / INDEX_LOCK, CLAIM_MODE, None):
+            nofollow.replace(ROOT, ROOT / INDEX, json.dumps(sorted({*walked(), office})), CLAIM_MODE)
+    except OSError:
+        with contextlib.suppress(OSError):
+            nofollow.unlink(ROOT, ROOT / INDEX)
 
 
 def write_claim(path: Path, office: str, sid: str, runtime: str, work: str) -> dict:
@@ -121,6 +175,7 @@ def write_claim(path: Path, office: str, sid: str, runtime: str, work: str) -> d
         "work": work,
     }
     nofollow.replace(ROOT, path / CLAIM, json.dumps(claim), CLAIM_MODE)
+    index(office)
     return claim
 
 

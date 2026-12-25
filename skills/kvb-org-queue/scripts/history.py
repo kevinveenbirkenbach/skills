@@ -56,8 +56,8 @@ RAM_CAP = "ram_cap_percent"
 HUNG = "hung"
 PREDICTED = "predicted"
 MARGIN = (1.0, 2.0)
+MARGINS = {"ram": "margin", "cpu": "cpu_margin"}
 CPU_MARGIN = 1.2
-MARGIN_SHRINK = 0.05
 SHARE_SOURCES = {"ram": "mem", "cpu": "cpu"}
 TREE_RSS = "tree_rss_max"
 TREE_CPU_S = "tree_cpu_s"
@@ -225,30 +225,27 @@ def shares(rows: list[dict], resource: str) -> list[float]:
     return [used(r, resource) for r in rows]
 
 
-def ratios(row: dict) -> list[float]:
+def ratio(row: dict, resource: str) -> float | None:
     """Returns:
-        used() over booked of every resource the row's PREDICTED booked
-        above 0; [] for a row without PREDICTED.
+        used() over what the row's PREDICTED booked of resource; None for a
+        row without PREDICTED or with nothing above 0 booked.
     """
     booked = row.get(PREDICTED)
-    if not isinstance(booked, dict):
-        return []
-    return [
-        used(row, source) / booked[resource]
-        for resource, source in SHARE_SOURCES.items()
-        if isinstance(booked.get(resource), (int, float)) and not isinstance(booked[resource], bool) and booked[resource] > 0
-    ]
+    share = booked.get(resource) if isinstance(booked, dict) else None
+    if not isinstance(share, (int, float)) or isinstance(share, bool) or share <= 0:
+        return None
+    return used(row, SHARE_SOURCES[resource]) / share
 
 
 def under(rows: list[dict]) -> int:
     """Returns:
         The runs at the end of rows, by end, that used less than their
-        booking on every resource (ratios() all below 1); a run at or above
+        booking on every resource (ratio() below 1); a run at or above
         its booking ends the streak, a row without PREDICTED is skipped.
     """
     streak = 0
     for row in sorted(rows, key=lambda r: r["end"]):
-        found = ratios(row)
+        found = [part for resource in RESOURCES if (part := ratio(row, resource)) is not None]
         if found:
             streak = streak + 1 if max(found) < 1 else 0
     return streak
@@ -274,7 +271,7 @@ def tool_of(signature: str) -> str | None:
 
 def command_stats(rows: list[dict]) -> dict:
     stats = {"runs": len(rows), "minutes": None, "longest": None, "disk_gb": None, "ram_share": None, "cpu_share": None,
-             "need_gb": None, "margin": margin(rows)}
+             "need_gb": None, **{key: margin(rows, resource) for resource, key in MARGINS.items()}}
     if len(rows) >= MIN_RUNS:
         disk = p90([r["disk_gb"] for r in rows])
         stats.update(
@@ -285,21 +282,19 @@ def command_stats(rows: list[dict]) -> dict:
     return stats
 
 
-def margin(rows: list[dict]) -> float:
+def margin(rows: list[dict], resource: str) -> float:
     """Returns:
-        The factor a command's learned shares are booked with, replayed
-        over its rows by end: from MARGIN[0], a row whose share (used())
-        passed what its grant booked (PREDICTED) on a resource
-        multiplies it by the largest such ratio, any other row with
-        PREDICTED lowers it by MARGIN_SHRINK; always within MARGIN. Rows
-        without PREDICTED leave it as it is.
+        The factor a command's learned share of resource is booked with,
+        replayed over its rows by end: from MARGIN[0], each row that booked
+        the resource multiplies it by its ratio(), so an overshoot grows it
+        and an undershoot shrinks it alike (requirement 417); always within
+        MARGIN. The other resource never moves it (requirement 428).
     """
     value = MARGIN[0]
     for row in sorted(rows, key=lambda r: r["end"]):
-        found = ratios(row)
-        if found:
-            worst = max(found)
-            value = min(MARGIN[1], max(MARGIN[0], value * worst if worst > 1 else value - MARGIN_SHRINK))
+        found = ratio(row, resource)
+        if found is not None:
+            value = min(MARGIN[1], max(MARGIN[0], value * found))
     return value
 
 
@@ -309,10 +304,10 @@ def fit(ceiling: float, rows: list[dict], resource: str, share: float) -> int:
 
 
 def kind_stats(rows: list[dict], limits: dict) -> dict:
-    stats = {"runs": len(rows), "ram_share": None, "cpu_share": None, "limit": None}
+    stats = {"runs": len(rows), "ram_share": None, "cpu_share": None, "limit": None, "need_gb": None}
     if len(rows) >= MIN_RUNS:
         ram, cpu = p90(shares(rows, "mem")), median(shares(rows, "cpu"))
-        stats.update(ram_share=ram, cpu_share=cpu, limit=max(1, min(
+        stats.update(need_gb=math.ceil(p90([r["disk_gb"] for r in rows]) + DISK_MARGIN_GB), ram_share=ram, cpu_share=cpu, limit=max(1, min(
             fit(limits["mem_percent"], rows, "mem", ram), fit(limits["cpu_percent"], rows, "cpu", cpu),
         )) + under(rows))
     return stats
@@ -332,16 +327,16 @@ def learn(rows: list[dict], now: float, cfg: dict) -> tuple[dict[tuple[str, str]
 
     Returns:
       (signatures, kinds). signatures: {(kind, signature): {runs, minutes,
-      longest, disk_gb, ram_share, cpu_share, need_gb, margin}}, and {(ANY_KIND, signature):
+      longest, disk_gb, ram_share, cpu_share, need_gb, margin, cpu_margin}}, and {(ANY_KIND, signature):
       ...} over the rows of every kind with that signature, which is what a
       queue before the per-kind learning booked; kinds: {kind: {runs,
-      ram_share, cpu_share, limit, light, ram_cap}}, ram_cap None without a
-      cap. With fewer than MIN_RUNS rows every value but runs, margin, light
-      and ram_cap is None.
+      ram_share, cpu_share, limit, need_gb, light, ram_cap}}, ram_cap None
+      without a cap. With fewer than MIN_RUNS rows every value but runs, the margins,
+      light and ram_cap is None.
       minutes is the median and longest the largest minutes, disk_gb the
       p90 of the disk taken; a signature's ram_share and cpu_share are the
       p95 of used() in percentage points, the job tree's own share where
-      hold measured it, its margin margin(); a kind's ram_share is the p90
+      hold measured it, its MARGINS margin(); a kind's ram_share is the p90
       and its cpu_share the median of used(); need_gb is ceil(disk_gb +
       DISK_MARGIN_GB); limit is max(1, min over RAM and CPU of
       floor((load limit - median before) / max(share, MIN_SHARE_PERCENT)))
@@ -509,8 +504,12 @@ def own(signatures: dict[tuple[str, str], dict], kind: str, aliases: tuple[str, 
 
 def wider(signatures: dict[tuple[str, str], dict], aliases: tuple[str, ...], kind: str) -> list[dict]:
     found = [(name, signatures.get((ANY_KIND, name))) for name in aliases]
-    return [{**stats, "margin": booked_margin("ram", signatures[(kind, name)]) if (kind, name) in signatures else MARGIN[0]}
+    return [{**stats, **{key: margin_of(signatures.get((kind, name), {}), key) for key in MARGINS.values()}}
             for name, stats in found if stats is not None and stats["runs"] >= MIN_RUNS]
+
+
+def margin_of(stats: dict, key: str) -> float:
+    return stats[key] if key in stats else MARGIN[0]
 
 
 def footprint(kind: str, aliases: tuple[str, ...], signatures: dict[tuple[str, str], dict],
@@ -580,12 +579,11 @@ def largest(sources: list[dict]) -> dict[str, float]:
 
 def booked_margin(resource: str, stats: dict) -> float:
     """Returns:
-        The margin stats book resource with: its learned margin, for CPU at
-        most CPU_MARGIN, since a CPU share booked too small only slows jobs
-        while RAM booked too small risks the host (decision 334/9, card
-        d79bb07f).
+        The margin stats learned for resource, for CPU at most CPU_MARGIN,
+        since a CPU share booked too small only slows jobs while RAM booked
+        too small risks the host (decision 334/9, card d79bb07f).
     """
-    found = stats.get("margin", MARGIN[0])
+    found = margin_of(stats, MARGINS[resource])
     return min(found, CPU_MARGIN) if resource == "cpu" else found
 
 
@@ -624,7 +622,7 @@ def need_gb(signatures: dict[tuple[str, str], dict], kinds: dict[str, dict], kin
         per-kind learning booked; without either, the need of the command's
         tool pooled over every repository (tool_of()), so a unit run in a
         repository without history books its tool's few GB, not the seed;
-        None while nothing is learned (slot_need_gb).
+        None while nothing is learned (holder.hold_need() goes on).
     """
     learned = learned_value(signatures, kind, aliases, "need_gb")
     pooled = [] if kind in kinds and kinds[kind]["light"] else wider(signatures, aliases[-1:], kind)

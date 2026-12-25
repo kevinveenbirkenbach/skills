@@ -20,6 +20,8 @@
 .strip-fields { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-3); min-width: 0; }
 .strip-fields > *, .strip-fields > .rates > * { flex: none; }
 .strip-fields > .sky-note { display: block; flex: 0 1 auto; min-width: 4.5em; overflow: hidden; text-overflow: ellipsis; }
+.dock > .strip[data-tight]:not([data-crowded]), .strip[data-tight]:not([data-crowded]) > .strip-fields { flex: 1 1 auto; justify-content: safe flex-end; }
+.strip[data-tight] > .strip-fields > .sky-note { flex: 1 1 4.5em; width: 4.5em; max-width: max-content; }
 .strip-dot { display: none; flex: none; place-items: center; inline-size: var(--control-h); block-size: var(--control-h); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
 .strip-dot::before { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); content: ""; }
 .strip:has(.updated.offline) .strip-dot::before { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }

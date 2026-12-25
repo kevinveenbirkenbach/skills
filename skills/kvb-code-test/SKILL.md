@@ -1,5 +1,7 @@
 ---
 name: kvb-code-test
+metadata:
+  cloud: true
 description: >
   Run operator-picked Makefile test targets and report; fix mode loops until
   green. Trigger to run or fix tests.
@@ -9,6 +11,9 @@ The Makefile is the source of truth for how this project runs tests. Never
 invent a command (`pytest`, `npm test`, `go test`) while a Makefile target
 exists: the target carries the project's env vars, build dependencies and
 container setup.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first: it picks the targets, nobody is asked.
 
 ## Step 1: find the targets
 

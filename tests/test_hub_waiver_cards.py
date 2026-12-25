@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from hub_support import GIT_ENV, REPO_ROOT
@@ -36,7 +37,8 @@ class TestWaiverCards(unittest.TestCase):
         env = {**os.environ, **GIT_ENV}
         subprocess.run(["git", "init", "-q", str(repo)], check=True, env=env)
         subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "base"], cwd=repo, check=True, env=env)
-        cls.question = review_stamp().question(repo)
+        with unittest.mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(repo / "council")}):
+            cls.question = review_stamp().question(repo)
 
     @classmethod
     def tearDownClass(cls):

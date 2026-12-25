@@ -13,6 +13,7 @@ from kvb_orchestrator.jobs import cli_fields, cli_marks
 from test_climark import HOOK, HOST, OPERATOR, MarkCase, gone_pid
 
 STARTED = "2026-11-30T10:00:00+00:00"
+RASCI = OPERATOR.parents[2] / "kvb-org-rasci" / "scripts" / "rasci.py"
 
 
 def gui(pid: int, host: str = HOST) -> dict:
@@ -26,6 +27,9 @@ def cli(pid: int, host: str = HOST) -> dict:
 class TestMarkSources(MarkCase):
     def hub_mark(self, task: str, pid: int) -> subprocess.CompletedProcess:
         return self.climark("hub-mark", "--task", task, "--pid", str(pid))
+
+    def rasci(self, *args: str) -> subprocess.CompletedProcess:
+        return subprocess.run([sys.executable, "-I", str(RASCI), *args], capture_output=True, text=True, env=self.env, check=False)
 
     def test_hub_mark_writes_a_gui_mark_and_hub_drop_takes_only_its_own(self):
         self.write({"operator/a": self.row("true")})
@@ -55,6 +59,23 @@ class TestMarkSources(MarkCase):
             with self.subTest(task=task):
                 self.assertEqual(self.hub_mark(task, os.getpid()).returncode, 0)
         self.assertEqual(self.marks(), {})
+
+    def test_a_row_stopped_after_its_release_never_starts_and_a_failed_one_may_run_again(self):
+        self.write({"operator/withdrawn": self.row("true", status="stopped"), "operator/failed": self.row("true", status="stopped", failed={"why": "exit 1", "where": "-"})})
+        held = self.hub_mark("operator/withdrawn", os.getpid())
+        self.assertEqual((held.returncode, held.stdout), (1, "operator/withdrawn was stopped before it started\n"), held.stderr)
+        self.assertEqual(self.hub_mark("operator/failed", os.getpid()).returncode, 0)
+        self.assertEqual(self.marks(), {})
+
+    def test_a_running_row_says_since_when_and_no_status_stops_it(self):
+        self.write({"operator/a": self.row("true", cli=gui(os.getpid())), "operator/b": self.row("true")})
+        for task, code in (("operator/a", 2), ("operator/b", 0)):
+            with self.subTest(task=task):
+                self.assertEqual(self.rasci("set", task, "--status", "stopped").returncode, code)
+        self.assertEqual({task: entry["status"] for task, entry in self.register().items()}, {"operator/a": "queued", "operator/b": "stopped"})
+        told = subprocess.run([sys.executable, "-I", str(OPERATOR), "show", "a"], capture_output=True, text=True, env=self.env, check=False)
+        self.assertIn(f"status: queued, runs in the hub since {STARTED}\n", told.stdout, told.stderr)
+        self.assertIn("runs in the hub since", self.rasci("show").stdout)
 
     def test_sweep_drops_a_dead_local_gui_mark_and_keeps_a_live_one_and_a_foreign_hosts(self):
         self.write({"operator/live": self.row("true", cli=gui(os.getpid())), "operator/gone": self.row("true", cli=gui(gone_pid())), "operator/far": self.row("true", cli=gui(gone_pid(), "elsewhere"))})
@@ -155,6 +176,12 @@ class TestRunnerHubMark(MarkCase):
             why = runner.hub_mark(self.host(), job)
         self.assertTrue(why.startswith("refused: operator/step is running in CLI since"), why)
         self.assertEqual(self.marks()["operator/step"]["source"], "cli")
+
+    def test_the_runner_refuses_a_row_stopped_between_its_release_and_its_start(self):
+        job = self.job("true")
+        self.write({"operator/step": self.row("true", status="stopped")})
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            self.assertEqual(runner.hub_mark(self.host(), job), "refused: operator/step was stopped before it started")
 
     def test_a_runner_restart_drops_the_gui_marks_its_dead_jobs_left(self):
         self.write({"operator/step": self.row("true", cli=gui(os.getpid())), "operator/far": self.row("true", cli=gui(os.getpid(), "elsewhere"))})

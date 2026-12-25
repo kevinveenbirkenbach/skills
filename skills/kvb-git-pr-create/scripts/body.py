@@ -12,12 +12,17 @@ Args:
         --proven, --derived, --open, --closes, --footer: repeatable lines;
             --closes takes an issue number.
         --out: the body file for `gh pr create --body-file`.
+        In a cloud session (CLAUDE_CODE_REMOTE=true) without Quality the
+        table holds the --score values as given and says so; --commits is
+        not read then. A text that would close an issue --closes does not
+        name is refused there.
     hook: the pre-bash handler of kvb-org-organize hooks.py; the hook event
         arrives on stdin.
 
 Returns:
     render: 0 with the file written; 2 when Quality's score.py or its
-        interpreter is missing or prints no table.
+        interpreter is missing on the laptop or prints no table, for a
+        refused text, and without jinja2, naming its install command.
     hook: 2 with the reason on stderr for `gh pr create` without
         --body-file, any inline --body, or `gh pr edit` with a body flag,
         whose body file does not end in the marker of an unchanged render;
@@ -49,6 +54,13 @@ SEPARATORS = {"&&", "||", ";", "|", "&"}
 BODY_FILE = ("--body-file", "-F")
 INLINE = ("--body", "-b")
 REFUSED = 2
+SURE = r"\n|[-*+][ \t]|#{1,6}[ \t]|`{3}|~{3}|(?:-+|=+|[*_]{3,})[ \t]*(?:\n|$)"
+UNSURE = r"\d+[.)][ \t]|[|<>]"
+BLOCKS = tuple(re.compile(rf"\n(?=[ \t]*(?:{starts}))") for starts in (SURE, f"{SURE}|{UNSURE}"))
+HEADING = re.compile(r"^([ \t]*#{1,6}[ \t].*)$", re.MULTILINE)
+CODE = re.compile(r"(?<![\\`])(`+)(?!`).*?(?<!`)\1(?!`)", re.DOTALL)
+MARKS = str.maketrans("", "", "*_~[<\\")
+CLOSING = re.compile(r"\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?)\b:?\s+((?:https://github\.com/)?[\w./-]{0,200}?(?:#|/issues/|\bGH-)(\d+))", re.IGNORECASE)
 PR_CALL = re.compile(r"\bgh\s+pr\s+(create|edit)\b")
 
 
@@ -90,6 +102,55 @@ def confidence(repo: Path, score: str, commits: str | None) -> str:
     return done.stdout.strip()
 
 
+def as_given(score: str) -> str:
+    """Returns:
+        The --score values as a table, for a cloud session without Quality.
+    """
+    try:
+        words = shlex.split(score)
+        pairs = list(zip(words[::2], words[1::2], strict=True))
+    except ValueError as error:
+        raise LookupError(f"--score takes `--name value` pairs: {error}") from error
+    if not pairs or not all(re.fullmatch(r"--\w[\w-]*", name) and not value.startswith("--") for name, value in pairs):
+        raise LookupError("--score takes `--name value` pairs")
+    rows = "\n".join(f"| {name[2:]} | {value} |" for name, value in pairs)
+    return f"As the agent gave them; Quality, which computes score and gate, is not in this cloud session.\n\n| Value | Given |\n| --- | --- |\n{rows}"
+
+
+def cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
+def blocks(text: str) -> list[str]:
+    """Returns:
+        The blocks of the markdown, in which code marks pair, read twice: a
+        line that starts like a quote, a table, a tag or a numbered item
+        begins a block or goes on with one, as the lines before it decide.
+    """
+    whole = HEADING.sub(r"\1\n", text.replace("\r\n", "\n"))
+    return [block for split in BLOCKS for block in split.split(whole)]
+
+
+def strays(texts: list[str], closes: list[int]) -> list[str]:
+    """Args:
+        texts: each stands in the body as a block of its own.
+
+    Returns:
+        What GitHub would close on the merge beyond closes. Code marks keep a
+        number from closing, other markdown does not; in doubt it closes.
+    """
+    read = (CODE.sub("\0", block).translate(MARKS) for text in texts for block in blocks(text))
+    found = (match.groups() for block in read for match in CLOSING.finditer(block))
+    return sorted({whole for whole, number in found if whole != f"#{number}" or int(number) not in closes})
+
+
+def table_of(args: argparse.Namespace) -> str:
+    if cloud() and not (quality_score().is_file() and shutil.which(QUALITY_PYTHON)):
+        print("body: Quality is not in this cloud session; the table holds the values as given", file=sys.stderr)
+        return as_given(args.score)
+    return confidence(args.repo, args.score, args.commits)
+
+
 def seal(text: str) -> str:
     return f"{text}{MARKER.format(digest=hashlib.sha256(text.encode()).hexdigest())}\n"
 
@@ -101,17 +162,26 @@ def sealed(text: str) -> bool:
 
 def render(args: argparse.Namespace) -> int:
     try:
-        table = confidence(args.repo, args.score, args.commits)
+        table = table_of(args)
     except LookupError as error:
         print(f"body: {error}", file=sys.stderr)
         return REFUSED
-    import jinja2
+    try:
+        import jinja2
+    except ImportError:
+        print(f"body: jinja2 is missing: {sys.executable} -m pip install jinja2", file=sys.stderr)
+        return REFUSED
 
     environment = jinja2.Environment(autoescape=jinja2.select_autoescape(default_for_string=False), keep_trailing_newline=True, undefined=jinja2.StrictUndefined)
     text = environment.from_string(TEMPLATE.read_text(encoding="utf-8")).render(
         what=args.what, why=args.why, confidence=table, proven=args.proven, derived=args.derived, open_points=args.open,
         kept=kept_sections(args.repo), closes=args.closes, footer=args.footer,
     )
+    own = [args.what, args.why, table, *args.proven, *args.derived, *args.open, *args.footer]
+    beyond = strays(own, args.closes) if cloud() else []
+    if beyond:
+        print(f"body: the merge would also close {', '.join(beyond)}; put the number in code marks, write it without that word before it, or name it with --closes when this change solves it", file=sys.stderr)
+        return REFUSED
     args.out.write_text(seal(text.rstrip("\n") + "\n"), encoding="utf-8")
     print(f"body: wrote {args.out}")
     return 0

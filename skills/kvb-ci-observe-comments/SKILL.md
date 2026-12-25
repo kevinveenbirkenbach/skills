@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-observe-comments
+metadata:
+  cloud: true
 description: >
   Watch unanswered PR review comments and threads.
 ---
@@ -29,3 +31,8 @@ request author's, or a conversation comment after the author's last reply.
 
 The watch ends when the pull request is closed or merged and every thread is
 acked.
+
+## In a cloud session
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) follow
+`${CLAUDE_SKILL_DIR}/cloud.md` instead of the steps above.

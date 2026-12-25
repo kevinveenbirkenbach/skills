@@ -1,0 +1,36 @@
+{
+  "package": "three",
+  "version": "0.186.0",
+  "revision": "186",
+  "source": "https://registry.npmjs.org/three/-/three-0.186.0.tgz",
+  "integrity": "sha512-cr/fIM2ddMSVbYVgkfD4jLJv7Fh/8ZTjvo+7gQeSVGUZHxpx9FDwoL5iC7hUz/LiRA8wMbqfnb90xKfm1/HHkQ==",
+  "license": "MIT",
+  "served": "flat under /vendor/<name> (VENDOR in kvb_orchestrator/vendorfiles.py), where no import map resolves the bare specifier three: each rewrite pair [upstream, served] turns one import specifier into the served name of the file it imports",
+  "files": {
+    "LICENSE": {"path": "package/LICENSE", "upstream": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc", "sha256": "8b378ebe60e2fe500158cb0ac71cb5e8b7d92953c2abcc63a0eb90499653b5bc", "rewrite": []},
+    "three.module.js": {"path": "package/build/three.module.js", "upstream": "9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea", "sha256": "9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea", "rewrite": []},
+    "three.core.js": {"path": "package/build/three.core.js", "upstream": "9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6", "sha256": "9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6", "rewrite": []},
+    "addons/loaders/GLTFLoader.js": {
+      "path": "package/examples/jsm/loaders/GLTFLoader.js",
+      "upstream": "131c0f78c01d19368ae495caa65b3adaa10487810a36a05bb5901b769a35ac16",
+      "sha256": "d0e6b9988e598dc2e3c0ace1ee9c7f5fa006cf44b9df10511e4711e1065e1b08",
+      "rewrite": [
+        ["} from 'three';", "} from './three.module.js';"],
+        ["from '../utils/BufferGeometryUtils.js';", "from './three-buffer-geometry-utils.js';"],
+        ["from '../utils/SkeletonUtils.js';", "from './three-skeleton-utils.js';"]
+      ]
+    },
+    "addons/utils/BufferGeometryUtils.js": {
+      "path": "package/examples/jsm/utils/BufferGeometryUtils.js",
+      "upstream": "9fb63427ce6641fa14fd0baff9cc4d1b5f9c3d85fd084bf2e90e803c44ec1797",
+      "sha256": "6d4f4f989a5f7e810522aaa36292205e3674878eed9810563417bd13ab9ba4f2",
+      "rewrite": [["} from 'three';", "} from './three.module.js';"]]
+    },
+    "addons/utils/SkeletonUtils.js": {
+      "path": "package/examples/jsm/utils/SkeletonUtils.js",
+      "upstream": "b1632a703206c3d830de9fcbe515696770d04b71a15ee6b50afa6d2c3298c86f",
+      "sha256": "eedd768765d6553f8082953ab3882e2c86dacc2eb7d180a312d1d52e86bb35c5",
+      "rewrite": [["} from 'three';", "} from './three.module.js';"]]
+    }
+  }
+}

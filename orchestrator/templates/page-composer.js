@@ -107,10 +107,10 @@
 
   /**
    * @param {Object} part {channel, recipient, text} of a composer.
-   * @param {Object} entry {text, channel, to} of a sent message: it fills the field with the agents named as the page
-   * shows them and restores its channel and recipient; nothing is sent.
+   * @param {Object} entry {text, channel, to} of a message: it fills the field with the agents named as the page shows
+   * them and restores its channel and recipient; nothing is sent.
    */
-  function composerRecall(part, entry) {
+  function composerFill(part, entry) {
     if (CHANNELS.some(([id]) => id === entry.channel)) {
       part.channel.value = entry.channel;
       part.channel.dispatchEvent(new Event("change", {bubbles: true}));
@@ -121,8 +121,16 @@
       }
       part.recipient.value = entry.to;
     }
-    Mentions.picksOf(entry.text, mentionName).forEach((pick) => mentionKeep(part.text, pick.shown, pick.wire));
-    composerText(part.text, sentShown(entry));
+    fieldFill(part.text, entry.text);
+  }
+
+  /**
+   * @param {Object} part {channel, recipient, text} of a composer.
+   * @param {Object} entry a sent message, as composerFill() takes it; its field gets the focus.
+   */
+  function composerRecall(part, entry) {
+    composerFill(part, entry);
+    composerText(part.text, part.text.value);
     composer.walks.set(part.text, {at: -1, shown: ""});
     part.text.focus();
   }
@@ -699,6 +707,7 @@
       await send(target.to, target.cls);
     });
     attachVoice(parts, "");
+    composerDraft({channel, recipient, text});
     return {form, recipient, text, channel, mayday};
   }
 

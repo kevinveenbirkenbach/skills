@@ -101,6 +101,21 @@ flowchart TD
 - [x] `echo x > f`, `echo $(id)`, ``echo `id` ``, `echo "$HOME"`,
       `sleep 1 &`, `(cd a)` and a two-line command are refused by every
       rule.
+- [x] A gh call is refused by every rule, also one signed before, when its
+      jq program holds a word that may read more than the answer (`env`,
+      `$ENV`, `input`, any word off the list), when it names another host
+      than GitHub, or when it glues a short option to more letters, which
+      may hide either (`rule_match.refusal()`, `gh_calls.problem()`,
+      `tests/test_gh_calls.py`).
+- [x] So is one with a `*`, `?` or `[` outside quotes that a file planted in
+      the folder could turn into an option, a jq program, a field or another
+      address, such as `--jq*` beside a file `--jq=env`. A glob behind a first
+      folder that is spelled out stays allowed, such as
+      `repos/x/y/actions/runs?per_page=5` (`gh_calls.expanding()`).
+- [x] `gh api graphql` under a rule runs queries and, of all mutations, one
+      `resolveReviewThread` call on its own. Any other mutation, a query or a
+      body from a file and another spelling of that address ask the operator
+      (`gh_calls.graphql_problem()`).
 - [x] The permission hook, `/api/rules/suggest` and the dialog's examples
       call the same function (`rule_match.rules_problem()`, split out of
       `signing.py`).
@@ -129,13 +144,13 @@ flowchart TD
 - Unit:
   - [x] a matcher table covers every criterion of the Matcher group, with
         negative controls for each blocked form.
-  - [ ] the scope chips map to the expected globs for a repo root, a
+  - [x] the scope chips map to the expected globs for a repo root, a
         `.state/` clone and a `.worktrees/` checkout.
 - Integration:
   - [x] `POST /api/rules/suggest` for the gh graphql ask returns
         `matched` ≥ 1 and leaves the ask out of `refused`.
 - E2E:
-  - [ ] Chromium at 1366 and 390 px: sign a Repo rule for the gh graphql
+  - [x] Chromium at 1366 and 390 px: sign a Repo rule for the gh graphql
         ask; a second ask of the same shape from another worktree is
         allowed without a card; a draft for `echo x > f` keeps Sign
         disabled with its reason; screenshots.

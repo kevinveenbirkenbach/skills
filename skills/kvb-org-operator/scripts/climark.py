@@ -28,8 +28,9 @@ Args:
         `kept <n>`, the marks of this host left; the hub's runner calls it.
     hub-mark --task <task> --pid <pid>: the hub runner starts the open row
         task with its process pid: mark it running with source HUB. A live
-        mark of another source or process keeps the row, prints why on
-        stdout and exits HELD, so the runner refuses the job.
+        mark of another source or process, or a stop since the operator
+        signed, keeps the row, prints why on stdout and exits HELD, so the
+        runner refuses the job.
     hub-drop --task <task> --pid <pid>: drop the HUB mark of that process
         on this host from the row; the runner calls it when the job ends,
         whatever the outcome.
@@ -336,26 +337,42 @@ def cmd_mark(args: argparse.Namespace) -> int:
     return 0 if hits else UNMARKED
 
 
-def hub_marked(rasci: ModuleType, task: str, pid: int) -> str | None:
+def barred(rasci: ModuleType, task: str, entry: dict, pid: int) -> str | None:
     """Args:
-        task: the open operator row the hub runner starts.
+        entry: the operator row task the hub runner starts.
         pid: the runner's process id.
 
     Returns:
-        Why the row must not run, while a live mark of another source or
-        process holds it; None once the HUB mark is written or when no open
-        row is named task.
+        Why the row must not run: it was stopped after the operator signed
+        it, or a live mark of another source or process holds it; else None.
+        A failed row is stopped too, but its next run is wanted.
+    """
+    if entry.get("status") == "stopped" and not isinstance(entry.get("failed"), dict):
+        return f"{task} was stopped before it started"
+    found = mark_of(entry)
+    if entry.get("status") in rasci.ENDED or found is None or not live(found) or (source_of(found) == HUB and ours(entry, pid)):
+        return None
+    where = "in the hub" if source_of(found) == HUB else "in CLI"
+    return f"{task} is {found['state']} {where} since {minutes_since(found.get('started'))} min"
+
+
+def hub_marked(rasci: ModuleType, task: str, pid: int) -> str | None:
+    """Args:
+        task: the operator row the hub runner starts.
+        pid: the runner's process id.
+
+    Returns:
+        What barred() says of the row; None once an open one carries the HUB
+        mark, or when no row is named task.
     """
     with rasci.database() as tasks:
         entry = tasks.get(task)
-        if not task.startswith(PREFIX) or not entry or entry.get("status") in rasci.ENDED:
+        if not task.startswith(PREFIX) or not entry:
             return None
-        found = mark_of(entry)
-        if found is not None and live(found) and (source_of(found) != HUB or not ours(entry, pid)):
-            where = "in the hub" if source_of(found) == HUB else "in CLI"
-            return f"{task} is {found['state']} {where} since {minutes_since(found.get('started'))} min"
-        stamped(rasci, entry, "running", pid, HUB)
-    return None
+        why = barred(rasci, task, entry, pid)
+        if why is None and entry.get("status") not in rasci.ENDED:
+            stamped(rasci, entry, "running", pid, HUB)
+    return why
 
 
 def hub_reset(rasci: ModuleType) -> int:

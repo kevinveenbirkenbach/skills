@@ -160,7 +160,7 @@ class TestReviewKind(Measured, unittest.TestCase):
     def test_a_review_that_would_leave_less_than_20_percent_ram_available_waits(self):
         job = self.entry(1, kind="review")
         low = self.verdicts([job], self.rows(5), memory={**SAMPLE, "available": 29.0})
-        self.assertEqual(low, {"test-1": "review RAM floor 20 %"})
+        self.assertEqual(low, {"test-1": "review RAM floor 20 %: books 10 % of 29 % available"})
         self.assertEqual(self.verdicts([job], self.rows(5), memory={**SAMPLE, "available": 31.0}), {"test-1": None})
 
     def test_negative_control_the_floor_binds_no_other_kind(self):

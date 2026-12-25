@@ -79,7 +79,7 @@ DETAIL = """
         const label = row.querySelector(":scope > strong");
         return {width: Math.round(box(row).width), wrap: getComputedStyle(row).whiteSpace, cut: getComputedStyle(label).textOverflow === "ellipsis" || label.scrollWidth > label.clientWidth + 1,
           lines: Math.round(box(label).height / parseFloat(getComputedStyle(label).lineHeight)), described: shown(row.querySelector(":scope > span")),
-          badge: getComputedStyle(row, "::before").content, round: getComputedStyle(row, "::before").borderRadius, star: getComputedStyle(label, "::after").content};
+          number: text(row.querySelector(".option-mark kbd")), marks: [".mark-off", ".mark-on"].map((mark) => shown(row.querySelector(mark))), star: getComputedStyle(label, "::after").content};
       }),
       listWidth: Math.round(box(list).width), picked, sticky: getComputedStyle(list).position,
       wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -220,8 +220,10 @@ class TestMatchDetailView(HubCase):
         self.assertNotIn("error", found, found)
         title = found["title"]
         self.assertEqual(title["text"], QUESTION, found)
-        self.assertEqual((title["wide"], title["ellipsis"], title["wrap"]), (False, "clip", "normal"), found)
-        self.assertGreaterEqual(title["lines"], 2, found)
+        self.assertEqual((title["wide"], title["ellipsis"]), (False, "clip"), found)
+        self.assertNotIn(title["wrap"], ("nowrap", "pre"), found)
+        if found["full"] == "false":
+            self.assertGreaterEqual(title["lines"], 2, found)
         self.assertEqual(found["tools"], ["size", "veil", "audit"], found)
         self.assertEqual(set(map(tuple, found["sizes"])), {(32, 32)}, found)
         self.assertLessEqual(max(found["centres"]) - min(found["centres"]), 1, found)
@@ -232,8 +234,8 @@ class TestMatchDetailView(HubCase):
         self.assertEqual(len(found["rows"]), len(OPTIONS), found)
         for row in found["rows"]:
             self.assertLessEqual(abs(row["width"] - found["listWidth"]), 1, found)
-            self.assertEqual((row["wrap"], row["cut"], row["described"], row["round"]), ("normal", False, True, "50%"), found)
-        self.assertEqual([row["badge"] for row in found["rows"]], ['counter(option)'] * 3, found)
+            self.assertEqual((row["wrap"], row["cut"], row["described"], row["marks"]), ("normal", False, True, [True, False]), found)
+        self.assertEqual([row["number"] for row in found["rows"]], ["1", "2", "3"], found)
         self.assertEqual([row["star"] for row in found["rows"]], ['" ★"', "none", "none"], found)
         self.assertEqual((found["picked"]["border"], found["picked"]["check"]), ("2px", '"✓"'), found)
         self.assertNotEqual(found["sticky"], "sticky", found)

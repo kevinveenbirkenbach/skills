@@ -49,11 +49,13 @@ class Polls:
         """Args:
             self: a unittest.TestCase whose setUp ran
                 kvb_org_queue.support.Commands.setUp; it gains queue, queue.py
-                loaded without host skills or a sys tree, act() recorded in
-                sent as (sends, logs) and refusing every send while refused,
-                and me, this process as (pid, start) of a living holder.
+                loaded without host skills, a sys tree or this machine's own
+                history, act() recorded in sent as (sends, logs) and refusing
+                every send while refused, and me, this process as (pid,
+                start) of a living holder.
         """
         self.queue = fixtures._load(fixtures.QUEUE)
+        self.enterContext(fixtures.everywhere(self.queue, "HISTORIES", (self.history_file, self.kept)))
         self.sent: list[tuple[list, list[str]]] = []
         self.refused = False
         self.enterContext(fixtures.everywhere(self.queue, "HOST_SKILLS", self.base / "no-skills"))

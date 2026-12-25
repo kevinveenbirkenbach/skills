@@ -266,7 +266,7 @@ class Connections:
         stored = raw if isinstance(raw, dict) else {}
         rows = stored.get("services") if isinstance(stored.get("services"), dict) else {}
         services = {name: reported(rows.get(name)) if stored else {**reported(None), "reason": NOT_REPORTED} for name in SERVICES}
-        scan = self.repositories()
+        scan = self.tree.get()
         github = sample(self.kept / GITHUB / GITHUB_FILE)
         viewer = github.get("viewer") if isinstance(github, dict) else None
         told = services["github"]

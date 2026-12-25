@@ -39,7 +39,9 @@ target, out = pathlib.Path(args[1]), pathlib.Path(args[args.index("-o") + 1])
 out.mkdir(parents=True)
 limit = int(os.environ.get("FAKE_MEDUSA_FILE_LIMIT", str(2 * 1024 * 1024)))
 findings, taken, counted = [], 0, 0
-for path in sorted(p for p in target.rglob("*") if p.is_file()):
+files = sorted(p for p in target.rglob("*") if p.is_file())
+pathlib.Path(__file__).with_name("seen.json").write_text(json.dumps([str(p.relative_to(target)) for p in files]))
+for path in files:
     if path.suffix.lower() not in (".py", ".json", ".js") and not path.name.startswith("Dockerfile"):
         continue
     if path.name == os.environ.get("FAKE_MEDUSA_LOSE") or any(p in str(path.relative_to(target)) for p in ("build", "env")):
@@ -52,10 +54,7 @@ for path in sorted(p for p in target.rglob("*") if p.is_file()):
     for number, text in enumerate(path.read_text().split("\\n")[:cut], 1):
         for severity in ("CRITICAL", "HIGH", "MEDIUM", "LOW", "INFO"):
             if "MARK-" + severity in text:
-                findings.append({{
-                    "severity": severity, "rule_id": "FAKE-" + severity, "file": str(path), "line": number,
-                    "code": text,
-                }})
+                findings.append({{"severity": severity, "rule_id": "FAKE-" + severity, "file": str(path), "line": number, "code": text}})
         if "MARK-FILE" in text:
             findings.append({{"severity": "MEDIUM", "rule_id": "FAKE-FILE", "file": str(path), "line": None}})
         for rule, severity, pattern in json.loads(os.environ.get("FAKE_MEDUSA_RULES", "[]")):
@@ -686,8 +685,8 @@ class TestSecurity(unittest.TestCase):
         self.scan(env=self.env)
         self.assertTrue(argv.exists())
         argv.unlink()
-        medusa = self.bin / "medusa"
-        os.utime(medusa, ns=(medusa.stat().st_atime_ns, medusa.stat().st_mtime_ns + 1))
+        (self.package / "rules").mkdir()
+        (self.package / "rules/new.yaml").write_text("- id: NEW\n", encoding="utf-8")
         self.scan(env=self.env)
         self.assertTrue(argv.exists())
         argv.unlink()
@@ -796,7 +795,7 @@ class TestSecurity(unittest.TestCase):
         found = json.loads(self.scan("--json", env=self.env).stdout)
         self.assertEqual((found["files"], found["not_covered"]), (1, ["tpl.conf.j2"]))
         self.medusa.write_text(FAKE.format(shebang="/usr/bin/env -S python -E"), encoding="utf-8")
-        result = self.scan(env=self.env)
+        result = self.scan(env={**self.env, "MEDUSA_TRACE_RULES": "2"})
         self.assertEqual((result.stdout, result.returncode), scored)
         self.assertTrue(argv.exists())
         (self.package / "scanners" / "base.py").unlink()

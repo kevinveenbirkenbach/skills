@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import importlib.util
+import json
 import os
 import re
 import subprocess
@@ -8,6 +9,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+
+import cloud_support
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPTS = REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts"
@@ -165,6 +168,31 @@ class TestPlaces(BriefCase):
         lines = local.stdout.splitlines()
         self.assertEqual(lines[0], "task-class: judgement")
         self.assertEqual(lines[-len(HANDBACK.template()) :], HANDBACK.template())
+
+
+class TestReportLines(BriefCase):
+    def test_the_hub_reads_a_cloud_brief_and_the_lines_it_asks_for_and_a_local_lane_is_not_asked(self):
+        self.rasci(self.host, "role", TASK, "Skills", "RA")
+        cloud = self.brief(self.host, READS_ENV)
+        self.assertEqual(cloud.returncode, 0, cloud.stderr)
+        asked = [line for line in cloud.stdout.splitlines() if line.startswith(("Progress:", "Subagent:", "Needs-owner:"))]
+        filled = "\n".join(asked)
+        for hint, said in (("<done>/<all> <what", "2/5 <what"), ("<running|done|failed> <what", "running <what"), ("<no, or", "<which port, or")):
+            self.assertIn(hint, filled)
+            filled = filled.replace(hint, said)
+        started = cloud_support.Round(self.base / "hub", "cloud-1")
+        (started.folder / "brief-lane.txt").write_text(cloud.stdout, encoding="utf-8")
+        answers = {"brief-lane": cloud_support.answer([cloud_support.commit(5, f"feat: part one\n\n{filled}\n")], {}, [])}
+        started.repositories()
+        done = subprocess.run([sys.executable, str(started.script), "--json", str(started.folder)], capture_output=True, text=True, env=started.env(answers, 0), check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        (lane,) = json.loads(done.stdout)["lanes"]
+        self.assertEqual((lane["owner"], lane["repository"], lane["goal"], lane["state"]), ("Skills", REPO, "Lanes start from one brief", "needs you"))
+        self.assertEqual((lane["step"]["done"], lane["step"]["total"], [one["state"] for one in lane["subagents"]]), (2, 5, ["running"]))
+        self.assertTrue(lane["questions"][0]["text"].startswith("which port"), lane["questions"])
+        local = self.brief(self.host, READS_ENV, "--scratch", str(self.base), "--logs", str(self.base))
+        self.assertEqual(local.returncode, 0, local.stderr)
+        self.assertNotIn("Progress:", local.stdout)
 
 
 class TestUsage(BriefCase):

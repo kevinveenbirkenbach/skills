@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import dataclasses
+import itertools
 import os
 import subprocess
 import sys
@@ -8,15 +10,41 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from queue_support import STOPPED, Polls
+
 from kvb_org_queue.support import (
     HISTORY,
     NOW,
+    Commands,
     Passes,
     _load,
     everywhere,
     history_row,
     job,
 )
+
+
+class TestRampPolicy(Polls, unittest.TestCase):
+    write_config = Commands.write_config
+    write_store = Commands.write_store
+
+    def setUp(self):
+        Commands.setUp(self)
+        self.start_polls()
+        self.cfg["load_limits"]["mem_percent"] = 90
+        self.cfg["slot_limits"] = {}
+        small = [history_row(n, end=time.time() - n, tree_ram=1.0, tree_cpu=1.0) for n in range(5)]
+        self.enterContext(everywhere(self.queue, "learned", return_value=self.queue.history.learn(small, time.time(), self.cfg)))
+        self.enterContext(mock.patch.object(self.queue.watch, "load", return_value=(0.0, 85.0)))
+
+    def test_a_poll_counts_a_running_job_as_ramping_for_the_seconds_of_the_policy(self):
+        for seconds, code in ((300, STOPPED), (30, None)):
+            with self.subTest(seconds=seconds):
+                self.cfg["policy"] = {"ramp_seconds": seconds}
+                self.write_config()
+                young = self.stored(2, "active", kind="test", granted=time.time() - 60, footprint={"ram": 40, "cpu": 1}, granted_mem=85.0)
+                self.write_store([self.stored(1, "waiting", kind="test"), young])
+                self.assertEqual(self.polled("deploy-1", 1), code)
 
 
 class TestLoad(Passes, unittest.TestCase):
@@ -47,6 +75,15 @@ class TestLoad(Passes, unittest.TestCase):
         unknown = {**job(3, kind="new"), **cmd, "cmd": "new"}
         self.assertEqual(pending([unknown], "j3", signatures, kinds, self.sample(0, 50, 0)), 30)
         self.assertEqual(pending([fresh], "j2", signatures, kinds, self.sample(0, 50, 12)), 25 + 12)
+
+    def test_a_running_job_holds_the_next_one_back_only_for_the_ramp_seconds_of_the_sample(self):
+        running = {**job(1, status="active", granted=NOW - 60), "cmd": "a", "footprint": {"ram": 40, "cpu": 1}, "granted_mem": 70}
+        waiting = {**job(2, task="work/b", workdir="/b"), "cmd": "b"}
+        cfg = {"load_limits": {"cpu_percent": 90, "mem_percent": 90}}
+        for seconds, held in ((300, ["j2"]), (30, [])):
+            with self.subTest(seconds=seconds):
+                live = dataclasses.replace(self.sample(10, 85, 0), ramp=seconds)
+                self.assertEqual(list(self.queue.held_back(cfg, [running, waiting], {}, {}, live)), held)
 
     def test_a_young_job_counts_only_what_it_has_not_added_since_its_grant(self):
         history = _load(HISTORY)
@@ -102,16 +139,34 @@ class TestLoad(Passes, unittest.TestCase):
             with self.subTest(peaks=peaks, away=away):
                 self.assertIs(settles(peaks, away), expected)
 
-    def test_supervise_marks_a_steady_child_settled(self):
+    def test_a_settled_tree_tells_a_peak_that_grew_and_none_once_a_daemon_holds_its_ram(self):
+        queue, steady = self.queue, [5] * (self.queue.SETTLE_POLLS + 1)
+        settled, away = {queue.SETTLED: True, queue.HELD_RAM: 2.5}, {queue.SETTLED: True, queue.HELD_RAM: None}
+        with everywhere(queue, "host_ram", return_value=200):
+            for peaks, handed, told, expected in (
+                (steady[1:], False, {}, {}),
+                (steady, True, {}, {}),
+                (steady, False, {}, settled),
+                ([*steady, 6], False, settled, settled),
+                ([*steady, 20], False, settled, {**settled, queue.HELD_RAM: 10.0}),
+                (steady, True, settled, away),
+                ([*steady, 20], True, away, away),
+            ):
+                with self.subTest(peaks=peaks, handed=handed, told=told):
+                    self.assertEqual(queue.holding_marks(peaks, handed, told), expected)
+
+    def test_supervise_tells_what_a_steady_child_holds_and_what_it_holds_after_it_grew(self):
         marks = []
         child = subprocess.Popen(["sleep", "3"], start_new_session=True)
         with (everywhere(self.queue, "POLL_SECONDS", 0.2),
+              everywhere(self.queue, "tree_memory", side_effect=itertools.chain([(5, False)] * 6, itertools.repeat((20, False)))),
+              everywhere(self.queue, "host_ram", return_value=200),
               everywhere(self.queue, "measure", return_value={"free_gb": 1, "mem": 1, "cpu": 1}),
               mock.patch.object(self.queue.cores, "append"),
               everywhere(self.queue, "update", side_effect=lambda entry_id, **fields: marks.append((entry_id, fields)))):
             code, hung = self.queue.supervise({}, child, [], ("j1", [], Path("/nonexistent"), None))
         self.assertEqual((code, hung), (0, None))
-        self.assertEqual(marks, [("j1", {self.queue.SETTLED: True})])
+        self.assertEqual(marks, [("j1", {self.queue.SETTLED: True, self.queue.HELD_RAM: held}) for held in (2.5, 10.0)])
 
     def test_two_holds_of_a_steady_50_mb_child_the_second_starts_within_two_polls_after_the_first_settles(self):
         queue = self.queue
@@ -127,7 +182,7 @@ class TestLoad(Passes, unittest.TestCase):
                     entry.update(fields)
 
         def measured(cfg: dict) -> dict:
-            load = queue.live_load(entries, {}, {}, queue.Live(cpu=1.0, mem=40.0, admitted=0.0, now=time.time()))
+            load = queue.live_load(entries, {}, {}, queue.Live(cpu=1.0, mem=40.0, admitted=0.0, now=time.time(), ramp=queue.RAMP_SECONDS))
             verdicts = self.decide([dict(entry) for entry in entries], footprints=shares, load=load)
             polls.append((bool(first.get(queue.SETTLED)), verdicts["j2"]))
             return {"free_gb": 100.0, "mem": 40.0, "cpu": 1.0}

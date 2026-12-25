@@ -1,12 +1,22 @@
+  const UNLINKED = new Set(["a", "option", "script", "style", "textarea", "title"]);
+  const unlinked = (text) => [text];
+  /**
+   * @param {string} text what an element shows.
+   * @returns {Array<Node|string>} UrlLinks.nodes(): text with every web address in it as a link to a new tab.
+   */
+  const linked = (text) => (text.includes("://") ? UrlLinks.nodes(document, text) : [text]);
+  const showText = (node, text) => node.replaceChildren(...linked(text));
+
   /**
    * @param {Element} node the element to fill.
    * @param {Object} attrs its attributes: "on" maps event names to handlers, a key starting with -- sets that custom
    * property through tinted(), and a null, undefined or false value leaves its key out; a style key throws a
    * TypeError, as the nonce CSP drops every style attribute.
    * @param {Array} children child nodes or texts, nested arrays flattened, null, undefined and false skipped.
+   * @param {Function} words what a text appends: linked() or unlinked().
    * @returns {Element} node.
    */
-  function build(node, attrs, children) {
+  function build(node, attrs, children, words) {
     for (const [key, value] of Object.entries(attrs)) {
       if (key === "style") {
         throw new TypeError("h() refuses a style attribute, which the nonce CSP drops: pass a --name custom property a style sheet rule reads");
@@ -25,13 +35,13 @@
     }
     for (const child of children.flat(Infinity)) {
       if (child !== null && child !== undefined && child !== false) {
-        node.append(child instanceof Node ? child : String(child));
+        node.append(...(child instanceof Node ? [child] : words(String(child))));
       }
     }
     return node;
   }
-  const h = (tag, attrs, ...children) => build(document.createElement(tag), attrs, children);
-  const s = (tag, attrs, ...children) => build(document.createElementNS(NS, tag), attrs, children);
+  const h = (tag, attrs, ...children) => build(document.createElement(tag), attrs, children, UNLINKED.has(tag) ? unlinked : linked);
+  const s = (tag, attrs, ...children) => build(document.createElementNS(NS, tag), attrs, children, unlinked);
   const icon = (name, cls) => s("svg", {class: cls ? `bi ${cls}` : "bi", "aria-hidden": "true", focusable: "false"}, s("use", {href: `#${name}`}));
   const caret = () => icon("bi-caret-down-fill", "caret");
   const named = (label, hint) => ({title: hint || label, "aria-label": label});
@@ -138,7 +148,7 @@
     openAgent(name, () => (self.isConnected ? self : null));
   };
   const agentLink = (name, big, cls, look) => (isAgent(name)
-    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big, look), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
+    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big, look), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
     : h("span", {class: "agent-link"}, ringedFace(name || "-", big, look), h("span", {class: cls || "agent-name"}, dash(name))));
   const agentFace = (name, big, look) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`)), on: {click: openFrom(name)}}, ringedFace(name, big, look)) : ringedFace(name || "-", big, look));
   const people = () => state.people || {};
@@ -507,11 +517,13 @@
 
   const CHIP_BREAK = " ⏎ ";
   const CHIP_APPROVE = "approve";
+  const CHIP_LINE = "in-line";
 
   /**
    * @param {string} command the whole command; each of its line breaks shows as CHIP_BREAK, so it stays one line.
    * @param {string} [cls] the class of its place, such as job-cmd or match-command; CHIP_APPROVE marks a command
-   * waiting for the operator's approval, which renders whole and wrapped with its line breaks.
+   * waiting for the operator's approval, which renders whole and wrapped with its line breaks; CHIP_LINE one inside a
+   * line that itself opens the whole command: it is no control, so a click on it is a click on that line.
    * @param {Object} [attrs] further attributes, such as an id.
    * @returns {HTMLElement} the command chip (215), the one rendering of a command: one line in monospace, cut with an
    * ellipsis; hover or focus shows the whole command in the full-text tooltip (158), a click or Enter opens it in the
@@ -519,18 +531,20 @@
    */
   function commandChip(command, cls, attrs) {
     const text = String(command === null || command === undefined ? "" : command);
-    const whole = String(cls || "").split(" ").includes(CHIP_APPROVE);
+    const places = String(cls || "").split(" ");
+    const whole = places.includes(CHIP_APPROVE);
     const shown = revealedLines(text);
     const open = (event) => {
       event.stopPropagation();
       CommandChip.show(event.currentTarget, text, shown);
     };
-    return h("code", {...attrs, class: cls ? `cmd-chip ${cls}` : "cmd-chip", role: "button", tabindex: "0", "aria-haspopup": "dialog", "data-full": shown, on: {click: open, keydown: (event) => {
+    const control = places.includes(CHIP_LINE) ? {} : {role: "button", tabindex: "0", "aria-haspopup": "dialog", on: {click: open, keydown: (event) => {
       if (event.key === "Enter" || event.key === " ") {
         event.preventDefault();
         open(event);
       }
-    }}}, whole ? shown : revealed(text.split("\n").join(CHIP_BREAK)));
+    }}};
+    return h("code", {...attrs, ...control, class: cls ? `cmd-chip ${cls}` : "cmd-chip", "data-full": shown}, whole ? shown : revealed(text.split("\n").join(CHIP_BREAK)));
   }
 
   const PATH_ACTIONS = "click opens in VS Code, right-click copies the path";

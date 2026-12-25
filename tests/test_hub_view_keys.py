@@ -8,7 +8,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-WHOLE = ("page-agentlife.js", "page-expiry.js", "queue/row.js", "page-stream.js")
+WHOLE = ("page-agentlife.js", "page-expiry.js", "queue/row.js", "page-stale.js", "page-stream.js")
 PIECES = {
     "page-match.js": ("SHARED_CARD_KEYS", "MATCH_QUERY", "sharedShown", "shownCard"),
     "page-tasks.js": ("shownTasks",),
@@ -44,9 +44,9 @@ const sandbox = {
   HUMAN: "Operator", taskView: {q: ""}, taskQueryContext: () => context, stored: () => null, keep: () => null,
   state: {tasks: [], queue_jobs: [], radio: [], messages: [], inbox: [], now: NOW, graph: {nodes: []}},
   ui: {screen: "stream", preset: 0, offline: false, views: {agents: "orbit"}},
-  stream: {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list: new El()}, error: "", tag: ""},
-  STREAM_KEEP: 2000, STREAM_WAIT: 20, FEED_LIMIT: 400, pagedRows: (key, rows) => ({shown: rows, pager: null}), live: () => false, nowSeconds: () => NOW, activeWaiting: () => false,
-  emptyState: () => new El(), h: () => new El(), tintEntry: (row) => row, keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(),
+  stream: {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: {count: new El(), list: new El(), box: {name: "all"}, footer: null, footing: ""}, error: "", tag: ""},
+  STREAM_KEEP: 2000, STREAM_WAIT: 20, filter: {view: "all"}, drawRowBox: () => true, syncRows: () => null, repaintConsoles: () => null, live: () => false, nowSeconds: () => NOW, activeWaiting: () => false,
+  emptyState: () => new El(), h: () => new El(), keepTyping: (_, fn) => fn(), keepScroll: (_, fn) => fn(),
   fadeSwap: (box, nodes) => box.replaceChildren(...nodes), queueJobShown: () => true, showState: () => "", GitHubMatch: {sourceShown: () => true},
   setAttr: () => null, setText: () => null, fillChip: () => null, document: {activeElement: null}, logLine: (row) => ({row}),
   patchList: (list, nodes) => {
@@ -59,7 +59,7 @@ console.log(JSON.stringify(sandbox.out));
 """
 SCENARIO = r"""
 const ROW = {task: "probe/one", worker: "Probe", kind: "task", repo: "probe/repo", status: "running", title: "Probe task", roles: {}, open_work: [], ended: false};
-const CARD = {id: "ask:probe", agent: "Probe", repo: "probe/repo", title: "Probe card", kind: "ask"};
+const CARD = {id: "commit:probe", agent: "Probe", repo: "probe/repo", title: "Probe card", kind: "commit"};
 const JOB = {id: "job-1", session: "s-probe", agent: "Probe", class: "gate"};
 const ENTRY = {id: "radio:1", ts: 100, kind: "radio", waiting: false, text: "probe", session: "s-probe", agent: "Probe"};
 const CALL = {ts: 100, from: "Probe", source: "Probe", to: ["Operator"], class: "call", text: "probe"};
@@ -139,6 +139,16 @@ out.picks.session = under("agent:Probe", () => {
 });
 out.picks.operator = under("agent:zz-other", () => lifeNodes().map((node) => node.id));
 out.match = {kept: under("agent:Probe kind:queue", SHOWS.card), cut: under("agent:zz-probe kind:queue", SHOWS.card), unused: raws("agent:Probe kind:queue -agent:Other", viewKeys("match"))};
+const STILL = {ask: {kind: "ask"}, choice: {kind: "decision"}, bind: {kind: "bind"}, cli: {kind: "command", blocked_kind: "terminal"}, claude: {kind: "decision", blocked_kind: "claude"}, input: {kind: "command", blocked_kind: "needs_you"}};
+const SEEN = {...STILL, commit: {}, rule: {kind: "rule"}, row: {kind: "command"}, running: {kind: "command", blocked_kind: "running"}};
+out.still = Object.keys(SEEN).filter((name) => under("agent:zz-other repo:zz-other", () => shownCard({...CARD, ...SEEN[name]}, new Set())));
+out.shut = Object.keys(STILL).filter((name) => under("agent:zz-other", () => shownCard({...CARD, ...STILL[name]}, new Set(["ask", "bind", "command", "decision"]))));
+const heard = {graph: state.graph, preset: ui.preset};
+ui.preset = 86400;
+state.graph = {nodes: heard.graph.nodes.map((node) => (node.kind === "session" ? {...node, seen: 0} : node))};
+out.silent = Object.keys(SEEN).filter((name) => under("", () => shownCard({...CARD, ...SEEN[name]}, new Set())));
+state.graph = heard.graph;
+ui.preset = heard.preset;
 out.or = {shown: under("agent:Probe OR repo:zz-probe", SHOWS.card), unused: raws("agent:Probe OR repo:zz-probe", viewKeys("match")), whole: raws("agent:Probe OR repo:zz-probe", viewKeys("tasks/list"))};
 out.home = {
   list: raws("agent:Probe kind:queue", keysHere("home", ["panel:tasks/list"])),
@@ -153,7 +163,7 @@ const COUNTS = {
     state.tasks = PAIR.map((name) => ({...ROW, task: `pair/${name}`, worker: name}));
     return shownTasks().length;
   },
-  match: () => PAIR.filter((name) => shownCard({...CARD, id: `ask:${name}`, agent: name}, new Set())).length,
+  match: () => PAIR.filter((name) => shownCard({...CARD, id: `commit:${name}`, agent: name}, new Set())).length,
   queue: () => {
     state.queue_jobs = PAIR.map((name) => ({...JOB, id: `job-${name}`, session: session(name).id, agent: name}));
     return shownQueueJobs().length;
@@ -352,6 +362,11 @@ class TestViewKeys(unittest.TestCase):
 
     def test_match_applies_agent_and_leaves_kind_and_a_negated_agent_unused(self):
         self.assertEqual(self.data["match"], {"kept": True, "cut": False, "unused": ["kind:queue", "-agent:Other"]})
+
+    def test_the_agent_filter_hides_no_card_that_stands_still_until_the_operator_acts_but_the_show_filter_does(self):
+        self.assertEqual(self.data["still"], ["ask", "choice", "bind", "cli", "claude", "input"])
+        self.assertEqual(self.data["silent"], self.data["still"])
+        self.assertEqual(self.data["shut"], [])
 
     def test_a_top_level_or_on_a_keyed_page_is_reported_unused(self):
         self.assertEqual(self.data["or"], {"shown": False, "unused": ["OR"], "whole": []})

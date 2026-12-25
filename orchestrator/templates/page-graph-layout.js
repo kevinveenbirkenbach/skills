@@ -83,15 +83,25 @@
       const radius = node.kind === "operator" ? 0 : at.radius;
       spots.set(node.id, {x: radius * Math.cos(at.angle), y: radius * Math.sin(at.angle), angle: at.angle});
     }
+    placeMoons(spots, nodes.filter((entry) => entry.kind === "subagent" && !entry.cloud), Space.moon);
+    placeMoons(spots, nodes.filter((entry) => entry.cloud), Space.cloud);
+    return spots;
+  }
+
+  /**
+   * @param {Map} spots {x, y, angle} of each agent by its id, which gets the place of each of nodes too.
+   * @param {Object[]} nodes subagents, each with its parent.
+   * @param {Function} place (base, index, count) => where one of the count subagents of base stands.
+   */
+  function placeMoons(spots, nodes, place) {
     const moons = new Map();
-    for (const node of nodes.filter((entry) => entry.kind === "subagent")) {
+    for (const node of nodes) {
       moons.set(node.parent, [...(moons.get(node.parent) || []), node]);
     }
     for (const [parent, list] of moons) {
       const base = spots.get(parent) || spots.get(chairKey()) || {x: 0, y: 0, angle: -Math.PI / 2};
-      list.forEach((node, index) => spots.set(node.id, Space.moon(base, index, list.length)));
+      list.forEach((node, index) => spots.set(node.id, place(base, index, list.length)));
     }
-    return spots;
   }
 
   function caption(node, at, r, gap) {
@@ -108,6 +118,10 @@
   }
 
   function select(id, anchor, closed) {
+    if (String(id).startsWith(CLOUD_ID)) {
+      cloudOpen(id.slice(CLOUD_ID.length).split("/")[0]);
+      return;
+    }
     const node = state.graph.nodes.find((entry) => entry.id === id);
     if (!node) {
       return;
@@ -119,14 +133,20 @@
     }
   }
 
+  /**
+   * @param {Object} node a graph node.
+   * @returns {string} what it is, such as "Session" or "Cloud agent of Skills, working".
+   */
+  const kindOf = (node) => (node.cloud ? `${cloudKind(node)}, ${CloudBoard.stateOf(node.cloud)}` : NODE_KINDS[node.kind]);
+
   function nodeMark(node, at, gap) {
-    const r = RADIUS[node.kind];
+    const r = node.cloud ? at.r : RADIUS[node.kind];
     const external = HumanAgents.scopeOf(node) === HumanAgents.EXTERNAL;
-    const classes = ["node", `k-${node.kind}`, node.claims.length ? "claimed" : "", talking(node.id) ? "speaking" : ""].filter(Boolean).join(" ");
+    const classes = ["node", `k-${node.kind}`, node.cloud ? "k-cloud" : "", node.claims.length ? "claimed" : "", talking(node.id) ? "speaking" : ""].filter(Boolean).join(" ");
     const tasks = node.tasks.length ? ` · ${node.tasks.length} tasks` : "";
     return s("g", {
-      class: classes, transform: `translate(${fixed(at.x)} ${fixed(at.y)})`, tabindex: 0, role: "button", "aria-label": `${node.label}, ${NODE_KINDS[node.kind]}${HumanAgents.scopeNote(node)}`, "data-pick": node.id,
-      "data-face": node.kind === "subagent" ? null : node.id, "data-scope": external ? HumanAgents.EXTERNAL : null,
+      class: classes, transform: `translate(${fixed(at.x)} ${fixed(at.y)})`, tabindex: 0, role: "button", "aria-label": `${node.label}, ${kindOf(node)}${HumanAgents.scopeNote(node)}`, "data-pick": node.id,
+      "data-face": node.kind === "subagent" ? null : node.id, "data-scope": external ? HumanAgents.EXTERNAL : null, "data-state": node.cloud ? CloudBoard.stateOf(node.cloud) : null,
       on: {
         click: () => select(node.id),
         keydown: (event) => {
@@ -137,8 +157,9 @@
         },
       },
     },
-    s("title", {}, `${node.label} · ${NODE_KINDS[node.kind]}${HumanAgents.scopeNote(node)}${node.parent ? ` of ${labelOf(node.parent)}` : ""}${tasks}`),
+    s("title", {}, `${node.label} · ${kindOf(node)}${HumanAgents.scopeNote(node)}${node.parent && !node.cloud ? ` of ${labelOf(node.parent)}` : ""}${tasks}`),
     s("circle", {r}),
+    node.cloud ? cloudSign(r) : null,
     node.kind === "subagent" ? null : nodeFace(node.id, r),
     external ? s("circle", {class: "scope-ring", r: r + 3}) : null,
     node.kind === "subagent" ? null : presenceGlyph(node.id, r * 0.8, -r * 0.8, Math.max(10, r * 0.7)),

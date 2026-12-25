@@ -30,6 +30,7 @@ const context = vm.createContext({
   go: (screen, view) => calls.push(["go", screen, view]),
   window: {setTimeout: () => 0, clearTimeout: () => null, matchMedia: () => ({matches: false})}, getJson: async () => ({ok: false, text: ""}),
   boxHead: (label, cls, ...kids) => h("div", {class: `box-head ${cls}`, "aria-label": label}, ...kids),
+  rowBox: (name) => ({name, root: h("div", {"data-rows": name})}), rowSwitch: () => ({node: h("div", {class: "row-switch"}), fill: () => null}),
   PageBar: {tools: (page, node) => {
     bars.push([page, node]);
     return null;

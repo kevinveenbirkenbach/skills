@@ -10,7 +10,9 @@ description: >
 5 minutes. No agent loop runs while nothing happens.
 
 ```bash
-tend.py add <owner/repo> --owner <agent>
+tend.py add <owner/repo> --owner <agent> [--watch]
+tend.py owner <owner/repo> <number> --to <agent>
+tend.py open <owner/repo>
 tend.py remove <owner/repo>
 tend.py list [--json]
 tend.py poll
@@ -18,23 +20,42 @@ tend.py poll
 
 ## Pass
 
-1. Per repository and area (`prs`, `issues`, `security`) one conditional
-   `gh api` request with the last ETag; a 304 costs no rate limit and starts
-   nothing.
+1. Per repository and area (`prs`, `issues`, `code scanning`,
+   `secret scanning`, `Dependabot`) one conditional `gh api` request with the
+   last ETag; a 304 costs no rate limit and starts nothing. A source that is
+   switched off or fails is named in the timer's journal; the others run.
 2. A changed area adds its targets to `track.py` of `kvb-ci-observe` and
    polls them.
-3. Each fingerprint not called yet and not acked becomes one radio call to
-   the owner, naming the tender skill (`kvb-ci-tend-prs`, `-issues`,
-   `-security`) and the fingerprint, never the finding's text.
+3. The fingerprints not called yet and not acked become one radio call per
+   tender skill (`kvb-ci-tend-prs`, `-issues`, `-security`), 100 at most
+   in each, to the owner,
+   naming the skill and each fingerprint, never a finding's text.
+
+## Watched repositories
+
+With `--watch`, for a repository several lines work on, `prs` and `issues`
+are watched instead, once in ten minutes: red jobs, open comments,
+conflicts, reports of failed runs and new issues. Each line gets one message
+with what is new for it, most urgent first; a red default branch and a
+hotfix are a call, the rest a post. Nothing is acked: what is settled on
+GitHub leaves the list, and `open` prints the rest. Looked at are the
+newest 100 pull requests and the runs of the last 30 hours.
+
+The line is the one set with `owner`, else the worker of an open tasks row
+on that branch in this repository, else the repository's owner, who also
+stands in for a line without a running session. Not yours: set the right
+line with `owner`, which tells it once more. A stranger's pull request is
+told by its number alone until `owner` gives it to a line.
 
 ## Owner
 
-On the call, run the named skill on the fingerprint: `kvb-ci-tend-prs`,
+On the call, run the named skill on each fingerprint: `kvb-ci-tend-prs`,
 `kvb-ci-tend-issues` or `kvb-ci-tend-security`. Its commands ack the
-fingerprint; otherwise `track.py ack <fp> --verdict "<what you did>"`. An owner who does not ack
-within 30 minutes gets the call once more, and the repository's tasks row
-`tend/<owner/repo>` turns `blocked` with "agent not listening" until the ack.
-The call needs a live radio listener in the owner's session.
+fingerprint; otherwise `track.py ack <fp> --verdict "<what you did>"`. An
+owner who does not ack within 30 minutes gets the call once more, and the
+repository's tasks row `tend/<owner/repo>` turns `blocked` with "agent not
+listening" until the ack. The call needs a live radio listener in the
+owner's session.
 
 State lives in the council directory: `tend/registry.json`, `etags.json`,
-`sent.json`; acks in `track/acks.json`.
+`sent.json`, `watch/`; acks in `track/acks.json`.

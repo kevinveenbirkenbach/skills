@@ -62,6 +62,11 @@ TASK_VIEWS = ("list", "board", "rasci", "gantt", "burn", "3d")
 SCREENS = ["home", "stream", "tasks/operator", "tasks/match", "rules", "radio", *(f"{tab}/{view}" for tab in ("agents", "artifacts") for view in VIEWS), "agents/hierarchy", *(f"tasks/{view}" for view in TASK_VIEWS), "resources"]
 SUBS: list[str] = []
 TABS = [label for _, label in NAV_TABS]
+FRESH = """() => {
+  if (window.origin !== "null" && location.protocol === "http:" && !location.search.includes("keep-typed")) {
+    localStorage.removeItem("kvb-orchestrator.drafts");
+  }
+}"""
 HELPERS = """
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async (check, ms) => {
@@ -189,6 +194,30 @@ HELPERS = """
   const boardTasks = async () => [...new Set((await boardPages(() => all("#main .kanban-card").map((node) => node.dataset.task))).flat())].sort();
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);
+  const wholeEntry = async (row) => {
+    if (!row || row.dataset.row === undefined) {
+      return row || null;
+    }
+    const key = row.dataset.row;
+    const whole = () => all("#main [data-row]").find((node) => node.dataset.row === key && (node.matches(".row-card, .row-pane") || node.querySelector(":scope > .row-whole"))) || null;
+    if (!whole()) {
+      const line = all("#main [data-row]").find((node) => node.dataset.row === key);
+      (line.querySelector(":scope > .row-head") || line).click();
+    }
+    return until(whole, 5000);
+  };
+  const rowHint = (row) => row.dataset.hint || row.getAttribute("title") || row.dataset.fullTitle || "";
+  const rowBlocked = (row) => {
+    const part = row ? row.querySelector(":scope > .row-head > .row-kind, :scope > .msg-meta") : null;
+    return part ? part.getAttribute("data-tip") || "" : "";
+  };
+  const rowView = async (view) => {
+    const button = await until(() => document.querySelector(`#page-tools .row-switch [data-view="${view}"]`), 8000);
+    if (button && button.getAttribute("aria-pressed") !== "true") {
+      button.click();
+    }
+    return until(() => document.querySelector(`#main .rows-box[data-view="${view}"]`), 8000);
+  };
   const streamShowsAll = async () => {
     const chip = await until(() => all("#main .chip").find((node) => text(node) === "only waiting"), 8000);
     if (chip && chip.getAttribute("aria-pressed") === "true") {
@@ -269,7 +298,7 @@ HELPERS = """
       const view = !route.view || Boolean(document.querySelector(route.screen === "rules" ? `#controls-${route.view.split("/").join("-")}:not([hidden])` : leaf === "resources/overview" ? "#main .res-panels" : panels.map((id) => `#main [data-panel="${id}"]`).join(", ")));
       return document.getElementById("main").getAttribute("aria-labelledby") === `tab-${route.screen}` && view;
     }, ms);
-    await sleep(0);
+    await sleep(0).then(() => until(() => !document.activeViewTransition, 4000));
     return Boolean(shown);
   };
   const controlsTab = async (id) => {
@@ -447,9 +476,13 @@ class OrchestratorE2ECase(HubCase):
         if driver == "bidi.mjs" and (fault := firefox_fault(binary)):
             self.skipTest(fault)
         with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as handle:
-            json.dump({"steps": steps, "authenticator": authenticator, "init": init}, handle)
+            json.dump({"steps": steps, "authenticator": authenticator, "init": f"() => {{ ({FRESH})(); ({'() => null' if init is None else init})(); }}"}, handle)
         self.addCleanup(os.unlink, handle.name)
+        others = threading.enumerate()
         done = subprocess.run(["node", str(HERE / driver), binary, handle.name], capture_output=True, text=True, timeout=900, check=False)
+        # Exception: server_close() leaves the hub's daemon answers running; one the closed browser left writes into the folder the clean-up removes.
+        for answer in (thread for thread in threading.enumerate() if thread not in others and "process_request_thread" in thread.name):
+            answer.join(60)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         return json.loads(done.stdout)
 

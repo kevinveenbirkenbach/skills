@@ -11,10 +11,11 @@ from pathlib import Path
 
 import jinja2
 
-from . import harbour
+from . import harbour, harbour_release
 from .council import agent
 from .errors import Conflict, Missing, ToolError, Unavailable, Unsigned
 from .fields import decode, expect
+from .github import GITHUB
 from .records import digest, iso_epoch, read_json, write_atomic
 from .register import OPERATOR, REGISTER, adder, is_open, read_register
 from .skill_scripts import OPERATOR_SCRIPT
@@ -149,6 +150,21 @@ def view(found: dict, council: Path, operator: str) -> dict:
         steering routes the page posts to.
     """
     return {**found, "building": sorted(building(council)), "piers": shown(stored(council), operator), "routes": ROUTES}
+
+
+def read(handler: object) -> dict:
+    """Returns:
+        The Harbour's answer to the request's Handler: view() of
+        harbour.view() for its operator, the release facts
+        (harbour_release.releases()) and the CPU band
+        (harbour_release.cpu_band()).
+    """
+    hub = handler.server.hub
+    return {
+        **view(harbour.view(hub.tree.get(), hub.council), hub.council, handler.operator()),
+        "releases": harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB),
+        "cpu": harbour_release.cpu_band(hub.speech_gate.state(), hub.limits_view),
+    }
 
 
 def settle(council: Path, trees: object, operator: str, body: bytes) -> dict:

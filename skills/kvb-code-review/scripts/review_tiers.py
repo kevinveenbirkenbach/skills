@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 from pathlib import Path
 
 SMALL = "small"
@@ -27,7 +26,7 @@ RISKY = re.compile(
     r"|(^|/)[^/]*(hook|permission|sandbox|signing|signed|approv|passkey|verifier|secret|keyring|credential)[^/]*$"
 )
 TAGS = ("--tags", "--follow-tags")
-TAG_REF = "refs/tags/"
+TAG = re.compile(r"refs/tags/.*|v\d+(\.\d+)+([-+.]\S*)?")
 HEAD_REF = "refs/heads/"
 DEFAULTS = {
     "lines": 400,
@@ -35,9 +34,9 @@ DEFAULTS = {
         "claude-code": {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
-                SMALL: {"reviewer": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                MEDIUM: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                FULL: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
+                SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
+                MEDIUM: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                FULL: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},
@@ -170,36 +169,23 @@ def destination(words: list[str], default: str | None) -> str:
         default: the repository's default branch.
 
     Returns:
-        RELEASE for a tag push, MERGE for a push to the default branch, else
-        PUSH.
+        RELEASE for a tag push, MERGE for a push to the default branch or to
+        one a variable names, else PUSH.
     """
-    refs = [word.rsplit(":", 1)[-1] for word in words if not word.startswith("-")]
-    if any(word in TAGS for word in words) or any(ref.startswith(TAG_REF) for ref in refs):
+    refs = [word.rsplit(":", 1)[-1].lstrip("+") for word in words if not word.startswith("-")]
+    if any(word in TAGS for word in words) or any(map(TAG.fullmatch, refs)):
         return RELEASE
-    if default and any(ref in (default, f"{HEAD_REF}{default}") for ref in refs[1:]):
+    if any("$" in ref or (default and ref in (default, f"{HEAD_REF}{default}")) for ref in refs[1:]):
         return MERGE
     return PUSH
 
 
-def occasion_of(command: str, branch: str | None, default: str | None) -> str:
-    """Args:
-        command: the push row's --command, empty for a `--check pushed:` row.
-        branch: the checked out branch of the row's --dir.
-        default: that repository's default branch.
-
-    Returns:
-        The occasion the push needs a review for: the destination of an
-        explicit `git push`, else MERGE when the checked out branch is the
-        default branch, else PUSH.
+def asked(tiering: object, name: str, usual: str | None) -> str | None:
+    """Returns:
+        What the call says for name, usual when it says nothing.
     """
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    rest = words[words.index("push") + 1:] if "push" in words else []
-    if any(word in TAGS for word in rest) or len([word for word in rest if not word.startswith("-")]) > 1:
-        return destination(rest, default)
-    return MERGE if branch and default and branch == default else PUSH
+    given = getattr(tiering, name, None)
+    return given if given else usual
 
 
 def covers(entry: dict, occasion: str) -> bool:

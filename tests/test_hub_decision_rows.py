@@ -18,7 +18,7 @@ class El {
   setAttribute(key, value) { this.attrs[key] = String(value); }
   getAttribute(key) { return Object.hasOwn(this.attrs, key) ? this.attrs[key] : null; }
   append(...nodes) { this.children.push(...nodes); }
-  replaceChildren(...nodes) { this.children = nodes; }
+  replaceChildren(...nodes) { this.children = nodes; this.textContent = nodes.map(text).join(""); }
   addEventListener(name, handler) { this.handlers[name] = handler; }
   fire(name) { return this.handlers[name]({stopPropagation() {}, preventDefault() {}}); }
   click() { return this.fire("click"); }
@@ -68,7 +68,7 @@ const submits = [];
 const entries = [];
 radioSend = async (message) => { sent.push(message); return true; };
 toast = (title) => { toasts.push(title); return {remove() {}}; };
-submit = async (batch, label) => { submits.push(label); entries.push(...batch); return true; };
+submit = async (batch, label) => { submits.push(label); entries.push(...batch); return batch; };
 drawInbox = () => {};
 const shape = (node) => ({
   commands: classed(node, "command").length,

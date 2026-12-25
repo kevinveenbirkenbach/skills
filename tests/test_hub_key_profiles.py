@@ -25,9 +25,9 @@ const actions = () => [...S.TABLE, ...K.views(nav.TABS, nav.subViews, S.TABLE)];
 const merged = (ids, profiles = P.SHIPPED) => P.merge(actions(), profiles.filter((one) => ids.includes(one.id)));
 const out = {};
 
-out.clashes = {standard: P.clashes(actions(), S.SCOPES), defaults: P.clashes(merged(P.DEFAULT_ACTIVE), S.SCOPES), all: P.clashes(merged(P.SHIPPED.map((one) => one.id)), S.SCOPES)};
+out.clashes = {standard: P.clashes(actions(), S.SCOPES, S.overlaps), defaults: P.clashes(merged(P.DEFAULT_ACTIVE), S.SCOPES, S.overlaps), all: P.clashes(merged(P.SHIPPED.map((one) => one.id)), S.SCOPES, S.overlaps)};
 const rogue = {id: "rogue", label: "Rogue", keys: {"match-reject": ["k"]}};
-out.clashes.negative = P.clashes(merged(["right", "rogue"], [...P.SHIPPED, rogue]), S.SCOPES);
+out.clashes.negative = P.clashes(merged(["right", "rogue"], [...P.SHIPPED, rogue]), S.SCOPES, S.overlaps);
 const right = merged(["right"]);
 const keysOf = (table, id) => table.find((item) => item.id === id).keys;
 out.taken = {github: keysOf(right, "match-github"), labels: keysOf(right, "match-labels"), range: keysOf(right, "range-next"), later: keysOf(right, "match-later")};

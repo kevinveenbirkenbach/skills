@@ -220,13 +220,15 @@ class TestSeedRam(Isolated):
         self.assertEqual(self.footprint(True, learned), self.footprint(False, learned))
         self.assertNotEqual(self.footprint(True, learned)["ram"], self.SEEDED)
 
-    def test_seed_gb_is_stored_as_its_share_of_memtotal(self):
+    def test_seed_gb_and_max_gb_are_stored_as_their_share_of_memtotal(self):
         meminfo = Path(os.environ["HOME"]) / "meminfo"
         meminfo.parent.mkdir(parents=True, exist_ok=True)
         meminfo.write_text(f"MemTotal: {100 * 1024 * 1024} kB\nMemAvailable: 1 kB\n", encoding="utf-8")
+        bounds, common = self.queue.parts["holder"].ram_bounds, self.queue.parts["common"]
         with mock.patch.object(self.queue.watch, "MEMINFO", meminfo):
-            self.assertEqual(self.queue.parts["holder"].seeded_ram(20.0), {self.queue.parts["common"].SEED: 20.0})
-        self.assertEqual(self.queue.parts["holder"].seeded_ram(None), {})
+            self.assertEqual(bounds(20.0, None), {common.SEED: 20.0})
+            self.assertEqual(bounds(20.0, 30.0), {common.SEED: 20.0, common.CAP_RAM: 30.0})
+        self.assertEqual(bounds(None, None), {})
 
     def test_a_seeded_hold_books_its_learned_subkind_layer_instead_of_the_seed(self):
         reviews = [{**row, self.queue.history.SUBKIND: "test/review"} for row in runs("other: review.py held-base", 5, LIGHT_USE, kind="test")]

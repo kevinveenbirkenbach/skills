@@ -42,10 +42,11 @@ MATCH = """(async () => {@HELPERS@@READ@
   };
 })()"""
 STREAM = """(async () => {@HELPERS@@READ@
+  await rowView("cards");
   const rows = () => all("#main .feed > li.k-operator");
   const buttons = (row) => all(":is(.line-actions, .code-foot) button", row).map((button) => [name(button), button.disabled]);
   await until(() => rows().length, 15000);
-  const seen = await pagedAll(() => rows().map((row) => ({ref: row.dataset.ref, blocked: row.hasAttribute("data-blocked") ? tip(row) : null, forms: all(".choice", row).length, buttons: buttons(row)})));
+  const seen = await pagedAll(() => rows().map((row) => ({ref: row.dataset.ref, blocked: row.hasAttribute("data-blocked") ? rowBlocked(row) : null, forms: all(".choice", row).length, buttons: buttons(row)})));
   const byRef = Object.fromEntries(seen.map((one) => [one.ref, one]));
   if (Object.keys(byRef).length !== 5) {
     return {error: text(document.getElementById("main")), rows: Object.keys(byRef).length};

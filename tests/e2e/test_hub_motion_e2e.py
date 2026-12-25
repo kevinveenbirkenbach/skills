@@ -23,7 +23,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-086-
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 WORKING = ["work/alpha", "work/bravo", "work/delta"]
 STILL = ["work/charlie", "work/echo"]
-FADE_MIN_MS = 100
+FADE_FRAMES = 2
 CONFETTI_MAX_MS = 10000
 WATCH = """
   const fading = (node, start, limit) => new Promise((resolve) => {
@@ -32,7 +32,7 @@ WATCH = """
     const step = () => {
       const at = performance.now() - began;
       if (!node.isConnected || at > limit) {
-        resolve({gone: node.isConnected ? null : Math.round(at), span: between.length ? Math.round(between[between.length - 1] - between[0]) : 0, frames: between.length});
+        resolve({gone: node.isConnected ? null : Math.round(at), frames: between.length});
         return;
       }
       const seen = Number(getComputedStyle(node).opacity);
@@ -108,7 +108,7 @@ MOTION = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
       const at = performance.now() - began;
       const node = document.querySelector('#main .match-card[data-card="release"]');
       if (!node || at > 20000) {
-        resolve({gone: node ? null : Math.round(at), span: between.length ? Math.round(between[between.length - 1] - between[0]) : 0, frames: between.length});
+        resolve({gone: node ? null : Math.round(at), frames: between.length});
         return;
       }
       const seen = Number(getComputedStyle(node).opacity);
@@ -227,7 +227,7 @@ class TestHubMotion(deck.ReleaseDeck):
         for part in ("toast", "released"):
             with self.subTest(part=part):
                 self.assertIsNotNone(found[part]["gone"], found)
-                self.assertGreaterEqual(found[part]["span"], FADE_MIN_MS, found)
+                self.assertGreaterEqual(found[part]["frames"], FADE_FRAMES, found)
         confetti = found["confetti"]
         self.assertEqual(confetti["pieces"], 28, confetti)
         self.assertGreaterEqual(confetti["below"], -1, confetti)

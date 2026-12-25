@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from collections import Counter
 
 from .asking import dialog_state
 from .choosing import answered
@@ -13,13 +14,33 @@ from .github import GITHUB, events_served
 from .jobs import row_blocked
 from .names import Directory
 from .receipts import read_of
-from .records import iso_epoch, read_jsonl
-from .register import REGISTER, operator_rows, read_register
+from .records import digest, iso_epoch, read_jsonl
+from .register import REGISTER, adder, operator_rows, read_register
 from .signed import signing
 from .transcripts import STREAM_CUT, STREAM_KINDS, matches
 
 STREAM_LIMIT = 2000
 EVENT_LIMIT = 3000
+MESSAGE_DIGEST = 16
+
+
+def message_ids(rows: list[dict]) -> list[str]:
+    """Args:
+        rows: message_rows() of any window.
+
+    Returns:
+        The id of each message, in order. It hangs on the message alone, so
+        no other message that comes or goes changes it; only equal messages
+        of one moment are numbered.
+    """
+    seen: Counter[str] = Counter()
+    found = []
+    for row in rows:
+        words = digest("\0".join((row["from"], *row["to"], row["class"], row["text"])))[:MESSAGE_DIGEST]
+        name = f"radio:{row['ts']}:{words}"
+        found.append(f"{name}:{seen[name]}" if seen[name] else name)
+        seen[name] += 1
+    return found
 
 
 class Timeline:
@@ -56,20 +77,19 @@ class Timeline:
     def timeline(self, begin: float, end: float, now: float, tasks: dict[str, dict], claims: list[dict], radio: list[dict], directory: Directory) -> list[dict]:
         rows = []
         inlined = self.inlined(radio, (begin, end), now)
-        for index, row in enumerate(message_rows(radio, begin, end)):
+        messages = message_rows(radio, begin, end)
+        for ident, row in zip(message_ids(messages), messages, strict=True):
             alarm = row["class"] in ("mayday", "pan-pan") and row["ts"] >= end - MAYDAY_ACTIVE
             title = f"{row['from'] or '?'} → {', '.join(row['to']) or 'all'}"
-            source = directory.key(row["from"], row["ts"])
-            who = {"agent": directory.at(source, row["ts"]) or row["from"], "now": directory.now(source), "session": source}
             read = read_of(inlined, row["ts"])
             ref = {"to": row["to"], "class": row["class"], "targets": [directory.key(name, row["ts"]) for name in row["to"]], **read}
-            rows.append(event({"id": f"radio:{row['ts']}:{index}", "ts": row["ts"], "kind": "radio", "part": row["class"], **who, "title": title, "text": row["text"], "waiting": alarm, "ref": ref,
+            rows.append(event({"id": ident, "ts": row["ts"], "kind": "radio", "part": row["class"], **directory.who(row["from"], row["ts"]), "title": title, "text": row["text"], "waiting": alarm, "ref": ref,
                                "from": row["from"], "principal": bool(row.get("principal"))}))
         for review in self.reviews.listed():
             created = iso_epoch(review["created"]) or now
             if created <= end and (review["status"] == "pending" or created >= begin):
                 ref = {key: review.get(key, "") for key in ("id", "status", "gate", "score", "branch", "worktree", "tree", "files", "withdrawn_reason", "withdrawn_by")}
-                rows.append(event({"id": f"review:{review['id']}", "ts": created, "kind": "review", "title": review["title"], "text": review["notes"][:STREAM_CUT], "waiting": review["status"] == "pending", "ref": ref}))
+                rows.append(event({"id": f"review:{review['id']}", "ts": created, "kind": "review", **directory.who(review.get("agent", ""), created), "title": review["title"], "text": review["notes"][:STREAM_CUT], "waiting": review["status"] == "pending", "ref": ref}))
         for ask in self.asks.listed():
             status = dialog_state(ask, now)
             if ask["created_ts"] <= end and (status == "pending" or ask["created_ts"] >= begin):
@@ -81,8 +101,7 @@ class Timeline:
             if decision["created_ts"] <= end and (status == "pending" or decision["created_ts"] >= begin):
                 ref = {**{key: decision.get(key, "") for key in ("id", "choice", "recommended", "options")}, "status": status}
                 text = " · ".join(option["label"] for option in decision["options"])
-                source = directory.key(decision["agent"], decision["created_ts"])
-                who = {"agent": directory.at(source, decision["created_ts"]) or decision["agent"], "now": directory.now(source), "session": source}
+                who = directory.who(decision["agent"], decision["created_ts"])
                 rows.append(event({"id": f"decision:{decision['id']}", "ts": decision["created_ts"], "kind": "decision", **who, "title": decision["question"][:300], "text": text, "waiting": status == "pending", "ref": ref}))
         reasons = self.blocked_rows(now)
         for row in operator_rows(tasks):
@@ -90,8 +109,8 @@ class Timeline:
             if first <= end:
                 answer = self.answers.get(row["task"])
                 ref = {**{key: row[key] for key in ("task", "directory", "check", "status")}, "blocked": row_blocked(row, reasons), "answered": answer["label"] if answered(answer, row) else ""}
-                rows.append(event({"id": f"operator:{row['task']}", "ts": first, "kind": "operator", "title": row["command"], "text": row["why"], "waiting": True, "ref": ref}))
-        rows += [change for change in self.watch.listed() if begin <= change["ts"] <= end]
+                rows.append(event({"id": f"operator:{row['task']}", "ts": first, "kind": "operator", **directory.who(adder(tasks[row["task"]]), first), "title": row["command"], "text": row["why"], "waiting": True, "ref": ref}))
+        rows += [{**change, **directory.who(change["agent"], change["ts"])} for change in self.watch.listed() if begin <= change["ts"] <= end]
         rows += [cron_event(cron, directory) for cron in self.schedules(claims, now) if cron["created"] <= end and (cron["active"] or cron["created"] >= begin)]
         rows += [row for row in self.log.listed() if begin <= row["ts"] <= end]
         rows += [event(row) for row in events_served(self.kept / GITHUB, (begin, end))]

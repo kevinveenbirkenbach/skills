@@ -2,7 +2,7 @@
 # Param: DIGEST - sha256 the installed cut.py must have.
 # Param: CUT - absolute path of the installed cut.py.
 # Param: SHA256SUM - absolute sha256sum that checks it.
-# Param: PYTHON - absolute python3 that runs its verify.
+# Param: PYTHON - absolute python3 that runs its verify and released.
 # Param: REPO - repository whose attested tree is released.
 # Param: TREE - the attested tree sha.
 # Param: PKGMGR - absolute pkgmgr that cuts the release.
@@ -23,5 +23,14 @@ pkgmgr=$7
 bump=$8
 message=$9
 printf '%s  %s\n' "$digest" "$cut" | "$checker" --check --strict --status
+proof=("$python" -I "$cut" released --repo "$repo" --tree "$tree" --bump "$bump" --message="$message")
+before=0
+"${proof[@]}" || before=$?
+if [ "$before" -ne 3 ]; then
+	exit "$before"
+fi
 "$python" -I "$cut" verify --repo "$repo" --tree "$tree"
-"$pkgmgr" release "$bump" --no-publish -m "$message"
+# Exception: on a terminal pkgmgr asks "Proceed with the actual release? [y/N]"; a plain Enter releases nothing and still ends with 0.
+"$pkgmgr" release "$bump" --no-publish -m "$message" </dev/null ||
+	echo "release-row.sh: pkgmgr release ended with $?, which is normal where the branch takes only pull requests" >&2
+"${proof[@]}"

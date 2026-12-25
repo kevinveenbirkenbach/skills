@@ -58,9 +58,9 @@ flowchart TD
 
 ### Switches
 
-- [ ] The Running and Waiting chips hide and show their group; after a
+- [x] The Running and Waiting chips hide and show their group; after a
       reload the switches are as left.
-- [ ] The chips show in clock mode only; the row view hides them.
+- [x] The chips show in clock mode only; the row view hides them.
 
 ### Tests
 
@@ -71,5 +71,5 @@ flowchart TD
 - Integration:
   - [ ] n/a: page-only change on the queue state the hub already sends.
 - E2E:
-  - [ ] A fixture with 3 running and 15 waiting jobs: positions around 12,
+  - [x] A fixture with 3 running and 15 waiting jobs: positions around 12,
         both switches and the reload.

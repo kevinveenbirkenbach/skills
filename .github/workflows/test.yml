@@ -44,10 +44,14 @@ jobs:
         run: make test
 
   e2e:
-    name: 🎭 E2E
+    name: 🎭 E2E ${{ matrix.shard }}
     if: github.event.pull_request.draft != true
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
     steps:
       - name: ⬇️ Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -70,19 +74,25 @@ jobs:
       - name: 🎭 Run E2E
         env:
           CHROMIUM: google-chrome
+          E2E_JOBS: 2
           E2E_OUT: ${{ runner.temp }}/e2e-shots
+          SHARD: ${{ matrix.shard }}/${{ strategy.job-total }}
         run: bash .github/scripts/e2e.sh
 
       - name: 📸 Upload screenshots
         if: failure()
         uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         with:
-          name: e2e-shots
+          name: e2e-shots-${{ matrix.shard }}
           path: ${{ runner.temp }}/e2e-shots
 
   quality:
     name: 🛡️ Quality
     if: github.event.pull_request.draft != true
-    uses: infinito-nexus/quality/.github/workflows/quality.yml@51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55 # v1.5.0
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@89811de3381392567f27a23608263db14bf11558 # v1.7.0
     with:
       base-ref: ${{ github.head_ref == 'release/v0.4.0-hub-line' && '737918729c54472f6c753d70cf2db090683db550' || '' }}

@@ -156,13 +156,19 @@ class TestSubagentModelLog(unittest.TestCase):
         self.assertEqual({key: line[key] for key in ("task_class", "model", "effort", "tier", "mode", "filled")},
                          {"task_class": "lookup", "model": "haiku", "effort": "low", "tier": "fast", "mode": "serial", "filled": ["effort", "model"]})
 
-    def test_the_spawn_hook_never_overrides_a_set_value_never_sets_an_inherit_and_leaves_other_agent_types_alone(self):
+    def test_the_spawn_hook_never_overrides_a_set_value_and_leaves_other_agent_types_alone(self):
         self.assertEqual(self._hooked("a", "task-class: lookup", model="sonnet"), {"description": "a", "prompt": "task-class: lookup", "model": "sonnet", "effort": "low"})
-        self.assertEqual(self._hooked("b", "task-class: judgement"), {"description": "b", "prompt": "task-class: judgement", "effort": "high"})
         self.assertEqual(self._hooked("c", "task-class: lookup", subagent_type="Explore"), {})
         self.assertEqual(self._hooked("d", "task-class: poetry"), {})
         self.assertEqual(self._hooked("e", "task-class: lookup", model="haiku", effort="medium"), {})
-        self.assertEqual([line["filled"] for line in self._lines()], [["effort"], ["effort"], [], [], []])
+        self.assertEqual([line["filled"] for line in self._lines()], [["effort"], [], [], []])
+
+    def test_a_tier_that_inherits_the_session_model_sets_none(self):
+        spec = importlib.util.spec_from_file_location("perform_log", LOG_PY)
+        log = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(log)
+        spawn = {"harness": log.HARNESS, "model": log.INHERIT, "effort": "high"}
+        self.assertEqual((log.filled({}, spawn), log.filled({}, {**spawn, "model": "opus"})), ({"effort": "high"}, {"model": "opus", "effort": "high"}))
 
     def test_a_run_line_carries_the_spawns_class_tier_model_effort_and_mode_with_time_tokens_and_outcome(self):
         self._hooked("find callers", "task-class: lookup")

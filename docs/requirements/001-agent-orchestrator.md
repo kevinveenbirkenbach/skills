@@ -66,7 +66,7 @@ from three views down to any agent, branch or artefact.
     the replay inside; transcripts are off by default. Rejected: a
     self-grouping stream, a Kibana-like query language (effort), preset
     chips only.
-14. **3D**: `3d-force-graph` 1.80.1 on `three` 0.186.1, vendored as in
+14. **3D**: `3d-force-graph` 1.80.1 on `three` 0.186.0, vendored as in
     meta.infinito.nexus; the Canvas depth axes Time and Spawn depth become 3D
     options. Rejected: keeping the Orbit-only Canvas depth.
 15. **Artifacts scope**: git (repositories → branches → worktrees with their
@@ -657,7 +657,7 @@ flowchart TD
   - [x] Tree shows the operator → chair → sessions → subagents spawn tree
         with running and finished states.
 - [x] 3D in both tabs runs on the vendored `3d-force-graph` 1.80.1 and
-      `three` 0.186.1, with their MIT licence texts beside them and no CDN
+      `three` 0.186.0, with their MIT licence texts beside them and no CDN
       request (CSP unchanged).
 - [x] 3D offers the layouts Force, Time and Spawn depth.
 - [x] A click on a 3D node opens the same panel as in 2D.

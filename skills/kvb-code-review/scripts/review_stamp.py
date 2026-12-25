@@ -1,19 +1,26 @@
 from __future__ import annotations
 
 import datetime
+import itertools
 import json
 import os
-import shlex
+import re
 import socket
 import sqlite3
+from collections.abc import Callable
 from pathlib import Path
 
+import review_answer
+import review_github
+import review_push
 import review_scope
 import review_store
 import review_tiers
-from review_lenses import BLOCKING, SEVERITIES
+import review_vars
+from parsers import SEVERITIES
+from review_left import CLEAN, left, owed, stamp_of, waived_owed
+from review_lenses import BLOCKING
 
-CLEAN = "clean"
 BLOCKED = "blocked"
 PENDING = "pending"
 UNJUDGED = "unjudged"
@@ -23,18 +30,15 @@ CONFIRMED = "confirmed"
 REFUTED = "refuted"
 WAIVE = "Waive"
 KEEP = "Keep blocked"
+OPEN_SCAN = "GitHub still owes a scan of it, and this waives that scan too."
 SPEND, REREAD, SPENT = "waive", "waived", "confirmed"
 HUB_SECONDS = 10
-OPERATORS = ("&&", "||", ";", "|")
 PUSHED = "pushed:"
+ADDED = re.compile(r"(operator\.py|\$\w+|\$\{\w+\})[\"']?(\s|\\\n)+add\b")
 FLAGS = ("--check", "--dir", "--command")
-PUSH_TOOLS = ("gipsn", "git-sign-push")
-APPROVAL = "approval.py"
 DIRECT = ("push", "commit", "tree-commit")
 HOOK_ONLY = ("tree-commit",)
-PUSH_WORDS = ("push", "gipsn")
 COLUMNS = ("Severity", "Lens", "File:line", "Finding", "Skeptic", "Evidence")
-QUOTES = "'\""
 DOOR_FOLDER = "kvb-mcp-proxy"
 DOOR_LIMIT = 1 << 16
 ANCESTRY_LIMIT = 64
@@ -93,28 +97,43 @@ def now() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
 
 
-def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[str, str], tiered: tuple[str, str] = (review_tiers.FULL, review_tiers.PUSH)) -> str:
+def whole(repo: Path, scope: review_scope.Scope) -> str:
+    """Returns:
+        The commit the change starts at; Refused when the target is less than
+        the push sends: it is a range to HEAD from review_scope.push_base(),
+        an earlier commit or one of the default branch, or a MERGE scope at
+        HEAD, which remerge.scope() resolves only once every parent is pushed
+        or stamped clean.
+    """
+    base = scope.base if scope.kind == review_scope.MERGE else review_scope.push_base(repo)
+    reached = scope.base == base or any(review_scope.succeeds(repo, "merge-base", "--is-ancestor", scope.base, ref) for ref in (base, review_scope.default_ref(repo)) if ref)
+    if base is None or not reached or scope.head != review_scope.commit(repo, "HEAD"):
+        raise Refused(f"the target must be everything the push sends: range {base or '<upstream>'}..HEAD, not {scope.spec}")
+    return scope.base
+
+
+def stamp(repo: Path, scope: review_scope.Scope, verdict: str, versions: dict[str, str | None], tiered: tuple[str, str] = (review_tiers.FULL, review_tiers.PUSH)) -> str:
     """Args:
+        versions: as review_left.left() takes them.
         tiered: the review's tier and occasion, which the push hook checks
             against the push's destination.
 
     Returns:
         The stamped tree; Refused when the tracked tree is dirty, the review
-        is pending, or its target is not everything the push sends: the
-        range from review_scope.push_base(), or a MERGE scope at HEAD,
-        which remerge.scope() resolves only once every parent is
-        pushed or stamped clean.
+        is pending, its target is not whole(), or a merge into the default
+        branch or a release would rest on a check review_left.left() to GitHub
+        or a scan still review_left.owed().
     """
     if review_scope.dirty(repo):
         raise Refused("the tracked tree is dirty; commit or drop the changes first")
-    head = review_scope.commit(repo, "HEAD")
-    base = scope.base if scope.kind == review_scope.MERGE else review_scope.push_base(repo)
-    if scope.head != head or base is None or scope.base != base:
-        raise Refused(f"the target must be everything the push sends: range {base or '<upstream>'}..HEAD, not {scope.spec}")
+    base = whole(repo, scope)
     if verdict == PENDING:
         raise Refused("the review is pending: a lens or a skeptic has not answered")
+    gone, scan = left(repo, scope, versions), owed(repo, scope, versions)
+    if tiered[1] != review_tiers.PUSH and (gone or scan):
+        raise Refused(f"part of it left the {'quality check' if gone else 'scan'} to GitHub: review range {review_scope.default_ref(repo)}..HEAD with --occasion {tiered[1]}, before a merge at each parent")
     tree = review_scope.tree(repo)
-    recorded(repo, tree, {"verdict": verdict, "target": scope.spec, "base": base, "head": head, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]})
+    recorded(repo, tree, {"verdict": verdict, "target": scope.spec, "base": base, "head": scope.head, "left": gone, "scan": scan, "stamped": now(), "lenses": versions, "tier": tiered[0], "occasion": tiered[1]})
     return tree
 
 
@@ -127,21 +146,15 @@ def entry_of(repo: Path) -> tuple[str, dict | None]:
     return tree, stamp_of(repo, tree)
 
 
-def stamp_of(repo: Path, tree: str) -> dict | None:
-    """Returns:
-        The stamp of tree in the review store of repo, None without one;
-        ValueError for a stamp that holds no JSON object.
-    """
-    with review_store.opened() as connection:
-        review_store.adopt(connection, review_scope.common_dir(repo))
-        record = review_store.fetched(connection, "stamps", [tree]).get(tree)
-    if record is not None and not isinstance(record["value"], dict):
-        raise ValueError(f"the stamp of tree {tree} holds no JSON object")
-    return None if record is None else record["value"]
-
-
 def question(repo: Path) -> str:
-    return f"Waive the review for the push of tree {review_scope.tree(repo)} in {repo}?"
+    """Returns:
+        What the operator signs to waive a review. Only a question that names
+        an open scan waives it, as one over the limits of the scanner has no
+        run that could end it.
+    """
+    tree = review_scope.tree(repo)
+    asked = f"Waive the review for the push of tree {tree} in {repo}?"
+    return f"{asked} {OPEN_SCAN}" if waived_owed(repo, tree) else asked
 
 
 def parent_of(pid: int) -> int:
@@ -219,65 +232,54 @@ def waive(repo: Path, message: str, answer: str, agent: str, signed: object) -> 
             operator_message with id message, text answer and purpose SPEND,
             which spends the waiver once for the agent's bound name; this
             record proves nothing yet, the push row's REREAD through the
-            session's door is the check.
+            session's door is the check. A scan the stamp before it or an
+            earlier commit left to GitHub stays open, unless the question
+            named it with OPEN_SCAN.
     """
     tree = review_scope.tree(repo)
-    recorded(repo, tree, {"verdict": WAIVED, "message": message, "answer": answer, "agent": agent, "waived": now(), "hub": checked(signed, answer, tree)})
+    recorded(repo, tree, {"verdict": WAIVED, "scan": waived_owed(repo, tree) and OPEN_SCAN not in " ".join(answer.split()), "message": message, "answer": answer, "agent": agent, "waived": now(), "hub": checked(signed, answer, tree)})
     return tree
 
 
-def options(tokens: list[str], flags: tuple[str, ...]) -> dict[str, str]:
+def unscanned(entry: dict, command: str, current: str | None) -> bool:
     """Args:
-        tokens: the shell words after `operator.py add` or `approval.py push`.
-        flags: the options to read, FLAGS for a row.
+        current: the checked out branch, None without one.
 
     Returns:
-        The last value of each of flags up to the first shell operator, as
-        `--flag value` or `--flag=value`.
+        Whether the scan is still owed() and the push goes to a branch no
+        scan runs for.
     """
-    found = {}
-    for position, item in enumerate(tokens):
-        if item in OPERATORS:
-            break
-        name, joined, value = item.partition("=")
-        if joined and name in flags:
-            found[name] = value
-        elif item in flags and position + 1 < len(tokens):
-            found[item] = tokens[position + 1]
-    return found
+    named = review_push.pushed_value(command, "--branch")
+    goes = current if named is None else named
+    return entry.get("scan") is True and (goes is None or not goes.startswith(review_answer.SCANNED))
 
 
-def approval_steps(words: list[str]) -> list[tuple[int, str]]:
+def elsewhere(repo: Path, command: str, current: str | None, runs: list[Callable[[str], object]]) -> bool:
+    """Args:
+        runs: each says of a place whether its check runs there.
+
+    Returns:
+        Whether the push goes to a place without one of them, or straight
+        into main or master.
+    """
+    if not all(check(place) for place in review_push.pushed_to(repo, command) for check in runs):
+        return True
+    return any(review_push.occasion_of(command, current, name) == review_tiers.MERGE for name in review_scope.DEFAULTS)
+
+
+def unchecked(repo: Path, entry: dict, command: str) -> bool:
     """Returns:
-        (position, step) of each approval.py step the words run: the word
-        after one whose name is APPROVAL.
+        Whether the quality check was left() to GitHub, or the scan is
+        owed(), and GitHub will not run it: the last commit of the push tells
+        it to run nothing, or the push goes to a place review_github.json
+        does not list, for the scan to one that is not scanned() or a branch
+        no scan runs for, or straight into main or master.
     """
-    return [(position, words[position + 1]) for position, word in enumerate(words[:-1]) if word == APPROVAL]
-
-
-def pushes(command: str) -> bool:
-    try:
-        words = [Path(word.strip(QUOTES)).name for part in shlex.split(command) for word in part.split()]
-    except ValueError:
-        return any(word in command for word in PUSH_WORDS)
-    pushed = any(step == "push" for _, step in approval_steps(words))
-    return pushed or any(word in PUSH_TOOLS for word in words) or any(word == "git" and "push" in words[position + 1:] for position, word in enumerate(words))
-
-
-def pushed_tree(command: str) -> str | None:
-    """Returns:
-        The --tree of the first approval.py push the command runs, the
-        tree its stamp must cover; None for a command without one.
-    """
-    try:
-        words = [word for part in shlex.split(command) for word in part.split()]
-    except ValueError:
-        return None
-    for position, step in approval_steps([Path(word).name for word in words]):
-        if step == "push":
-            found = options(words[position + 2 :], ("--tree",))
-            return found.get("--tree")
-    return None
+    runs = [check for check, name in ((review_github.pins, "left"), (review_answer.scanned, "scan")) if entry.get(name) is True]
+    if not runs:
+        return False
+    current, sha = review_scope.branch(repo), review_push.pushed_value(command, "--sha")
+    return elsewhere(repo, command, current, runs) or unscanned(entry, command, current) or review_github.silent(repo, sha if sha else "HEAD")
 
 
 def direct_step(command: str) -> str | None:
@@ -289,56 +291,124 @@ def direct_step(command: str) -> str | None:
         it runs none.
     """
     try:
-        tokens = shlex.split(command)
+        tokens = review_push.shell_words(command)
     except ValueError:
-        return next((step for step in DIRECT if f"{APPROVAL} {step}" in command), None)
-    handed = {start + offset + 1 for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token == "--command"}
-    handed |= {start + offset for start in adds(tokens) for offset, token in enumerate(tokens[start:]) if token.startswith("--command=")}
-    every = [(at, Path(word.strip(QUOTES)).name) for at, token in enumerate(tokens) for word in token.split()]
-    hooked = next((step for _, step in approval_steps([word for _, word in every]) if step in HOOK_ONLY), None)
+        return next((step for step in DIRECT if f"{review_push.APPROVAL} {step}" in command), None)
+    handed = {start + offset + 1 for start in adds(tokens) for offset, token in enumerate(row_at(tokens, start)) if token == "--command"}
+    handed |= {start + offset for start in adds(tokens) for offset, token in enumerate(row_at(tokens, start)) if token.startswith("--command=")}
+    every = [(at, Path(word.strip(review_push.QUOTES)).name) for at, token in enumerate(tokens) for word in token.split()]
+    hooked = next((step for _, step in review_push.approval_steps([word for _, word in every]) if step in HOOK_ONLY), None)
     if hooked is not None:
         return hooked
     words = [word for at, word in every if at not in handed]
-    return next((step for _, step in approval_steps(words) if step in DIRECT), None)
+    return next((step for _, step in review_push.approval_steps(words) if step in DIRECT), None)
 
 
 def target(found: dict[str, str]) -> str | None:
     check = found.get("--check")
     if check is not None and check.startswith(PUSHED):
         return check.removeprefix(PUSHED)
-    if "--command" in found and "--dir" in found and pushes(found["--command"]):
-        return found["--dir"]
-    return None
+    if "--command" not in found or not review_push.pushes(found["--command"]):
+        return None
+    if "--dir" not in found:
+        raise ValueError("its --dir is not written out")
+    return found["--dir"]
 
 
 def adds(tokens: list[str]) -> list[int]:
-    return [start + 2 for start, token in enumerate(tokens[:-1]) if Path(token).name == "operator.py" and tokens[start + 1] == "add"]
-
-
-def pushed_rows(command: str) -> list[tuple[str, str]]:
     """Returns:
+        Where the words of each `operator.py add` begin, a variable in the
+        place of operator.py included.
+    """
+    return [start + 2 for start, token in enumerate(tokens[:-1]) if (Path(token).name == "operator.py" or "$" in token) and tokens[start + 1] == "add"]
+
+
+def row_at(tokens: list[str], start: int) -> list[str]:
+    """Returns:
+        The words of the `add` from start to the end of its command.
+    """
+    return list(itertools.takewhile(lambda word: not review_push.ended(word), tokens[start:]))
+
+
+def add_words(command: str, around: dict[str, str | None]) -> list[str]:
+    """Args:
+        around: the variables of the command this one stands in.
+
+    Returns:
+        The shell words of a command that may add a push row, none for one
+        that cannot; ValueError for an add nobody can read.
+    """
+    known = " ".join([command, *filter(None, around.values())])
+    if "operator.py" not in known or not any(word in known for word in review_push.PUSH_WORDS):
+        return []
+    try:
+        return review_vars.unpacked(review_push.shell_words(command), around)
+    except ValueError:
+        if ADDED.search(command):
+            raise
+        return []
+
+
+def texts_run(tokens: list[str]) -> list[tuple[int, str]]:
+    """Returns:
+        Position and text of the words that are commands themselves: given
+        to a shell or holding a $(...).
+    """
+    return [(at, text) for at, (before, text) in enumerate(itertools.pairwise(["", *tokens])) if review_push.SHELL_TEXT.fullmatch(before) or "$(" in text or "`" in text]
+
+
+def pushed_rows(command: str, around: dict[str, str | None] | None = None) -> list[tuple[str, str]]:
+    """Args:
+        around: the variables of the command this one stands in, None for one
+            that stands alone.
+
+    Returns:
         Per push row in the shell command, in order, its directory and its
         --command, empty for a `--check pushed:<dir>` row without one: each
         `operator.py add` with `--check pushed:<dir>`, or whose --command
-        runs git push, gipsn or git-sign-push in its --dir.
+        pushes() in its --dir, also in a text given to a shell or a $(...);
+        a variable reads as what review_vars.held() tells. ValueError for an
+        add nobody can read.
     """
-    if "operator.py" not in command or not any(word in command for word in PUSH_WORDS):
-        return []
-    try:
-        tokens = shlex.split(command)
-    except ValueError:
-        return []
-    rows = []
+    outer = {} if around is None else around
+    tokens = add_words(command, outer)
+    inner = [(text, review_vars.held(tokens, at, outer)) for at, text in texts_run(tokens)]
+    rows = [row for text, values in inner for row in pushed_rows(review_vars.whole(text, values), values)]
     for start in adds(tokens):
-        found = options(tokens[start:], FLAGS)
+        values, given = review_vars.held(tokens, start, outer), review_push.options(tokens[start:], FLAGS)
+        found = {flag: value if flag == "--dir" else review_vars.filled(value, values) for flag, value in given.items()}
         directory = target(found)
         if directory is not None:
-            rows.append((directory, found.get("--command", "")))
+            rows.append((os.path.expanduser(review_vars.filled(directory, values)), found.get("--command", "")))
     return rows
 
 
 def pushed_dirs(command: str) -> list[str]:
     return [directory for directory, _ in pushed_rows(command)]
+
+
+def unverified(entry: dict, tree: str) -> str | None:
+    """Returns:
+        Why the waiver of tree does not hold: the hub holds no spent check for
+        its agent, or one spent at another time than the stamp recorded.
+    """
+    try:
+        spent = checked(reread(entry["message"], entry["answer"], entry["agent"]), entry["answer"], tree)[SPENT]
+        if spent != entry["hub"][SPENT]:
+            raise Refused(f"the hub holds the waiver spent at {spent}, not at the stamp's {entry['hub'][SPENT]}")
+    except (Refused, KeyError, TypeError) as error:
+        return f"no clean review for tree {tree}: the waiver did not verify ({error})"
+    return None
+
+
+def only_sends(repo: Path, command: str, tree: str) -> None:
+    """Raises:
+        ValueError: a git push of the command sends another tree than the
+            one whose stamp is asked for.
+    """
+    other = next((source for source in review_push.sources(command) if review_scope.tree_of(repo, source) != tree), None)
+    if other is not None:
+        raise ValueError(f"git push sends {other}, which is not the reviewed tree {tree}")
 
 
 def refusal(directory: str, command: str = "") -> str | None:
@@ -350,25 +420,37 @@ def refusal(directory: str, command: str = "") -> str | None:
         Why a push row for the directory may not be added, or None when the
         tree it pushes (the --tree of an approval.py push, else HEAD's)
         carries a clean stamp of a tier the push's occasion accepts, or a
-        waiver whose spent check the hub still holds for its agent, spent at
-        the time the stamp recorded.
+        waiver that is not unverified().
     """
     repo = Path(directory)
-    named = pushed_tree(command)
     try:
+        named = review_push.pushed_tree(command)
         tree, entry = entry_of(repo) if named is None else (named, stamp_of(repo, named))
-        occasion = review_tiers.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
+        only_sends(repo, command, tree)
+        occasion = review_push.occasion_of(command, review_scope.branch(repo), review_scope.default_branch(repo))
+        verdict = None if entry is None else entry.get("verdict")
+        nowhere = verdict == CLEAN and unchecked(repo, entry, command)
     except (review_scope.ScopeError, ValueError, TypeError, OSError, sqlite3.Error) as error:
         return f"no clean review: {error}"
-    if entry is None or entry.get("verdict") not in (CLEAN, WAIVED):
+    if verdict not in (CLEAN, WAIVED):
         return f"no clean review for tree {tree}"
-    if entry["verdict"] == CLEAN and not review_tiers.covers(entry, occasion):
-        return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}"
-    if entry["verdict"] == WAIVED:
-        try:
-            spent = checked(reread(entry["message"], entry["answer"], entry["agent"]), entry["answer"], tree)[SPENT]
-            if spent != entry["hub"][SPENT]:
-                raise Refused(f"the hub holds the waiver spent at {spent}, not at the stamp's {entry['hub'][SPENT]}")
-        except (Refused, KeyError, TypeError) as error:
-            return f"no clean review for tree {tree}: the waiver did not verify ({error})"
+    if verdict == WAIVED:
+        return unverified(entry, tree)
+    if nowhere:
+        return f"the review of tree {tree} left a check to GitHub, which will not run it for this commit message or this target: review range {review_scope.default_ref(repo)}..HEAD with --occasion merge"
+    if not review_tiers.covers(entry, occasion):
+        return f"the review of tree {tree} is {entry.get('tier', review_tiers.FULL)} for a {entry.get('occasion', review_tiers.PUSH)}; a {occasion} needs a full review with --occasion {occasion}, and a target in a variable counts as a {review_tiers.MERGE}: write its name in the row"
     return None
+
+
+def refused(command: str) -> str | None:
+    """Returns:
+        Why the shell command may not run: it brings a push row nobody can
+        read or one refusal() names; None when it may.
+    """
+    try:
+        rows = pushed_rows(command)
+    except ValueError as error:
+        return f"nobody can read which push this row brings: {error}; write the add as a command of its own"
+    found = ((directory, refusal(directory, pushed)) for directory, pushed in rows)
+    return next((f"{reason}; review {directory} with kvb-code-review or get the operator's signed waiver first" for directory, reason in found if reason is not None), None)

@@ -28,7 +28,7 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
         verdicts = self.decide(entries, free_gb=100.0, light={"lint"})
         self.assertEqual(next(iter(verdicts)), "j2")
         self.assertIsNone(verdicts["j2"])
-        self.assertIn("floor", verdicts["j3"])
+        self.assertEqual(verdicts["j3"], "89 GB fit once running jobs give back 2 GB of 100 GB free")
 
     def test_the_live_guard_still_holds_an_overridden_job_and_its_reason_names_it(self):
         steps: dict[str, list[str]] = {}
@@ -58,7 +58,7 @@ class TestOverridePass(fixtures.Passes, unittest.TestCase):
                    fixtures.job(3, task="work/d", workdir="/w3", need_gb=45, override={"ts": fixtures.NOW - 20})]
         verdicts = self.decide(entries, footprints=self.shares() | {"j3": {"ram": 1, "cpu": 5}})
         self.assertIsNone(verdicts["j2"])
-        self.assertEqual(verdicts["j3"], "override held by 45 GB would cut into the 10 GB floor")
+        self.assertEqual(verdicts["j3"], "override held by the disk: 45 GB fit once running jobs give back 51 GB of 100 GB free")
 
     def test_a_silent_holder_is_never_forced(self):
         verdicts = self.decide(self.busy(polled=fixtures.NOW - 120, **MARK), footprints=self.shares())

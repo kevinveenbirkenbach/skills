@@ -1,18 +1,22 @@
 ---
 name: kvb-code-review
+metadata:
+  cloud: true
 description: >
   Before a push, review a change against repo standards, Quality checks,
   harness review skills, skeptics, memory; stamp it.
 ---
 
+Cloud (`CLAUDE_CODE_REMOTE=true`): only `${CLAUDE_SKILL_DIR}/cloud.md`.
+
 Read-only: never edits, stages, commits or pushes. Script:
-`${CLAUDE_SKILL_DIR}/scripts/review.py`; every step passes `--repo <root>`,
+`scripts/review.py` beside this file; every step passes `--repo <root>`,
 from step 2 on `--target <spec>`.
 
 ## Step 1: target
 
 Run `review.py target --repo <root>`, then ask one `AskUserQuestion` with
-the four targets, the detected one first and marked `(Recommended)`:
+the four targets, the detected one first, `(Recommended)`:
 
 1. **Staged changes** (`staged`).
 2. **Pull request** (`pr <n>`; HEAD must be its head).
@@ -28,8 +32,7 @@ refused unless both parents are pushed or stamped clean.
 `review.py plan --target <spec> --harness <name> ... --occasion <o>
 --runtime <harness>` with one `--harness` per read-only
 review skill the harness lists (Claude Code: `code-review`,
-`security-review`); with none listed, no `--harness`, and the verdict says
-`harness: none`. `tiers.md` explains the tier, effort and
+`security-review`). `tiers.md` explains the tier, effort and
 models the plan names; later steps pass the same flags. A lens or finding
 the memory holds at the same or a higher model and effort is never rerun or
 rejudged; every clone on the host shares one memory.
@@ -41,9 +44,9 @@ In one message:
 - **Scripts**: `review.py run --target <spec> --task <register task>
   [--measure "<command>"]` in the background; read `run.md` first
   (its one queue hold, memory cap, left-out files, 50-file limit, catalogs).
-  Generated gettext catalogs count as one reviewed unit: the `catalogs`
-  lens checks their format strings, headers and msgid sets, never their
-  msgstr text; translations are trusted as generated (the residual).
+  The `catalogs` lens checks generated gettext catalogs, never their
+  msgstr text. A push leaves `quality`, and in the skills repository
+  `security`, to GitHub where it runs them; `secrets` runs here always.
 - **Judging lenses** (`reviewer` in SMALL, else `standards` and `legal`)
   with missing files: one subagent each, its brief exactly what
   `review.py brief --lens <name>` prints, on the model and effort it names;

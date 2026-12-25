@@ -88,11 +88,11 @@ flowchart TD
 - Unit:
   - [x] quadrant choice for 8 movement directions, edge fallback, clamp,
         no overlap with the hovered rectangle;
-  - [ ] negative control: a zero movement vector keeps the previous
+  - [x] negative control: a zero movement vector keeps the previous
         quadrant.
 - Integration: n/a: the tooltip is browser-only; no server path changes.
 - E2E:
-  - [ ] Chromium (`tests/e2e/test_fulltext_e2e.py`,
+  - [x] Chromium (`tests/e2e/test_fulltext_e2e.py`,
         `tests/e2e/test_tooltip_side_e2e.py`): approach from two
         directions, assert quadrant, alpha, pointer-events, Ctrl+C
         clipboard content and the ✓ swap.

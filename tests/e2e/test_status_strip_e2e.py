@@ -109,6 +109,27 @@ SWEEP = """(async () => {@HELPERS@@DOCK@
 })()"""
 SWEEP_WIDTHS = (640, 660, 700, 900, 1366, 1920)
 SWEEP_ROUTES = ("#agents/3d", "#tasks/list", "#stream/all", "#tasks/match")
+LONGEST_SUN = "☾ Astronomical twilight · Moon 100 % waning · facing NW"
+SUN_ROUTES = ("#agents/3d", "#resources", "#stream")
+YIELDS = """(async () => {@HELPERS@@DOCK@
+  await screenShown(8000);
+  const head = await until(() => document.querySelector("#page-tools > .box-head"), 8000);
+  await settled();
+  const note = document.getElementById("sky-note");
+  note.replaceChildren(document.createTextNode("@SUN@"));
+  Object.defineProperty(note, "textContent", {configurable: true, get: () => "@SUN@", set: () => null});
+  window.dispatchEvent(new Event("resize"));
+  const state = () => {
+    const mic = head.querySelector(".mic-line");
+    const boxes = all(":scope > *, :scope > .toolbar > *", head).map((node) => node.getBoundingClientRect()).filter((box) => box.height > 1);
+    return {
+      folded: all("details.tool-more:not([hidden]) > .menu-box > *", head).length, below: boxes.filter((box) => box.top >= Math.min(...boxes.map((other) => other.bottom)) - 1).length,
+      over: mic ? Math.max(0, Math.round(mic.lastElementChild.getBoundingClientRect().right - mic.getBoundingClientRect().right)) : 0,
+    };
+  };
+  await until(() => Object.values(state()).every((value) => value === 0), 8000);
+  return {...state(), sun: note.scrollWidth > note.clientWidth, wide: document.documentElement.scrollWidth > innerWidth + 1};
+})()""".replace("@SUN@", LONGEST_SUN)
 
 
 def dock_probe(source: str) -> str:
@@ -174,6 +195,18 @@ class TestStatusStrip(HubCase):
                 if found["crowded"]:
                     self.assertEqual((found["dot"], found["live"], found["shown"], found["focusable"]), (True, {"text": "Live", "polite": "polite", "rendered": True}, 0, 0), found)
         self.assertTrue(any(found["crowded"] for found in data["results"]), data["results"])
+
+    def check_sun(self, browser: str, *driver: str) -> None:
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?sun{route}", "wait": 1500, "probe": dock_probe(YIELDS), "shot": str(OUT / f"{browser}-1366-sun-{route[1:].replace('/', '-')}.png")} for route in SUN_ROUTES]
+        for route, found in zip(SUN_ROUTES, self.drive(steps, None, *driver)["results"], strict=True):
+            with self.subTest(browser=browser, route=route):
+                self.assertEqual(found, {"folded": 0, "below": 0, "over": 0, "sun": True, "wide": False}, found)
+
+    def test_chromium_the_longest_sun_line_gives_up_its_room_before_a_tool_folds_wraps_or_leaves_its_frame(self):
+        self.check_sun("chromium")
+
+    def test_firefox_the_longest_sun_line_gives_up_its_room_before_a_tool_folds_wraps_or_leaves_its_frame(self):
+        self.check_sun("firefox", "bidi.mjs", "firefox")
 
 
 if __name__ == "__main__":

@@ -88,7 +88,7 @@ class TestEvaluate(Passes, unittest.TestCase):
         load = {"ram": 40.0, "cpu": 20.0}
         trace: dict[str, list[str]] = {}
         verdicts = self.run_pass([running, head, small, greedy], footprints=shares, load=load, trace=trace, **rules)[0]
-        self.assertEqual(verdicts, {"j1": "50 GB would cut into the 10 GB floor", "j2": None, "j3": "reserved for j1"})
+        self.assertEqual(verdicts, {"j1": "50 GB fit once running jobs give back 40 GB of 70 GB free", "j2": None, "j3": "reserved for j1"})
         self.assertIn("takes nothing j1 lacks", trace["j2"])
         self.assertEqual(trace["j3"][-1], "reserved for j1: takes RAM")
         self.assertIsNone(self.decide([running, head, greedy], footprints=shares, load=load, **{**rules, "drain": None})["j3"])
@@ -103,10 +103,7 @@ class TestEvaluate(Passes, unittest.TestCase):
         crowded = self.decide([running, head, small], footprints=shares, band=band, load={"ram": 55.0, "cpu": 20.0}, drain="j1")
         self.assertEqual(crowded, {"j1": "would reach 95 % RAM > 90 %", "j2": "drained for j1"})
         capped = {"band": band, "load": {"ram": 45.0, "cpu": 20.0}, "drain": "j1", "slot_limits": {"test": 1}}
-        self.assertEqual(self.decide([running, head, small], footprints=shares, **capped),
-                         {"j1": "all 1 test slots taken", "j2": "reserved for j1"})
-        fits = {**shares, "j2": {"ram": 5, "cpu": 5}}
-        self.assertEqual(self.decide([running, head, small], footprints=fits, **capped), {"j1": "all 1 test slots taken", "j2": None})
+        self.assertEqual(self.decide([running, head, small], footprints=shares, **capped), {"j1": "all 1 test slots taken", "j2": None})
 
     def test_the_band_comes_from_load_limits_with_defaults_70_and_90_and_low_below_high(self):
         limits = {"cpu_percent": 90, "mem_percent": 85, "sample_seconds": 5}
@@ -366,14 +363,14 @@ class TestEvaluate(Passes, unittest.TestCase):
         for polling in (job(2, kind="deploy", polled=NOW - 59), job(2, kind="deploy")):
             self.assertEqual(self.decide([polling, behind]), {"j2": None, "j3": "all 1 deploy slots taken"})
 
-    def test_a_silent_waiter_rejoins_at_the_back_once_it_polls_again(self):
-        data = {"seq": 7, "entries": []}
-        silent = job(2, polled=NOW - 61, enqueued=NOW - 2 * HOUR)
-        self.queue.rejoin(data, silent, NOW)
-        self.assertEqual((silent["seq"], silent["enqueued"], silent["polled"], data["seq"]), (8, NOW, NOW, 8))
-        polling = job(3, polled=NOW - 30, enqueued=NOW - HOUR)
-        self.queue.rejoin(data, polling, NOW)
-        self.assertEqual((polling["seq"], polling["enqueued"], polling["polled"], data["seq"]), (3, NOW - HOUR, NOW, 8))
+    def test_a_silent_waiter_keeps_its_place_once_it_polls_again(self):
+        for late in (61, 30):
+            with self.subTest(late=late):
+                waiter = job(2, kind="deploy", polled=NOW - late, enqueued=NOW - 2 * HOUR)
+                self.queue.rejoin(waiter, NOW)
+                self.assertEqual((waiter["seq"], waiter["enqueued"], waiter["polled"]), (2, NOW - 2 * HOUR, NOW))
+                younger = job(3, task="work/b", kind="deploy", polled=NOW, enqueued=NOW - HOUR)
+                self.assertEqual(self.decide([younger, waiter]), {"j2": None, "j3": "all 1 deploy slots taken"})
 
     def test_a_smaller_job_backfills_past_a_big_head_the_disk_floor_blocks(self):
         big, small = job(1, need_gb=50), job(2, task="work/b", need_gb=5)

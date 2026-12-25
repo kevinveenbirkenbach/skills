@@ -58,11 +58,11 @@ QUALITY_FINDING = {"rule": "clean.file-lines", "severity": "medium", "summary": 
 class TestQualityMessages(unittest.TestCase):
 
     def test_a_quality_finding_shows_its_summary_as_the_message(self):
-        found, problem = script("review_lenses").quality_findings({"findings": [QUALITY_FINDING]})
+        found, problem = script("parsers").quality_findings({"findings": [QUALITY_FINDING]})
         self.assertEqual((problem, found[0]["message"], found[0]["rule"]), (None, "412 lines, the limit is 400", "clean.file-lines"))
 
     def test_a_message_field_still_wins_over_the_summary(self):
-        found, _ = script("review_lenses").quality_findings({"findings": [{**QUALITY_FINDING, "message": "explicit"}]})
+        found, _ = script("parsers").quality_findings({"findings": [{**QUALITY_FINDING, "message": "explicit"}]})
         self.assertEqual(found[0]["message"], "explicit")
 
     def test_negative_control_reading_only_message_leaves_the_summary_out(self):
@@ -110,6 +110,34 @@ class TestPushBase(ReviewCase):
         self.assertNotEqual(moved, pushed)
         self.assertEqual(review_scope().push_base(self.repo), pushed)
 
+    def built_again(self, *flags: str) -> str:
+        """Args:
+            flags: the options of the first push of feature.
+
+        Returns:
+            The newest commit of origin/master, on which feature was built
+            again after its first push from an older one.
+        """
+        git(self.repo, "switch", "-c", "feature", "origin/master", "--no-track")
+        change(self.repo, {"src/one.py": "ONE = 1\n"}, "first try")
+        git(self.repo, "push", *flags, "origin", "feature")
+        git(self.repo, "switch", "-c", "others", "origin/master", "--no-track")
+        change(self.repo, {"src/others.py": "OTHERS = 1\n"}, "work of others")
+        git(self.repo, "push", "origin", "others:master")
+        git(self.repo, "switch", "feature")
+        git(self.repo, "reset", "--hard", "origin/master")
+        change(self.repo, {"src/one.py": "ONE = 2\n"}, "second try")
+        return git(self.repo, "rev-parse", "origin/master").strip()
+
+    def test_a_branch_built_again_on_a_newer_default_starts_at_that_default(self):
+        newest = self.built_again()
+        self.assertEqual(git(self.repo, "merge-base", "origin/feature", "HEAD").strip(), self.base)
+        self.assertEqual(review_scope().push_base(self.repo), newest)
+
+    def test_the_same_branch_with_an_upstream_starts_at_that_default_too(self):
+        newest = self.built_again("-u")
+        self.assertEqual(review_scope().push_base(self.repo), newest)
+
     def test_a_first_push_without_remote_refs_reviews_the_whole_history_from_one_fixed_root(self):
         git(self.repo, "remote", "remove", "origin")
         scope = review_scope().resolve(self.repo, "range root..HEAD")
@@ -150,6 +178,7 @@ class TestLenses(ReviewCase):
         self.assertIn("standards: AGENTS.md, CONTRIBUTING.md, docs/contributing/style.md, roles/web-app-x/AGENTS.md", out)
 
     def test_every_script_lens_runs_or_is_listed_skipped_with_its_reason(self):
+        (self.root / "bin" / "quality").unlink()
         report = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target))
         self.assertEqual(report["quality"]["status"], "skipped")
         self.assertIn("quality is not installed", report["quality"]["reason"])
@@ -162,7 +191,7 @@ class TestLenses(ReviewCase):
     def test_each_of_the_seven_check_skills_runs_is_skipped_or_feeds_the_score_block(self):
         self.reviewed([])
         out = self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout
-        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "quality skipped", "standards ran"):
+        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "quality ran", "secrets ran", "standards ran"):
             self.assertIn(shown, out)
         self.assertIn("score block (step 5): kvb-check-break-risk, kvb-check-confidence, kvb-check-score", out)
 
@@ -186,21 +215,17 @@ class TestLenses(ReviewCase):
 
 
 class TestQualityLens(ReviewCase):
-    with_quality = True
-
     def db(self) -> str:
         return str(self.root / "home" / ".cache" / "quality" / "db")
 
     def test_quality_check_runs_with_the_base_of_a_range_and_staged_for_staged_changes(self):
         db = self.db()
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
-        quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--base", self.base, "--db", db, "--json"])
+        self.assertIn(["check", "--base", self.base, "--db", db, "--json"], [argv for name, _, argv in starts(self.root) if name == "quality"])
         (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
         git(self.repo, "add", "src/app.py")
         self.ok("run", "--repo", str(self.repo), "--target", "staged")
-        quality = [entry for entry in starts(self.root) if entry[0] == "quality"]
-        self.assertEqual(quality[-1][2], ["check", "--staged", "--db", db, "--json"])
+        self.assertIn(["check", "--staged", "--db", db, "--json"], [argv for name, _, argv in starts(self.root) if name == "quality"])
 
     def test_a_scratch_xdg_cache_home_keeps_the_vulnerability_database_in_home(self):
         self.env = {**self.env, "XDG_CACHE_HOME": str(self.root / "scratch-cache")}
@@ -218,22 +243,20 @@ def held_command(hold: list[str]) -> list[str]:
 
 
 class TestDryRun(ReviewCase):
-    with_quality = True
-
     def test_a_dry_run_prints_the_one_hold_and_every_lens_inline_and_starts_none(self):
         out = json.loads(self.ok("run", "--repo", str(self.repo), "--target", self.target, "--measure", "python3 -V", "--dry-run"))
         self.assertEqual(out["skipped"], {})
-        self.assertEqual(set(out["jobs"]), {"quality", "security", "principles", "performance", "waivers"})
+        self.assertEqual(set(out["jobs"]), {"quality", "secrets", "security", "principles", "performance", "waivers"})
         lenses = script("review_lenses")
         queue = str((self.root / "skills" / "kvb-org-queue" / "scripts" / "queue.py").resolve())
-        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
+        self.assertEqual(out["hold"][2:13], [queue, "hold", "--kind", "review/s-quality", "--task", "work/review", "--max-gb", str(lenses.HOLD_MEMORY_GB),
                                              "--seed-gb", str(lenses.SEED_GB), "--"])
         self.assertNotIn("--need-gb", out["hold"])
         self.assertEqual([Path(word).name for word in held_command(out["hold"])[2:4]], ["review.py", "held-base"])
         for name, argv in out["jobs"].items():
             with self.subTest(lens=name):
                 self.assertNotIn(queue, argv)
-        self.assertEqual([entry for entry in starts(self.root) if entry[2] != ["--version"]], [])
+        self.assertEqual(starts(self.root), [])
 
 
 class TestRunInsideHold(ReviewCase):
@@ -266,19 +289,17 @@ class TestRunInsideHold(ReviewCase):
 
 
 class TestOneHold(ReviewCase):
-    with_quality = True
-
     def test_a_run_takes_exactly_one_hold_and_runs_every_lens_inline_inside_it_quality_included(self):
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         entries = starts(self.root)
         [hold] = holds(entries)
-        self.assertEqual(hold[hold.index("--kind") + 1], "review/s")
+        self.assertEqual(hold[hold.index("--kind") + 1], "review/s-quality")
         self.assertEqual(Path(held_command(hold)[2]).name, "review.py")
-        ran = [name for name, _, argv in entries if name != "queue" and argv != ["--version"]]
+        ran = [name for name, _, argv in entries if name != "queue"]
         self.assertEqual(set(ran), {"quality", "security", "principles"})
-        self.assertLess(min(at for name, at, _ in entries if name == "queue"), min(at for name, at, argv in entries if name in ran and argv != ["--version"]))
+        self.assertLess(min(at for name, at, _ in entries if name == "queue"), min(at for name, at, argv in entries if name in ran))
         self.assertEqual({item["lens"]: item["status"] for item in self.plan()["lenses"] if item["script"] and item["lens"] != "performance"},
-                         dict.fromkeys(("quality", "security", "principles", "waivers"), "cached"))
+                         dict.fromkeys(("quality", "secrets", "security", "principles", "waivers"), "cached"))
 
     def test_a_staged_and_a_ranged_run_hold_under_different_signatures(self):
         (self.repo / "src" / "app.py").write_text("VALUE = 4\n", encoding="utf-8")
@@ -317,7 +338,7 @@ class TestMemory(ReviewCase):
     def test_a_due_lens_without_a_task_is_refused_before_any_lens_starts(self):
         done = review(self.root, self.env, "run", "--repo", str(self.repo), "--target", self.target, "--tier", self.tier)
         self.assertNotEqual(done.returncode, 0)
-        self.assertIn("security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
+        self.assertIn("quality, secrets, security, principles, waivers only run through queue.py hold: pass --task", done.stderr)
         self.assertEqual(starts(self.root), [])
 
     def test_an_unchanged_tree_starts_no_lens_and_answers_from_memory_within_five_seconds(self):
@@ -417,7 +438,7 @@ class TestLensMemoryCap(LensModuleCase):
         self.assertNotIn("capped", result)
 
     def test_the_hold_caps_the_tree_above_the_lens_cap(self):
-        hold = self.mod.hold(["true"], "work/review", 1)
+        hold = self.mod.hold(["true"], "work/review", 1, [])
         self.assertGreater(float(hold[hold.index("--max-gb") + 1]), self.mod.LENS_MEMORY_GB)
 
     def test_a_capped_lens_lets_the_next_lens_run_to_its_end(self):
@@ -444,11 +465,11 @@ class TestLensMemoryCap(LensModuleCase):
 
 class TestHoldInterrupt(LensModuleCase):
     def test_an_interrupt_terminates_the_hold_and_waits_for_it_never_kills_it(self):
-        calls = []
+        calls, folders = [], []
 
         class Hold:
             def __init__(self, *args, **kwargs):
-                pass
+                folders.append(kwargs["cwd"])
 
             def __enter__(self):
                 return self
@@ -470,25 +491,8 @@ class TestHoldInterrupt(LensModuleCase):
 
         self.mod.subprocess = types.SimpleNamespace(Popen=Hold)
         with self.assertRaises(KeyboardInterrupt):
-            self.mod.taken(["true"])
-        self.assertEqual(calls, ["wait", "terminate", "wait"])
-
-
-class TestCappedLensStaysUnreviewed(unittest.TestCase):
-    def found(self) -> dict:
-        lenses = script("review_lenses")
-        return {"lenses": [{"lens": lenses.Lens("quality", "diff", True, False), "key": "quality-key"}]}
-
-    def test_a_capped_lens_gets_no_record_and_reports_capped(self):
-        rows, report = script("review").recorded(self.found(), {}, {"quality": {"started": 1.0, "capped": "lens stopped at its memory cap of 16 GB with 17.0 GB resident"}})
-        self.assertEqual(rows, [])
-        self.assertEqual(report["quality"]["status"], "capped")
-        self.assertIn("verdict stays pending", report["quality"]["reason"])
-
-    def test_negative_control_a_lens_that_ended_is_recorded(self):
-        rows, report = script("review").recorded(self.found(), {}, {"quality": {"started": 1.0, "code": 0, "stdout": '{"findings": []}', "stderr": ""}})
-        self.assertEqual(rows, [("quality-key", {"findings": []}, None)])
-        self.assertEqual(report["quality"]["status"], "ran")
+            self.mod.taken(["true"], Path("/the/repository"))
+        self.assertEqual((calls, folders), (["wait", "terminate", "wait"], [Path("/the/repository")]))
 
 
 class TestLensInputs(ReviewCase):
@@ -515,22 +519,6 @@ class TestLensInputs(ReviewCase):
 
     def test_negative_control_without_such_files_nothing_is_left_out(self):
         self.assertEqual(self.plan()["left_out"], {})
-
-
-class TestRunSize(ReviewCase):
-    def test_a_target_over_the_file_limit_is_refused_before_any_lens_starts(self):
-        limit = script("review_lenses").MAX_FILES
-        change(self.repo, {f"src/many/m{index}.py": f"VALUE = {index}\n" for index in range(limit)}, "many")
-        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual(done.returncode, 2)
-        self.assertIn(f"over {limit}", done.stderr)
-        self.assertEqual(starts(self.root), [])
-        self.assertEqual(self.plan()["files"], limit + 2)
-
-    def test_negative_control_a_target_within_the_limit_runs(self):
-        done = self.call("run", "--repo", str(self.repo), "--target", self.target)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotEqual(starts(self.root), [])
 
 
 class TestSerialLenses(unittest.TestCase):

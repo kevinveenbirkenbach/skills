@@ -85,21 +85,6 @@ class TestLevels(unittest.TestCase):
 
 
 class TestDestination(unittest.TestCase):
-    def test_the_push_command_and_branch_name_the_occasion(self):
-        cases = [
-            ("git push --no-verify origin 1a2b:refs/heads/master", "feature/x", tiers.MERGE),
-            ("git push origin master", "feature/x", tiers.MERGE),
-            ("git push origin HEAD:refs/heads/feature/x", "master", tiers.PUSH),
-            ("git push --follow-tags", "feature/x", tiers.RELEASE),
-            ("git push origin v1.2.0:refs/tags/v1.2.0", "master", tiers.RELEASE),
-            ("gipsn", "master", tiers.MERGE),
-            ("gipsn", "feature/x", tiers.PUSH),
-            ("", "master", tiers.MERGE),
-        ]
-        for command, branch, occasion in cases:
-            with self.subTest(command=command, branch=branch):
-                self.assertEqual(tiers.occasion_of(command, branch, "master"), occasion)
-
     def test_a_stamp_covers_only_the_occasions_its_tier_allows(self):
         cases = [
             ({"tier": tiers.SMALL, "occasion": tiers.PUSH}, tiers.PUSH, True),
@@ -116,12 +101,10 @@ class TestDestination(unittest.TestCase):
 
 
 class TestModelTable(unittest.TestCase):
-    def test_defaults_name_haiku_sonnet_and_opus_for_claude_code(self):
+    def test_without_settings_claude_code_runs_its_own_table_and_another_harness_its_default(self):
         found = tiers.table(Path("/nonexistent/settings.json"))
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.SMALL, "reviewer"), "haiku")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.MEDIUM, "standards"), "sonnet")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "legal"), "haiku")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "blocker"), "opus")
+        for tier, picked in tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"].items():
+            self.assertEqual({lens: tiers.model(found, tiers.RUNTIME, tier, lens) for lens in picked}, picked)
         self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), tiers.DEFAULT_MODEL)
         self.assertEqual(tiers.limit_of(found), LIMIT)
 
@@ -131,7 +114,7 @@ class TestModelTable(unittest.TestCase):
             path.write_text(json.dumps({"review": {"lines": 250, "harnesses": {"codex": {"models": ["codex-model"], "lenses": {"full": {"standards": "codex-model"}}}}}}), encoding="utf-8")
             found = tiers.table(path)
         self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), "codex-model")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "standards"), "sonnet")
+        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "standards"), tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"][tiers.FULL]["standards"])
         self.assertEqual(tiers.limit_of(found), 250)
 
 
@@ -203,20 +186,21 @@ class TestReviewCli(unittest.TestCase):
         row = f"operator.py add --dir {self.repo} --command 'git push origin HEAD:refs/heads/master' --check manual"
         for tier, occasion, refused in ((tiers.SMALL, tiers.PUSH, True), (tiers.FULL, tiers.MERGE, False)):
             with self.subTest(tier=tier, occasion=occasion), mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": self.env["AGENTS_COUNCIL_ROOT"]}):
-                stored_stamp(self.root, tree, {"verdict": review_stamp.CLEAN, "tier": tier, "occasion": occasion})
+                stored_stamp(self.root, tree, {"verdict": review_stamp.CLEAN, "tier": tier, "occasion": occasion, "commits": [tree], "lenses": {"quality": "1"}})
                 [(directory, pushed)] = review_stamp.pushed_rows(row)
                 reason = review_stamp.refusal(directory, pushed)
                 self.assertEqual(reason is not None, refused, reason)
 
     def test_the_push_hook_checks_the_stamp_of_the_tree_an_approval_push_row_names(self):
-        head, named = git(self.repo, "rev-parse", "HEAD^{tree}").strip(), "e" * 40
-        pushed = f"python3 ~/.local/share/kvb-orchestrator/client/approval.py push --worktree {self.repo} --sha {'a' * 40} --tree {named} --url git@example.invalid:o/r.git --branch feature/x --expected {'b' * 40}"
+        head, named, sha = git(self.repo, "rev-parse", "HEAD^{tree}", "origin/master^{tree}", "origin/master").split()
+        pushed = f"python3 ~/.local/share/kvb-orchestrator/client/approval.py push --worktree {self.repo} --sha {sha} --tree {named} --url git@example.invalid:o/r.git --branch feature/x --expected {'b' * 40}"
         row = f"operator.py add --dir {self.repo} --check manual --command '{pushed}'"
         with mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": self.env["AGENTS_COUNCIL_ROOT"]}):
-            stored_stamp(self.root, head, {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH})
+            clean = {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH, "lenses": {"quality": "1"}}
+            stored_stamp(self.root, head, {**clean, "commits": [head]})
             self.assertEqual(review_stamp.pushed_rows(row), [(str(self.repo), pushed)])
             before = review_stamp.refusal(str(self.repo), pushed)
-            stored_stamp(self.root, named, {"verdict": review_stamp.CLEAN, "tier": tiers.FULL, "occasion": tiers.PUSH})
+            stored_stamp(self.root, named, {**clean, "commits": [named]})
             after = review_stamp.refusal(str(self.repo), pushed)
         self.assertEqual((before, after), (f"no clean review for tree {named}", None))
 
@@ -231,6 +215,8 @@ class TestReviewCli(unittest.TestCase):
             f"operator.py add --dir /w --check manual --command 'python3 {client} tree-commit --dir /w --tree t --parent p --branch main --message eA=='": "tree-commit",
             f"operator.py add --dir /w --check manual --command='python3 {client} tree-commit --dir /w'": "tree-commit",
             f"python3 {client} request --port 1 --title t": None,
+            f"operator.py add --dir /w --command 'make test'; flock /x --command 'python3 {client} push --worktree /w'": "push",
+            f"operator.py add --dir /w --command 'make test'&&python3 {client} push --worktree /w": "push",
         }
         self.assertEqual({command: review_stamp.direct_step(command) for command in cases}, cases)
         script = self.root / "skills" / "kvb-code-review" / "scripts" / "review_hook.py"

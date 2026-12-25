@@ -64,10 +64,10 @@ flowchart TD
 
 ### pkgmgr
 
-- [ ] `pkgmgr branch tree --json` reports the upstream ancestry of every branch tip; a repository without an `upstream` remote reports none.
+- [x] `pkgmgr branch tree --json` reports the upstream ancestry of every branch tip; a repository without an `upstream` remote reports none.
 
 ### Tests
 
 - [x] Unit: the light of every state of each column and the worst tone (`test_hub_branch_lights.py`).
-- [ ] Integration: a tree fixture with one row per colour renders the sheet with the matching lights and signs only the deletable rows.
-- [ ] E2E: the sheet with 20 branches fits the viewport and a red row's Delete is impossible.
+- [x] Integration: a tree fixture with one row per colour renders the sheet with the matching lights and signs only the deletable rows.
+- [x] E2E: the sheet with 20 branches fits the viewport and a red row's Delete is impossible.

@@ -25,7 +25,7 @@ STREAM = """(async () => {@HELPERS@
   if (!(await until(row, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  return {title: row().getAttribute("title") || "", wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {title: rowBlocked(row()), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 BOARD = """(async () => {@HELPERS@
   const card = () => document.querySelector('#main .kanban-card[data-task="queue/@ENTRY@"]');

@@ -2,10 +2,12 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
+import re
 import subprocess
 import sys
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -13,9 +15,11 @@ GATE = REPO_ROOT / "skills" / "kvb-git-pr-merge" / "scripts" / "merge_gate.py"
 spec = importlib.util.spec_from_file_location("merge_gate", GATE)
 merge_gate = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(merge_gate)
+COMMIT = "0123456789abcdef"
 FAKE_GH = f"""#!{sys.executable}
 import os, sys
-sys.stdout.write(open(os.environ["FAKE_PULL"], encoding="utf-8").read())
+quiet = '{{"total_count": 0, "workflow_runs": []}}'
+sys.stdout.write(open(os.environ["FAKE_PULL"], encoding="utf-8").read() if sys.argv[2] == "graphql" else quiet)
 """
 
 
@@ -31,12 +35,25 @@ def pull(contexts=(), threads=(), comments=(), reviews=()) -> dict:
     return {
         "author": {"login": "kevin"},
         "mergeStateStatus": "CLEAN",
+        "headRefOid": COMMIT,
         "baseRef": {"refUpdateRule": {"requiredStatusCheckContexts": []}},
         "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": list(contexts)}}}}]},
         "reviewThreads": {"nodes": list(threads)},
         "comments": {"nodes": list(comments)},
         "reviews": {"nodes": list(reviews)},
+        "threadTotal": {"totalCount": len(threads)}, "commentTotal": {"totalCount": len(comments)}, "reviewTotal": {"totalCount": len(reviews)},
     }
+
+
+def answered(query: str, value: object) -> object:
+    """Returns:
+        value without the fields the query does not name, as GitHub answers.
+    """
+    if isinstance(value, list):
+        return [answered(query, item) for item in value]
+    if isinstance(value, dict):
+        return {name: answered(query, item) for name, item in value.items() if re.search(rf"\b{name}\b", query)}
+    return value
 
 
 def protected(contexts: list[dict], needed: tuple[str, ...]) -> dict:
@@ -122,17 +139,55 @@ class TestOpenItems(unittest.TestCase):
         self.assertEqual(merge_gate.open_items(asked, ["helper-bot"]), [])
 
 
-class TestTarget(unittest.TestCase):
-    def test_the_merge_command_names_its_pull_request(self):
-        self.assertEqual(merge_gate.target("gh pr merge 5 --repo o/r --merge"), ("o/r", 5))
-        self.assertEqual(merge_gate.target("cd /x && gh pr merge https://github.com/o/r/pull/7 --squash"), ("o/r", 7))
-        self.assertIsNone(merge_gate.target("git merge --no-ff feature/x"))
-        with self.assertRaises(ValueError):
-            merge_gate.target("gh pr merge 5 --merge")
+class TestScanDuty(unittest.TestCase):
+    def owed(self, entry: object, repo: str, author: str, commit: dict) -> list[str]:
+        held = {**pull(), "author": {"login": author}, "commits": {"nodes": [{"commit": {"tree": {"oid": "t1"}, **commit}}]}}
+        with unittest.mock.patch.object(merge_gate.scan_duty, "stamp", side_effect={"t1": entry}.__getitem__):
+            return [item.split(" ")[1] for item in merge_gate.scan_duty.owed(repo, held)]
 
-    def test_merge_rows_reads_each_operator_add_command(self):
-        command = "operator.py add --command 'gh pr merge 5 --repo o/r' --dir /x && ~/.agents/x/operator.py add --command 'make test'"
-        self.assertEqual(merge_gate.merge_rows(command), ["gh pr merge 5 --repo o/r", "make test"])
+    def test_a_scan_nobody_judged_and_a_confirmed_finding_hold_the_merge(self):
+        ran = {"lenses": {"security": "v1"}}
+        for entry, items in (
+            ({**ran, "verdict": "clean", "scan": True}, ["open"]), ({**ran, "verdict": "blocked", "scan": False}, ["blocked"]),
+            ({**ran, "verdict": "clean", "scan": False}, []), ({**ran, "verdict": "clean"}, []),
+            ({"verdict": "clean", "lenses": {"security": None}}, ["open"]), ({"verdict": "clean"}, ["open"]),
+            ({"verdict": "waived"}, []), ({"verdict": "waived", "scan": True}, ["open"]), (["no stamp"], ["unread"]), (None, ["open"]),
+        ):
+            with self.subTest(entry=entry):
+                self.assertEqual(self.owed(entry, "KevinVeenBirkenbach/skills", "kevin", {}), items)
+        self.assertEqual(self.owed({"verdict": "clean", "scan": True}, "o/r", "kevin", {}), [])
+
+    def test_only_a_commit_github_signed_for_the_bot_needs_no_review_here(self):
+        mail, signed = {"email": merge_gate.scan_duty.BOT_MAIL}, {"isValid": True, "wasSignedByGitHub": True}
+        for author, commit, items in (
+            ("dependabot", {"author": mail, "signature": signed}, []), ("kevin", {"author": mail, "signature": signed}, ["open"]),
+            ("dependabot", {"author": mail, "signature": None}, ["open"]), ("dependabot", {"author": mail, "signature": {**signed, "wasSignedByGitHub": False}}, ["open"]),
+            ("dependabot", {"author": mail, "signature": {**signed, "isValid": False}}, ["open"]), ("dependabot", {"author": {"email": "agent@example.org"}, "signature": signed}, ["open"]),
+        ):
+            with self.subTest(author=author, commit=commit):
+                self.assertEqual(self.owed(None, "KevinVeenBirkenbach/skills", author, commit), items)
+
+    def test_a_store_nobody_can_read_holds_the_merge(self):
+        with unittest.mock.patch.object(merge_gate.scan_duty, "store", side_effect=OSError("gone")):
+            self.assertEqual(len(merge_gate.scan_duty.owed(merge_gate.scan_duty.HOME, {**pull(), "commits": {"nodes": [{"commit": {"tree": {"oid": "t1"}}}]}})), 1)
+
+    def test_the_stamp_is_looked_up_by_the_tree_github_names(self):
+        with tempfile.TemporaryDirectory() as root, unittest.mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": root}):
+            held = merge_gate.scan_duty.store()
+            with held.opened() as connection:
+                held.written(connection, "stamps", [("t1", {"verdict": "clean", "scan": True}, None)])
+            self.assertEqual(merge_gate.scan_duty.stamp("t1"), {"verdict": "clean", "scan": True})
+            self.assertIsNone(merge_gate.scan_duty.stamp("t2"))
+
+    def test_the_gate_asks_github_for_all_that_tells_a_commit_of_the_bot(self):
+        commit = {"tree": {"oid": "t1"}, "author": {"email": merge_gate.scan_duty.BOT_MAIL}, "signature": {"isValid": True, "wasSignedByGitHub": True}}
+        told = answered(merge_gate.QUERY, {**pull(), "author": {"login": "dependabot"}, "commits": {"nodes": [{"commit": commit}]}})
+        with unittest.mock.patch.object(merge_gate.scan_duty, "stamp", return_value=None):
+            self.assertEqual(merge_gate.scan_duty.owed(merge_gate.scan_duty.HOME, told), [])
+
+    def test_the_item_reaches_the_gate(self):
+        with unittest.mock.patch.object(merge_gate.scan_duty, "owed", return_value=["scan open x -"]), unittest.mock.patch.object(merge_gate, "unended", return_value=[]):
+            self.assertEqual(merge_gate.every_item("o/r", pull([run("lint")]), []), ["scan open x -"])
 
 
 class TestCli(unittest.TestCase):
