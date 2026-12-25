@@ -211,16 +211,16 @@ PICK_3D = """(async () => {@HELPERS@
     return {error: found};
   }
   chip.click();
-  await sleep(600);
   const dialog = document.getElementById("popup");
   const line = dialog.querySelector(".leader line");
   const host = () => document.querySelector("#main .graph3d");
+  await until(() => dialog.open && host().dataset.picked && line.getAttribute("display") !== "none", 15000);
   found.opened = {
     open: dialog.open, title: text(dialog.querySelector(".popup-box .panel-title")), label: text(chip), hit: chip.dataset.hit, picked: host().dataset.picked || null,
     line: line.getAttribute("display") !== "none", lists: all("#main .space-list, #main .chip[data-node]").length, flat: document.documentElement.scrollHeight <= innerHeight,
   };
   dialog.dispatchEvent(new MouseEvent("click", {bubbles: true}));
-  await sleep(300);
+  await until(() => !dialog.open && !host().dataset.picked, 5000);
   found.closed = {open: dialog.open, picked: host().dataset.picked || null};
   chip.click();
   await sleep(600);

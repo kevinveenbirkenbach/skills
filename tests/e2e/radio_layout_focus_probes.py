@@ -260,6 +260,7 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     point(root, "pointerup");
     ptt(root).click();
   };
+  const recording = (root) => until(() => (text(form(root).querySelector(".composer-status")) || "").startsWith("Recording "), 10000);
   const unsent = (root) => {
     const [channel, recipient] = all("select", form(root));
     channel.value = "call";
@@ -275,16 +276,19 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
   unsent(homeSpeak);
   point(spot, "pointerdown");
   const first = await until(() => (look(spot) === "held" ? look(spot) : null), 3000);
+  await recording(spot);
   await sleep(1200);
   release(spot);
   const spotHeard = await until(() => (note(spot) && area(spot).value.includes("hello from the mic") ? area(spot).value : null), 30000);
   const homeBefore = area(homeSpeak).value;
   point(spot, "pointerdown");
   await until(() => look(spot) === "held", 3000);
+  await recording(spot);
   await sleep(600);
   point(homeSpeak, "pointerdown");
   const handed = await until(() => (look(homeSpeak) === "held" && look(spot) === "idle" ? [look(spot), look(homeSpeak)] : null), 5000);
   release(spot);
+  await recording(homeSpeak);
   await sleep(800);
   release(homeSpeak);
   const homeHeard = await until(() => (note(homeSpeak) && area(homeSpeak).value.includes("hello from the mic") ? area(homeSpeak).value : null), 30000);
