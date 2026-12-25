@@ -33,7 +33,8 @@ Scan:
     directory because medusa creates ~/.medusa on start, KNOB set to
     --timeout (a medusa that ignores KNOB keeps its own cap) and nothing else
     of this environment but what surroundings() of launch.py keeps, read from
-    `<dir>/medusa-scan-*.json`: a `findings` list whose entries carry
+    `<dir>/medusa-scan-*.json` without the ASIDE file, which only repeats
+    texts medusa blanked in the report: a `findings` list whose entries carry
     `severity` (critical, high, medium, low or info), `rule_id`, `file` and `line`.
     medusa skips the SKIPPED suffixes (.mjs, .cjs, any case), so such a file is
     copied under its name with ALIAS (.js) appended, again while a path or
@@ -181,6 +182,7 @@ DEADLINE = 3600
 CEILING = 86400
 SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
+ASIDE = "-raw-payloads"
 NAME_MAX = 255
 NEUTRAL = "kvb-scan"
 MUTES = re.compile(r"(^|/)\.?(bandit|eslint|gitleaks|golangci|hadolint|htmlhint|kube-linter|luacheck|markdownlint|perlcritic|phpstan|rubocop|semgrep|shellcheck|solhint|sqlfluff|stylelint|swiftlint|tflint|trivy|yamllint)[^/]*$")
@@ -573,7 +575,7 @@ def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dic
     """Returns:
         the findings of medusa's report at their repository paths and its `scan_summary`.
     """
-    files = sorted(reports.glob("medusa-scan-*.json")) if reports.is_dir() else []
+    files = [path for path in sorted(reports.glob("medusa-scan-*.json")) if not path.stem.endswith(ASIDE)] if reports.is_dir() else []
     if len(files) != 1:
         raise Unreadable(f"{len(files)} medusa-scan-*.json in {reports}, not one")
     try:

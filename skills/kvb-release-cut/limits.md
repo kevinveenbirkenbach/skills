@@ -7,6 +7,9 @@
   program git would run (filters, drivers, hooks, credential helpers,
   includes, URL rewrites); clear them, never work around the refusal.
   Its git ignores `/etc/gitconfig`, and submodule state is not checked.
+- The linters medusa starts come from your PATH and are not hashed. Folders
+  of the audited repository are left out; a link you keep elsewhere to a
+  program inside it, such as in `~/.local/bin`, still counts as yours.
 - A pkgmgr below the `pin.json` minimum stops `cut.py row` before the row
   and names the version: its update is an operator row too.
 - pkgmgr is the operator's own tool: the row shows its resolved absolute

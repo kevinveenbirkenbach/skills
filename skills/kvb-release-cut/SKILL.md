@@ -14,17 +14,15 @@ code of `audit.py`, whose 0 means a written plan as well as a pass.
 Every call below passes the same `--repo <root> --budget <n> --profile
 quick|standard|deep` and, only for a range other than the newest `vX.Y.Z`
 tag to HEAD, `--range <a>..HEAD`, or `--first` for a repository's first
-release, whose range starts at the empty tree (`<start>` below: `git
-hash-object -t tree /dev/null`); the audit steps add `--out <out>
---medusa <report> --quality <quality>`:
+release, whose range starts at the empty tree; the audit steps add `--out
+<out> --quality <quality>`:
 
 - `<quality>`: `~/.agents/skills`, holding `kvb-quality-audit` and
   `kvb-quality-security` from Quality's `make install` at the commit
   `pin.json` names;
 - `<out>`: `councilroot.py dir release-cut <repository name>` of
   `kvb-org-organize`, outside the tracked tree, so attestations survive a
-  reboot and an unchanged tree reuses its own;
-- `<report>`: `<out>.medusa-<tree>.json`, beside `<out>`, never in it.
+  reboot and an unchanged tree reuses its own.
 
 ## 1. Request and pin
 
@@ -37,19 +35,18 @@ hash-object -t tree /dev/null`); the audit steps add `--out <out>
    runs from a private copy of the hashed files. Updating Quality or the pin
    is an operator row, never a local edit.
 
-## 2. Seeds, then the audit
+## 2. The audit
 
-1. MEDUSA seeds: `security.py --repo <root> --base <start> --json` of
-   `kvb-check-security` (its per-file cache skips reviewed blobs), its
-   output in `<report>`.
-2. `cut.py prepare`. `green` (a reused attestation or a documentation-only
+1. `cut.py prepare` through `queue.py hold --kind review`: the audit scans
+   the range itself with the medusa in the folder `pin.json` names. `green` (a reused attestation or a documentation-only
    skip, which it says) goes to step 3 without an audit run; `plan` runs
    the audit; anything else stops with its `reason`.
-3. On `plan`: step 3 of Quality's `kvb-quality-audit` on the plan, models
+2. On `plan`: step 3 of Quality's `kvb-quality-audit` on the plan, models
    per `kvb-org-route`, Docker and test phases through `queue.py hold`;
    then `cut.py attest --invocations <n> --tokens <n> --minutes <n>`.
-   `blocked`: fix, commit, back to step 2.1. `partial` (deferred ledger
-   units): finish them and attest again; a partial audit never passes.
+   `blocked`: fix, commit, back to step 2.1. `partial`: finish the
+   deferred ledger units, let the operator accept the listed findings, then
+   attest again; a partial audit never passes.
 
 A rejected MEDUSA seed is listed in `accepted`, never recorded: Quality's
 attest writes its `security.py accept` command with the verdict's reason to

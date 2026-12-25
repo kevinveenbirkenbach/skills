@@ -43,6 +43,8 @@ import quality
     "flags": [sys.flags.ignore_environment, sys.flags.no_user_site, sys.flags.no_site],
     "executable": sys.executable,
     "node": shutil.which("node"),
+    "medusa": shutil.which("medusa"),
+    "path": os.environ["PATH"].split(os.pathsep),
     "env": sorted(os.environ),
 }))
 response = json.loads((state / "response.json").read_text())
@@ -148,6 +150,7 @@ class Fixture(unittest.TestCase):
         self.site = self.tmp / "site"
         self.install(self.site, {PACKAGE: "COPIED = True\n"})
         self.node = stub("exit/0.sh", self.tmp / "node-bin" / "node")
+        self.scanner = stub("exit/0.sh", self.tmp / "medusa-bin" / "medusa")
 
     def install_skill(self) -> None:
         skill = self.tmp / ".agents" / "skills" / "kvb-release-cut"
@@ -159,6 +162,7 @@ class Fixture(unittest.TestCase):
         self.pin = json.loads((SKILL / "pin.json").read_text(encoding="utf-8"))
         self.pin.update(
             upstream=UPSTREAM,
+            medusa=str(self.scanner.parent),
             interpreter={"path": str(interpreter()), "sha256": digest(interpreter())},
             node={"path": str(self.node), "sha256": digest(self.node)},
             package={"root": str(self.site), "files": {PACKAGE: digest(self.site / PACKAGE)}},
@@ -170,8 +174,6 @@ class Fixture(unittest.TestCase):
     def make_inputs(self) -> None:
         self.out = self.tmp / "out"
         self.out.mkdir()
-        self.medusa = self.tmp / "medusa.json"
-        self.medusa.write_text('{"findings": []}', encoding="utf-8")
         self.message = self.tmp / "message.md"
         self.message.write_text("Fixed:\n\n- App: prints two\n", encoding="utf-8")
         self.pkgmgr = self.tmp / "bin" / "pkgmgr"
@@ -234,7 +236,9 @@ class Fixture(unittest.TestCase):
             "verdicts": {"confirmed": 0, "needs_validation": 0, "rejected": 1},
             "severities": dict(ZERO_SEVERITIES),
             "coverage": {"covered": 3},
-            "accepted": ROWS,
+            "accepted": [],
+            "medusa": {"sha256": "0" * 64, "seeds": 1, "not_covered": 0, "accepted": []},
+            "sha256": {"findings.json": "0" * 64},
             "tokens": 120000,
             "minutes": 14,
             "verdict": "pass",
@@ -244,11 +248,11 @@ class Fixture(unittest.TestCase):
 
     def skipped(self) -> dict:
         verdicts = dict.fromkeys(("confirmed", "needs_validation", "rejected"), 0)
-        return self.attestation(verdict="skipped: docs-only", verdicts=verdicts, coverage={}, accepted=[], invocations=0, tokens=0, minutes=0)
+        return self.attestation(verdict="skipped: docs-only", verdicts=verdicts, coverage={}, sha256={}, invocations=0, tokens=0, minutes=0)
 
     def plan(self) -> dict:
         document = self.attestation()
-        for key in ("invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"):
+        for key in ("sha256", "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"):
             del document[key]
         return {**document, "files": ["README.md", "app.py"], "deleted": [], "seeds": [], "out": str(self.out), "skill": "SKILL.md"}
 
@@ -264,7 +268,7 @@ class Fixture(unittest.TestCase):
         if command not in ("verify", "pinned"):
             argv += ["--repo", str(self.repo), "--budget", "20", "--profile", "quick"]
         if command not in ("request", "verify", "pinned"):
-            argv += ["--out", str(self.out), "--medusa", str(self.medusa), "--quality", str(self.quality)]
+            argv += ["--out", str(self.out), "--quality", str(self.quality)]
         result = subprocess.run([*argv, *extra], env=self.env, capture_output=True, text=True, check=False)
         return result.returncode, json.loads(result.stdout)
 

@@ -160,12 +160,25 @@ const state = () => ({footer: footer(), groups: groups()});
   answers.shift()({ok: true, status: 200, text: "", data: {...stored, generated_at: now - 5}});
   await flush();
   const fresh = {ages: ages(), posts: posts.slice(postsBefore)};
+  answers.splice(0);
+  probe.openMaster();
+  sheet.all().find((node) => node.attrs["aria-label"] === "Plan").on.click();
+  const [late, planned] = answers.splice(0);
+  const unplanned = {items: [], warnings: [], generated_at: null, missing: true, requested: null, planning: false, pending: []};
+  planned({ok: true, status: 202, text: "", data: {...unplanned, requested: now, planning: true}});
+  await flush();
+  late({ok: true, status: 200, text: "", data: unplanned});
+  await flush();
+  const overtaken = {planning: list().find("master-planning").length, empty: list().find("master-empty").length};
+  probe.fetchMaster(false);
+  answers.shift()({ok: true, status: 200, text: "", data: stored});
+  await flush();
   const queueItem = {id: "q".repeat(16), area: "queue", name: "dead jobs", risk: "low", owner: "kvb-org-queue-cleanup", breaks: "queue jobs no living process holds", earliest: now + 900};
   const queue = {
     states: probe.masterAdapt({items: [queueItem, {...queueItem, earliest: null}]}).items.map((item) => item.state),
     missing: probe.masterAdapt({...stored, missing: true}).generated,
   };
-  console.log(JSON.stringify({before, waiting, shown, unticked, reticked, mixed, completed, high, folded, unfolded, untouched, ticked, failed, control: control.text(), reads, rule, share, aged, asked, fresh, queue,
+  console.log(JSON.stringify({before, waiting, shown, unticked, reticked, mixed, completed, high, folded, unfolded, untouched, ticked, failed, control: control.text(), reads, rule, share, aged, asked, fresh, overtaken, queue,
     ids: {low: ids("low"), medium: ids("medium"), high: ids("high")},
     groups: probe.masterGroups(items).map((group) => group.owner)}));
 })().catch((error) => { console.error(error.stack); process.exit(1); });
@@ -331,6 +344,9 @@ class TestMasterSheet(unittest.TestCase):
         asked, fresh = self.found["asked"], self.found["fresh"]
         self.assertEqual((asked["posts"], [age["times"] for age in asked["ages"]]), (["/api/master/plan"], [[NOW - 10800]]))
         self.assertEqual((fresh["posts"], [age["times"] for age in fresh["ages"]]), (["/api/master/plan"], [[NOW - 5]]))
+
+    def test_a_read_older_than_the_answer_to_the_plan_button_leaves_the_sheet_planning(self):
+        self.assertEqual(self.found["overtaken"], {"planning": 1, "empty": 0})
 
     def test_a_queue_item_states_its_earliest_delete_time_and_an_item_without_one_does_not(self):
         timed, plain = self.found["queue"]["states"]

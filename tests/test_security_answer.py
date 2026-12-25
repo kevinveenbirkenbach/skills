@@ -274,6 +274,7 @@ class TestAnswer(unittest.TestCase):
         reports.mkdir()
         report = json.dumps({"findings": [], "scan_summary": {"files_scanned": 1, "lines_scanned": 1}})
         (reports / "medusa-scan-1.json").write_text(report, encoding="utf-8")
+        (reports / "medusa-scan-1-raw-payloads.json").write_text(json.dumps({"payloads": {}}), encoding="utf-8")
         self.assertEqual(security.findings(reports, self.repo, {})[0], [])
         (reports / "medusa-scan-zz.json").write_text(report, encoding="utf-8")
         with self.assertRaises(security.Unreadable):

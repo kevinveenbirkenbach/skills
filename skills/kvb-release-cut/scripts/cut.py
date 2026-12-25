@@ -12,7 +12,7 @@ Args:
         checks the installed kvb-quality-audit and kvb-quality-security in
         the skills directory DIR, the quality package, the interpreter and
         node against pin.json.
-    prepare --repo DIR --budget N --profile NAME [--range A..B] --out DIR --medusa FILE --quality DIR:
+    prepare --repo DIR --budget N --profile NAME [--range A..B] --out DIR --quality DIR:
         runs a private copy of the pinned audit.py prepare and judges the
         document it printed.
     attest <prepare options> --invocations N --tokens N --minutes N:
@@ -82,8 +82,8 @@ SIGNATURE = "-----BEGIN "
 PROFILES = ("quick", "standard", "deep")
 BUMPS = ("major", "minor", "patch")
 BOUND = ("tree", "range", "profile", "budget", "upstream")
-ATTESTED = frozenset({*BOUND, "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
-PLANNED = frozenset({*BOUND, "out", "files", "deleted", "seeds", "skill"})
+ATTESTED = frozenset({*BOUND, "medusa", "sha256", "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
+PLANNED = frozenset({*BOUND, "medusa", "out", "files", "deleted", "seeds", "skill"})
 VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 FINISHED_UNITS = frozenset({"covered", "candidate", "not_applicable", "out_of_scope"})
@@ -643,11 +643,31 @@ def snapshot(quality: Path, pin: dict, into: Path) -> Path:
     return wrapper
 
 
-def audit_env(into: Path) -> dict:
+def foreign_folders(root: Path) -> list[str]:
     """
     Returns:
-        The allow-listed environment of the audit: PATH holds only the
-        copy's launchers and git's directory, LC_ALL is C.UTF-8, and only
+        The absolute entries of the caller's PATH outside root, outside the
+        checkout root is a linked worktree of and outside every checkout
+        around it: the audit scans a copy, so it cannot tell
+        that a program lies in the repository it judges.
+    """
+    barred = [root, git_dirs(root)[2].parent, *(parent for parent in root.parents if (parent / ".git").exists())]
+    entries = [entry for entry in os.environ["PATH"].split(os.pathsep) if os.path.isabs(entry)]
+    return [entry for entry in entries if not any(Path(entry).resolve().is_relative_to(folder) for folder in barred)]
+
+
+def audit_env(into: Path, medusa: str, root: Path) -> dict:
+    """
+    Args:
+        into: The private copy snapshot() filled.
+        medusa: The folder pin.json names for the medusa the audit runs; without one there the audit is refused.
+        root: The audited checkout.
+
+    Returns:
+        The allow-listed environment of the audit: PATH holds the
+        copy's launchers, git's directory, medusa's and then
+        foreign_folders(), where medusa finds its linters: the audit takes
+        medusa only at the digest its lock names. LC_ALL is C.UTF-8, and only
         HOME, TMPDIR and the council-root variables pass, so no PYTHON*,
         NODE_OPTIONS or NODE_PATH reach it.
     """
@@ -655,15 +675,20 @@ def audit_env(into: Path) -> dict:
     if found is None:
         raise Refused("missing git")
     kept = {name: os.environ[name] for name in AUDIT_ENV if name in os.environ}
-    return {**kept, "PATH": f"{into / 'bin'}:{Path(found).resolve().parent}", "LC_ALL": "C.UTF-8"}
+    scanner = Path(medusa).expanduser() / "medusa"
+    if not (scanner.is_file() and os.access(scanner, os.X_OK)):
+        raise Refused(f"{scanner} is no program: install the quality {PIN.name} names")
+    folders = (str(into / "bin"), str(Path(found).resolve().parent), str(scanner.parent), *foreign_folders(root.resolve()))
+    return {**kept, "PATH": os.pathsep.join(folders), "LC_ALL": "C.UTF-8"}
 
 
-def audited(quality: Path, pin: dict, argv: list[str]) -> dict:
+def audited(quality: Path, pin: dict, argv: list[str], root: Path) -> dict:
     """
     Args:
         quality: The installed skills directory.
         pin: pin.json.
         argv: The audit.py command and options.
+        root: The audited checkout.
 
     Returns:
         The JSON object the private copy of audit.py printed. Its exit code
@@ -672,7 +697,7 @@ def audited(quality: Path, pin: dict, argv: list[str]) -> dict:
     with tempfile.TemporaryDirectory(prefix="release-cut-") as folder:
         into = Path(folder)
         python = snapshot(quality, pin, into)
-        result = subprocess.run([str(python), str(into / pin["audit"]), *argv], cwd=folder, env=audit_env(into), capture_output=True, text=True, check=False)
+        result = subprocess.run([str(python), str(into / pin["audit"]), *argv], cwd=folder, env=audit_env(into, pin["medusa"], root), capture_output=True, text=True, check=False)
     try:
         document = json.loads(result.stdout)
     except ValueError:
@@ -719,7 +744,7 @@ def judged(document: dict, request: dict) -> dict:
     Returns:
         The state: plan for a plan, green for a pass over finished units or
         a documentation-only skip with every count 0, partial for deferred
-        units, blocked for a blocked verdict or a pass its counts
+        units or MEDUSA findings the operator has to accept, blocked for a blocked verdict or a pass its counts
         contradict; any other key, type or verdict is refused.
     """
     bound(document, request)
@@ -732,15 +757,15 @@ def judged(document: dict, request: dict) -> dict:
     coverage = tally(document, "coverage", UNITS)
     if set(verdicts) != set(VERDICTS) or set(severities) != set(SEVERITIES):
         raise Refused("the attestation lacks a verdict or severity count")
-    if not all(whole(document[key]) for key in RUN_COUNTS) or type(document["accepted"]) is not list:
-        raise Refused("the attestation's invocations, tokens, minutes or accepted rows are malformed")
+    if not all(whole(document[key]) for key in RUN_COUNTS) or type(document["accepted"]) is not list or not all(type(document[key]) is dict for key in ("medusa", "sha256")):
+        raise Refused("the attestation's invocations, tokens, minutes, accepted rows, medusa or digests are malformed")
     verdict = document["verdict"]
     reported = {key: document[key] for key in REPORTED}
     if verdict == SKIPPED:
         if any(verdicts.values()) or any(severities.values()) or coverage or any(document[key] for key in RUN_COUNTS) or document["accepted"]:
             raise Refused("a documentation-only skip carries audit counts")
         return {"state": GREEN, "reason": "documentation-only range: the audit is skipped", **reported}
-    if verdict not in (PASS, BLOCKED):
+    if verdict not in (PASS, PARTIAL, BLOCKED):
         raise Refused(f"verdict {verdict!r} is no release verdict")
     blocking = sum(severities[name] for name in BLOCKING)
     stuck = sum(units for status, units in coverage.items() if status == BLOCKED)
@@ -750,14 +775,15 @@ def judged(document: dict, request: dict) -> dict:
     if not sum(coverage.values()):
         raise Refused("a pass whose coverage ledger holds no unit")
     deferred = sum(units for status, units in coverage.items() if status == "deferred")
-    if deferred:
-        return {"state": PARTIAL, "reason": f"{deferred} ledger units deferred: a partial audit never passes", **reported}
+    if verdict == PARTIAL or deferred or document["accepted"]:
+        reason = f"{deferred} ledger units deferred, {len(document['accepted'])} MEDUSA findings the operator has to accept: a partial audit never passes"
+        return {"state": PARTIAL, "reason": reason, **reported}
     return {"state": GREEN, "reason": "the audit passed for the HEAD tree", **reported}
 
 
 def audit_argv(command: str, args: argparse.Namespace, request: dict) -> list[str]:
     argv = [command, "--repo", request["root"], "--out", args.out, "--budget", str(request["budget"])]
-    argv += ["--medusa", args.medusa, "--profile", request["profile"], "--range", request["range"]]
+    argv += ["--profile", request["profile"], "--range", request["range"]]
     if command == "attest":
         argv += ["--invocations", str(args.invocations), "--tokens", str(args.tokens), "--minutes", str(args.minutes)]
     return argv
@@ -876,7 +902,7 @@ def run(args: argparse.Namespace, pin: dict) -> dict:
         configured(request["root"], absolute_program("pkgmgr"))
         return {"state": GREEN, "reason": "request derived", "request": request}
     command = "attest" if args.command == "attest" else "prepare"
-    result = {**judged(audited(Path(args.quality), pin, audit_argv(command, args, request)), request), "request": request}
+    result = {**judged(audited(Path(args.quality), pin, audit_argv(command, args, request), Path(request["root"])), request), "request": request}
     if args.command != "row" or result["state"] != GREEN:
         return result
     message = message_of(args.message)
@@ -917,7 +943,7 @@ def options(argv: list[str]) -> argparse.Namespace:
         command.add_argument("--first", action="store_true")
         if name == "request":
             continue
-        for flag in ("--out", "--medusa", "--quality"):
+        for flag in ("--out", "--quality"):
             command.add_argument(flag, required=True)
         if name == "attest":
             for flag in ("--invocations", "--tokens", "--minutes"):
