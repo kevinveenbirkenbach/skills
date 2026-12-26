@@ -83,6 +83,7 @@ class TestParts(PartCase):
         self.assertEqual((report["status"], report["findings"]), ("failed", len(set(self.many) - set(lost))))
         self.record("standards", [])
         self.record("legal", [])
+        self.record("autonomy", [])
         self.assertRegex(self.verdict(), r"(?s)skipped: security: failed: part [123] of 3: medusa run incomplete.*unreviewed: security\n.*verdict: pending")
         self.env["SCAN_FAILS"] = "[]"
         self.assertEqual(self.scan()["security"]["findings"], len(self.many))
@@ -94,6 +95,7 @@ class TestParts(PartCase):
         self.assertEqual(report["status"], "skipped")
         self.record("standards", [])
         self.record("legal", [])
+        self.record("autonomy", [])
         self.assertRegex(self.verdict(), r"(?s)skipped: security: nothing to scan: part 1 of 3: .*verdict: clean")
         self.env["SCAN_FAILS"] = json.dumps([self.many[1]])
         self.assertEqual(self.call("run", "--repo", str(self.repo), "--target", self.target).returncode, 1)
@@ -103,6 +105,7 @@ class TestParts(PartCase):
         self.scan()
         self.record("standards", [])
         self.record("legal", [])
+        self.record("autonomy", [])
         self.assertIn("verdict: clean", self.verdict())
         self.assertIn("stamped clean", self.ok("stamp", "--repo", str(self.repo), "--target", self.target))
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")

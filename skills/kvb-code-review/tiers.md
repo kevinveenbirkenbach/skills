@@ -15,9 +15,9 @@ it the facts.
 
 | Tier | When | Judging | Harness skills | Skeptics |
 | --- | --- | --- | --- | --- |
-| SMALL | a push of at most 400 changed lines, no risky path | one `reviewer` for standards and legal | none | critical and high only |
-| MEDIUM | a push over 400 lines or touching a risky path | `standards`, `legal` | `code-review`; `security-review` on risky paths | critical and high only |
-| FULL | every `merge` and `release` | `standards`, `legal` | every listed one | every finding |
+| SMALL | a push of at most 400 changed lines, no risky path | one `reviewer` for standards, legal and autonomy | none | critical and high only |
+| MEDIUM | a push over 400 lines or touching a risky path | `standards`, `legal`, `autonomy` | `code-review`; `security-review` on risky paths | critical and high only |
+| FULL | every `merge` and `release` | `standards`, `legal`, `autonomy` | every listed one | every finding |
 
 Risky paths: hooks, permission and sandbox settings, signing, approval,
 passkey and verifier code, CI workflows, secret, keyring and credential
@@ -34,11 +34,11 @@ Every judging subagent, skeptic and harness skill runs at `low` for a
 The `review` section of the Orchestrator's
 `~/.local/state/kvb-orchestrator/settings.json` sets the model per harness
 (`--runtime`: `claude-code`, `codex`, `gemini-cli` or any other name), tier
-and lens (`reviewer`, `standards`, `legal`, `skeptic`, `blocker`), and the
+and lens (`reviewer`, `standards`, `legal`, `autonomy`, `skeptic`, `blocker`), and the
 line limit of MEDIUM (`lines`). The hub's Settings, section "Code review",
 edit it; a hand edit works too, and it holds no secret. A lens without a model there runs on
 the harness default. Claude Code defaults: `reviewer` and `legal` Haiku,
-`standards`, `skeptic` and `blocker` Opus.
+`autonomy` Sonnet, `standards`, `skeptic` and `blocker` Opus.
 
 ## Stamp
 

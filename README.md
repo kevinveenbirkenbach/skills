@@ -80,6 +80,7 @@ flowchart LR
   git --> git_push[kvb-git-push]
   git --> git_diff[kvb-git-diff]
   check --> check_legal[kvb-check-legal]
+  check --> check_autonomy[kvb-check-autonomy]
   check --> check_security[kvb-check-security]
   check --> check_principles[kvb-check-principles]
   check --> check_confidence[kvb-check-confidence]
@@ -209,6 +210,7 @@ flowchart LR
   end
   subgraph cat_check [check]
     advocate[kvb-check-legal]
+    autonomy[kvb-check-autonomy]
     medusa[kvb-check-security]
     sceptic[kvb-check-principles]
     confidence[kvb-check-confidence]
@@ -310,6 +312,7 @@ flowchart LR
   code_review --> medusa
   code_review --> sceptic
   code_review --> advocate
+  code_review --> autonomy
   code_review --> efficiency
   code_review --> score
   code_review -. heavy lenses .-> queue
@@ -386,6 +389,7 @@ flowchart LR
   criticize --> dialectic
   criticize --> active_listening
   sceptic --> dialectic
+  autonomy --> dialectic
   gaps --> sceptic
   gaps --> active_listening
   gaps --> requirement

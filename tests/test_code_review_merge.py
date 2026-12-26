@@ -58,7 +58,7 @@ class TestMergeTarget(unittest.TestCase):
     def recorded_clean(self) -> None:
         empty = self.root / "empty.json"
         empty.write_text("[]", encoding="utf-8")
-        for lens in ("standards", "legal"):
+        for lens in ("standards", "legal", "autonomy"):
             done = self.call("record", "--target", TARGET, "--lens", lens, "--findings", str(empty))
             self.assertEqual(done.returncode, 0, done.stderr)
 

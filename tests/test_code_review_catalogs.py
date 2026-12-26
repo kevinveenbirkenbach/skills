@@ -39,6 +39,7 @@ class CatalogCase(ReviewCase):
     def judged(self) -> None:
         self.record("standards", [])
         self.record("legal", [])
+        self.record("autonomy", [])
 
     def verdict(self):
         return self.call("verdict", "--repo", str(self.repo), "--target", self.target)

@@ -1,5 +1,5 @@
   const REVIEW_TIERS = [["small", "SMALL"], ["medium", "MEDIUM"], ["full", "FULL"]];
-  const REVIEW_LENSES = [["reviewer", "Reviewer (standards and legal)", ["small"]], ["standards", "Standards", ["medium", "full"]], ["legal", "Legal", ["medium", "full"]], ["skeptic", "Skeptic", ["small", "medium", "full"]], ["blocker", "Blocker skeptic", ["small", "medium", "full"]]];
+  const REVIEW_LENSES = [["reviewer", "Reviewer (standards, legal and autonomy)", ["small"]], ["standards", "Standards", ["medium", "full"]], ["legal", "Legal", ["medium", "full"]], ["autonomy", "Autonomy", ["medium", "full"]], ["skeptic", "Skeptic", ["small", "medium", "full"]], ["blocker", "Blocker skeptic", ["small", "medium", "full"]]];
   const HARNESS_NAME = /^[a-z0-9][a-z0-9-]{0,39}$/;
   const MODEL_NAME = /^[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}$/;
 

@@ -158,7 +158,7 @@ class TestReviewHook(unittest.TestCase):
         self.ok("run", "--repo", str(self.repo), "--target", self.target, "--occasion", "merge", "--task", "work/review")
         empty = self.root / "empty.json"
         empty.write_text("[]", encoding="utf-8")
-        for lens in ("standards", "legal"):
+        for lens in ("standards", "legal", "autonomy"):
             self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(empty), "--occasion", "merge")
         self.ok("stamp", "--repo", str(self.repo), "--target", self.target, "--occasion", "merge")
 
