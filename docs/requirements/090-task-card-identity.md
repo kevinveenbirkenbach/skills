@@ -45,23 +45,23 @@ flowchart TD
 
 ### Colour
 
-- [ ] One map from state to colour exists; every card's border colour comes
+- [x] One map from state to colour exists; every card's border colour comes
       from it.
-- [ ] No two states share a border colour; a running card and a stale card
+- [x] No two states share a border colour; a running card and a stale card
       never look alike.
-- [ ] The info legend lists every entry of the map.
+- [x] The info legend lists every entry of the map.
 
 ### Avatar
 
-- [ ] Every kanban card holds an avatar image of its owner or the
+- [x] Every kanban card holds an avatar image of its owner or the
       placeholder.
 
 ### Tests
 
 - Unit:
-  - [ ] The state map is total over the register's states (node).
+  - [x] The state map is total over the register's states (node).
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_task_card_identity_e2e.py`: one card per state with
+  - [x] `tests/e2e/test_task_card_identity_e2e.py`: one card per state with
         its colour, glow and avatar, screenshots.

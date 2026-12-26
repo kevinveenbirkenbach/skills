@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import json
+import sys
 import time
 
+from . import lastrun
+from .agentlife import Signs, lived, newest
+from .agentmode import mode_view
 from .asking import ask_row, decision_row
+from .assisting import shown_output
 from .choosing import decision_status
 from .council import (
     MAYDAY_ACTIVE,
     NEWS,
+    agent,
     grants,
     message_rows,
     night_mode,
@@ -23,8 +29,13 @@ from .errors import ToolError
 from .events import KINDS, VIEWS
 from .fields import decode, instant, single
 from .graph import graph
-from .jobs import JOB_OPEN
+from .handedits import based
+from .harbour_mail import mail_rows
+from .hookhealth import hooks_down
+from .jobs import JOB_OPEN, queue_waits
+from .listenbeat import deaf_agents
 from .messaging import message_row
+from .needsyou import needs_rows
 from .orbits import TRACK_STEPS, track
 from .phrasing import phrase_parts
 from .presence import beats, presence, read_snapshot
@@ -32,19 +43,29 @@ from .queue_order import grant_order, live_ids
 from .receipts import inline, read_of
 from .records import epoch, iso_epoch, read_jsonl, write_atomic
 from .register import (
-    AGENT_ORDER,
     REGISTER,
-    agent_order,
+    current_order,
+    current_stored,
+    migration,
     operator_rows,
     read_register,
-    stored_order,
+    renamed,
 )
-from .reviewing import review_row
-from .running import runner_down, running_job
-from .settings import NOTIFY, completed, media_origins, station_origins, valid_settings
-from .signed import signing
-from .skill_scripts import OUTPUT_LIMIT
+from .reviewing import WITHDRAWN_SHOWN, review_row, withdrawn_rows
+from .rules import renewal
+from .running import runner_down, running_jobs
+from .settings import (
+    FEEDBACK,
+    NOTIFY,
+    completed,
+    media_origins,
+    station_origins,
+    valid_settings,
+)
+from .signed import limits, signing, verifier
+from .skill_scripts import RASCI
 from .tasks import queue_chain, queue_line, task_edges, task_rows
+from .wakegap import unreachable
 
 RADIO_WINDOW = 86400
 JOBS_SHOWN = 20
@@ -59,6 +80,15 @@ ENCODER_CSP = (
 )
 
 
+def named_claims(claims: list[dict], snapshot: dict[str, dict]) -> list[dict]:
+    """Returns:
+        claims, each with "now": the current name of its session from the
+        host's session snapshot, else its claim name; a claim keeps the
+        name its session had when it claimed, which a rename leaves behind.
+    """
+    return [{**claim, "now": agent((snapshot.get(claim["session"]) or {}).get("name")) or claim["agent"]} for claim in claims]
+
+
 def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict[str, int]:
     return {
         "tasks": cards,
@@ -68,6 +98,17 @@ def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict
 
 
 class View:
+    def row_waits(self, now: float) -> dict[str, dict]:
+        """Returns:
+            queue_waits() of the live queue entries in queue.py's order, read
+            through queue_order (cached, ORDER_SECONDS), which the row view
+            shows as the queue position of a running hub row (requirement
+            279); none while no hub job runs, so no queue is read then.
+        """
+        if not any(job["status"] == "running" for job in self.jobs.listed()):
+            return {}
+        return queue_waits(self.queue_order.get(live_ids(queue_entries(self.council, self.history.rows)), now))
+
     def span(self, query: dict[str, list[str]], now: float) -> tuple[float, float]:
         end = instant(query, "to")
         end = now if end is None else min(end, now)
@@ -115,13 +156,32 @@ class View:
         moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.listed()]
         return min([now, *(moment for moment in moments if moment is not None)])
 
+    def pin_names(self, now: float) -> None:
+        """Writes the session id beside every name-only worker, party and
+        stored agent that resolves (migration(), `rasci.py agents pin`), and
+        prints the names that resolve to no session whenever they change;
+        those stay unchanged. hub.pinning() runs it, never the state build,
+        so a read of the state writes no store.
+        """
+        claims = read_claims(self.council)
+        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        pins, unresolved = migration(read_register(self.council / REGISTER), self.council, directory, now)
+        if pins:
+            run = self.scripts.run(RASCI, ["agents", "pin", json.dumps(pins, sort_keys=True)])
+            if run["code"] != 0:
+                print(f"agents pin failed: {run['stderr']}", file=sys.stderr, flush=True)
+        if unresolved != self.names.unresolved:
+            self.names.unresolved = unresolved
+            print(f"names without a session, left unchanged: {', '.join(unresolved) or '-'}", file=sys.stderr, flush=True)
+
     def state(self, begin: float, end: float, now: float, steps: int) -> dict:
-        tasks = read_register(self.council / REGISTER)
+        register = read_register(self.council / REGISTER)
         news = read_jsonl(self.council / NEWS)
         history = self.history.rows()
         claims = read_claims(self.council)
         names = sessions(claims)
         directory = self.directory(claims, news, now)
+        tasks = renamed(register, directory, now)
         radio = []
         inlined = self.inlined(news, (begin, end), now)
         for row in message_rows(news, begin, end):
@@ -134,23 +194,28 @@ class View:
             read = read_of(inlined, row["ts"])
             radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
-        self.watch.see(tasks, now)
-        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": job["output"][-OUTPUT_LIMIT:]} for job in self.jobs.listed()[-JOBS_SHOWN:]]
+        self.watch.see(register, now)
+        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in self.jobs.listed()[-JOBS_SHOWN:]]
         drawn = graph(radio, grant_rows, tasks, claims, (begin, end), directory)
         first = self.first(news, history, claims, now)
         drawn["track"] = track(drawn["nodes"], radio, tasks, claims, (min(max(begin, first), end), end), directory, steps)
         people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
         settings = self.settings.get()
         inbox = self.inbox(now, tasks, directory)
+        decide, cli = self.match_open(inbox)
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
-        order = stored_order(self.council / AGENT_ORDER)
+        order = current_stored(self.council, directory, now)
+        ordered = current_order(tasks, claims, self.council, directory, now)
         rows = task_rows(tasks, queue, self.tree.get())
-        chain = grant_order(queue_chain(queue, tasks, order, now), queue_jobs)
+        chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
         stored = self.messages.listed()
         snapshot = read_snapshot(self.agent_sessions, now)
+        signs = Signs(beats(snapshot, claims), news, self.asks.listed(), self.decisions.listed(), self.reviews.listed(), queue, self.watch.listed())
+        drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
         return {
             "settings": settings,
+            "stopped": lastrun.read(self.settings.file.parent / lastrun.NOTICE),
             "schedules": self.schedule_settings.view(),
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
@@ -158,7 +223,8 @@ class View:
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": self.lapsed_items(now, directory),
-            "badges": badges(self.match_open(inbox), claims, self.jobs.listed(), now),
+            "badges": badges(decide + cli, claims, self.jobs.listed(), now),
+            "tasks_cli": cli,
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
             "approvers": self.keys(),
@@ -172,6 +238,7 @@ class View:
             "first": first,
             "alarm_since": end - MAYDAY_ACTIVE,
             "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
+            "withdrawn": withdrawn_rows(self.reviews.listed(), end - WITHDRAWN_SHOWN, end),
             "asks": [ask_row(ask, names) for ask in self.asks.pending() if ask["expires"] > now and ask["created_ts"] <= end],
             "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
             "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
@@ -181,28 +248,44 @@ class View:
             "task_edges": task_edges(rows, chain),
             "queue_line": queue_line(chain, queue),
             "queue_jobs": queue_jobs,
-            "agent_order": agent_order(tasks, claims, order),
+            "flow_today": self.flow_today(now),
+            "agent_order": ordered,
             "radio": radio,
-            "claims": claims,
+            "claims": named_claims(claims, snapshot),
             "grants": grant_rows,
+            "mail": mail_rows(message_rows(news, now - RADIO_WINDOW, now), self.inlined(news, (now - RADIO_WINDOW, now), now), directory),
             "night": night_mode(self.council),
             "night_parts": night_parts(self.council),
             "presence": presence(snapshot, night_parts(self.council), night_mode(self.council), claims, news, now),
             "beats": beats(snapshot, claims),
-            "runner": running_job(self.runner_marker, self.jobs.listed()),
+            "runner": running_jobs(self.runner_markers, self.jobs.listed()),
             "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),
+            "needs_you": needs_rows(self.jobs.listed()),
+            "leaks": self.leak_view(),
+            "cloud": self.cloud_view(),
+            "hooks_down": hooks_down(snapshot, self.hook_seen, now),
+            "agent_modes": mode_view(snapshot, self.hook_seen, now),
+            "belts": self.belts_shown(entry["now"] for entry in people.values()),
+            "agent_belts": self.agent_belt_views([*(entry["now"] for entry in people.values()), *ordered]),
+            "deaf": deaf_agents(self.scripts.skills, self.council, snapshot, now),
+            "unreachable": unreachable(self.council, now),
+            "signing": self.signing_view(),
             "silence": silence_of(self.council, now),
             "graph": drawn,
         }
 
     def rule_rows(self, now: float) -> list[dict]:
         """Returns:
-            The stored rules without their proof, each with signed and the
-            matched and of of rule_counts().
+            The stored rules without their proof, each with signed, targeted
+            (whether its signed payload names agents, which a rule signed
+            before targeting does not), the matched and of of rule_counts()
+            and renewal: for an ask rule of the glob scope form that
+            rule_scopes.renewed() can type, the scope and expiry of the rule
+            that means the same and never expires (261); None otherwise.
         """
         stored = self.rules.listed()
         counts = self.rule_counts(stored, now)
-        return [{**{key: value for key, value in rule.items() if key != "proof"}, "signed": rule.get("proof") is not None, **counts[rule["id"]]} for rule in stored]
+        return [{**{key: value for key, value in rule.items() if key != "proof"}, "signed": rule.get("proof") is not None, "targeted": signing.TARGET in (rule.get("proof") or {}).get("payload", {}), **counts[rule["id"]], "renewal": renewal(rule)} for rule in stored]
 
     def signed_changes(self, settings: dict, saved: dict) -> list[dict]:
         """Args:
@@ -215,14 +298,27 @@ class View:
             saved ones do not, and the speech threshold when it differs from
             the saved one, since the hub's speech gate enforces it, and the
             desktop popups when they differ, since muting one silences an
-            alarm outside the page. The hub dials no url before it is signed,
-            and resolves its redirect targets only after the signature.
+            alarm outside the page, and the SSO issuer, client and scopes
+            when they differ, since they decide who signs in (228); the
+            passkey signs that item whatever the signing switch says, and its
+            proof is kept beside the settings (sso_config()); and the
+            routing setting when it differs, since it picks the model, effort
+            and mode of every spawn (332), and the subagent WIP limit when it
+            differs, since it caps every session's spawns (329), and the
+            never-diff list (diffs.never) when it differs, since the files
+            it lists show no patch on any card; the other diffs keys go
+            unsigned. The hub dials no url before it is signed, and resolves
+            its redirect targets only after the signature.
         """
         urls = sorted({stream["url"] for stream in settings["streams"]} - {stream["url"] for stream in saved["streams"]})
         threshold = settings["speech"]["threshold"]
         streams = [signing.stream_item(station_origins(settings), urls)] if urls else []
         speech = [signing.threshold_item(threshold)] if threshold != saved["speech"]["threshold"] else []
-        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else [])
+        sso = [signing.sso_item(settings["sso"])] if settings["sso"] != saved["sso"] else []
+        routing = [signing.routing_item(settings["routing"])] if settings["routing"] != saved["routing"] else []
+        wip = [signing.wip_item(settings["wip"])] if settings["wip"] != saved["wip"] else []
+        never = [signing.never_item(settings["diffs"]["never"])] if settings["diffs"]["never"] != saved["diffs"]["never"] else []
+        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else []) + sso + routing + wip + never
 
     def resolved(self, settings: dict, saved: dict) -> tuple[dict, list[str]]:
         """Args:
@@ -267,32 +363,72 @@ class View:
         return problems
 
     def sign_settings(self, body: bytes) -> dict:
-        saved = self.settings.get()
-        return self.challenge_for(self.signed_changes(valid_settings(completed(decode(body), saved)), saved))
+        payload = decode(body)
+        saved = self.settings.held_since(payload.pop("base", None))
+        return self.challenge_for(self.signed_changes(valid_settings(completed(payload, saved)), saved))
 
     def save_settings(self, body: bytes) -> dict:
         """Returns:
             {"settings", "problems"}: the saved settings, their via resolved
-            once the proof holds, and why a chain did not resolve. A save
-            that lands while this one resolves makes this one fail.
+            once the proof holds, and why a chain did not resolve.
+
+        Raises:
+            ToolError (400) without a valid base; then every item the save
+            changes against the saved settings or against base that the
+            proof lists is spent once; Conflict (409) when the held settings
+            no longer equal base (held_since()); ToolError (400) for a
+            changed item the proof does not list and, under the settings
+            lock, when the held settings moved from the saved ones
+            (unchanged()). A refused save writes nothing.
         """
         payload = decode(body)
-        proof = payload.pop("proof", None)
+        proof, base = payload.pop("proof", None), payload.pop("base", None)
         saved = self.settings.get()
         settings = valid_settings(completed(payload, saved))
-        for change in self.signed_changes(settings, saved):
-            self.operator_proven(proof, change)
+        needed = self.signed_changes(settings, saved)
+        changed = [*needed, *(item for item in self.signed_changes(settings, valid_settings(completed(based(base), saved))) if item not in needed)]
+        for item in changed:
+            if verifier.listed(proof, item):
+                self.operator_proven(proof, item)
+        self.settings.held_since(base)
+        for item in needed:
+            if not verifier.listed(proof, item):
+                self.operator_proven(proof, item)
         resolved, problems = self.resolved(settings, saved)
-        stored = self.settings.put(resolved, saved)
+        with self.settings.lock:
+            held = self.settings.held_since(base)
+            self.settings.unchanged(saved)
+            if settings["sso"] != saved["sso"]:
+                self.keep_sso_proof(settings["sso"], proof, held["sso"])
+            stored = self.settings.put(resolved, saved)
         self.council.mkdir(parents=True, exist_ok=True)
         write_atomic(self.council / NOTIFY, json.dumps(stored["popups"], sort_keys=True).encode())
+        write_atomic(self.council / FEEDBACK, json.dumps(stored["feedback"], sort_keys=True).encode())
+        self.mirror_never()
+        self.mirror_models()
         return {"settings": stored, "problems": problems}
 
+    def mirror_never(self) -> None:
+        self.council.mkdir(parents=True, exist_ok=True)
+        write_atomic(self.council / limits.NEVER_FILE, json.dumps(self.settings.get()["diffs"]["never"]).encode())
+
     def render(self, nonce: str) -> tuple[str, str]:
+        """Args:
+            nonce: the response's script and style nonce.
+
+        Returns:
+            The hub page and its CSP. Once SSO binds browsers its state, view
+            and cloud agents islands hold null, since the cookie alone loads
+            the page: the page fetches them through the API with its tab's
+            token.
+        """
         now = time.time()
-        state = self.state(now - RADIO_WINDOW, now, now, 0)
-        page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=self.view_store.get(), icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES))
-        return page, INDEX_CSP.format(nonce, " ".join(["'self'", *state["media"]]))
+        embedded = not self.sso_enforced()
+        state = self.state(now - RADIO_WINDOW, now, now, 0) if embedded else None
+        view = self.view_store.get() if embedded else None
+        cloud_agents = self.cloud_agents() if embedded else None
+        page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=view, cloud_agents=cloud_agents, icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES), git_grants=limits.GIT_GRANTS)
+        return page, INDEX_CSP.format(nonce, " ".join(["'self'", *media_origins(self.settings.get())]))
 
     def encoder(self, nonce: str) -> tuple[str, str]:
         """Args:

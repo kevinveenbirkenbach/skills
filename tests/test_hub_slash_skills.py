@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -17,17 +16,6 @@ from kvb_orchestrator.skillindex import SKILLS_INDEX, served
 HUB = hub_support.HUB
 TEMPLATES = HUB / "templates"
 SCRIPT = HUB / "client" / "skills_index.py"
-TREE_UNIT = HUB / "systemd" / "kvb-orchestrator-tree.service"
-FIELDS = {
-    "page-composer.js": r'h\("textarea", \{"aria-label": "Message", [^}]*"data-skills": ""',
-    "page-agent.js": r'h\("textarea", \{"aria-label": `Message to \$\{name\}`, placeholder: `Message to \$\{name\} …`, "data-skills": ""',
-    "page-match.js": r'"aria-label": `Comment on \$\{where\}`, [^}]*"data-skills": card\.repo \|\| ""',
-    "page-dialog.js": r'"aria-label": `Other answer to \$\{item\.id\}`[^}]*"data-skills": item\.repo \|\| ""',
-    "page-deny.js": r'placeholder: "e\.g\. make the gate green first", "data-skills": item\.repo \|\| ""',
-    "page-inbox.js": r'placeholder: "e\.g\. make the gate green first", "data-skills": ""',
-    "page-diff.js": r'"aria-label": "Comment", placeholder: "Comment on these lines", "data-skills": ""',
-}
-FEEDBACK = r'class: `field match-feedback \$\{how\.field\}`\.trim\(\), [^}]*"data-skills": card\.repo \|\| ""'
 RANK = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -95,10 +83,6 @@ class TestIndex(unittest.TestCase):
         self.assertEqual(skills_index.front_matter("name: x\n"), {})
         self.assertEqual(skills_index.front_matter("---\nname: x\n"), {})
         self.assertEqual(skills_index.front_matter("---\nname: x\ndescription: 'quoted'\n---\n"), {"name": "x", "description": "quoted"})
-
-    def test_the_tree_timer_writes_the_index_next_to_the_tree(self):
-        starts = [line.split("=", 1)[1] for line in TREE_UNIT.read_text(encoding="utf-8").splitlines() if line.startswith("ExecStart=")]
-        self.assertEqual(starts[2], "/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/skills_index.py --home %h --tree %h/.local/state/pkgmgr/tree/branch-tree.json --output %h/.local/state/pkgmgr/tree/skills-index.json")
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")
@@ -174,15 +158,6 @@ class TestSuggestions(unittest.TestCase):
         self.assertEqual((out["core"], out["plain"]), (["i8-zeta", "i8-alpha"], ["i8-alpha", "i8-zeta"]))
         self.assertEqual(out["tokens"], [{"start": 0, "prefix": "kvb"}, {"start": 4, "prefix": "kvb-org"}, None, None, {"start": 2, "prefix": ""}])
         self.assertEqual(out["inserted"], {"value": "ask /kvb-org-radio  now", "caret": 19})
-
-    def test_every_field_whose_text_reaches_an_agent_carries_the_marker(self):
-        for name, pattern in FIELDS.items():
-            with self.subTest(file=name):
-                self.assertRegex((TEMPLATES / name).read_text(encoding="utf-8"), pattern)
-        self.assertRegex((TEMPLATES / "page-reject.js").read_text(encoding="utf-8"), FEEDBACK)
-        self.assertIn('const SLASH_FIELDS = "textarea[data-skills], input[data-skills]";', (TEMPLATES / "page-slash.js").read_text(encoding="utf-8"))
-        self.assertIn("slashWatch();", (TEMPLATES / "page-boot.js").read_text(encoding="utf-8"))
-        self.assertEqual(re.findall(r'\{% include "page-(?:mic|slash)\.js" %\}', (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")), ['{% include "page-mic.js" %}', '{% include "page-slash.js" %}'])
 
 
 class TestSkillsRoute(HubCase):

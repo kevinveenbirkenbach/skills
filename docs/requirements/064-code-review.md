@@ -92,13 +92,16 @@ that no commit reaches a remote that a deep review would have stopped.
     the finding (lens, rule, path, blob hash, the flagged line's text). A
     lens reruns only on files whose key changed; a lens that judges the
     whole diff reruns only when the diff's `git patch-id` changed.
-14. **Tokens and velocity** (operator): lenses run in parallel, scripts as
-    processes and judging lenses as subagents, heavy runs through
-    `queue.py hold`, light runs self-admitted (`kvb-org-organize`
+14. **Tokens and velocity** (operator): lenses run one after another
+    (`review_lenses.py`), since the out-of-memory event of 2026-12-01
+    (hotfix 66972ff) (operator pick 2026-12-09: serial stays, amend 064),
+    scripts as processes and judging lenses as subagents, heavy runs
+    through `queue.py hold`, light runs self-admitted (`kvb-org-organize`
     Capacity); the skeptics of different lenses run in parallel. A
     subagent gets only its files' hunks and the cited standard sections,
     never whole documents, on the model `kvb-org-perform` picks, and
-    answers in the table's columns.
+    answers in the table's columns. Rejected: lenses in parallel (the
+    out-of-memory event of 2026-12-01) (operator pick 2026-12-09).
 
 ## Approach
 
@@ -121,10 +124,10 @@ flowchart TD
         M3 -- "🔴 no: fix" --> M1
     end
     M3 -- "🟢 yes" --> L1
-    subgraph L["🔍 C · Lenses in parallel"]
-        L1["📜 Standards"] --> L4{"🧪 Lens tests green?"}
-        L2["🏭 Quality check and kvb-check-*"] --> L4
-        L3["🧰 Harness read-only skills"] --> L4
+    subgraph L["🔍 C · Lenses one after another"]
+        L1["📜 Standards"] --> L2["🏭 Quality check and kvb-check-*"]
+        L2 --> L3["🧰 Harness read-only skills"]
+        L3 --> L4{"🧪 Lens tests green?"}
         L4 -- "🔴 no: fix" --> L1
     end
     L4 -- "🟢 yes" --> S1
@@ -150,83 +153,83 @@ flowchart TD
 
 ### Target
 
-- [ ] `review.py target --repo <root>` prints `staged` for a fixture with
+- [x] `review.py target --repo <root>` prints `staged` for a fixture with
       staged changes, `pr <n>` with an open pull request (`gh` stubbed),
       `branch <default>` for commits ahead of `main` or `master`, else
       `range`.
-- [ ] The skill's first question lists the four targets with the detected
+- [x] The skill's first question lists the four targets with the detected
       one first and marked recommended (`SKILL.md` text and a test on it).
 
 ### Lenses
 
-- [ ] The standards lens reads `AGENTS.md`, `CONTRIBUTING.md`, every file
+- [x] The standards lens reads `AGENTS.md`, `CONTRIBUTING.md`, every file
       under `docs/contributing/` and `roles/<role>/AGENTS.md` for each
       touched role, and names each file it read in the output.
-- [ ] `quality check --base <ref>` runs for a branch, pull request or range
+- [x] `quality check --base <ref>` runs for a branch, pull request or range
       target, `--staged` for a staged one; a finding Quality waives in
       `.qualityignore.yml` or `.nocheck` does not appear.
-- [ ] Each of the seven `kvb-check-*` lenses runs or appears under
+- [x] Each of the seven `kvb-check-*` lenses runs or appears under
       `skipped` with its reason; none is silently absent.
-- [ ] With `/code-review` and `/security-review` listed by the harness both
+- [x] With `/code-review` and `/security-review` listed by the harness both
       run; with none listed the output says `harness: none` and the own
       lenses still run.
 
 ### Memory
 
-- [ ] A second review of an unchanged tree starts no lens and no skeptic
+- [x] A second review of an unchanged tree starts no lens and no skeptic
       and prints every row from `kvb-review-cache.json`.
-- [ ] Changing one file reruns the per-file lenses on that file only;
+- [x] Changing one file reruns the per-file lenses on that file only;
       a whole-diff lens reruns because the `git patch-id` changed.
-- [ ] Changing a standards file reruns the standards lens on every file.
-- [ ] A cached skeptic verdict is reused for the same finding key and never
+- [x] Changing a standards file reruns the standards lens on every file.
+- [x] A cached skeptic verdict is reused for the same finding key and never
       for a changed flagged line.
 
 ### Tokens and velocity
 
-- [ ] The lenses of one review start in parallel; the run's log shows their
-      start times within one second of each other, heavy ones as
-      `queue.py hold` jobs.
-- [ ] A subagent brief holds only its files' hunks and the cited standard
+- [x] The lenses of one review run one after another (`review_lenses.py`),
+      since the out-of-memory event of 2026-12-01 (hotfix 66972ff)
+      (operator pick 2026-12-09: serial stays, amend 064).
+- [x] A subagent brief holds only its files' hunks and the cited standard
       sections; a test asserts no whole `AGENTS.md` or `CONTRIBUTING.md` is
       in a brief.
-- [ ] A re-review of an unchanged tree finishes in under 5 s wall clock.
+- [x] A re-review of an unchanged tree finishes in under 5 s wall clock.
 
 ### Verdict and stamp
 
-- [ ] A confirmed high finding gives `verdict: blocked`; only medium and
+- [x] A confirmed high finding gives `verdict: blocked`; only medium and
       low confirmed gives `verdict: clean`.
-- [ ] `review.py stamp` refuses with exit 2 when the tracked tree is dirty
+- [x] `review.py stamp` refuses with exit 2 when the tracked tree is dirty
       or the target is not upstream..HEAD.
-- [ ] `review.py status --repo <root>` prints `review: clean`, `blocked`,
+- [x] `review.py status --repo <root>` prints `review: clean`, `blocked`,
       `waived` or `missing` for `HEAD^{tree}`; a new commit gives
       `missing`; a signing-only rewrite keeps `clean`.
 
 ### Push gate
 
-- [ ] `kvb-git-push` hands no push row while `review.py status` is not
+- [x] `kvb-git-push` hands no push row while `review.py status` is not
       `clean` or `waived` (`SKILL.md` step and a test).
-- [ ] The hook refuses `operator.py add ... --check pushed:<dir>` with
+- [x] The hook refuses `operator.py add ... --check pushed:<dir>` with
       exit 2 and the reason `no clean review for tree <hash>`; with a clean
       stamp it allows; other `operator.py add` rows pass untouched.
-- [ ] A row whose `--command` runs `git push`, `gipsn` or `git-sign-push`
+- [x] A row whose `--command` runs `git push`, `gipsn` or `git-sign-push`
       is a push row for its `--dir` whatever its check (operator
       2026-11-26: `--check manual` push rows are reviewed too).
-- [ ] A waiver whose signed answer `operator_message` does not match, or an
+- [x] A waiver whose signed answer `operator_message` does not match, or an
       unreachable hub, keeps the row refused.
 
 ### Tests
 
 - Unit:
-  - [ ] Target detection, cache keys, stamp, status and waiver in
+  - [x] Target detection, cache keys, stamp, status and waiver in
         `tests/test_code_review.py`.
-  - [ ] The hook handler in `tests/test_hooks.py`.
+  - [x] The hook handler in `tests/test_hooks.py`.
 - Integration:
-  - [ ] `operator.py add --check pushed:` through `hooks.py pre-bash` on a
+  - [x] `operator.py add --check pushed:` through `hooks.py pre-bash` on a
         fixture repository: refused without a stamp, allowed with a clean
         one, allowed with a verified waiver.
-  - [ ] A run on a fixture with a planted high finding ends `blocked`; the
+  - [x] A run on a fixture with a planted high finding ends `blocked`; the
         same run again starts no lens.
 - E2E:
-  - [ ] Hub e2e: the waiver decision card is signed with the virtual
+  - [x] Hub e2e: the waiver decision card is signed with the virtual
         passkey, `review.py waive` records it and the hook then allows the
         row.

@@ -1,0 +1,42 @@
+.cloud-board { display: flex; flex: none; flex-direction: column; max-height: max(31vh, 14rem); padding: var(--sp-1) var(--sp-3); font-size: var(--fs-sm); }
+.cloud-bar { display: flex; flex: none; align-items: flex-start; gap: var(--sp-2); }
+.cloud-head { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-2); min-width: 0; min-height: 28px; padding: 0; border: 0; background: none; color: var(--muted); text-align: left; cursor: pointer; }
+.cloud-head:disabled { cursor: default; }
+.cloud-head strong { color: var(--text); }
+.cloud-board .pill::before { content: none; }
+.cloud-tree { display: flex; flex-direction: column; min-height: 0; overscroll-behavior: contain; }
+.cloud-tree > * { flex: none; }
+.cloud-notes { display: flex; flex-wrap: wrap; gap: 2px var(--sp-5); margin: 0; padding: 2px 0; color: var(--muted); list-style: none; }
+.cloud-notes li { display: inline-flex; align-items: flex-start; gap: 5px; min-width: 0; overflow-wrap: anywhere; }
+.cloud-notes li .bi { flex: none; margin-top: 3px; }
+.cloud-board [data-tone="warn"]:not(.pill) { color: var(--warn); }
+.cloud-board [data-tone="ok"]:not(.pill) { color: var(--ok); }
+.cloud-owners { margin: 0; padding: 0 0 var(--sp-1); columns: 36rem 2; column-gap: var(--sp-5); list-style: none; }
+.cloud-owners > li { break-inside: avoid; }
+.cloud-owner { display: flex; align-items: center; gap: 6px; padding-top: var(--sp-1); }
+.cloud-lanes, .cloud-subs, .cloud-talk { margin: 0; padding: 0; list-style: none; }
+.cloud-lane { margin-left: 6px; padding: 2px 0 2px 10px; border-left: 1px solid var(--line); }
+.cloud-lane[data-state="not started"] { display: inline-block; max-width: calc(100% - 6px); vertical-align: top; }
+.cloud-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-3); padding-left: var(--sp-5); }
+.cloud-row a, .cloud-question a { color: var(--accent); }
+.cloud-topic, .cloud-state, .cloud-life > span, .cloud-talk li { display: inline-flex; align-items: center; gap: 5px; }
+.cloud-topic { margin-left: calc(-1 * var(--sp-5)); }
+.cloud-state { color: var(--muted); white-space: nowrap; }
+.cloud-doing { flex: 1 1 12rem; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cloud-life { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0 var(--sp-3); margin-left: auto; color: var(--muted); }
+.cloud-life > * { white-space: nowrap; }
+.cloud-question { display: flex; flex-wrap: wrap; align-items: center; gap: 2px var(--sp-3); margin: 2px 0 2px var(--sp-5); overflow-wrap: anywhere; }
+.cloud-way { color: var(--muted); }
+.cloud-subs { display: flex; flex-wrap: wrap; gap: 0 var(--sp-3); margin-left: var(--sp-5); color: var(--muted); }
+.cloud-subs li { display: inline-flex; align-items: center; gap: 4px; min-width: 0; overflow-wrap: anywhere; }
+.cloud-details { margin: 2px 0 var(--sp-1) var(--sp-5); }
+.cloud-talk li { display: flex; }
+.cloud-board[hidden], .cloud-board [hidden] { display: none; }
+@media (max-width: 640px) { .cloud-calm { order: 1; } }
+.spawn > .ancestry-frame.data-scroll { max-height: calc((100dvh - var(--head) - var(--dock) - var(--cloud, 0px) - 10rem) / 2); overflow-y: auto; overscroll-behavior: contain; }
+svg .node.k-cloud circle { fill: var(--panel); stroke: var(--violet); }
+svg .node.k-cloud[data-state="not started"] { opacity: .65; }
+svg .node.k-cloud:is([data-state="needs you"], [data-state="silent"]) circle { fill: var(--warn-soft); stroke: var(--warn); }
+svg .node.k-cloud:is(:hover, :focus-visible) circle { stroke: var(--accent); stroke-width: 3; }
+svg .cloud-sign { fill: var(--text); pointer-events: none; }
+svg .cloud-line { stroke: var(--violet); stroke-width: 1.5; opacity: .45; }

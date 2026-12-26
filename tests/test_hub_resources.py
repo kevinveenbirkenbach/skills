@@ -7,7 +7,7 @@ import time
 import unittest
 
 from hub_case import HubCase
-from hub_support import HUB, NAV, PLAN
+from hub_support import HUB, NAV, PLAN, QUEUE_PAGES
 
 MODULE = HUB / "templates" / "resources.js"
 PAGE = HUB / "templates" / "page-resources.js"
@@ -131,6 +131,7 @@ const Shortcuts = require(require("path").join(require("path").dirname(process.a
 const AccountState = require(require("path").join(require("path").dirname(process.argv[1]), "accountstate.js"));
 const AccountCalendar = require(require("path").join(require("path").dirname(process.argv[1]), "accountcalendar.js"));
 const QueueTab = require(require("path").join(require("path").dirname(process.argv[1]), "queuetab.js"));
+const SignItems = require(require("path").join(require("path").dirname(process.argv[1]), "signitems.js"));
 const code = process.argv.slice(3, -1).map((path) => fs.readFileSync(path, "utf8")).join("\\n");
 const T = Number(process.argv[process.argv.length - 1]);
 @FIXTURE@
@@ -169,7 +170,7 @@ const opened = [];
 const proofs = [null, {proof: "signed"}];
 const context = {
   Funnel: {section: () => () => null, flipped: () => new Set(), hideColumns: () => null}, drawHome: () => null,
-  Resources, Plan, Limits, Shortcuts, AccountState, AccountCalendar, QueueTab, h, s: h, icon, DAY: 86400, ui: {preset: 86400, from: null, to: null, asOf: null, offline: false},
+  Resources, Plan, Limits, Shortcuts, AccountState, AccountCalendar, QueueTab, QueueClock: require(require("path").join(require("path").dirname(process.argv[1]), "queueclock.js")), SignItems, h, s: h, icon, DAY: 86400, ui: {preset: 86400, from: null, to: null, asOf: null, offline: false},
   agentLink: (name) => make("button", {class: "agent-link", "data-link": name, on: {click: () => opened.push(["agent", name])}}, [name]),
   taskSheet: (id) => opened.push(["task", id]),
   proofFor: async (items, label) => {
@@ -178,17 +179,19 @@ const context = {
   },
   sendJson: async (url, body) => {
     opened.push(["send", url, body]);
-    return {ok: true};
+    return {ok: true, data: {jobs: ["runner-1"], status: "queued"}};
   },
   toast: () => null, fail: () => [], load: async () => opened.push(["load"]),
   state: {tasks, now: T + 6000, queue_jobs: [{id: "quality-high-1002", status: "waiting", override: false}, {id: "deploy-1003", status: "active", override: false}]}, settings: {estimation: "none", forecast: false, accounts: {show: "used", chip: false, view: "table", span: "month"}}, setTimeout, clearTimeout,
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   iconBtn: (name, label, cls, run, hint) => make("button", {title: hint, "aria-label": label}, [icon(name)]), caret: () => icon("bi-caret-down-fill"),
   boxHead: (label, cls, ...children) => make("div", {class: "box-head", "aria-label": label}, children),
+  PageBar: {tools: (page, node) => node, hidden: (page, node) => node},
   fixed: (value) => value.toFixed(1), dash: (value) => (value === null ? "–" : value), absolute: {format: () => "d"}, clock: {format: () => "c"}, stampOf: (t) => new Date(t * 1000),
   revealed: (text) => String(text), counter: (value) => make("span", {class: "count"}, [String(value)]), openSheet: (title, body, wide) => sheets.push({title, body, wide}),
   stored: (key, fallback) => fallback, keep: () => true,
-  window: {setTimeout: (run) => run(), setInterval: () => 1, addEventListener: () => null},
+  metricCard: () => ({card: make("section", {class: "res-metric", hidden: true}, []), button: make("button", {class: "res-metric-open"}, [])}), drawMetricCard: () => null,
+  window: {setTimeout: (run, ms) => (ms ? 0 : run()), clearTimeout: () => null, setInterval: () => 1, addEventListener: () => null},
   document: {
     hidden: false, activeElement: null, createElement: (tag) => make(tag, {}, []), getElementById: (name) => (name === "view" ? {textContent: JSON.stringify(view)} : null),
     querySelectorAll: (selector) => (selector === ".legend-chip" ? walk(context.screen, []).filter((node) => has(node, "legend-chip")) : []),
@@ -288,12 +291,10 @@ const sheetOf = ({title, body, wide}) => {
   const bar = walk(context.screen, []).find((node) => has(node, "toolbar"));
   const kinds = ["res-switcher", "res-panels-menu", "res-view-menu", "res-limits-menu"];
   const hardware = walk(context.screen, []).find((node) => has(node, "res-hardware"));
-  const limitsMenu = walk(context.screen, []).find((node) => has(node, "res-limits-menu"));
-  normal.limitsMenu = {
+  normal.readOnly = {
     toolbar: bar.children.map((node) => kinds.find((name) => has(node, name))).filter(Boolean),
-    inHardware: walk(hardware, []).filter((node) => has(node, "limit-metrics") || has(node, "res-limits-menu") || node.attrs["aria-label"] === "Limit lines").length,
-    sections: walk(limitsMenu, []).filter((node) => node.tag === "h3" || node.attrs.id === "limits-open").map((node) => (node.tag === "h3" ? textOf(node) : "Matrix…")),
-    metrics: walk(limitsMenu, []).filter((node) => has(node, "limit-metric")).map((node) => [textOf(node), node.attrs.title]),
+    limitsMenu: walk(context.screen, []).filter((node) => has(node, "res-limits-menu") || has(node, "limit-metric") || has(node, "limit-tools") || node.attrs.id === "limits-open").length,
+    sliders: walk(hardware, []).filter((node) => node.attrs.role === "slider" || ["input", "select", "textarea"].includes(node.tag)).length,
     chips: walk(hardware, []).filter((node) => has(node, "legend-chip")).map((node) => [node.attrs["data-chip"], node.attrs.title]),
     plot: walk(hardware, []).filter((node) => has(node, "res-plot")).map((node) => [Object.hasOwn(node.attrs, "data-limits-menu"), Boolean(node.listeners.contextmenu)]),
   };
@@ -477,7 +478,7 @@ def chips(entries: list[list[str]], path: str, hidden: set[str]) -> list[list[st
 class TestResourcesPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "github.js", "page-github.js", "page-resources.js", "page-queue.js", "page-limits.js", "page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-usage.js", "page-account-bar.js")]
+        sources = [str(HUB / "templates" / name) for name in ("view-store.js", "legend-chips.js", "github.js", "page-github.js", "page-resources.js", "thermaltrack.js", *QUEUE_PAGES, "page-limits.js", "page-limits-leaf.js", "page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-usage.js", "page-account-bar.js")]
         done = subprocess.run(["node", "-e", PAGE_PROBE, str(MODULE), str(PLAN), *sources, str(T)], capture_output=True, text=True, timeout=60, check=False)
         if done.returncode != 0:
             raise AssertionError(done.stderr[-2000:])
@@ -486,8 +487,8 @@ class TestResourcesPage(unittest.TestCase):
     def test_normal_mode_draws_exactly_a_hardware_and_a_tokens_chart_on_one_time_axis(self):
         found = self.found["normal"]
         self.assertEqual(found["count"], "8")
-        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
-        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", False], ["resources-tokens", False], ["resources-combined", True], ["resources-thermal", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", True, False], ["tokens", True, False], ["combined", False, False], ["thermal", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
         self.assertIn("No account yet", found["accounts"])
         axis = [str(T - 600), str(T + 6000)]
         self.assertEqual(found["charts"], [["hardware", *axis], ["tokens", *axis]])
@@ -499,7 +500,7 @@ class TestResourcesPage(unittest.TestCase):
         self.assertEqual(found["bars"], [["Stage", T, False], ["Skills", T, False], ["Stage", T + 3600, False]])
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS, "resources.hidden", set()))
         self.assertEqual(found["switches"], [["tokens", "false"]])
-        names = [("Hardware: disks, CPU, RAM, swap, GPU and VRAM", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart"), ("GitHub", "bi-github")]
+        names = [("Hardware: disks, CPU, RAM, swap, GPU, VRAM, CPU temperature, clock and throughput", "bi-cpu"), ("Tokens per agent", "bi-coin"), ("Hardware, tokens and burnup", "bi-layers"), ("Thermal track: package and core temperatures, the queue's step limits, its step and the fan stage, with their starts over the range", "bi-thermometer-half"), ("Accounts", "bi-person-badge"), ("Usage", "bi-pie-chart"), ("GitHub", "bi-github")]
         self.assertEqual(found["titles"], [[name, name, icon] for name, icon in names])
 
     def test_blocked_and_hung_marks_sit_in_lanes_of_their_own_and_name_head_wait_reason_and_ids(self):
@@ -524,7 +525,7 @@ class TestResourcesPage(unittest.TestCase):
         self.assertEqual(alone, {"title": "Suspect hung: test-1001", "wide": False, "heads": [], "hung": ["test-1001"], "counts": ["0", "1"], "owners": [["", "span", "no task named", None]]})
 
     def test_skip_queue_is_the_start_now_override_a_canceled_passkey_sends_nothing_and_agent_and_task_open_their_popups(self):
-        items = [{"kind": "queue", "argv": ["override", QH]}]
+        items = [{"kind": "queue", "argv": ["override", QH, "--mode", "flexible"]}]
         asked = [["stopped"], ["passkey", f"Skip queue {QH}", items]]
         skip = self.found["normal"]["skip"]
         self.assertEqual(skip["canceled"], asked)
@@ -543,7 +544,7 @@ class TestResourcesPage(unittest.TestCase):
 
     def test_the_panels_menu_shows_the_combined_chart_with_every_series_switched_on_instead_of_both(self):
         found = self.found["combined"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-thermal", True], ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
         self.assertEqual(found["charts"], [["combined", str(T - 600), str(T + 6000)]])
         self.assertEqual(found["lines"], LINES)
         self.assertEqual(found["sums"], [["Stage", [0, 10, 510]], ["Skills", [0, 375, 375]]])
@@ -553,12 +554,12 @@ class TestResourcesPage(unittest.TestCase):
         self.assertAlmostEqual(done_last, 200 / 3)
         burn = [["burn:done", "Done 67 %"], ["burn:scope", "Scope 100 %"]]
         self.assertEqual(found["chips"], chips(HARDWARE_CHIPS + AGENT_CHIPS + burn, "resources.combinedHidden", set()))
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, False], ["thermal", False, False], ["accounts", True, False], ["usage", False, False], ["github", False, False]])
 
     def test_the_last_checked_panel_cannot_be_switched_off(self):
         found = self.found["last"]
-        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
-        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["accounts", False, False], ["usage", False, False], ["github", False, False]])
+        self.assertEqual(found["panels"], [["resources-hardware", True], ["resources-tokens", True], ["resources-combined", False], ["resources-thermal", True], ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
+        self.assertEqual(found["picks"], [["hardware", False, False], ["tokens", False, False], ["combined", True, True], ["thermal", False, False], ["accounts", False, False], ["usage", False, False], ["github", False, False]])
 
     def test_each_combined_series_is_deselectable_and_every_switch_is_stored_in_one_patch(self):
         found = self.found["deselected"]
@@ -569,19 +570,20 @@ class TestResourcesPage(unittest.TestCase):
         changes = {f"resources.{key}": value for key, value in stored.items() if key != "overview"}
         self.assertEqual(self.found["fetched"], ["/api/resources?from=1", "/api/accounts", ["PATCH", "/api/view", changes]])
 
-    def test_the_limits_menu_sits_in_the_toolbar_after_view_and_its_metrics_and_the_chips_name_what_they_measure(self):
-        found = self.found["normal"]["limitsMenu"]
-        self.assertEqual(found["toolbar"], ["res-switcher", "res-panels-menu", "res-view-menu", "res-limits-menu"])
-        self.assertEqual(found["inHardware"], 0)
-        self.assertEqual(found["sections"], ["Metric", "Lines", "Profile", "Matrix…"])
-        names = ["CPU", "RAM", "Swap", "Disk", "PSI"]
-        self.assertEqual([name for name, _ in found["metrics"]], names)
-        self.assertTrue(all(title.startswith(f"{name}: ") for name, title in found["metrics"]), found["metrics"])
+    def test_resources_shows_no_limits_menu_nor_slider_and_the_chips_name_what_they_measure(self):
+        found = self.found["normal"]["readOnly"]
+        self.assertEqual(found["toolbar"], ["res-switcher", "res-panels-menu", "res-view-menu"])
+        self.assertEqual((found["limitsMenu"], found["sliders"]), (0, 0))
         chips = dict(found["chips"])
-        self.assertEqual({chip: chips[chip].split(". ", 1)[1].split(":")[0] for chip in ("disk:/", "disk:/mnt", "host:CPU", "host:RAM", "host:Swap")}, {"disk:/": "Disk", "disk:/mnt": "Disk", "host:CPU": "CPU", "host:RAM": "RAM", "host:Swap": "Swap"})
-        self.assertEqual(chips["host:CPU"], f"CPU 10 %: shown, press to hide. {found['metrics'][0][1]}")
+        named = ("disk:/", "disk:/mnt", "host:CPU", "host:RAM", "host:Swap")
+        measured = {chip: chips[chip].split(". ", 1)[1].split(": ", 1) for chip in named}
+        self.assertEqual({chip: name for chip, (name, _) in measured.items()}, {"disk:/": "Disk", "disk:/mnt": "Disk", "host:CPU": "CPU", "host:RAM": "RAM", "host:Swap": "Swap"})
+        self.assertTrue(chips["host:CPU"].startswith("CPU 10 %: shown, press to hide. CPU: "), chips["host:CPU"])
+        meanings = {name: meaning for name, meaning in measured.values()}
+        self.assertTrue(all(meanings.values()), meanings)
+        self.assertEqual(len(set(meanings.values())), len(meanings), meanings)
         self.assertNotIn(". ", chips[f"util:{GPU_ID}"])
-        self.assertEqual(found["plot"], [[True, False]])
+        self.assertEqual(found["plot"], [[False, False]])
 
     def test_overview_off_shows_one_picked_panel_the_buttons_and_arrows_step_with_wrap_and_an_unpick_moves_on(self):
         switcher = self.found["switcher"]
@@ -639,7 +641,7 @@ class TestHubResources(HubCase):
         self.write("tokens.jsonl", tokens)
         status, body = self.fetch(f"from={T + 60}&to={T + 120}")
         self.assertEqual(status, 200, body)
-        self.assertEqual(json.loads(body), {"since": T + 60, "until": T + 120, "samples": samples[1:3], "tokens": []})
+        self.assertEqual(json.loads(body), {"since": T + 60, "until": T + 120, "samples": samples[1:3], "tokens": [], "thermal": {"span": samples[2]["t"] - samples[1]["t"], "steps": {}, "fan": {}}})
         status, body = self.fetch(f"from={T - 1800}&to={T + 3600}")
         self.assertEqual(json.loads(body)["tokens"], tokens)
         self.assertEqual(json.loads(body)["samples"], samples)
@@ -655,15 +657,15 @@ class TestHubResources(HubCase):
         self.assertEqual(self.fetch("from=x")[0], 400)
 
     def test_the_page_carries_the_resources_tab_module_view_and_icons(self):
-        html = self.index()
+        html = self.loaded()
         self.assertIn(MODULE.read_text(encoding="utf-8").strip(), html)
         self.assertIn(PAGE.read_text(encoding="utf-8").strip(), html)
         self.assertIn(STYLE.read_text(encoding="utf-8").strip(), html)
         for name in ("speedometer2", "cpu", "coin", "layers", "graph-up-arrow", "hourglass-split", "sign-stop", "pause-circle", "moon", "question-circle"):
             with self.subTest(icon=name):
                 self.assertIn(f'<symbol id="bi-{name}"', html)
-        done = subprocess.run(["node", "-e", "const N = require(process.argv[1]); console.log(JSON.stringify([N.TABS.at(-1), N.ICONS.resources, N.route('#resources')]));", str(NAV)], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual(json.loads(done.stdout), [["resources", "Resources"], "bi-speedometer2", {"screen": "resources", "view": None, "redirect": None}])
+        done = subprocess.run(["node", "-e", "const N = require(process.argv[1]); console.log(JSON.stringify([N.TABS.find(([key]) => key === 'resources'), N.ICONS.resources, N.route('#resources')]));", str(NAV)], capture_output=True, text=True, timeout=60, check=True)
+        self.assertEqual(json.loads(done.stdout), [["resources", "Resources"], "bi-speedometer2", {"screen": "resources", "view": "overview", "redirect": "#resources/overview"}])
 
 
 if __name__ == "__main__":

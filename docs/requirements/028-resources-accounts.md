@@ -60,31 +60,31 @@ flowchart TD
 
 ### Store
 
-- [ ] Adding an account writes `accounts.json` with mode 0600; the skills
+- [x] Adding an account writes `accounts.json` with mode 0600; the skills
       repo stays clean; the radio and view store files hold no account
       email (grep).
-- [ ] The API refuses a bad email, weekday, time or a negative limit with
+- [x] The API refuses a bad email, weekday, time or a negative limit with
       400.
 
 ### Mapping and usage
 
-- [ ] The hook on a fixture `~/.claude.json` writes one mapping line with
+- [x] The hook on a fixture `~/.claude.json` writes one mapping line with
       session and email and no other field.
-- [ ] Fixture token rows of two mapped sessions give each account's used
+- [x] Fixture token rows of two mapped sessions give each account's used
       since reset, today and total equal to the fixture sums; remaining is
       limit minus used; without a limit it shows "—"; unmapped rows count
       as "unassigned".
-- [ ] Rows sort by next reset; the active account carries a marker.
+- [x] Rows sort by next reset; the active account carries a marker.
 
 ### Panel picker
 
-- [ ] The Panels menu hides and shows each panel; the last checked box
+- [x] The Panels menu hides and shows each panel; the last checked box
       cannot be unchecked; the choice survives a reload.
 
 ### Tests
 
-- [ ] Unit: validation, next-reset arithmetic across a DST change, usage
+- [x] Unit: validation, next-reset arithmetic across a DST change, usage
       aggregation, hook extraction.
-- [ ] Integration: accounts API and file mode; hook to mapping to usage.
-- [ ] E2E: add, edit and remove an account, the panel picker at 1920, 1366
+- [x] Integration: accounts API and file mode; hook to mapping to usage.
+- [x] E2E: add, edit and remove an account, the panel picker at 1920, 1366
       and 390; screenshots.

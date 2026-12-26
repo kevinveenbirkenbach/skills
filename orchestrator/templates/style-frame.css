@@ -1,0 +1,46 @@
+.top { --control-h: 32px; }
+.top > .operator-avatar { flex: none; display: inline-grid; place-items: center; width: var(--control-h); height: var(--control-h); margin-inline-start: 0; }
+.top > .operator-avatar .avatar { width: calc(var(--control-h) / 1.6); height: calc(var(--control-h) / 1.6); }
+.top > .tabs { flex: 1 1 auto; }
+.top > .tools { flex: none; flex-wrap: nowrap; }
+.top > .tools :is(.btn, .acc-chip, .menu > summary, .funnel > summary):not(.menu-box *) { box-sizing: border-box; block-size: var(--control-h); }
+.page-hidden { display: inline-flex; align-items: center; }
+.page-hidden[data-empty] { display: none; }
+.hidden-eye { display: inline-flex; align-items: center; gap: 2px; }
+.hidden-eye > .hidden-eye-count { min-inline-size: var(--control-h); padding-inline: var(--sp-1); font-variant-numeric: tabular-nums; font-weight: 650; }
+.hidden-eye > .hidden-eye-count[hidden] { display: none; }
+.hidden-eye > .hidden-eye-count[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent); }
+.hidden-eye[data-state="none"] > .hidden-eye-reset { color: var(--muted); cursor: default; }
+.hidden-eye > .hidden-eye-reset[aria-pressed="true"] { background: color-mix(in oklab, var(--accent) 16%, transparent); color: var(--accent); }
+.dock > .page-tools { display: flex; flex: 1 1 auto; align-items: center; min-width: 0; }
+.dock > .page-tools[data-empty] { flex: 1 1 0; }
+.dock > .page-tools > .box-head { position: static; z-index: auto; flex: 1 1 auto; min-width: 0; margin: 0; padding: 0; border: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.tool-more > .menu-box { justify-items: start; }
+.dock > .strip { display: flex; flex: 0 1 auto; align-items: center; justify-content: flex-end; gap: var(--sp-3); min-width: 0; margin-inline-start: auto; }
+.strip-fields { display: flex; align-items: center; justify-content: flex-start; gap: var(--sp-3); min-width: 0; }
+.strip-fields > *, .strip-fields > .rates > * { flex: none; }
+.strip-fields > .sky-note { display: block; flex: 0 1 auto; min-width: 4.5em; overflow: hidden; text-overflow: ellipsis; }
+.dock > .strip[data-tight]:not([data-crowded]), .strip[data-tight]:not([data-crowded]) > .strip-fields { flex: 1 1 auto; justify-content: safe flex-end; }
+.strip[data-tight] > .strip-fields > .sky-note { flex: 1 1 4.5em; width: 4.5em; max-width: max-content; }
+.strip-dot { display: none; flex: none; place-items: center; inline-size: var(--control-h); block-size: var(--control-h); padding: 0; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.strip-dot::before { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px var(--ok-soft); content: ""; }
+.strip:has(.updated.offline) .strip-dot::before { background: var(--bad); box-shadow: 0 0 0 3px var(--bad-soft); }
+.sheet-box.strip-sheet .strip-fields { flex-wrap: wrap; justify-content: flex-start; }
+.strip[data-crowded] > .strip-fields { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.strip[data-crowded] > .strip-fields > :not(#updated) { display: none; }
+.strip[data-crowded] > .strip-dot { display: inline-grid; }
+@media (max-width: 640px) {
+  .top { flex-wrap: wrap; row-gap: var(--sp-1); }
+  .top > .tabs { order: 3; flex-basis: 100%; }
+  .top > .tools { gap: 2px; margin-inline-start: auto; }
+  .dock > .page-tools > .box-head { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .dock > .page-tools > .box-head > * { flex: none; }
+  .dock > .page-tools > .box-head > :is(input[type="search"], .mic-line, .art-middle) { flex: 0 0 9rem; min-width: 9rem; }
+  .dock > .page-tools > .box-head > .mic-line > input { min-width: 0; }
+  .dock > .page-tools :is(.box-title, .tool-word, .task-count, .match-bar > .muted) { display: none; }
+  .dock > .strip > .strip-fields { display: none; }
+  .dock > .strip > .strip-dot { display: inline-grid; }
+  .dock .menu-box { max-height: calc(100dvh - var(--head) - var(--dock) - 12px); overflow: auto; }
+  .sheet:has(> .sheet-box.strip-sheet) { align-items: end; padding: 0; }
+  .sheet-box.strip-sheet { width: 100%; min-height: 0; border-radius: var(--radius) var(--radius) 0 0; }
+}

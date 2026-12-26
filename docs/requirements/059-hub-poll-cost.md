@@ -71,21 +71,21 @@ flowchart TD
 
 ### Server
 
-- [ ] Two `/api/state` calls on an unchanged `rasci.json` parse it once.
-- [ ] The state holds no `register` key and no radio row holds `speech`.
-- [ ] Two polls within the TTL share one build and one encoding.
-- [ ] `/api/events` with the current ETag answers 304 without a body.
+- [x] Two `/api/state` calls on an unchanged `rasci.json` parse it once.
+- [x] The state holds no `register` key and no radio row holds `speech`.
+- [x] Two polls within the TTL share one build and one encoding.
+- [x] `/api/events` with the current ETag answers 304 without a body.
 
 ### Page
 
-- [ ] A hidden tab draws no sky for 60 s; `visibilitychange` draws once.
-- [ ] Music level 0 stops the audio graph; a rise restarts it.
-- [ ] `drawStream` replaces no row when the shown ids are unchanged.
+- [x] A hidden tab draws no sky for 60 s; `visibilitychange` draws once.
+- [x] Music level 0 stops the audio graph; a rise restarts it.
+- [x] `drawStream` replaces no row when the shown ids are unchanged.
 
 ### Tests
 
-- [ ] Unit: the parse counter, the absent fields, the ETag and fake-timer
+- [x] Unit: the parse counter, the absent fields, the ETag and fake-timer
       page probes.
-- [ ] Integration: a `HubCase` state and events with and without changes.
-- [ ] E2E: Chromium at three widths: Stream keeps its rows across polls,
+- [x] Integration: a `HubCase` state and events with and without changes.
+- [x] E2E: Chromium at three widths: Stream keeps its rows across polls,
       a hidden tab stops the sky, the music stops at level 0.

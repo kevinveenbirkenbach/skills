@@ -18,6 +18,12 @@ nothing else waits, so that the top card is always one I must act on.
    motion. The moment an action card arrives it goes on top and the
    shuffle stops.
 4. Rejected: a separate waiting pile; hiding them by default.
+5. **Parked cards do not stop the shuffle** (operator 2026-12-17,
+   screenshot of a RUNNING card that stood still): a CLI-only card the
+   operator passed with D waits in the CLI and sits parked behind the deck
+   (`parkedLast`). It counts neither as an action card nor as a card of
+   the rotation, so the deck still shuffles its other cards while it waits
+   there; it stays last.
 
 ## Approach
 
@@ -43,17 +49,21 @@ flowchart TD
 
 ### Order
 
-- [ ] With one action card, one Release card and two QUEUED cards, the
+- [x] With one action card, one Release card and two QUEUED cards, the
       order is action, Release, then both QUEUED cards.
-- [ ] A new action card arriving while QUEUED cards are on top goes on
+- [x] A new action card arriving while QUEUED cards are on top goes on
       top.
 
 ### Shuffle
 
-- [ ] With only QUEUED/RUNNING cards, the top card changes within 10 s and
+- [x] With only QUEUED/RUNNING cards, the top card changes within 10 s and
       returns to the bottom; under reduced motion the order stays still.
-- [ ] Swipe and keys on a no-action card behave as today (no decision is
+- [x] Swipe and keys on a no-action card behave as today (no decision is
       sent for a QUEUED card).
+- [x] With a parked CLI-only card behind a QUEUED and a RUNNING card, the
+      top card still changes within 10 s and the parked card stays last;
+      one card beside a parked card does not shuffle
+      (`tests/test_hub_match_no_action.py`).
 
 ### Tests
 
@@ -62,5 +72,5 @@ flowchart TD
 - Integration:
   - n/a: order is client side.
 - E2E:
-  - [ ] A Match spec with QUEUED fixtures checks the order behind Release,
+  - [x] A Match spec with QUEUED fixtures checks the order behind Release,
         the shuffle and an arriving action card on top.

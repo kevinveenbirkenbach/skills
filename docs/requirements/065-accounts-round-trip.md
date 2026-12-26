@@ -85,56 +85,56 @@ flowchart TD
 
 ### Export
 
-- [ ] `GET /api/accounts/export?format=csv` on a fixture with two accounts
+- [x] `GET /api/accounts/export?format=csv` on a fixture with two accounts
       answers 200, `text/csv; charset=utf-8`, `Content-Disposition:
       attachment; filename="accounts-<date>.csv"`, `Cache-Control: no-store`,
       the header of decision 1 and one line per account; `format=tsv` the
       same with tabs and `text/tab-separated-values`; any other format 400.
-- [ ] A note `=HYPERLINK("x")` exports as `'=HYPERLINK("x")` and imports back
+- [x] A note `=HYPERLINK("x")` exports as `'=HYPERLINK("x")` and imports back
       as `=HYPERLINK("x")`.
-- [ ] Exporting the fixture and previewing that file gives every row
+- [x] Exporting the fixture and previewing that file gives every row
       `unchanged`.
-- [ ] The hub's state dir lists the same files before and after an export.
+- [x] The hub's state dir lists the same files before and after an export.
 
 ### Mapping
 
-- [ ] Headers `Provider,Email,Renewal,Next reset` (the table's labels) map
+- [x] Headers `Provider,Email,Renewal,Next reset` (the table's labels) map
       without any choice; unknown headers map nothing and the preview names
       provider, email, renewal and reset as missing.
-- [ ] Comma, semicolon and tab fixtures are each detected; a separator in
+- [x] Comma, semicolon and tab fixtures are each detected; a separator in
       the request wins over the detection.
-- [ ] `0`, `Sun`, `Sunday`, `So` and `Sonntag` all give day 0; `Mon 09:00`
+- [x] `0`, `Sun`, `Sunday`, `So` and `Sonntag` all give day 0; `Mon 09:00`
       in one column equals `Mon` and `09:00` in two; `7` and `Funday` are row
       errors naming the column.
-- [ ] Without optional columns a row gets resubscribe "", autorenew false,
+- [x] Without optional columns a row gets resubscribe "", autorenew false,
       limit null and note "".
-- [ ] A file over 256 KiB or 500 rows, or not UTF-8, answers 400 and parses
+- [x] A file over 256 KiB or 500 rows, or not UTF-8, answers 400 and parses
       nothing.
 
 ### Conflicts
 
-- [ ] Ledger `a@example.org`, file with `a@example.org` changed and
+- [x] Ledger `a@example.org`, file with `a@example.org` changed and
       `b@example.org`: preview shows a as `update` with its changed fields
       and choice `overwrite`, b as `new`.
-- [ ] Apply with `keep` for a leaves a unchanged and adds b; with
+- [x] Apply with `keep` for a leaves a unchanged and adds b; with
       `overwrite` it replaces a's fields and keeps a's id.
-- [ ] An account missing from the file still exists after apply.
-- [ ] Two rows with one email are both `error`.
+- [x] An account missing from the file still exists after apply.
+- [x] Two rows with one email are both `error`.
 
 ### Apply
 
-- [ ] Apply with an error row answers 400 and leaves `accounts.json`
+- [x] Apply with an error row answers 400 and leaves `accounts.json`
       byte-identical.
-- [ ] Apply after the ledger changed since the preview answers 409 and
+- [x] Apply after the ledger changed since the preview answers 409 and
       changes nothing.
-- [ ] After apply `accounts.json` keeps mode 0600.
+- [x] After apply `accounts.json` keeps mode 0600.
 
 ### Page
 
-- [ ] The Export menu's CSV and TSV items are links to
+- [x] The Export menu's CSV and TSV items are links to
       `/api/accounts/export?format=csv` and `?format=tsv` with a `download`
       attribute.
-- [ ] Picking a fixture file opens the mapping sheet with one preselected
+- [x] Picking a fixture file opens the mapping sheet with one preselected
       dropdown per field, the separator select and the preview table;
       changing a dropdown re-runs the preview; Apply is disabled while an
       error row exists; after apply the table shows the imported rows.
@@ -142,14 +142,14 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] `tests/test_hub_accounts_io.py`: export bytes, injection prefix
+  - [x] `tests/test_hub_accounts_io.py`: export bytes, injection prefix
         round trip, separator detection, header matching, weekday and time
         parsing, empty values, conflict classes, duplicate emails, limits,
         ledger digest.
 - Integration:
-  - [ ] Export, preview and apply through the HTTP handler on a temporary
+  - [x] Export, preview and apply through the HTTP handler on a temporary
         state dir: status codes, headers, file mode, atomic write, 409.
 - E2E:
-  - [ ] `tests/e2e/test_resources_accounts_e2e.py`: export links, import
+  - [x] `tests/e2e/test_resources_accounts_e2e.py`: export links, import
         with one dropdown changed, `keep` on one conflict, apply,
         screenshots at 1920, 1366 and 390.

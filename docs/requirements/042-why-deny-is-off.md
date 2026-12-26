@@ -41,14 +41,14 @@ flowchart TD
 
 ### Tooltip
 
-- [ ] In the deny sheet with channel Call and no recipient, the wrapper of
+- [x] In the deny sheet with channel Call and no recipient, the wrapper of
       the disabled Deny button has a `title` naming the missing recipient.
-- [ ] The button's `aria-describedby` points to an element with that text.
-- [ ] After a recipient is picked, Deny is enabled and the title no longer
+- [x] The button's `aria-describedby` points to an element with that text.
+- [x] After a recipient is picked, Deny is enabled and the title no longer
       names a missing recipient.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the three checks above.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the three checks above.

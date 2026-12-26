@@ -14,7 +14,9 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import HUB, RASCI, RUNNER, runner, signing, verifier
+from hub_support import HUB, RASCI, RUNNER_ONCE, FakeScripts, runner, signing, verifier
+from kvb_orchestrator import skill_scripts
+from radio_parts_support import reassembled
 
 pruning = runner.pruning
 TEMPLATES = HUB / "templates"
@@ -177,7 +179,7 @@ class TestPruneArgv(unittest.TestCase):
     def test_the_announcement_names_every_task_and_the_deadline_in_local_time_and_iso(self):
         deadline = NOW + 600
         local = datetime.datetime.fromtimestamp(deadline).astimezone()
-        argv = pruning.radio_argv(prune_items(["work/a", "work/b"], NOW, deadline)[0]["argv"])
+        argv = pruning.radio_argv(pruning.announcement(prune_items(["work/a", "work/b"], NOW, deadline)[0]["argv"]))
         self.assertEqual((argv[:2], argv[3:]), (["send", "security"], ["--session", "Operator"]))
         for part in (f"at {local:%H:%M}", local.isoformat(timespec="seconds"), "work/a, work/b", "3 days", "rasci.py keep <task>"):
             with self.subTest(part=part):
@@ -257,7 +259,7 @@ class TestHubPrune(PruneCase):
         self.assertEqual(self.runner_jobs(), [])
 
     def test_the_page_ships_the_prune_dialog_and_the_shared_dial(self):
-        html = self.index()
+        html = self.loaded()
         for marker in ("const Dial = ", "const Prune = ", "pruneControls(stale)", '"/api/prune"', 'name: "undo-dial"', 'name: "prune-dial"', 'id: "kanban-prune"'):
             with self.subTest(marker=marker):
                 self.assertIn(marker, html)
@@ -271,13 +273,14 @@ class TestRunnerPrune(PruneCase):
         self.radio = self.outside / "radio" / "radio.py"
         self.radio.parent.mkdir(parents=True)
         self.radio.write_text(FAKE_RADIO, encoding="utf-8")
+        self.radio.with_name("untrusted.py").write_bytes((FakeScripts.skills / skill_scripts.RADIO_UNTRUSTED).read_bytes())
 
     def flags(self) -> list[str]:
         return ["--radio", str(self.radio), "--rasci", str(RASCI), "--council", str(self.council)]
 
     def run_prune_runner(self, flags: list[str]) -> None:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
+        command = [sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "HOME": str(self.home)})
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -324,8 +327,8 @@ class TestRunnerPrune(PruneCase):
         self.run_prune_runner(self.flags())
         self.assertEqual(self.jobs(), [("announce", "done", 0), ("prune", "queued", None)])
         sent = [json.loads(line) for line in self.radio.with_suffix(".calls").read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(len(sent), 1)
-        self.assertEqual(sent[0], pruning.radio_argv(prune_items(["work/a", "work/b"], now - 100, deadline)[0]["argv"]))
+        self.assertEqual([(call[:2], call[3:]) for call in sent], [(["send", "security"], ["--session", "Operator"])])
+        self.assertIn(": work/a, work/b. Each had no register change for 3 days;", sent[0][2])
         self.assertEqual(self.statuses(), {"work/a": "queued", "work/b": "running", "work/c": "queued", "work/done": "done"})
         self.keep("work/b")
         time.sleep(max(0.0, deadline - time.time()) + 1)
@@ -336,8 +339,8 @@ class TestRunnerPrune(PruneCase):
         self.assertIn("stopped work/a", output)
         self.assertIn("kept work/b: changed at ", output)
 
-    def test_one_signature_prunes_300_tasks_through_the_hub_and_the_runner(self):
-        tasks = many_tasks(300)
+    def test_one_signature_prunes_tasks_whose_announcement_needs_parts_through_the_hub_and_the_runner(self):
+        tasks = many_tasks(self.httpd.hub.radio_untrusted().LIMIT // 8)
         (self.council / "rasci.json").write_text(json.dumps({task: register_row("queued") for task in tasks}), encoding="utf-8")
         now = int(time.time())
         deadline = now + 4
@@ -345,7 +348,8 @@ class TestRunnerPrune(PruneCase):
         self.run_prune_runner(self.flags())
         self.assertEqual(self.jobs(), [("announce", "done", 0), ("prune", "queued", None)])
         sent = [json.loads(line) for line in self.radio.with_suffix(".calls").read_text(encoding="utf-8").splitlines()]
-        self.assertEqual(sent, [pruning.radio_argv(prune_items(tasks, now - 100, deadline)[0]["argv"])])
+        self.assertEqual({(tuple(call[:2]), tuple(call[3:])) for call in sent}, {(("send", "security"), ("--session", "Operator"))})
+        self.assertIn(f": {', '.join(tasks)}. Each had", " ".join(reassembled([call[2] for call in sent])))
         time.sleep(max(0.0, deadline - time.time()) + 1)
         self.run_prune_runner(self.flags())
         self.assertEqual(self.jobs(), [("announce", "done", 0), ("prune", "done", 0)])

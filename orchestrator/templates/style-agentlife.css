@@ -1,0 +1,41 @@
+.agent-life {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 0 0 8px;
+  border-bottom: 1px solid var(--line, currentColor);
+  margin-bottom: 8px;
+}
+
+.agent-life-title {
+  font-weight: 600;
+  width: 100%;
+}
+
+.agent-life-custom {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.agent-life-custom[data-picked="true"] .agent-life-hours {
+  outline: 2px solid var(--accent, currentColor);
+}
+
+.agent-life-hours {
+  width: 5em;
+}
+
+.agent-life-silent {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  overflow-wrap: anywhere;
+}
+
+.cli-stamp {
+  white-space: nowrap;
+}

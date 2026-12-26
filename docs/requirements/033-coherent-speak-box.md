@@ -51,32 +51,33 @@ flowchart TD
 
 ### Frame
 
-- [ ] One frame element holds the channel row, the textarea and the footer;
-      the footer's children are Record, a spacer, the mic, the PTT split and
-      the MAYDAY toggle in this order.
-- [ ] Inside the frame the parts are divided by 1 px lines and draw no
+- [x] One frame element holds the channel row, the textarea and the footer;
+      the footer ends with the mic, the PTT split and the MAYDAY toggle in
+      this order; ~~Record and a spacer lead it~~ superseded by 129, 082
+      and 131 (Record and the spacer left the footer).
+- [x] Inside the frame the parts are divided by 1 px lines and draw no
       borders of their own.
 
 ### Labels
 
-- [ ] No visible "Speak" text in the box apart from the box or widget title.
-- [ ] No text of `CHANNEL_HINTS` (page-composer.js) reaches a `title`
+- [x] No visible "Speak" text in the box apart from the box or widget title.
+- [x] No text of `CHANNEL_HINTS` (page-composer.js) reaches a `title`
       attribute inside the composer.
 
 ### Fit
 
-- [ ] As a Home widget at every height from 3 to 8 rows and every width
+- [x] As a Home widget at every height from 3 to 8 rows and every width
       from 4 to 12 columns, the PTT split and the MAYDAY toggle lie fully
       inside the widget body.
 
 ### Behaviour
 
-- [ ] Hold-to-talk, the test menu and the MAYDAY confirmation pass the
+- [x] Hold-to-talk, the test menu and the MAYDAY confirmation pass the
       existing composer tests.
 
 ### Tests
 
-- [ ] Unit: the composer's DOM order and the absence of hint titles.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: Radio view and Home widget at 1920, 1366 and 390; geometry
+- [x] Unit: the composer's DOM order and the absence of hint titles.
+- [x] Integration: n/a: no server change.
+- [x] E2E: Radio view and Home widget at 1920, 1366 and 390; geometry
       probes; screenshots.

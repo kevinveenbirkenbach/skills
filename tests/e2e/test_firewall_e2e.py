@@ -5,6 +5,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,19 +19,14 @@ from hub_support import ASK, verifier
 from test_settings_writer import ORIGINAL
 from test_settings_writer import host as writer_host
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/firewall-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "firewall-shots")))
 SECRET = ORIGINAL["env"]["EXAMPLE_FLAG"]
 ASKED = ["Bash(make deploy:*)", "Bash(make clean:*)", "Bash(git push:*)"]
 SHOW = """(async () => {@HELPERS@
   await screenShown(8000);
-  const tabs = () => all('#main [role="tab"][data-tab]').map((node) => [node.dataset.tab, node.getAttribute("aria-selected"), document.getElementById(node.getAttribute("aria-controls")).hidden]);
+  const tabs = () => all("#main .controls-leaf").map((node) => node.dataset.leaf);
   const first = tabs();
-  document.querySelector('#main [role="tab"][data-tab="rules"]').click();
-  const sections = ["settings", "patterns", "groups", "sets"].map((id) => document.querySelector(`#main details[data-fold="${id}"]`));
-  const collapsed = sections.map((node) => Boolean(node) && !node.open);
-  sections.forEach((node) => {
-    node.open = true;
-  });
+  await controlsTab("rules/settings");
   const ready = await until(() => all("#main table.fw-table tbody[data-source]").length > 0, 10000);
   if (!ready) {
     return {error: text(document.getElementById("main"))};
@@ -48,32 +44,49 @@ SHOW = """(async () => {@HELPERS@
   chip("deny").click();
   const withoutDeny = {pressed: chip("deny").getAttribute("aria-pressed"), deny: rows().filter((node) => node.dataset.filter === "deny").length, rows: rows().length};
   chip("deny").click();
-  document.querySelector("#main [data-new-rule]").click();
+  const picked = tabs();
+  const restored = rows().length;
+  const heads = all('#main table.fw-table[aria-label="Firewall rules"] thead th').map(text);
+  const chips = all('#main [aria-label="Show rules"] button').map((node) => [node.dataset.filter, node.getAttribute("aria-pressed")]);
+  await controlsTab("rules/patterns");
+  const patterns = (await until(() => all('#main [aria-label="Never granted"] li').length, 8000)) ? (await pagedAll(() => all('#main [aria-label="Never granted"] li').map(text))).length : 0;
+  await controlsTab("rules/signed");
+  (await until(() => document.querySelector("#main [data-new-rule]"), 8000)).click();
   const sheet = await until(() => document.querySelector("#sheet .rule-form"), 4000);
   const targets = sheet ? all('select[aria-label="Applies to"] option', sheet).map(text) : null;
   document.querySelector("#sheet .sheet-head button").click();
-  const wrap = document.querySelector("#main .fw-table-wrap");
+  await controlsTab("rules/settings");
+  const wrap = await until(() => document.querySelector("#main .fw-table-wrap"), 8000);
   wrap.scrollIntoView({block: "start"});
   await sleep(100);
   return {
-    collapsed,
-    title: text(document.querySelector("#main .box-head h2.box-title")),
-    tabs: {first, picked: tabs()},
-    subs: all("#tabs .subtabs button").map(name),
+    title: text(document.querySelector("#page-tools .box-head h2.box-title")),
+    tabs: {first, picked},
+    subs: all("#tabs .tab-flyout:not([hidden]) button").map(name),
     sources,
     folded,
     opened,
     rows: shown,
     withoutDeny,
-    restored: rows().length,
-    heads: all('#main table.fw-table[aria-label="Firewall rules"] thead th').map(text),
-    chips: all('#main [aria-label="Show rules"] button').map((node) => [node.dataset.filter, node.getAttribute("aria-pressed")]),
-    patterns: all('#main [aria-label="Never granted"] li').length,
+    restored,
+    heads,
+    chips,
+    patterns,
     targets,
-    unlabelled: all("#main svg.bi").map(owned).filter((owner) => !owner || (!text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label")))).length,
+    unlabelled: all("#main svg.bi").filter((svg) => {
+      const owner = owned(svg);
+      return !owner || (!text(owner) && !((owner.getAttribute("title") || owner.getAttribute("data-tip")) && owner.getAttribute("aria-label")));
+    }).map((svg) => (owned(svg) || svg.parentElement).outerHTML.slice(0, 160)),
     secret: document.documentElement.innerHTML.includes("@SECRET@"),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
     scrolls: wrap.scrollWidth > wrap.clientWidth,
+    widths: (() => {
+      const chain = [];
+      for (let node = wrap; node && node !== document.body; node = node.parentElement) {
+        chain.push([node.tagName, node.className, node.getAttribute("role"), node.clientWidth, node.scrollWidth, getComputedStyle(node).overflowX]);
+      }
+      return chain;
+    })(),
   };
 })()"""
 SIGN = """(async () => {@HELPERS@
@@ -106,27 +119,29 @@ SIGN = """(async () => {@HELPERS@
 })()"""
 TOOLS = """(async () => {@HELPERS@
   await screenShown(8000);
+  await controlsTab("tools");
   const rowOf = (name) => document.querySelector(`#main .tool-row[data-tool="${name}"]`);
   const flip = async (name, staged) => {
-    rowOf(name).querySelector("input.switch").click();
-    return until(() => rowOf(name).hasAttribute("data-staged") === staged, 4000);
+    (await untilPaged(() => rowOf(name), 4000)).querySelector("input.switch").click();
+    return until(() => rowOf(name) && rowOf(name).hasAttribute("data-staged") === staged, 4000);
   };
   if (!await until(() => rowOf("blender"), 10000)) {
     return {error: text(document.getElementById("main"))};
   }
-  const rows = () => all("#main .tool-row").map((node) => [node.closest("[data-list]").dataset.list, node.dataset.tool, node.dataset.on, node.hasAttribute("data-staged")]);
+  const key = (row) => JSON.stringify(row);
+  const rows = async () => (await pagedAll(() => all("#main .tool-row").map((node) => [node.closest("[data-list]").dataset.list, node.dataset.tool, node.dataset.on, node.hasAttribute("data-staged")]))).sort((one, two) => (key(one) < key(two) ? -1 : 1));
   const bar = () => document.querySelector('#main .apply-bar[aria-label="Apply changes"]');
-  const found = {before: rows(), hidden: bar().hidden};
+  const found = {before: await rows(), hidden: bar().hidden};
   await flip("blender", true);
   await flip("caveman@caveman", true);
   await flip("caveman@caveman", false);
   await flip("enableArtifact", true);
-  found.staged = {rows: rows(), apply: text(bar().querySelector("button[data-apply]")), hidden: bar().hidden, list: all("li code", bar()).map(text)};
+  found.staged = {rows: await rows(), apply: text(bar().querySelector("button[data-apply]")), hidden: bar().hidden, list: all("li code", bar()).map(text)};
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
   found.unlabelled = all("#main input.switch").filter((node) => !node.getAttribute("aria-label")).length;
   if (!@SIGN@) {
     bar().querySelector('button[aria-label="Discard"]').click();
-    found.discarded = {hidden: bar().hidden, rows: rows()};
+    found.discarded = {hidden: bar().hidden, rows: await rows()};
     return found;
   }
   bar().querySelector("button[data-apply]").click();
@@ -140,7 +155,7 @@ TOOLS = """(async () => {@HELPERS@
   document.querySelector('.sheet-box button[aria-label="Sign and apply"]').click();
   const done = await until(() => document.querySelector(".sheet-box [data-result]"), 30000);
   found.result = done ? done.dataset.result : null;
-  found.after = await until(() => rowOf("blender") && rowOf("blender").dataset.on === "false" && !rowOf("blender").hasAttribute("data-staged") && rows(), 15000);
+  found.after = (await until(() => rowOf("blender") && rowOf("blender").dataset.on === "false" && !rowOf("blender").hasAttribute("data-staged"), 15000)) ? await rows() : null;
   found.barAfter = bar().hidden;
   found.secret = document.documentElement.innerHTML.includes("fixture-secret");
   return found;
@@ -162,7 +177,8 @@ GROUP_RULE = """(async () => {@HELPERS@
   const setTake = () => setRow().querySelector('button[aria-label="Take over"]');
   const setState = () => ({label: text(setTarget().selectedOptions[0]), value: setTarget().value.split(":")[0], blocked: setTake().disabled, valid: setTarget().checkValidity()});
   const stage = async (entry) => {
-    const form = document.querySelector('#main form[aria-label="Stage a settings change"]');
+    await controlsTab("rules/settings");
+    const form = await until(() => document.querySelector('#main form[aria-label="Stage a settings change"]'), 8000);
     form.querySelector('input[aria-label="Entry"]').value = entry;
     form.requestSubmit();
     return until(() => all('#main [aria-label="Staged changes"] li').find((node) => node.dataset.staged === `add ${entry}`), 8000);
@@ -171,12 +187,18 @@ GROUP_RULE = """(async () => {@HELPERS@
     fold.open = true;
   });
   const openForm = async () => {
-    document.querySelector("#main [data-new-rule]").click();
+    await controlsTab("rules/signed");
+    (await until(() => document.querySelector("#main [data-new-rule]"), 8000)).click();
     return until(() => document.querySelector("#sheet .rule-form"), 8000);
   };
+  const setsLeaf = async () => {
+    await controlsTab("rules/sets");
+    return until(setRow, 8000);
+  };
   await screenShown(8000);
+  const landed = location.hash;
+  await controlsTab("rules/groups");
   await until(() => document.querySelector('#main form[aria-label="New agent group"]'), 10000);
-  unfold();
   const group = document.querySelector('#main form[aria-label="New agent group"]');
   group.querySelector('input[aria-label="Group name"]').value = "builders";
   for (const box of group.querySelectorAll('[aria-label="Members"] input[type="checkbox"]')) {
@@ -184,6 +206,7 @@ GROUP_RULE = """(async () => {@HELPERS@
   }
   group.requestSubmit();
   const row = await until(() => document.querySelector('#main [data-group="builders"]'), 8000);
+  const named = {group: text(document.querySelector('#main [data-group="builders"] strong')), members: text(document.querySelector('#main [data-group="builders"] .muted'))};
   const rules = await openForm();
   const target = rules.querySelector('select[aria-label="Applies to"]');
   const choice = await until(() => [...target.options].find((option) => option.value.startsWith("group:")), 8000);
@@ -198,8 +221,9 @@ GROUP_RULE = """(async () => {@HELPERS@
   unfold();
   const hits = await until(() => ruleRow() && text(ruleRow().querySelector(".hub-rule-count")), 8000);
   const closed = await until(() => !document.querySelector("#sheet .rule-form"), 2000);
-  const found = {group: text(document.querySelector('#main [data-group="builders"] strong')), members: text(document.querySelector('#main [data-group="builders"] .muted')), pills: all("#main li.hub-rule [data-agents]").map(text), found: Boolean(pill), hits, sheet: !closed, toasts: all("#toasts .toast").map(text)};
-  const sets = document.querySelector('#main form[aria-label="New rule set"]');
+  const found = {landed, ...named, pills: all("#main li.hub-rule [data-agents]").map(text), found: Boolean(pill), hits, sheet: !closed, toasts: all("#toasts .toast").map(text)};
+  await controlsTab("rules/sets");
+  const sets = await until(() => document.querySelector('#main form[aria-label="New rule set"]'), 8000);
   sets.querySelector('input[aria-label="Set name"]').value = "ci";
   for (const box of sets.querySelectorAll('[aria-label="Rules"] input[type="checkbox"]')) {
     box.checked = box.closest("label").textContent.includes("make e2e");
@@ -211,10 +235,11 @@ GROUP_RULE = """(async () => {@HELPERS@
   found.fresh = setState();
   choose(setTarget(), groupValue(setTarget()));
   await stage("Bash(make e2e:*)");
+  await setsLeaf();
   found.kept = setState();
   setTake().click();
   found.taken = await until(() => all("#toasts .toast").map(text).find((line) => line.startsWith("ci:")), 15000);
-  found.reloaded = await until(() => setRow() && setTarget().value.startsWith("group:") && document.querySelector("#main .hub-rule-list") && setState(), 8000);
+  found.reloaded = await until(() => setRow() && setTarget().value.startsWith("group:") && setState(), 8000);
   const form = await openForm();
   const picker = form.querySelector('select[aria-label="Applies to"]');
   const sign = form.querySelector("[data-sign]");
@@ -226,16 +251,20 @@ GROUP_RULE = """(async () => {@HELPERS@
     sent.push(String(url));
     return fetched(url, options);
   };
-  document.querySelector('#main [data-group="builders"] button[aria-label="Delete group"]').click();
+  await controlsTab("rules/groups");
+  (await until(() => document.querySelector('#main [data-group="builders"] button[aria-label="Delete group"]'), 8000)).click();
   await until(() => picker.value === "gone" || !picker.isConnected, 8000);
   found.gone = {connected: picker.isConnected, value: picker.value, label: text(picker.selectedOptions[0]), valid: picker.checkValidity(), blocked: sign.disabled, groups: [...picker.options].filter((option) => option.value.startsWith("group:")).length};
   await stage("Bash(make e2e-again:*)");
+  await setsLeaf();
   found.setGone = setState();
   setTake().click();
   await sleep(500);
-  found.sent = sent.filter((url) => url.startsWith("/api/rules") && url !== "/api/rules/match");
+  found.sent = sent.filter((url) => url.startsWith("/api/rules") && !["/api/rules/match", "/api/rules/claude"].includes(url));
   choose(picker, "all");
   found.again = {value: picker.value, valid: picker.checkValidity(), blocked: sign.disabled, options: [...picker.options].map((option) => option.value).includes("gone")};
+  await controlsTab("rules/signed");
+  await until(ruleRow, 8000);
   const toggle = () => ruleRow().querySelector("input.switch");
   toggle().click();
   found.off = Boolean(await until(() => ruleRow() && ruleRow().dataset.on === "false" && !toggle().checked, 8000));
@@ -299,7 +328,7 @@ class TestFirewallE2E(HubCase):
         steps = []
         for index, (width, height) in enumerate(base.WIDTHS):
             values = {"SECRET": SECRET, "FILE": str(self.settings), "ENTRY": f"Bash(make lint-{width}:*)", "REMOVE": "true" if index == 0 else "false"}
-            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(SHOW, values), "shot": str(OUT / f"chromium-{width}-firewall.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(SHOW, values), "shot": str(OUT / f"chromium-{width}-firewall.png")})
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SIGN, values), "shot": str(OUT / f"chromium-{width}-firewall-signed.png")})
         data = self.drive(steps, authenticator)
         (OUT / "chromium-firewall.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -309,8 +338,7 @@ class TestFirewallE2E(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", shown, shown)
                 self.assertEqual((shown["title"], shown["subs"]), ("Controls", base.SUBS))
-                self.assertEqual(shown["tabs"], {"first": [["tools", "true", False], ["rules", "false", True], ["schedules", "false", True], ["queue", "false", True]], "picked": [["tools", "false", True], ["rules", "true", False], ["schedules", "false", True], ["queue", "false", True]]})
-                self.assertEqual(shown["collapsed"], [True] * 4)
+                self.assertEqual(shown["tabs"], {"first": ["overview"], "picked": ["rules/settings"]})
                 self.assertEqual(shown["sources"], [str(self.settings)])
                 self.assertEqual(shown["folded"], {"expanded": ["false"], "rows": 0})
                 self.assertEqual(shown["opened"], ["true"])
@@ -333,8 +361,8 @@ class TestFirewallE2E(HubCase):
                 self.assertEqual(shown["restored"], len(rows))
                 self.assertGreater(shown["patterns"], 5)
                 self.assertEqual(shown["targets"], ["All agents", "Agent Skills", "Agent Stage"])
-                self.assertEqual((shown["unlabelled"], shown["secret"], shown["wide"]), (0, False, False))
-                self.assertEqual(shown["scrolls"], width < 600)
+                self.assertEqual((shown["unlabelled"], shown["secret"], shown["wide"]), ([], False, False))
+                self.assertEqual(shown["scrolls"], width < 600, shown["widths"])
                 self.assertNotIn("error", signed, signed)
                 self.assertTrue(any(line.startswith("+") and f'"Bash(make lint-{width}:*)"' in line for line in signed["added"]), signed["added"])
                 self.assertEqual(any("git status" in line for line in signed["removed"]), index == 0)
@@ -355,7 +383,7 @@ class TestFirewallE2E(HubCase):
         verifier.write_private(self.spool / "view.json", self.writer.view())
         authenticator = self.authenticator()
         self.beside(self.host_unit)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(TOOLS, {"SIGN": "true" if width == 390 else "false"}), "shot": str(OUT / f"chromium-{width}-controls-tools.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(TOOLS, {"SIGN": "true" if width == 390 else "false"}), "shot": str(OUT / f"chromium-{width}-controls-tools.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, authenticator)
         (OUT / "chromium-controls-tools.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -378,12 +406,13 @@ class TestFirewallE2E(HubCase):
 
     def test_chromium_names_a_group_and_signs_a_rule_for_it(self):
         authenticator = self.authenticator()
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}#stream/rules", "wait": 1500, "probe": probe(GROUP_RULE, {}), "shot": str(OUT / "chromium-1366-firewall-group-rule.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}#rules/rules", "wait": 1500, "probe": probe(GROUP_RULE, {}), "shot": str(OUT / "chromium-1366-firewall-group-rule.png")}]
         data = self.drive(steps, authenticator)
         (OUT / "chromium-firewall-group.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)
+        self.assertEqual(found["landed"], "#rules/rules/signed")
         self.assertEqual((found["group"], found["members"], found["found"], found["hits"], found["sheet"]), ("builders", "Skills, Stage", True, "0 of the last 0 asks", False), found)
         stored = [rule for rule in self.httpd.hub.rules.listed() if rule["pattern"] == "make e2e"]
         self.assertEqual([(rule["agents"], rule["proof"]["payload"]["agents"]) for rule in stored], [(["s1", "s2"], ["s1", "s2"])] * 2)

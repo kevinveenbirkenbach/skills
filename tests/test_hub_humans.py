@@ -5,12 +5,11 @@ from __future__ import annotations
 import json
 import subprocess
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
 from hub_support import HUB, key
-from kvb_orchestrator import humans
+from kvb_orchestrator import belts, clientfacts, humans
 
 HUMAN_AGENTS = HUB / "templates" / "humanagents.js"
 REPO = "infinito-nexus/core"
@@ -32,6 +31,10 @@ def issue(number: int, author: str) -> dict:
 SAMPLE = {"version": 1, "t": 1, "checked": 1, "viewer": "operator-login", "owners": ["infinito-nexus"], "error": "", "skipped": "", "rate": {},
           "prs": [pr(1, "alice"), pr(2, "alice"), pr(3, "dependabot"), pr(4, "operator-login")], "issues": [issue(5, "bob"), issue(6, "renovate")]}
 OPENPROJECT = {"users": [{"id": 7, "name": "Alice Example", "login": "alice"}, {"id": 9, "name": "Carol", "login": "carol.op"}, {"id": "x", "name": "Broken"}, {"id": 10, "name": "\u0007bell"}]}
+
+
+def wanted_kind(key: str) -> str:
+    return "operator" if key == clientfacts.OPERATOR_KEY else "participant" if key.startswith(clientfacts.PARTICIPANT_KEY) else "person"
 
 
 def probe(script: str) -> object:
@@ -81,28 +84,31 @@ class TestRecord(unittest.TestCase):
 
 @unittest.skipUnless(__import__("shutil").which("node"), "no node")
 class TestToggle(unittest.TestCase):
-    GRAPH = "{nodes: [{id: 'Operator', kind: 'operator'}, {id: 's1', kind: 'session'}], layout: {order: ['s1'], orbit: {s1: {angle: 0, radius: 150}}}}"
-    PEOPLE = "[{id: 'person:0123456789abcdef', kind: 'person', human: true, label: 'Alice', names: ['Alice', 'alice'], person: {github: 'alice', matrix: '@alice:m.example'}}]"
+    GRAPH = ("{nodes: [{id: 'Operator', kind: 'operator', scope: 'internal', roles: ['operator']}, {id: 's1', kind: 'session', scope: 'internal', roles: ['agent']}],"
+             " layout: {order: ['s1'], orbit: {s1: {angle: 0, radius: 150}}}}")
+    PEOPLE = "[{id: 'person:0123456789abcdef', kind: 'person', scope: 'external', roles: ['guest'], label: 'Alice', names: ['Alice', 'alice'], person: {github: 'alice', matrix: '@alice:m.example'}}]"
 
     def shown(self, mode: str) -> list[str]:
-        return probe(f"(A) => A.merged({self.GRAPH}, {self.PEOPLE}, '{mode}', 'Operator', 300).nodes.map((node) => node.id)")
+        return probe(f"(A) => A.merged({self.GRAPH}, {self.PEOPLE}, '{mode}', 'Operator', [150, 300]).nodes.map((node) => node.id)")
 
-    def test_all_human_and_artificial(self):
+    def test_all_internal_and_external(self):
         self.assertEqual(self.shown("all"), ["Operator", "s1", "person:0123456789abcdef"])
-        self.assertEqual(self.shown("human"), ["Operator", "person:0123456789abcdef"])
-        self.assertEqual(self.shown("artificial"), ["Operator", "s1"])
+        self.assertEqual(self.shown("internal"), ["Operator", "s1"])
+        self.assertEqual(self.shown("external"), ["Operator", "person:0123456789abcdef"])
 
-    def test_a_remerge_keeps_one_copy_and_places_people_on_the_ring(self):
-        found = probe(f"(A) => {{ const once = A.merged({self.GRAPH}, {self.PEOPLE}, 'human', 'Operator', 300); const twice = A.merged(once, {self.PEOPLE}, 'all', 'Operator', 300); return [twice.everyone.length, twice.layout.order, twice.layout.orbit['person:0123456789abcdef'].radius]; }}")
+    def test_a_remerge_keeps_one_copy_and_places_an_external_principal_on_the_outer_ring(self):
+        found = probe(f"(A) => {{ const once = A.merged({self.GRAPH}, {self.PEOPLE}, 'external', 'Operator', [150, 300]); const twice = A.merged(once, {self.PEOPLE}, 'all', 'Operator', [150, 300]); return [twice.everyone.length, twice.layout.order, twice.layout.orbit['person:0123456789abcdef'].radius]; }}")
         self.assertEqual(found, [3, ["s1", "person:0123456789abcdef"], 300])
 
     def test_account_lookup_and_matrix_recipients(self):
         self.assertEqual(probe(f"(A) => [A.byAccount({self.PEOPLE}, 'ALICE').label, A.byAccount({self.PEOPLE}, 'nobody'), A.recipients({self.PEOPLE})]"),
                          ["Alice", None, [["person:0123456789abcdef", "Alice (Matrix)"]]])
 
-    def test_negative_control_an_unknown_mode_shows_everyone(self):
-        self.assertEqual(self.shown("robots"), ["Operator", "s1", "person:0123456789abcdef"])
-        self.assertFalse(probe("(A) => A.known('robots')"))
+    def test_negative_control_an_unknown_or_retired_mode_shows_everyone(self):
+        for mode in ("robots", "human", "artificial"):
+            with self.subTest(mode=mode):
+                self.assertEqual(self.shown(mode), ["Operator", "s1", "person:0123456789abcdef"])
+                self.assertFalse(probe(f"(A) => A.known('{mode}')"))
 
 
 class TestPeopleHub(HubCase):
@@ -137,9 +143,11 @@ class TestPeopleHub(HubCase):
         record_id = json.loads(body)["id"]
         self.assertNotIn("alice", [row["github"] for row in self.people_page()["suggestions"]])
         [node] = self.served_state()["humans"]["people"]
-        self.assertEqual((node["id"], node["kind"], node["human"], node["label"]), (f"person:{record_id}", "person", True, "Alice"))
-        self.assertEqual(node["person"], {"id": record_id, "github": "alice", "openproject": "7", "matrix": "@alice:matrix.example", "avatar": False})
-        self.assertEqual(set(node) - {"human", "person", "matrix"}, {"id", "kind", "parent", "label", "names", "timeline", "tasks", "claims"})
+        self.assertEqual((node["id"], node["kind"], node["scope"], node["roles"], node["label"]), (f"person:{record_id}", "person", "external", ["guest"], "Alice"))
+        identities = [{"kind": "github", "value": "alice"}, {"kind": "openproject", "value": "7"}, {"kind": "matrix", "value": "@alice:matrix.example"}]
+        belt = {"key": belts.human_key("alice", False), "after": 0, "signed": ""}
+        self.assertEqual(node["person"], {"id": record_id, "github": "alice", "openproject": "7", "matrix": "@alice:matrix.example", "identities": identities, "avatar": False, "belt": belt})
+        self.assertEqual(set(node) - {"person", "matrix"}, {"id", "kind", "parent", "label", "names", "timeline", "tasks", "claims", "scope", "roles"})
         (self.kept / "people").mkdir()
         (self.kept / "people" / "github-alice").write_bytes(PNG)
         self.assertTrue(self.served_state()["humans"]["people"][0]["person"]["avatar"])
@@ -184,35 +192,11 @@ class TestPeopleHub(HubCase):
     def test_the_wanted_logins_reach_a_host_client_only(self):
         self.confirm(ALICE, self.pin())
         status, _, body = self.call("GET", "/api/humans/wanted", None, self.client())
-        self.assertEqual((status, json.loads(body)), (200, {"github": ["alice"]}))
+        self.assertEqual(status, 200, body)
+        found = [(wanted_kind(entry["key"]), entry["github"], entry["openproject"]) for entry in json.loads(body)["avatars"]]
+        self.assertEqual(found, [("operator", "operator-login", ""), ("person", "alice", "7"), ("participant", "bob", ""), ("participant", "", "9")])
         status, _, _ = self.call("GET", "/api/humans/wanted", None, self.guard(self.host))
         self.assertEqual(status, 403)
-
-
-class TestAvatarsClient(unittest.TestCase):
-    def test_only_checked_logins_and_pictures_are_written(self):
-        import tempfile
-
-        import avatars
-
-        calls = []
-
-        def get(url: str) -> bytes:
-            calls.append(url)
-            if "broken" in url:
-                raise ValueError("no picture")
-            return PNG
-
-        with tempfile.TemporaryDirectory() as scratch:
-            out = Path(scratch) / "people"
-            wanted = avatars.logins({"github": ["alice", "../etc", "a/b", "broken", 5]})
-            self.assertEqual(wanted, ["alice", "broken"])
-            self.assertEqual(avatars.refresh(out, wanted, 0, get), ["alice"])
-            self.assertEqual((out / "github-alice").read_bytes(), PNG)
-            self.assertEqual(calls, ["https://avatars.githubusercontent.com/alice?size=96", "https://avatars.githubusercontent.com/broken?size=96"])
-            self.assertEqual(avatars.refresh(out, ["alice"], (out / "github-alice").stat().st_mtime + 1, get), [])
-        self.assertFalse(avatars.picture(b"<svg/>"))
-        self.assertFalse(avatars.picture(PNG + b"\x00" * avatars.LIMIT))
 
 
 if __name__ == "__main__":

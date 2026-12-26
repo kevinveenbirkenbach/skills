@@ -21,8 +21,10 @@ Environment:
     never written, printed or posted to the hub.
 
 Returns:
-    Runs on the host through kvb-orchestrator-matrix.timer. Posts the hub
-    whether Matrix is set up (/api/matrix/status). Without a token or a
+    Runs on the host through kvb-orchestrator-matrix.timer. Every POST to
+    the hub is signed by the paired host client key (client/hostkey.py);
+    without one it posts nothing. Posts the hub whether Matrix is set up
+    (/api/matrix/status). Without a token or a
     homeserver it refuses every queued message with that reason. Otherwise
     it claims every queued message the hub holds, sends it only when
     matrix_jobs.matrix_problem() accepts its item and a pinned passkey
@@ -47,6 +49,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import hostkey
 import hub_api
 import matrix_jobs
 import signing
@@ -65,6 +68,7 @@ FILTER = {"presence": {"not_types": ["*"]}, "account_data": {"types": ["m.direct
 NO_TOKEN = "Matrix is not set up: no access token in the keyring; store one with secret-tool store --label 'Orchestrator Matrix' service kvb-orchestrator account matrix"
 NO_SERVER = "Matrix is not set up: no https homeserver in {0}"
 REFUSED = "refused: no valid operator signature for this Matrix message"
+NO_HOST_KEY = "no host client key in the Secret Service yet: kvb-orchestrator-connections makes one and the operator pairs it in the account popup; the hub takes Matrix reports signed by it only"
 
 
 class MatrixError(Exception):
@@ -283,49 +287,51 @@ def load_state(path: Path, now: float) -> dict:
     return {"since": since if isinstance(since, str) else "", "floor": floor if isinstance(floor, int) else int(now * 1000)}
 
 
-def hub_call(base: str, path: str, payload: dict | None) -> dict:
-    headers = dict(hub_api.GUARD)
-    data = None
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(payload).encode()
-    return hub_api.call(urllib.request.Request(f"{base}{path}", data=data, headers=headers, method="GET" if payload is None else "POST"), hub_api.SLACK)
+def hub_call(base: str, key: hostkey.HostKey, path: str, payload: dict | None) -> dict:
+    """Args:
+        key: the paired host client key; it signs every POST, so the hub
+            takes a claim, report, status or reply from this host only.
+        payload: the JSON body, None for a GET.
+    """
+    if payload is None:
+        return hub_api.call(urllib.request.Request(f"{base}{path}", headers=dict(hub_api.GUARD), method="GET"), hub_api.SLACK)
+    return hub_api.call(hostkey.signed_request(base, key, "POST", path, payload, time.time()), hub_api.SLACK)
 
 
-def report(base: str, job_id: str, status: str, output: str) -> None:
+def report(base: str, key: hostkey.HostKey, job_id: str, status: str, output: str) -> None:
     try:
-        hub_call(base, f"/api/matrix/{job_id}/report", {"status": status, "output": output[:OUTPUT_LIMIT]})
+        hub_call(base, key, f"/api/matrix/{job_id}/report", {"status": status, "output": output[:OUTPUT_LIMIT]})
     except (OSError, ValueError, TypeError) as error:
         print(f"matrix: no report for {job_id}: {type(error).__name__}", file=sys.stderr)
 
 
-def claimed(base: str, job_id: str) -> dict | None:
+def claimed(base: str, key: hostkey.HostKey, job_id: str) -> dict | None:
     try:
-        return hub_call(base, f"/api/matrix/{job_id}/claim", {})
+        return hub_call(base, key, f"/api/matrix/{job_id}/claim", {})
     except urllib.error.HTTPError:
         return None
 
 
-def deliver(base: str, server: Homeserver | None, reason: str, trust: verifier.Trust, jobs: list[dict], me: str) -> dict[str, list[str]]:
+def deliver(base: str, key: hostkey.HostKey, server: Homeserver | None, reason: str, trust: verifier.Trust, jobs: list[dict], me: str) -> dict[str, list[str]]:
     """Returns:
         m.direct of me after every queued job got claimed and reported; {}
         without a homeserver, whose jobs are refused with reason.
     """
     direct = {} if server is None else direct_rooms(server, me)
     for job in jobs:
-        claim = claimed(base, job["id"])
+        claim = claimed(base, key, job["id"])
         if claim is None:
             continue
         refused = reason or refusal(claim, trust, time.time())
         if refused:
-            report(base, claim["id"], "refused", refused)
+            report(base, key, claim["id"], "refused", refused)
             continue
         try:
             event = send(server, room_for(server, me, claim["item"]["user"], direct), claim["id"], claim["item"]["text"])
         except MatrixError as error:
-            report(base, claim["id"], "failed", str(error))
+            report(base, key, claim["id"], "failed", str(error))
             continue
-        report(base, claim["id"], "sent", f"sent as {event}")
+        report(base, key, claim["id"], "sent", f"sent as {event}")
     return direct
 
 
@@ -342,18 +348,20 @@ def signed_in(server: Homeserver | None, reason: str) -> tuple[Homeserver | None
         return None, f"Matrix is not set up: the homeserver refused the keyring token ({error})", ""
 
 
-def cycle(base: str, server: Homeserver | None, reason: str, trust: verifier.Trust, state: Path) -> None:
+def cycle(base: str, key: hostkey.HostKey, server: Homeserver | None, reason: str, trust: verifier.Trust, state: Path) -> None:
     """Args:
         base: the hub's base URL.
+        key: the paired host client key kvb-orchestrator-connections keeps
+            in the Secret Service.
         server: the homeserver, None when Matrix is not set up.
         reason: why it is not set up, "" when it is.
         trust: the pinned keys, the client's replay store and the origin.
         state: the sync state file.
     """
     server, reason, me = signed_in(server, reason)
-    hub_call(base, "/api/matrix/status", {"ready": server is not None, "reason": reason})
-    listed = hub_call(base, "/api/matrix/jobs", None)
-    direct = deliver(base, server, reason, trust, listed.get("jobs", []), me)
+    hub_call(base, key, "/api/matrix/status", {"ready": server is not None, "reason": reason})
+    listed = hub_call(base, key, "/api/matrix/jobs", None)
+    direct = deliver(base, key, server, reason, trust, listed.get("jobs", []), me)
     if server is None:
         return
     kept = load_state(state, time.time())
@@ -363,7 +371,7 @@ def cycle(base: str, server: Homeserver | None, reason: str, trust: verifier.Tru
     people = {row.get("user") for row in listed.get("people", []) if isinstance(row, dict)}
     found = replies(sync, me, people, direct, kept["floor"])
     if found:
-        hub_call(base, "/api/matrix/replies", {"replies": found})
+        hub_call(base, key, "/api/matrix/replies", {"replies": found})
     token = sync.get("next_batch")
     verifier.write_private(state, {"since": token if isinstance(token, str) else kept["since"], "floor": kept["floor"]})
 
@@ -382,7 +390,11 @@ def main() -> int:
     reason = NO_SERVER.format(args.config) if url is None else NO_TOKEN if token is None else ""
     server = None if reason else Homeserver(base=url, token=token, send=opened)
     try:
-        cycle(hub_api.base_url(args.port), server, reason, trust, args.state)
+        key = hostkey.looked_up(str(args.secret_tool))
+        if key is None:
+            print(f"matrix: {NO_HOST_KEY}", file=sys.stderr)
+            return 0
+        cycle(hub_api.base_url(args.port), key, server, reason, trust, args.state)
     except (OSError, ValueError, TypeError, MatrixError) as error:
         print(f"matrix: {type(error).__name__}: {error}"[:OUTPUT_LIMIT], file=sys.stderr)
     return 0

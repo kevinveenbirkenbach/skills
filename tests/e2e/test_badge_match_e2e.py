@@ -10,17 +10,20 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import hub_support
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-038-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-038-shots")))
 WIDTHS = tuple(size for size in base.WIDTHS if size[0] in (1366, 390))
 BADGE = """
   const tasks = () => document.getElementById("tab-tasks");
   const badge = () => {
     const next = tasks().nextElementSibling;
-    return next && next.matches("a.badge") && !next.hidden ? next : null;
+    const found = next && next.matches(".badge-pill") ? next.querySelector(":scope > a.badge:not(.badge-running)") : null;
+    return found && !found.hidden ? found : null;
   };
 """
 CLICK = """(async () => {@HELPERS@@BADGE@

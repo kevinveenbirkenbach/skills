@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-066-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-066-shots")))
 GROWN = (1920, 390)
 LABELLED = 480
 GEOMETRY = """
@@ -59,7 +60,7 @@ GEOMETRY = """
   };
 """
 SPOT = """(async () => {@HELPERS@@GEOMETRY@
-  const form = await until(() => document.querySelector("#radio-spot .radio-speak form.composer"), 15000);
+  const form = await until(() => document.querySelector("#main .radio-page .radio-speak form.composer"), 15000);
   await sleep(300);
   return {footer: footer(form), growth: @GROW@ ? await growth(form) : null, wide: wide()};
 })()"""
@@ -93,7 +94,7 @@ class TestRadioComposer(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-spot#stream/radio", "wait": 1200, "probe": probe(SPOT, width in GROWN), "shot": f"{shot}-composer-spot.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-spot#radio", "wait": 1200, "probe": probe(SPOT, width in GROWN), "shot": f"{shot}-composer-spot.png"},
                 {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "wait": 1200, "probe": probe(WIDGET, False), "shot": f"{shot}-composer-widget.png"},
             ]
         return steps
@@ -132,7 +133,6 @@ class TestRadioComposer(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_one_flush_footer_strip_in_the_spot_and_the_full_width_widget(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-composer.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

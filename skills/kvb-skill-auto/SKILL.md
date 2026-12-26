@@ -1,13 +1,18 @@
 ---
 name: kvb-skill-auto
+metadata:
+  cloud: true
 description: >
-  Turn an instruction, correction or prompt pattern the operator repeats
-  thrice into a skill, also when they say they keep repeating themselves.
+  Turn an instruction or correction the operator repeats
+  thrice into a skill, also when they say they repeat themselves.
 ---
 
 Its objective is the `kvb-skill-tune` skill's **Objective** section: a skill is
 worth creating only when it cuts tokens or time and raises quality; judge
 every candidate against its three axes and rules.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 When the operator repeats the same kind of instruction, correction or prompt
 pattern (about three times, wording may vary):

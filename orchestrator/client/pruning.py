@@ -1,10 +1,14 @@
 from __future__ import annotations
 
 import datetime
+import importlib.util
 import re
+from collections.abc import Callable
+from pathlib import Path
 
 import signing
 
+UNTRUSTED = "untrusted.py"
 ANNOUNCE = "announce"
 APPLY = "prune"
 WINDOW_MIN = 60
@@ -13,6 +17,67 @@ SENDER = "Operator"
 RECORDS = ("operator/", "hotfix/")
 DAYS = re.compile(r"[1-9][0-9]{0,2}")
 EPOCH = re.compile(r"[1-9][0-9]{9}")
+TOKEN_FREE_MERGE = "ancestor"
+LOCAL_DELETE = ["local-branch"]
+
+
+def names_default(ref: object, default: object) -> bool:
+    """Args:
+        ref: a ref as pkgmgr names it, bare such as main or behind one
+            remote such as origin/main, the remote-tracking ref it compares
+            against when the remote has a HEAD; `branch cleanup --local`
+            names it in full, refs/remotes/origin/main.
+        default: the repository's default branch as the tree file names it,
+            without the remote (pkgmgr tree.py strips it).
+
+    Returns:
+        True when ref is the default branch.
+    """
+    if not isinstance(ref, str) or not isinstance(default, str) or not default:
+        return False
+    remote, _, name = ref.removeprefix("refs/remotes/").partition("/")
+    return ref == default or (bool(remote) and name == default)
+
+
+def token_free(entry: dict, default: object) -> bool:
+    """Args:
+        entry: a pkgmgr tree or gc plan item with merged_by, merged_into and
+            remotes.
+        default: the repository's default branch as the tree file names it.
+
+    Returns:
+        True for a local branch merged by ancestry into the default branch
+        (names_default) that has no remote branch: deleting it needs no
+        GitHub token.
+    """
+    return entry.get("merged_by") == TOKEN_FREE_MERGE and names_default(entry.get("merged_into"), default) and not entry.get("remotes")
+
+
+def local_keeps(entry: dict) -> str:
+    """Args:
+        entry: one item of `pkgmgr branch cleanup --local --json`, the dry
+            run of what `--apply --local` does to this branch's local tip.
+
+    Returns:
+        Why that dry run keeps the branch, in pkgmgr's words where it gives
+        them: a state other than merged-clean, its skip reason (for a tip
+        that is no ancestor of the default branch "merged by patch, tip is
+        no ancestor of refs/remotes/origin/main"), a remote branch delete,
+        or a plan without exactly the local-branch delete; "" when it
+        deletes exactly the local branch, the only case the hub offers and
+        the host runs.
+    """
+    if entry.get("state") != "merged-clean":
+        return f"state is {entry.get('state')}, not merged-clean"
+    if entry.get("skip"):
+        return str(entry["skip"])
+    actions = [str(action) for action in entry.get("actions") or []]
+    remote = [action for action in actions if action.startswith("remote-branch")]
+    if remote:
+        return f"the plan also deletes {', '.join(remote)[:200]}; a signed delete is local only"
+    if actions != LOCAL_DELETE:
+        return f"the dry run plans {', '.join(actions)[:200] or 'no delete'}, not exactly the local branch"
+    return ""
 
 
 def whole(value: object) -> bool:
@@ -116,5 +181,37 @@ def announcement(argv: list[str]) -> str:
     )
 
 
-def radio_argv(argv: list[str]) -> list[str]:
-    return ["send", "security", announcement(argv), "--session", SENDER]
+def radio_argv(text: str) -> list[str]:
+    return ["send", "security", text, "--session", SENDER]
+
+
+def announce(argv: list[str], radio: Path, run: Callable[[list[str], Callable[[dict], object]], int], report: Callable[[dict], object]) -> int:
+    """Args:
+        argv: an announce argv prune_argv() accepted.
+        radio: the radio.py the runner runs; the parts() of the UNTRUSTED
+            beside it split the announcement within the radio's limit.
+        run: runs one radio.py argv with a report callback and returns its
+            exit code.
+        report: the job's report: every run's progress reaches it, then one
+            final, the first failed run's or else the last run's, or a
+            refusal when UNTRUSTED does not load.
+
+    Returns:
+        The exit code of that final, 2 for the refusal.
+    """
+    try:
+        spec = importlib.util.spec_from_file_location("pruning_radio_untrusted", radio.with_name(UNTRUSTED))
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        texts = module.parts(announcement(argv))
+    except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; any load error of the radio's untrusted.py refuses the announcement
+        report({"output": f"refused: the radio's {UNTRUSTED} does not load ({type(error).__name__}): nothing is announced", "code": None, "refused": True})
+        return 2
+    finals: list[dict] = []
+    code = 0
+    for text in texts:
+        code = run(radio_argv(text), lambda status: finals.append(status) if status["code"] is not None or status["refused"] else report(status))
+        if code != 0:
+            break
+    report(finals[-1])
+    return code

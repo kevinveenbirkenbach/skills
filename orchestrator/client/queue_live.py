@@ -17,6 +17,7 @@ READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 REFUSED = frozenset({errno.ELOOP, errno.ENOTDIR})
 NO_HISTORY = frozenset({errno.ENOENT, errno.ELOOP, errno.ENOTDIR})
+grouped: list[tuple[list[dict], dict[str, list[dict]]] | None] = [None]
 
 
 def moment(value: object) -> float | None:
@@ -89,19 +90,42 @@ def read_history(path: Path) -> list[dict] | None:
         byte or a bad line costs that line only. None when the read fails
         otherwise (EACCES, EIO, EMFILE).
     """
+    data = history_bytes(path)
+    return None if data is None else history_rows(data)
+
+
+def history_bytes(path: Path) -> bytes | None:
+    """Args:
+        path: a queue-history.jsonl.
+
+    Returns:
+        Its bytes; b"" for a missing file, a link or another non-regular
+        file; None when the read fails otherwise (EACCES, EIO, EMFILE).
+    """
     try:
         fd = os.open(path, READ_FLAGS)
     except OSError as error:
-        return [] if error.errno in NO_HISTORY else None
+        return b"" if error.errno in NO_HISTORY else None
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
-            return []
+            return b""
         with open(fd, "rb", closefd=False) as handle:
-            data = handle.read()
+            return handle.read()
     except OSError:
         return None
     finally:
         os.close(fd)
+
+
+def history_rows(data: bytes) -> list[dict]:
+    """Args:
+        data: queue-history.jsonl bytes; split after a newline, the rows of
+            both parts are those of the whole.
+
+    Returns:
+        The JSON object rows in data, in order; an undecodable byte or a bad
+        line costs that line only.
+    """
     rows = []
     for line in data.decode("utf-8", errors="replace").splitlines():
         try:
@@ -114,10 +138,24 @@ def read_history(path: Path) -> list[dict] | None:
 
 
 def history_jobs(rows: list[dict]) -> dict[str, list[dict]]:
-    """Returns:
+    """Args:
+        rows: history rows; the same list object passed again, as the hub's
+            History.rows() hands out while the file is unchanged, is grouped
+            once, so it must not change in place.
+
+    Returns:
         The history rows with a start by entry id, the row id without its
         last dash and digits.
     """
+    last = grouped[0]
+    if last is not None and last[0] is rows:
+        return last[1]
+    jobs = grouped_jobs(rows)
+    grouped[0] = (rows, jobs)
+    return jobs
+
+
+def grouped_jobs(rows: list[dict]) -> dict[str, list[dict]]:
     jobs: dict[str, list[dict]] = {}
     for row in rows:
         entry_id, _, suffix = str(row.get("id", "")).rpartition("-")

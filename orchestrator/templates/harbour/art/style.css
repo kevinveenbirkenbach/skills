@@ -1,0 +1,2 @@
+.harbour-art { pointer-events: auto; position: absolute; top: var(--sp-2); left: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); max-width: calc(100% - 2 * var(--sp-2)); cursor: auto; }
+.harbour-credit { min-width: 0; padding: 2px var(--sp-2); border-radius: 999px; background: var(--glass-panel); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

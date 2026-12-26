@@ -41,19 +41,20 @@ flowchart TD
 
 ### Home
 
-- [ ] On Home the main container's computed background is transparent and
+- [x] On Home the main container's computed background is transparent and
       it has no border and no box-shadow.
-- [ ] The widgets' left edge lines up with the navigation bar's left content
+- [x] The widgets' left edge lines up with the navigation bar's left content
       edge (within 2 px).
-- [ ] With no pins the empty state shows on its own card.
+- [x] With no pins the empty state shows on its own card.
 
 ### Other screens
 
-- [ ] The stream screen's box keeps its background, border and shadow.
+- [ ] ~~The stream screen's box keeps its background, border and shadow.~~
+      superseded by 199 (operator pick 2026-12-09)
 
 ### Tests
 
-- [ ] Unit: n/a: layout only.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: Home with pins, Home empty and the stream at 1920, 1366 and 390;
+- [x] Unit: n/a: layout only.
+- [x] Integration: n/a: no server change.
+- [x] E2E: Home with pins, Home empty and the stream at 1920, 1366 and 390;
       screenshots.

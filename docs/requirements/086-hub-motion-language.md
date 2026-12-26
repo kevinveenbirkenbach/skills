@@ -56,33 +56,33 @@ flowchart TD
 
 ### Fade-out
 
-- [ ] A removed card, toast, modal, menu and list row keeps an opacity
+- [x] A removed card, toast, modal, menu and list row keeps an opacity
       between 0 and 1 for at least 100 ms before it leaves the DOM.
-- [ ] With `prefers-reduced-motion: reduce` it leaves at once.
-- [ ] The lint test fails on a template with a bare `.remove()` of a
+- [x] With `prefers-reduced-motion: reduce` it leaves at once.
+- [x] The lint test fails on a template with a bare `.remove()` of a
       visible element outside `vanish()`.
 
 ### Heartbeat
 
-- [ ] Running tasks, running queue jobs and busy agents carry the working
+- [x] Running tasks, running queue jobs and busy agents carry the working
       class; queued, waiting, stale and ended ones do not.
-- [ ] The working class animates scale and box-shadow; under reduced
+- [x] The working class animates scale and box-shadow; under reduced
       motion only the box-shadow.
 
 ### Confetti
 
-- [ ] Confetti pieces start below the bottom edge of the top control bar
+- [x] Confetti pieces start below the bottom edge of the top control bar
       and spread over at least 90 % of the viewport width.
-- [ ] Pieces come to rest at the bottom edge and reach opacity 0 within
+- [x] Pieces come to rest at the bottom edge and reach opacity 0 within
       10 s, after which no confetti node or canvas remains.
 
 ### Tests
 
 - Unit:
-  - [ ] The lint test over every template (`tests/test_page_motion.py`).
+  - [x] The lint test over every template (`tests/test_page_motion.py`).
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_hub_motion_e2e.py`: a dismissed toast and a
+  - [x] `tests/e2e/test_hub_motion_e2e.py`: a dismissed toast and a
         released card fade, a running task beats, confetti lands and fades,
         reduced motion removes at once.

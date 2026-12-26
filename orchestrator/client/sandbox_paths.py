@@ -2,7 +2,8 @@
     top: the working tree; its .claude folder and that of $CLAUDE_PROJECT_DIR join the merge.
 
 Returns:
-    denied_roots: FLOOR with every sandbox.filesystem.denyRead path and every
+    denied_roots: FLOOR, the bash-edit-diff folder of CLAUDE_TEMP and
+        DAEMON_TEMP with every sandbox.filesystem.denyRead path and every
         permissions.deny Read(...) rule of the settings Claude Code merges
         (managed, user, project), as absolute paths or globs (a **/ also
         matching no folder), also resolved
@@ -28,7 +29,10 @@ MANAGED = Path("/etc/claude-code")
 SETTINGS = ("settings.json", "settings.local.json")
 SETTINGS_LIMIT = 1 << 20
 GLOB = re.compile(r"[*?\[]")
-FLOOR = ("~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.netrc", "~/.git-credentials", "~/.config/gcloud", "~/.docker/config.json", "~/.claude")
+FLOOR = ("~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.netrc", "~/.git-credentials", "~/.config/gcloud", "~/.docker/config.json", "~/.claude", "~/.azure", "~/.okta", "~/.vault-token",
+         "~/.terraformrc", "~/.terraform.d/credentials.tfrc.json", "/proc", "/sys", "/dev")
+CLAUDE_TEMP = Path(f"/tmp/claude-{os.getuid()}")  # nocheck: security.temp-path -- Claude Code's per-user sandbox root, where agents write message files and agent_mode.py its mode files; gettempdir() differs inside and outside the sandbox
+DAEMON_TEMP = Path(f"/tmp/cc-daemon-{os.getuid()}")  # nocheck: security.temp-path -- Claude Code's per-user daemon folder, which its sandbox denies to read whatever the settings say
 READ_RULE = re.compile(r"\s*Read(?:\((.*)\))?\s*")
 
 
@@ -63,14 +67,30 @@ def managed_parts() -> list[Path]:
     return [folder / name for name in names if name.endswith(".json")]
 
 
+def masked(file: Path) -> bool:
+    """Returns:
+        Whether file is the null device the bubblewrap sandbox binds over a
+        write-denied settings path that does not exist on the host, so no
+        sandboxed agent can create it.
+    """
+    try:
+        info, null = os.stat(file), os.stat(os.devnull)
+    except OSError:
+        return False
+    return stat.S_ISCHR(info.st_mode) and info.st_rdev == null.st_rdev
+
+
 def settings_text(file: Path) -> str | None:
     """Returns:
-        The text of a settings file, None when it does not exist.
+        The text of a settings file, None when it does not exist or is the
+        sandbox's null-device mask of a missing one (masked()).
 
     Raises:
         Unreadable: when it is no regular file of at most SETTINGS_LIMIT bytes.
         OSError, ValueError: when it cannot be opened or is no UTF-8.
     """
+    if masked(file):
+        return None
     try:
         fd = os.open(file, os.O_RDONLY | os.O_NONBLOCK)
     except FileNotFoundError:
@@ -134,7 +154,7 @@ def rule_path(spec: str, scope: Path, folders: list[Path]) -> list[str]:
 
 def denied_roots(top: Path) -> list[str]:
     folders = project_roots(top)
-    entries = [(entry, Path.home()) for entry in FLOOR]
+    entries = [(entry, Path.home()) for entry in (*FLOOR, str(CLAUDE_TEMP / "bash-edit-diff"), str(DAEMON_TEMP))]
     for file, scope in settings_files(top):
         data = settings_data(file)
         entries += [(entry, scope) for entry in strings_at(data, ("sandbox", "filesystem", "denyRead"))]

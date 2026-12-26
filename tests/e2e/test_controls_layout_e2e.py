@@ -10,26 +10,24 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
-import hub_support
 from hub_case import HubCase
 from hub_support import verifier
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-029-shots"))
-TEMPLATES = hub_support.HUB / "templates"
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-029-shots")))
 PRESENT = [f"/srv/p{index:02d}/.claude/settings.json" for index in range(10)]
 ABSENT = [f"/srv/a{index:02d}/.claude/settings.json" for index in range(30)]
 BROKEN = {PRESENT[3], PRESENT[7]}
 READ = """
   const box = () => document.querySelector("#main .fw-controls");
-  const tab = (id) => document.getElementById(`controls-tab-${id}`);
   const unfold = () => all("#main details[data-fold]").forEach((fold) => {
     fold.open = true;
   });
   const flush = () => {
-    const head = box().querySelector(":scope > .box-head");
-    const main = document.getElementById("main");
-    return Boolean(head && head.querySelector('[role="tablist"]')) && Math.abs(head.getBoundingClientRect().top - main.getBoundingClientRect().top - parseFloat(getComputedStyle(main).borderTopWidth)) <= 1;
+    const head = document.querySelector("#page-tools > .box-head");
+    return Boolean(head && text(head.querySelector("h2.box-title")) === "Controls") && !box().querySelector(".box-head");
   };
   const width = (label) => {
     const node = document.querySelector(`#main section[aria-label="${label}"]`);
@@ -45,22 +43,30 @@ READ = """
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
 """
 RULES = """(async () => {@HELPERS@@READ@
+  await screenShown(8000);
+  await controlsTab("rules/settings");
   if (!(await until(() => box() && sources().length === 10 && toggle(), 15000))) {
     return {error: text(document.getElementById("main")), sources: sources()};
   }
-  tab("rules").click();
   unfold();
-  const folded = {sources: sources(), toggle: text(toggle()), pressed: toggle().getAttribute("aria-pressed")};
+  const size = Nav.pageSize(innerHeight);
+  const pager = () => document.querySelector('#main [data-pager="sources"]');
+  const folded = {sources: sources(), toggle: text(toggle()), pressed: toggle().getAttribute("aria-pressed"), pager: Boolean(pager())};
   toggle().click();
-  await until(() => sources().length === 40, 4000);
-  const opened = {count: sources().length, last: sources().slice(-1)[0], toggle: text(toggle()), pressed: toggle().getAttribute("aria-pressed")};
+  await until(() => sources().length === Math.min(40, size), 4000);
+  const opened = {count: sources().length, size, at: text(pager() && pager().querySelector(".leaf-pager-at")), toggle: text(toggle()), pressed: toggle().getAttribute("aria-pressed")};
+  for (let turn = 0; turn < 40 && pager() && !pager().querySelector('button[aria-label="Next page"]').disabled; turn += 1) {
+    pager().querySelector('button[aria-label="Next page"]').click();
+    await sleep(50);
+  }
+  opened.last = sources().slice(-1)[0];
+  opened.end = text(pager() && pager().querySelector(".leaf-pager-at"));
   toggle().click();
   await until(() => sources().length === 10, 4000);
   return {folded, opened, flush: flush(), rules: width("Firewall rules"), forms: forms(), multiple: all("#main select[multiple]").length, wide: wide()};
 })()"""
 GROUPS = """(async () => {@HELPERS@@READ@
-  tab("rules").click();
-  unfold();
+  await controlsTab("rules/groups");
   const form = await until(() => width("Agent groups") && document.querySelector('#main form[aria-label="New agent group"]'), 4000);
   const chips = all('[aria-label="Members"] label.check-chip', form);
   const faces = chips.filter((chip) => chip.querySelector(".avatar svg")).length;
@@ -71,9 +77,12 @@ GROUPS = """(async () => {@HELPERS@@READ@
   const lit = chips.filter((chip) => getComputedStyle(chip).backgroundColor !== getComputedStyle(chips.find((other) => !other.querySelector("input").checked)).backgroundColor).map(text);
   form.requestSubmit();
   const row = await until(() => document.querySelector('#main [data-group="@NAME@"]'), 8000);
+  const grouped = {flush: flush(), groups: width("Agent groups"), chips: chips.map(text), faces, lit, row: row ? text(row.querySelector(".muted")) : null, forms: forms(), multiple: all("#main select[multiple]").length, wide: wide()};
+  await controlsTab("rules/sets");
+  const sets = await until(() => width("Rule sets") && document.querySelector('#main form[aria-label="New rule set"]'), 4000);
   return {
-    flush: flush(), groups: width("Agent groups"), sets: width("Rule sets"), chips: chips.map(text), faces, lit, row: row ? text(row.querySelector(".muted")) : null,
-    emptyRules: text(document.querySelector('#main form[aria-label="New rule set"] .fw-chips-field p')), forms: forms(), multiple: all("#main select[multiple]").length, wide: wide(),
+    ...grouped, sets: width("Rule sets"), emptyRules: text(sets && sets.querySelector(".fw-chips-field p")), forms: [...grouped.forms, ...forms()],
+    multiple: grouped.multiple + all("#main select[multiple]").length, wide: grouped.wide || wide(), setsFlush: flush(),
   };
 })()"""
 
@@ -88,13 +97,6 @@ def view_files() -> list[dict]:
     present = [{"path": path, "exists": True, "folder": True, "sha256": "", "error": "unreadable: ValueError" if path in BROKEN else "", "settings": {}} for path in PRESENT]
     absent = [{"path": path, "exists": False, "folder": False, "sha256": "", "error": "no directory: create it first", "settings": {}} for path in ABSENT]
     return [*absent[:15], *reversed(present), *absent[15:]]
-
-
-class TestControlsSource(unittest.TestCase):
-    def test_no_controls_form_uses_a_multi_select(self):
-        for name in ("page-rules.js", "page-firewall.js"):
-            with self.subTest(name=name):
-                self.assertNotIn("multiple", (TEMPLATES / name).read_text(encoding="utf-8"))
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -116,7 +118,7 @@ class TestControlsLayout(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/rules", "wait": 1500, "probe": probe(RULES, ""), "shot": f"{shot}-rules.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(RULES, ""), "shot": f"{shot}-rules.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(GROUPS, f"pair{width}"), "shot": f"{shot}-groups.png"},
             ]
         data = self.drive(steps, None)
@@ -128,10 +130,12 @@ class TestControlsLayout(HubCase):
             rules, groups = next(results), next(results)
             with self.subTest(width=width):
                 self.assertNotIn("error", rules, rules)
-                self.assertEqual(rules["folded"], {"sources": errors_first, "toggle": "show 30 missing", "pressed": "false"})
-                self.assertEqual(rules["opened"], {"count": 40, "last": ABSENT[-1], "toggle": "hide 30 missing", "pressed": "true"})
+                self.assertEqual(rules["folded"], {"sources": errors_first, "toggle": "show 30 missing", "pressed": "false", "pager": False})
+                size = rules["opened"]["size"]
+                pages = -(-40 // size)
+                self.assertEqual(rules["opened"], {"count": min(40, size), "size": size, "at": f"1/{pages}", "toggle": "hide 30 missing", "pressed": "true", "last": ABSENT[-1], "end": f"{pages}/{pages}"})
                 self.assertTrue(rules["flush"], rules)
-                self.assertTrue(groups["flush"], groups)
+                self.assertTrue(groups["flush"] and groups["setsFlush"], groups)
                 self.assertAlmostEqual(groups["groups"], rules["rules"], delta=1)
                 self.assertAlmostEqual(groups["sets"], rules["rules"], delta=1)
                 self.assertEqual([count for _, count in rules["forms"] + groups["forms"]], [0] * (len(rules["forms"]) + len(groups["forms"])), (rules["forms"], groups["forms"]))

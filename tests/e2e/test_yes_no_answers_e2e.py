@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,44 +16,52 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator.jobs import UNRUNNABLE
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-030-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-030-shots")))
 ROWS = ["operator/free", "operator/loose", "operator/pick", "operator/runs", "operator/waits"]
 READ = """
-  const blockedTitles = (selector) => Object.fromEntries(all(selector).filter((node) => node.hasAttribute("data-blocked")).map((node) => [node.dataset.card || node.dataset.ref || node.dataset.operator, node.getAttribute("title") || ""]));
+  const tip = (node) => node.getAttribute("data-tip") || node.getAttribute("title") || "";
+  const blockedTitles = (selector) => Object.fromEntries(all(selector).filter((node) => node.hasAttribute("data-blocked")).map((node) => [node.dataset.card || node.dataset.ref || node.dataset.operator, tip(node)]));
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
 """
 MATCH = """(async () => {@HELPERS@@READ@
   if (!(await until(() => document.querySelector("#main .match-card.front"), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const toggle = document.querySelector("#main .match-peeks-toggle");
+  const toggle = document.querySelector("#page-tools .match-peeks-toggle");
   if (toggle && toggle.getAttribute("aria-pressed") !== "true") {
     toggle.click();
   }
-  await until(() => all("#main .match-peek").length === 4, 4000);
+  const behind = '#main .match-deck-dot:not([data-turn="0"])';
+  await until(() => all(behind).length === 4, 4000);
   const front = document.querySelector("#main .match-card.front");
   const accept = document.querySelector("#main .match-accept");
   const reject = document.querySelector("#main .match-reject");
   return {
-    front: front.dataset.card, forms: all(".choice", front).length, accept: [accept.disabled, accept.getAttribute("title")], reject: [reject.disabled, reject.getAttribute("title")],
-    peeks: all("#main .match-peek").map((peek) => peek.dataset.card), blocked: blockedTitles("#main .match-peek"), wide: wide(),
+    front: front.dataset.card, forms: all(".choice", front).length, accept: [accept.disabled, tip(accept)], reject: [reject.disabled, tip(reject)],
+    peeks: all(behind).map((dot) => dot.dataset.card), blocked: blockedTitles(behind), wide: wide(),
   };
 })()"""
 STREAM = """(async () => {@HELPERS@@READ@
+  await rowView("cards");
   const rows = () => all("#main .feed > li.k-operator");
-  if (!(await until(() => rows().length === 5, 15000))) {
-    return {error: text(document.getElementById("main")), rows: rows().length};
-  }
-  const pick = rows().find((row) => row.dataset.ref === "operator:operator/pick");
   const buttons = (row) => all(":is(.line-actions, .code-foot) button", row).map((button) => [name(button), button.disabled]);
-  const runs = rows().find((row) => row.dataset.ref === "operator:operator/runs");
-  return {refs: rows().map((row) => row.dataset.ref).sort(), blocked: blockedTitles("#main .feed > li.k-operator"), pickForms: pick ? all(".choice", pick).length : null, pickButtons: pick ? buttons(pick) : null, runsButtons: runs ? buttons(runs) : null, wide: wide()};
+  await until(() => rows().length, 15000);
+  const seen = await pagedAll(() => rows().map((row) => ({ref: row.dataset.ref, blocked: row.hasAttribute("data-blocked") ? rowBlocked(row) : null, forms: all(".choice", row).length, buttons: buttons(row)})));
+  const byRef = Object.fromEntries(seen.map((one) => [one.ref, one]));
+  if (Object.keys(byRef).length !== 5) {
+    return {error: text(document.getElementById("main")), rows: Object.keys(byRef).length};
+  }
+  const pick = byRef["operator:operator/pick"];
+  const runs = byRef["operator:operator/runs"];
+  return {refs: Object.keys(byRef).sort(), blocked: Object.fromEntries(Object.values(byRef).filter((one) => one.blocked !== null).map((one) => [one.ref, one.blocked])), pickForms: pick.forms, pickButtons: pick.buttons, runsButtons: runs.buttons, wide: wide()};
 })()"""
 TASKS = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => all("#main .operator-list > li").length === 5, 15000))) {
+  const rows = () => all("#main .task-list > li.waits-row[data-operator]");
+  if (!(await until(() => rows().length === 5, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  return {rows: all("#main .operator-list > li").map((row) => row.dataset.operator).sort(), blocked: Object.keys(blockedTitles("#main .operator-list > li")).length, runs: document.querySelector('#main .operator-list > li[data-operator="operator/runs"]').getAttribute("title"), wide: wide()};
+  const marked = rows().filter((row) => row.querySelector(".waits-hand") && row.querySelector('.pill[data-tone="warn"]')).length;
+  return {rows: rows().map((row) => row.dataset.operator).sort(), blocked: marked, runs: document.querySelector('#main .task-list > li.waits-row[data-operator="operator/runs"]').getAttribute("title"), wide: wide()};
 })()"""
 
 
@@ -93,7 +102,7 @@ class TestYesNoAnswers(HubCase):
         (OUT / "chromium-yes-no.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         results = iter(data["results"])
-        blocked = {"operator/loose": UNRUNNABLE, "operator/runs": "The hub runner runs it for 30 min", "operator/waits": "Queued in the hub runner for 10 min behind operator/runs"}
+        blocked = {"operator/loose": UNRUNNABLE, "operator/runs": "The hub runner runs it for ", "operator/waits": "Queued in the hub runner for 10 min; the runner claims it"}
         for width, _ in base.WIDTHS:
             match, stream, tasks = next(results), next(results), next(results)
             with self.subTest(width=width):

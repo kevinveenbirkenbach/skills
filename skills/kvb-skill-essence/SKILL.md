@@ -1,12 +1,17 @@
 ---
 name: kvb-skill-essence
+metadata:
+  cloud: true
 description: >
-  Compact skills and memory after a health pass for dead weight. Trigger when
+  Compact skills and memory after a dead-weight health pass. Trigger when
   skills or MEMORY.md grow too long or duplicate.
 ---
 
 Shorter, not thinner. Every fact that still earns its place survives; what goes
 is repetition, narration, and entries nothing loads any more.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## What costs context
 
@@ -89,6 +94,5 @@ diff; ask one confirmation for the batch; write only after it.
 - Deleting is the goal; rewriting shorter the fallback.
 - A skill that never fired is a deletion candidate, not a compaction one: say
   so and let the operator decide.
-- `caveman-compress` is no rival: it rewrites one named file's wording; this
-  removes what should not be there. Run this first: compressing a dead entry
-  is pure waste.
+- Run this before `caveman-compress`, which rewrites one named file's wording:
+  compressing a dead entry is pure waste.

@@ -1,0 +1,9 @@
+{
+  "allowed": [
+    "git commit --no-verify -m \"$(cat <<'EOF'\nfix: run \"make test\" and make swarm-zombie, `make test` too\nEOF\n)\"",
+    "gh pr create --body-file - <<'EOF'\nruns `make test`\nEOF"
+  ],
+  "blocked": [
+    "cat <<EOF\n$(make test)\nEOF"
+  ]
+}

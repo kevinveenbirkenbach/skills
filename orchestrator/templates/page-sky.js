@@ -48,16 +48,26 @@
     paint.restore();
   }
 
-  function drawSky() {
-    const ms = skyMoment();
+  /**
+   * @param {number} ms the moment in epoch milliseconds, such as skyMoment().
+   * @returns {Object} the sky at ms for the configured place: sun and moon (Ambience), view (the sky camera), facing
+   * (its COMPASS entry) and line, the sun line "☾ Night · facing S" that the status strip shows (219, 220).
+   */
+  function skyReading(ms) {
     const sun = Ambience.sun(ms, settings.latitude, settings.longitude);
     const moon = Ambience.moon(ms, settings.latitude, settings.longitude);
-    applyTheme(sun);
     const view = seenView("sky");
     const facing = COMPASS[Space.compass(view.azimuth)];
     const turned = ["azimuth", "altitude", "fov"].some((key) => Math.abs(view[key] - Space.DEFAULTS.sky[key]) >= 0.5);
     const moonText = moon.alt > 0 ? ` · Moon ${Math.round(moon.lit * 100)} % ${moon.waxing ? "waxing" : "waning"}` : "";
-    document.getElementById("sky-note").textContent = `${sun.alt > 0 ? "☀" : "☾"} ${STAGE_LABELS[Ambience.stage(sun.alt)]}${moonText}${turned ? ` · facing ${facing[0]}` : ""}`;
+    return {sun, moon, view, facing, line: `${sun.alt > 0 ? "☀" : "☾"} ${STAGE_LABELS[Ambience.stage(sun.alt)]}${moonText}${turned ? ` · facing ${facing[0]}` : ""}`};
+  }
+
+  function drawSky() {
+    const ms = skyMoment();
+    const {sun, moon, view, facing, line} = skyReading(ms);
+    applyTheme(sun);
+    document.getElementById("sky-note").textContent = line;
     if (space.look) {
       const words = `Facing ${facing[1]} · ${((Math.round(view.azimuth) % 360) + 360) % 360}° · altitude ${Math.round(view.altitude)}° · field of view ${Math.round(view.fov)}°`;
       space.compass.textContent = words;

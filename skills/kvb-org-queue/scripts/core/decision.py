@@ -2,61 +2,56 @@ from __future__ import annotations
 
 import contextlib
 import json
-import shlex
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from kvbq_common import (
-    ADMITS,
     BLOCKED,
+    BOOKED_RAM,
     DEBOUNCE_SECONDS,
     DRAIN,
-    FROZEN,
-    GRANTED_CPU,
-    GRANTED_MEM,
-    OVERRIDE,
+    MINUTES,
     POLL_SECONDS,
-    RAMP_SECONDS,
     SILENCE,
     TARGET,
-    Outside,
+    WSJF,
     aimd,
-    band,
-    caps,
     history,
+    hubrows,
+    ladders,
     limit_file,
+    memcap,
     nofollow,
-    sibling,
+    pausing,
+    priorities,
+    strategies,
     watch,
 )
-from kvbq_grant import judge, opened, priority, unpolled
+from kvbq_grant import judge, opened, unpolled
+from kvbq_heat import Heat
+from kvbq_load import need_of
+from kvbq_order import (
+    after_waits,
+    agent_ranks,
+    barred,
+    grant_order,
+    profiled,
+    promoted,
+    register_ranks,
+    register_scores,
+    remembered,
+)
+from kvbq_overrides import disk_need, slot_caps
 from kvbq_reasons import Pass, drained, forced, overridden, silent
-from kvbq_signatures import aliases_of, claims
-
-
-def register_ranks() -> dict[str, int]:
-    rasci = sibling("rasci")
-    return {task: index for index, task in enumerate(rasci.ranked(rasci.merged(False)))}
-
-
-def agent_ranks() -> dict[str, int]:
-    return {name: index for index, name in enumerate(sibling("rasci").agent_order())}
-
-
-def after_waits(entries: list[dict]) -> dict[str, str]:
-    rasci = sibling("rasci")
-    register = rasci.load()
-    waits = {}
-    for entry in entries:
-        task = entry["task"]
-        ahead = [
-            other for other in register.get(task, {}).get("after", [])
-            if other in register and register[other].get("status") not in rasci.ENDED
-        ]
-        if entry["status"] == "waiting" and ahead and OVERRIDE not in entry:
-            lift = shlex.join(["rasci.py", "set", task, "--drop-after", ahead[0]])
-            waits[entry["id"]] = f"waits for {ahead[0]}, an after task of {task} not yet done or stopped; {lift} lifts it"
-    return waits
+from kvbq_settings import (
+    band,
+    order_rule,
+    overbook,
+    overbooked,
+    profile_knobs,
+    rules_of,
+)
+from kvbq_signatures import aliases_of
 
 
 def stage(cfg: dict, free_gb: float, now: float) -> str:
@@ -67,49 +62,6 @@ def stage(cfg: dict, free_gb: float, now: float) -> str:
 def silenced(now: float) -> bool:
     state = watch.read_json(SILENCE)
     return "until" in state and state["until"] > now
-
-
-def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict[str, float] | None:
-    """Returns:
-        The footprint an active entry was granted on (its footprint field,
-        so what history learns later never moves a running job's
-        reservation); history.ceiling of an active entry an older queue
-        granted without one, so it never books less than that queue did;
-        else history.footprint of its aliases.
-    """
-    if entry["status"] == "active":
-        if FROZEN in entry:
-            return entry[FROZEN]
-        return history.ceiling(entry["kind"], aliases_of(entry), signatures, kinds)
-    return history.footprint(entry["kind"], aliases_of(entry), signatures, kinds)
-
-
-def ordered(waiting: list[dict], ranks: dict[str, int], agents: dict[str, int], now: float) -> list[dict]:
-    return sorted(waiting, key=lambda entry: priority(entry, ranks, agents, now)[0])
-
-
-def in_lines(order: list[dict]) -> list[dict]:
-    """Returns:
-        order with every entry moved behind each entry of order enqueued
-        before it that shares one of its claims (claims()), so a line runs
-        by enqueue time alone, whatever the rank; a hotfix moves behind
-        older hotfixes only.
-    """
-    held = {e["id"]: set(claims(e)) for e in order}
-    placed: dict[str, dict] = {}
-
-    def place(entry: dict) -> None:
-        if entry["id"] in placed:
-            return
-        for older in order:
-            earlier = (older["enqueued"], older["seq"]) < (entry["enqueued"], entry["seq"])
-            if earlier and held[older["id"]] & held[entry["id"]] and (older["hotfix"] or not entry["hotfix"]):
-                place(older)
-        placed[entry["id"]] = entry
-
-    for entry in order:
-        place(entry)
-    return list(placed.values())
 
 
 def evaluate(entries: list[dict], view: Pass, *,
@@ -134,20 +86,21 @@ def evaluate(entries: list[dict], view: Pass, *,
       slots of the entries after it, whoever holds it. A blocked entry
       reserves nothing, so a later entry that fits starts past it
       (backfill), except the head: drain, or before it a blocked hotfix
-      that is the first blocked entry not unstartable() or an exclusive entry that only
+      that is the first blocked entry a running job's end can help or an exclusive entry that only
       running jobs of other kinds keep out (alone_reason()). Behind the
       head every later entry, light ones too, starts only when it takes
       nothing the head still lacks: the load plus the head's footprint
-      plus its own stays at or below the band's high, the disk after both
-      needs above floor, the last capped slot of its kind included
-      (takes(); beside a head that is
-      exclusive or waits for an exclusive job only light jobs count, the
-      load less the footprints of the other running jobs); one that takes
-      what the head lacks waits `reserved for <head>`, or `drained for
-      <head>` when the head cannot fit even with nothing backfilled (live
-      load holds it or its own footprint breaks the band); every
-      later one but light ones waits behind a
-      hotfix head, and behind any head whose kind is exclusive or that live
+      plus its own stays at or below the band's high, for a review head at
+      or below what the review RAM floor allows (reserved()), the disk after both
+      needs above floor, the last capped slot of its kind included (takes();
+      beside a head that is exclusive or waits for an exclusive job only
+      light jobs count, the load less the footprints of the other running
+      jobs); one that takes what the head lacks waits `reserved for <head>`,
+      or `drained for <head>` when the head cannot fit even with nothing
+      backfilled (live load holds it or its own footprint breaks the band),
+      unless it takes only band room and backfills() lets it pass
+      (`backfills past <head>`); every later one but light ones waits behind
+      a hotfix head, and behind any head whose kind is exclusive or that live
       load holds while queue jobs run; light ones wait too while load the
       queue causes holds a hotfix head. Behind an exclusive entry that only
       load the queue causes holds, head or not, no later entry but a light
@@ -167,40 +120,51 @@ def evaluate(entries: list[dict], view: Pass, *,
       later entries of other claims: its slot, its exclusive room and its
       band room (held_for()).
       An entry that could not start with no queue job running (its disk
-      need cuts into floor, its kind is capped at 0 slots, or load holds it that no
-      queue job causes: an Outside reason, or no queue job active) is no
-      head; one with an Outside reason holds no line either. A waiting
+      need cuts into floor, its kind is capped at 0 slots, load holds it that no
+      queue job causes: an Outside reason, or no queue job active, or the
+      review RAM floor holds it even with their RAM given back (floored()),
+      for the drain by more than LATCH_SLACK)
+      is no head and holds nobody back; one with an Outside reason holds no line either. A waiting
       entry whose holder has not polled for CLAIM_SECONDS reserves nothing
-      and comes last. An entry passes a waiting entry of its line that never
-      could start (unstartable()) and takes its place in that line.
-      Before all of it every overridden entry the live guard, the host and
-      the disk let start is granted (forced()) and counts as active; an
-      overridden entry held back keeps its place, its reason the override's.
+      and comes last. An entry passes a waiting entry of its line whose need, cap or
+      floor no job's end changes (startable()) and takes its place in that line. An entry
+      resting() in line or for a slot of its own kind, a hotfix too,
+      reserves, drains and holds back nothing until that frees; while the
+      drain rests, the first
+      blocked entry of the order that could start and does not rest
+      reserves in its place (requirement 288); one a light run passed keeps its slot as above.
+      Before all of it every absolute entry the live guard, the host, the
+      disk and, beside another absolute job, the band's high let start is
+      granted (forced()) and counts as active; an absolute entry held back
+      leads the order, its reason the override's. A running absolute job
+      goes first, not alone: its footprint counts against the band like
+      any active job's, and every other entry starts beside it while the
+      band, its slots and the disk leave room; only exclusive_kinds run
+      alone. A flexible entry ranks
+      ahead of the normal ones (priority()) and, blocked, reserves like a
+      head (`reserved for <id>`), so later entries backfill only the room
+      it leaves.
+      The order is grant_order(), the drain head promoted(), then barred():
+      while an entry with a BARRIER waits, every entry after it waits with
+      `held by barrier <id>`, light ones too (requirement 265).
     """
-    entries, overrides = forced(entries, view)
-    polling = [e for e in entries if e["status"] == "waiting" and not silent(e, view.now)]
-    order = in_lines(ordered(polling, view.ranks, view.agents, view.now))
-    ledger = opened(entries, overrides, order, view, {} if trace is None else trace)
+    modes = profiled(entries, view.rules or [], priorities.by_name({}) if view.profiles is None else view.profiles)
+    paused = view.paused
+    halted = {e["id"]: why for e in entries if e["status"] == "waiting" and paused and (why := paused(e))}
+    pasts = {entry_id for entry_id, k in modes[1].items() if k and k["admit"] == priorities.PAST_BAND and entry_id not in halted}
+    forced_entries, overrides = forced(entries, view, pasts)
+    polling = [e for e in forced_entries if e["status"] == "waiting" and not silent(e, view.now)]
+    order = grant_order(polling, view.ranks, view.agents, modes[2], view.order, view.ladder)
+    ledger = opened(forced_entries, overrides, order, view, {} if trace is None else trace, modes, halted)
+    order = barred(promoted(order, ledger.drain))
+    ledger.by_id = {e["id"]: e for e in order}
     for entry in order:
         judge(ledger, entry)
-    unpolled(ledger, entries)
-    return (overridden(ledger.verdicts, overrides, ledger.steps),
-            drained(order, ledger.verdicts, ledger.drain, ledger.could, view.now), order)
-
-
-@dataclass(frozen=True)
-class Live:
-    """Args:
-        cpu: CPU busy now, in percent.
-        mem: RAM used now, in percent.
-        admitted: admitted_ram() of the pass.
-        now: epoch seconds.
-    """
-
-    cpu: float
-    mem: float
-    admitted: float
-    now: float
+    unpolled(ledger, forced_entries)
+    relay = next((e["id"] for e in order if e["id"] in ledger.could and ledger.verdicts[e["id"]] is not None and e["id"] not in ledger.in_line), None)
+    if ledger.drain in ledger.in_line and view.relayed is None and relay is not None:
+        return evaluate(entries, replace(view, relayed=relay), trace=trace)
+    return overridden(ledger.verdicts, overrides, ledger.steps), drained(order, ledger.verdicts, ledger.drain, ledger.could), order
 
 
 @dataclass(frozen=True)
@@ -219,6 +183,12 @@ class Poll:
             high.
         memory: the watch memory sample of the pass; None samples it.
         granted: epoch seconds of the last grant (GRANTED), None for none.
+        hot: pass_heat() of the pass, None for no thermal gate.
+        step: heat_step() of the pass, None where only the temperature
+            counts (list).
+        pause: pausing.record() of the store, None while the queue runs;
+            every waiting entry pausing.passes() does not let through waits
+            with pausing.reason() (requirement 322).
     """
 
     free_gb: float
@@ -231,58 +201,45 @@ class Poll:
     target: dict[str, float] | None
     memory: dict[str, float | None] | None
     granted: float | None
-
-
-def held_back(cfg: dict, entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, str]:
-    """Returns:
-        {waiting entry id: load_reason()} for the waiting entries the host
-        load keeps out, an Outside reason when the load would keep the entry
-        out alone with every queue job gone: CPU less the active jobs' CPU
-        shares, RAM less the ramped ones' RAM shares.
-    """
-    busy, ramped = queue_shares([e for e in entries if e["status"] == "active"], signatures, kinds, live.now)
-    loaded = {}
-    for entry in entries:
-        if entry["status"] == "waiting":
-            pending = pending_ram(entries, entry["id"], signatures, kinds, live)
-            if (reason := load_reason(cfg["load_limits"], live.cpu, live.mem, pending)) is not None:
-                alone = load_reason(cfg["load_limits"], live.cpu - busy, live.mem - ramped, ram_share(entry, signatures, kinds))
-                loaded[entry["id"]] = reason if alone is None else Outside(reason)
-    return loaded
-
-
-def queue_shares(active: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], now: float) -> tuple[float, float]:
-    """Returns:
-        (the CPU shares of the active jobs, the RAM shares of the ones
-        granted RAMP_SECONDS or more before now).
-    """
-    ramped = sum(ram_share(e, signatures, kinds) for e in active if now - e.get("granted", now) >= RAMP_SECONDS)
-    busy = sum((footprint(e, signatures, kinds) or {"cpu": 0})["cpu"] for e in active)
-    return busy, ramped
+    hot: Heat | tuple[float, int, int] | None = None
+    pause: dict | None = None
+    step: str | None = None
 
 
 def footprints_of(cfg: dict, entries: list[dict], poll: Poll) -> dict[str, dict[str, float]]:
-    budget = cfg["budget_percent"]
-    footprints = {}
-    for entry in entries:
-        share = footprint(entry, poll.signatures, poll.kinds)
-        footprints[entry["id"]] = dict(budget) if share is None else share
-    return footprints
+    return {entry["id"]: need_of(cfg, entry, poll.signatures, poll.kinds) for entry in entries}
 
 
 def booked(entries: list[dict], footprints: dict[str, dict[str, float]]) -> dict[str, float]:
     return {r: sum(footprints[e["id"]][r] for e in entries if e["status"] == "active") for r in history.RESOURCES}
 
 
+def stop_why(sample: dict[str, float | None], cfg: dict, stage_now: str) -> str | None:
+    """Returns:
+        memcap.breach() of the stop bound while the memory stage is
+        stop, else None; psi_some counts under the limits file.
+    """
+    if stage_now != "stop":
+        return None
+    pressures = (*watch.PRESSURES["stop"], *(("psi_some",) if limit_file.KEY in cfg else ()))
+    return memcap.breach(sample, cfg["memory_limits"]["stop"], pressures)
+
+
 def pass_of(cfg: dict, poll: Poll, footprints: dict[str, dict[str, float]], load: dict[str, float]) -> Pass:
     now, free_gb = poll.now, poll.free_gb
+    sample = watch.memory() if poll.memory is None else poll.memory
+    stage_now = watch.memory_stage(sample, cfg)
     return Pass(
         free_gb=free_gb, floor=cfg["thresholds_gb"]["stop"], stage=stage(cfg, free_gb, now),
-        memory=watch.memory_stage(watch.memory() if poll.memory is None else poll.memory, cfg), silenced=silenced(now),
-        slot_limits=caps(cfg), footprints=footprints, band=band(cfg) | ({} if poll.target is None else {"target": poll.target}),
+        memory=stage_now, silenced=silenced(now),
+        memory_why=stop_why(sample, cfg, stage_now), available=sample["available"],
+        slot_limits=slot_caps(cfg, poll.kinds), footprints=footprints,
+        band=overbooked(band(cfg) | ({} if poll.target is None else {"target": poll.target}), overbook(cfg)),
         load=load, ranks=register_ranks(), agents=agent_ranks(), loaded=poll.loaded,
-        exclusive=set(cfg.get("exclusive_kinds", [])), light=set(cfg.get("light_kinds", [])), drain=poll.drain, now=now,
-        settle=(cfg["load_limits"]["sample_seconds"], poll.granted),
+        exclusive=set(cfg.get("exclusive_kinds", [])), light=hubrows.light_kinds(cfg), drain=poll.drain, now=now,
+        settle=(cfg["load_limits"]["sample_seconds"], poll.granted), rules=rules_of(cfg), order=order_rule(cfg), hot=poll.hot, step=poll.step,
+        profiles=profile_knobs(cfg), ladder=ladders.soft(cfg), backfill=strategies.backfill(cfg),
+        drain_after=strategies.policy(cfg)["drain_after_minutes"] * 60, paused=pause_gate(cfg, poll.pause),
     )
 
 
@@ -297,16 +254,40 @@ def decide(cfg: dict, entries: list[dict], poll: Poll, *,
         trace: filled as evaluate() fills it.
 
     Returns:
-        evaluate() over the entries no `after` task holds, those led by
-        their wait.
+        evaluate() under the config's profiles, priority_ladder,
+        strategy.backfill and policy.drain_after_minutes over the entries
+        no `after` task holds, each carrying
+        its learned MINUTES (history.learned_value(), None unknown) for
+        backfills() and ordered(), its task's WSJF score under the WSJF
+        rule (register_scores()), its BOOKED_RAM footprint, and a waiting
+        one its disk override as need_gb
+        (disk_need()), under slot_caps() and priority_rules (rules_of()),
+        those led by their wait.
     """
     footprints = footprints_of(cfg, entries, poll)
     load = booked(entries, footprints) if poll.load is None else poll.load
-    waits = after_waits(entries)
     steps = {} if trace is None else trace
-    verdicts, drain, order = evaluate([e for e in entries if e["id"] not in waits], pass_of(cfg, poll, footprints, load), trace=steps)
+    with remembered():
+        waits = after_waits(entries, rules_of(cfg), profile_knobs(cfg))
+        scores = register_scores() if order_rule(cfg) == WSJF else {}
+        signatures, kinds = poll.signatures, poll.kinds
+        timed = [{**e, MINUTES: history.learned_value(signatures, e["kind"], aliases_of(e), "minutes"), "need_gb": disk_need(e, kinds),
+                  WSJF: scores.get(e["task"]), BOOKED_RAM: footprints[e["id"]]["ram"]}
+                 for e in entries if e["id"] not in waits]
+        verdicts, drain, order = evaluate(timed, pass_of(cfg, poll, footprints, load), trace=steps)
     steps.update({entry_id: [reason] for entry_id, reason in waits.items()})
     return verdicts | waits, drain, order
+
+
+def pause_gate(cfg: dict, pause: dict | None) -> Callable[[dict], str | None] | None:
+    """Returns:
+        (entry) -> pausing.reason() of pause unless pausing.passes() lets
+        entry through, else None; None while no pause is in force.
+    """
+    if pause is None:
+        return None
+    light = hubrows.light_kinds(cfg)
+    return lambda entry: None if pausing.passes(entry, cfg, light, hubrows.ROW) else pausing.reason(pause)
 
 
 def psi_calm(cfg: dict) -> float:
@@ -314,7 +295,7 @@ def psi_calm(cfg: dict) -> float:
     return aimd.PSI_CALM if held is None else held["psi"]["lower"]
 
 
-def aimed(cfg: dict, load: dict[str, float], pressure: dict[str, float | None], now: float) -> dict[str, float]:
+def aimed(cfg: dict, load: dict[str, float], pressure: dict[str, float | None], now: float) -> dict:
     """Args:
         cfg: the config under the limits file in force.
         load: {ram, cpu} measured this poll, in percent.
@@ -322,15 +303,17 @@ def aimed(cfg: dict, load: dict[str, float], pressure: dict[str, float | None], 
         now: epoch seconds.
 
     Returns:
-        {ram, cpu}: the AIMD target after this poll's step (aimd.stepped()
-        over the band(), at most one step per POLL_SECONDS however many
-        holds poll), the state written back to TARGET; called under the
-        store lock, so polls never interleave.
+        The AIMD state after this poll's step (aimd.stepped() over the
+        band(), at most one step per POLL_SECONDS however many holds poll),
+        which wait() keeps (keep_target()) only with a pass that raised
+        nothing, under the store lock, so polls never interleave.
     """
-    state = aimd.stepped(watch.read_json(TARGET), band(cfg), load, pressure, psi_calm(cfg), now, POLL_SECONDS)
+    return aimd.stepped(watch.read_json(TARGET), band(cfg), load, pressure, psi_calm(cfg), now, POLL_SECONDS)
+
+
+def keep_target(state: dict) -> None:
     with contextlib.suppress(OSError):
         nofollow.replace(watch.ROOT, TARGET, json.dumps(state), 0o600)
-    return aimd.target(state, band(cfg))
 
 
 def stored_target(cfg: dict) -> dict[str, float]:
@@ -363,85 +346,3 @@ def labelled(verdicts: dict[str, str | None], fired: list[str]) -> dict[str, str
         else:
             shown[entry_id] = f"escalated {fired[-1]}: {reason}" if fired and not shown else reason
     return shown
-
-
-def load_reason(limits: dict, cpu: float, mem: float, ram_share: float) -> str | None:
-    """Args:
-        limits: load_limits of the config.
-        cpu: CPU busy now, in percent.
-        mem: RAM used now, in percent; stacks and jobs outside the queue
-            included.
-        ram_share: what the job and the active ones may still take, in
-            percentage points (pending_ram()).
-
-    Returns:
-        None when CPU stays below cpu_percent and RAM used plus the share
-        below mem_percent, else why not.
-    """
-    if cpu >= limits["cpu_percent"]:
-        return f"CPU {cpu:.0f} % busy reaches the limit {limits['cpu_percent']} %"
-    if mem + ram_share >= limits["mem_percent"]:
-        return f"RAM {mem:.0f} % used + {ram_share:.0f} % still to come reach the limit {limits['mem_percent']} %"
-    return None
-
-
-def ram_share(entry: dict, signatures: dict[str, dict], kinds: dict[str, dict]) -> float:
-    share = footprint(entry, signatures, kinds)
-    return history.seed_ram(kinds) if share is None else share["ram"]
-
-
-def ramping_ram(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],
-                mem: float) -> float:
-    """Returns:
-        What the active jobs granted less than RAMP_SECONDS ago (or without a
-        grant time) may still add: the shares of those whose grant recorded
-        the RAM used (GRANTED_MEM) minus what RAM used gained since the
-        earliest of these grants, between 0 and those shares (a RAM used
-        that fell since counts as no gain), plus the whole share of the
-        others. An older job counts as ramped, its RAM inside the RAM used;
-        one that peaks later is bounded by the memory stage only.
-    """
-    return ramping(entries, now, mem, GRANTED_MEM, lambda e: ram_share(e, signatures, kinds))
-
-
-def ramping_cpu(entries: list[dict], now: float, signatures: dict[str, dict], kinds: dict[str, dict],
-                cpu: float) -> float:
-    """Returns:
-        ramping_ram() for CPU busy cpu: the young jobs' CPU shares (0 for a
-        kind not learned yet) less what CPU busy gained since the earliest
-        grant that recorded it (GRANTED_CPU).
-    """
-    return ramping(entries, now, cpu, GRANTED_CPU, lambda e: (footprint(e, signatures, kinds) or {"cpu": 0.0})["cpu"])
-
-
-def ramping(entries: list[dict], now: float, measured: float, mark: str, share: Callable[[dict], float]) -> float:
-    young = [e for e in entries if e["status"] == "active" and now - e.get("granted", now) < RAMP_SECONDS]
-    dated = [e for e in young if mark in e]
-    gained = max(0.0, measured - min((e[mark] for e in dated), default=measured))
-    ramp = max(0.0, sum(share(e) for e in dated) - gained)
-    return ramp + sum(share(e) for e in young if mark not in e)
-
-
-def live_load(entries: list[dict], signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> dict[str, float]:
-    """Returns:
-        {ram, cpu}, the load the band starts from: RAM used live.mem plus
-        live.admitted (admitted_ram()) and ramping_ram(), CPU busy live.cpu
-        plus ramping_cpu().
-    """
-    return {
-        "ram": live.mem + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem),
-        "cpu": live.cpu + ramping_cpu(entries, live.now, signatures, kinds, live.cpu),
-    }
-
-
-def pending_ram(entries: list[dict], entry_id: str, signatures: dict[str, dict], kinds: dict[str, dict], live: Live) -> float:
-    """Returns:
-        The RAM share of entry_id plus live.admitted (admitted_ram()) plus
-        ramping_ram() at RAM used live.mem.
-    """
-    mine = [e for e in entries if e["id"] == entry_id]
-    return ram_share(mine[0], signatures, kinds) + live.admitted + ramping_ram(entries, live.now, signatures, kinds, live.mem)
-
-
-def admitted_ram(data: dict, now: float) -> float:
-    return sum(record["ram"] for record in data.get(ADMITS, []) if record["expires"] > now)

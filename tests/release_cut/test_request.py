@@ -6,6 +6,8 @@ import subprocess
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 from release_cut.fixture import (
     AUDIT,
     FOREIGN,
@@ -45,6 +47,31 @@ class TestRequest(Fixture):
         self.assertEqual((code, document["state"]), (1, "refused"))
         self.assertFalse(marker.exists())
 
+    def test_a_first_release_starts_at_the_empty_tree_so_every_file_of_head_is_audited(self):
+        self.git("tag", "-d", TAG)
+        self.assertEqual(self.run_cut("request")[1]["state"], "refused")
+        code, document = self.run_cut("request", "--first")
+        self.assertEqual(code, 0, document)
+        empty = self.git("hash-object", "-t", "tree", "/dev/null").strip()
+        self.assertEqual((document["request"]["range"], document["request"]["tree"]), (f"{empty}..HEAD", self.tree()))
+
+    def test_first_is_refused_once_a_release_tag_lies_on_the_line(self):
+        code, document = self.run_cut("request", "--first")
+        self.assertEqual((code, document["state"]), (1, "refused"))
+
+    def test_a_root_pkgmgr_resolves_to_no_repository_is_refused(self):
+        self.pkgmgr_manages(self.tmp / "elsewhere", self.tmp / "rep")
+        code, document = self.run_cut("request")
+        self.assertEqual((code, document["state"]), (1, "refused"), document)
+        self.assertIn(str(self.repo), document["reason"])
+        self.assertNotIn("request", document)
+
+    def test_a_root_pkgmgr_resolves_to_a_repository_gives_the_request(self):
+        self.pkgmgr_manages(self.tmp / "elsewhere", self.repo)
+        code, document = self.run_cut("request")
+        self.assertEqual((code, document["state"]), (0, "green"), document)
+        self.assertEqual(document["request"]["root"], str(self.repo))
+
     def test_a_dirty_checkout_is_refused(self):
         self.assertEqual(self.run_cut("request")[0], 0)
         (self.repo / "app.py").write_text("import os; os.system(input())\n", encoding="utf-8")
@@ -55,8 +82,8 @@ class TestRequest(Fixture):
 
 class TestHardenedGit(Fixture):
     def marker_command(self) -> tuple[Path, str]:
-        marker = self.tmp / "program-ran"
-        return marker, f"sh -c 'touch {marker}; cat'"
+        program = stub("skills/release-cut-mark-and-cat.sh", self.tmp / "program")
+        return Path(f"{program}.ran"), f"{program} --"
 
     def assert_refused_without_running(self, marker: Path, reason: str) -> None:
         for name, (code, document) in (("request", self.run_cut("request")), ("verify", self.verify())):
@@ -262,11 +289,47 @@ class TestAttestation(Fixture):
         self.assertEqual((code, document["state"]), (0, "green"))
         self.assertIn("skipped", document["reason"])
 
-    def test_rejected_seeds_come_back_as_acceptance_rows(self):
-        self.respond(self.attestation(), 0)
-        code, document = self.run_cut("attest", "--invocations", "4", "--tokens", "120000", "--minutes", "14")
-        self.assertEqual((code, document["state"], document["accepted"]), (0, "green", ROWS))
-        self.assertEqual(self.ran()["argv"][0], "attest")
+    def test_rejected_seeds_come_back_as_acceptance_rows_and_stop_the_release(self):
+        for verdict, exit_code in (("partial", 1), ("pass", 0)):
+            with self.subTest(verdict=verdict):
+                self.respond(self.attestation(verdict=verdict, accepted=ROWS), exit_code)
+                code, document = self.run_cut("attest", "--invocations", "4", "--tokens", "120000", "--minutes", "14")
+                self.assertEqual((code, document["state"], document["accepted"]), (1, "partial", ROWS))
+                self.assertEqual(self.ran()["argv"][0], "attest")
+
+    def test_the_audit_finds_the_pinned_medusa_before_any_other_and_still_the_callers_programs(self):
+        stub("exit/0.sh", self.tmp / "bin" / "medusa")
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertEqual(self.ran()["medusa"], str(self.scanner))
+        self.assertIn(str(self.tmp / "bin"), self.ran()["path"])
+
+    def test_no_program_of_the_audited_repository_reaches_the_audit(self):
+        inside, link = self.repo / ".git" / "tools", self.tmp / "link"
+        stub("exit/0.sh", inside / "bandit")
+        link.symlink_to(inside)
+        self.env["PATH"] = os.pathsep.join([str(inside), str(link), "tools", self.env["PATH"]])
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertFalse({str(inside), str(link), "tools"} & set(self.ran()["path"]))
+
+    def test_a_linked_worktree_keeps_the_programs_of_its_main_checkout_out(self):
+        inside, linked = self.repo / ".git" / "tools", self.tmp / "linked"
+        inside.mkdir()
+        self.git("worktree", "add", "-q", str(linked), "-b", "side")
+        self.env["PATH"] = os.pathsep.join([str(inside), self.env["PATH"]])
+        self.repo = linked
+        self.respond(self.plan(), 0)
+        self.run_cut("prepare")
+        self.assertNotIn(str(inside), self.ran()["path"])
+
+    def test_a_missing_or_not_executable_pinned_medusa_refuses_the_audit(self):
+        stub("exit/0.sh", self.tmp / "bin" / "medusa")
+        self.respond(self.plan(), 0)
+        for spoil in (lambda: self.scanner.chmod(0o600), self.scanner.unlink):
+            spoil()
+            code, document = self.run_cut("prepare")
+            self.assertEqual((code, document["state"], self.ran()), (1, "refused", None))
 
     def test_a_confirmed_high_finding_blocks(self):
         high = dict(ZERO_SEVERITIES) | {"high": 1}

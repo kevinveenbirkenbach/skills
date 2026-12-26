@@ -1,10 +1,15 @@
 ---
 name: kvb-release-changelog
+metadata:
+  cloud: true
 description: >
-  Write the `pkgmgr release` message; prints only. Trigger on "release
-  message", "changelog entry", before cutting a release, or pkgmgr's
+  Write the `pkgmgr release` message. Trigger on "release
+  message", "changelog entry", before release cuts, or pkgmgr's
   markdown-lint rejection.
 ---
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this
+file too: where the two differ, it counts.
 
 Read `reasons.md` next to this file when a rule does not fit or a lint
 finding is unclear, and `special.md` for: no tag, a failed previous-tag

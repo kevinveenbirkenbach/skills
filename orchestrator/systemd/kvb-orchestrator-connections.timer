@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator connections every 60 seconds
+
+[Timer]
+OnBootSec=45s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

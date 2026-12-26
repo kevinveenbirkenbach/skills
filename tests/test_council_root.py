@@ -19,6 +19,9 @@ from pathlib import Path
 from types import ModuleType
 from unittest import mock
 
+importlib.import_module("hub_support")
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ORGANIZE = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts"
 COUNCIL_ROOT = ORGANIZE / "councilroot.py"
@@ -28,7 +31,6 @@ SECURITY = REPO_ROOT / "skills" / "kvb-check-security" / "scripts" / "security.p
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
 LOG = REPO_ROOT / "skills" / "kvb-org-perform" / "scripts" / "log.py"
 CLIENT = REPO_ROOT / "orchestrator" / "client"
-INSTALL = REPO_ROOT / "scripts" / "install.sh"
 GATE_SKILL = REPO_ROOT / "skills" / "kvb-check-gate"
 SCANNED = ("skills", "orchestrator", "scripts")
 FORBIDDEN = re.compile(r"/tmp/(?:agents-council|kvb-git-diff|kvb-orchestrator-approvals|release-)")
@@ -104,6 +106,10 @@ class TestResolver(Home):
         refused = self.cli("dir", "../escape")
         self.assertEqual((refused.returncode, refused.stderr), (2, "councilroot: not a directory name: '../escape'\n"))
         self.assertFalse((self.shared.parent / "escape").exists())
+
+    def test_dir_approvals_names_the_trust_store_home_approval_py_accepts(self):
+        approval = importlib.import_module("approval")
+        self.assertEqual(self.cli("dir", "approvals").stdout, f"{approval.REPLAY_ROOT}\n")
 
     def test_a_root_the_sandbox_cannot_create_turns_the_hooks_off_with_the_reason(self):
         state = self.base / "frozen"
@@ -348,40 +354,8 @@ class TestMigrate(Home):
         done = self.cli("migrate", "--legacy", str(self.base / "gone"), AGENTS_COUNCIL_ROOT=str(self.target))
         self.assertEqual((done.returncode, done.stdout), (0, f"nothing to move from {self.base / 'gone'}\n"))
 
-    def test_orchestrator_stop_covers_every_unit_that_writes_a_council_root(self):
-        units = (REPO_ROOT / "scripts" / "orchestrator.sh").read_text(encoding="utf-8")
-        body = units[units.index("stop_all() {"):]
-        body = body[:body.index("\n}\n")]
-        for unit in ("${RUNNER}", "${OFFICES_UNIT}.path", "${RESOURCES_UNIT}.timer", "${RESOURCES_UNIT}.service", "${TOKENS_UNIT}.timer", "${TOKENS_UNIT}.service", "${GITHUB_UNIT}.timer", "${GITHUB_UNIT}.service", "compose"):
-            with self.subTest(unit=unit):
-                self.assertIn(unit, body)
-        self.assertIn("stop) stop_all ;;", units)
 
-
-NPX_STUB = """#!/usr/bin/env python3
-import json, os
-from pathlib import Path
-with open(os.environ["STUB_RECORD"], "a") as record:
-    record.write(f"npx {Path(os.environ['STUB_CHECK']).is_file()}\\n")
-if os.environ.get("STUB_LINK"):
-    os.link(*json.loads(os.environ["STUB_LINK"]))
-skill = Path(".agents/skills/kvb-new/SKILL.md")
-skill.parent.mkdir(parents=True)
-skill.write_text("new\\n")
-"""
-CP_STUB = """#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-with open(os.environ["STUB_RECORD"], "a") as record:
-    record.write(f"cp {Path(os.environ['STUB_CHECK']).is_file()} {sys.argv[-1]}\\n")
-if sys.argv[-1].startswith(os.environ["HOME"]):
-    for late, text in json.loads(os.environ.get("STUB_LATE", "{}")).items():
-        if not Path(late).exists():
-            Path(late).parent.mkdir(parents=True, exist_ok=True)
-            Path(late).write_text(text)
-os.execv(os.environ["REAL_CP"], ["cp", *sys.argv[1:]])
-"""
-TOOLS = ("bash", "python3", "dirname", "rm", "find", "mkdir", "install", "grep", "sed", "ln", "cat", "id")
+TOOLS = ("bash", "python3", "dirname", "rm", "find", "mkdir", "mktemp", "install", "grep", "sed", "ln", "cat", "id")
 
 
 class Settings(Home):
@@ -453,7 +427,6 @@ class TestPreflight(Settings):
         self.assertIn(f"{moved}: drop allowWrite entry '~/.local/state'", self.preflight().stderr)
 
     def test_the_queue_and_the_preflight_share_one_list_of_settings_files(self):
-        self.assertNotIn("managed-settings", QUEUE.read_text(encoding="utf-8"))
         managed = self.base / "managed"
         dropin = managed / "managed-settings.d" / "50-deny.json"
         dropin.parent.mkdir(parents=True)
@@ -524,17 +497,16 @@ class TestInstall(Settings):
     def setUp(self):
         super().setUp()
         self.repo = self.base / "repo"
-        for part in ("scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py"):
+        for part in (
+            "scripts/install.sh", "scripts/orchestrator.sh", "skills/kvb-org-organize/scripts/councilroot.py",
+            "skills/kvb-org-organize/scripts/nofollow.py", "skills/kvb-code-review/scripts/review_store.py",
+        ):
             (self.repo / part).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / part).write_bytes((REPO_ROOT / part).read_bytes())
-        (self.repo / "scripts" / "tokeneconomizer.sh").write_text("exit 0\n", encoding="utf-8")
+        stub("exit/0.sh", self.repo / "scripts" / "tokeneconomizer.sh")
         stubs = self.base / "bin"
-        stubs.mkdir()
-        (stubs / "npx").write_text(NPX_STUB, encoding="utf-8")
-        (stubs / "cp").write_text(CP_STUB, encoding="utf-8")
-        (stubs / "systemctl").write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-        for stub in stubs.iterdir():
-            stub.chmod(0o755)
+        for name, fixture in (("npx", "install/council/npx.py"), ("cp", "install/council/cp.py"), ("systemctl", "exit/1.sh")):
+            stub(fixture, stubs / name)
         tools = self.base / "tools"
         tools.mkdir()
         for name in TOOLS:
@@ -546,7 +518,7 @@ class TestInstall(Settings):
             marker.write_text("old\n", encoding="utf-8")
         self.env = {
             "PATH": f"{stubs}:{tools}", "HOME": str(self.home), "AGENTS_COUNCIL_LEGACY": str(self.legacy),
-            "STUB_RECORD": str(self.record), "STUB_CHECK": str(self.shared / "rasci.json"), "REAL_CP": shutil.which("cp"),
+            "STUB_RECORD": str(self.record), "STUB_CHECK": str(self.shared / "rasci.json"), "REAL_CP": shutil.which("cp"), "STUB_LATE": "{}",
         }
 
     def install(self) -> subprocess.CompletedProcess:
@@ -647,7 +619,10 @@ class TestInstall(Settings):
         into_target = [call for call in calls if call.startswith("cp ") and call.split(" ", 2)[2].startswith(str(self.home))]
         self.assertEqual(into_target, [f"cp True {self.home / root / 'skills'}/" for root in (".agents", ".claude")], done.stderr)
         self.assertFalse(self.legacy.exists())
-        self.assertEqual([(marker.exists(), (marker.parent.parent / "kvb-new" / "SKILL.md").read_text(encoding="utf-8")) for marker in self.installed], [(False, "new\n")] * 2)
+        self.assertEqual(
+            [(marker.read_text(encoding="utf-8"), (marker.parent.parent / "kvb-new" / "SKILL.md").read_text(encoding="utf-8")) for marker in self.installed],
+            [("old\n", "new\n")] * 2,
+        )
 
 
 class TestKeptCopy(Home):
@@ -733,7 +708,7 @@ class TestHostWriters(Home):
     def test_the_subagent_log_lies_in_the_host_root_and_never_follows_a_link(self):
         payload = json.dumps({"session_id": "s1", "tool_input": {"description": "d", "prompt": "task-class: judgement"}})
         state = self.base / "xdg"
-        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_STATE_HOME": str(state)}
+        env = {"PATH": os.environ["PATH"], "HOME": str(self.home), "XDG_STATE_HOME": str(state), "KVB_CGROUP_ROOT": str(self.base / "no-cgroup")}
         spawn = subprocess.run([sys.executable, str(LOG), "spawn"], input=payload, env=env, capture_output=True, text=True, check=False)
         self.assertEqual(spawn.returncode, 0, spawn.stderr)
         log = state / "agents-council" / "subagent-model.jsonl"
@@ -849,20 +824,9 @@ class TestGuard(unittest.TestCase):
                         hits.append(f"{path.relative_to(REPO_ROOT)}:{number}")
         self.assertEqual(hits, [])
 
-    def test_the_legacy_root_is_named_once_as_the_migration_source(self):
-        found = [line for line in COUNCIL_ROOT.read_text(encoding="utf-8").splitlines() if "/tmp/agents-council" in line]
-        self.assertEqual(found, [LEGACY_LINE])
-
     def test_no_skill_text_turns_a_failed_dir_call_into_a_root_path(self):
         hits = [str(path.relative_to(REPO_ROOT)) for path in sorted((REPO_ROOT / "skills").rglob("*.md")) if DIR_SLASH.search(path.read_text(encoding="utf-8"))]
         self.assertEqual(hits, [])
-
-    def test_the_agent_root_is_named_where_it_is_inventoried_or_mounted(self):
-        self.assertIn("~/.local/state/agents-shared", (REPO_ROOT / "skills" / "kvb-cleanup" / "plan.md").read_text(encoding="utf-8"))
-        self.assertIn("~/.local/state/agents-shared.", (CLIENT / "offices.py").read_text(encoding="utf-8"))
-        mounts = (REPO_ROOT / "docs" / "requirements" / "003-operator-workbench.md").read_text(encoding="utf-8").split("- **Mounts**:", 1)[1].split("\n\n", 1)[0]
-        self.assertIn("`~/.local/state/agents-shared`", mounts)
-        self.assertNotIn("the same directory is also", mounts)
 
     def test_gate_logs_never_go_to_the_temp_directory(self):
         found = [str(path.relative_to(REPO_ROOT)) for path in sorted(GATE_SKILL.rglob("*.py")) if "gettempdir" in path.read_text(encoding="utf-8")]

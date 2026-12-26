@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -17,7 +18,7 @@ from hub_e2e_kit import WIDTHS
 from hub_support import ASK
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/bulk-grant-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "bulk-grant-shots")))
 FILES = ("src/app.py", "src/view.js", "docs/notes.md")
 ROWS = 80
 COMMON = """
@@ -86,7 +87,7 @@ MODE = """(async () => {@HELPERS@@COMMON@
   main().click();
   const kept = await storedMode("select");
   await until(() => switchState()[2] === "select", 4000);
-  return {before, kept, after: switchState(), wide: wide()};
+  return {before, kept, after: switchState(), bar: text(document.getElementById("grant-bar")), wide: wide()};
 })()"""
 COLLECT = """(async () => {@HELPERS@@COMMON@
   const posted = [];
@@ -135,7 +136,7 @@ COLLECT = """(async () => {@HELPERS@@COMMON@
 SHEET = """(async () => {@HELPERS@@COMMON@
   main().click();
   await until(() => document.querySelector(".sheet-box .actions"), 4000);
-  const confirm = all(".sheet-box .actions button").find((button) => text(button).startsWith("Grant "));
+  const confirm = all(".sheet-box .actions button:not(.open-count)").find((button) => text(button).startsWith("Grant "));
   return {listed: all(".sheet-box ul.mini > li strong").map(text), label: text(confirm), wide: wide()};
 })()"""
 CONFIRM = """(async () => {@HELPERS@@COMMON@
@@ -149,7 +150,7 @@ CONFIRM = """(async () => {@HELPERS@@COMMON@
     return send(path, init);
   };
   const shown = new Set(all("#toasts .toast"));
-  all(".sheet-box .actions button").find((button) => text(button).startsWith("Grant ")).click();
+  all(".sheet-box .actions button:not(.open-count)").find((button) => text(button).startsWith("Grant ")).click();
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith("Grant selection")), 15000);
   await sleep(@SIGNS@ ? 2500 : 300);
   return {posted, toast, count: count(), wide: wide()};
@@ -192,6 +193,13 @@ def review_page() -> str:
     return f'<!DOCTYPE html><html><body><section class="group" id="staged" data-files="3">{"".join(sections)}</section></body></html>'
 
 
+def review_diff() -> list[dict]:
+    """Returns:
+        The diff the review binds: the files of review_page() with the same added lines each.
+    """
+    return [{"path": path, "status": "A", "mode": "100644", "additions": ROWS, "deletions": 0, "patch": f"@@ -0,0 +1,{ROWS} @@\n" + "\n".join(f"+{path} line {line}" for line in range(1, ROWS + 1)), "note": ""} for path in FILES]
+
+
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestBulkGrant(base.OrchestratorE2ECase):
     def setUp(self):
@@ -210,7 +218,7 @@ class TestBulkGrant(base.OrchestratorE2ECase):
         self.write_council({"rasci.json": rows})
 
     def review(self, title: str, branch: str, page: str) -> str:
-        arguments = {**self.arguments(title, "", page), "worktree": f"/repo/.worktrees/{branch}", "branch": branch, "agent": "Skills"}
+        arguments = {**self.arguments(title, "", page), "worktree": f"/repo/.worktrees/{branch}", "branch": branch, "agent": "Skills", "diff": review_diff()}
         result = self.tool("review_request", arguments)
         self.assertFalse(result["isError"], result)
         return result["structuredContent"]["id"]
@@ -244,8 +252,9 @@ class TestBulkGrant(base.OrchestratorE2ECase):
                 self.assertEqual(diff["ended"]["opened"], [True, True, False], diff)
                 self.assertEqual(diff["second"], {"opened": [True, True, False], "marked": [1]}, diff)
                 self.assertEqual(diff["jumped"], {"opened": [True, True, True], "marked": [2], "atTop": True}, diff)
-                selecting = ["Grant selection (0)", "0 selected", "select"]
+                selecting = ["Select", "0 selected", "select"]
                 self.assertEqual((mode["before"], mode["kept"], mode["after"]), (["Select", "0 selected", "direct"], True, selecting), mode)
+                self.assertNotIn("Grant 0", mode["bar"], mode)
                 self.assertNotIn("error", collect, collect)
                 self.assertEqual(collect["restored"], selecting, collect)
                 self.assertEqual(collect["pale"], [False, True], collect)
@@ -255,7 +264,9 @@ class TestBulkGrant(base.OrchestratorE2ECase):
                 self.assertEqual(sum(label.startswith("Remove ") for label in collect["labels"]), 3, collect)
                 self.assertEqual((sheet["label"], len(sheet["listed"])), ("Grant 3", 3), sheet)
                 items = sorted(f"{ref}:approve" for ref in ids.values())
-                self.assertEqual(confirm["posted"], [["/api/sign", items], *([["/api/inbox/approve", items]] if signs else [])], confirm)
+                groups = [group for group in ([item for item in items if item.startswith("review:")], [item for item in items if not item.startswith("review:")]) if group]
+                posted = [call for group in groups for call in (["/api/sign", group], ["/api/inbox/approve", group])] if signs else [["/api/sign", groups[0]]]
+                self.assertEqual(confirm["posted"], posted, confirm)
                 self.assertEqual(confirm["count"], "0 selected" if signs else "3 selected", confirm)
                 self.assertEqual(direct["kept"], True, direct)
                 self.assertEqual(direct["after"], ["Select", "0 selected", "direct"] if signs else ["Grant selection (3)", "3 selected", "direct"], direct)
@@ -276,7 +287,6 @@ class TestBulkGrant(base.OrchestratorE2ECase):
             self.check(data, "chromium", True)
             self.granted()
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_continuous_diff_select_tray_and_direct_at_three_widths_unsigned(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-bulk-grant.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -1,0 +1,18 @@
+:root { --avatar-ring-reach: .3; --plate-width: 1.1; --plate-height: .3; --plate-top: 1; --plate-min: 8px; }
+.agent-avatar { position: relative; display: inline-flex; flex: none; flex-direction: column; align-items: center; vertical-align: middle; }
+.rank-badge-slot { display: block; line-height: 0; }
+.rank-badge-slot > svg { display: block; width: auto; max-width: 100%; height: 100%; }
+.agent-avatar[data-rank-place="plate"] > .rank-badge-slot { position: absolute; z-index: 1; top: calc(var(--plate-top) * 100%); left: 50%; width: calc(var(--plate-width) * 100%); height: max(var(--plate-min), calc(var(--plate-height) * 100%)); transform: translateX(-50%); display: flex; justify-content: center; }
+.agent-avatar[data-rank-place="stroke"] > .rank-stroke { position: absolute; top: calc((1 + var(--avatar-ring-reach)) * 100% + 1px); left: 50%; width: 60%; height: 2px; transform: translateX(-50%); pointer-events: none; }
+.agent-avatar[data-rank-place="column"] { display: inline-grid; grid-template-columns: auto calc(var(--avatar-small) * 1.25); align-items: center; column-gap: calc(var(--avatar-small) * var(--avatar-ring-reach) + 2px); }
+.agent-avatar[data-rank-place="column"] > .avatar-rings { grid-column: 1; }
+.agent-avatar[data-rank-place="column"] > .rank-badge-slot { grid-column: 2; justify-self: start; height: calc(var(--avatar-small) * .7); }
+.avatar-stamp .avatar { width: var(--avatar-stamp); height: var(--avatar-stamp); }
+.cloud-plate { display: inline-flex; align-items: center; justify-content: center; aspect-ratio: 1; border-radius: 30%; background: var(--panel); color: var(--accent); border: 1px solid var(--line); line-height: 0; }
+.cloud-plate > svg { width: 75%; height: 75%; }
+.agent-avatar:is([data-rank-place="plate"], [data-rank-place="stroke"]) > .cloud-plate { position: absolute; right: 0; bottom: 0; height: 40%; }
+.agent-avatar[data-rank-place="column"] > .cloud-plate { grid-column: 2; justify-self: start; height: calc(var(--avatar-small) * .7); }
+.avatar-stamp { display: block; flex: none; inline-size: var(--avatar-stamp); }
+.avatar-stamp > * { position: absolute; top: calc(var(--avatar-stamp) / -2); }
+:is(.queue-card, .match-card):has(.avatar-stamp) { position: relative; }
+.queue-cards:has(.avatar-stamp) { padding-block-start: calc(var(--avatar-stamp) * (.5 + var(--avatar-ring-reach))); padding-inline-start: calc(var(--avatar-stamp) * var(--avatar-ring-reach)); scroll-padding-inline-start: calc(var(--avatar-stamp) * var(--avatar-ring-reach)); }

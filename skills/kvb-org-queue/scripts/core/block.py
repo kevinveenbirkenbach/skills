@@ -12,28 +12,43 @@ from pathlib import Path
 
 from kvbq_common import (
     ADMIT,
-    ADMIT_SECONDS,
     ADMITS,
     ALIASES,
     BASH_RULE,
     DESCRIPTION,
     GATE,
+    LESSON_LAG,
     RULE_PART,
     SCRIPT,
     THROUGH_QUEUE,
     TITLE_WAIT,
     TITLES,
     TITLES_LOCK,
-    cap_problem,
-    learned,
+    cores,
+    corespan,
+    lightgate,
     nofollow,
+    priorities,
     sibling,
+    strategies,
     titles,
     watch,
 )
-from kvbq_decision import admitted_ram, load_reason, ram_share, ramping_ram
+from kvbq_learning import learned
+from kvbq_load import (
+    admitted_ram,
+    core_shares,
+    footprint,
+    load_reason,
+    ram_share,
+    ramping_cpu,
+    ramping_ram,
+)
+from kvbq_settings import band, cap_problem
 from kvbq_signatures import aliases, workdir
 from kvbq_store import living, store
+
+HELP = (["--help"], ["-h"])
 
 
 def settings_files(project: Path) -> list[Path]:
@@ -88,7 +103,17 @@ def held_words(command: str) -> list[list[str]]:
 
 
 def held_commands(command: str) -> list[list[str]]:
-    return [cli().parse_args(["hold", *words]).command for words in held_words(command)]
+    """Returns:
+        The argv each `queue.py hold` of command runs, none for one that is
+        nothing but HELP: the shell may drop a word this split keeps, as in
+        `git push ${x:+ --help }`, so a hold that names a command never
+        counts as a call for help.
+
+    Raises:
+        SystemExit: a hold the parser refuses, or one that asks for help
+            beside other words.
+    """
+    return [cli().parse_args(["hold", *words]).command for words in held_words(command) if words not in HELP]
 
 
 def expanded(word: str) -> str:
@@ -177,33 +202,39 @@ def enforced(cfg: dict) -> dict:
     return {**cfg, "heavy_commands": [*cfg["heavy_commands"], GATE.pattern]}
 
 
-def admit(cfg: dict, kind: str, argv: list[str], *sample: float | bool) -> str | None:
+def admit(cfg: dict, kind: str, argv: list[str], *sample: tuple[float, float, dict[int, float]] | bool) -> str | None:
     """Args:
         cfg: the config.
         kind: the kind of the light job that asks to start outside the queue.
         argv: its command, run in the current directory.
-        sample: CPU busy now and RAM used now, in percent, then whether the
-            memory stage is ok; the live active jobs' ramp (ramping_ram())
-            counts only when it is not.
+        sample: (CPU busy, RAM used, {core: busy}) now, in percent, then
+            whether the memory stage is ok; the live active jobs' ramp
+            (ramping_ram()) counts only when it is not.
 
     Returns:
-        cap_problem() of cfg first; else load_reason() over the job's RAM
-        share plus the live admit records (admitted_ram()) and the ramp;
-        under the store lock, a grant records the share for ADMIT_SECONDS
-        and expired records leave.
+        cap_problem() of cfg first; else cores.budget_reason() while a
+        pinned job runs, its cores.committed() plus the young jobs'
+        ramping_cpu(), as a queue grant books them; else load_reason() over the job's RAM share plus
+        the live admit records (admitted_ram()) and the ramp; under the
+        store lock, a grant records the share for policy.admit_seconds and
+        expired records leave.
     """
     if (problem := cap_problem(cfg)) is not None:
         return problem
-    cpu, mem, calm = sample
+    (cpu, mem, busy), calm = sample
     now = time.time()
-    signatures, kinds = learned(cfg, now)
+    signatures, kinds = learned(cfg, now, LESSON_LAG)
     mine = {"id": ADMIT, "status": "waiting", "kind": kind, ALIASES: list(aliases(workdir(), argv, os.getcwd()))}
     share = ram_share(mine, signatures, kinds)
+    need = (footprint(mine, signatures, kinds) or {"cpu": 0.0})["cpu"]
+    policy = strategies.policy(cfg)
     with store() as data:
         active = [e for e in data["entries"] if e["status"] == "active" and living(e)]
-        ramp = 0.0 if calm else ramping_ram(active, now, signatures, kinds, mem)
-        reason = load_reason(cfg["load_limits"], cpu, mem, share + admitted_ram(data, now) + ramp)
-        granted = [{"ram": share, "expires": now + ADMIT_SECONDS}] if reason is None else []
+        ramp = 0.0 if calm else ramping_ram(active, now, signatures, kinds, mem, policy["ramp_seconds"])
+        taken = cores.committed(active, busy, core_shares(active, signatures, len(busy))) + ramping_cpu(active, now, signatures, kinds, cpu, policy["ramp_seconds"])
+        reason = cores.budget_reason(taken, need, band(cfg)["high"]["cpu"]) \
+            or load_reason(cfg["load_limits"], cpu, mem, share + admitted_ram(data, now) + ramp)
+        granted = [{"ram": share, "expires": now + policy["admit_seconds"]}] if reason is None else []
         data[ADMITS] = [record for record in data.get(ADMITS, []) if record["expires"] > now] + granted
     return reason
 
@@ -224,6 +255,16 @@ def block_answer(payload: dict) -> int:
     raw = (payload.get("tool_input") or {}).get("command") or ""
     answer = settings_answer(raw)
     return enforce_answer(raw, payload) if answer is None else answer
+
+
+def cmd_gate() -> int:
+    event = json.load(sys.stdin)
+    cfg, _ = watch.settled_config()
+    held = lightgate.settings(cfg, band)
+    reply = lightgate.answer(event, held, lambda: watch.quick_cpu(held.window), watch)
+    if reply is not None:
+        print(json.dumps(reply))
+    return 0
 
 
 def settings_answer(raw: str) -> int | None:
@@ -282,20 +323,77 @@ def cli() -> argparse.ArgumentParser:
     hold.add_argument("--kind", required=True)
     hold.add_argument("--task", required=True)
     hold.add_argument("--need-gb", type=float)
+    hold.add_argument("--max-gb", type=float)
+    hold.add_argument("--seed-gb", type=float)
+    hold.add_argument("--cpus", type=int)
     hold.add_argument("--hotfix")
     hold.add_argument("--session")
     hold.add_argument("--receipt")
     hold.add_argument("--log")
     hold.add_argument("command", nargs="+")
-    sub.add_parser("list").add_argument("--json", action="store_true")
+    listing = sub.add_parser("list")
+    listing.add_argument("--json", action="store_true")
+    listing.add_argument("--trace", action="store_true")
     sub.add_parser("history")
+    halting = sub.add_parser("pause")
+    halting.add_argument("--for", dest="hours", type=float)
+    sub.add_parser("resume")
     cancel = sub.add_parser("cancel")
     cancel.add_argument("id")
     cancel.add_argument("--session")
-    sub.add_parser("override").add_argument("id")
+    cancel.add_argument("--operator", action="store_true")
+    cancel.add_argument("--reason")
+    move = sub.add_parser("move")
+    move.add_argument("id")
+    move.add_argument("--before", required=True)
+    override = sub.add_parser("override")
+    override.add_argument("ids", nargs="+")
+    override.add_argument("--mode", default=priorities.FLEXIBLE)
+    ruling = sub.add_parser("priority").add_subparsers(dest="action", required=True)
+    for action in ("set", "rm"):
+        rule = ruling.add_parser(action)
+        for field in priorities.MATCHERS:
+            rule.add_argument(f"--{field}")
+        if action == "set":
+            rule.add_argument("--mode", required=True)
+    ruling.add_parser("list").add_argument("--json", action="store_true")
+    shaping = ruling.add_parser("profile").add_subparsers(dest="verb", required=True)
+    shaped = shaping.add_parser("set")
+    shaped.add_argument("name")
+    shaped.add_argument("--order", choices=priorities.ORDERS, required=True)
+    shaped.add_argument("--admit", choices=priorities.ADMITS, required=True)
+    shaped.add_argument("--others", choices=priorities.OTHERS, required=True)
+    shaped.add_argument("--colour", required=True)
+    shaped.add_argument("--style", choices=priorities.STYLES, required=True)
+    shaped.add_argument("--width", type=int, required=True)
+    shaped.add_argument("--rename")
+    shaping.add_parser("rm").add_argument("name")
+    shaping.add_parser("reset")
+    shaping.add_parser("list").add_argument("--json", action="store_true")
+    sub.add_parser("jump").add_argument("ids", nargs="+")
+    barrier = sub.add_parser("barrier")
+    barrier.add_argument("ids", nargs="+")
+    barrier.add_argument("--lift", action="store_true")
+    values = sub.add_parser("overrides").add_subparsers(dest="action", required=True)
+    pinning = values.add_parser("set")
+    pinning.add_argument("scope")
+    pinning.add_argument("--repo")
+    pinning.add_argument("--job")
+    pinning.add_argument("--slots", type=int)
+    for field in ("ram", "cpu", "disk"):
+        pinning.add_argument(f"--{field}", type=float)
+    for field in corespan.FIELDS:
+        pinning.add_argument(f"--{field.replace('_', '-')}", type=int)
+    pinning.add_argument("--hours", type=float)
+    pinning.add_argument("--permanent", action="store_true")
+    resetting = values.add_parser("reset")
+    resetting.add_argument("ids", nargs="*")
+    resetting.add_argument("--all", action="store_true")
     sub.add_parser("learned").add_argument("--json", action="store_true", required=True)
     setter = sub.add_parser("config").add_subparsers(dest="action", required=True).add_parser("set")
     setter.add_argument("key")
     setter.add_argument("value")
+    setter.add_argument("more", nargs="*")
     sub.add_parser("block")
+    sub.add_parser("gate")
     return parser

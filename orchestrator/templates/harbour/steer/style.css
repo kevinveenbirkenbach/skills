@@ -1,0 +1,9 @@
+.harbour-spot[data-drag="true"] { cursor: grab; }
+.harbour-spot[data-dragging="true"] { outline: 2px dashed var(--accent); outline-offset: 2px; cursor: grabbing; }
+.harbour-spot[data-drop="move"] { box-shadow: inset 0 0 0 3px var(--ok); }
+.harbour-spot[data-drop="assign"] { box-shadow: inset 0 0 0 3px var(--warn); }
+.harbour-spot[data-drop="none"] { box-shadow: inset 0 0 0 3px var(--bad); }
+.harbour-spot[data-building="true"] .harbour-tag { outline: 1px dashed var(--warn); }
+.harbour-ghost { position: absolute; top: 0; left: 0; z-index: 3; max-width: 220px; padding: 2px 8px; border-radius: 999px; background: var(--glass-panel); color: var(--text); font-size: var(--fs-xs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; pointer-events: none; }
+.harbour-new-pier { flex-wrap: nowrap; min-width: 0; }
+.harbour-new-pier .field { flex: 1; min-width: 0; }

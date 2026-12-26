@@ -37,11 +37,22 @@ LAYOUT = """(async () => {@HELPERS@@PROBES@
       sliver: faces.length ? Math.min(...faces.map((face, index) => (index + 1 < faces.length ? faces[index + 1].left : face.right) - face.left)) : null,
     };
   });
-  const [device, speak, history] = ["radio-device", "radio-speak", "radio-log"].map((id) => box(spot.querySelector(`[data-panel="${id}"]`)));
-  const owners = [spot, ...all("[data-panel]", spot)];
-  const knobs = all(".radio-knobs .knob-row", spot).map((row) => Math.round(box(row.querySelector(".knob-label")).left));
+  const page = box(spot);
+  const [speak, history] = ["radio-speak", "radio-log"].map((id) => box(spot.querySelector(`[data-panel="${id}"]`)));
+  const menu = document.querySelector("#page-tools details.radio-device-menu");
+  const bar = {inBar: Boolean(menu), closed: Boolean(menu) && !menu.open, inPage: Boolean(spot.querySelector('[data-panel="radio-device"]'))};
+  const deviceBox = await radioDevice();
+  const device = deviceBox ? deviceBox.querySelector('[data-panel="radio-device"]') : null;
+  const knobs = all(".radio-knobs .knob-row", deviceBox).map((row) => Math.round(box(row.querySelector(".knob-label")).left));
+  const fold = deviceBox ? deviceBox.querySelector("details.radio-station") : null;
+  const owners = [spot, device, ...["radio-speak", "radio-log"].map((id) => spot.querySelector(`[data-panel="${id}"]`))].filter(Boolean);
+  const pinnable = owners.map((owner) => [owner.dataset.panel, Boolean(Panels.targetOf(owner))]);
+  const deviceView = {labels: [...new Set(knobs)].length, stations: [Boolean(fold), Boolean(fold && fold.open)], inside: Boolean(device) && box(device).left >= -1 && box(device).right <= innerWidth + 1, stars: all(".star, .star-row", deviceBox).length};
+  menu.querySelector(":scope > summary").click();
+  await sleep(200);
+  bar.reclosed = !menu.open;
   return {
-    page: [document.documentElement.scrollWidth, innerWidth], tall: [document.documentElement.scrollHeight, innerHeight, Math.round(box(spot).height)],
+    page: [document.documentElement.scrollWidth, innerWidth], tall: [document.documentElement.scrollHeight, innerHeight, Math.round(page.height)],
     wider, scrollers: scrollersIn(spot),
     list: {overflowY: listLook.overflowY, scrollbar: [listLook.scrollbarWidth, listLook.scrollbarColor], scrolls: list.scrollHeight > list.clientHeight + 1},
     main: getComputedStyle(document.getElementById("main")).scrollbarColor,
@@ -52,14 +63,13 @@ LAYOUT = """(async () => {@HELPERS@@PROBES@
     avatars: {rows: avatars.length, most: Math.max(...avatars.map((row) => row.count)), inside: avatars.every((row) => row.inside), after: avatars.every((row) => row.after), stacked: avatars.filter((row) => row.count > 1).every((row) => row.stacked)},
     folds: avatars.map((row) => [row.total, row.count, row.more]),
     sliver: Math.min(...avatars.map((row) => row.sliver)),
-    order: {stacked: device.bottom <= speak.top + 1 && speak.bottom <= history.top + 1 && Math.abs(device.left - speak.left) < 2, beside: device.right <= speak.left && speak.bottom <= history.top + 1 && Math.abs(speak.left - history.left) < 2},
-    labels: [...new Set(knobs)].length,
-    pinnable: owners.map((owner) => [owner.dataset.panel, Boolean(Panels.targetOf(owner))]), stars: all(".star, .star-row", spot).length,
-    stations: [Boolean(spot.querySelector("details.radio-station")), spot.querySelector("details.radio-station").open],
+    order: {full: [speak, history].every((card) => Math.abs(card.width - page.width) <= 2 && Math.abs(card.left - page.left) <= 2), below: speak.bottom <= history.top + 1},
+    bar, device: deviceView,
+    pinnable, stars: all(".star, .star-row", spot).length,
   };
 })()"""
 POPUP = """(async () => {@HELPERS@@PROBES@
-  const spot = document.getElementById("radio-spot");
+  const spot = document.querySelector("#main .radio-page");
   const copied = [];
   navigator.clipboard.writeText = (value) => {
     copied.push(value);
@@ -100,7 +110,7 @@ POPUP = """(async () => {@HELPERS@@PROBES@
   };
 })()"""
 CLOSE_REPLY = """(async () => {@HELPERS@@PROBES@
-  const spot = document.getElementById("radio-spot");
+  const spot = document.querySelector("#main .radio-page");
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await sleep(200);
   const escaped = !popup().open;
@@ -118,10 +128,10 @@ CLOSE_REPLY = """(async () => {@HELPERS@@PROBES@
 })()"""
 HOME = """(async () => {@HELPERS@@PROBES@
   const spot = await openSpot();
-  const owners = Object.fromEntries(@PARTS@.map((id) => [id, id === "radio" ? spot : spot.querySelector(`[data-panel="${id}"]`)]));
+  const ownerOf = async (id) => (id === "radio" ? spot : id === "radio-device" ? (await radioDevice()).querySelector('[data-panel="radio-device"]') : spot.querySelector(`[data-panel="${id}"]`));
   const pressed = {};
-  for (const [id, owner] of Object.entries(owners)) {
-    pressed[id] = await pinByMenu(owner);
+  for (const id of @PARTS@) {
+    pressed[id] = await pinByMenu(await ownerOf(id));
   }
   await until(() => (ViewStore.get("home.pins") || []).length === 4, 5000);
   const stored = (ViewStore.get("home.pins") || []).map((pin) => [`${pin.kind}:${pin.id}`, pin.w, pin.h]);
@@ -159,7 +169,7 @@ HOME = """(async () => {@HELPERS@@PROBES@
     radio: [".radio-device", ".radio-speak", ".radio-logbox"].map((selector) => Boolean(tile("radio").querySelector(selector))),
     device: [text(tile("radio-device").querySelector('[data-field="mode"]')), all(".radio-knobs input[type=range]", tile("radio-device")).length],
     speak: [Boolean(tile("radio-speak").querySelector("form.composer textarea")), tile("radio-speak").querySelectorAll("form.composer select option").length > 0],
-    log: [tile("radio-log").querySelectorAll(".radio-row").length, tile("radio").querySelectorAll(".radio-row").length, document.querySelectorAll("#radio-spot .radio-row").length],
+    log: [tile("radio-log").querySelectorAll(".radio-row").length, tile("radio").querySelectorAll(".radio-row").length],
     gone: all("#main .home-tile.gone").length,
     stars: all("#main .star, #main .star-row").length,
     ids: all("#main .home-tile .home-body [id]").map((node) => node.id).filter((id) => !id.startsWith("mic-field-")),
@@ -172,7 +182,7 @@ HOME = """(async () => {@HELPERS@@PROBES@
   const live = await until(() => (count("radio-log") > before[0] && count("radio") > before[1] && first("radio-log").startsWith("live row") ? [first("radio-log"), first("radio")] : null), 20000);
   tile("radio-device").querySelector('.radio-modes button[data-mode="quiet"]').click();
   await sleep(200);
-  const mode = [text(tile("radio").querySelector('[data-field="mode"]')), text(document.querySelector('#radio-spot [data-field="mode"]'))];
+  const mode = [text(tile("radio").querySelector('[data-field="mode"]')), text(tile("radio-device").querySelector('[data-field="mode"]'))];
   tile("radio-device").querySelector('.radio-modes button[data-mode="auto"]').click();
   await sleep(200);
   const sizes = @SIZES@;
@@ -185,58 +195,66 @@ HOME = """(async () => {@HELPERS@@PROBES@
 })()"""
 FIT = """(async () => {@HELPERS@@PROBES@
   await ViewStore.update("home.pins", () => []);
-  location.hash = "#agents/orbit";
-  await screenShown(8000);
   const spot = await openSpot();
   await until(() => spot.querySelector(".radio-row"), 8000);
   await sleep(500);
-  const stage = document.querySelector("#main .stage svg");
   const list = spot.querySelector(".radio-log");
   const result = {
-    fit: document.body.classList.contains("fit"), tall: document.documentElement.scrollHeight > innerHeight, wide: document.documentElement.scrollWidth > innerWidth + 1,
-    stage: stage ? Math.round(box(stage).height) : 0, height: innerHeight, scrollers: scrollersIn(spot),
+    tall: document.documentElement.scrollHeight > innerHeight, wide: document.documentElement.scrollWidth > innerWidth + 1,
+    height: innerHeight, scrollers: scrollersIn(spot),
     list: list.clientHeight, speak: (() => {
       const card = spot.querySelector(".radio-speak");
       return card.scrollHeight <= card.clientHeight + 1;
     })(),
   };
-  await closeSpot();
-  await sleep(300);
+  location.hash = "#agents/orbit";
+  await screenShown(8000);
+  await sleep(500);
   const after = document.querySelector("#main .stage svg");
-  result.closed = {boxes: spot.getClientRects().length, tall: document.documentElement.scrollHeight > innerHeight, stage: after ? Math.round(box(after).height) : 0};
+  result.closed = {
+    boxes: all("#main .radio-page").length, menu: Boolean(document.querySelector("#page-tools details.radio-device-menu")),
+    tall: document.documentElement.scrollHeight > innerHeight, stage: after ? Math.round(box(after).height) : 0,
+  };
   return result;
 })()"""
 SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
   await ViewStore.update("home.pins", () => []);
-  location.hash = "@VIEW@";
-  await screenShown(8000);
   const spot = await openSpot();
-  await until(() => spot.querySelector(".radio-row") && spot.querySelectorAll(".radio-device .station").length === 3, 8000);
+  const menu = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+  const deviceBox = menu.querySelector(".radio-device-box");
+  await until(() => spot.querySelector(".radio-row") && deviceBox.querySelectorAll(".station").length === 3, 8000);
   await settle();
   await sleep(500);
   window.scrollTo(0, 0);
+  const setMenu = async (open) => {
+    if (menu.open !== open) {
+      menu.querySelector(":scope > summary").click();
+      await until(() => menu.open === open, 2000);
+      await sleep(200);
+    }
+  };
   const fits = (node) => node.scrollHeight <= node.clientHeight + 1;
   const list = spot.querySelector(".radio-log");
-  const fold = spot.querySelector("details.radio-station");
+  const fold = deviceBox.querySelector("details.radio-station");
   const form = spot.querySelector(".radio-speak form.composer");
   const note = form.querySelector(".voice-note");
-  const display = spot.querySelector(".radio-caption");
+  const display = deviceBox.querySelector(".radio-caption");
   const named = (node) => node.getAttribute("aria-label") || text(node) || node.getAttribute("title") || `${node.tagName}.${node.getAttribute("class")}`;
   const blocked = () => {
-    const layer = spot.querySelector(".radio-station[open] > .station-body");
-    const marks = [spot.querySelector(".radio-lamp"), spot.querySelector('[data-field="cpu"]'), spot.querySelector(".radio-device .group-title")];
+    const root = menu.open ? deviceBox : spot;
+    const layer = root.querySelector(".radio-station[open] > .station-body");
+    const marks = menu.open ? [root.querySelector(".radio-lamp"), root.querySelector('[data-field="cpu"]'), root.querySelector(".radio-device .group-title")] : [];
     const folded = (node) => Boolean(node.closest("details:not([open])")) && !node.closest("summary");
     const found = [];
-    for (const node of [...all('button, input, select, textarea, summary, audio, [role="tab"]', spot), ...marks].filter((item) => shown(item) && !folded(item) && box(item).width > 0 && box(item).height > 0)) {
+    for (const node of [...all('button, input, select, textarea, summary, audio, [role="tab"]', root), ...marks].filter((item) => item && shown(item) && !folded(item) && box(item).width > 0 && box(item).height > 0)) {
       window.scrollTo(0, 0);
-      const seen = box(node);
-      if (seen.bottom > innerHeight) {
-        window.scrollBy(0, seen.top + seen.height / 2 - innerHeight / 2);
-      }
+      (list.contains(node) ? list : node).scrollIntoView({block: "nearest"});
       const edge = box(node);
       const [x, y] = [edge.left + edge.width / 2, edge.top + edge.height / 2];
       const hit = document.elementFromPoint(x, y);
-      if (!(list.contains(node) && (y <= box(list).top || y >= box(list).bottom)) &&!(hit === node || node.contains(hit) || (layer && hit && layer.contains(hit) && !layer.contains(node)))) {
+      const clip = list.parentElement.closest("main") ? box(list.parentElement.closest("main")) : {top: 0, bottom: innerHeight};
+      const [seenTop, seenBottom] = [Math.max(box(list).top, clip.top), Math.min(box(list).bottom, clip.bottom)];
+      if (!(list.contains(node) && (y <= seenTop || y >= seenBottom)) && !(hit === node || node.contains(hit) || (layer && hit && layer.contains(hit) && !layer.contains(node)))) {
         const under = document.elementsFromPoint(x, y).slice(0, 4).map((item) => `${item.tagName}.${item.getAttribute("class")}`).join(" > ");
         found.push(`${named(node)} <- ${hit ? `${hit.tagName}.${hit.getAttribute("class")}#${hit.id}` : "null"} at ${Math.round(x)},${Math.round(y)} list ${Math.round(box(list).top)}-${Math.round(box(list).bottom)} stack ${under}`);
       }
@@ -252,17 +270,16 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
   };
   const measure = () => {
     window.scrollTo(0, 0);
-    const [device, speak, history] = ["radio-device", "radio-speak", "radio-log"].map((id) => box(spot.querySelector(`[data-panel="${id}"]`)));
-    const svg = document.querySelector("#main .stage svg");
+    const page = box(spot);
+    const [speak, history] = ["radio-speak", "radio-log"].map((id) => box(spot.querySelector(`[data-panel="${id}"]`)));
+    const layer = deviceBox.getBoundingClientRect();
     return {
-      fit: document.body.classList.contains("fit"),
       page: [document.documentElement.scrollWidth, document.documentElement.scrollHeight, innerWidth, innerHeight],
-      scrollers: scrollersIn(spot), cards: [fits(spot.querySelector(".radio-device")), fits(spot.querySelector(".radio-speak"))],
-      main: Math.round(box(document.getElementById("main")).height), floor: Math.round(innerHeight * @MAIN@ - box(document.getElementById("spot-host")).top),
-      full: Math.round(innerHeight - document.getElementById("head").offsetHeight - 16), stack: stack(), beneath: box(document.getElementById("main")).top >= box(spot).bottom - 1,
-      stage: svg ? Math.round(box(svg).height) : null,
+      scrollers: scrollersIn(spot), cards: [fits(spot.querySelector(".radio-speak"))],
+      stack: stack(),
       list: list.clientHeight, rows: all(".radio-row", list).filter((row) => box(row).top >= box(list).top - 1 && box(row).bottom <= box(list).bottom + 1).length,
-      order: device.right <= speak.left && device.right <= history.left && speak.bottom <= history.top + 1 && Math.abs(speak.left - history.left) < 2,
+      order: [speak, history].every((card) => Math.abs(card.width - page.width) <= 2) && speak.bottom <= history.top + 1,
+      menu: menu.open ? {inside: layer.left >= -1 && layer.right <= innerWidth + 1 && layer.top >= -1 && layer.bottom <= innerHeight + 1} : null,
       active: {stations: fold.open ? all(".station", fold).filter(shown).length : 0, voice: !note.hidden && shown(note), speech: !display.hidden && shown(display)},
       blocked: blocked(),
       banner: (() => {
@@ -299,6 +316,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     states[name] = measure();
   }
   if (wanted.includes("stations")) {
+    await setMenu(true);
     const summary = fold.querySelector("summary");
     summary.focus();
     summary.click();
@@ -307,6 +325,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
     await sleep(200);
     states.stations.closed = [fold.open, document.activeElement === summary];
+    await setMenu(false);
   }
   if (wanted.includes("voice")) {
     const ptt = form.querySelector('button[type="submit"].ptt');
@@ -317,6 +336,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
     recipient.value = "";
     const point = (kind) => ptt.dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, button: 0, pointerId: 7, pointerType: "mouse"}));
     point("pointerdown");
+    await until(() => text(form.querySelector(".composer-status")).startsWith("Recording"), 12000);
     await sleep(1800);
     point("pointerup");
     ptt.click();
@@ -347,6 +367,7 @@ SPOT = """(async () => {@HELPERS@@PROBES@@SPEAKING@
       stop.click();
     }
     await until(() => display.hidden, 8000);
+    await setMenu(false);
   }
   return states;
 })()"""

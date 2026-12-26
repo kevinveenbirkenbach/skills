@@ -2,18 +2,18 @@
 
   function tabButton(id, label) {
     const own = id === "tasks";
-    const badge = Object.hasOwn(state.badges, id) ? h(own ? "a" : "span", {class: "badge", hidden: true, href: own ? Nav.hashOf("match", null) : null}) : null;
-    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only", "aria-controls": "main", ...named(label, Shortcuts.hint(Shortcuts.goOf(id), label)), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
-    navButtons.set(id, {button, badge});
-    return own ? [button, badge] : button;
+    const badge = Object.hasOwn(state.badges, id) || id === Leaks.TAB ? h(own ? "a" : "span", {class: "badge", hidden: true, href: own ? Nav.hashOf("match", null) : null}) : null;
+    const running = own ? h("a", {class: "badge badge-running", hidden: true, href: Nav.hashOf("tasks", "queue")}) : null;
+    const button = h("button", {type: "button", id: `tab-${id}`, class: "icon-only tab-button", "aria-controls": "main", ...named(label, Shortcuts.hint(Shortcuts.goOf(id), label)), on: {click: () => go(id, null)}}, icon(Nav.ICONS[id]), own ? null : badge);
+    navButtons.set(id, {button, badge, running});
+    return own ? [button, h("span", {class: "badge-pill"}, badge, running)] : button;
   }
 
-  document.getElementById("tabs").append(...Nav.TABS.map(([id, label]) => h("div", {class: "tab-group"},
-    tabButton(id, label),
-    Nav.SUBS[id] ? h("div", {class: "subtabs"}, Nav.SUBS[id].map(([sub, name]) => tabButton(sub, name))) : null)));
+  document.getElementById("tabs").append(...Nav.TABS.map(([id, label]) => tabGroup(id, label, tabButton(id, label))));
 
   function measure() {
     document.documentElement.style.setProperty("--head", `${document.getElementById("head").offsetHeight}px`);
+    document.documentElement.style.setProperty("--dock", `${document.getElementById("dock").offsetHeight}px`);
   }
 
   function go(screen, view) {
@@ -31,8 +31,8 @@
     if (route.redirect) {
       window.history.replaceState(null, "", route.redirect);
     }
-    if (route.spot) {
-      openSpot(true);
+    if (route.filter) {
+      pickStreamView(route.filter);
     }
     ui.screen = route.screen;
     if (route.view) {
@@ -54,7 +54,7 @@
     }
   }
 
-  const viewShift = {running: false};
+  const viewShift = {running: false, updating: false};
 
   /**
    * @param {Function} run changes the DOM.
@@ -71,11 +71,16 @@
       return Promise.resolve();
     }
     viewShift.running = true;
+    viewShift.updating = true;
     if (box) {
       document.documentElement.classList.add("swap-scope");
       box.classList.add("swap-box");
     }
     const shift = document.startViewTransition(run);
+    const updated = () => {
+      viewShift.updating = false;
+    };
+    shift.updateCallbackDone.then(updated, updated);
     const done = () => {
       viewShift.running = false;
       if (box) {
@@ -96,11 +101,11 @@
     if (ui.screen === "agents") {
       return JSON.stringify([ui.views.agents]);
     }
-    return JSON.stringify(ui.screen === "artifacts" || ui.screen === "tasks" ? [ui.views[ui.screen]] : ui.screen === "rules" ? [state.rules, state.schedules] : []);
+    return JSON.stringify(ui.screen === "artifacts" || ui.screen === "tasks" || ui.screen === "resources" ? [ui.views[ui.screen]] : ui.screen === "rules" ? [state.rules, state.schedules] : []);
   }
 
   function screenOf() {
-    return {home: homeScreen, stream: streamScreen, inbox: tasksScreen, match: matchScreen, rules: rulesScreen, agents: agentsScreen, artifacts: artifactsScreen, tasks: tasksScreen, resources: resourcesScreen}[ui.screen]();
+    return {home: homeScreen, stream: streamScreen, inbox: tasksScreen, match: matchScreen, rules: rulesScreen, radio: radioScreen, audit: auditScreen, agents: agentsScreen, artifacts: artifactsScreen, tasks: tasksScreen, resources: resourcesScreen, data: dataScreen, leaks: leaksScreen, harbour: harbourScreen}[ui.screen]();
   }
 
   function render(force) {
@@ -118,7 +123,10 @@
       matchView.dom = null;
       const main = document.getElementById("main");
       main.setAttribute("aria-labelledby", `tab-${ui.screen}`);
+      PageBar.begin(ui.screen);
       main.replaceChildren(screenOf());
+      PageBar.show();
+      fitDock();
       const fit = ["tasks", "inbox", "match", "resources"].includes(ui.screen) || (["agents", "artifacts"].includes(ui.screen) && !["tree", "hierarchy"].includes(ui.views[ui.screen]));
       document.body.classList.toggle("fit", fit);
       document.body.classList.toggle("pane", !fit);
@@ -130,6 +138,7 @@
     }
     stage();
     drawSpawn();
+    drawCloudBoard();
     drawHome();
     drawHierarchy(force);
     drawToolbar();
@@ -139,19 +148,94 @@
     drawTasks();
     drawMatch(false);
     drawChoices();
+    drawLeaks();
+    drawHarbour();
     drawStatus();
     tick();
     placePopup();
   }
 
+  /**
+   * @param {string} id the dock banner.
+   * @param {Object[]} entries {agent, session} per flagged session (hooks_down() or deaf_agents()).
+   * @param {string} prefix the words before each agent name, one line per agent.
+   * @param {string} restart what the hand menu asks for each named agent, its preselected owner.
+   * @param {Function} extra returns the controls after the hand menu, built only when the lines change.
+   */
+  function drawAgents(id, entries, prefix, restart, extra) {
+    const banner = document.getElementById(id);
+    const owned = entries.map(({agent}) => [agent, `${prefix} ${agent}`]);
+    const text = owned.map(([, line]) => line).join("\n");
+    if (banner.alarm === text) {
+      return;
+    }
+    banner.alarm = text;
+    banner.hidden = !text;
+    banner.replaceChildren(...(text ? [h("p", {class: "text", title: text}, text), handMenu(`${restart}\n${text}`, handOwners(restart, owned)), ...extra()] : []));
+  }
+
+  function drawAgentMode() {
+    const mark = document.getElementById("agent-mode");
+    const view = state.agent_modes;
+    if (!mark || !view) {
+      return;
+    }
+    const tip = AgentMode.summary(view);
+    if (mark.dataset.tip === tip && mark.dataset.tone === view.worst) {
+      return;
+    }
+    mark.dataset.tone = view.worst;
+    mark.dataset.tip = tip;
+    mark.setAttribute("aria-label", tip.split("\n")[0]);
+    mark.hidden = view.worst === "none";
+    mark.replaceChildren(icon(AgentMode.glyph(view.worst)));
+  }
+
+  /**
+   * @param {number} count the Tasks count: every Match card waiting on the operator.
+   * @param {number} cli how many of them are CLI only, which only operator.py run in a terminal answers.
+   * @returns {string} the count split for its tooltip, as "3 to decide · 2 CLI only".
+   */
+  const tasksBadgeWords = (count, cli) => [`${count - cli} to decide`, cli ? `${cli} CLI only` : ""].filter(Boolean).join(" · ");
+
+  /**
+   * @param {Object[]|undefined} jobs the queue's jobs, state.queue_jobs.
+   * @returns {Object} {running, words} for the running half of the Tasks pill (357): running the jobs in the running
+   * state; words them and the waiting ones, as "5 queue jobs running, 19 waiting", "" while none runs.
+   */
+  const queueRunCount = (jobs) => {
+    const of = (status) => (jobs || []).filter((job) => job.status === status).length;
+    const running = of("active");
+    return {running, words: running ? `${running} queue ${running === 1 ? "job" : "jobs"} running, ${of("waiting")} waiting` : ""};
+  };
+
+  /**
+   * @param {Element} badge the card half of the Tasks pill, which opens Match; a half whose count is 0 hides (357).
+   * @param {Element} running its running half, which opens Tasks › Queue.
+   * @param {number} count the Match cards waiting on the operator.
+   * @param {number} cli how many of them are CLI only.
+   */
+  function drawTasksPill(badge, running, count, cli) {
+    const queue = queueRunCount(state.queue_jobs);
+    const words = [count ? tasksBadgeWords(count, cli) : "", queue.words].filter(Boolean).join(" · ") || tasksBadgeWords(count, cli);
+    badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
+    badge.setAttribute("data-tip", `${words}: open Match`);
+    running.textContent = `▶${queue.running}`;
+    running.hidden = queue.running === 0;
+    running.setAttribute("aria-label", `${queue.words}: open Tasks › Queue`);
+    running.setAttribute("data-tip", `${words}: open Tasks › Queue`);
+  }
+
   function drawStatus() {
+    drawAgentMode();
     for (const [id, count] of Object.entries(state.badges)) {
-      const {badge} = navButtons.get(id);
+      const {badge, running} = navButtons.get(id);
+      const cli = id === "tasks" ? Math.min(count, Number(state.tasks_cli) || 0) : 0;
       badge.textContent = String(count);
       badge.hidden = count === 0;
-      badge.className = `badge${id === "tasks" && count ? " urgent" : ""}`;
-      if (badge.tagName === "A") {
-        badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
+      badge.className = `badge${id === "tasks" && count > cli ? " urgent" : ""}`;
+      if (running) {
+        drawTasksPill(badge, running, count, cli);
       }
     }
     const banner = document.getElementById("mayday");
@@ -160,12 +244,35 @@
     if (banner.alarm !== alarm) {
       banner.alarm = alarm;
       banner.hidden = !silence;
-      banner.replaceChildren(...(silence ? [h("p", {class: "text", title: alarm}, alarm), iconBtn("bi-x-octagon", "cancel", "btn small", () => confirmAct("clear-mayday", []), "cancel: end the mayday (radio.py clear)")] : []));
+      banner.replaceChildren(...(silence ? [h("p", {class: "text", title: alarm}, alarm), handMenu(alarm), iconBtn("bi-x-octagon", "cancel", "btn small", () => confirmAct("clear-mayday", []), "cancel: end the mayday (radio.py clear)")] : []));
     }
     const down = document.getElementById("runner-down");
     if (down.hidden === Boolean(state.runner_down)) {
       down.hidden = !state.runner_down;
-      down.replaceChildren(...(state.runner_down ? [h("p", {class: "text", title: RUNNER_DOWN}, RUNNER_DOWN)] : []));
+      down.replaceChildren(...(state.runner_down ? [h("p", {class: "text", title: RUNNER_DOWN}, RUNNER_DOWN), handMenu(RUNNER_DOWN)] : []));
+    }
+    drawNeedsBadge();
+    drawLeakAlert();
+    drawAgents("hooks-down", state.hooks_down || [], "hooks not loaded in", HOOKS_RESTART,
+      () => [iconBtn("bi-plug", "Restore agent hooks", "btn small", () => connectRow("hooks"), "adds a CLI row: make install and make orchestrator-hook run in your terminal")]);
+    drawAgents("radio-deaf", state.deaf || [], "radio deaf:", DEAF_RESTART, () => []);
+    const gap = document.getElementById("not-reachable");
+    const gapText = (state.unreachable || []).map(({agent, row}) => `not reachable: ${agent} · ${row}`).join("\n");
+    if (gap.alarm !== gapText) {
+      gap.alarm = gapText;
+      gap.hidden = !gapText;
+      gap.replaceChildren(...(gapText ? [h("p", {class: "text", title: gapText}, gapText), handMenu(gapText)] : []));
+    }
+    const unsigned = document.getElementById("signing-off");
+    const unsignedText = state.signing && state.signing.passkey === "off" ? state.signing.warning : "";
+    if (unsigned.alarm !== unsignedText) {
+      unsigned.alarm = unsignedText;
+      unsigned.hidden = !unsignedText;
+      unsigned.replaceChildren(...(unsignedText ? [h("p", {class: "text", title: unsignedText}, unsignedText), iconBtn("bi-shield-lock", "Switch passkey signing on", "btn small", () => switchSigning(false), "switch passkey signing on again: needs no signature")] : []));
+      const badge = document.getElementById("signing-badge");
+      badge.hidden = !unsignedText;
+      badge.replaceChildren(...(unsignedText ? [h("button", {type: "button", class: "pill", "data-tone": "bad", title: `${unsignedText} Click to switch it on again; that needs no signature.`,
+        "aria-label": "Passkey signing is off: switch it on", on: {click: () => switchSigning(false)}}, state.signing.effective === "off" ? "Passkey off" : "Passkey off: no effect")] : []));
     }
     drawTitle();
     window.setTimeout(measure, 0);

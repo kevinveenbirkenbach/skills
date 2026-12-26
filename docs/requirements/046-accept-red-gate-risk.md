@@ -50,17 +50,18 @@ flowchart TD
 
 ### Risk
 
-- [ ] No `.match-release-block` exists; a red-gate accept shows a
+- [x] No `.match-release-block` exists; a red-gate accept shows a
       `.match-accept-risk` button.
-- [ ] Without the click the release submits every decision except the risky
-      commit, which stays in the stack.
-- [ ] With the click the release sends the risky commit in its own submit
+- [ ] ~~Without the click the release submits every decision except the risky
+      commit, which stays in the stack.~~ superseded by 092 (operator pick
+      2026-12-09)
+- [x] With the click the release sends the risky commit in its own submit
       before one submit with the rest.
-- [ ] Withdrawing the accepted risk before the release leaves the commit out
+- [x] Withdrawing the accepted risk before the release leaves the commit out
       again.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: the server rule is unchanged and keeps its tests.
-- [ ] E2E: the four checks above with the submits captured on `/api/inbox`.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: the server rule is unchanged and keeps its tests.
+- [x] E2E: the four checks above with the submits captured on `/api/inbox`.

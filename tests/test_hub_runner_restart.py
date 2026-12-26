@@ -5,7 +5,6 @@ import http.server
 import io
 import json
 import os
-import sys
 import tempfile
 import threading
 import time
@@ -13,7 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL, runner
+from hub_support import LOGIN_SHELL_STUB, runner
+from stubs import stub
 
 JOB = "0123456789abcdef"
 FAILED = "fedcba9876543210"
@@ -67,11 +67,11 @@ class TestRunnerRestart(unittest.TestCase):
         self.base = Path(tmp.name)
         self.state = self.base / "state"
         self.state.mkdir()
-        self.marker = self.state / runner.MARKER
+        self.markers = self.state / runner.MARKERS
+        self.marker = self.markers / f"{JOB}.json"
         self.shell = self.base / "login-shell"
-        self.shell.write_text(LOGIN_SHELL, encoding="utf-8")
-        self.shell.chmod(0o755)
-        self.host = runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.marker)
+        stub(LOGIN_SHELL_STUB, self.shell)
+        self.host = runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.markers)
         self.trust = runner.verifier.Trust(approvers=self.base / "approvers.json", replay=self.base / "replay.json", origin="http://localhost:1")
 
     def hub(self, jobs: list[dict], restart: int) -> FakeHub:
@@ -85,10 +85,10 @@ class TestRunnerRestart(unittest.TestCase):
         return {"id": job_id, "task": "operator/push", "command": command, "directory": str(self.base), "sha256": "", "proof": None}
 
     def start(self, hub: FakeHub) -> tuple[int, str]:
-        argv = ["runner", "--port", str(hub.server_address[1]), "--interval", "0.1", "--approvers", str(self.base / "approvers.json"), "--replay", str(self.base / "replay.json"), "--state", str(self.state), "--once"]
+        argv = ["--port", str(hub.server_address[1]), "--interval", "0.1", "--approvers", str(self.base / "approvers.json"), "--replay", str(self.base / "replay.json"), "--state", str(self.state), "--once"]
         stderr = io.StringIO()
-        with mock.patch.object(sys, "argv", argv), contextlib.redirect_stderr(stderr):
-            code = runner.main()
+        with contextlib.redirect_stderr(stderr):
+            code = runner.serve(runner.arguments(argv), None)
         return code, stderr.getvalue()
 
     def cycle(self, hub: FakeHub) -> None:
@@ -98,11 +98,14 @@ class TestRunnerRestart(unittest.TestCase):
     def finals(self, hub: FakeHub) -> dict[str, dict]:
         return {job_id: body for job_id, body in hub.reports if body["code"] is not None or body["refused"]}
 
-    def test_the_runner_drops_a_leftover_marker_and_has_the_hub_fail_the_earlier_jobs_before_its_first_cycle(self):
-        self.marker.write_text(json.dumps({"pid": os.getpid(), "job": JOB, "task": "operator/push", "started": 0}), encoding="utf-8")
+    def test_the_runner_drops_every_leftover_marker_and_has_the_hub_fail_the_earlier_jobs_before_its_first_cycle(self):
+        legacy = self.state / runner.MARKER
+        self.markers.mkdir()
+        for path, job in ((self.marker, JOB), (self.markers / f"{FAILED}.json", FAILED), (legacy, JOB)):
+            path.write_text(json.dumps({"pid": os.getpid(), "job": job, "task": "operator/push", "started": 0}), encoding="utf-8")
         hub = self.hub([], 200)
         self.assertEqual(self.start(hub), (0, ""))
-        self.assertFalse(self.marker.exists())
+        self.assertEqual((list(self.markers.iterdir()), legacy.exists()), ([], False))
         self.assertEqual(hub.seen[0], ("POST", runner.RESTART))
         self.assertEqual(hub.seen.count(("POST", runner.RESTART)), 1)
         self.assertIn(("GET", "/api/runner/jobs"), hub.seen[1:])
@@ -114,8 +117,9 @@ class TestRunnerRestart(unittest.TestCase):
         self.assertEqual([line for line in stderr.splitlines() if "earlier runner" in line], ["runner: the hub keeps the jobs an earlier runner left running: HTTP Error 500: Internal Server Error"])
         self.assertIn(("GET", "/api/runner/jobs"), hub.seen)
 
-    def test_the_runner_keeps_the_marker_while_a_job_runs_and_removes_it_whatever_the_outcome(self):
-        hub = self.hub([self.job(JOB, f'stat -c %a "{self.marker}" && cat "{self.marker}"'), self.job(FAILED, f'test -f "{self.marker}" && exit 3')], 200)
+    def test_the_runner_keeps_one_marker_per_running_job_and_removes_each_whatever_the_outcome(self):
+        other = self.markers / f"{FAILED}.json"
+        hub = self.hub([self.job(JOB, f'stat -c %a "{self.marker}" && cat "{self.marker}"'), self.job(FAILED, f'test -f "{other}" && exit 3')], 200)
         before = time.time()
         self.cycle(hub)
         finals = self.finals(hub)
@@ -124,7 +128,7 @@ class TestRunnerRestart(unittest.TestCase):
         held = json.loads(text)
         self.assertEqual((mode, held["pid"], held["job"], held["task"]), ("600", os.getpid(), JOB, "operator/push"))
         self.assertTrue(before <= held["started"] <= time.time(), held)
-        self.assertFalse(self.marker.exists())
+        self.assertEqual(list(self.markers.iterdir()), [])
         seen = []
 
         def broken(*_args: object) -> int:
@@ -132,9 +136,11 @@ class TestRunnerRestart(unittest.TestCase):
             raise RuntimeError("the hub is gone")
 
         hub.jobs[:] = [self.job(JOB, "true")]
-        with mock.patch.object(runner, "execute", broken):
-            self.assertRaises(RuntimeError, self.cycle, hub)
+        stderr = io.StringIO()
+        with mock.patch.object(runner, "execute", broken), contextlib.redirect_stderr(stderr):
+            self.cycle(hub)
         self.assertEqual(seen, [JOB])
+        self.assertIn(f"runner: row {JOB} ended with RuntimeError: the hub is gone", stderr.getvalue())
         self.assertFalse(self.marker.exists())
 
     def test_a_job_whose_marker_cannot_be_written_is_refused_and_never_runs(self):

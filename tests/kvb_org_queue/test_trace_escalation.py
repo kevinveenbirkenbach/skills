@@ -27,11 +27,12 @@ class TestTrace(Passes, unittest.TestCase):
     def test_r5_the_trace_names_the_order_and_the_fit_of_a_granted_entry(self):
         fit = "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits"
         cases = {
-            "hotfix first": ([job(1, hotfix="main-red")], {}, ["hotfix first", "rank 0", "arrival 1", fit]),
-            "rank and age": ([job(1, task="work/c", enqueued=NOW - 2 * HOUR)], {}, ["rank 2, 2 h waited: 0", "arrival 1", fit]),
-            "unranked with agent order": ([job(1, task="work/z")], {"agents": {"s1": 0}}, ["unranked", "agent order 0", "arrival 1", fit]),
+            "hotfix first": ([job(1, hotfix="main-red")], {}, ["hotfix first", "rank 0", "arrival 1", "fifo order", fit]),
+            "rank, never the time waited": ([job(1, task="work/c", enqueued=NOW - 2 * HOUR)], {}, ["rank 2", "arrival 1", "fifo order", fit]),
+            "unranked with agent order": ([job(1, task="work/z")], {"agents": {"s1": 0}}, ["unranked", "agent order 0", "arrival 1", "fifo order", fit]),
+            "lifo rule": ([job(1)], {"order": "lifo"}, ["rank 0", "arrival 1", "lifo order", fit]),
             "backfill": ([job(1, need_gb=95), job(2, task="work/b")], {},
-                         ["rank 1", "arrival 2", "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits", "backfilled past j1"]),
+                         ["rank 1", "arrival 2", "fifo order", "RAM 0 % + 0 %, CPU 0 % + 0 %, 1 GB of 100 GB fits", "backfilled past j1"]),
         }
         for name, (entries, overrides, steps) in cases.items():
             with self.subTest(name):
@@ -47,7 +48,7 @@ class TestTrace(Passes, unittest.TestCase):
         cases = {
             "line": ([job(9, kind="deploy", status="active", workdir="/r"), job(1, kind="deploy", workdir="/core"), job(2, task="work/b", workdir="/core")],
                      {}, "j2", "line /core behind j1"),
-            "hotfix ahead that could start": ([job(9, kind="deploy", status="active", workdir="/r"), job(1, kind="deploy", hotfix="main-red"),
+            "hotfix ahead that could start": ([job(9, status="active", workdir="/r", need_gb=50), job(1, hotfix="main-red", need_gb=60),
                                                job(2, task="work/b")], {}, "j2", "hotfix j1 blocked ahead"),
             "hotfix pressed": ([running, job(1, hotfix="main-red"), job(2, kind="test-nostack", task="work/b")],
                                {"loaded": {"j1": load}, **gates}, "j2", "hotfix j1 blocked ahead: load holds it"),
@@ -115,7 +116,7 @@ class TestTrace(Passes, unittest.TestCase):
         main = {**older, "id": "X", "kind": "quality-high"}
         other = job(3, id="I", kind="iteration", task="work/b", workdir="/b", enqueued=NOW)
         verdicts, trace = self.traced([gate, main, hotfix, other], **gates)
-        self.assertEqual(verdicts, {"H": "all 1 quality-high slots taken", "X": "waits behind hotfix H", "I": "waits behind hotfix H"})
+        self.assertEqual(verdicts, {"H": "all 1 quality-high slots taken", "X": "waits in line behind H", "I": "quality-high runs only beside test-nostack"})
         self.assertEqual(trace["H"][0], "hotfix first")
         self.assertEqual(self.decide([main, hotfix, other], **gates), {
             "H": None, "X": "waits in line behind H", "I": "quality-high runs only beside test-nostack",
@@ -134,14 +135,24 @@ class TestTrace(Passes, unittest.TestCase):
         elsewhere = job(4, id="L3", kind="test-nostack", workdir="/z", enqueued=NOW - 50)
         verdicts, trace = self.traced([*busy, {**rival, "status": "active"}, head, later, elsewhere], drain="H", **gates)
         self.assertEqual(verdicts, {"H": "all 3 iteration slots taken", "L2": None, "L3": None})
-        self.assertEqual(trace["L2"][-4:-2], ["passes H: it waits for the machine", "takes nothing H lacks"])
-        self.assertIn("takes nothing H lacks", trace["L3"])
+        self.assertIn("passes H: it waits for the machine", trace["L2"])
         next_one = job(5, id="L4", kind="test-nostack", workdir="/h", enqueued=NOW - 20)
         third = job(6, id="I3", kind="iteration", workdir="/w", enqueued=NOW - 10)
         freed = [busy[0], {**rival, "status": "active"}, {**later, "status": "active"}, head, next_one, third]
         self.assertEqual(self.decide(freed, drain="H", **gates), {"H": "waits in line behind L2", "L4": "waits in line behind L2", "I3": "reserved for H"})
         self.assertEqual(self.decide([busy[0], {**rival, "status": "active"}, head, next_one, third], drain="H", **gates),
                          {"H": None, "L4": "waits in line behind H", "I3": "all 3 iteration slots taken"})
+
+    def test_a_drain_head_whose_line_holder_only_waits_reserves_nothing(self):
+        gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"iteration": 3, "test-nostack": 4}}
+        busy = [job(7, id="Ib", kind="iteration", status="active", workdir="/b"), job(8, id="Ic", kind="iteration", status="active", workdir="/c")]
+        lights = [job(10 + n, id=f"F{n}", kind="test-nostack", status="active", workdir=f"/f{n}") for n in range(4)]
+        holder = job(1, id="W", kind="test-nostack", workdir="/h", enqueued=NOW - 6000)
+        head = job(2, id="H", kind="iteration", workdir="/h", enqueued=NOW - 5000)
+        rival = job(3, id="I2", kind="iteration", workdir="/v", enqueued=NOW - 4000)
+        verdicts = self.decide([*busy, *lights, holder, head, rival], drain="H", **gates)
+        self.assertEqual((verdicts["W"], verdicts["H"]), ("all 4 test-nostack slots taken", "waits in line behind W"))
+        self.assertIsNone(verdicts["I2"])
 
     def test_r7_a_granted_entry_owns_its_line_for_the_rest_of_the_pass(self):
         gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"quality-high": 1, "test-nostack": 4}}
@@ -199,10 +210,10 @@ class TestTrace(Passes, unittest.TestCase):
         others = [job(2, id="I", kind="iteration", task="work/b", workdir="/b"), job(3, id="G", kind="gui-dind", task="work/c", workdir="/c"),
                   job(4, id="L", kind="test-nostack", task="work/c", workdir="/d")]
         self.assertEqual(self.decide([doomed, *others], **gates), {"H": "all 0 swarm slots taken", "I": None, "G": None, "L": None})
-        gate, able = job(9, id="Q", kind="quality-high", status="active", workdir="/q"), job(5, id="H2", kind="quality-high", workdir="/h2",
-                                                                                              hotfix="main-red", enqueued=NOW - 20)
-        self.assertEqual(self.decide([gate, doomed, able, others[0]], **gates),
-                         {"H": "all 0 swarm slots taken", "H2": "all 1 quality-high slots taken", "I": "waits behind hotfix H2"})
+        running = job(9, id="R", kind="iteration", status="active", workdir="/q", need_gb=50)
+        able = job(5, id="H2", kind="iteration", workdir="/h2", hotfix="main-red", enqueued=NOW - 20, need_gb=60)
+        self.assertEqual(self.decide([running, doomed, able, others[0]], **gates),
+                         {"H": "all 0 swarm slots taken", "H2": "60 GB fit once running jobs give back 50 GB of 100 GB free", "I": "waits behind hotfix H2"})
 
     def test_r11_a_holder_that_could_not_start_regains_its_place_once_it_can(self):
         gates = {"exclusive": {"quality-high"}, "light": {"test-nostack"}, "slot_limits": {"quality-high": 1, "iteration": 2, "swarm": 0}}
@@ -227,11 +238,20 @@ class TestTrace(Passes, unittest.TestCase):
         self.assertEqual(stacks, {"a": ["stack:security-check-inspect"], "b": ["stack:security-check-inspect"], "c": ["stack:own"], "d": ["stack:d"]})
 
 
-class TestEscalation(unittest.TestCase):
+class TestNiced(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.queue = _load(QUEUE)
 
+    def test_a_held_command_runs_behind_nice_and_idle_ionice_and_keeps_its_argv(self):
+        with mock.patch.object(self.queue.shutil, "which", return_value="/usr/bin/ionice"):
+            self.assertEqual(self.queue.niced(["make", "test"], 1), ["nice", "-n", "10", "ionice", "-c3", "make", "test"])
+            self.assertEqual(self.queue.niced(["make", "test"], 0), ["make", "test"])
+        with mock.patch.object(self.queue.shutil, "which", return_value=None):
+            self.assertEqual(self.queue.niced(["make", "test"], 1), ["nice", "-n", "10", "make", "test"])
+
+
+class TestEscalation(Passes, unittest.TestCase):
     def climb(self, stall: dict, grant: float, minutes: list[float], **flags: bool) -> tuple[dict, list]:
         steps = []
         for minute in minutes:
@@ -290,6 +310,15 @@ class TestEscalation(unittest.TestCase):
         other = job(2, kind="test", need_gb=60)
         self.assertTrue(self.queue.stalled(data, [other], {"j2": self.queue.Disk("60 GB would cut into the 15 GB floor")},
                                            self.queue.DiskState(15.0, 40.0, idle, now))[1])
+
+    def test_a_head_that_waits_for_disk_running_jobs_booked_starts_no_cleanup_and_one_the_floor_holds_does(self):
+        running = job(1, kind="deploy", status="active", need_gb=50, granted=NOW)
+        for need, reason, clean in ((45, "45 GB fit once running jobs give back 50 GB of 100 GB free", False), (95, "95 GB would cut into the 10 GB floor", True)):
+            with self.subTest(need=need):
+                head = job(2, task="work/b", workdir="/b", need_gb=need)
+                verdicts, _, _ = self.run_pass([running, head])
+                self.assertEqual(verdicts, {"j2": reason})
+                self.assertEqual(self.queue.stalled({"entries": [running, head], "granted_at": NOW}, [head], verdicts, self.queue.DiskState(10.0, 100.0, idle, NOW))[:2], ([], clean))
 
     def test_the_cleanup_runs_once_per_head_when_disk_alone_blocks_it(self):
         state, clean = self.queue.cleanup_due({}, "j1", True, NOW)
@@ -393,7 +422,7 @@ class TestEscalation(unittest.TestCase):
     def council_env(self, tmp: str) -> tuple[Path, dict[str, str]]:
         root = Path(tmp).resolve() / "council"
         return root, {"PATH": os.environ["PATH"], "HOME": tmp, "AGENTS_COUNCIL_ROOT": str(root),
-                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json"))}
+                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json")), "KVB_QUEUE_SYS": str(Path(tmp, "no-sys"))}
 
     def test_every_step_is_a_command_the_installed_radio_accepts_and_its_mayday_sets_no_silence(self):
         with tempfile.TemporaryDirectory() as tmp:

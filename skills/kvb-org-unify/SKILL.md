@@ -4,7 +4,7 @@ description: >
   Merge a swarm's branches, gate once, land on the operator's word, then clean up.
 ---
 
-The `kvb-org-swarm` skill splits a goal into sidetrees; this skill brings them
+The `kvb-org-parallel` skill splits a goal into sidetrees; this skill brings them
 home in one pass. Invoking it clears the merges into `unify/<goal>`; the line
 receives nothing, and nothing is removed, without the operator's word in this
 run. Never push: that stays with the operator (`kvb-git-push`).
@@ -18,7 +18,7 @@ bar on `<line>`", key results gate green, landed, cleaned up, overview posted.
 
 ## Step 1: collect
 
-The register is the swarm's record (stage 2 of `kvb-org-swarm` sets `--branch`
+The register is the swarm's record (stage 2 of `kvb-org-parallel` sets `--branch`
 and `--base`); `<council>` is what
 `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py root` prints:
 
@@ -28,7 +28,7 @@ jq -r --arg base "<line>" 'to_entries[] | select(.value.base == $base and .value
 
 Per branch: `git log --oneline <line>..<branch>` (empty: already merged, go
 to step 5), `git status --porcelain` in its worktree, its latest
-`kvb-check-score` block and its independent review (`kvb-org-swarm` stage 5).
+`kvb-check-score` block and its independent review (`kvb-org-parallel` stage 5).
 A branch is **ready** only at the bar, clean, reviewed and with its owner's
 claim released or the owner's yes by `radio.py post`; everything else is a
 proposal with its reason: below the bar (the score), unreviewed, dirty, owner
@@ -57,11 +57,12 @@ Show the `kvb-check-score` commit table of `<line>..unify/<goal>` and every
 proposal. On the operator's word: `git merge --ff-only unify/<goal>` in the
 line's checkout; when the line moved meanwhile, merge it into `unify/<goal>`
 and gate again first. The push goes to the operator as a `kvb-org-operator`
-row.
+row; a line that lands through a pull request merges only after
+`merge_gate.py gate` of `kvb-git-pr-merge` exits 0.
 
 ## Step 5: clean up
 
-Per merged branch and for `unify/<goal>`, the teardown of `kvb-org-swarm`
+Per merged branch and for `unify/<goal>`, the teardown of `kvb-org-parallel`
 (`teardown.md`: jobs, stacks, container-owned files, worktree, register). A
 proposal keeps its branch and loses worktree, stacks and temporary files. Then
 the dry runs of `kvb-git-branch-cleanup` (`--merged-into <line>`) and the

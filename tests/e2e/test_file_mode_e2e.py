@@ -1,11 +1,10 @@
-"""Requirement 116 in Chromium: Diff and File per Match file, a .py highlighted, a .md rendered with its Mermaid block, an .html with a script framed without running it, all loaded lazily."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +13,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import test_match_release_card_e2e as released
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-116-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-116-shots")))
 PY = 'def run():\n    return "done"  # note'
 MD = "# Title\n\n<script>alert(1)</script>\n\n```mermaid\ngraph TD\n  A-->B\n```"
 HTML = '<!doctype html><title>framed</title><style>p { color: rgb(255, 0, 0); }</style><script>parent.postMessage("ran", "*");</script><p>hi</p><img src="https://example.org/x.png">'
@@ -31,16 +30,17 @@ FILES = """(async () => {@HELPERS@@CARD@@STEPS@
   const press = async (path, label) => {
     const target = file(path);
     target.open = true;
-    [...target.querySelectorAll(".file-modes button")].find((button) => button.textContent === label).click();
+    target.querySelector(`.file-modes button[aria-label="${label}"]`).click();
     await sleep(700);
   };
-  const found = {before: [requests("/api/files/"), requests("/vendor/mermaid")], pressed: all(".file-modes", card()).map((bar) => bar.querySelector('[aria-pressed="true"]').textContent)};
+  const found = {before: [requests("/api/files/"), requests("/vendor/mermaid")], pressed: all(".file-modes", card()).map((bar) => bar.querySelector('[aria-pressed="true"]').getAttribute("aria-label"))};
   await press("src/app.py", "File");
   found.py = {tokens: all(".file-code .tok-k, .file-code .tok-s, .file-code .tok-c", file("src/app.py")).length, styled: all("[style]", file("src/app.py")).length, mermaid: requests("/vendor/mermaid")};
   await press("src/app.py", "Old");
   found.old = text(file("src/app.py").querySelector(".file-code"));
   await press("docs/read.md", "File");
-  found.md = {heading: text(file("docs/read.md").querySelector(".md-view h1")), raw: all(".md-view script", file("docs/read.md")).length, text: text(file("docs/read.md").querySelector(".md-view")),
+  await until(() => { const block = file("docs/read.md").querySelector(".md-mermaid"); return block && block.dataset.state !== "source"; }, 10000);
+  found.md ={heading: text(file("docs/read.md").querySelector(".md-view h1")), raw: all(".md-view script", file("docs/read.md")).length, text: text(file("docs/read.md").querySelector(".md-view")),
     mermaid: (file("docs/read.md").querySelector(".md-mermaid") || {dataset: {}}).dataset.state, svg: all(".md-mermaid svg", file("docs/read.md")).length, loads: requests("/vendor/mermaid")};
   await press("site/page.html", "File");
   const frame = file("site/page.html").querySelector("iframe");
@@ -86,8 +86,7 @@ class TestFileMode(released.ReleaseDeck):
                 self.assertEqual((found["md"]["heading"], found["md"]["raw"]), ("Title", 0), found)
                 self.assertIn("<script>alert(1)</script>", found["md"]["text"], found)
                 self.assertEqual(found["md"]["loads"], 1, found)
-                self.assertIn(found["md"]["mermaid"], ("drawn", "missing"), found)
-                self.assertEqual(found["md"]["svg"] > 0, found["md"]["mermaid"] == "drawn", found)
+                self.assertEqual((found["md"]["mermaid"], found["md"]["svg"]), ("drawn", 1), found)
                 self.assertEqual(found["html"]["sandbox"], "", found)
                 self.assertIn("/frame?path=site%2Fpage.html&side=new", found["html"]["src"], found)
                 self.assertEqual((found["html"]["ran"], found["html"]["outside"]), ([], 0), found)

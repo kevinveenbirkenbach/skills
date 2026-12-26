@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import time
 import unittest
+import unittest.mock
 
 from hub_case import HubCase
 from hub_support import ASK
@@ -109,6 +110,41 @@ class TestHubRulesMatch(HubCase):
         self.assertEqual(self.call("POST", f"/api/rules/{deploy['id']}/disable", b"", self.guard(self.host))[0], 200)
         shown = {rule["id"]: (rule["matched"], rule["of"]) for rule in self.snapshot()["rules"]}
         self.assertEqual(shown, {deploy["id"]: (3, 5), mine["id"]: (1, 5), review["id"]: (0, 0)})
+
+    def counted(self) -> tuple[dict, int]:
+        """Returns:
+            rule_counts() of the stored rules and how often it asked a rule.
+        """
+        hub, asked = self.httpd.hub, []
+        real = rules.rule_matches
+        with unittest.mock.patch.object(requesting, "rule_matches", lambda *found: asked.append(found) or real(*found)):
+            counts = hub.rule_counts(hub.rules.listed(), time.time())
+        return counts, len(asked)
+
+    def test_a_rule_is_asked_once_per_record_and_counts_as_if_asked_every_time(self):
+        self.asked()
+        signer = self.pin()
+        later = time.time() + 3600
+        for pattern in ("make deploy*", "make *"):
+            self.signed_rule(signer, {**DRAFT, "pattern": pattern, "expires": later})
+        hub = self.httpd.hub
+        first, asked = self.counted()
+        window = hub.last_subjects("ask")
+        self.assertEqual(first, {rule["id"]: requesting.window_count(rule, window, time.time()) for rule in hub.rules.listed()})
+        self.assertEqual((asked, self.counted()), (len(window) * 2, (first, 0)))
+        self.create_ask({**ASK, "command": "make deploy --late", "session": "s1"})
+        again, asked = self.counted()
+        self.assertEqual((asked, sorted(row["matched"] for row in again.values())), (2, sorted(row["matched"] + 1 for row in first.values())))
+        changed = [{**rule, "pattern": "git *"} for rule in hub.rules.listed()][:1]
+        self.assertEqual(hub.rule_counts(changed, time.time())[changed[0]["id"]], {"matched": 1, "of": len(window) + 1})
+        self.assertEqual(len(hub.rule_answers), len(window) + 1)
+
+    def test_equal_decisions_count_one_by_one(self):
+        rule = {"id": "r1", "kind": "decision", "tool": "", "pattern": "*", "scope": "*"}
+        subject = {"recommended": "Yes", "agent": "Docs", "principal": "", "sessions": {"s1"}}
+        hub = self.httpd.hub
+        with unittest.mock.patch.object(type(hub), "last_subjects", lambda _hub, _kind: [subject, dict(subject)]):
+            self.assertEqual(hub.rule_counts([rule], time.time()), {"r1": {"matched": 2, "of": 2}})
 
 
 if __name__ == "__main__":

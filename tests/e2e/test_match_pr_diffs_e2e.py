@@ -15,7 +15,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import prdiffs
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-135-pr-diffs-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-135-pr-diffs-shots")))
 PIN = "abcdef1234567890abcdef1234567890abcdef12"
 MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
 COMMAND = f"gh pr merge 44 --repo a/b --match-head-commit {PIN}"
@@ -39,6 +39,18 @@ PROBE = """(async () => {@HELPERS@
     capped: [...card.querySelectorAll(".match-pr-capped a")].map((link) => link.getAttribute("href")),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
+})()"""
+
+WAITING = """(async () => {@HELPERS@
+  const line = await until(() => document.querySelector("#main .match-card.front .match-pr-state[data-state='loading']"), 8000);
+  if (!line) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const look = () => ({words: text(line), turn: getComputedStyle(line.querySelector(".match-glass-face")).transform, sand: getComputedStyle(line.querySelector(".match-glass-top")).transform});
+  const before = look();
+  await sleep(2500);
+  const box = line.getBoundingClientRect();
+  return {before, after: look(), line: Math.round(box.height), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
 
@@ -75,6 +87,18 @@ class TestMatchPrDiffs(HubCase):
                 self.assertEqual(found["added"], 1)
                 self.assertEqual(found["capped"], ["https://github.com/a/b/pull/44/files#diff-huge"])
                 self.assertFalse(found["wide"], found)
+
+    def test_chromium_a_missing_diff_counts_down_beside_a_turning_hourglass(self):
+        OUT.mkdir(parents=True, exist_ok=True)
+        (self.kept / "github" / prdiffs.DIFFS_FILE).unlink()
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?prwait-{width}#tasks/match", "wait": 1500, "probe": WAITING.replace("@HELPERS@", base.HELPERS),
+                  "shot": str(OUT / f"chromium-pr-wait-{width}.png")} for width, height in (base.WIDTHS[0], base.WIDTHS[-1])]
+        for found in self.drive(steps, None)["results"]:
+            self.assertNotIn("error", found, found)
+            self.assertRegex(found["before"]["words"], r"^Diff loads (now|in [0-4]:[0-5][0-9] min)$")
+            self.assertNotEqual((found["before"]["words"], found["before"]["turn"]), (found["after"]["words"], found["after"]["turn"]))
+            self.assertNotEqual(found["before"]["turn"], found["after"]["turn"])
+            self.assertFalse(found["wide"], found)
 
 
 if __name__ == "__main__":

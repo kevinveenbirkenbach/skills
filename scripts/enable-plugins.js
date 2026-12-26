@@ -2,6 +2,7 @@
 "use strict";
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 
 const settingsPath = process.argv[2];
@@ -61,9 +62,9 @@ for (const [plugin, marketplace] of Object.entries(RETIRED_PLUGINS)) {
 }
 data.env = data.env || {};
 if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "300000";
-// Trip-wire: -S skips the site import (a third of a hook's start-up); the skill scripts import the standard library only.
-const PYTHON = "/usr/bin/python3 -I -S";
-const SITED = "/usr/bin/python3 -I";
+const hookSet = require("./hook-set");
+const { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, COUNCIL_GATE, skillFile, scriptCommand, councilCommand, ran } = hookSet;
+const managed = hookSet.readManaged();
 const ABSOLUTE = { python3: PYTHON, bash: "/usr/bin/bash" };
 require("./council-deny").withCouncilDeny(data);
 
@@ -99,57 +100,45 @@ for (const entries of Object.values(data.hooks)) {
     }
   }
 }
+// Exception: a project may run the hooks of the home without a copy of the skills; a hook on a missing file blocks every edit there.
+const beside = path.join(path.dirname(settingsPath), "skills");
+const skills = settingsPath.endsWith("settings.local.json") && !fs.existsSync(path.join(beside, COUNCIL_GATE[0])) ? path.join(os.homedir(), ".claude", "skills") : beside;
 data.hooks.UserPromptSubmit = data.hooks.UserPromptSubmit || [];
 const alreadyRegistered = JSON.stringify(data.hooks.UserPromptSubmit);
 for (const skill of REMINDERS) {
   if (alreadyRegistered.includes(`${skill}/hooks/reminder.sh`)) continue;
-  const reminder = path.join(path.dirname(settingsPath), "skills", skill, "hooks", "reminder.sh");
+  const reminder = path.join(skills, skill, "hooks", "reminder.sh");
   data.hooks.UserPromptSubmit.push({
     hooks: [{ type: "command", command: `${ABSOLUTE.bash} ${JSON.stringify(reminder)}` }],
   });
 }
 
 data.hooks.PreToolUse = data.hooks.PreToolUse || [];
-if (!JSON.stringify(data.hooks.PreToolUse).includes("kvb-org-organize/scripts/council.py")) {
-  const council = path.join(path.dirname(settingsPath), "skills", "kvb-org-organize", "scripts", "council.py");
-  data.hooks.PreToolUse.push({
-    matcher: "Edit|Write|MultiEdit|NotebookEdit",
-    hooks: [{ type: "command", command: `${PYTHON} ${JSON.stringify(council)} gate` }],
+const [councilScript, councilEvent, councilMatcher, councilSub] = COUNCIL_GATE;
+if (!hookSet.held(managed, councilEvent, councilScript, councilSub) && !JSON.stringify(data.hooks[councilEvent]).includes(councilScript)) {
+  data.hooks[councilEvent].push({
+    matcher: councilMatcher,
+    hooks: [{ type: "command", command: councilCommand(skillFile(skills, councilScript), councilSub) }],
   });
 }
 
-const SCRIPT_HOOKS = [
-  ["kvb-org-organize/scripts/watch.py", "UserPromptSubmit", null, "watch", {}],
-  ["kvb-org-radio/scripts/radio.py", "UserPromptSubmit", null, "hook", {}],
-  ["kvb-org-radio/scripts/radio.py", "PostToolBatch", null, "tool", {}],
-  ["kvb-org-radio/scripts/radio.py", "Stop", null, "listen", { asyncRewake: true, timeout: 21600 }],
-  ["kvb-org-radio/scripts/radio.py", "Stop", null, "mailbox", {}],
-  ["kvb-org-radio/scripts/radio.py", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", "block", {}],
-  ["kvb-org-organize/scripts/hooks.py", "PreToolUse", "Bash", "pre-bash", {}],
-  ["kvb-org-organize/scripts/hooks.py", "PostToolUse", "Bash", "post-bash", {}],
-  ["kvb-org-perform/scripts/log.py", "PreToolUse", "Agent|Task", "spawn", {}],
-  ["kvb-agent-optimize/scripts/graph.py", "PreToolUse", "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob", "hook", { timeout: 30 }],
-  ["kvb-org-organize/scripts/account.py", "SessionStart", null, "hook", {}],
-];
 const DISPATCHED = [
   ["kvb-org-organize/scripts/watch.py", "PostToolUse", "watch"],
   ["kvb-org-organize/scripts/watch.py", "PreToolUse", "block"],
   ["kvb-org-queue/scripts/queue.py", "PreToolUse", "block"],
   ["kvb-org-perform/scripts/log.py", "PostToolUse", "persist"],
 ];
-const ran = (hook, script, sub) => String(hook.command).includes(script) && String(hook.command).endsWith(` ${sub}`);
 for (const [script, event, sub] of DISPATCHED) {
   data.hooks[event] = (data.hooks[event] || [])
     .map((entry) => (Array.isArray(entry.hooks) ? { ...entry, hooks: entry.hooks.filter((hook) => !ran(hook, script, sub)) } : entry))
     .filter((entry) => !Array.isArray(entry.hooks) || entry.hooks.length > 0);
 }
-// Trip-wire: python3 recompiles the script it is started with on every call and caches only imported modules; loading it as __main__ by file path reuses its __pycache__.
-const AS_MAIN = `'import importlib.util as u,sys;s=u.spec_from_file_location("__main__",sys.argv[1]);m=u.module_from_spec(s);sys.argv=sys.argv[1:];sys.modules["__main__"]=m;s.loader.exec_module(m)'`;
+const managedDropped = hookSet.dropManaged(data, managed);
 for (const [script, event, matcher, sub, extra] of SCRIPT_HOOKS) {
+  if (hookSet.held(managed, event, script, sub)) continue;
   data.hooks[event] = data.hooks[event] || [];
-  const file = JSON.stringify(path.join(path.dirname(settingsPath), "skills", ...script.split("/")));
-  // Trip-wire: python3 on a missing file exits 2, which blocks every prompt or tool call; the test makes it exit 1.
-  const command = `[ -f ${file} ] && ${PYTHON} -c ${AS_MAIN} ${file} ${sub}`;
+  const file = skillFile(skills, script);
+  const command = scriptCommand(file, sub);
   const legacy = [SITED, PYTHON].flatMap((python) => [`${python} ${file} ${sub}`, `[ -f ${file} ] && ${python} ${file} ${sub}`])
     .concat(`[ -f ${file} ] && ${SITED} -c ${AS_MAIN} ${file} ${sub}`);
   const owner = data.hooks[event].find((entry) => (entry.hooks || []).some((hook) => ran(hook, script, sub)));
@@ -164,4 +153,4 @@ for (const [script, event, matcher, sub, extra] of SCRIPT_HOOKS) {
 }
 
 fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2) + "\n");
-console.log(`skills: enabled the caveman and ponytail plugins (plugin skill copies dropped from this .claude), the ${REMINDERS.join(" + ")} reminders, the kvb-org-organize claim gate, resource watch and session account hook, the kvb-org-radio hooks, the kvb-org-perform log, the kvb-agent-optimize code graph hook, and one Bash hook dispatcher (radio, watch, queue, graph, log) per event in ${settingsPath}`);
+console.log(`skills: enabled the caveman and ponytail plugins (plugin skill copies dropped from this .claude), the ${REMINDERS.join(" + ")} reminders, the kvb-org-organize claim gate, resource watch and session account hook, the kvb-org-radio hooks, the kvb-org-perform log, the kvb-agent-optimize code graph hook, one Bash hook dispatcher (radio, watch, queue, graph, log) per event and the queue's load band gate on Agent spawns in ${settingsPath}; the must-have hooks ${hookSet.managedPath()} holds stay out of it (${managedDropped} dropped here)`);

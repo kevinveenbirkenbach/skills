@@ -1,5 +1,7 @@
 ---
 name: kvb-git-pr-label
+metadata:
+  cloud: true
 description: >
   Label pull requests `🚑 hotfix` and `🎯 90/5` from evidence;
   kvb-git-pr-create runs it.
@@ -11,12 +13,14 @@ holds; the emoji is part of the GitHub label name:
 - **`🚑 hotfix`**: the pull request targets the default branch and fixes a
   failure on it, a red default-branch run or an issue that reproduces there;
   name the run or issue.
-- **`🎯 90/5`**: the pull request meets the bar of the `kvb-org-swarm` skill (fix
+- **`🎯 90/5`**: the pull request meets the bar of the `kvb-org-parallel` skill (fix
   confidence ≥ 90 %, break risk ≤ 5 %, tokens and velocity ≤ 100 %; over
   100 %, ask the operator first, naming the cause), from the
   `kvb-check-score` block in its body or freshly assessed, and only when
   `gate.py status` of the `kvb-check-gate` skill prints `gate: green` with
   the PR's exact head checked out.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first: it replaces this page, except where it points back to it.
 
 ## Procedure
 

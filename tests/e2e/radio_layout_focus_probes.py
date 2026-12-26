@@ -5,7 +5,7 @@ POP = """(async () => {@HELPERS@@PROBES@
   location.hash = "@VIEW@";
   await screenShown(8000);
   if (@SPOT@) {
-    await openSpot();
+    await radioDevice();
   } else {
     await closeSpot();
   }
@@ -68,16 +68,28 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
   location.hash = "#agents/orbit";
   await screenShown(8000);
   const spot = await openSpot();
-  await until(() => spot.querySelectorAll(".station").length === 3 && spot.querySelector(".radio-row"), 8000);
+  const device = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+  if (!device) {
+    return {error: "no Device menu"};
+  }
+  await until(() => device.querySelectorAll(".station").length === 3 && spot.querySelector(".radio-row"), 8000);
   await settle();
   await sleep(300);
-  const fold = spot.querySelector("details.radio-station");
-  const night = await until(() => all("details.menu").find((menu) => menu.querySelector("summary").getAttribute("aria-label") === "Day/Night"), 8000);
+  const fold = device.querySelector("details.radio-station");
   const label = (node) => (node ? `${node.tagName}.${node.getAttribute("class")}[${node.getAttribute("aria-label") || text(node).slice(0, 24)}]` : "null");
   const tab = () => spot.querySelector('.radio-tabs [role="tab"]:not([aria-selected="true"])');
   const cases = {};
+  const openDevice = async () => {
+    if (!device.open) {
+      press(device.querySelector(":scope > summary"));
+      await sleep(250);
+    }
+  };
   const run = async (key, menu, target) => {
-    press(menu.querySelector("summary"));
+    if (menu !== device) {
+      await openDevice();
+    }
+    press(menu.querySelector(":scope > summary"));
     await sleep(250);
     const opened = menu.open;
     const node = target();
@@ -86,13 +98,15 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
     const active = document.activeElement;
     cases[key] = {opened, closed: !menu.open, active: label(active), summary: Boolean(active && active.matches("summary")), history: Boolean(active && active.closest(".radio-logbox")), body: active === document.body};
     menu.open = false;
+    device.open = false;
     await sleep(150);
   };
-  await run("night-tab", night, tab);
+  await run("device-tab", device, tab);
   await run("fold-tab", fold, tab);
-  await run("night-main", night, () => document.getElementById("main"));
+  await run("device-main", device, () => document.getElementById("main"));
   await run("fold-main", fold, () => document.getElementById("main"));
-  press(fold.querySelector("summary"));
+  await openDevice();
+  press(fold.querySelector(":scope > summary"));
   await sleep(250);
   fold.querySelector(".station button").focus();
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
@@ -226,8 +240,8 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     return send(path, init);
   };
   window.confirm = () => true;
-  const spot = await openSpot();
-  const spotText = spot.querySelector("form.composer textarea");
+  const page = await openSpot();
+  const spotText = page.querySelector("form.composer textarea");
   spotText.value = "draft kept in the spot";
   spotText.dispatchEvent(new Event("input", {bubbles: true}));
   await ViewStore.update("home.pins", () => [{kind: "panel", id: "radio", w: 12, h: 7}, {kind: "panel", id: "radio-speak", w: 6, h: 5}, {kind: "panel", id: "radio-log", w: 6, h: 5}]);
@@ -236,6 +250,7 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
   await until(() => tile("radio-speak") && tile("radio-log") && tile("radio") && tile("radio-log").querySelector(".radio-row"), 10000);
   await sleep(400);
   const homeSpeak = tile("radio-speak");
+  const spot = tile("radio");
   const form = (root) => root.querySelector("form.composer");
   const area = (root) => form(root).querySelector("textarea");
   const ptt = (root) => form(root).querySelector('button[type="submit"].ptt');
@@ -245,6 +260,7 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     point(root, "pointerup");
     ptt(root).click();
   };
+  const recording = (root) => until(() => (text(form(root).querySelector(".composer-status")) || "").startsWith("Recording "), 10000);
   const unsent = (root) => {
     const [channel, recipient] = all("select", form(root));
     channel.value = "call";
@@ -255,21 +271,24 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     const audio = form(root).querySelector(".voice-note audio");
     return audio ? audio.getAttribute("src").replace("/api/voice/", "").replace(".wav", "") : null;
   };
-  const drafts = [area(spot).value, area(homeSpeak).value, area(tile("radio")).value];
+  const drafts = [area(page).value, area(homeSpeak).value, area(spot).value];
   unsent(spot);
   unsent(homeSpeak);
   point(spot, "pointerdown");
   const first = await until(() => (look(spot) === "held" ? look(spot) : null), 3000);
+  await recording(spot);
   await sleep(1200);
   release(spot);
   const spotHeard = await until(() => (note(spot) && area(spot).value.includes("hello from the mic") ? area(spot).value : null), 30000);
   const homeBefore = area(homeSpeak).value;
   point(spot, "pointerdown");
   await until(() => look(spot) === "held", 3000);
+  await recording(spot);
   await sleep(600);
   point(homeSpeak, "pointerdown");
   const handed = await until(() => (look(homeSpeak) === "held" && look(spot) === "idle" ? [look(spot), look(homeSpeak)] : null), 5000);
   release(spot);
+  await recording(homeSpeak);
   await sleep(800);
   release(homeSpeak);
   const homeHeard = await until(() => (note(homeSpeak) && area(homeSpeak).value.includes("hello from the mic") ? area(homeSpeak).value : null), 30000);
@@ -298,7 +317,7 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
   return {drafts, first, handed, spotHeard, homeBefore, homeHeard, notes, spotSent, homeAttach, homeSent, bodies: bodies.map((body) => [body.to, body.text, body.voice])};
 })()"""
 REPLY_HOME = """(async () => {@HELPERS@@PROBES@
-  const spotOpen = () => document.getElementById("radio-open").getAttribute("aria-expanded");
+  const spotOpen = () => String(location.hash === "#radio");
   const reply = async (root) => {
     const row = longRow(root);
     row.scrollIntoView({block: "center"});
@@ -321,8 +340,8 @@ REPLY_HOME = """(async () => {@HELPERS@@PROBES@
   };
   const sent = await sendFrom(tile("radio"), "reply from the Home radio");
   const questions = [];
-  const clear = all("form.composer button.mayday-toggle", tile("radio")).find((button) => text(button) === "Cancel mayday" && button.getAttribute("aria-pressed") === "true");
-  const enabled = clear ? !clear.disabled : null;
+  const clear = await until(() => all("form.composer button.mayday-toggle", tile("radio")).find((button) => text(button) === "Cancel mayday" && button.getAttribute("aria-pressed") === "true" && !button.disabled), 30000);
+  const enabled = Boolean(clear);
   const shownBefore = new Set(all("#toasts .toast"));
   if (clear) {
     clear.click();

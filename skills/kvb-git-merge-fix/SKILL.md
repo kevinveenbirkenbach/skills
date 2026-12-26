@@ -1,12 +1,15 @@
 ---
 name: kvb-git-merge-fix
+metadata:
+  cloud: true
 description: >
-  Bring over a described fix: find the commits carrying it on any branch and
-  merge them here.
+  Bring over a described fix: find its commits on any branch and merge them
+  here.
 ---
 
 The free text after the skill name is the fix description and the only input.
-If it is missing, ask for it and stop.
+If it is missing, ask for it and stop. In a cloud session
+(`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## 1. Refuse to work on a dirty tree
 
@@ -47,6 +50,9 @@ the fix is already in, say so and stop) and prints the rest with their
 branches and files. Then read the actual change: `git show --stat <sha>` and
 the diff. A matching commit subject is a lead, not evidence, and `-S` also
 matches the commit that removed the literal; the diff decides.
+
+A staged change gets its 🌿 Branch and 📜 History scores from `aware.py`;
+read `aware.md` next to this file before running it.
 
 ## 5. Present the candidates
 

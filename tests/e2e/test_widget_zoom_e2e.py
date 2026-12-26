@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,7 +16,7 @@ import test_home_bookmarks_e2e as bm
 import test_home_dashboard_e2e as dash
 import test_workbench_w4_e2e as w4
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/widget-zoom-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "widget-zoom-shots")))
 KEY = "panel:tasks/board"
 TILE = """
   const pinned = () => tile("@KEY@");
@@ -77,7 +78,7 @@ MENU = """(async () => {@HELPERS@@HOME@@TILE@
   const open = () => pinned().querySelector(".home-title").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: box.left + 4, clientY: box.top + 4}));
   open();
   const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 4000);
-  const labels = menu ? all('.ctx-group[data-scope="element"] .ctx-item .ctx-label', menu).map(text) : [];
+  const labels = menu ? all('.ctx-item[data-scope="element"] .ctx-label', menu).map(text) : [];
   const item = (label) => all(".ctx-item", document.querySelector(".ctx-menu:not([hidden])")).find((node) => text(node.querySelector(".ctx-label")) === label);
   const before = zoom();
   item("Zoom out").click();
@@ -156,7 +157,6 @@ class TestWidgetZoom(base.OrchestratorE2ECase):
         (OUT / "chromium-zoom.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_zooms_a_tile_by_keys_wheel_and_menu_and_keeps_it(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-zoom.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

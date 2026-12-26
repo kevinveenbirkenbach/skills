@@ -151,6 +151,7 @@ class ReceiptNames(Names):
         """
         seen = set(live)
         with self.lock:
+            before = (self.entries, self.observed, dict(self.sighted))
             future = {sid for sid, last in self.sighted.items() if last > now}
             changed = bool(future)
             self.sighted.update(dict.fromkeys(future, now))
@@ -174,7 +175,11 @@ class ReceiptNames(Names):
                 self.sighted = {sid: last for sid, last in self.sighted.items() if sid not in gone}
                 changed = True
             if changed:
-                self.save()
+                try:
+                    self.save()
+                except BaseException:
+                    self.entries, self.observed, self.sighted = before
+                    raise
 
 
 def sightings(sessions: dict[str, dict]) -> list[tuple[str, str, None, str]]:

@@ -1,11 +1,15 @@
 ---
 name: kvb-org-robot
+metadata:
+  cloud: true
 description: >
   Work fully autonomously to a goal: no check-ins, no stop before it, only
-  commands already cleared. Trigger on a hands-off request.
+  cleared commands. Trigger on a hands-off request.
 ---
 
 Operate as an autonomous robot: given a goal, reach it without hand-holding.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this
+file first.
 
 ## Contract
 
@@ -21,6 +25,17 @@ Operate as an autonomous robot: given a goal, reach it without hand-holding.
   operator's night: when `kvb-org-drain` or `kvb-org-suspend` reaches this
   session, the run stops at its next safe point through `kvb-agent-drain` or
   `kvb-agent-suspend`, and `kvb-agent-resume` resumes it from the handover.
+- **Parked is not stopped.** When every open step waits on the operator (a
+  card `match_visible` lists) or on a peer, the run parks: one background
+  `wait.py --interval 30 --timeout 86400 'log:<council>/news.jsonl:"to": \[[^]]*"<own name>"'`
+  (`kvb-ci-observe`; `<council>` is `councilroot.py root` of
+  `kvb-org-organize`), plus the probes of the jobs it waits on, then one line
+  `parked: <card ids, jobs>` and the turn ends. A `/goal` evaluator skips
+  turns while background work runs, and the waiter's exit wakes the run on
+  the answer. A re-prompt that finds the waiter still running is answered
+  with that line alone, no tool call: polls (`gh run view`, `decision_wait`,
+  `radio.py show`) per turn defeat the harness's no-progress stop and burn
+  a turn each.
 - **Stay inside your clearance.** Use ONLY commands you are pre-authorized to
   run. Never invoke anything the agent or tool settings mark as denied or as
   requiring per-invocation approval (ask): no commit, push, deploy, or other
@@ -44,5 +59,8 @@ Operate as an autonomous robot: given a goal, reach it without hand-holding.
   rather than guessing; uncertainty is never a reason to stop.
 - Sustain the loop across long, multi-step work: the run is finished only when
   the whole goal is verifiably met.
+- Waiting is a background `wait.py` (`kvb-ci-observe`) or `kvb-ci-tend` call,
+  never a fixed-interval `/loop`, cron prompt or ScheduleWakeup poll;
+  ScheduleWakeup only as a fallback of 1800 s or more.
 - Status for peers goes to the radio of the `kvb-org-organize` Peer protocol;
   never wait on a reply to a message that asks nothing.

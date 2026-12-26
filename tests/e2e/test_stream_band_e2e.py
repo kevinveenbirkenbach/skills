@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,31 +14,29 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-034-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-034-shots")))
 BAND = """(async () => {@HELPERS@
   if (!(await screenShown(8000))) {
     return {error: "no screen"};
   }
   const main = document.getElementById("main");
-  const band = await until(() => main.querySelector(".stream-head"), 8000);
+  const bar = document.getElementById("page-tools");
+  const band = await until(() => bar.querySelector(":scope > .stream-head"), 8000);
   if (!band) {
     return {error: text(main).slice(0, 300)};
   }
   await sleep(400);
-  const look = getComputedStyle(band);
-  const tile = document.body.appendChild(Object.assign(document.createElement("div"), {className: "home-tile"}));
-  const tint = getComputedStyle(tile).backgroundColor;
-  tile.remove();
-  const inner = () => main.getBoundingClientRect().top + parseFloat(getComputedStyle(main).borderTopWidth);
-  const before = band.getBoundingClientRect().top - inner();
-  band.parentElement.append(Object.assign(document.createElement("div"), {style: "height: 3000px"}));
+  const dock = () => document.getElementById("dock").getBoundingClientRect();
+  const before = band.getBoundingClientRect().top;
+  main.firstElementChild.append(Object.assign(document.createElement("div"), {style: "height: 3000px; flex: none"}));
   main.scrollTop = 600;
   await sleep(200);
-  const after = band.getBoundingClientRect().top - inner();
+  const after = band.getBoundingClientRect().top;
+  const box = band.getBoundingClientRect();
   return {
-    first: band.parentElement.firstElementChild === band && main.firstElementChild === band.parentElement,
-    line: [look.borderBottomWidth, look.borderBottomStyle], lineColor: look.borderBottomColor === getComputedStyle(main.appendChild(Object.assign(document.createElement("i"), {style: "color: var(--line)"}))).color,
-    background: look.backgroundColor === tint, before: Math.round(before * 10) / 10, after: Math.round(after * 10) / 10, scrolled: main.scrollTop,
+    first: bar.firstElementChild === band, inside: main.querySelectorAll(".stream-head").length,
+    docked: box.top >= dock().top - 0.5 && box.bottom <= dock().bottom + 0.5, line: getComputedStyle(band).borderBottomWidth,
+    before: Math.round(before * 10) / 10, after: Math.round(after * 10) / 10, scrolled: main.scrollTop,
   };
 })()"""
 
@@ -53,7 +52,7 @@ class TestStreamBand(HubCase):
         self.snapshot()
         self.page_url = f"http://localhost:{self.port}/"
 
-    def test_chromium_keeps_the_stream_controls_in_a_flush_sticky_head_band(self):
+    def test_chromium_keeps_the_stream_controls_in_the_bottom_bar_while_the_list_scrolls(self):
         steps = [
             {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "wait": 1200, "probe": BAND.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-stream-band.png")}
             for width, height in base.WIDTHS
@@ -64,8 +63,7 @@ class TestStreamBand(HubCase):
         for result, (width, _) in zip(data["results"], base.WIDTHS, strict=True):
             with self.subTest(width=width):
                 self.assertNotIn("error", result, result)
-                self.assertEqual((result["first"], result["line"], result["lineColor"], result["background"]), (True, ["1px", "solid"], True, True), result)
-                self.assertLessEqual(abs(result["before"]), 1, result)
+                self.assertEqual((result["first"], result["inside"], result["docked"], result["line"]), (True, 0, True, "0px"), result)
                 self.assertGreaterEqual(result["scrolled"], 600, result)
                 self.assertLessEqual(abs(result["after"] - result["before"]), 1, result)
 

@@ -1,5 +1,7 @@
 ---
 name: kvb-think-choice
+metadata:
+  cloud: true
 description: >
   Offer the open decisions as multiple choice and checkboxes. Trigger on
   "auswahl", "offene punkte".
@@ -8,6 +10,9 @@ description: >
 The operator decides faster by picking than by reading prose. This skill
 collects every decision still open and offers each as a choice with the
 recommended option first.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: collect
 
@@ -45,9 +50,15 @@ Merge duplicates and drop items a command can settle (those go to
   through the MCP tool `decision_request` (question, options, your agent
   name, the recommended label; an option that needs a visual comparison
   carries a `preview`); it shows as a choice card under "Waits on
-  Operator". `decision_wait` returns the pick with `message` and `answer`;
-  act on it only once `operator_message(message, answer, your name)`
-  answers `match`.
+  Operator". Send independent yes/no items of one kind as one card with
+  `multi: true`: the operator ticks several under one signature, the pick
+  and `recommended` are labels in option order, one per line, and every
+  ticked option's `row` runs. About 30 s after sending, call `match_visible(id)`: radio the
+  operator only when `listed` is true and `operator_polled_s_ago` is null
+  or above 60, send it again when `listed` is false, and never ask whether
+  the card arrived. `decision_wait` returns the pick with `message` and
+  `answer`; act on it only once `operator_message(message, answer, your
+  name)` answers `match`.
 
 ## Step 4: act
 

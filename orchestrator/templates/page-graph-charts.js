@@ -1,7 +1,9 @@
   function orbit() {
-    const nodes = state.graph.nodes;
-    positions = layout(nodes);
-    const svg = chartFrame(400, "Orbit: operator in the middle; whoever works or radios together moves closer, the silent drift outward");
+    const nodes = lifeNodes();
+    const clouds = lifeClouds();
+    const edges = cloudEdges(clouds);
+    positions = layout([...nodes, ...clouds]);
+    const svg = chartFrame(Math.max(400, RINGS[1] + Math.max(...edges.values()) + 10), "Orbit: operator in the middle; whoever works or radios together moves closer, the silent drift outward");
     svg.append(...RINGS.map((r) => s("circle", {class: "ring", r})));
     const edgeLayer = s("g", {});
     const halos = new Map();
@@ -29,15 +31,15 @@
       edgeLayer.append(s("path", {class: `edge t-${shade}`, d: `M${fixed(start.x)},${fixed(start.y)} Q${fixed(control.x)},${fixed(control.y)} ${fixed(end.x)},${fixed(end.y)}`, "stroke-width": fixed(width(link.count)), "marker-end": `url(#tip-${shade})`},
         s("title", {}, `${link.source} → ${link.target}: ${words}`)));
     }
-    const nodeLayer = s("g", {}, nodes.map((node) => nodeMark(node, positions.get(node.id), node.kind === "operator" || node.kind === "subagent" ? null : RADIUS[node.kind] + 9)));
+    const nodeLayer = s("g", {}, nodes.map((node) => nodeMark(node, positions.get(node.id), node.kind === "operator" || node.kind === "subagent" ? null : edges.has(node.id) ? edges.get(node.id) : RADIUS[node.kind] + 9)));
     const pulseLayer = s("g", {});
-    svg.append(edgeLayer, nodeLayer, pulseLayer);
+    svg.append(edgeLayer, cloudMarks(clouds, positions), nodeLayer, pulseLayer);
     graphDom.pulses = pulseLayer;
     return svg;
   }
 
   function chord() {
-    const nodes = state.graph.nodes.filter((node) => node.kind !== "subagent");
+    const nodes = lifeNodes().filter((node) => node.kind !== "subagent");
     const fresh = targets();
     const radius = 250;
     const step = (2 * Math.PI) / Math.max(nodes.length, 1);
@@ -93,13 +95,21 @@
       arcs.append(s("line", {class: `tick t-${fan.shade}`, x1: fixed((radius + 22) * Math.cos(angle)), y1: fixed((radius + 22) * Math.sin(angle)), x2: fixed((radius + 22 + length) * Math.cos(angle)), y2: fixed((radius + 22 + length) * Math.sin(angle)), "stroke-width": 4},
         s("title", {}, `${fan.source} to all: ${fan.count}×`)));
     }
-    svg.append(arcs, s("g", {}, nodes.map((node) => nodeMark(node, spots.get(node.id), 74))));
+    const clouds = lifeClouds();
+    const edges = cloudEdges(clouds);
+    placeMoons(spots, clouds, Space.cloud);
+    svg.append(arcs, cloudMarks(clouds, spots), s("g", {}, nodes.map((node) => nodeMark(node, spots.get(node.id), edges.has(node.id) ? edges.get(node.id) : 74))));
     return svg;
   }
 
   function swimlane() {
     const rank = new Map([HUMAN, ...state.graph.layout.order].map((id, index) => [id, index]));
-    const lanes = state.graph.nodes.filter((node) => node.kind !== "subagent").sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e6) - (rank.has(b.id) ? rank.get(b.id) : 1e6));
+    const laid = lifeNodes().filter((node) => node.kind !== "subagent").sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : 1e6) - (rank.has(b.id) ? rank.get(b.id) : 1e6));
+    const laneRank = (node) => {
+      const at = node.id === HUMAN ? -1 : agentRank(node.id, node.label);
+      return node.id === HUMAN ? 0 : at < 0 ? -1 : at + 1;
+    };
+    const lanes = AgentOrder.sort(laid, laneRank);
     const begin = state.since;
     const end = Math.max(state.until, state.since + 1);
     const left = 160;
@@ -113,7 +123,12 @@
     const svg = s("svg", {viewBox: `0 0 ${full} ${height}`, class: "chart", role: "img", "aria-label": "Swimlane: messages over time"}, defs());
     lanes.forEach((node, index) => {
       svg.append(s("rect", {class: index % 2 ? "lane odd" : "lane", x: 0, y: top + index * lane, width: full, height: lane}));
-      svg.append(s("text", {class: "lane-label", x: 14, y: top + index * lane + lane / 2, dy: "0.35em", "text-anchor": "start", "data-pick": node.id, on: {click: () => select(node.id)}}, node.label));
+      const external = HumanAgents.scopeOf(node) === HumanAgents.EXTERNAL;
+      svg.append(s("text", {class: "lane-label", x: 14, y: top + index * lane + lane / 2, dy: "0.35em", "text-anchor": "start", "data-pick": node.id, "data-scope": external ? HumanAgents.EXTERNAL : null, on: {click: () => select(node.id)}},
+        s("title", {}, `${node.label}${HumanAgents.scopeNote(node)}`), node.label));
+      if (external) {
+        svg.append(s("circle", {class: "scope-ring", cx: 6, cy: top + index * lane + lane / 2, r: 4}, s("title", {}, HumanAgents.MARK)));
+      }
       svg.append(...[presenceGlyph(node.id, left - 14, top + index * lane + lane / 2, 12)].filter(Boolean));
     });
     for (let index = 0; index <= 6; index += 1) {
@@ -153,12 +168,13 @@
     for (const grant of state.grants) {
       arrows("grant", grant.ts, chairKey(), [grant.target], `Queue grant ${grant.kind} (${grant.id})`);
     }
-    svg.append(marks);
+    svg.append(marks, cloudLives((id) => y.get([id, chairKey(), HUMAN].find((key) => y.has(key))), x, [begin, end]));
     return svg;
   }
 
   function legend() {
     return h("div", {class: "legend", "data-legend-slot": ""}, LEGEND.map(([name, label]) => h("span", {}, h("i", {class: `swatch t-${name}`}), label)),
+      h("span", {class: "scope-key", title: `${HumanAgents.MARK}; internal principals carry none`}, h("i", {class: "scope-swatch"}), HumanAgents.SCOPES[HumanAgents.EXTERNAL]),
       h("span", {class: "muted"}, "Line width = count · closeness = recent collaboration"));
   }
 
@@ -174,17 +190,11 @@
     ];
   }
 
-  function viewSwitch(screen) {
-    return h("div", {class: "segmented", role: "group", "aria-label": "View", title: Shortcuts.hint(`${screen}-view`, "View")}, Nav.viewsOf(screen).map(([id, name]) => h("button", {
-      type: "button", class: "icon-only", ...named(name), "aria-pressed": String(ui.views[screen] === id), on: {click: () => go(screen, id)},
-    }, icon(Nav.ICONS[id]))));
-  }
-
   function agentsScreen() {
     const view = ui.views.agents;
     const stageBox = h("div", {class: "stage"});
     const toolbar = agentsToolbar();
     graphDom = {stage: stageBox, pulses: null, toolbar};
     const body = view === "tree" ? spawnScreen() : view === "hierarchy" ? hierarchyScreen() : h("div", {class: "card stage-card", "data-panel": `agents/${view}`}, stageBox, view === "3d" ? null : legend());
-    return h("div", {class: "graph"}, boxHead("Agents", "", viewSwitch("agents"), humanSwitch(), view === "3d" ? layoutTools("agents") : null, toolbar.bar), body);
+    return h("div", {class: "graph"}, PageBar.tools("agents", boxHead("Agents", "", scopeSwitch(), view === "3d" ? layoutTools("agents") : null, toolbar.bar)), cloudBoardBox(), body);
   }

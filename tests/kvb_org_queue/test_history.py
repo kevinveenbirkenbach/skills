@@ -1,10 +1,11 @@
 from __future__ import annotations
 
+import argparse
 import tempfile
 import unittest
 from pathlib import Path
 
-from kvb_org_queue.support import HISTORY, NOW, _load, history_row
+from kvb_org_queue.support import HISTORY, NOW, QUEUE, _load, everywhere, history_row
 
 
 class TestHistory(unittest.TestCase):
@@ -121,7 +122,31 @@ class TestHistory(unittest.TestCase):
         xdist = "core: pytest paths=1 workers=auto"
         signatures, kinds = self.learn([history_row(n, signature=xdist, disk_gb=25) for n in range(5)])
         self.assertEqual(self.history.need_gb(signatures, kinds, "test", (xdist, "core: pytest auto")), 26)
-        self.assertIsNone(self.history.need_gb(signatures, kinds, "test", (suite, plain)))
+        self.assertEqual(self.history.need_gb(signatures, kinds, "test", (suite, plain)), 26)
+
+    def test_a_new_operator_row_books_what_its_kind_took_and_every_other_kind_its_seed(self):
+        rows = [history_row(n, kind=kind, signature=f"rows: bash x{n}.sh", disk_gb=gb) for kind in ("operator", "docker") for n, gb in enumerate((0, 0, 0.1, 0.2, 12))]
+        signatures, kinds = self.learn(rows)
+        self.assertIsNone(self.history.need_gb(signatures, kinds, "operator", ("rows: bash new.sh", "rows: bash new.sh")))
+        rowed = self.history.hubrows.learned_gb
+        self.assertEqual([rowed(kind, kinds) for kind in ("operator", "docker", "deploy")], [kinds["operator"]["need_gb"], None, None])
+        self.assertGreater(rowed("operator", kinds), 1)
+        self.assertIsNone(rowed("operator", self.learn(rows[:4])[1]))
+        queue = _load(QUEUE)
+        for asked, known, booked in ((None, rows, kinds["operator"]["need_gb"]), (None, rows[:4], 10), (40, rows, 40)):
+            with self.subTest(asked=asked, known=len(known)), everywhere(queue, "learned", return_value=self.learn(known)):
+                hold = argparse.Namespace(need_gb=asked, kind="operator", max_gb=None, seed_gb=None)
+                self.assertEqual(queue.hold_need(hold, {"slot_need_gb": {"operator": 10}}, ("rows: bash new.sh", "rows: bash new.sh")), booked)
+
+    def test_a_command_without_its_own_history_books_its_tool_pooled_over_every_repository_not_the_seed(self):
+        rows = [history_row(n, signature=f"repo{n}: pytest files={n}", disk_gb=0.2) for n in range(5)]
+        rows += [history_row(n + 5, signature=f"repo{n}: make test", disk_gb=0.2) for n in range(5)]
+        signatures, kinds = self.learn(rows)
+        need = self.history.need_gb
+        self.assertEqual(need(signatures, kinds, "test", ("fresh: pytest paths=1", "fresh: pytest")), 2)
+        self.assertIsNone(need(signatures, kinds, "test", ("fresh: make test", "fresh: make test")))
+        self.assertIsNone(need(signatures, kinds, "test", ("fresh: unittest discover", "fresh: unittest")))
+        self.assertIsNone(need(self.learn(rows[:4])[0], kinds, "test", ("fresh: pytest", "fresh: pytest")))
 
     def test_a_neighbours_cpu_spike_in_one_row_does_not_lift_the_learned_cpu_share(self):
         rows = [*(history_row(n, cpu_before=10, cpu_max=12) for n in range(4)), history_row(4, cpu_before=10, cpu_max=90)]

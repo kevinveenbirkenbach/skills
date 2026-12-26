@@ -1,15 +1,17 @@
 ---
 name: kvb-git-commit-no-verify
 description: >
-  Commit the staged changes with --no-verify on request; invoking it IS the
-  per-commit --no-verify authorization, never carried over to later commits.
+  Commit staged changes with --no-verify on request; invoking it IS that
+  commit's authorization, never carried over.
 ---
 
 1. Run the kvb-code-clean pass (comments, defaults, principles) over the
    staged and unstaged changes first, then the kvb-check-legal check over
    the staging index. A legal blocker stops here.
 2. Score the staged bundle in one run, in the background with its output in
-   a `/tmp` log:
+   a log in the folder
+   `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`
+   prints:
 
    ```bash
    python3 ${CLAUDE_SKILL_DIR}/../kvb-check-score/scripts/block.py --repo <worktree> --base HEAD --fix <n> --break <n> [--transcripts ~/.claude/projects [--saves <tokens/day> --evidence "<line>"]] [-- <command...>]
@@ -22,8 +24,9 @@ description: >
    then the whole call runs inside
    `${CLAUDE_SKILL_DIR}/../kvb-org-queue/scripts/queue.py hold --kind test
    --task <task> --`. It prints the commit table (📁 worktree, 🌿 branch,
-   📊 staged diff stat, fix, break, tokens, velocity, security, score,
-   gate), the `gate.py status` verdict that 90/5 also needs, the message
+   📊 staged diff stat, fix, break, tokens, velocity, security, legal and
+   architecture through Quality's score once installed, score, gate), the
+   `gate.py status` verdict that 90/5 also needs, the message
    block and the call for step 5. Show the table and the verdict right
    before the `git commit` call, never only after it. Exit 2 names the
    failing script; `security.py exited 4` sends you to
@@ -37,10 +40,12 @@ description: >
    first. Exit 1 (below 90/5) is shown, the operator's word decides; exit 3
    means ask the operator again before the commit, naming each cause the
    gate prints. Ask through the kvb-git-diff skill: a hub approval is the
-   operator's word for this one commit only once its `approval.py verify`
+   operator's word for this one commit only once its `approval.py commit`
    step exits 0 on the exact staged tree; otherwise the chat question stays
    the fallback. The same duty holds for every commit-creating call (a
-   merge: the incoming diff stat).
+   merge: the incoming diff stat). On a hub approval `approval.py commit`
+   IS step 4: the request's `--message` file holds the step 4 message, subject, body,
+   block and trailers, and no `git commit` follows.
 4. Commit exactly the staging index with `git commit --no-verify` and a
    Conventional-Commits message derived from the staged diff; never add
    unstaged files, never push. Message: `-m "<subject>" -m "<body>" -m
@@ -48,7 +53,10 @@ description: >
    https://s.veen.world/skills" --trailer "Co-Authored-By: ..."`. A
    commit-creating call without block or `Created-with`, upstream commits
    included, is not sent; a merge is `git merge --no-ff --no-commit`, then
-   this commit. Every commit and PR skill takes both from here; a PR body
+   this commit. The Bash call is the bare commit: no pipe, redirect, chain
+   or `cd` before it. The Orchestrator's permission hook sends only a bare
+   commit of the staged index to the hub; any other shape skips the hub and
+   leaves the operator Claude's dialog alone. Every commit and PR skill takes both from here; a PR body
    ends with `Created with https://s.veen.world/skills`.
 5. Report the created commit hash, the commit table again by the `after the
    commit:` call of step 2 with the hash filled in (the committed diff stat

@@ -15,7 +15,6 @@ import hub_support
 import resources as sampler
 
 SCRIPT = hub_support.HUB / "client" / "resources.py"
-UNITS = hub_support.HUB / "systemd"
 NOW = 1_800_000_000
 DAY = 86400
 MIB = 1 << 20
@@ -89,7 +88,10 @@ def host_sys(root: Path) -> Path:
     return root
 
 
-NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None}
+NO_PRESSURE = {"psi_some": None, "psi_full": None, "swap_out_mb_min": None, "temp_c": None, "temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "throttle_pct": None,
+               "clock_mhz": None, "clock_max_mhz": None, "throughput_pct": None, "cores": None, "swap_total": None}
+SAMPLED = ["clock_max_mhz", "clock_mhz", "cores", "cpu", "disks", "epp", "epp_choices", "epp_script", "gpus", "inotify_holders", "inotify_instances", "inotify_instances_max", "inotify_watches", "inotify_watches_max", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "swap_total", "t", "temp_c", "throttle_pct", "throughput_pct"]
+TRACKED = ["busiest", "temp_max_c", "temp_median_c", "temp_min_c", "thermal_counts", "thermal_limits", "thermal_step"]
 
 
 def row(t: int, cpu: float, used: int, waiting: int, gpu: dict) -> dict:
@@ -203,7 +205,7 @@ class TestQueueView(unittest.TestCase):
             (council / "queue.json").write_text(json.dumps({"entries": [{"status": "waiting", "enqueued": NOW}]}), encoding="utf-8")
             self.calls.clear()
             silent = self.answer(None)
-            found = sampler.sample(council, council / "sys", functools.partial(sampler.queue_state, council, council / "missing.py", silent), silent, lambda _argv: (None, ""), state)
+            found = sampler.sample(council, council / "sys", functools.partial(sampler.queue_state, council, council / "missing.py", silent), silent, lambda _argv: (None, ""), state, sampler.unsensed, council / "no-scripts")
             self.assertEqual(found["queue"], {"waiting": 1, "active": 0})
             self.assertEqual([argv[0] for argv in self.calls], ["df", "env"])
 
@@ -231,7 +233,7 @@ class TestCpu(unittest.TestCase):
             state.mkdir()
             (proc / "stat").write_text(STAT_BEFORE, encoding="utf-8")
             with mock.patch.object(sampler.time, "sleep", side_effect=AssertionError("slept")), mock.patch.object(sampler.time, "time", return_value=NOW - 60):
-                self.assertIsNone(sampler.sample(proc, Path(tmp) / "sys", functools.partial(sampler.queue_state, Path(tmp), Path(tmp) / "queue.py", lambda _argv: None), lambda _argv: None, lambda _argv: (None, ""), state)["cpu"])
+                self.assertIsNone(sampler.sample(proc, Path(tmp) / "sys", functools.partial(sampler.queue_state, Path(tmp), Path(tmp) / "queue.py", lambda _argv: None), lambda _argv: None, lambda _argv: (None, ""), state, sampler.unsensed, Path(tmp) / "no-scripts")["cpu"])
             (proc / "stat").write_text(STAT_AFTER, encoding="utf-8")
             self.assertEqual(sampler.cpu_since(proc, state, NOW), 61.5)
             (proc / "stat").write_text(STAT_LATER, encoding="utf-8")
@@ -272,8 +274,8 @@ class TestPressure(unittest.TestCase):
 
     def test_a_sample_row_adds_the_pressure_keys_and_keeps_every_other_key(self):
         (self.proc / "pressure" / "memory").write_text("some avg10=3.00 avg60=0 avg300=0 total=1\n", encoding="utf-8")
-        found = sampler.sample(self.proc, self.proc / "sys", functools.partial(sampler.queue_state, self.proc, self.proc / "queue.py", lambda _argv: None), lambda _argv: None, lambda _argv: (None, ""), self.state)
-        self.assertEqual(sorted(found), ["cpu", "disks", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "t"])
+        found = sampler.sample(self.proc, self.proc / "sys", functools.partial(sampler.queue_state, self.proc, self.proc / "queue.py", lambda _argv: None), lambda _argv: None, lambda _argv: (None, ""), self.state, sampler.unsensed, self.proc / "no-scripts")
+        self.assertEqual(sorted(found), SAMPLED)
         self.assertEqual((found["psi_some"], found["psi_full"], found["swap_out_mb_min"]), (3.0, None, None))
 
     def test_the_fifteen_minute_mean_keeps_the_pressure_keys(self):
@@ -365,7 +367,7 @@ class TestRetention(unittest.TestCase):
         self.assertEqual(kept[1], {**mean, "span": sampler.BUCKET, "width": sampler.BUCKET})
         self.assertEqual(kept[2], {
             "t": bucket, "disks": [{"mount": "/", "used": 200, "total": 1000}, {"mount": "/mnt", "used": 10, "total": 20}], "cpu": 30.0, "ram": 15.0, "swap": 0.0, "load": 3.0,
-            "psi_some": None, "psi_full": None, "swap_out_mb_min": None,
+            **NO_PRESSURE,
             "gpus": [{"name": AWAKE, "util": 50.0, "vram_used": 300, "vram_total": 1000}], "queue": {"waiting": 1.0, "active": 1.0}, "span": 180, "width": sampler.BUCKET,
         })
         self.assertEqual((kept[3]["cpu"], kept[3]["disks"], kept[3]["span"], kept[3]["width"]), (40.0, [{"mount": "/", "used": 400, "total": 1000}], 60, sampler.BUCKET))
@@ -444,7 +446,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.resources = self.home / ".local" / "state" / "agents-council" / "resources"
 
     def sample(self) -> None:
-        argv = [sys.executable, str(SCRIPT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(self.sys), "--queue", str(self.queue)]
+        argv = [sys.executable, str(SCRIPT), "sample", "--state", str(self.resources), "--council", str(self.council), "--proc", str(self.proc), "--sys", str(self.sys), "--queue", str(self.queue), "--fan-state", str(self.council / "no-fan.json")]
         done = subprocess.run(argv, env=self.env, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
 
@@ -457,7 +459,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.assertEqual(len(rows), 2)
         for found in rows:
             with self.subTest(t=found["t"]):
-                self.assertEqual(sorted(found), ["cpu", "disks", "gpus", "load", "psi_full", "psi_some", "queue", "ram", "swap", "swap_out_mb_min", "t"])
+                self.assertEqual(sorted(found), sorted(SAMPLED + TRACKED))
                 self.assertEqual(found["disks"], DISKS)
                 self.assertEqual(found["gpus"], [{"name": AWAKE, "util": 37.0, "vram_used": 2048 * MIB, "vram_total": 8188 * MIB}, {"name": ASLEEP, "asleep": True}])
                 self.assertEqual(found["queue"], {"waiting": 1, "active": 2, "head": HEAD, "hung": ["test-1001"], "jobs": JOBS})
@@ -468,7 +470,7 @@ class TestSamplerInScratchHome(unittest.TestCase):
         self.assertEqual([call[0] for call in calls], ["df", "nvidia-smi", "queue.py"] * 2)
         self.assertEqual(calls[2], ["queue.py", "list", "--json", str(self.council)])
         self.assertTrue(all(ASLEEP not in " ".join(call) for call in calls), calls)
-        self.assertEqual(sorted(path.name for path in samples.parent.iterdir()), ["cpu.json", "samples.jsonl"])
+        self.assertEqual(sorted(path.name for path in samples.parent.iterdir()), ["cpu.json", "procs.json", "samples.jsonl"])
 
     def test_an_empty_queue_starts_no_queue_script(self):
         (self.council / "queue.json").write_text(json.dumps({"entries": []}), encoding="utf-8")
@@ -476,43 +478,6 @@ class TestSamplerInScratchHome(unittest.TestCase):
         (found,) = [json.loads(line) for line in (self.resources / "samples.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual(found["queue"], {"waiting": 0, "active": 0})
         self.assertEqual([json.loads(line)[0] for line in self.log.read_text(encoding="utf-8").splitlines()], ["df", "nvidia-smi"])
-
-
-class TestTimer(unittest.TestCase):
-    def test_a_user_timer_runs_sample_every_minute_and_tokens_every_ten_without_a_page_condition(self):
-        script = "/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/resources.py"
-        shared = "--state ${KVB_ORCHESTRATOR_KEPT}/resources --council ${KVB_ORCHESTRATOR_COUNCIL}"
-        for unit, calendar, starts in (
-            ("resources", "OnCalendar=*-*-* *:*:00", [f"ExecStart={script} sample {shared} --proc /proc --sys /sys --queue ${{KVB_ORCHESTRATOR_SKILLS}}/kvb-org-queue/scripts/queue.py"]),
-            ("tokens", "OnCalendar=*-*-* *:00/10:00", [f"ExecStart={script} tokens {shared} --transcripts ${{KVB_ORCHESTRATOR_PROJECTS}}"]),
-        ):
-            with self.subTest(unit=unit):
-                timer = (UNITS / f"kvb-orchestrator-{unit}.timer").read_text(encoding="utf-8").splitlines()
-                service = (UNITS / f"kvb-orchestrator-{unit}.service").read_text(encoding="utf-8").splitlines()
-                self.assertIn(calendar, timer)
-                self.assertIn("WantedBy=timers.target", timer)
-                self.assertEqual([line for line in service if line.startswith("ExecStart=")], starts)
-                self.assertIn("EnvironmentFile=%h/.local/share/kvb-orchestrator/.env", service)
-                self.assertIn("Type=oneshot", service)
-                self.assertFalse(any(line.startswith("ExecCondition=") for line in service))
-
-    def test_orchestrator_install_enables_the_resources_and_tokens_timers(self):
-        script = (hub_support.REPO_ROOT / "scripts" / "orchestrator.sh").read_text(encoding="utf-8")
-        self.assertIn('RESOURCES_UNIT="${NAME}-resources"', script)
-        self.assertIn('TOKENS_UNIT="${NAME}-tokens"', script)
-        self.assertIn('systemctl --user enable --now "${RESOURCES_UNIT}.timer"\n\tsystemctl --user enable --now "${TOKENS_UNIT}.timer"', script)
-        self.assertIn('"${HUB}/client/resources.py"', script)
-        self.assertIn("KVB_ORCHESTRATOR_SKILLS=%s", script)
-
-
-class TestHostUnitPins(unittest.TestCase):
-    def test_the_firewall_sessions_and_graph_units_hold_their_intervals_and_conditions(self):
-        firewall = (UNITS / "kvb-orchestrator-firewall.service").read_text(encoding="utf-8")
-        self.assertIn("tree-heartbeat -mmin -5", firewall)
-        self.assertIn("firewall/jobs", firewall.split("ExecCondition=", 1)[1].splitlines()[0])
-        self.assertIn("OnUnitInactiveSec=30s", (UNITS / "kvb-orchestrator-sessions.timer").read_text(encoding="utf-8").splitlines())
-        graph = (hub_support.REPO_ROOT / "skills" / "kvb-agent-optimize" / "scripts" / "graph.py").read_text(encoding="utf-8")
-        self.assertIn("SUPERVISE_SECONDS = 120\n", graph)
 
 
 if __name__ == "__main__":

@@ -10,11 +10,11 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "githubmatch.js", "view-store.js", "funnel.js")
+MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "githubmatch.js", "view-store.js", "funnel.js", "cardtint.js", "expiry.js", "page-expiry.js")
 NAMES = (
-    "MATCH_KINDS", "MATCH_STAMPS", "MATCH_PAGE", "MATCH_TILE", "HIDDEN_CARDS", "HIDDEN_KEPT", "lapsedCard", "greyStamp", "MATCH_SHOWS", "SHOW_GROUPS", "SHOW_STATES",
+    "MATCH_KINDS", "MATCH_STAMPS", "MATCH_PAGE", "HIDDEN_CARDS", "HIDDEN_KEPT", "lapsedCard", "greyStamp", "MATCH_SHOWS", "SHOW_GROUPS", "SHOW_STATES",
     "showState", "SHARED_CARD_KEYS", "sharedShown", "shownCard", "matchWidget", "matchHidden", "veilsShown", "veiledKeys", "toggleVeil", "veilButton", "cardKey", "decisionOf", "showSplit", "showCounts",
-    "matchFunnelItems", "hiddenWords",
+    "matchFunnelItems",
 )
 PROBE = r"""
 const vm = require("vm");
@@ -26,6 +26,7 @@ const sandbox = {
   matchView: {decisions: new Map(), dom: null, counts: null},
   taskView: {q: ""},
   taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
+  agentRowShown: () => true,
   document: {getElementById: () => ({textContent: JSON.stringify({funnel: {widgets: {}}})})},
   setTimeout: () => 0,
   clearTimeout: () => null,
@@ -48,7 +49,7 @@ vm.runInNewContext(`
   const deal = () => {
     const revealing = veilsShown();
     const split = showSplit(deck, matchHidden(), revealing ? null : veiledKeys());
-    return {shown: split.shown.map((one) => one.id), hidden: split.hidden, words: hiddenWords(split.hidden)};
+    return {shown: split.shown.map((one) => one.id), hidden: split.hidden};
   };
   const list = () => JSON.parse(storage[STORE.hiddenCards] || "[]");
   out.start = deal();
@@ -117,23 +118,23 @@ class TestHideSingleCards(unittest.TestCase):
         cls.data = probed()
 
     def test_an_eye_click_hides_the_card_and_the_head_count_grows_by_one(self):
-        self.assertEqual(self.data["start"], {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0, "words": "0 hidden"})
-        self.assertEqual(self.data["hidden"], {"deal": {"shown": ["ask:2", "ask:3"], "hidden": 1, "words": "1 hidden"}, "stored": ["ask:1@h1"], "draws": 1})
+        self.assertEqual(self.data["start"], {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0})
+        self.assertEqual(self.data["hidden"], {"deal": {"shown": ["ask:2", "ask:3"], "hidden": 1}, "stored": ["ask:1@h1"], "draws": 1})
 
     def test_the_show_hidden_cards_switch_brings_them_back_without_counting_as_a_filter(self):
-        self.assertEqual(self.data["revealed"], {"deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0, "words": "0 hidden"}, "switchOn": True, "count": 0})
+        self.assertEqual(self.data["revealed"], {"deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0}, "switchOn": True, "count": 0})
 
     def test_a_hidden_card_shows_a_crossed_eye_and_a_shown_one_an_open_eye(self):
         self.assertEqual(self.data["eyes"], [["match-veil", "true", "Unhide card", "bi-eye-slash"], ["false", "Hide card", "bi-eye"]])
 
     def test_the_crossed_eye_unhides_the_card(self):
-        self.assertEqual(self.data["unhidden"], {"stored": [], "deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0, "words": "0 hidden"}, "draws": 2})
+        self.assertEqual(self.data["unhidden"], {"stored": [], "deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0}, "draws": 2})
 
     def test_a_hidden_card_whose_hash_changes_shows_again(self):
-        self.assertEqual(self.data["changed"], {"deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0, "words": "0 hidden"}, "stored": ["ask:2@h2"]})
+        self.assertEqual(self.data["changed"], {"deal": {"shown": ["ask:1", "ask:2", "ask:3"], "hidden": 0}, "stored": ["ask:2@h2"]})
 
-    def test_the_home_tile_hides_by_eye_too_and_has_its_own_switch(self):
-        self.assertEqual(self.data["tile"], {"deal": {"shown": ["ask:1", "ask:2"], "hidden": 1, "words": "1 hidden"}, "switchOn": False})
+    def test_the_home_tile_hides_by_eye_too_under_the_pages_switch(self):
+        self.assertEqual(self.data["tile"], {"deal": {"shown": ["ask:1", "ask:2"], "hidden": 1}, "switchOn": False})
 
     def test_the_funnel_switch_counts_the_cards_hidden_by_eye(self):
         self.assertEqual(self.data["item"], [{"id": "hidden-cards", "label": "Show hidden cards", "group": "Cards", "count": 1, "switch": True, "fallback": False,

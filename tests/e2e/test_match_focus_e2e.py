@@ -1,11 +1,10 @@
-"""Exercise requirement 123 in a browser: focus mode pages through a card's files, D and A judge them, the summary sends the decision."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import ledger
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-123-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-123-shots")))
 FILES = [f"src/f{number}.py" for number in range(1, 8)]
 WITHHELD = "src/f6.py"
 FLOW = """(async () => {@HELPERS@
@@ -69,16 +68,45 @@ FLOW = """(async () => {@HELPERS@
   await settle();
   key("d");
   await settle();
-  found.withheld = {words: words(), note: text(card().querySelector(".match-file .note")), file: Boolean(card().querySelector(".file-modes"))};
+  const withheld = card().querySelector(`.match-file[data-path="${CSS.escape("@WITHHELD@")}"]`);
+  found.withheld = {words: words(), note: text(withheld.querySelector(".note")), file: Boolean(withheld.querySelector(".file-modes"))};
   key("d");
   await settle();
   key("d");
   await settle();
   const summary = card().querySelector(".match-focus-summary");
+  const deck = () => all(".match-actions .match-act", stack());
+  const left = (node) => Math.round(node.getBoundingClientRect().left);
+  const view = () => card().querySelector(".match-dot-line .match-card-view");
   found.summary = summary ? {words: words(), rows: all(".match-focus-row", summary).map((row) => [row.dataset.path, row.dataset.verdict]), comments: all(".match-focus-comments li", summary).map(text),
-    button: text(summary.querySelector(".match-focus-decide"))} : null;
-  if (summary) {
-    summary.querySelector(".match-focus-decide").click();
+    bodyButtons: all("button", summary).length, deck: deck().map((button) => [name(button), button.classList.contains("match-reject") ? "reject" : button.classList.contains("match-later") ? "later" : "accept"]),
+    ordered: deck().length === 3 && left(deck()[0]) < left(deck()[1]) && left(deck()[1]) < left(deck()[2]),
+    view: view() ? {title: view().title, leftOfDots: left(view()) < left(card().querySelector(".match-dot-row"))} : null} : null;
+  const toSummary = async () => {
+    key("Enter");
+    await settle();
+    const dots = all(".match-dot", card());
+    dots[dots.length - 1].click();
+    await settle();
+  };
+  if (view()) {
+    view().click();
+    await settle();
+  }
+  found.viewClosed = stack().dataset.focus;
+  await toSummary();
+  key("Escape");
+  await settle();
+  found.escClosed = stack().dataset.focus;
+  await toSummary();
+  const cancel = deck()[0];
+  if (cancel) {
+    cancel.click();
+  }
+  const reason = await until(() => document.querySelector("#sheet textarea.match-feedback"), 3000);
+  found.prefill = reason ? reason.value : null;
+  if (reason) {
+    document.querySelector("#sheet .match-feedback-reject").click();
   }
   const release = await until(() => document.querySelector('#main .match-decision[data-verdict="reject"]'), 6000);
   found.sent = release ? text(release.querySelector(".match-decision-feedback")) : null;
@@ -136,15 +164,22 @@ class TestMatchFocus(HubCase):
         self.assertEqual(found["summary"]["words"], "Summary of 7 files", found)
         self.assertEqual(found["summary"]["rows"], [[path, "flag" if path == FILES[1] else "fine"] for path in FILES], found)
         self.assertEqual(found["summary"]["comments"], [f"{FILES[1]}: split this file"], found)
-        self.assertEqual(found["summary"]["button"], "Reject with 1 file comment", found)
+        self.assertEqual(found["summary"]["bodyButtons"], 2, found)
+        self.assertEqual(found["summary"]["deck"], [["Cancel", "reject"], ["Skip", "later"], ["Accept (1 blocker)", "accept"]], found)
+        self.assertTrue(found["summary"]["ordered"], found)
+        self.assertTrue(found["summary"]["view"]["title"].startswith("Card view"), found)
+        self.assertTrue(found["summary"]["view"]["leftOfDots"], found)
+        self.assertEqual((found["viewClosed"], found["escClosed"]), ("false", "false"), found)
+        self.assertEqual(found["prefill"], f"{FILES[1]}: split this file", found)
         self.assertEqual(found["sent"], f"{FILES[1]}: split this file", found)
         self.assertEqual(found["after"], "false", found)
 
     def test_chromium_pages_through_the_files_judges_them_and_sends_the_reject_at_desktop_and_phone_width(self):
-        flow = FLOW.replace("@HELPERS@", base.HELPERS)
+        flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@WITHHELD@", WITHHELD)
         for width, height in ((1366, 768), (390, 844)):
             with self.subTest(width=width):
                 step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?focus{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-focus-{width}.png")}
+                self.httpd.hub.seen_hunks.marks.cards.clear()
                 data = self.drive([step], None)
                 (OUT / f"chromium-focus-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

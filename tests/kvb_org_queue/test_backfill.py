@@ -21,24 +21,25 @@ class TestBackfill(Passes, unittest.TestCase):
         verdicts, drain, _ = self.run_pass(queue(set(), list(range(1, 9))), free_gb=47.0, **rules)
         self.assertEqual(self.queue.labelled(verdicts, []), {
             "j1926": "65 GB would cut into the 15 GB floor", "j1": "backfilled", "j2": "backfilled",
-            "j3": "20 GB would cut into the 15 GB floor", "j4": "15 GB would cut into the 15 GB floor", "j5": "backfilled",
-            "j6": "18 GB would cut into the 15 GB floor", "j7": "14 GB would cut into the 15 GB floor",
-            "j8": "11 GB would cut into the 15 GB floor",
+            "j3": "20 GB fit once running jobs give back 21 GB of 47 GB free", "j4": "15 GB fit once running jobs give back 21 GB of 47 GB free", "j5": "backfilled",
+            "j6": "18 GB fit once running jobs give back 31 GB of 47 GB free", "j7": "14 GB fit once running jobs give back 31 GB of 47 GB free",
+            "j8": "11 GB fit once running jobs give back 31 GB of 47 GB free",
         })
         self.assertIsNone(drain)
         verdicts, drain, order = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=47.0, **rules)
         self.assertNotIn(None, verdicts.values())
-        self.assertIsNone(drain, "47 GB free never holds 65 GB above the floor, so draining would only idle the host")
+        self.assertEqual((verdicts["j1926"], verdicts["j8"]), ("65 GB would cut into the 15 GB floor", "11 GB fit once running jobs give back 31 GB of 47 GB free"))
+        self.assertEqual(drain, "j3", "47 GB free never holds 65 GB above the floor, so the queue drains for the next job that could start")
         self.assertEqual(self.queue.stalled({"entries": queue({1, 2, 5}, [])}, order, verdicts, self.queue.DiskState(15.0, 47.0, lambda: (False, []), NOW))[:2], ([], True))
         verdicts, drain, _ = self.run_pass(queue({1, 2, 5}, [3, 4, 6, 7, 8]), free_gb=85.0, **rules)
-        self.assertEqual((verdicts["j3"], verdicts["j4"], drain), (None, None, None))
+        self.assertEqual((verdicts["j3"], verdicts["j4"], drain), (None, None, "j1926"))
         verdicts, drain, _ = self.run_pass(queue({1, 2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, **rules)
         self.assertNotIn(None, verdicts.values())
         self.assertEqual(drain, "j1926")
         backfill = self.decide(queue({2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, **rules)
         drained = self.decide(queue({2, 3, 4, 5}, [6, 7, 8]), free_gb=85.0, drain="j1926", **rules)
         self.assertEqual((backfill["j8"], drained["j8"]), (None, "reserved for j1926"))
-        self.assertEqual(drained["j6"], "18 GB would cut into the 15 GB floor")
+        self.assertEqual(drained["j6"], "18 GB fit once running jobs give back 57 GB of 85 GB free")
         verdicts, _, order = self.run_pass(queue(set(), [6, 7, 8]), free_gb=85.0, drain="j1926", **rules)
         self.assertEqual((order[0]["id"], verdicts["j1926"]), ("j1926", None))
 
@@ -47,7 +48,7 @@ class TestBackfill(Passes, unittest.TestCase):
         disk, older = job(13, status="active", workdir="/z", need_gb=10), job(1, workdir="/core", need_gb=25)
         younger, other, last = job(2, task="work/b", workdir="/core"), job(3, task="work/b", workdir="/x"), job(4, task="work/c", workdir="/core")
         self.assertEqual(self.decide([disk, older, younger, other, last], free_gb=40.0), {
-            "j1": "25 GB would cut into the 10 GB floor", "j2": "waits in line behind j1", "j3": None,
+            "j1": "25 GB fit once running jobs give back 10 GB of 40 GB free", "j2": "waits in line behind j1", "j3": None,
             "j4": "waits in line behind j1",
         })
         self.assertEqual(self.decide([{**older, "need_gb": 50}, younger, other, last], free_gb=40.0), {
@@ -66,7 +67,7 @@ class TestBackfill(Passes, unittest.TestCase):
         light = job(3, kind="test-nostack", task="work/c", need_gb=0, workdir="/l")
         hotfix, small, disk = job(1, need_gb=15, hotfix="main-red"), job(2, task="work/b", workdir="/s"), job(8, status="active", need_gb=20, workdir="/d")
         self.assertEqual(self.decide([disk, hotfix, small, light], **rules), {
-            "j1": "15 GB would cut into the 10 GB floor", "j2": "waits behind hotfix j1", "j3": None,
+            "j1": "15 GB fit once running jobs give back 20 GB of 40 GB free", "j2": "waits behind hotfix j1", "j3": None,
         })
         self.assertEqual(self.decide([{**hotfix, "need_gb": 50}, small, light], **rules),
                          {"j1": "50 GB would cut into the 10 GB floor", "j2": None, "j3": None})
@@ -83,28 +84,30 @@ class TestBackfill(Passes, unittest.TestCase):
         normal = {**hotfix, "hotfix": None, "need_gb": 50}
         self.assertEqual(self.decide([normal, small, light], **rules), {"j1": "50 GB would cut into the 10 GB floor", "j2": None, "j3": None})
 
-    def test_a_drain_starts_only_once_nothing_fits_and_ends_when_its_head_leaves_or_cannot_fit_the_disk(self):
+    def test_a_drain_starts_once_its_head_is_blocked_and_moves_on_when_its_head_leaves_or_cannot_fit_the_disk(self):
         running = job(9, need_gb=40, status="active", workdir="/r")
         big, small = job(1, need_gb=50), job(2, task="work/b", need_gb=25, workdir="/s")
         late, light = job(3, task="work/c", need_gb=5, workdir="/t"), job(4, kind="test-nostack", task="work/c", need_gb=0, workdir="/l")
         rules = {"free_gb": 70.0, "light": {"test-nostack"}, "slot_limits": {"test": 5, "test-nostack": 5}}
-        self.assertIsNone(self.run_pass([running, big, small, late], **rules)[1])
+        self.assertEqual(self.run_pass([running, big, small, late], **rules)[1], "j1")
+        self.assertIsNone(self.run_pass([running, {**late, "task": "work/a"}, small], **rules)[1])
         self.assertEqual(self.run_pass([running, big, small], **rules)[1], "j1")
         self.assertEqual(self.decide([running, big, small, late, light], drain="j1", **rules), {
-            "j1": "50 GB would cut into the 10 GB floor", "j2": "25 GB would cut into the 10 GB floor",
+            "j1": "50 GB fit once running jobs give back 40 GB of 70 GB free", "j2": "25 GB fit once running jobs give back 40 GB of 70 GB free",
             "j3": "reserved for j1", "j4": None,
         })
         self.assertEqual(self.run_pass([running, big, small, late], drain="j1", **rules)[1], "j1")
         self.assertEqual(self.decide([big, small, late], drain="j1", **rules), {
-            "j1": None, "j2": "25 GB would cut into the 10 GB floor", "j3": None,
+            "j1": None, "j2": "25 GB fit once running jobs give back 50 GB of 70 GB free", "j3": None,
         })
-        self.assertIsNone(self.run_pass([running, small, late], drain="j1", **rules)[1])
-        self.assertIsNone(self.run_pass([running, big, small], drain="j1", **{**rules, "free_gb": 55.0})[1])
+        self.assertEqual(self.run_pass([running, small, late], drain="j1", **rules)[1], "j2")
+        self.assertEqual(self.run_pass([running, big, small], drain="j1", **{**rules, "free_gb": 55.0})[1], "j2")
+        self.assertIsNone(self.run_pass([running, big], drain="j1", **{**rules, "free_gb": 55.0})[1])
         deploying, head = job(9, kind="deploy", need_gb=0, status="active", workdir="/r"), job(1, kind="deploy", need_gb=20)
         fits, wide = job(3, task="work/c", need_gb=5, workdir="/t"), job(5, task="work/c", need_gb=45, workdir="/u")
         slots = {**rules, "slot_limits": {"test": 5, "deploy": 1}}
         self.assertEqual(self.decide([deploying, head, fits, wide], drain="j1", **slots), {
-            "j1": "all 1 deploy slots taken", "j3": None, "j5": "reserved for j1",
+            "j1": "all 1 deploy slots taken", "j3": None, "j5": None,
         })
 
     def test_claims_name_the_worktree_and_the_compose_stack_its_directory_derives(self):
@@ -120,6 +123,19 @@ class TestBackfill(Passes, unittest.TestCase):
             self.assertEqual(self.queue.claims_of(str(stack)), [str(stack), "stack:shared"])
         self.assertEqual(self.queue.claims(job(1, kind="test")), ["/w1"])
         self.assertEqual(self.queue.claims(job(1, claims=["/a", "stack:x"])), ["/a", "stack:x"])
+
+    def test_only_a_command_that_can_reach_a_stack_claims_its_stack_and_slot(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            core = Path(tmp, "core")
+            core.mkdir()
+            (core / "compose.yml").write_text("name: infinito\nservices: {}\n", encoding="utf-8")
+            (core / "default.env").write_text("INFINITO_INSTANCE=0\n", encoding="utf-8")
+            full = [str(core), "stack:infinito", "slot:0"]
+            host = ["python3 -m pytest -q tests/unit", "/x/security.py --repo /r --base HEAD", "ruff check .", "python3 review.py run --lens quality", "python3 -m pytest tests/test_compact.py"]
+            stack = ["make compose-up", "make test", "bash -c 'docker compose ps'", "act -j lint", "make swarm-up name=a"]
+            found = {command: self.queue.claims_for(str(core), command) for command in host + stack}
+        self.assertEqual({command: found[command] for command in host}, {command: [str(core)] for command in host})
+        self.assertEqual({command: found[command] for command in stack}, {command: full for command in stack})
 
     def test_r2_worktrees_pinned_to_one_slot_share_a_line(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -215,18 +231,18 @@ class TestBackfill(Passes, unittest.TestCase):
         self.assertIsNone(self.decide([running, head, light], footprints={**shares, "j2": {"ram": 0, "cpu": 0}}, **rules)["j2"])
 
     def test_r3_p7_one_spike_poll_never_starts_a_drain_and_a_minute_of_blocked_polls_does(self):
-        running, head = job(9, need_gb=40, status="active", workdir="/r"), job(1, need_gb=50)
+        running, head = job(9, need_gb=5, status="active", workdir="/r"), job(1, need_gb=5)
         small, spike = job(2, task="work/b", need_gb=5, workdir="/s"), "CPU 99 % busy reaches the limit 90 %"
         data: dict = {"drain": None}
 
         def poll(at: float, loaded: dict[str, str]) -> str | None:
-            _, drain, _ = self.run_pass([running, head, small], free_gb=70.0, loaded=loaded, drain=data["drain"], now=at)
+            _, drain, _ = self.run_pass([running, head, small], loaded=loaded, drain=data["drain"], now=at)
             data["drain"] = self.queue.latched(data, drain, at)
             return data["drain"]
 
         self.assertEqual([poll(NOW, {"j1": spike, "j2": spike}), poll(NOW + 20, {})], [None, None])
         self.assertNotIn(self.queue.BLOCKED, data)
-        self.assertEqual([poll(NOW + 40 + 20 * n, {"j2": spike}) for n in range(4)], [None, None, None, "j1"])
+        self.assertEqual([poll(NOW + 40 + 20 * n, {"j1": spike}) for n in range(4)], [None, None, None, "j1"])
 
     def test_r3_s1_a_steady_stream_starts_the_head_within_the_age_limit_plus_one_job(self):
         rules = {"free_gb": 100.0, "floor": 15.0, "slot_limits": {"test": 1000}}
@@ -244,6 +260,16 @@ class TestBackfill(Passes, unittest.TestCase):
             active += [{**e, "status": "active", "granted": at} for e in waiting if verdicts[e["id"]] is None]
             waiting = [e for e in waiting if verdicts[e["id"]] is not None]
         self.fail("a steady stream starved the head")
+
+    def test_a_stream_that_ranks_before_a_waiting_job_keeps_it_waiting_since_the_time_waited_moves_nothing(self):
+        rules = {"free_gb": 100.0, "floor": 15.0, "slot_limits": {"test": 1000}, "ranks": {"work/b": 0, "work/z": 50}}
+        waited = job(1, task="work/z", need_gb=70, workdir="/h", enqueued=NOW - 30 * HOUR)
+        running = job(2, need_gb=20, status="active", workdir="/w2")
+        for n, need in enumerate((20, 0, 20), 3):
+            stream = job(n, task="work/b", need_gb=need, workdir=f"/s{n}")
+            verdicts, drain, order = self.run_pass([running, waited, stream], now=NOW + n * HOUR, **rules)
+            with self.subTest(stream=stream["id"]):
+                self.assertEqual((order[0]["id"], drain == "j1", verdicts["j1"] is None), (stream["id"], False, False))
 
     def test_r4_load_from_outside_the_queue_drains_for_no_head_and_holds_back_no_job_while_queue_load_holds_heavy_ones_behind_an_exclusive_one(self):
         rules = {"exclusive": {"quality-high", "test"}, "light": {"test-nostack"},

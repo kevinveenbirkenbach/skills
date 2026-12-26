@@ -14,7 +14,8 @@
         without allow-scripts, no script source, no network source.
 
 The highlighting is a small line lexer in place of Pygments, which the hub
-image does not install (orchestrator/requirements.txt holds Jinja only).
+image does not install (orchestrator/requirements.txt holds Jinja and PyYAML,
+no highlighter).
 """
 
 from __future__ import annotations
@@ -78,11 +79,14 @@ STRING = r"\"(?:[^\"\\]|\\.)*\"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?"
 NUMBER = r"\b(?:0[xX][0-9a-fA-F]+|[0-9][0-9_]*(?:\.[0-9_]+)?(?:[eE][+-]?[0-9]+)?)\b"
 WORD = r"[A-Za-z_$][\w$]*"
 TAG = r"</?[A-Za-z][\w:-]*|/?>"
-FENCE = re.compile(r"(`{3,}|~{3,})\s*([\w+-]*)")
+FENCE = re.compile(r"(`{3,}|~{3,})\s*([\w+-]*)(?:\s[^`]*)?")
 HEADING = re.compile(r"(#{1,6})\s+(.*?)\s*#*\s*")
 RULE = re.compile(r"(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,}")
 ITEM = re.compile(r"\s{0,3}([-*+]|[0-9]{1,9}[.)])\s+(.*)")
 QUOTE = re.compile(r"\s{0,3}>\s?(.*)")
+TABLE_DELIMITER = re.compile(r"\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?")
+CELL_BREAK = re.compile(r"(?<!\\)\|")
+ALIGNMENTS = {(True, False): "left", (False, True): "right", (True, True): "center"}
 INLINE = re.compile(r"`([^`]+)`|\*\*(.+?)\*\*|__(.+?)__|\*([^*\s][^*]*?)\*|(?<![\w])_([^_\s][^_]*?)_(?![\w])|\[([^\]]+)\]\(([^)\s]+)\)")
 SAFE_LINK = re.compile(r"https?://\S+")
 
@@ -204,12 +208,49 @@ def fenced(lines: list[str], at: int, fence: re.Match) -> tuple[dict, int]:
     return {"type": "code", "language": language, "lines": highlighted(text, language)}, at + 1
 
 
+def cells(line: str) -> list[str]:
+    """Returns:
+        The cells of a GFM table row: split at every pipe not escaped by a
+        backslash, the outer pipes dropped, each cell trimmed and an escaped
+        pipe in it unescaped.
+    """
+    row = line.strip().removeprefix("|")
+    row = row[:-1] if row.endswith("|") and not row.endswith("\\|") else row
+    return [cell.strip().replace("\\|", "|") for cell in CELL_BREAK.split(row)]
+
+
+def table_at(lines: list[str], at: int) -> tuple[dict, int] | None:
+    """Returns:
+        The GFM table whose header row is lines[at], as a block with align
+        (left, right, center or None per column), head and rows of inline()
+        runs, rows padded or cut to the header's width, and the index after
+        its last row; None when lines[at + 1] is no delimiter row of as many
+        columns.
+    """
+    if "|" not in lines[at] or at + 1 >= len(lines) or "|" not in lines[at + 1] or not TABLE_DELIMITER.fullmatch(lines[at + 1].strip()):
+        return None
+    head, marks = cells(lines[at]), cells(lines[at + 1])
+    if len(head) != len(marks):
+        return None
+    align = [ALIGNMENTS.get((mark.startswith(":"), mark.endswith(":"))) for mark in marks]
+    rows, at = [], at + 2
+    while at < len(lines) and "|" in lines[at] and lines[at].strip() and not FENCE.fullmatch(lines[at].strip()):
+        row = cells(lines[at])
+        rows.append([inline(cell) for cell in (row + [""] * len(head))[: len(head)]])
+        at += 1
+    return {"type": "table", "align": align, "head": [inline(cell) for cell in head], "rows": rows}, at
+
+
 def markdown_blocks(text: str) -> list[dict]:
     """Returns:
         The blocks of a Markdown text: heading, rule, code, mermaid, quote,
-        list and paragraph, their text as inline() runs; raw HTML stays text.
+        list, table and paragraph, their text as inline() runs; raw HTML stays
+        text. A table may follow a paragraph line or sit indented under a list
+        item; a list item takes the indented or lazy lines that follow it
+        before a blank line.
     """
     lines, blocks, at, para = text.split("\n"), [], 0, []
+    item_open = False
 
     def close() -> None:
         if para:
@@ -220,9 +261,11 @@ def markdown_blocks(text: str) -> list[dict]:
         line = lines[at]
         fence = FENCE.fullmatch(line.strip())
         heading, item, quote = HEADING.fullmatch(line), ITEM.fullmatch(line), QUOTE.fullmatch(line)
-        if fence:
+        table = None if fence or not line.strip() else table_at(lines, at)
+        continued, item_open = item_open, False
+        if fence or table:
             close()
-            block, at = fenced(lines, at, fence)
+            block, at = table or fenced(lines, at, fence)
             blocks.append(block)
             continue
         if not line.strip():
@@ -238,14 +281,21 @@ def markdown_blocks(text: str) -> list[dict]:
             ordered = item.group(1)[0].isdigit()
             if not blocks or blocks[-1]["type"] != "list" or blocks[-1]["ordered"] != ordered:
                 blocks.append({"type": "list", "ordered": ordered, "items": []})
-            blocks[-1]["items"].append(inline(item.group(2)))
+            blocks[-1]["items"].append(item.group(2).strip())
+            item_open = True
         elif quote:
             close()
             blocks.append({"type": "quote", "inline": inline(quote.group(1))})
+        elif continued:
+            blocks[-1]["items"][-1] += " " + line.strip()
+            item_open = True
         else:
             para.append(line)
         at += 1
     close()
+    for block in blocks:
+        if block["type"] == "list":
+            block["items"] = [inline(entry) for entry in block["items"]]
     return blocks
 
 

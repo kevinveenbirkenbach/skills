@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .appended import Appended
 from .council import agent
 from .events import event
 from .names import Directory
@@ -55,13 +56,16 @@ class History:
     lock: threading.Lock = field(default_factory=threading.Lock)
     cached: list[dict] = field(default_factory=list)
     stamp: tuple[int, int, int] | None = None
+    appended: Appended = field(default_factory=Appended)
+    lines: list[dict] = field(default_factory=list)
 
     def rows(self) -> list[dict]:
         """Returns:
-            queue_live.read_history() of the whole file, parsed again only
-            when its inode, size or mtime changed; after a failed read the
-            rows read before, and the next call reads again. The list is
-            shared, read only.
+            queue_live.read_history() of the whole file, read again only
+            when its inode, size or mtime changed and then parsed only past
+            the whole lines parsed before while the file still starts with
+            them; after a failed read the rows read before, and the next
+            call reads again. The list is shared, read only.
         """
         with self.lock:
             try:
@@ -74,12 +78,21 @@ class History:
                 return self.cached
             stamp = (info.st_ino, info.st_size, info.st_mtime_ns)
             if stamp != self.stamp:
-                found = queue_live.read_history(self.path)
+                found = self.read()
                 if found is None:
                     self.stamp = None
                 else:
                     self.cached, self.stamp = found, stamp
             return self.cached
+
+    def read(self) -> list[dict] | None:
+        data = queue_live.history_bytes(self.path)
+        if data is None:
+            return None
+        reset, lines, partial = self.appended.take(data)
+        if reset or lines:
+            self.lines = [*([] if reset else self.lines), *queue_live.history_rows(lines)]
+        return [*self.lines, *queue_live.history_rows(partial)] if partial else self.lines
 
 
 def outcome_of(entry: dict) -> dict | None:
@@ -129,8 +142,9 @@ def queue_rows(council: Path, history: Callable[[], list[dict]]) -> list[dict]:
 
 def cron_event(cron: dict, directory: Directory) -> dict:
     text = "\n".join(part for part in (cron["prompt"], cron["reason"]) if part and part != "-")
+    session = cron["session"] if cron["session"] != "-" else directory.key(cron["agent"], cron["created"])
     return event({
-        "id": f"cron:{cron['key']}", "ts": cron["created"], "kind": "cron", "agent": directory.at(cron["session"], cron["created"]) or cron.get("agent", ""),
-        "now": directory.now(cron["session"]), "session": cron["session"], "sub": cron["sub"], "title": f"{CRON_LABELS[cron['type']]}: {cron['expression']}", "text": text,
+        "id": f"cron:{cron['key']}", "ts": cron["created"], "kind": "cron", "agent": directory.at(session, cron["created"]) or cron.get("agent", ""),
+        "now": directory.now(session), "session": session, "sub": cron["sub"], "title": f"{CRON_LABELS[cron['type']]}: {cron['expression']}", "text": text,
         "ref": {key: cron[key] for key in ("type", "expression", "created", "deleted", "until", "active", "job")},
     })

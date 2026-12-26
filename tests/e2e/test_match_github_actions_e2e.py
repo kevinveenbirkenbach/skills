@@ -1,5 +1,3 @@
-"""Requirements 126 and 134 E2E: a Match spec approves, comments on and closes fixture items, and approves and merges a walked PR, with a stubbed passkey and a stub gh."""
-
 from __future__ import annotations
 
 import json
@@ -7,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,20 +15,21 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from github_support import FIXTURES
 from hub_case import HubCase
-from hub_support import RUNNER
+from hub_support import RUNNER_ONCE
 from kvb_orchestrator import github
+from stubs import stub
 from test_hub_github_actions import (
     BUS,
     HEAD,
-    NOTIFY,
     OWNERS,
     REPO,
     STUB,
+    answering,
     answers,
     github_sources,
 )
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-match-github-actions-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-match-github-actions-shots")))
 ACT = """(async () => {@HELPERS@
   const front = () => document.querySelector("#main .match-deck .match-card.front");
   const key = (name) => {
@@ -40,11 +40,11 @@ ACT = """(async () => {@HELPERS@
   if (!(await until(() => front() && front().dataset.card === "gh:infinito-nexus/core#301", 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const actions = all("#main .gh-act-rows button").map(text);
+  const actions = all("#main .gh-act-rows button").map(name);
   key("d");
   const approved = Boolean(await until(() => document.querySelector('#main .gh-action-state[data-action="approve"]'), 10000));
   for (let turn = 0; turn < 6 && front().dataset.card !== "gh:infinito-nexus/core#400"; turn += 1) {
-    key("w");
+    key("q");
     await sleep(600);
   }
   const issue = front().dataset.card;
@@ -65,7 +65,7 @@ CLOSE = """(async () => {@HELPERS@
   };
   await until(() => front(), 8000);
   for (let turn = 0; turn < 6 && front().dataset.card !== "gh:infinito-nexus/core#400"; turn += 1) {
-    key("w");
+    key("q");
     await sleep(600);
   }
   await until(() => document.querySelector('#main .gh-action-state[data-action="comment"][data-status="done"]'), 10000);
@@ -83,7 +83,7 @@ GREEN = """(async () => {@HELPERS@
   };
   const green = () => {
     const button = document.querySelector("#main .gh-actions .match-accept");
-    return {label: text(button), title: button.title, merges: front().dataset.merges};
+    return {label: name(button), title: button.dataset.tip || "", merges: front().dataset.merges};
   };
   if (!(await until(() => front() && front().dataset.card === "gh:infinito-nexus/core#301", 8000))) {
     return {error: text(document.getElementById("main"))};
@@ -131,16 +131,15 @@ class TestMatchGithubActions(HubCase):
         self.stub.write_text(STUB, encoding="utf-8")
         self.stub.chmod(0o755)
         (self.outside / "answers.json").write_text(json.dumps({key: list(value) for key, value in answers(HEAD, False).items()}), encoding="utf-8")
-        self.notify = self.outside / "notify-send"
-        self.notify.write_text(NOTIFY.replace("{answer}", "allow"), encoding="utf-8")
-        self.notify.chmod(0o755)
+        self.notify = stub("hub/github/notify-send.sh", self.outside / "notify-send")
+        answering(self.notify, "allow")
         self.sources = self.outside / "github-sources.json"
         self.sources.write_text(json.dumps({**github_sources.HOST_DEFAULTS, "owners": OWNERS}), encoding="utf-8")
 
     def run_runner_once(self) -> None:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
         forge = ["--github", str(self.sample), "--gh", str(self.stub), "--sources", str(self.sources), "--notify", str(self.notify)]
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *forge, "--once"]
+        command = [sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, *forge, "--once"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "HOME": str(self.outside), **BUS})
         self.assertEqual(done.returncode, 0, done.stderr)
 

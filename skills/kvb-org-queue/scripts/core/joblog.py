@@ -475,8 +475,11 @@ def stream_fd(stream: object) -> int | None:
         return None
 
 
-def job_log(entry_id: str) -> tuple[str, JobLog | None]:
-    """Returns:
+def job_log(entry_id: str, cap: int = LOG_CAP) -> tuple[str, JobLog | None]:
+    """Args:
+        cap: the most bytes the log keeps, policy.log_cap_mb.
+
+    Returns:
         The log name of a job of entry_id, unique by the clock, and its
         open JobLog; None when the name is no LOG_NAME or the file cannot be
         made, which the hold reports and runs the command without a log.
@@ -485,7 +488,7 @@ def job_log(entry_id: str) -> tuple[str, JobLog | None]:
     if not LOG_NAME.fullmatch(name):
         return name, None
     try:
-        return name, JobLog(name, LOG_CAP)
+        return name, JobLog(name, cap)
     except OSError as error:
         print(f"queue: no job log for {entry_id}: {error.strerror}", file=sys.stderr, flush=True)
         return name, None

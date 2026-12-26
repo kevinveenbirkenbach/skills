@@ -53,6 +53,11 @@
         links.push({source: `branch:${repo.path}\u0000${edge.from}`, target: `branch:${repo.path}\u0000${edge.into}`, kind: "flow", side: edge.side});
       }
     }
+    for (const [path, fork] of RepoLinks.forks(data.repos || [])) {
+      if (fork.parent) {
+        links.push({source: `repo:${path}`, target: `repo:${fork.parent}`, kind: "fork"});
+      }
+    }
     for (const task of data.tasks || []) {
       const tid = add({id: `task:${task.task}`, kind: "task", label: task.task, depth: 0, ts: nowSeconds(), parent: null, data: task, repo: ""});
       for (const found of task.artefacts) {
@@ -255,9 +260,45 @@
     return [popupHead(icon(kindIcon), node.label, h("span", {class: "muted"}, kindName)), h("div", {class: "popup-body", "data-item": `artifact:${artifactRef(node.id)}`}, body)];
   }
 
-  function treeCount(words) {
+  /**
+   * @param {object|null} data the tree file, null or with an error for none.
+   * @param {number} shown how many repositories the view lists.
+   * Writes the summary chip ("97 repos · 15:28") and, for the tree, the labelled counts it opens (166).
+   */
+  function treeCount(data, shown) {
+    const words = data && !data.error ? `${shown} repos · ${clock.format(stampOf(data.scanned))}` : "";
     tree.dom.count.textContent = words;
-    tree.dom.count.title = words;
+    tree.dom.count.title = words ? `${shown} repositories, read at ${clock.format(stampOf(data.scanned))}; open for the counts` : "";
+    tree.dom.counts.replaceChildren(...(words ? [treeTally(data)] : []));
+  }
+
+  /**
+   * @returns {HTMLElement} the segmented Repos, Branches, Worktrees and Flow switch of the tree view; the pick lives per
+   * browser.
+   */
+  function kindSwitch() {
+    const group = h("div", {class: "segmented art-kinds", role: "group", "aria-label": "Artifact type"}, ART_LISTS.map(([id, label, name, hint]) => h("button", {
+      type: "button", class: "icon-only", "data-kind": id, ...named(label, hint || `${label}: list every ${label.toLowerCase().replace(/s$/, "")} with its traffic lights`), "aria-pressed": String(tree.kind === id),
+      on: {click: () => {
+        tree.kind = id;
+        keep("artifacts-kind", id);
+        group.querySelectorAll("button").forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.kind === id)));
+        drawArtifacts();
+      }},
+    }, icon(name), h("span", {class: "kind-count"}))));
+    return group;
+  }
+
+  /**
+   * @param {object} data the tree file.
+   * @returns {object<string, number>} how many repositories, branches and worktrees it lists and how many flow edges
+   * /api/flows names.
+   */
+  function kindCounts(data) {
+    const repos = (data && data.repos) || [];
+    const branches = repos.flatMap((repo) => repo.branches);
+    const flows = tree.flows && !tree.flows.error ? tree.flows.edges.length : 0;
+    return {repos: repos.length, branches: branches.length, worktrees: branches.flatMap((entry) => entry.worktrees).length + repos.flatMap((repo) => repo.detached).length, flows};
   }
 
   function artifactsScreen() {
@@ -266,7 +307,8 @@
       art.repo = event.target.value;
       drawArtifacts();
     }}});
-    const count = h("span", {class: "muted art-count"});
+    const count = h("span", {class: "art-count"});
+    const counts = h("div", {class: "art-counts"});
     const reload = keyBtn("artifacts-reload", "bi-arrow-clockwise", "Reload", "btn small soft", fetchTree, "Reload: read the tree state from pkgmgr");
     const stageBox = h("div", {class: "stage"});
     const legendBox = h("div", {});
@@ -276,16 +318,19 @@
       drawArtifacts();
     }}}) : null;
     const removeAll = view === "tree" ? h("span", {class: "delete-all"}) : null;
-    const apply = view === "tree" ? null : h("span", {class: "gate-staged"});
-    tree.dom = {view, picker, count, stage: stageBox, legend: legendBox, list, removeAll, apply};
+    const apply = h("span", {class: "gate-staged"});
+    tree.dom = {view, picker, count, counts, stage: stageBox, legend: legendBox, list, removeAll, apply};
     window.setTimeout(() => {
       drawArtifacts();
       fetchTree();
     }, 0);
-    const controls = boxHead("Artifacts", "art-head", viewSwitch("artifacts"), view === "3d" ? layoutTools("artifacts") : view === "tree" ? null : picker,
-      h("div", {class: "toolbar"}, search, reload, removeAll, apply), count);
+    const summary = h("details", {class: "menu art-summary"}, h("summary", {class: "art-chip", "aria-label": "Counts", "data-tip": "Counts: deletable, waiting, held and kept branches"}, icon("bi-boxes"), count), h("div", {class: "menu-box end"}, counts));
+    const more = h("details", {class: "menu art-more"}, h("summary", {class: "art-chip", ...named("More", "More: refresh, delete merged branches and the GitHub key")}, icon("bi-three-dots")),
+      h("div", {class: "menu-box end"}, h("section", {class: "task-menu-section"}, h("h3", {}, "Refresh"), reload), removeAll ? h("section", {class: "task-menu-section"}, h("h3", {}, "Delete and keys"), removeAll) : null));
+    const controls = boxHead("Artifacts", "art-head", h("div", {class: "art-zone art-left"}, view === "3d" ? layoutTools("artifacts") : view === "tree" ? kindSwitch() : picker),
+      h("div", {class: "art-zone art-middle"}, search), h("div", {class: "art-zone art-right"}, apply, summary, more, view === "tree" ? artFilterButton() : null));
     const body = view === "tree" ? h("div", {class: "tree-panel", "data-panel": "artifacts/tree"}, list) : h("div", {class: "card stage-card", "data-panel": `artifacts/${view}`}, stageBox, legendBox);
-    return h("div", {class: "graph"}, controls, body);
+    return h("div", {class: "graph"}, PageBar.tools("artifacts", controls), body);
   }
 
   async function fetchTree() {
@@ -294,7 +339,7 @@
     }
     tree.busy = true;
     try {
-      const response = await fetch("/api/tree", {cache: "no-store"});
+      const [response] = await Promise.all([fetch("/api/tree", {cache: "no-store"}), fetchFlows()]);
       if (response.ok) {
         tree.data = await response.json();
         tree.model = artifactModel(tree.data);
@@ -319,7 +364,7 @@
     }
     tree.dom.apply.replaceChildren(gateApply() || "");
     const empty = !tree.data || tree.data.error;
-    treeCount(empty ? "" : `${tree.data.repos.length} repositories · as of ${clock.format(stampOf(tree.data.scanned))}`);
+    treeCount(tree.data, empty ? 0 : tree.data.repos.length);
     if (empty) {
       tree.dom.stage.replaceChildren(emptyState(tree.busy || !tree.data ? "Reading repositories …" : "No tree", tree.data ? tree.data.error : "pkgmgr writes the tree every minute while this page is open."));
       return;

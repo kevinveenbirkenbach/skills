@@ -4,7 +4,9 @@ Environment:
     AGENTS_COUNCIL_ROOT, XDG_STATE_HOME, HOME: the council directory the
         kvb-org-organize councilroot.py resolves, shared by every agent on the
         host. The journal is its scores.jsonl, display data for the hub's
-        burndown only, never a gate input.
+        burndown and option score rings only, never a gate input.
+    CLAUDE_CODE_SESSION_ID: the session whose name, as council.py of
+        kvb-org-organize registers it, author() writes into score.py's rows.
 """
 
 from __future__ import annotations
@@ -12,6 +14,7 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import re
 import subprocess
 from collections.abc import Callable
@@ -23,6 +26,7 @@ LABELS = Path(__file__).resolve().parents[1] / "labels.json"
 ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
 NOFOLLOW = ORGANIZE / "nofollow.py"
 COUNCIL_ROOT = ORGANIZE / "councilroot.py"
+COUNCIL = ORGANIZE / "council.py"
 JOURNAL = "scores.jsonl"
 SCP = re.compile(r"(?:[^@/:]+@)?([^/:]+):(?!//)(.+)")
 FILE_MODE = 0o600
@@ -129,6 +133,32 @@ def entry(time: int, place: tuple[str | None, str | None], branch: str | None, s
     remote, path = place
     digest = hashlib.sha256(block.encode("utf-8")).hexdigest()
     return {"time": time, "remote": remote, "path": path, "branch": branch, "sha": sha, "values": values, "digest": digest}
+
+
+def author() -> str | None:
+    """Returns:
+        The name council.py of kvb-org-organize gives this session's tasks
+        in the rasci register: the session's name, else its id; None outside
+        a Claude Code session or when council.py is unusable.
+    """
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID")
+    if not session:
+        return None
+    try:
+        name = helper(COUNCIL, "kvb_score_council", lambda loaded: loaded.live_sessions().get(session))
+    except OSError:
+        return None
+    return name if isinstance(name, str) and name else session
+
+
+def authored(row: dict) -> dict:
+    """Args:
+        row: an entry() row score.py writes for this session.
+
+    Returns:
+        row with its "author", author().
+    """
+    return {**row, "author": author()}
 
 
 def line(row: dict) -> str:

@@ -58,26 +58,26 @@ flowchart TD
 
 ### Index
 
-- [ ] The index lists fixture skills of all three sources with their
+- [x] The index lists fixture skills of all three sources with their
       source; a name in two sources shows once per source.
-- [ ] `/api/skills` serves name, description and source only, sorted by
+- [x] `/api/skills` serves name, description and source only, sorted by
       name; no path and no body.
-- [ ] A new skill folder shows in `/api/skills` after the next timer run,
+- [x] A new skill folder shows in `/api/skills` after the next timer run,
       without a hub restart.
 
 ### Suggestions
 
-- [ ] In each field of decision 2, "/kvb-org-r" lists kvb-org-radio first;
+- [x] In each field of decision 2, "/kvb-org-r" lists kvb-org-radio first;
       Enter inserts "/kvb-org-radio " at the caret.
-- [ ] In a field tied to a core card, a core project skill ranks above a
+- [x] In a field tied to a core card, a core project skill ranks above a
       global one with the same prefix.
-- [ ] "a/b" opens no list; Esc closes the list and keeps the text.
-- [ ] A test enumerates decision 2's fields and finds the helper on each.
+- [x] "a/b" opens no list; Esc closes the list and keeps the text.
+- [x] A test enumerates decision 2's fields and finds the helper on each.
 
 ### Tests
 
-- [ ] Unit: frontmatter parser (missing description, no `SKILL.md`), filter
+- [x] Unit: frontmatter parser (missing description, no `SKILL.md`), filter
       and rank order.
-- [ ] Integration: the timer's index over fixture dirs, `/api/skills`,
+- [x] Integration: the timer's index over fixture dirs, `/api/skills`,
       refresh.
-- [ ] E2E: every field of decision 2; screenshots.
+- [x] E2E: every field of decision 2; screenshots.

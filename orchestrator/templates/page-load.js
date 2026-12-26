@@ -1,3 +1,4 @@
+  const SSO_LOGIN = "/api/sso/login";
   let loadTicket = 0;
   let appliedTicket = 0;
   let loadsInFlight = 0;
@@ -10,6 +11,10 @@
     const timer = window.setTimeout(() => abort.abort(), STATE_TIMEOUT);
     try {
       const response = await fetch(`/api/state?${windowQuery()}`, {cache: "no-store", signal: abort.signal});
+      if (response.status === 401) {
+        window.location.assign(SSO_LOGIN);
+        return;
+      }
       if (!response.ok) {
         throw new Error(String(response.status));
       }
@@ -21,7 +26,7 @@
       const previous = state.now;
       const resumed = ui.offline;
       state = withHumans(next);
-      forgetRevealed();
+      forgetRevealed(matchRevealKeys());
       ui.offline = false;
       if (JSON.stringify(state.settings) !== settingsSig) {
         adoptSettings(state.settings);
@@ -33,6 +38,7 @@
       drawTime();
       drawAgent();
       drawPerson();
+      drawOperatorAvatar();
       drawQueueJobs();
       drawStream(true);
       fieldMarksAll();
@@ -50,6 +56,10 @@
     } finally {
       window.clearTimeout(timer);
       loadsInFlight -= 1;
+      if (refreshQueued && !loadsInFlight) {
+        refreshQueued = false;
+        refresh();
+      }
     }
   }
 
@@ -59,18 +69,36 @@
 
   const SELECTION_HOLD = 20000;
   let selectedSince = 0;
+  let refreshQueued = false;
 
+  /**
+   * @returns {void} loads the state unless the page is busy, playing, hidden or holding a selection; a refresh asked
+   * while a load is still in flight is kept and runs when that load ends, because that load may have been read before
+   * the change the refresh was asked for.
+   */
   function refresh() {
     const selected = String(window.getSelection()).length > 0;
     selectedSince = selected ? selectedSince || Date.now() : 0;
-    if (!loadsInFlight && !ui.busy && !ui.playing && !document.hidden && (!selected || Date.now() - selectedSince >= SELECTION_HOLD)) {
+    if (loadsInFlight) {
+      refreshQueued = true;
+      return;
+    }
+    if (!ui.busy && !ui.playing && !document.hidden && (!selected || Date.now() - selectedSince >= SELECTION_HOLD)) {
       load();
     }
   }
 
+  /**
+   * @returns {void} polls the event stream each follow tick while the live Stream is shown; after an unchanged answer
+   * (304) it skips every other tick, so a quiet stream costs the hub one events build per two ticks and the first change
+   * brings it back to every tick.
+   */
   function follow() {
     if (ui.screen === "stream" && live() && !document.hidden) {
-      fetchEvents();
+      stream.rested = stream.quiet && !stream.rested;
+      if (!stream.rested) {
+        fetchEvents();
+      }
     }
   }
 

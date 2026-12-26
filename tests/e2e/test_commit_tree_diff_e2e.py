@@ -8,7 +8,6 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -18,9 +17,9 @@ import test_match_review_e2e as matched
 from hub_case import HubCase
 from hub_support import iso
 from test_hub_match import git, merge_repo
-from test_hub_operator_tasks import rules_dir, staged_diff
+from test_hub_operator_tasks import staged_diff
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/commit-tree-diff-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "commit-tree-diff-shots")))
 MISSING = "0" * 40
 SHOWN = "operator:operator/commit-tree"
 BROKEN = "operator:operator/commit-tree-missing"
@@ -93,10 +92,7 @@ class TestCommitTreeDiff(HubCase):
                 "operator/commit-tree-missing": {**ROW, "title": f"git commit-tree {MISSING} -p {self.parent} -m 'feat: gone'", "workdir": str(repo)},
             },
         })
-        home = self.outside / "medusa-home"
-        rules_dir(home / staged_diff.RULES_HOME.relative_to(Path.home()) / Path(staged_diff.RULES_TAIL.replace("*", "")).parent)
-        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")}):
-            self.run_runner(register=False)
+        self.run_runner(register=False)
         self.base = f"http://{self.host}/"
 
     def steps(self, browser: str) -> list[dict]:
@@ -131,7 +127,6 @@ class TestCommitTreeDiff(HubCase):
         (OUT / "chromium-commit-tree-diff.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_the_commit_tree_diff_its_eye_toggle_and_the_git_error_line(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-commit-tree-diff.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -5,10 +5,10 @@
   function successors(office, holder) {
     const [dimension, line] = office.split("/");
     const lined = Boolean(line) && dimension !== "work" && dimension !== "cluster";
-    return state.graph.nodes
+    const free = state.graph.nodes
       .filter((node) => (node.kind === "session" || node.kind === "chair") && SESSION_ID.test(node.id) && node.id !== holder)
-      .filter((node) => !lined || !state.claims.some((claim) => claim.session === node.id && claim.kind === "line" && claim.dimension === dimension && claim.office !== office))
-      .map((node) => [node.id, `${labelOf(node.id)} · ${node.id.slice(0, 8)}`]);
+      .filter((node) => !lined || !state.claims.some((claim) => claim.session === node.id && claim.kind === "line" && claim.dimension === dimension && claim.office !== office));
+    return AgentOrder.sort(free, (node) => agentRank(node.id, labelOf(node.id))).map((node) => [node.id, `${labelOf(node.id)} · ${node.id.slice(0, 8)}`]);
   }
 
   function officeSheet(action, claim) {
@@ -43,7 +43,7 @@
   }
 
   async function signOffice(items, outcome, verb) {
-    const signed = await proofFor(items, verb);
+    const signed = await proofFor(items, verb, undefined, items.map(SignItems.items.office));
     if (signed === null) {
       outcome.replaceChildren(h("p", {class: "muted"}, "Not signed: nothing was handed over."));
       return false;

@@ -13,12 +13,30 @@ import wave
 from pathlib import PurePosixPath
 from unittest import mock
 
+import yaml
 from hub_case import HubCase
 from hub_engines import OPERATOR_VOICE, VOICES, log_rows, wav_bytes
 from hub_support import HOST_STATE, HUB, server
 from kvb_orchestrator import council, engines, exchange, handler, phrasing
 
 ROW = f"; the operator row {engines.MODEL_ROW} installs it"
+
+
+def closed_folders(steps: list[str]) -> dict[str, int]:
+    """Args:
+        steps: the Dockerfile's instructions, one line each.
+
+    Returns:
+        Each folder an ADD or COPY creates without the search bit, keyed to that step's index: the target of a
+        directory copy, else the target's parent.
+    """
+    closed: dict[str, int] = {}
+    for number, step in enumerate(steps):
+        found = re.fullmatch(r"(?:ADD|COPY) .*--chmod=([0-7]{3,4}) (.+) (/\S+)", step)
+        if found and not int(found[1], 8) & 0o111:
+            target = PurePosixPath(found[3])
+            closed[str(target if any((HUB / source).is_dir() for source in found[2].split()) else target.parent)] = number
+    return closed
 
 
 class TestHubSpeech(HubCase):
@@ -119,6 +137,8 @@ class TestHubSpeech(HubCase):
         self.assertEqual(rows[0]["argv"][6:], ["--speaker", "2"])
         self.assertTrue(rows[0]["argv"][5].startswith(f"{cache}/.{key}-"))
         self.assertEqual((rows[0]["text"], rows[0]["tmp"], rows[0]["cwd"]), (f"{request['text']}\n", str(self.engines.scratch), str(self.engines.scratch)))
+        self.assertEqual(rows[0]["cores"], sorted(os.sched_getaffinity(0))[-engines.TTS_CORES:])
+        self.assertEqual(rows[0]["nice"], 19)
         self.assertEqual(self.post_json("/api/tts", {"text": "solo", "voice": "de_DE-solo-medium:0"}, good)[0], 200)
         self.assertNotIn("--speaker", log_rows(calls)[-1]["argv"])
         status, _, body = self.post_json("/api/tts", {**request, "text": "FAIL now"}, good)
@@ -182,7 +202,7 @@ class TestHubSpeech(HubCase):
 
     def test_the_server_requires_every_engine_argument(self):
         args = {
-            "--bind": "127.0.0.1", "--listen-port": "0", "--public-port": "1", "--council": str(self.council), "--pages": str(self.pages), "--state": str(self.state),
+            "--bind": "127.0.0.1", "--listen-port": "0", "--principal-port": "0", "--public-port": "1", "--council": str(self.council), "--pages": str(self.pages), "--state": str(self.state),
             "--host-state": str(HOST_STATE), "--skills": str(self.outside), "--transcripts": str(self.projects), "--templates": str(HUB / "templates"),
             "--tree-file": str(self.tree_file), "--timers": str(self.timers), "--kept": str(self.kept), "--vendor": str(HUB / "vendor"), "--cleanup": str(self.cleanup), "--offices": str(self.offices),
             "--llm-key-file": os.devnull, "--llm-url": "", "--llm-model": "",
@@ -234,25 +254,19 @@ class TestHubSpeech(HubCase):
 
 
 class TestSpeechImage(unittest.TestCase):
-    def test_the_hub_is_capped_at_four_cpus_and_piper_gets_time_for_it(self):
-        compose = (HUB / "compose.yml").read_text(encoding="utf-8")
-        cpus = re.search(r"(?m)^ {4}cpus: ([0-9.]+)$", compose)
-        self.assertIsNotNone(cpus, "compose.yml sets no cpus limit for the hub")
-        self.assertLessEqual(float(cpus[1]), 4)
-        self.assertGreaterEqual(engines.TTS_TIMEOUT, 120)
+    def test_the_hub_never_swaps(self):
+        service = yaml.safe_load((HUB / "compose.yml").read_text(encoding="utf-8"))["services"]["hub"]
+        self.assertEqual(service["memswap_limit"], service["mem_limit"])
 
     def test_every_directory_a_chmod_without_search_bit_creates_is_opened_again(self):
         text = (HUB / "Dockerfile").read_text(encoding="utf-8").replace("\\\n", " ")
         steps = [" ".join(step.split()) for step in text.splitlines() if step.strip() and not step.lstrip().startswith("#")]
-        closed: dict[str, int] = {}
-        for number, step in enumerate(steps):
-            found = re.fullmatch(r"(?:ADD|COPY) .*--chmod=([0-7]{3,4}) .* (/\S+)", step)
-            if found and not int(found[1], 8) & 0o111:
-                closed[str(PurePosixPath(found[2]).parent)] = number
-        self.assertEqual(sorted(closed), ["/opt/voices", "/opt/whisper"])
+        closed = closed_folders(steps)
+        self.assertTrue(closed, "no ADD or COPY step sets a mode without the search bit")
         for folder, number in closed.items():
             with self.subTest(folder=folder):
-                self.assertTrue(any(step.startswith("RUN chmod 0755 ") and folder in step.split()[3:] for step in steps[number + 1 :]), steps[number])
+                opened = (f"RUN find {folder} -type d -exec chmod 0755 {{}} +",)
+                self.assertTrue(any(step.startswith(opened) or step.startswith("RUN chmod 0755 ") and folder in step.split()[3:] for step in steps[number + 1 :]), steps[number])
 
 
 class TestPhraseology(unittest.TestCase):

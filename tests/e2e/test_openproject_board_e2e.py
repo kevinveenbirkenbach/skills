@@ -1,11 +1,10 @@
-"""Exercise requirements 145 and 146 in Chromium at 1920 and 390: work packages on the merged board in their mapped columns, a collector card, the switcher, a tick and Show members in the board funnel, op.<field>: filters and the OpenProject Gantt."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,7 +16,7 @@ from hub_case import HubCase
 from kvb_orchestrator import github, openproject
 from openproject_support import Stub, client, keyring, write_config
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-openproject-board-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-openproject-board-shots")))
 NOW = "2026-11-29T10:00:00Z"
 SAMPLED = 1_795_000_000
 ROWS = {"work/alpha": {"roles": {"Main": "RA"}, "status": "running", "title": "agent work", "worker": "Main"}}
@@ -42,49 +41,49 @@ PROBE = """(async () => {@HELPERS@
   const board = () => document.querySelector("#main .kanban");
   await screenShown(8000);
   await unfiltered();
-  if (!(await until(() => board() && all("#main .source-card").length > 0, 15000))) {
+  if (!(await untilPaged(() => board() && all("#main .source-card").length > 0, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const cards = () => all("#main .kanban-card").map((card) => [card.dataset.source || (card.dataset.github ? "github" : "agent"), card.dataset.sourceTask || card.dataset.github || card.dataset.task, card.dataset.column]);
-  const merged = cards();
-  const collector = document.querySelector('#main .collector-card[data-source-task="OP#124"]');
+  const onPage = () => all("#main .kanban-card").map((card) => [card.dataset.source || (card.dataset.github ? "github" : "agent"), card.dataset.sourceTask || card.dataset.github || card.dataset.task, card.dataset.column]);
+  const cards = async () => [...new Map((await boardPages(onPage)).flat().map((card) => [JSON.stringify(card), card])).values()];
+  const shownAnywhere = async (selector) => (await boardPages(() => Boolean(document.querySelector(selector)))).some(Boolean);
+  const merged = await cards();
+  const collector = await untilPaged(() => document.querySelector('#main .collector-card[data-source-task="OP#124"]'), 4000);
   const chips = collector ? all(".collector-member", collector).map((chip) => [chip.dataset.member, chip.dataset.column]) : null;
   const switchTo = async (value, ready) => {
     const pick = document.getElementById("board-switch");
     pick.value = value;
     pick.dispatchEvent(new Event("change", {bubbles: true}));
-    return until(ready, 8000);
+    return untilAsync(ready, 8000);
   };
-  await switchTo("github", () => !document.querySelector("#main .source-card"));
-  const githubOnly = cards();
-  await switchTo("op:board:4", () => all("#main .kanban-card").length && all("#main .kanban-card").every((card) => card.dataset.source === "openproject"));
-  const boardOnly = cards();
-  await switchTo("merged", () => document.querySelector("#main .collector-card"));
-  const funnel = () => document.querySelector('#main details.funnel[data-funnel="tasks/board"]');
+  await switchTo("github", async () => !(await shownAnywhere("#main .source-card")));
+  const githubOnly = await cards();
+  await switchTo("op:board:4", async () => {
+    const shown = await cards();
+    return shown.length && shown.every(([source]) => source === "openproject");
+  });
+  const boardOnly = await cards();
+  await switchTo("merged", () => shownAnywhere("#main .collector-card"));
   const flip = async (id, ready) => {
-    if (!funnel()) {
-      return false;
-    }
-    funnel().querySelector("summary").click();
-    await sleep(150);
-    const item = document.querySelector(`[data-funnel-widget="tasks/board"][data-funnel-item="${id}"]`);
+    await openTaskMenu("task-filter", "view");
+    const item = document.querySelector(`#task-filter [data-funnel-widget="tasks/board"][data-funnel-item="${id}"]`);
     if (!item) {
       return false;
     }
     item.click();
-    return until(ready, 8000);
+    return untilAsync(ready, 8000);
   };
-  await flip("board:op:board:4", () => !document.querySelector('#main [data-source-task="OP#300"]'));
-  const unticked = cards();
-  await flip("board:op:board:4", () => document.querySelector('#main [data-source-task="OP#300"]'));
-  await flip("members", () => document.querySelector('#main .gh-board-card[data-github="o/r#4"]'));
-  const members = cards();
-  await flip("members", () => !document.querySelector('#main .gh-board-card[data-github="o/r#4"]'));
-  const search = document.querySelector('#main input[type="search"]');
+  await flip("board:op:board:4", async () => !(await shownAnywhere('#main [data-source-task="OP#300"]')));
+  const unticked = await cards();
+  await flip("board:op:board:4", () => shownAnywhere('#main [data-source-task="OP#300"]'));
+  await flip("members", () => shownAnywhere('#main .gh-board-card[data-github="o/r#4"]'));
+  const members = await cards();
+  await flip("members", async () => !(await shownAnywhere('#main .gh-board-card[data-github="o/r#4"]')));
+  const search = document.querySelector('#page-tools input[type="search"]');
   search.value = "op.status:new";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  await until(() => !document.querySelector('#main [data-source-task="OP#123"]'), 8000);
-  const filtered = cards().filter(([source]) => source === "openproject").map(([, task]) => task);
+  await untilAsync(async () => !(await shownAnywhere('#main [data-source-task="OP#123"]')), 8000);
+  const filtered = (await cards()).filter(([source]) => source === "openproject").map(([, task]) => task);
   await openTaskMenu("task-filter", "status");
   const subs = all("#task-filter .funnel-cat").map((tab) => tab.dataset.cat).filter((key) => key.startsWith("op."));
   await openTaskMenu("task-filter", "op.risk_level");

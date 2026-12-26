@@ -1,9 +1,13 @@
 ---
 name: kvb-skill-tune
+metadata:
+  cloud: true
 description: >
-  Generate or sharpen skills from observed friction, each proposal confirmed.
-  Trigger only on "autotune", "tune the skills" or through kvb-optimize.
+  Generate or sharpen skills from observed friction, each confirmed. Trigger
+  only on "autotune", "tune the skills" or kvb-optimize.
 ---
+
+Cloud (`CLAUDE_CODE_REMOTE=true`): read `${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Objective
 
@@ -79,4 +83,3 @@ before writing, renaming or deleting a skill.
   whole collection.
 - No skill for one-off work, for secrets, or for behaviour an existing skill
   covers: propose extending that skill.
-- The **Objective** decides what counts as an improvement.

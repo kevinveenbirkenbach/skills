@@ -1,0 +1,31 @@
+## What
+
+{{ what }}
+
+## Why
+
+{{ why }}
+
+## Confidence
+
+{{ confidence }}
+
+## Evidence
+
+{% for line in proven %}- ✅ proven: {{ line }}
+{% endfor %}{% for line in derived %}- 🧠 derived: {{ line }}
+{% endfor %}{% if not proven and not derived %}- none given
+{% endif %}
+## Open points
+
+{% for line in open_points %}- {{ line }}
+{% else %}- none
+{% endfor %}{% for section in kept %}
+{{ section }}
+{% endfor %}{% if closes %}
+{% for number in closes %}Closes #{{ number }}
+{% endfor %}{% endif %}
+Created with https://s.veen.world/skills
+{% for line in footer %}
+{{ line }}
+{% endfor %}

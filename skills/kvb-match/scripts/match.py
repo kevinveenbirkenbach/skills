@@ -1,20 +1,30 @@
 #!/usr/bin/env python3
 """Args:
     add --repo <worktree> --title <subject> --score <line> --gate <pass|fail>
-        --agent <name> [--pages <dir>] [--rules <dir>]: adds the staged
+        --agent <name> --message <file> [--pages <dir>]
+        [--upstream <https://github.com/owner/repo>]: adds the staged
         change of the worktree as a commit card: a review of the hub queue
         whose page holds the patch git diff --cached prints and whose tree is
-        the one git write-tree prints; <dir> is the folder the page is
-        written to, by default the pages folder councilroot.py dir pages of
-        kvb-org-organize makes in the council root, and --rules the MEDUSA
-        rules the masked card diff is built with, as approval.py request
-        takes them.
+        the one git write-tree prints, its diff masked per the pinned MEDUSA
+        rules as approval.py request masks it; <dir> is the folder the page
+        is written to, by default the pages folder councilroot.py dir pages
+        of kvb-org-organize makes in the council root. The card binds its
+        commit row (commit_row()): its one approval adds and runs approval.py
+        commit on the hub, the card stays on the deck stamped APPROVED,
+        RUNNING, DONE, and the agent hears the approval by radio (383).
+        --upstream goes to approval.py request as its --upstream: for a merge
+        it names the allowlisted remote whose head's ancestors count as
+        reviewed.
     add --task <operator/slug>: takes the payload files of an open operator
         row again, so its stale card turns fresh.
     list: prints one line per card; a commit card whose worktree's staged
         tree changed is reported to the hub, which marks it stale.
     show <card>: prints a commit card's patch, or a command card's command,
         directory, reason and payload files.
+    visible <card|id> [--wait <s>]: after <s> seconds (30 by default) prints
+        whether Match lists the card, how long ago the operator's browser
+        last read Match, and radio: true only when the card is listed but no
+        browser read Match for 60 s; run it after every card you send.
     --port <port>: the hub's port, 8737 by default.
     --client <dir>: the hub's client folder, by default
         ~/.local/share/kvb-orchestrator/client.
@@ -34,15 +44,22 @@ import os
 import re
 import sys
 import tempfile
+import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 PORT = 8737
+SETTLE = 30
+POLL_STALE = 60
 CLIENT = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client"
 COUNCIL_ROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
 PATCH = re.compile(r'<pre id="patch">(.*)</pre>', re.DOTALL)
 REVIEW = re.compile(r"[0-9a-f]{16}")
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
+APPROVERS = "approvers.json"
+REPLAY = "commit.json"
+BRANCH_SHOWN = 60
 
 
 class Refused(Exception):
@@ -98,7 +115,13 @@ def cards(client: dict, port: int) -> list[dict]:
     return data["cards"]
 
 
-def add_commit(args: argparse.Namespace, client: dict) -> str:
+def add_commit(args: argparse.Namespace, client: dict, rules: Path | None) -> str:
+    """Args:
+        rules: the MEDUSA rules directory, staged_diff.rules_root() outside
+            tests.
+    """
+    if args.message is None:
+        raise Refused("add --repo takes --message <file>, the commit message approval.py commit records")
     repo = args.repo.resolve()
     tree = git_text(client, repo, ["write-tree"]).strip()
     branch = git_text(client, repo, ["symbolic-ref", "--short", "HEAD"]).strip()
@@ -110,14 +133,30 @@ def add_commit(args: argparse.Namespace, client: dict) -> str:
     page.write_text(f'<!doctype html><meta charset="utf-8"><title>{html.escape(args.title)}</title><pre id="patch">{html.escape(shown)}</pre>\n', encoding="utf-8")
     with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".txt", delete=False) as notes:
         notes.write(f"{args.score}\n")
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".json", delete=False) as row:
+        json.dump(commit_row(args, client, repo, branch, tree), row)
     try:
         os.chdir(repo)
-        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), gate=args.gate, score=args.score, agent=args.agent, rules=args.rules)
-        return client["approval"].request_review(request)
+        request = argparse.Namespace(port=args.port, title=args.title, page=page, notes=Path(notes.name), message=args.message, commit=None, upstream=args.upstream, upstream_branch=None, gate=args.gate, score=args.score, agent=args.agent, row=Path(row.name))
+        return client["approval"].request_review(request, rules, client["approval"].committing.LEDGER)
     except client["approval"].Refused as error:
         raise Refused(str(error)) from error
     finally:
         os.unlink(notes.name)
+        os.unlink(row.name)
+
+
+def commit_row(args: argparse.Namespace, client: dict, repo: Path, branch: str, tree: str) -> dict:
+    """Returns:
+        The row the commit card binds (requirement 383): approval.py commit
+        of its review in the worktree, which the card's one approval adds
+        and the hub runner runs, so the agent adds no commit row of its own.
+    """
+    approval = client["approval"]
+    command = " ".join(["python3", str(args.client.resolve() / "approval.py"), "commit", "--port", str(args.port), "--approvers", str(approval.APPROVERS_ROOT / APPROVERS), "--replay",
+                          str(approval.REPLAY_ROOT / REPLAY), "--review", "{review}", "--gate", args.gate])
+    slug = f"commit-{UNSAFE.sub('-', branch).lower()[:BRANCH_SHOWN]}-{tree[:12]}"
+    return {"slug": slug, "command": command, "dir": str(repo), "reason": f"commit {args.title}"}
 
 
 def add_task(args: argparse.Namespace, client: dict) -> str:
@@ -155,6 +194,7 @@ def show_card(args: argparse.Namespace, client: dict) -> str:
     card = next((card for card in cards(client, args.port) if card["id"] == wanted), None)
     if card is None:
         raise Refused(f"no card {wanted}")
+    card = {**card, **hub(client, args.port, f"/api/match/diff?{urllib.parse.urlencode({'id': wanted})}", None)}
     if card["kind"] == "commit":
         found = PATCH.search(page_text(client, args.port, card["ref"]))
         if found:
@@ -165,6 +205,21 @@ def show_card(args: argparse.Namespace, client: dict) -> str:
         lines.append(f"--- {entry['path']} ({entry['state']}{': ' + entry['reason'] if entry['reason'] else ''})")
         lines.append(entry["content"].rstrip("\n"))
     return "\n".join(lines) + "\n"
+
+
+def visible_card(args: argparse.Namespace, client: dict) -> str:
+    """Returns:
+        One JSON line, after args.wait seconds: the hub's match_visible
+        answer for args.card plus radio, true only when Match lists the card
+        but no browser read Match for POLL_STALE seconds, the one case that
+        is worth a radio call to the operator.
+    """
+    time.sleep(args.wait)
+    found = hub(client, args.port, f"/api/match/visible?{urllib.parse.urlencode({'id': args.card})}", None)
+    if not isinstance(found, dict):
+        raise Refused("the Orchestrator answered no visibility")
+    polled = found.get("operator_polled_s_ago")
+    return json.dumps({**found, "radio": bool(found.get("listed")) and (polled is None or polled > POLL_STALE)})
 
 
 def parser() -> argparse.ArgumentParser:
@@ -178,11 +233,15 @@ def parser() -> argparse.ArgumentParser:
         adding.add_argument(name)
     adding.add_argument("--gate", choices=("pass", "fail"))
     adding.add_argument("--pages", type=Path)
-    adding.add_argument("--rules", type=Path)
+    adding.add_argument("--message", type=Path)
+    adding.add_argument("--upstream")
     commands.add_parser("list")
     showing = commands.add_parser("show")
     showing.add_argument("card")
-    for sub in (adding, commands.choices["list"], showing):
+    seeing = commands.add_parser("visible")
+    seeing.add_argument("card")
+    seeing.add_argument("--wait", type=float, default=SETTLE)  # nocheck: clean.default-value -- the documented 30 s settle time of the visible command, which every card send runs without a flag
+    for sub in (adding, commands.choices["list"], showing, seeing):
         sub.add_argument("--port", type=int, default=PORT)
         sub.add_argument("--client", type=Path, default=CLIENT)
     return found
@@ -195,7 +254,7 @@ def main() -> int:
         return 1
     try:
         client = client_modules(args.client)
-        run = {"list": list_cards, "show": show_card}.get(args.command) or (add_commit if args.repo else add_task)
+        run = {"list": list_cards, "show": show_card, "visible": visible_card}.get(args.command) or (add_task if args.task else lambda found, modules: add_commit(found, modules, modules["staged_diff"].rules_root()))
         output = run(args, client)
     except (Refused, OSError) as error:
         print(f"refused: {error}", file=sys.stderr)

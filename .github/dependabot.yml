@@ -14,6 +14,18 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: "npm"
+    directories:
+      - "/tools"
+    schedule:
+      interval: "weekly"
+    open-pull-requests-limit: 0
+    groups:
+      npm-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
+
   - package-ecosystem: "github-actions"
     directories:
       - "/"

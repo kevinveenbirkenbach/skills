@@ -1,7 +1,7 @@
 ---
 name: kvb-org-matrix
 description: >
-  One matrix of everything in flight with the kvb-check-score line per item.
+  One matrix of everything in flight, a kvb-check-score line per item.
   Trigger on "status", "übersicht", "wo stehen wir".
 ---
 

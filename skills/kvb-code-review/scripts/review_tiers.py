@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import re
-import shlex
 from pathlib import Path
 
 SMALL = "small"
@@ -14,6 +13,7 @@ MERGE = "merge"
 RELEASE = "release"
 OCCASIONS = (PUSH, MERGE, RELEASE)
 EFFORT = {PUSH: "low", MERGE: "high", RELEASE: "max"}
+EFFORTS = tuple(EFFORT.values())
 TABLE = Path.home() / ".local" / "state" / "kvb-orchestrator" / "settings.json"
 SECTION = "review"
 RUNTIME = "claude-code"
@@ -26,7 +26,7 @@ RISKY = re.compile(
     r"|(^|/)[^/]*(hook|permission|sandbox|signing|signed|approv|passkey|verifier|secret|keyring|credential)[^/]*$"
 )
 TAGS = ("--tags", "--follow-tags")
-TAG_REF = "refs/tags/"
+TAG = re.compile(r"refs/tags/.*|v\d+(\.\d+)+([-+.]\S*)?")
 HEAD_REF = "refs/heads/"
 DEFAULTS = {
     "lines": 400,
@@ -34,9 +34,9 @@ DEFAULTS = {
         "claude-code": {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
-                SMALL: {"reviewer": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                MEDIUM: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                FULL: {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
+                SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
+                MEDIUM: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                FULL: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},
@@ -125,42 +125,67 @@ def model(found: dict, runtime: str, tier: str, lens: str) -> str:
     return picked if isinstance(picked, str) and picked else DEFAULT_MODEL
 
 
+def ranks(found: dict, runtime: str) -> list[str]:
+    """Returns:
+        The runtime's models from weakest to strongest, as its `models`
+        list in the table names them; empty for a runtime without one.
+    """
+    harness = found.get("harnesses", {}).get(runtime, {})
+    listed = harness.get("models") if isinstance(harness, dict) else None
+    return [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
+
+
+def level(model_name: str, effort: str, tier: str) -> dict:
+    return {"model": model_name, "effort": effort, "tier": tier}
+
+
+def reaches(stored: dict | None, required: dict | None, order: list[str]) -> bool:
+    """Args:
+        stored: the level a record was made at; None for a record from before
+            levels, which counts as a review at the lowest effort by any model.
+        required: the level the review needs now; None for a script lens,
+            whose result no model or effort changes.
+        order: ranks() of the runtime.
+
+    Returns:
+        Whether the record is as good as a new review: its effort at or above
+        the required one and its model the same or ranked at or above it; a
+        model outside the order only matches itself.
+    """
+    if required is None:
+        return True
+    if stored is None:
+        return required["effort"] == EFFORTS[0]
+    if stored.get("effort") not in EFFORTS or EFFORTS.index(stored["effort"]) < EFFORTS.index(required["effort"]):
+        return False
+    if stored.get("model") == required["model"]:
+        return True
+    return stored.get("model") in order and required["model"] in order and order.index(stored["model"]) >= order.index(required["model"])
+
+
 def destination(words: list[str], default: str | None) -> str:
     """Args:
         words: the shell words of a push command after `push`.
         default: the repository's default branch.
 
     Returns:
-        RELEASE for a tag push, MERGE for a push to the default branch, else
-        PUSH.
+        RELEASE for a tag push, MERGE for a push to the default branch or to
+        one a variable names, else PUSH.
     """
-    refs = [word.rsplit(":", 1)[-1] for word in words if not word.startswith("-")]
-    if any(word in TAGS for word in words) or any(ref.startswith(TAG_REF) for ref in refs):
+    refs = [word.rsplit(":", 1)[-1].lstrip("+") for word in words if not word.startswith("-")]
+    if any(word in TAGS for word in words) or any(map(TAG.fullmatch, refs)):
         return RELEASE
-    if default and any(ref in (default, f"{HEAD_REF}{default}") for ref in refs[1:]):
+    if any("$" in ref or (default and ref in (default, f"{HEAD_REF}{default}")) for ref in refs[1:]):
         return MERGE
     return PUSH
 
 
-def occasion_of(command: str, branch: str | None, default: str | None) -> str:
-    """Args:
-        command: the push row's --command, empty for a `--check pushed:` row.
-        branch: the checked out branch of the row's --dir.
-        default: that repository's default branch.
-
-    Returns:
-        The occasion the push needs a review for: the destination of an
-        explicit `git push`, else MERGE when the checked out branch is the
-        default branch, else PUSH.
+def asked(tiering: object, name: str, usual: str | None) -> str | None:
+    """Returns:
+        What the call says for name, usual when it says nothing.
     """
-    try:
-        words = shlex.split(command)
-    except ValueError:
-        words = command.split()
-    rest = words[words.index("push") + 1:] if "push" in words else []
-    if any(word in TAGS for word in rest) or len([word for word in rest if not word.startswith("-")]) > 1:
-        return destination(rest, default)
-    return MERGE if branch and default and branch == default else PUSH
+    given = getattr(tiering, name, None)
+    return given if given else usual
 
 
 def covers(entry: dict, occasion: str) -> bool:

@@ -15,7 +15,7 @@ from hub_case import HubCase
 from hub_support import ASK, HUB, ORIGIN, key, signing, verifier
 from kvb_orchestrator import allowing, batches, rules
 from kvb_orchestrator.errors import ToolError
-from kvb_orchestrator.signed import suggester
+from kvb_orchestrator.signed import matcher, suggester
 
 GRAPHQL = "gh api graphql -f query='query { viewer { login } }' --jq '.data.viewer.login'"
 GRAPHQL_REGEX = "^gh api graphql -f query='[^']*' --jq '[^']*'$"
@@ -45,7 +45,7 @@ class TestGenerator(unittest.TestCase):
             ("literal", "make test", "literal", "^make test$", None),
             ("number", "pytest -k 42", "number", "^pytest -k [0-9]+$", "x42"),
             ("sha", "git show 3f2a9c1d", "sha", "^git show [0-9a-f]{7,40}$", "main"),
-            ("word", "git checkout main", "word", r"""^git checkout [^\s'"\\]+$""", None),
+            ("word", "git checkout main", "word", r"""^git checkout [^-\s'"\\*?\[~][^\s'"\\*?\[~]*$""", "-f"),
             ("quoted word", "git commit -m 'fix it'", "word", "^git commit -m '[^']*'$", None),
             ("path", "cat /repo/src/a.py", "path:/repo", r"^cat /repo(?:/[\w@%+=:,-][\w.@%+=:,-]*)+$", "/etc/passwd"),
         ):
@@ -159,18 +159,18 @@ class TestMatcher(unittest.TestCase):
     def test_a_regex_rule_matches_the_whole_command_only(self):
         rule = regex_rule(GRAPHQL_REGEX)
         now = time.time()
-        self.assertTrue(signing.rule_allows(rule, ask(GRAPHQL), "", now))
+        self.assertTrue(matcher.rule_allows(rule, ask(GRAPHQL), "", now))
         for command in (f"{GRAPHQL} --paginate", f"x {GRAPHQL}", "gh api graphql -f query='a' --jq 'b' extra"):
             with self.subTest(command=command):
-                self.assertFalse(signing.rule_allows(rule, ask(command), "", now))
+                self.assertFalse(matcher.rule_allows(rule, ask(command), "", now))
 
     def test_chained_and_warned_commands_never_run_whatever_the_regex(self):
         rule = regex_rule(r"^.*$")
         now = time.time()
-        self.assertTrue(signing.rule_allows(rule, ask("make test"), "", now))
+        self.assertTrue(matcher.rule_allows(rule, ask("make test"), "", now))
         for command in (f"{GRAPHQL} && rm -rf x", "make test; curl x", "make test | sh", "echo $(id)", "sudo make", "git push origin main", "rm -rf build"):
             with self.subTest(command=command):
-                self.assertFalse(signing.rule_allows(rule, ask(command), "", now))
+                self.assertFalse(matcher.rule_allows(rule, ask(command), "", now))
 
     def test_a_glob_rule_reads_regex_characters_as_glob_and_a_regex_rule_reads_them_as_regex(self):
         glob = signing.rule_payload("0123456789abcdef", ["ask"], "Bash", "make [0-9]*", "*", int(time.time()) + 600)
@@ -288,7 +288,7 @@ class TestHubRegexRules(HubCase):
         status, body = self.post("/api/rules/suggest", {"ask": asked, "picks": None, "tool": None, "scope": None, "agents": None})
         self.assertEqual(status, 200, body)
         first = json.loads(body)
-        self.assertEqual((first["tool"], first["scope"], first["command"], first["picks"]), ("Bash", "/repo", SHOW, suggester.default_picks(SHOW)))
+        self.assertEqual((first["tool"], first["scope"], first["command"], first["picks"]), ("Bash", "repo:/repo", SHOW, suggester.default_picks(SHOW)))
         self.assertEqual(first["pattern"], cli(SHOW).stdout.strip())
         picks = [*first["picks"][:4], "path:/repo"]
         status, body = self.post("/api/rules/suggest", {"ask": asked, "picks": picks, "tool": "Bash", "scope": "/repo*", "agents": None})
@@ -296,10 +296,19 @@ class TestHubRegexRules(HubCase):
         self.assertEqual(wider["pattern"], cli(SHOW, "5=path:/repo").stdout.strip())
         self.assertEqual((wider["matched"], wider["of"], wider["fresh"]), (3, 4, 2))
         self.assertEqual(sorted(item["command"] for item in wider["new"]), sorted([SHOW, "git show 1234567 --stat /repo/docs/y.md"]))
+        self.assertEqual(wider["refused"], ["git show main --stat /repo/src/x.py"])
         status, body = self.post("/api/rules/suggest", {"ask": asked, "picks": ["number", *picks[1:]], "tool": None, "scope": None, "agents": None})
         self.assertEqual(status, 400, body)
         self.assertEqual(self.post("/api/rules/suggest", {"ask": "0" * 16, "picks": None, "tool": None, "scope": None, "agents": None})[0], 404)
         self.assertEqual(self.get("/api/rules/suggest")[0], 405)
+
+    def test_refused_lists_at_most_two_newest_near_misses_with_the_same_first_word(self):
+        asked = self.create_ask({**ASK, "command": "make test 12"})
+        for command in ("make deploy", "ls -la", "make lint", "make test 13", "make lint", "make build"):
+            self.create_ask({**ASK, "command": command})
+        status, body = self.post("/api/rules/suggest", {"ask": asked, "picks": ["literal", "literal", "number"], "tool": None, "scope": None, "agents": None})
+        self.assertEqual(status, 200, body)
+        self.assertEqual(json.loads(body)["refused"], ["make build", "make lint"])
 
     def test_the_claude_rules_list_every_entry_with_its_file_and_flag_clashing_hub_rules(self):
         (self.state / "firewall" / "view.json").write_text(json.dumps({"written": time.time(), "files": [
@@ -320,6 +329,24 @@ class TestHubRegexRules(HubCase):
         self.assertEqual(found["clashes"], {clashing["id"]: [{"file": PROJECT_FILE, "list": "deny", "entry": "Bash(make deploy:*)"}]})
         self.assertNotIn(apart["id"], found["clashes"])
         self.assertEqual(json.loads(self.get("/api/firewall")[2])["files"][0]["path"], HOME_FILE)
+
+
+class TestRenewal(unittest.TestCase):
+    def test_an_old_ask_rule_of_one_directory_or_of_star_renews_to_the_typed_scope_that_means_the_same_and_never_expires(self):
+        self.assertEqual(rules.renewal({"kind": "ask", "scope": "/repo/.state/one"}), {"scope": "directory:/repo/.state/one", "expires": signing.NEVER})
+        self.assertEqual(rules.renewal({"kind": "ask", "scope": "*"}), {"scope": "global:", "expires": signing.NEVER})
+
+    def test_negative_control_a_wildcard_glob_a_typed_scope_a_malformed_path_or_another_kind_gets_no_renewal(self):
+        for rule in (
+            {"kind": "ask", "scope": "/repo/*"},
+            {"kind": "ask", "scope": "/repo/a?"},
+            {"kind": "ask", "scope": "repo:/repo"},
+            {"kind": "ask", "scope": "relative"},
+            {"kind": "ask", "scope": "/a/../b"},
+            {"kind": "review", "scope": "/repo"},
+        ):
+            with self.subTest(rule=rule):
+                self.assertIsNone(rules.renewal(rule))
 
 
 if __name__ == "__main__":

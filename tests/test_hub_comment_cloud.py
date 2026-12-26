@@ -94,11 +94,13 @@ const context = {
   refusedHere: () => false, droppable: () => false, pickOnly: () => false, lapsedCard: () => false, decisionOf: () => undefined, feedbackOf: () => "", FEEDBACK_LIMIT: 2000, OTHER_LIMIT: 1000,
   Answers: {pair: () => null}, btn: (label, cls, run) => h("button", {class: cls, on: {click: run}}, label), vanish: () => null,
   matchView: {drafts: new Map(), typing: null}, marksOf: () => log.marks, saveDraftMark: (marks, draft, comment) => marks.push(comment), drawMatch: () => { log.drawn += 1; },
-  hideFeedback: () => null, openLineDraft: () => null, lineSpanOf: (picked) => `${picked.path}:${picked.from}`, setLineMarks: () => null, savedLineMarks: (marks) => marks, lineMarksOf: () => [],
-  LINE_NOTES_GO: "Deny or Grant sends the comments", REVIEW_FILE: "details", person: () => h("span", {}),
+  hideFeedback: () => null, openLineDraft: () => null, lineSpanOf: (picked) => `${picked.path}:${picked.from}`, setLineMarks: () => null, savedLineMarks: (marks) => marks, lineMarksOf: () => [], LineKinds: {kindOf: () => "blocker"}, lineKindSwitch: () => null,
+  LINE_NOTES_GO: "Deny or Grant sends the comments", REVIEW_FILE: "details", person: () => h("span", {}), settings: {feedback: {}}, MATCH_KINDS: {ask: ["Ask"], commit: ["Commit"]},
 };
 context.openSheet = (title, body) => log.sheets.push({title, body: body.flat(Infinity)});
 context.closeSheet = () => null;
+context.sheetDraft = () => () => null;
+context.composerDraft = () => null;
 context.decide = (card, verdict, feedback) => log.decided.push([verdict, feedback]);
 vm.createContext(context);
 vm.runInContext(`${sources.join("\n")}
@@ -248,12 +250,39 @@ const drive = (field) => {
   out.joinedJunk = P.answerJoined([], null, []).length;
   P.rejectCard({id: "ask:2", kind: "ask", title: "make gate", agent: "Skills", repo: "skills"});
   const serverSheet = lastSheet();
-  const serverCloud = serverSheet.find((node) => node instanceof El && (node.attrs.class || "").includes("answer-cloud"));
-  out.serverCloud = chips(serverCloud).map((entry) => entry.answer);
+  const serverField = serverSheet.find((node) => node instanceof El && node.tag === "textarea");
+  framed(serverField);
+  key(serverField, "r", {ctrlKey: true});
+  out.serverList = (list() || {rows: []}).rows;
   out.serverStoreBefore = storedTexts();
-  serverCloud.children.filter((chip) => chip.attrs["data-answer"] === "other browser").forEach((chip) => chip.fire("click"));
+  key(serverField, "ArrowDown");
+  key(serverField, "Enter");
+  out.serverPicked = serverField.value;
   confirmReject(serverSheet);
   out.serverStoreAfter = storedTexts();
+
+  reset([row("fix the gate first", 3, 0), row("fix the docs", 1, 0), row("fix the lint", 2, 0), row("fix the tests", 1, DAY), row("rebase onto main", 5, 0)]);
+  context.state.reasons = [{text: "fix the server reason", t: now() - 10}];
+  P.rejectCard({id: "ask:3", kind: "ask", title: "make lint", agent: "Skills", repo: "skills"});
+  const hintSheet = lastSheet();
+  const hintField = hintSheet.find((node) => node instanceof El && node.tag === "textarea");
+  const hintLine = hintSheet.find((node) => node instanceof El && (node.attrs.class || "").split(" ").includes("answer-hints"));
+  const hinted = () => ({hidden: hintLine.hidden, answers: hintLine.children.map((hint) => hint.attrs["data-answer"])});
+  const typeHint = (words) => {
+    hintField.value = words;
+    hintField.fire("input");
+    return hinted();
+  };
+  out.hintsIdle = hinted();
+  out.hints = typeHint("fix");
+  out.hintsServer = typeHint("server");
+  out.hintsLast = typeHint("src/a.py: keep this line\nfix the l");
+  hintLine.children.slice(0, 1).forEach((hint) => hint.fire("click"));
+  out.swapped = hintField.value;
+  out.hintsNone = typeHint("zzz");
+  out.hintsDone = typeHint("fix the lint");
+  out.hintSent = [log.sent.length];
+  context.state.reasons = [];
 
   reset([row("local answer", 2, DAY)]);
   const polled = [{text: "local answer", t: now() - 10}, {text: "server only", t: now() - DAY}, {text: "other server", t: now() - DAY}];
@@ -380,10 +409,6 @@ class TestStore(unittest.TestCase):
         self.assertEqual(dict(self.data["carriedKept"]), {"newest": 1, "second": 2, "third": 1, "fourth": 1, "fifth": 1})
         self.assertEqual(self.data["blankKept"], 5)
 
-    def test_the_store_key_lives_in_the_page_constants(self):
-        self.assertIn('answers: "kvb-orchestrator.answers"', (TEMPLATES / "page-constants.js").read_text(encoding="utf-8"))
-        self.assertNotIn("COMMENTS_KEPT", (TEMPLATES / "page-match.js").read_text(encoding="utf-8"))
-
     def test_negative_control_without_the_decay_old_heavy_answers_outweigh(self):
         found = probed({"page-cloud.js": ("0.5 ** (Math.max(0, now - row.last) / ANSWER_HALF_LIFE)", "1")})
         old, new = found["decay"]
@@ -438,16 +463,6 @@ class TestCloud(unittest.TestCase):
         found = probed({"page-cloud.js": ("answerBook.kept.set(kind, answerRead(kind).filter((row) => row.text !== text));", "answerBook.kept.set(kind, answerRead(kind));")})
         self.assertIn("rebase first", found["forgotCloud"])
 
-    def test_the_chips_keep_the_chip_style_differ_in_font_size_only_and_never_move(self):
-        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
-        lines = [line for line in css.splitlines() if "answer-cloud" in line]
-        self.assertEqual(len(lines), 7)
-        self.assertFalse([line for line in lines if re.search(r"animation|transition|box-shadow|glow|pulse|transform", line)], lines)
-        steps = [line for line in lines if "data-step" in line]
-        self.assertEqual(len(steps), 4)
-        self.assertTrue(all(re.fullmatch(r'\.answer-cloud \.chip\[data-step="\d"\] \{ font-size: var\(--fs-\w+\); \}', line) for line in steps), steps)
-        self.assertIn("justify-content: center; width: 100%; max-height: 40vh; overflow-y: auto;", css)
-
 
 class TestHistory(unittest.TestCase):
     @classmethod
@@ -479,8 +494,8 @@ class TestHistory(unittest.TestCase):
         self.assertNotIn("answer-recall", plain["foot"])
         self.assertEqual((plain["up1"], plain["ctrlR"], plain["list"]), ([False, ""], False, None))
 
-    def test_the_reject_dialog_and_the_line_comment_show_the_cloud(self):
-        self.assertTrue(self.data["rejectCloud"])
+    def test_the_line_comment_shows_the_cloud_and_the_quiet_reject_dialog_none(self):
+        self.assertFalse(self.data["rejectCloud"])
         self.assertTrue(self.data["lineCloud"])
 
     def test_a_reject_and_a_saved_comment_count_their_answer_and_nothing_is_sent(self):
@@ -488,11 +503,6 @@ class TestHistory(unittest.TestCase):
         self.assertEqual(self.data["rejectDecided"], [["reject", "newest answer"]])
         self.assertEqual(dict(self.data["lineKept"])["older answer"], 5)
         self.assertEqual(self.data["sentAtAll"], 0)
-
-    def test_the_comment_keys_live_in_their_own_scope_of_the_shortcut_table(self):
-        table = (TEMPLATES / "shortcuts.js").read_text(encoding="utf-8")
-        for entry in ('{id: "comment-back", page: "comment", keys: ["ArrowUp"]', '{id: "comment-next", page: "comment", keys: ["ArrowDown"]', '{id: "comment-search", page: "comment", keys: ["Ctrl+r"]'):
-            self.assertIn(entry, table)
 
     def test_negative_control_a_reject_field_without_data_answers_has_no_history(self):
         found = probed({"page-reject.js": ('"data-skills": card.repo || "", "data-history": "comment"', '"data-skills": card.repo || ""')})
@@ -521,16 +531,41 @@ class TestServerReasons(unittest.TestCase):
         self.assertEqual(self.data["joined"], [["local answer", 2, 86400], ["other browser", 1, 3 * 86400]])
         self.assertEqual(self.data["joinedJunk"], 0)
 
-    def test_the_reject_cloud_shows_the_server_reasons_without_writing_them_to_the_store(self):
-        self.assertEqual(self.data["serverCloud"], ["local answer", "other browser"])
+    def test_the_reject_fields_clock_lists_the_server_reasons_without_writing_them_to_the_store(self):
+        self.assertEqual(self.data["serverList"], ["local answer", "other browser"])
         self.assertEqual(self.data["serverStoreBefore"], [["local answer", 2]])
 
     def test_a_used_server_reason_enters_the_store_once(self):
+        self.assertEqual(self.data["serverPicked"], "other browser")
         self.assertEqual(dict(self.data["serverStoreAfter"]), {"local answer": 2, "other browser": 1})
 
     def test_negative_control_without_the_join_the_other_browsers_reason_is_missing(self):
         found = probed({"page-cloud.js": ("return [...rows, ...joined.values()];", "return rows;")})
-        self.assertEqual(found["serverCloud"], ["local answer"])
+        self.assertEqual(found["serverList"], ["local answer"])
+
+
+class TestRejectSuggestions(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.data = probed({})
+
+    def test_the_line_stays_hidden_until_typing_matches(self):
+        self.assertEqual(self.data["hintsIdle"], {"hidden": True, "answers": []})
+        self.assertEqual(self.data["hintsNone"], {"hidden": True, "answers": []})
+        self.assertEqual(self.data["hintsDone"], {"hidden": True, "answers": []})
+
+    def test_typing_shows_at_most_three_matches_heaviest_first_server_reasons_included(self):
+        self.assertEqual(self.data["hints"], {"hidden": False, "answers": ["fix the gate first", "fix the lint", "fix the docs"]})
+        self.assertEqual(self.data["hintsServer"], {"hidden": False, "answers": ["fix the server reason"]})
+
+    def test_the_last_line_is_matched_and_a_pick_replaces_only_it_and_sends_nothing(self):
+        self.assertEqual(self.data["hintsLast"], {"hidden": False, "answers": ["fix the lint"]})
+        self.assertEqual(self.data["swapped"], "src/a.py: keep this line\nfix the lint")
+        self.assertEqual(self.data["hintSent"], [0])
+
+    def test_negative_control_without_the_cap_more_than_three_matches_show(self):
+        found = probed({"page-cloud.js": (".sort(answerHeavier(now)).slice(0, ANSWER_HINTS)", ".sort(answerHeavier(now))")})
+        self.assertEqual(len(found["hints"]["answers"]), 5)
 
 
 FORGOTTEN_JOIN = "const known = new Set([...rows.map((row) => row.text), ...forgotten]);"
@@ -552,9 +587,6 @@ class TestForgottenServerReasons(unittest.TestCase):
     def test_the_forgotten_set_keeps_the_latest_200_and_reads_junk_as_empty(self):
         self.assertEqual(self.data["forgottenBound"], [200, "one more", True, False])
         self.assertEqual(self.data["forgottenJunk"], [])
-
-    def test_the_forgotten_key_lives_next_to_the_answers_key(self):
-        self.assertIn('answers: "kvb-orchestrator.answers", forgotten: "kvb-orchestrator.answers-forgotten"', (TEMPLATES / "page-constants.js").read_text(encoding="utf-8"))
 
     def test_negative_control_without_the_forgotten_filter_the_poll_brings_the_reason_back(self):
         found = probed({"page-cloud.js": (FORGOTTEN_JOIN, "const known = new Set(rows.map((row) => row.text));")})

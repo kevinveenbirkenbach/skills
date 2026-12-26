@@ -1,9 +1,8 @@
 ---
 name: kvb-cleanup
 description: >
-  Free disk space agents filled in /tmp, Docker, agent dirs; delete only
-  operator picks. Trigger on "aufräumen", "bereinigen",
-  "platte voll", "no space left on device".
+  Free /tmp, Docker and agent-dir space; delete only operator
+  picks. Trigger on "aufräumen", "platte voll", "no space left on device".
 ---
 
 Delete only this run's operator picks; asking, inventory and proposal change

@@ -57,12 +57,17 @@ COPY --from=whisper-cli /out/whisper-cli /opt/whisper/whisper-cli
 # ADD --chmod=0644 also gives the directories it creates mode 0644; without the search bit the non-root hub finds no voice and no whisper.cpp
 RUN chmod 0755 /opt/voices /opt/whisper
 
-COPY server.py /app/server.py
+COPY server.py health.py /app/
 COPY kvb_orchestrator /app/kvb_orchestrator
-COPY client/hub_limits.py client/signing.py client/emoji-variation.json client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py /app/client/
+COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/shell_segments.py client/signing.py client/signing_env.py client/glyphs.py client/emoji-variation.json client/gh_calls.py client/rule_match.py client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py client/hostkem.py client/hostkey.py client/principal_items.py client/prompts.py client/opscripts.py client/agentstart.py client/checkruns.py /app/client/
 COPY templates /app/templates
-COPY vendor /app/vendor
+COPY atlas /app/atlas
+COPY poses /app/poses
+COPY models /app/models
+# fetch.py wrote its files 0600 before 2026-12-19, and COPY keeps that mode under root, which the non-root hub cannot read
+COPY --chmod=0644 vendor /app/vendor
+RUN find /app/vendor -type d -exec chmod 0755 {} + && python3 -I /app/vendor/fetch.py --check
 
 USER 65534:65534
-HEALTHCHECK CMD ["python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 8080), 2).close()"]
+HEALTHCHECK CMD ["python3", "/app/health.py", "/state", "/scratch"]
 ENTRYPOINT ["python3", "/app/server.py"]

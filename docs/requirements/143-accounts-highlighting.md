@@ -37,14 +37,14 @@ flowchart TD
 
 ### Active
 
-- [ ] Without a pin, the row of the newest session's account has the bold
+- [x] Without a pin, the row of the newest session's account has the bold
       left border.
-- [ ] A pinned row has the border instead, signed and stored in the hub,
+- [x] A pinned row has the border instead, signed and stored in the hub,
       until it is unpinned.
 
 ### Budget
 
-- [ ] Rows with more than 50 % left are green, 10 to 50 % amber, below
+- [x] Rows with more than 50 % left are green, 10 to 50 % amber, below
       10 % or exhausted untinted; the tint follows the Used/Remaining
       numbers already shown.
 
@@ -56,4 +56,4 @@ flowchart TD
 - Integration:
   - [x] The pin is stored and served in the accounts view.
 - E2E:
-  - [ ] Tints and border at 1920 and 390, pin and unpin.
+  - [x] Tints and border at 1920 and 390, pin and unpin.

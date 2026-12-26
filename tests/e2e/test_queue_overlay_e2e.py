@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -23,7 +24,7 @@ from test_hub_queue_overlay import (
     fake_queue,
 )
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/queue-overlay-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "queue-overlay-shots")))
 CHIPS = {
     "q-1": [["position", "running"], ["class", "fix"], ["prio", "P2"], ["gate", "test"], ["waited", "waited 1 min"], ["eta", "ETA 4 min"]],
     "q-2": [["position", "#1"], ["class", "hotfix"], ["prio", "P1"], ["wsjf", "WSJF 2.67"], ["gate", "quality-high"], ["waited", "waits 21 min"], ["eta", "ETA 8 min"]],
@@ -32,7 +33,7 @@ CHIPS = {
 }
 READ = """
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
-  const chip = (id) => all('#main .legend-chip[data-path="kanban.hidden"]').find((node) => node.dataset.chip === id) || null;
+  const chip = (id) => all('#task-filter .legend-chip[data-path="kanban.hidden"]').find((node) => node.dataset.chip === id) || null;
   const centre = (node, at) => {
     const box = node.getBoundingClientRect();
     return [box.left + box.width / 2 - at.left, box.top + box.height / 2 - at.top];
@@ -49,22 +50,29 @@ READ = """
       return own.right > host.right + 1 || own.left < host.left - 1 || node.scrollWidth > node.clientWidth + 1;
     };
     return {
+      shown: all("#main .kanban-card").map((node) => node.dataset.task),
       places: Object.fromEntries(all("#main .kanban-card .queue-place").map((node) => [node.closest(".kanban-card").dataset.task, [node.dataset.place, name(node)]])),
       line: line ? line.dataset.tasks : null,
       stops: points.length > 1 && points.length === badges.length && points.every(([x, y], index) => Math.abs(x - badges[index][0]) < 1.5 && Math.abs(y - badges[index][1]) < 1.5),
       jobs: Object.fromEntries(all("#main .kanban-card").filter((node) => node.querySelector(".queue-job")).map((node) => [node.dataset.task,
         all(".queue-job", node).map((job) => [job.dataset.job, all(".queue-chip", job).map((item) => [item.dataset.chip, text(item)]), text(job.querySelector(".queue-reason"))])])),
-      legend: all('#main .legend-chip[data-path="kanban.hidden"]').map((node) => [node.dataset.chip, node.getAttribute("aria-pressed")]),
+      legend: all('#task-filter .legend-chip[data-path="kanban.hidden"]').map((node) => [node.dataset.chip, node.getAttribute("aria-pressed")]),
       order: name(document.getElementById("kanban-queue-order")),
-      buttons: all("#main .queue-why").map((node) => [node.dataset.job, name(node), node.tabIndex, node.getClientRects().length > 0]),
-      spill: all("#main .queue-job, #main .queue-place").filter(spills).length,
-      unlabelled: all("#main .kanban-box svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length,
+      buttons: Object.fromEntries(all("#main .queue-why").map((node) => [`${node.closest(".kanban-card")?.dataset.task} ${node.dataset.job}`, [node.dataset.job, name(node), node.tabIndex, node.getClientRects().length > 0]])),
+      spill: all("#main .queue-job, #main .queue-place").filter(spills).length,      unlabelled: all("#main .kanban-box svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length,
       wide: document.documentElement.scrollWidth > window.innerWidth + 1,
     };
   };
+  const readLanes = async () => {
+    const pages = await boardPages(read);
+    const merged = (key) => Object.assign({}, ...pages.map((page) => page[key]));
+    const sum = (key) => pages.reduce((total, page) => total + page[key], 0);
+    return {...pages[0], places: merged("places"), jobs: merged("jobs"), buttons: Object.values(merged("buttons")), spill: sum("spill"), unlabelled: sum("unlabelled"),
+      wide: pages.some((page) => page.wide), lines: pages.map((page) => [page.shown, page.line, page.stops])};
+  };
 """
 BOARD = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => card("work/alpha") && document.querySelector("#main .queue-job") && document.querySelector("#main svg.kanban-lines .kanban-queue"), 10000))) {
+  if (!(await until(() => card("work/alpha") && document.querySelector("#main .queue-job") && document.querySelector("#main .queue-place"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
@@ -72,7 +80,8 @@ BOARD = """(async () => {@HELPERS@@READ@
   if (into > 45000) {
     await sleep(61000 - into);
   }
-  const before = read();
+  const before = await readLanes();
+  await sleep(800);
   const why = card("work/alpha").querySelector(".queue-why");
   why.scrollIntoView({block: "center"});
   why.focus();
@@ -102,28 +111,28 @@ LAYERS = """(async () => {@HELPERS@@READ@
   chip("line").click();
   await until(() => !document.querySelector("#main .queue-place"), 4000);
   await sleep(1200);
-  return {closed, off: read()};
+  return {closed, off: await readLanes()};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
   if (!(await until(() => card("work/alpha") && chip("line"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
-  const kept = read();
+  const kept = await readLanes();
   await openTaskMenu("task-filter", "view");
   chip("jobs").click();
   await until(() => document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
   await until(() => document.querySelector("#main .queue-place"), 4000);
   await sleep(1200);
-  return {kept, back: read()};
+  return {kept, back: await readLanes()};
 })()"""
 ORDER_ONLY = """(async () => {@HELPERS@@READ@
   if (!(await until(() => card("work/alpha") && document.querySelector("#main .queue-place") && document.getElementById("kanban-queue-order"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
-  return read();
+  return readLanes();
 })()"""
 
 
@@ -170,16 +179,27 @@ class TestQueueOverlay(HubCase):
     def check_fit(self, read: dict) -> None:
         self.assertEqual((read["unlabelled"], read["spill"], read["wide"]), (0, 0, False), read)
 
+    def check_lines(self, read: dict, order: list[str]) -> None:
+        """Args:
+            read: a readLanes() result, one [shown tasks, line, stops] per lane page (decision 6a49bc23).
+            order: the queue order the line follows.
+        """
+        self.assertEqual(sorted({task for shown, _, _ in read["lines"] for task in shown if task in order}), sorted(order), read["lines"])
+        for shown, line, stops in read["lines"]:
+            on_page = [task for task in order if task in shown]
+            wanted = (" ".join(on_page), True) if len(on_page) > 1 else (None, False)
+            self.assertEqual((line, stops), wanted, read["lines"])
+
     def check_full(self, read: dict) -> None:
         self.assertEqual(read["places"], {task: [str(place), f"Queue stop {place} of 4"] for place, task in enumerate(LINE_ORDER, 1)})
-        self.assertEqual((read["line"], read["stops"]), (" ".join(LINE_ORDER), True), read)
+        self.check_lines(read, LINE_ORDER)
         self.assertEqual(read["jobs"], jobs_shown())
         self.assertEqual((read["legend"], read["order"]), ([["line", "true"], ["jobs", "true"]], None))
         self.assertEqual(sorted(read["buttons"]), sorted([job, f"Why here: {job}", 0, True] for job in [row["id"] for row in ROWS] * 2))
         self.check_fit(read)
 
     def check_off(self, read: dict) -> None:
-        self.assertEqual((read["places"], read["line"], read["jobs"], read["buttons"]), ({}, None, {}, []), read)
+        self.assertEqual((read["places"], [line for _, line, _ in read["lines"]], read["jobs"], read["buttons"]), ({}, [None] * len(read["lines"]), {}, []), read)
         self.assertEqual(read["legend"], [["line", "false"], ["jobs", "false"]])
         self.check_fit(read)
 
@@ -215,7 +235,8 @@ class TestQueueOverlay(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", read, read)
                 self.assertEqual(read["places"], {task: [str(place), f"Queue stop {place} of 4"] for place, task in enumerate(HUB_ORDER, 1)})
-                self.assertEqual((read["line"], read["stops"], read["jobs"], read["buttons"]), (" ".join(HUB_ORDER), True, {}, []), read)
+                self.check_lines(read, HUB_ORDER)
+                self.assertEqual((read["jobs"], read["buttons"]), ({}, []), read)
                 self.assertEqual((read["legend"], read["order"]), ([["line", "true"], ["jobs", "true"]], "Queue order only"))
                 self.check_fit(read)
 

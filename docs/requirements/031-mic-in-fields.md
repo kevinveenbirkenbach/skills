@@ -59,35 +59,35 @@ flowchart TD
 
 ### One-line fields
 
-- [ ] A DOM scan finds every mic of a one-line field inside the same frame
+- [x] A DOM scan finds every mic of a one-line field inside the same frame
       element as its field, as its last child.
-- [ ] Per one-line field the mic segment's top and bottom equal the field
+- [x] Per one-line field the mic segment's top and bottom equal the field
       frame's inner edges (within 1 px), its right edge the frame's inner
       right edge, and a 1 px divider sits between text and mic.
-- [ ] Typed text never runs under the mic segment (text box right edge
+- [x] Typed text never runs under the mic segment (text box right edge
       left of the divider).
 
 ### Textareas
 
-- [ ] Every textarea with a mic sits in a frame with a footer row below it,
+- [x] Every textarea with a mic sits in a frame with a footer row below it,
       divided by a 1 px line; the mic is the footer's last child.
-- [ ] The radio composer's footer holds Record on the left and the mic on
-      the right (025).
-- [ ] Resizing the textarea by its handle keeps the footer attached and the
+- [ ] ~~The radio composer's footer holds Record on the left and the mic on
+      the right (025).~~ superseded by 129 (operator pick 2026-12-09)
+- [x] Resizing the textarea by its handle keeps the footer attached and the
       mic visible.
 
 ### States
 
-- [ ] Recording shows the recording look on the segment or footer button;
+- [x] Recording shows the recording look on the segment or footer button;
       focus in the field draws one ring around the whole frame.
-- [ ] `grep -nE "micButton\(" orchestrator/templates/*.js` finds no caller
+- [x] `grep -nE "micButton\(" orchestrator/templates/*.js` finds no caller
       outside `page-mic.js` that inserts the button itself.
 
 ### Tests
 
-- [ ] Unit: the helper builds the one-line frame and the footer frame and
+- [x] Unit: the helper builds the one-line frame and the footer frame and
       keeps the button state.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the scans and geometry probes on Stream, Match, radio, agent
+- [x] Integration: n/a: no server change.
+- [x] E2E: the scans and geometry probes on Stream, Match, radio, agent
       page, Controls and the command line at 1920, 1366 and 390;
       screenshots.

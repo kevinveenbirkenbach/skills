@@ -7,7 +7,7 @@ import time
 import unittest
 from unittest import mock
 
-from hub_support import ASK, CLIENT, HOOK, signing
+from hub_support import ASK, HOOK, HOOK_ONCE, signing
 from kvb_orchestrator import batches, skill_scripts
 from kvb_orchestrator.asking import TERMINAL
 from kvb_orchestrator.denying import LAPSED
@@ -143,7 +143,7 @@ class TestExpiredRelease(MatchCase):
         ask = self.lapsed_ask({**ASK, "call_key": key})
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json")]
         event = {**HOOK, "hook_event_name": "PostToolUse", "tool_use_id": "toolu_01Ran", "tool_response": {"stdout": ""}}
-        done = subprocess.run([sys.executable, str(CLIENT), "--port", str(self.port), "--timeout", "5", *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", "5", *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual((done.returncode, done.stdout), (0, ""), done.stderr)
         self.assertEqual(self.httpd.hub.asks.get(ask)["status"], TERMINAL)
 

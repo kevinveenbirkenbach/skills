@@ -11,6 +11,7 @@ from pathlib import Path
 import hub_support  # noqa: F401
 import sessions as client
 from kvb_orchestrator.presence import SNAPSHOT_STALE, presence, read_snapshot
+from kvb_orchestrator.view import named_claims
 
 NOW = 1_800_000_000.0
 FRESH = int((NOW - 60) * 1000)
@@ -79,6 +80,14 @@ class TestPresence(unittest.TestCase):
                 self.assertEqual(self.states({"s": entry}, {}, "day", [], []), {"s": "dead"})
 
 
+class TestClaimNames(unittest.TestCase):
+    def test_a_claim_shows_its_session_name_now_not_the_name_it_claimed_under(self):
+        claims = [claim("fe94", "infinito-nexus-core-78", NOW), claim("gone", "Old", NOW), claim("-", "Operator", None)]
+        snapshot = {"fe94": record("fe94", "idle", FRESH, "Test Refactor")}
+        self.assertEqual([row["now"] for row in named_claims(claims, snapshot)], ["Test Refactor", "Old", "Operator"])
+        self.assertEqual([row["agent"] for row in named_claims(claims, snapshot)], ["infinito-nexus-core-78", "Old", "Operator"])
+
+
 class TestSnapshot(unittest.TestCase):
     def test_the_host_client_keeps_name_status_and_whether_the_process_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -93,11 +102,12 @@ class TestSnapshot(unittest.TestCase):
             (folder / "3.json").write_text(json.dumps({"status": "idle"}), encoding="utf-8")
             (folder / "4.json").write_text("{broken", encoding="utf-8")
             (folder / "5.json").write_text(json.dumps(["s5"]), encoding="utf-8")
+            (folder / "codex-s6.json").write_text(json.dumps({**live, "sessionId": "s6", "procStart": "779", "runtime": "codex"}), encoding="utf-8")
             output = base / "agent-sessions.json"
             client.write(output, client.snapshot(folder, proc, NOW))
             kept = {"status": "busy", "statusUpdatedAt": FRESH, "name": "One"}
             self.assertEqual(json.loads(output.read_text(encoding="utf-8")), {
-                "written": NOW, "sessions": {"s1": {**kept, "running": True}, "s2": {**kept, "running": False}},
+                "written": NOW, "sessions": {"s1": {**kept, "running": True}, "s2": {**kept, "running": False}, "s6": {**kept, "runtime": "codex", "running": False}},
             })
             self.assertEqual(sorted(path.name for path in base.iterdir()), ["agent-sessions.json", "proc", "sessions"])
             self.assertEqual(client.snapshot(folder / "missing", proc, NOW), {"written": NOW, "sessions": {}})
@@ -120,6 +130,21 @@ class TestSnapshot(unittest.TestCase):
             with self.assertRaises(TypeError):
                 client.write(output, {"written": object()})
             self.assertEqual(sorted(path.name for path in base.iterdir()), ["outside.json", "proc", "sessions"])
+
+    def test_a_resumed_session_shows_its_running_record_not_the_one_it_left_behind(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            proc, folder = base / "proc", base / "sessions"
+            (proc / "2402374").mkdir(parents=True)
+            folder.mkdir()
+            (proc / "2402374" / "stat").write_text("2402374 (claude) S " + " ".join(str(n) for n in range(1, 19)) + " 777 0 0\n", encoding="utf-8")
+            live = {"sessionId": "s1", "pid": 2402374, "procStart": "777", "status": "busy", "statusUpdatedAt": FRESH, "name": "Skills"}
+            left = {**live, "pid": 36855, "procStart": "46968", "status": "idle", "statusUpdatedAt": OLD}
+            (folder / "2402374.json").write_text(json.dumps(live), encoding="utf-8")
+            (folder / "36855.json").write_text(json.dumps(left), encoding="utf-8")
+            self.assertEqual(client.snapshot(folder, proc, NOW)["sessions"], {"s1": {"status": "busy", "statusUpdatedAt": FRESH, "name": "Skills", "running": True}})
+            (proc / "2402374" / "stat").unlink()
+            self.assertEqual(client.snapshot(folder, proc, NOW)["sessions"]["s1"]["statusUpdatedAt"], FRESH)
 
     def test_running_needs_an_int_pid_and_the_same_process_start(self):
         with tempfile.TemporaryDirectory() as tmp:

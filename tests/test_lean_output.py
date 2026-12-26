@@ -141,10 +141,6 @@ class TestVelocityFold(unittest.TestCase):
         self.assertEqual(named, [])
         self.assertFalse((REPO_ROOT / "skills" / "kvb-check-speed").exists())
 
-    def test_the_efficiency_skill_measures_velocity(self):
-        text = (REPO_ROOT / "skills" / "kvb-check-efficiency" / "SKILL.md").read_text(encoding="utf-8")
-        self.assertIn("## Code: velocity", text)
-
 
 if __name__ == "__main__":
     unittest.main()

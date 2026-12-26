@@ -20,12 +20,13 @@ from kvbq_common import (
     LOG_SUFFIX,
     LOG_TEMP,
     LOGS,
-    OVERRIDE,
+    PINS,
     STORE,
     TAG,
     TEMP_SECONDS,
     fail,
     nofollow,
+    sibling,
     watch,
 )
 
@@ -88,11 +89,12 @@ def holding() -> Iterator[tuple[str, int]]:
 
 
 def living(entry: dict) -> bool:
+    kept = sibling("quarantine").kept(entry, time.time())
+    if kept is not None:
+        return kept
     if "lock" in entry:
         return held(entry["lock"])
-    return alive(entry["pid"], entry["pid_start"]) or (
-        entry["status"] == "active" and alive(entry["child"], entry["child_start"])
-    )
+    return alive(entry["pid"], entry["pid_start"]) or (entry["status"] == "active" and alive(entry["child"], entry["child_start"]))
 
 
 def prune(entries: list[dict]) -> list[dict]:
@@ -124,15 +126,16 @@ def drop_log(entry: dict) -> None:
             nofollow.unlink(watch.ROOT, log_path(name))
 
 
-def sweep_logs(entries: list[dict], now: float) -> int:
+def sweep_logs(entries: list[dict], now: float, age: float = LOG_SECONDS) -> int:
     """Args:
         entries: the queue's entries; the logs they name stay.
         now: epoch seconds.
+        age: policy.log_age_hours in seconds, LOG_SECONDS by default.
 
     Returns:
         How many logs were removed: every regular file of LOGS named
         <LOG_NAME>LOG_SUFFIX that no entry names and nobody wrote for
-        LOG_SECONDS, and every temp file of JobLog.renew() (LOG_TEMP) a
+        age, and every temp file of JobLog.renew() (LOG_TEMP) a
         killed copier left, once nobody wrote it for TEMP_SECONDS; a link
         or another kind of file stays.
     """
@@ -142,14 +145,15 @@ def sweep_logs(entries: list[dict], now: float) -> int:
     except OSError:
         return 0
     try:
-        return sum(swept(fd, file, named, now) for file in os.listdir(fd))
+        return sum(swept(fd, file, named, now, age) for file in os.listdir(fd))
     finally:
         os.close(fd)
 
 
-def swept(fd: int, file: str, named: set, now: float) -> bool:
+def swept(fd: int, file: str, named: set, now: float, age: float) -> bool:
     """Returns:
-        Whether sweep_logs() removed file of the LOGS directory fd.
+        Whether sweep_logs() removed file of the LOGS directory fd, a log
+        nobody wrote for age seconds.
     """
     name = file.removesuffix(LOG_SUFFIX)
     temp = LOG_TEMP.fullmatch(file) is not None
@@ -157,7 +161,7 @@ def swept(fd: int, file: str, named: set, now: float) -> bool:
         return False
     with contextlib.suppress(OSError):
         info = os.stat(file, dir_fd=fd, follow_symlinks=False)
-        if stat.S_ISREG(info.st_mode) and now - info.st_mtime > (TEMP_SECONDS if temp else LOG_SECONDS):
+        if stat.S_ISREG(info.st_mode) and now - info.st_mtime > (TEMP_SECONDS if temp else age):
             os.unlink(file, dir_fd=fd)
             return True
     return False
@@ -185,13 +189,14 @@ def enqueue(fields: dict) -> dict:
     """Returns:
         The entry of fields; a hold that hand_over() left for the installed
         code at most CLAIM_SECONDS before, of the same pid, session and
-        command, keeps its id, seq, enqueue time and override.
+        command, keeps its id, seq, enqueue time and PINS (override, move,
+        jump, barrier).
     """
     with store() as data:
         kept = {pid: h for pid, h in data.get(HANDOVER, {}).items() if fields["enqueued"] - h["at"] <= CLAIM_SECONDS}
         mine = kept.pop(str(fields["pid"]), None)
         if mine is not None and (mine["session"], mine["cmd"]) == (fields["session"], fields["cmd"]):
-            entry = {**fields, **{key: mine[key] for key in ("id", "seq", "enqueued", OVERRIDE) if key in mine}}
+            entry = {**fields, **{key: mine[key] for key in ("id", "seq", "enqueued", *PINS) if key in mine}}
         else:
             data["seq"] += 1
             entry = {"id": f"{fields['kind']}-{data['seq']}", "seq": data["seq"], **fields}
@@ -205,7 +210,7 @@ def hand_over(entry_id: str) -> None:
         for entry in [e for e in data["entries"] if e["id"] == entry_id]:
             data["entries"].remove(entry)
             data.setdefault(HANDOVER, {})[str(entry["pid"])] = {
-                **{key: entry[key] for key in ("id", "seq", "enqueued", "session", "cmd", OVERRIDE) if key in entry}, "at": time.time(),
+                **{key: entry[key] for key in ("id", "seq", "enqueued", "session", "cmd", *PINS) if key in entry}, "at": time.time(),
             }
 
 

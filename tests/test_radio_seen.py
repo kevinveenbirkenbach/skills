@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from radio_support import unframed
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RADIO = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
 CHANNELS = {
@@ -123,7 +125,7 @@ class TestPendingLeavesWhatSeenTook(unittest.TestCase):
             env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(root), "AGENTS_COUNCIL_CONFIG": str(base / "config.json"), "CLAUDE_CODE_SESSION_ID": "s2"}
             shown = subprocess.run([sys.executable, str(RADIO), "show"], capture_output=True, text=True, env=env, check=False, timeout=30)
             self.assertEqual(shown.returncode, 0, shown.stderr)
-            self.assertEqual([line.split(": ", 1)[1] for line in shown.stdout.splitlines()], ["after the radio mark", "after the mail mark"])
+            self.assertEqual([line.split(": ", 1)[1] for line in unframed(shown.stdout)], ["after the radio mark", "after the mail mark"])
 
 
 if __name__ == "__main__":

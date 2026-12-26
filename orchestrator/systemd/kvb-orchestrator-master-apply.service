@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator master cleanup: verify the operator signature per item, then apply exactly the picked items through their owners after a fresh plan
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/master.py --port ${KVB_ORCHESTRATOR_PORT} --jobs %h/.local/state/kvb-orchestrator/master/jobs --results %h/.local/state/kvb-orchestrator/master/results --approvers %h/.config/kvb-orchestrator/approvers.json --replay %h/.local/state/kvb-orchestrator-approvals/master.json --master %h/.claude/skills/kvb-cleanup/scripts/master.py --pkgmgr %h/.local/share/kvb-orchestrator/pkgmgr/bin/pkgmgr --skills-repo @SKILLS_REPO@
+ExecStartPost=/usr/bin/python3 -I %h/.claude/skills/kvb-cleanup/scripts/master.py plan --out %h/.local/state/kvb-orchestrator/master/plan.json --pkgmgr %h/.local/share/kvb-orchestrator/pkgmgr/bin/pkgmgr --skills-repo @SKILLS_REPO@
+TimeoutStartSec=3600

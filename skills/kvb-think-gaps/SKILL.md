@@ -1,9 +1,10 @@
 ---
 name: kvb-think-gaps
+metadata:
+  cloud: true
 description: >
-  Find and rank missing work (structural flaws, missing features); picks go
-  to kvb-create-requirement. Trigger on "was fehlt noch" or when asked
-  what to build next.
+  Find and rank missing work; picks go to kvb-create-requirement. Trigger
+  on "was fehlt noch" or what to build next.
 ---
 
 The code has defects of structure, the product has gaps of use. This skill

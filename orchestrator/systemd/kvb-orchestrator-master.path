@@ -1,0 +1,9 @@
+[Unit]
+Description=Orchestrator master cleanup: plan at once when the recycle sheet opens and asks for a plan
+
+[Path]
+PathModified=%h/.local/state/kvb-orchestrator/master/plan-request
+Unit=kvb-orchestrator-master.service
+
+[Install]
+WantedBy=default.target

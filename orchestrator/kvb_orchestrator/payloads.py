@@ -6,6 +6,7 @@ import re
 import shlex
 import stat
 
+from .foldreasons import BINARY, CHECKOUT, RULE, SIZE
 from .signed import client_module, signing
 
 sandbox_paths = client_module("sandbox_paths", {})
@@ -42,8 +43,12 @@ def named_paths(command: str, directory: str) -> list[str]:
     return found
 
 
-def refused(path: str, reason: str, size: int) -> dict:
-    return {"path": path, "state": "refused", "reason": reason, "sha256": "", "size": size, "content": ""}
+def refused(path: str, reason: str, size: int, why: str) -> dict:
+    """Args:
+        why: the reason of foldreasons.PAYLOAD_REASONS the card closes the
+            file under (241); payload_hash() binds reason, never why.
+    """
+    return {"path": path, "state": "refused", "reason": reason, "why": why, "sha256": "", "size": size, "content": ""}
 
 
 def read_payload(path: str, roots: list[str] | None) -> dict | None:
@@ -61,29 +66,29 @@ def read_payload(path: str, roots: list[str] | None) -> dict | None:
     except OSError:
         return None
     if stat.S_ISLNK(info.st_mode):
-        return refused(path, "a symlink, never followed", 0)
+        return refused(path, "a symlink, never followed", 0, CHECKOUT)
     if not stat.S_ISREG(info.st_mode):
         return None
     if not path.startswith(f"{PAYLOAD_ROOT}/") or os.path.realpath(path) != path:
-        return refused(path, f"outside {PAYLOAD_ROOT} or behind a symlinked folder", info.st_size)
+        return refused(path, f"outside {PAYLOAD_ROOT} or behind a symlinked folder", info.st_size, CHECKOUT)
     if roots is None:
-        return refused(path, "no sandbox view yet, so no file is read", info.st_size)
+        return refused(path, "no sandbox view yet, so no file is read", info.st_size, RULE)
     if sandbox_paths.denied(path, roots):
-        return refused(path, "the sandbox denies reading it", info.st_size)
+        return refused(path, "the sandbox denies reading it", info.st_size, RULE)
     if info.st_size > PAYLOAD_LIMIT:
-        return refused(path, f"{info.st_size} bytes, over the {PAYLOAD_LIMIT} bytes a card shows", info.st_size)
+        return refused(path, f"{info.st_size} bytes, over the {PAYLOAD_LIMIT} bytes a card shows", info.st_size, SIZE)
     try:
         descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError as error:
-        return refused(path, f"unreadable: {error.strerror}", info.st_size)
+        return refused(path, f"unreadable: {error.strerror}", info.st_size, CHECKOUT)
     with os.fdopen(descriptor, "rb") as handle:
         if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            return refused(path, "no regular file", info.st_size)
+            return refused(path, "no regular file", info.st_size, CHECKOUT)
         data = handle.read(PAYLOAD_LIMIT + 1)
     if len(data) > PAYLOAD_LIMIT:
-        return refused(path, f"over the {PAYLOAD_LIMIT} bytes a card shows", len(data))
+        return refused(path, f"over the {PAYLOAD_LIMIT} bytes a card shows", len(data), SIZE)
     if b"\0" in data[:BINARY_PROBE]:
-        return refused(path, "a binary file", len(data))
+        return refused(path, "a binary file", len(data), BINARY)
     return {"path": path, "state": "read", "reason": "", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "content": data.decode("utf-8", "replace")}
 
 

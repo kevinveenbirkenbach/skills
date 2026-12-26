@@ -54,7 +54,8 @@ def open_below(root: Path, path: Path, flags: int, mode: int) -> int:
 
     Returns:
       The file descriptor of a regular file with a single link; the caller
-      closes it.
+      closes it. A file opened to be read may have none: another process
+      replaced it after the open, and its old content is whole.
     """
     *dirs, name = parts_below(root, path)
     fd = directory(root, tuple(dirs), bool(flags & os.O_CREAT))
@@ -63,7 +64,8 @@ def open_below(root: Path, path: Path, flags: int, mode: int) -> int:
     finally:
         os.close(fd)
     info = os.fstat(file)
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+    links = (0, 1) if flags & os.O_ACCMODE == os.O_RDONLY else (1,)
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink not in links:
         os.close(file)
         raise OSError(errno.EINVAL, "not a regular file with a single link", str(path))
     return file

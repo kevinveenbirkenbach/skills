@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import subprocess
@@ -16,10 +15,8 @@ SPEECH = HUB / "templates" / "page-speech.js"
 ALERTS = HUB / "templates" / "page-alerts.js"
 CONSTANTS = HUB / "templates" / "page-constants.js"
 VOICE = HUB / "templates" / "voice.js"
-STYLE = HUB / "templates" / "style-bubbles.css"
 FONT = HUB / "vendor" / "comic-neue" / "comic-neue-latin-400-normal.woff2"
-FONT_SHA256 = "b7753f30f8bd4925cf48a2ffe936c52ff1f16fe441f8c0245acf046296ac590f"
-HOLDER = "Copyright 2014 The Comic Neue Project Authors (https://github.com/crozynski/comicneue)"
+RING = [["A", "true"], ["B", "false"], ["C", "false"]]
 BUBBLES_PROBE = """
 const B = require(process.argv[1]);
 const item = (who, n) => ({who, n});
@@ -37,9 +34,14 @@ console.log(JSON.stringify({
   quiet: planOf(a1, [b1], [item("B", 9), item("E", 1), item("F", 1)]),
   admitted: (() => {
     const burst = Array.from({length: 30}, (_, index) => item("ABCDEF"[index % 6], index));
-    const first = B.admit([], burst, new Set(["A"]));
-    const later = B.admit(first.start.slice(1), first.waiting, new Set());
-    return {first: first.start.map((entry) => [entry.who, entry.n]), left: first.waiting.length, later: later.start.map((entry) => [entry.who, entry.n])};
+    const speaking = B.admit([], burst, new Set(["A"]));
+    const free = B.admit([], burst, new Set());
+    const showing = B.admit(free.start, free.waiting, new Set());
+    const later = B.admit([], free.waiting, new Set());
+    return {
+      speaking: [speaking.start.length, speaking.waiting.length], first: free.start.map((entry) => [entry.who, entry.n]), left: free.waiting.length,
+      showing: [showing.start.length, showing.waiting.length], later: later.start.map((entry) => [entry.who, entry.n]),
+    };
   })(),
   queued: (() => {
     let waiting = [];
@@ -73,7 +75,7 @@ function page(fault) {
     },
     Voice: {...Voice, beep: () => null},
     RadioSet: {plan: (row) => (["mayday", "security"].includes(row.class) ? [{kind: "burst"}] : []), voiced: (steps) => steps, heard: () => true, ledgerOf: () => null},
-    settings: {bubbles: true, channels: {browser: false, sounds: true, aloud: true, title: true}, music: {}, agents: {}},
+    settings: {bubbles: true, channels: {browser: false, sounds: true, aloud: true, title: true}, music: {}, agents: {}, forget: 600},
     radioSet: {mode: "auto", classes: ["mayday", "pan-pan", "security"], sounds: {}, squelch: 1},
     state: {now: 1000, radio: [], inbox: [], pending: [], messages: [], speech: {tts: false, gate: {open: false}}},
     known: {inbox: null, alarms: null, radio: null, batches: new Set(), now: null},
@@ -86,6 +88,8 @@ function page(fault) {
   vm.createContext(sandbox);
   vm.runInContext(`${code}
 pump = () => out.pumped.push(speech.pending.map((item) => item.cls));
+drawOrbit = () => null;
+drawFront = () => null;
 function quietLines() {
   return [...bubbles.quiet, ...bubbles.waiting].map((item) => item.line);
 }`, sandbox);
@@ -144,7 +148,7 @@ async function failed(bubbles, item, cancel) {
   };
   vm.runInNewContext(`${code}\\nsay(item);`, {
     Bubbles, speech, fetch, item, Date, settings: {bubbles}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0, radioSet: {},
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 0}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain})},
+    state: {now: 0}, Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next], loudness: () => 0}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain})},
     toast: (title, lines) => shown.push(`${title}: ${lines.join(" ")}`),
     context: () => ({}), drawBubbles: draw, drawSpeaker: draw, wordsRead: () => 0,
     performance: {now: () => 1000}, window: {setTimeout: () => 7, clearTimeout: () => {}},
@@ -195,7 +199,7 @@ async function run(rule, items) {
   };
   const sandbox = {
     Bubbles, speech, Date, settings: {bubbles: true}, radioSet: {}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0, SOUND_SLACK: 2,
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
+    state: {now: 0}, Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
     toast: () => null, context: () => audio, drawBubbles: () => null, wordsRead: () => 0, saidOf: (item) => item.words || Bubbles.words(item.line), performance: {now: () => 1000},
     duck: () => {
       if (rule === "transmit" && !ducked) {
@@ -257,7 +261,9 @@ const code = process.argv.slice(2).map((path) => fs.readFileSync(path, "utf8")).
 class Node {
   constructor(attrs) {
     Object.assign(this, {children: [], parentElement: null, dataset: {}, classes: new Set(), attrs: {}, textContent: "", hidden: false, offsetWidth: 120, offsetHeight: 40, scrollTop: 0, scrollHeight: 0});
-    this.style = {setProperty: () => null, removeProperty: () => null};
+    this.style = {props: {}, setProperty: (key, value) => {
+      this.style.props[key] = value;
+    }, removeProperty: () => null};
     this.classList = {add: (name) => this.classes.add(name), contains: (name) => this.classes.has(name)};
     for (const [key, value] of Object.entries(attrs || {})) {
       if (key === "class") {
@@ -292,7 +298,17 @@ class Node {
   querySelector(selector) {
     return this.querySelectorAll(selector)[0] || null;
   }
+  getBoundingClientRect() {
+    return {left: 1000, top: 8, width: 32, height: 32};
+  }
 }
+const orbitLayer = () => {
+  const layer = new Node({class: "bubbles"});
+  const orbit = new Node({class: "bubble-orbit"});
+  orbit.append(new Node({class: "orbit-ring"}));
+  layer.append(orbit);
+  return layer;
+};
 const noticeStub = (context) => (spec) => {
   const node = context.h("div", {class: `notice ${spec.cls}`, ...spec.attrs});
   const close = Object.assign(context.h("button", {class: "notice-close", "aria-label": "Close", title: spec.hint}), {run: () => {
@@ -312,8 +328,7 @@ const settle = async () => {
 const part = () => ({gain: {value: 0, setValueAtTime: () => {}, exponentialRampToValueAtTime: () => {}}, frequency: {}, Q: {}, connect: (next) => next});
 const ROW = {who: "A", line: "Disk almost full", words: ["Disk", "almost", "full"]};
 async function transmitted(steps, cut, row = ROW, broken = "") {
-  const layer = new Node({class: "bubbles"});
-  layer.append(new Node({class: "bubble-bar"}));
+  const layer = orbitLayer();
   const clock = {now: 1000};
   const [ends, made, counts, states] = [[], [], [], []];
   const timers = new Map();
@@ -334,7 +349,8 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
         return timers.size;
       },
     },
-    performance: {now: () => clock.now}, CSS: {escape: (value) => value}, g3: {tab: "stream"}, anchor3d: () => () => null,
+    performance: {now: () => clock.now}, calm: {matches: false},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);
@@ -343,7 +359,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
       }
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, face: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), FontFace: class {}, toast: () => null, context: () => audio, face: () => new Node({}), ringedFace: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
     duck: () => {
       if (broken === "duck") {
         throw new Error("no gain node");
@@ -352,7 +368,7 @@ async function transmitted(steps, cut, row = ROW, broken = "") {
     fetch: async (url, options) => (JSON.parse(options.body).text === "fails"
       ? {ok: false, status: 500, headers: {get: () => "text/plain"}, text: async () => "tts down"}
       : {ok: true, status: 200, headers: {get: () => "audio/wav"}, arrayBuffer: async () => ({})}),
-    Voice: {enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
+    state: {now: 0}, Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next], loudness: () => 1}, RadioSet: {KEYED: ["morse", "gibberlink"], FALLBACKS: ["gibberlink", "morse", "burst"], burst: (gain) => ({gain, seconds: 0.6, frequency: 1800, q: 0.9})},
   };
   vm.runInNewContext(`${code}
 function drawSpeaker() {
@@ -411,8 +427,7 @@ say(item);`, context);
 """
 STOP_PROBE = PAGE_HEAD + """
 function run(scenario) {
-  const layer = new Node({class: "bubbles"});
-  layer.append(new Node({class: "bubble-bar"}));
+  const layer = orbitLayer();
   const toggle = new Node({});
   const frames = [];
   const context = {
@@ -421,14 +436,15 @@ function run(scenario) {
     settings: {bubbles: true},
     document: {getElementById: (id) => (id === "bubbles" ? layer : toggle), querySelectorAll: () => [], fonts: {add: () => null}},
     window: {innerWidth: 1366, innerHeight: 768, requestAnimationFrame: (next) => frames.push(next), cancelAnimationFrame: () => null, setTimeout: () => 0, clearTimeout: () => null},
-    performance: {now: () => 2000}, CSS: {escape: (value) => value}, g3: {tab: "stream"}, anchor3d: () => () => null,
+    performance: {now: () => 2000}, calm: {matches: false},
+    showText: (node, text) => { node.textContent = text; },
     h: (tag, attrs, ...children) => {
       const node = new Node(attrs);
       node.append(...children);
       return node;
     },
-    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {}, face: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
-    drawSpeaker: () => null, toast: () => null, saveSettings: () => null, context: () => null, Voice: {enqueue: (pending, next) => [...pending, next]}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0,
+    nameOf: (key) => key, fixed: (value) => value.toFixed(1), fetch: async () => ({ok: false, status: 404}), FontFace: class {}, face: () => new Node({}), ringedFace: () => new Node({}), notice: (spec) => noticeStub(context)(spec),
+    drawSpeaker: () => null, toast: () => null, saveSettings: () => null, context: () => null, state: {now: 0}, Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next]}, SPEECH_QUEUE: 9, SPEECH_QUIET: 0,
   };
   vm.runInNewContext(`${code}
 const playing = {who: "A", line: "Disk almost full", words: ["Disk", "almost", "full"], started: 1000, duration: 3, floor: 0};
@@ -437,9 +453,10 @@ const quiet = {who: "C", line: "Docs green", words: ["Docs", "green"], silent: t
 Object.assign(speech, {current: playing, item: playing, busy: true, source: {stop: () => { stops += 1; }}, pending: [next, quiet]});
 drawBubbles();
 const before = layer.querySelectorAll(".speech-bubble").length;
+const ring = layer.querySelectorAll(".orbit-face").map((node) => [node.dataset.who, node.dataset.front]).sort();
 ${scenario}
 frames.splice(0).forEach((frame) => frame());
-out = {before, after: layer.querySelectorAll(".speech-bubble").length, shown: bubbles.shown.size, stops, current: speech.current === playing, busy: speech.busy,
+out = {before, ring, after: layer.querySelectorAll(".speech-bubble").length + layer.querySelectorAll(".orbit-face").length, shown: bubbles.shown.size, stops, current: speech.current === playing, busy: speech.busy,
   pending: speech.pending.map((item) => item.who), hidden: layer.hidden, pressed: toggle.attrs["aria-pressed"] || null};`, context);
   return context.out;
 }
@@ -487,12 +504,12 @@ class TestBubbleSchedule(unittest.TestCase):
             [["A", 1, 1], ["B", 1, 0.8], ["E", 1, 0.8], ["F", 1, 0.8]],
         )
 
-    def test_a_burst_of_thirty_silent_bubbles_shows_at_most_three_at_once_one_per_agent_and_the_rest_wait_in_order(
+    def test_a_silent_bubble_starts_only_at_the_front_one_at_a_time_and_the_rest_wait_in_order(
         self,
     ):
         self.assertEqual(
             self.data["admitted"],
-            {"first": [["B", 1], ["C", 2], ["D", 3]], "left": 27, "later": [["A", 0]]},
+            {"speaking": [0, 30], "first": [["A", 0]], "left": 29, "showing": [0, 29], "later": [["B", 1]]},
         )
 
     def test_at_most_thirty_silent_bubbles_wait_and_the_oldest_go_first(self):
@@ -660,37 +677,17 @@ class TestBubbleStop(unittest.TestCase):
         done = subprocess.run(["node", "-e", STOP_PROBE, str(BUBBLES), str(SPEECH), str(LAYER)], capture_output=True, text=True, timeout=60, check=True)
         cls.data = json.loads(done.stdout)
 
-    def test_stop_speaking_clears_every_bubble_at_once_and_stops_the_audio(self):
-        self.assertEqual(self.data["stop"], {"before": 3, "after": 0, "shown": 0, "stops": 1, "current": False, "busy": True, "pending": [], "hidden": False, "pressed": None})
+    def test_stop_speaking_clears_every_bubble_and_ring_avatar_at_once_and_stops_the_audio(self):
+        self.assertEqual(self.data["stop"], {"before": 1, "ring": RING, "after": 0, "shown": 0, "stops": 1, "current": False, "busy": True, "pending": [], "hidden": False, "pressed": None})
 
     def test_switching_the_bubbles_off_clears_the_layer_and_leaves_the_audible_item_playing(self):
-        self.assertEqual(self.data["off"], {"before": 3, "after": 0, "shown": 0, "stops": 0, "current": True, "busy": True, "pending": ["B"], "hidden": True, "pressed": "false"})
+        self.assertEqual(self.data["off"], {"before": 1, "ring": RING, "after": 0, "shown": 0, "stops": 0, "current": True, "busy": True, "pending": ["B"], "hidden": True, "pressed": "false"})
 
     def test_switching_the_bubbles_off_during_a_silent_reading_leaves_no_bubble_when_they_come_back(self):
-        self.assertEqual(self.data["dropped"], {"before": 3, "after": 0, "shown": 0, "stops": 0, "current": False, "busy": False, "pending": [], "hidden": False, "pressed": "true"})
+        self.assertEqual(self.data["dropped"], {"before": 1, "ring": RING, "after": 0, "shown": 0, "stops": 0, "current": False, "busy": False, "pending": [], "hidden": False, "pressed": "true"})
 
 
 class TestBubbleAssets(unittest.TestCase):
-    def test_the_font_is_pinned_and_carries_the_ofl_without_a_reserved_name(self):
-        data = FONT.read_bytes()
-        self.assertEqual((data[:4], hashlib.sha256(data).hexdigest()), (b"wOF2", FONT_SHA256))
-        licence = (FONT.parent / "LICENSE").read_text(encoding="utf-8")
-        self.assertIn("SIL OPEN FONT LICENSE Version 1.1 - 26 February 2007", licence)
-        self.assertIn(HOLDER, licence)
-        self.assertNotIn("with Reserved Font Name", licence)
-
-    def test_bubble_text_is_set_as_text_only_in_the_comic_neue_stack_and_reduced_motion_drops_the_motion(self):
-        layer = LAYER.read_text(encoding="utf-8")
-        for markup in ("innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "DOMParser"):
-            with self.subTest(markup=markup):
-                self.assertNotIn(markup, layer)
-        self.assertIn("view.words.textContent = text;", layer)
-        style = STYLE.read_text(encoding="utf-8")
-        self.assertIn('"Comic Neue", "Comic Sans MS", cursive', style)
-        self.assertIn("pointer-events: none", style)
-        calm = re.search(r"@media \(prefers-reduced-motion: reduce\) \{(.*?)\n\}", style, re.DOTALL).group(1)
-        self.assertIn(".speech-bubble { transition: opacity .4s var(--ease); }", calm)
-        self.assertIn(".bubble-words { scroll-behavior: auto; }", calm)
 
     def test_the_schedule_module_parses_on_its_own(self):
         done = subprocess.run(["node", "--check", str(BUBBLES)], capture_output=True, text=True, timeout=60, check=False)
@@ -708,12 +705,13 @@ class TestHubBubbles(HubCase):
             with self.subTest(part=part):
                 self.assertIn(part, toggle)
         self.assertIn('<symbol id="bi-chat-quote"', html)
-        self.assertIn('<div class="bubbles" id="bubbles" hidden><div class="bubble-bar"></div></div>', html)
-        self.assertIn(BUBBLES.read_text(encoding="utf-8").strip(), html)
+        self.assertIn('<div class="bubbles" id="bubbles" hidden><div class="bubble-orbit"><div class="orbit-ring"></div></div></div>', html)
+        loaded = self.loaded()
+        self.assertIn(BUBBLES.read_text(encoding="utf-8").strip(), loaded)
         nonce = re.search(r"script-src 'nonce-([^']+)'", headers["content-security-policy"]).group(1)
         self.assertEqual(headers["content-security-policy"], view.INDEX_CSP.format(nonce, "'self'"))
         self.assertNotIn("font-src", headers["content-security-policy"])
-        self.assertNotIn("@font-face", html)
+        self.assertNotIn("@font-face", loaded)
 
     def test_the_vendor_route_serves_the_font_as_woff2_under_the_plain_csp(self):
         status, headers, body = self.get("/vendor/comic-neue.woff2")

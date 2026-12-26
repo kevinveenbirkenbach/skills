@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import hub_e2e_kit as base
 import test_field_attachments_e2e as attached
 from kvb_orchestrator import skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-095-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-095-shots")))
 SIZES = ((1366, 768), (390, 844))
 TOUCH = 640
 CELLS = ["switch", "spacer", "attach", "answer-recall", "mic", "send"]
@@ -29,14 +30,11 @@ KIT = """
   const openAgentBox = async () => {
     location.hash = "#stream";
     await streamShowsAll();
-    const links = await until(() => {
-      const found = all("#main button.agent-link").filter(shown);
-      return found.length ? found : null;
-    }, 10000);
-    if (!links) {
+    const links = () => all("#main button.agent-link").filter(shown);
+    if (!(await until(() => links().length, 10000))) {
       return null;
     }
-    (links.find((node) => text(node) === "Stage") || links[0]).click();
+    ((await untilPaged(() => links().find((node) => text(node) === "Stage"), 10000)) || links()[0]).click();
     return until(() => document.getElementById("popup").open && box(), 4000);
   };
 """

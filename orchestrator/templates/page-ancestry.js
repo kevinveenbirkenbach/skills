@@ -1,13 +1,42 @@
   const gateStage = {items: [], drag: null};
   const DRAG_SLOP = 6;
   const AGENT_R = {dot: 9, face: 13};
+  const ANCESTRY_PIN = "ancestry";
+
+  function drawGates() {
+    drawArtifacts();
+    for (const [key, tile] of homeView.tiles) {
+      const index = homeIndex(key);
+      if (tile.dataset.kind === ANCESTRY_PIN && tile.isConnected && index >= 0) {
+        homeFill(tile, homePins()[index], index, homePins().length);
+      }
+    }
+  }
+
+  /**
+   * @param {Element} node the repository card of the Tree a right-click hit, marked data-ancestry.
+   * @param {string} path the repository's path, its data-ancestry.
+   * @returns {Object[]} the one context menu entry of the card: "Pin to Home › Branch graph", or "Unpin from Home ›
+   * Branch graph" while that tile is on Home, run through homePress() as every Pin to Home entry; none for a path
+   * whose pin id runs past Panels.ID.
+   */
+  function ancestryPinItems(node, path) {
+    const id = Panels.token(path);
+    const entry = id ? Panels.lookup(ANCESTRY_PIN, id) : null;
+    if (!entry) {
+      return [];
+    }
+    const pinned = Panels.has(homePins(), ANCESTRY_PIN, id);
+    return [{label: `${pinned ? "Unpin from Home" : "Pin to Home"} › Branch graph`, hint: pinned ? "on Home now: a click unpins the branch graph" : "the branch graph of this repository as a Home tile; drag a branch onto another there to stage a parent edge",
+      run: () => homePress(ANCESTRY_PIN, id, entry.title)}];
+  }
 
   function stageGate(key, change) {
     gateStage.items = gateStage.items.filter((item) => item.key !== key);
     if (change) {
       gateStage.items.push({key, ...change});
     }
-    drawArtifacts();
+    drawGates();
   }
 
   function stageParent(repo, branch, parent, drop) {
@@ -69,7 +98,7 @@
       iconBtn("bi-check2-all", "Apply", "btn small", applyGates, `Apply ${count} gate changes with one passkey signature`), counter(count),
       iconBtn("bi-x-circle", "Discard", "btn small ghost", () => {
         gateStage.items = [];
-        drawArtifacts();
+        drawGates();
       }, "Discard the staged gate changes"));
   }
 
@@ -78,7 +107,7 @@
     if (!items.length) {
       return;
     }
-    const signed = await proofFor(items, "Apply");
+    const signed = await proofFor(items, "Apply", undefined, gateStage.items.map((item) => SignItems.items.gate(item.argv)));
     if (signed === null) {
       return;
     }
@@ -89,7 +118,7 @@
     }
     gateStage.items = [];
     toast("Gates: signed", [`${items.length} → runner`], true);
-    drawArtifacts();
+    drawGates();
     window.setTimeout(fetchTree, 3000);
   }
 
@@ -98,7 +127,7 @@
     const svg = s("svg", {viewBox: `0 0 ${width} ${plan.height}`, width, height: plan.height, class: "chart ancestry", role: "group", "aria-label": label});
     const curve = (link) => `M${fixed(link.x1)},${fixed(link.y1)} C${fixed(link.x1)},${fixed((link.y1 + link.y2) / 2)} ${fixed(link.x2)},${fixed((link.y1 + link.y2) / 2)} ${fixed(link.x2)},${fixed(link.y2)}`;
     svg.append(s("g", {}, plan.links.map((link) => mark.edge(link, curve(link)))), s("g", {}, plan.nodes.map((node) => mark.node(node))));
-    return h("div", {class: "ancestry-frame", "data-item": mark.item || null}, svg);
+    return h("div", {class: mark.scrolls ? "ancestry-frame data-scroll" : "ancestry-frame", "data-item": mark.item || null}, svg);
   }
 
   function branchAncestry(repo) {
@@ -147,7 +176,7 @@
 
   function agentAncestry(root) {
     const flat = spawnFlat(root);
-    const plan = Ancestry.layout(flat.map(({entry}) => ({id: entry.id, label: entry.label, kind: entry.kind})), flat.filter(({parent}) => parent).map(({entry, parent}) => ({child: entry.id, parent: parent.id, source: "recorded"})));
+    const plan = Ancestry.layout(flat.map(({entry}) => ({id: entry.id, label: entry.label, kind: entry.kind, cloud: entry.node && entry.node.cloud ? entry.node : null})), flat.filter(({parent}) => parent).map(({entry, parent}) => ({child: entry.id, parent: parent.id, source: "recorded"})));
     const open = (node) => {
       const found = flat.find(({entry}) => entry.id === node.id);
       if (found && found.entry.kind === "twig") {
@@ -157,21 +186,24 @@
       }
     };
     return ancestryChart(plan, "Ancestry: operator, chair, sessions, subagents", {
+      scrolls: plan.nodes.some((node) => node.cloud),
       edge: (link, d) => s("path", {class: "ancestry-edge", d, "data-child": link.child, "data-parent": link.parent}),
       node: (node) => {
         const faced = look.faces && Object.hasOwn(TOP, node.kind);
         const r = faced ? AGENT_R.face : AGENT_R.dot;
+        const kind = node.cloud ? kindOf(node.cloud) : NODE_KINDS[node.kind] || "Subagent";
         return s("g", {
-          class: `node ancestry-node k-${node.kind}`, transform: `translate(${fixed(node.x)} ${fixed(node.y)})`, tabindex: 0, role: "button", "aria-label": node.label,
-          "data-agent": node.id, "data-kind": node.kind, "data-generation": node.generation, "data-face": faced ? node.id : null,
+          class: `node ancestry-node k-${node.kind}${node.cloud ? " k-cloud" : ""}`, transform: `translate(${fixed(node.x)} ${fixed(node.y)})`, tabindex: 0, role: "button", "aria-label": node.cloud ? `${node.label}, ${kind}` : node.label,
+          "data-state": node.cloud ? CloudBoard.stateOf(node.cloud.cloud) : null, "data-agent": node.id, "data-kind": node.kind, "data-generation": node.generation, "data-face": faced ? node.id : null,
           on: {click: () => open(node), keydown: (event) => {
             if (event.key === "Enter" || event.key === " ") {
               event.preventDefault();
               open(node);
             }
           }},
-        }, s("title", {}, `${node.label} · ${NODE_KINDS[node.kind] || "Subagent"}`), s("circle", {r}),
-        faced ? s("g", {class: "face-art", transform: `translate(${-r} ${-r}) scale(${(2 * r) / Faces.SIZE})`}, faceParts(node.id)) : null,
+        }, s("title", {}, `${node.label} · ${kind}`), s("circle", {r}),
+        node.cloud ? cloudSign(r) : null,
+        faced ? nodeFace(node.id, r) : null,
         s("text", {class: "label", y: r + 17, "text-anchor": "middle"}, short(node.label).slice(0, 24)));
       },
     });

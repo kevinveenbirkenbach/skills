@@ -61,9 +61,9 @@ flowchart TD
 
 ### Card
 
-- [ ] A marked row's card is greyed with the RUNNING or QUEUED stamp and
+- [x] A marked row's card is greyed with the RUNNING or QUEUED stamp and
       "in CLI", and Release refuses it.
-- [ ] After a failed pasted command the card is back ungreyed; a failed
+- [x] After a failed pasted command the card is back ungreyed; a failed
       `operator.py run` stops the row and calls its agent as before
       (operator decision 2026-11-30); after a successful run the card is
       gone.
@@ -76,4 +76,4 @@ flowchart TD
 - Integration:
   - [x] A mark in the register shows as the stamp in `/api/match`.
 - E2E:
-  - [ ] The stamped card at 1920 and 390 and its refused release.
+  - [x] The stamped card at 1920 and 390 and its refused release.

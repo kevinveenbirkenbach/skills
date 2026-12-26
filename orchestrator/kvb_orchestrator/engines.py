@@ -16,16 +16,22 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .council import HUMAN
-from .errors import EngineError, ToolError, Unavailable
+from .errors import EngineError, Held, ToolError, Unavailable
 from .fields import TEXT_LIMIT, bounded, decode, expect
 from .phrasing import PROCEDURE_LINES, SPEECH_LIMIT, SPOKEN_LINE, phrase
 from .records import digest, read_json
 from .skill_scripts import SAFE_PATH
+from .speechgate import CGROUP, memory_room
 from .speechservice import Service
 
 MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,127}")
 SPEAKER_LIMIT = 10000
 TTS_TIMEOUT = 120
+TTS_CORES = 2
+TTS_WAIT = 30
+TTS_ROOM = 1 << 30
+LOWEST = ("/usr/bin/nice", "-n", "19")
+TASKSET = "/usr/bin/taskset"
 TTS_KEEP = 200
 WORD_CACHE = "word-"
 STT_RATE = 16000
@@ -47,6 +53,15 @@ PLACEHOLDERS = frozenset({0, 0xFFFFFFFF})
 PITCH = (550, 850)
 GIBBERLINK = ("AUDIBLE_NORMAL", "AUDIBLE_FAST", "AUDIBLE_FASTEST", "DT_FASTEST")
 PANS = (-0.8, -0.4, 0.0, 0.4, 0.8)
+
+
+def spare_cores(count: int) -> str:
+    """Returns:
+        The highest count cores this process may run on, as a taskset list:
+        onnxruntime in Piper starts a thread per host core, which held 4 cores
+        per line (2026-12-03), and the queue grants jobs the lowest cores.
+    """
+    return ",".join(str(core) for core in sorted(os.sched_getaffinity(0))[-count:])
 
 
 def voice_models(folder: Path) -> list[Path]:
@@ -323,7 +338,9 @@ class Speech:
                 one; it raises to hold the render back.
 
         Returns:
-            The WAV of the line, from the cache when rendered before.
+            The WAV of the line, from the cache when rendered before; Held
+            late for a line that waited TTS_WAIT seconds for the one before
+            it, which nobody needs to hear any more (431).
         """
         gap = self.output_gap()
         if gap:
@@ -340,13 +357,17 @@ class Speech:
             raise ToolError(f"text must be 1 to {SPEECH_LIMIT} printable characters")
         key = digest(f"{voice}\n{line}")
         target = self.cache / f"{WORD_CACHE if line in PROCEDURE_LINES else ''}{key}.wav"
-        with self.speaking:
+        if not self.speaking.acquire(timeout=TTS_WAIT):
+            raise Held("late")
+        try:
             if not target.is_file():
                 admit(line)
                 self.render(voice, line, target)
                 self.trim()
             os.utime(target)
             return target.read_bytes()
+        finally:
+            self.speaking.release()
 
     def render(self, voice: str, line: str, target: Path) -> None:
         partial = self.cache / f".{target.stem}-{secrets.token_hex(4)}.wav"
@@ -365,9 +386,12 @@ class Speech:
             partial.unlink(missing_ok=True)
 
     def piper(self, voice: str, line: str, partial: Path) -> None:
+        room = memory_room(CGROUP)
+        if room is not None and room < TTS_ROOM:
+            raise Held("memory")
         model, speaker = self.voices[voice]
         onnx = self.engines.voices / f"{model}.onnx"
-        command = [str(self.engines.piper), "--model", str(onnx), "--config", f"{onnx}.json", "--output-file", str(partial)]
+        command = [*LOWEST, TASKSET, "-c", spare_cores(TTS_CORES), str(self.engines.piper), "--model", str(onnx), "--config", f"{onnx}.json", "--output-file", str(partial)]
         command += [] if speaker is None else ["--speaker", str(speaker)]
         try:
             done = subprocess.run(

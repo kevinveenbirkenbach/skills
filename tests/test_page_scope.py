@@ -8,19 +8,33 @@ import unittest
 from collections import defaultdict
 from pathlib import Path
 
-TEMPLATES = Path(__file__).resolve().parent.parent / "orchestrator" / "templates"
+from hub_support import HUB
+from kvb_orchestrator.bundles import built
+from kvb_orchestrator.hub import environment
+
+TEMPLATES = HUB / "templates"
 INCLUDE = re.compile(r'\{% include "([^"]+\.js)" %\}')
+NESTED = re.compile(r'\{% include "([^"]+\.j2)" %\}')
 DECLARED = re.compile(r"^  (?:async\s+)?(?:function\s*\*?\s*([A-Za-z_$][\w$]*)|(?:const|let|var|class)\s+([A-Za-z_$][\w$]*))", re.MULTILINE)
-OPENING = '(() => {\n  "use strict";'
+OPENING = '(async () => {\n  "use strict";'
 CLOSING = "})();"
+
+
+def expanded(templates: Path, source: str) -> str:
+    """Returns:
+        The text of the source template with every template it includes, at
+        any depth, in place of its include tag.
+    """
+    return NESTED.sub(lambda tag: expanded(templates, tag.group(1)), (templates / source).read_text(encoding="utf-8"))
 
 
 def page_block(templates: Path) -> str:
     """Returns:
-        The shared page script of index.html.j2, from its opening arrow to
-        its closing call, with the include tags still in place.
+        The shared page script of app.js.j2, its nested templates expanded,
+        from its opening arrow to its closing call, with the include tags of
+        its parts still in place.
     """
-    page = (templates / "index.html.j2").read_text(encoding="utf-8")
+    page = expanded(templates, "app.js.j2")
     start = page.index(OPENING)
     return page[start : page.index(CLOSING, start) + len(CLOSING)]
 
@@ -38,7 +52,7 @@ def clashes(templates: Path) -> dict[str, list[str]]:
 
 
 def assembled(templates: Path) -> str:
-    return INCLUDE.sub(lambda match: (templates / match.group(1)).read_text(encoding="utf-8"), page_block(templates))
+    return built(environment(templates)).js.body.decode("utf-8")
 
 
 def parse_error(script: str) -> str:
@@ -60,15 +74,16 @@ class TestPageScope(unittest.TestCase):
     def test_the_assembled_page_script_parses(self):
         self.assertEqual(parse_error(assembled(TEMPLATES)), "")
 
-    def test_a_clash_between_two_page_files_is_caught(self):
-        with tempfile.TemporaryDirectory() as scratch:
-            copy = Path(scratch)
-            shutil.copytree(TEMPLATES, copy, dirs_exist_ok=True)
-            firewall = copy / "page-firewall.js"
-            firewall.write_text(firewall.read_text(encoding="utf-8") + "\n  const pickOf = (key) => key;\n", encoding="utf-8")
-            self.assertEqual(clashes(copy), {"pickOf": ["page-firewall.js", "page-popup.js"]})
-            if shutil.which("node"):
-                self.assertIn("'pickOf' has already been declared", parse_error(assembled(copy)))
+    def test_a_clash_between_two_page_files_is_caught_also_behind_a_nested_template(self):
+        for planted in ("page-firewall.js", "harbour/galaxy/overlay.js"):
+            with self.subTest(planted=planted), tempfile.TemporaryDirectory() as scratch:
+                copy = Path(scratch)
+                shutil.copytree(TEMPLATES, copy, dirs_exist_ok=True)
+                part = copy / planted
+                part.write_text(part.read_text(encoding="utf-8") + "\n  const pickOf = (key) => key;\n", encoding="utf-8")
+                self.assertEqual(clashes(copy), {"pickOf": [planted, "page-popup.js"]})
+                if shutil.which("node"):
+                    self.assertIn("'pickOf' has already been declared", parse_error(assembled(copy)))
 
 
 if __name__ == "__main__":

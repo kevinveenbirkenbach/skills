@@ -60,21 +60,22 @@ const KanbanMarks = (() => {
   }
 
   function hubMark(row, runner, now) {
-    if (!runner || runner.task !== row.task) {
+    const own = (runner || []).find((job) => job.task === row.task);
+    if (!own) {
       return null;
     }
-    const shown = head(runner.command) || runner.job;
-    return {text: shown, hint: `${row.task}: the hub runs ${runner.job} for ${span(now - runner.started)}: ${runner.command || runner.job}`, at: runner.started};
+    const shown = head(own.command) || own.job;
+    return {text: shown, hint: `${row.task}: the hub runs ${own.job} for ${span(now - own.started)}: ${own.command || own.job}`, at: own.started};
   }
 
   /**
    * @param row - a card's task row: task, worker and roles.
    * @param sources - {now, tasks, beats, runner}: now the hub's epoch seconds; tasks the hub's task rows, whose queue
-   * rows are the entries of queue.json; beats the hub's {agent: epoch of its latest heartbeat}; runner the hub job
-   * runner-job.json names, {job, task, started, command}, or null.
+   * rows are the entries of queue.json; beats the hub's {agent: epoch of its latest heartbeat}; runner the hub jobs
+   * the runner-jobs markers name, each {job, task, started, command}, several side by side (requirement 279).
    * @returns the card's marks in MARKS order, each {key, icon, text, hint, at}: queue while a queue job of the
    * task or the queue card's own job runs (its kind and runtime), agent while the task's worker or an R beat within
-   * BEAT_S (the freshest of them and how long ago), hub while runner-job.json names the task (the command's head).
+   * BEAT_S (the freshest of them and how long ago), hub while a runner-jobs marker names the task (the command's head).
    */
   function marks(row, sources) {
     const found = {queue: queueMark(row, sources.tasks, sources.now), agent: agentMark(row, sources.beats, sources.now), hub: hubMark(row, sources.runner, sources.now)};

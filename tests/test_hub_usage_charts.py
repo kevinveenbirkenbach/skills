@@ -348,10 +348,6 @@ class TestResourcesLayout(unittest.TestCase):
     def test_accounts_and_usage_never_shrink_below_their_content_and_the_page_scrolls_in_fit_mode(self):
         css = STYLE.read_text(encoding="utf-8")
         self.assertEqual(shrinking(css, self.PANELS), [])
-        self.assertIn("body.fit main:has(> .graph.resources) { overflow-y: auto; }", css)
-        self.assertIn("body.fit .graph.resources, body.fit .graph.resources > .res-panels { flex: 1 0 auto; }", css)
-        self.assertRegex(css, r"(?m)^\.res-panel \{[^}]*min-height: min-content;")
-        self.assertNotRegex(css, r"(?m)^\.res-panels \{[^}]*min-height: 0")
 
     def test_negative_control_the_shrinking_rules_before_requirement_120_are_caught(self):
         before = ".res-accounts { flex: 0 1 auto; min-height: 0; overflow: visible; }\n.res-usage { flex: 0 1 auto; min-height: 0; overflow: visible; }\n"

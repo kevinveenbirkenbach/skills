@@ -2,6 +2,229 @@
   clip-path: circle(50%);
 }
 
+.face-art .human-back,
+.face-art .human-circle {
+  stroke: none;
+}
+
+.face-art .human-initials {
+  font: 700 14px/1 system-ui, sans-serif;
+  letter-spacing: 0.02em;
+  fill: #282b2b;
+}
+
+.face-art .human-initials[data-ink="light"] {
+  fill: #f6ecda;
+}
+
+.gh-board-card .gh-author {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.principal-belt {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-block: 0.4rem;
+}
+
+.principal-belt-mark {
+  display: inline-flex;
+  flex: none;
+}
+
+.operator-avatar {
+  display: inline-flex;
+  align-items: center;
+  margin-inline-start: 0.5rem;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+
+.account-connections {
+  --focus-reach: 5px;
+
+  margin: calc(-1 * var(--focus-reach));
+  padding: var(--focus-reach);
+}
+
+.account-services {
+  display: grid;
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.account-service {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: var(--control-h, 2.25rem);
+  padding: 0.55rem 0.7rem;
+}
+
+.account-service + .account-service {
+  border-top: 1px solid var(--line);
+}
+
+.account-service-text {
+  display: grid;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.account-service-text .connection-state {
+  overflow: hidden;
+  font-size: var(--fs-sm);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-service[data-connected="true"] .connection-state {
+  color: var(--ok);
+}
+
+.account-service-next {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.account-service-open {
+  flex: none;
+  white-space: nowrap;
+}
+
+.account-host {
+  display: grid;
+  gap: 0.6rem;
+  justify-items: start;
+  margin-bottom: 0.8rem;
+}
+
+.account-host h3,
+.account-host p,
+.acct-unlinked {
+  margin: 0;
+}
+
+.account-pair {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  align-items: end;
+}
+
+.account-pin-warning,
+.acct-unlinked {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--warn);
+  border-radius: var(--radius);
+}
+
+.account-error {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+}
+
+.account-error p {
+  margin: 0 0 0.4rem;
+}
+
+.acct-sheet {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.acct-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.acct-nav h3 {
+  margin: 0;
+}
+
+.acct-error:empty {
+  display: none;
+}
+
+.acct-error {
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--bad);
+  border-radius: var(--radius);
+}
+
+.acct-error p {
+  margin: 0;
+}
+
+.account-connections .acct-form,
+.acct-choices {
+  display: grid;
+  gap: 0.6rem;
+  margin: 0;
+}
+
+.acct-label {
+  display: grid;
+  gap: 0.2rem;
+}
+
+.acct-label input.field {
+  width: 100%;
+  min-width: 0;
+}
+
+.acct-primary {
+  justify-self: stretch;
+  min-height: var(--control-h, 2.25rem);
+  font-weight: 650;
+}
+
+.acct-steps {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0;
+  padding-inline-start: 1.2rem;
+}
+
+.acct-permissions {
+  margin: 0.3rem 0 0;
+  padding-inline-start: 1rem;
+}
+
+.acct-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.acct-other {
+  justify-self: start;
+}
+
+.acct-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.operator-avatar:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+
 .person-form {
   display: grid;
   gap: 0.4rem;
@@ -17,6 +240,22 @@
   flex-wrap: wrap;
 }
 
+.identity-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-block: 0.4rem;
+}
+
+.identity-form input.field {
+  flex: 1 1 12rem;
+}
+
+.person-identities .row {
+  align-items: center;
+}
+
 .person-send textarea {
   width: 100%;
   min-height: 4rem;
@@ -24,4 +263,48 @@
 
 .matrix-note:empty {
   display: none;
+}
+
+svg .scope-ring,
+svg .node .scope-ring {
+  fill: none;
+  stroke: var(--muted);
+  stroke-width: 1.2;
+  stroke-dasharray: 2.5 2.5;
+}
+
+.scope-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border: 1.2px dashed var(--muted);
+  border-radius: 50%;
+}
+
+.principal-form, .principal-credential-form, .principal-grant-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  align-items: center;
+  margin-block: 0.4rem;
+}
+
+.principal-roles {
+  display: inline-flex;
+  gap: 0.6rem;
+}
+
+.principal-role {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.principal-creds h3 {
+  margin-block: 0.6rem 0.2rem;
+}
+
+.signing-warning {
+  color: var(--bad);
+  font-weight: 600;
 }

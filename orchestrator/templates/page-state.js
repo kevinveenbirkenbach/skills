@@ -32,19 +32,21 @@
 
   let state = withHumans(JSON.parse(document.getElementById("state").textContent));
   const KINDS = Object.entries(state.kinds);
-  const ui = {screen: "stream", views: {agents: "orbit", artifacts: "tree", tasks: "list"}, preset: DAY, asOf: null, playing: false, busy: false, offline: false, agent: null, order: null, spot: false, nightOff: new Set(), cursor: 0, selected: new Set(), snoozed: false, review: null, file: 0};
-  const filter = {view: "fuer-dich", saved: "", kinds: new Set(state.views["fuer-dich"].kinds), waiting: true, q: "", agent: "", session: "", sub: "", parts: new Set(PARTS.map(([id]) => id))};
-  const stream = {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: null, error: "", tag: ""};
-  const tree = {data: null, model: null, busy: false, q: "", open: new Set(), dom: null};
+  const ui = {screen: "stream", views: {agents: "orbit", artifacts: "tree", tasks: "list"}, preset: DAY, asOf: null, playing: false, busy: false, offline: false, agent: null, order: null, nightOff: new Set(), cursor: 0, selected: new Set(), snoozed: false, review: null, file: 0};
+  const STREAM_START = Object.keys(state.views)[0];
+  const filter = {view: STREAM_START, saved: "", kinds: new Set(state.views[STREAM_START].kinds), waiting: state.views[STREAM_START].waiting, q: "", agent: "", session: "", sub: "", parts: new Set(PARTS.map(([id]) => id))};
+  const stream = {key: null, events: [], entries: [], last: 0, sessions: {}, busy: false, again: false, dom: null, error: "", tag: "", quiet: false, rested: false};
+  const ART_LISTS = [["repos", "Repos", "bi-git"], ["branches", "Branches", "bi-diagram-2"], ["worktrees", "Worktrees", "bi-folder2-open"],
+    ["flows", "Flow", "bi-bezier2", "Flow: the branch flows of each repository, left to right; drag a branch onto another to add an edge"]];
+  const tree = {data: null, model: null, flows: null, busy: false, q: "", open: new Set(), dom: null, kind: ART_LISTS.some(([id]) => id === stored("artifacts-kind", "")) ? stored("artifacts-kind", "") : "repos"};
   const palette = {items: [], index: 0, input: null, list: null, plan: null, box: null};
-  const known = {inbox: null, alarms: null, radio: null, batches: new Set(), now: null};
+  const known = {inbox: null, alarms: null, radio: null, batches: new Set(), withdrawn: null, stopped: null, now: null};
   const motion = {current: new Map(), from: new Map(), target: new Map(), start: 0, duration: 0, frame: 0, asOf: undefined};
   const drawn = {screen: "", sig: ""};
-  const files = new Map();
   const pageMedia = new Set(state.media);
   const sky = {canvas: document.getElementById("sky"), stars: Ambience.stars(320, 7), mode: "", frame: 0};
   const music = {gain: null, filter: null, drone: [], timer: 0, tension: 0, ducked: 0};
-  const radio = {element: null, url: "", level: 0, timer: 0, playing: false, waiting: false, index: -1, pick: null, sig: "", state: "", short: "", note: "", told: null};
+  const radio = {element: null, url: "", level: 0, timer: 0, playing: false, waiting: false, index: -1, pick: null, sig: "", state: "", short: "", note: "", told: null, rejoins: [], rejoining: false};
   const speech = {pending: [], busy: false, warned: 0, current: null, source: null, loading: null, timer: 0, item: null};
   let radioSet = RadioSet.valid(stored(RadioSet.KEY, null));
   const mic = {recorder: null, button: null, field: null, busy: false, cancel: false, timer: 0, started: 0};
@@ -63,5 +65,7 @@
   let replay = 0;
   let positions = new Map();
   let inboxSig = "";
+  let inboxDrawn = [];
+  const cursorMark = {key: "", sig: ""};
   let audio = null;
   let searchTimer = 0;

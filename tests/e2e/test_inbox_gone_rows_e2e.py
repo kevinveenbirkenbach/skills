@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/inbox-gone-rows-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "inbox-gone-rows-shots")))
 WIDTHS = ((1920, 1080), (390, 844))
 GONE = "git merge --no-ff --no-verify -F msg"
 NOTICE = "already done or removed elsewhere"
@@ -125,7 +126,6 @@ class TestInboxGoneRows(HubCase):
     def test_chromium_closes_removed_rows_and_keeps_failed_ones_at_1920_and_390(self):
         self.check("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_closes_removed_rows_and_keeps_failed_ones_at_1920_and_390(self):
         self.check("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 

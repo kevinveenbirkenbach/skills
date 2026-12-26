@@ -53,27 +53,27 @@ flowchart TD
 
 ### Box
 
-- [ ] Every `.command` and every diff block in `#stream`,
+- [x] Every `.command` and every diff block in `#stream`,
       `#tasks/operator`, `#tasks/match` and `#tasks/list` lies inside one
       `.code-box` per item, whose last child is its `.code-foot`.
-- [ ] `.code-foot` holds a copy button and a `.code-eye` button carrying
+- [x] `.code-foot` holds a copy button and a `.code-eye` button carrying
       `aria-expanded`; in Stream and Waits on Operator it also holds the
       item's Grant and Deny.
 
 ### Eye
 
-- [ ] Stream and Waits on Operator: a box taller than 12 lines starts
+- [x] Stream and Waits on Operator: a box taller than 12 lines starts
       clipped (`aria-expanded="false"`); the eye shows its full height, a
       second click clips it again.
-- [ ] Match: the box starts open; the card body scrolls, the page does not.
-- [ ] Tasks: the box starts closed; the eye opens a sheet with the full code,
+- [x] Match: the box starts open; the card body scrolls, the page does not.
+- [x] Tasks: the box starts closed; the eye opens a sheet with the full code,
       Esc closes it.
-- [ ] Stream review entry: the eye loads its diff into the box; no sheet
+- [x] Stream review entry: the eye loads its diff into the box; no sheet
       opens.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: `test_hub_operator_tasks` and `test_hub_grant_mode`
+- [x] Unit: n/a: page JS.
+- [x] Integration: `test_hub_operator_tasks` and `test_hub_grant_mode`
       follow the footer.
-- [ ] E2E: the Box and Eye checks at 1920 and 390 in Chromium; screenshots.
+- [x] E2E: the Box and Eye checks at 1920 and 390 in Chromium; screenshots.

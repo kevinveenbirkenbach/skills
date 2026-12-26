@@ -55,7 +55,7 @@ flowchart TD
 
 ### Layout
 
-- [ ] At 1366 x 768 and at 390 px wide, with every panel picked, no
+- [x] At 1366 x 768 and at 390 px wide, with every panel picked, no
       panel's box overlaps another and every table stays inside its card.
 
 ### Charts
@@ -76,5 +76,5 @@ flowchart TD
   - [x] `/api/usage` carries the estimated dollars per part of each row
         and a timeline per hour or day of every group key.
 - E2E:
-  - [ ] A Resources spec checks the panel boxes for overlap at both sizes
+  - [x] A Resources spec checks the panel boxes for overlap at both sizes
         and switches through the chart types and units.

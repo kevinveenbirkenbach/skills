@@ -1,0 +1,201 @@
+[
+  {
+    "id": "gh-api-get",
+    "tool": "Bash",
+    "title": "Every read-only GitHub API call: the method fixed to GET",
+    "sentence": "gh api -X GET ‹any API path› ‹read options›",
+    "pattern": "^gh api (?:-X GET|-XGET|--method GET|--method=GET)(?: -?-?[^-Xmi\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)+(?: (?:--jq|-q) '[^']*')?$",
+    "allows": [
+      "gh api -X GET search/code -f q=foo+repo:x/y",
+      "gh api -X GET repos/x/y/pulls",
+      "gh api --method GET repos/x/y/pulls --paginate --jq '.[].number'"
+    ],
+    "refusals": [
+      {
+        "why": "another method",
+        "example": "gh api -X POST repos/x/y/issues -f title=t"
+      },
+      {
+        "why": "another method",
+        "example": "gh api --method PATCH repos/x/y -f name=z"
+      },
+      {
+        "why": "a second method after GET",
+        "example": "gh api -X GET repos/x/y -X DELETE"
+      },
+      {
+        "why": "a second method after GET",
+        "example": "gh api -X GET repos/x/y --method=PUT"
+      },
+      {
+        "why": "a request body",
+        "example": "gh api -X GET repos/x/y --input body.json"
+      },
+      {
+        "why": "a field read from a file",
+        "example": "gh api -X GET repos/x/y -F key=@secret.txt"
+      },
+      {
+        "why": "shell expansion",
+        "example": "gh api -X GET repos/x/y -{X..X} POST"
+      },
+      {
+        "why": "a chained command",
+        "example": "gh api -X GET repos/x/y && rm -rf x"
+      },
+      {
+        "why": "another host than GitHub",
+        "example": "gh api -X GET https://example.org/x"
+      },
+      {
+        "why": "a request header of its own",
+        "example": "gh api -X GET repos/x/y -HX-Own:1"
+      },
+      {
+        "why": "a filter that reads the environment",
+        "example": "gh api -X GET repos/x/y --jq 'env'"
+      }
+    ]
+  },
+  {
+    "id": "gh-view-list",
+    "tool": "Bash",
+    "title": "Every gh pr, run or issue view or list",
+    "sentence": "gh ‹pr, run or issue› ‹view or list› ‹read options›",
+    "pattern": "^gh (?:pr|run|issue) (?:view|list)(?: -?-?[^-\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)*(?: (?:--jq|-q) '[^']*')?$",
+    "allows": [
+      "gh pr view 12 --comments",
+      "gh run list --limit 5 --json status",
+      "gh issue list -R x/y --jq '.[].title'"
+    ],
+    "refusals": [
+      {
+        "why": "a write subcommand",
+        "example": "gh pr merge 12 --squash"
+      },
+      {
+        "why": "a write subcommand",
+        "example": "gh issue close 7"
+      },
+      {
+        "why": "a chained command",
+        "example": "gh pr view 12; gh pr merge 12"
+      },
+      {
+        "why": "another host than GitHub",
+        "example": "gh pr view 12 -R example.org/x/y"
+      },
+      {
+        "why": "a filter that reads the environment",
+        "example": "gh pr view 12 --json title --jq 'env'"
+      },
+      {
+        "why": "a browser window",
+        "example": "gh pr view 12 --web"
+      }
+    ]
+  },
+  {
+    "id": "git-read",
+    "tool": "Bash",
+    "title": "Every git log, show, status or diff",
+    "sentence": "git ‹log, show, status or diff› ‹any refs, paths and read options›",
+    "pattern": "^git (?:log|show|status|diff)(?: -?-?[^-oen\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)*$",
+    "allows": [
+      "git log --stat -5 main",
+      "git diff --cached src/x.py",
+      "git status --short"
+    ],
+    "refusals": [
+      {
+        "why": "an output file",
+        "example": "git diff --output=patch.diff"
+      },
+      {
+        "why": "an external diff program",
+        "example": "git diff --ext-diff"
+      },
+      {
+        "why": "a file outside the repository",
+        "example": "git diff --no-index a b"
+      },
+      {
+        "why": "a write subcommand",
+        "example": "git commit -m x"
+      }
+    ]
+  },
+  {
+    "id": "git-read-short",
+    "tool": "Bash",
+    "title": "Every git log, show, status or diff with short options",
+    "sentence": "git ‹log, show, status or diff› ‹any refs, paths and short options›",
+    "pattern": "^git (?:log|show|status|diff)(?: -?[^-\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)*$",
+    "allows": [
+      "git diff orchestrator/x.py",
+      "git log -5 -p",
+      "git show HEAD~1"
+    ],
+    "refusals": [
+      {
+        "why": "a long option such as an output file",
+        "example": "git log -p --output=x"
+      },
+      {
+        "why": "a write subcommand",
+        "example": "git push origin main"
+      }
+    ]
+  },
+  {
+    "id": "ls",
+    "tool": "Bash",
+    "title": "Every ls",
+    "sentence": "ls ‹any short options and paths›",
+    "pattern": "^ls(?: -?[^-\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@~][^\\s'\"\\\\`$;&|<>(){}\\[\\]*?!#@]*)*$",
+    "allows": [
+      "ls",
+      "ls -la docs",
+      "ls src/x"
+    ],
+    "refusals": [
+      {
+        "why": "a home path",
+        "example": "ls ~/.ssh"
+      },
+      {
+        "why": "a chained command",
+        "example": "ls; rm -rf x"
+      }
+    ]
+  },
+  {
+    "id": "cat",
+    "tool": "Bash",
+    "title": "Every cat of a visible file in the working directory",
+    "sentence": "cat ‹visible files of the working directory›",
+    "pattern": "^cat(?: [A-Za-z0-9_][A-Za-z0-9_.+=:%,-]*)+$",
+    "allows": [
+      "cat README.md",
+      "cat a.txt b.txt"
+    ],
+    "refusals": [
+      {
+        "why": "an absolute path",
+        "example": "cat /etc/passwd"
+      },
+      {
+        "why": "a hidden file",
+        "example": "cat .env"
+      },
+      {
+        "why": "a path outside the working directory",
+        "example": "cat ../x"
+      },
+      {
+        "why": "a redirect",
+        "example": "cat a > b"
+      }
+    ]
+  }
+]

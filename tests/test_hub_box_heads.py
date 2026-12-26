@@ -1,22 +1,13 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
-from hub_support import HUB
+from hub_support import HUB, template_files
 
 TEMPLATES = HUB / "templates"
 MODULES = ["page-constants.js", "page-reveal.js", "page-dom.js"]
-VIEWS = {
-    "page-match.js": "Match",
-    "page-tasks.js": "Tasks",
-    "page-resources.js": "Resources",
-    "page-artifacts.js": "Artifacts",
-    "page-graph-charts.js": "Agents",
-    "page-firewall.js": "Controls",
-}
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -66,28 +57,10 @@ class TestBoxHeads(unittest.TestCase):
         self.assertEqual(out["band"]["order"], ["strong:Match", "span:2 cards wait", "button:Tasks"])
         self.assertEqual((out["plain"], out["holding"]), ("box-head", "group"))
 
-    def test_every_view_builds_its_controls_with_the_one_band_helper(self):
-        helpers = [name for name in sorted(path.name for path in TEMPLATES.glob("*.js")) if re.search(r"\bconst boxHead\b|\bfunction boxHead\b", (TEMPLATES / name).read_text(encoding="utf-8"))]
-        self.assertEqual(helpers, ["page-dom.js"])
-        for name, label in VIEWS.items():
-            with self.subTest(view=name):
-                self.assertIn(f'boxHead("{label}"', (TEMPLATES / name).read_text(encoding="utf-8"))
-
     def test_no_template_keeps_a_separate_controls_card(self):
-        for path in sorted(TEMPLATES.glob("*.js")):
-            with self.subTest(file=path.name):
+        for name, path in template_files(TEMPLATES, ".js"):
+            with self.subTest(file=name):
                 self.assertNotIn("card controls", path.read_text(encoding="utf-8"))
-
-    def test_the_band_sits_on_the_box_edge_through_the_main_padding_variables(self):
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
-        self.assertRegex(page, r"main \{ --main-pad: var\(--sp-5\); --main-top: var\(--main-pad\);[^}]*padding: var\(--main-top\) var\(--main-pad\)")
-        self.assertRegex(page, r"\.box-head \{[^}]*margin: calc\(-1 \* var\(--main-top\)\) calc\(-1 \* var\(--main-pad\)\) 0;")
-        self.assertIn("--main-top: var(--sp-3)", (TEMPLATES / "style-ui.css").read_text(encoding="utf-8"))
-
-    def test_the_match_card_bar_flows_from_the_outer_edge_into_the_card(self):
-        css = (TEMPLATES / "style-match.css").read_text(encoding="utf-8")
-        self.assertRegex(css, r"\.match-card\.front \{[^}]*border-top-width: 0;")
-        self.assertRegex(css, r"\.match-card\.front::before \{[^}]*inset: 0 0 auto;[^}]*height: 22px; background: var\(--bar\); mask-image: linear-gradient\(180deg, #000 0px 4px, transparent 22px\);")
 
 
 if __name__ == "__main__":

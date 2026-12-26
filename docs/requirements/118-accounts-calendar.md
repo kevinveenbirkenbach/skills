@@ -68,5 +68,5 @@ flowchart TD
 - Integration:
   - n/a: the accounts endpoint already carries every field.
 - E2E:
-  - [ ] An accounts spec switches to the calendar, changes the span and
+  - [x] An accounts spec switches to the calendar, changes the span and
         checks marks and colours.

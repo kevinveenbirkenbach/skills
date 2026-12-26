@@ -16,7 +16,7 @@ from github_support import ALL_ON, Recorded, sampler, write_settings
 from hub_case import HubCase
 from kvb_orchestrator import github
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-github-inbox-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-github-inbox-shots")))
 NOW = 1_800_000_000
 PRS = ["kevinveenbirkenbach/skills#55", "kevinveenbirkenbach/infinito-nexus-core#7", "infinito-nexus/core#101"]
 TASKS = """(async () => {@HELPERS@
@@ -32,8 +32,8 @@ TASKS = """(async () => {@HELPERS@
   document.querySelector('#task-filter .funnel-pane input[data-pick="from:prs"]').click();
   await until(() => rows().length === 3, 4000);
   const prs = rows();
-  const field = document.querySelector('#main .task-toolbar input[type="search"]').value;
-  const chips = all("#main .query-chip").map(text);
+  const field = document.querySelector('#page-tools .task-toolbar input[type="search"]').value;
+  const chips = all("#page-tools .query-chip").map(text);
   const core = document.querySelector('#main .gh-row[data-github="infinito-nexus/core#101"]');
   const links = all("a", core).map((link) => [link.dataset.link || "title", link.getAttribute("href"), link.target, link.rel]);
   const skills = all("a.gh-link", document.querySelector('#main .gh-row[data-github="kevinveenbirkenbach/skills#55"]')).map((link) => link.dataset.link);

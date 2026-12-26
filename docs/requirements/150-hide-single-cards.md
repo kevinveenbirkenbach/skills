@@ -38,7 +38,7 @@ flowchart TD
 
 ### Hide
 
-- [ ] Every Match card shows an eye at its top right corner; a click hides
+- [x] Every Match card shows an eye at its top right corner; a click hides
       the card and the hidden count in the head grows by one.
 - [x] The funnel switch "Show hidden cards" brings hidden cards back,
       marked as hidden with a crossed eye.
@@ -53,5 +53,5 @@ flowchart TD
 - Integration:
   - n/a: stored per browser.
 - E2E:
-  - [ ] Eye, switch and unhide on the Match page and the Home tile at 1920
+  - [x] Eye, switch and unhide on the Match page and the Home tile at 1920
         and 390.

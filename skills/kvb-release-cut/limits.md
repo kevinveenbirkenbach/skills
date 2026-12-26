@@ -7,10 +7,36 @@
   program git would run (filters, drivers, hooks, credential helpers,
   includes, URL rewrites); clear them, never work around the refusal.
   Its git ignores `/etc/gitconfig`, and submodule state is not checked.
+- The linters medusa starts come from your PATH and are not hashed. Folders
+  of the audited repository are left out; a link you keep elsewhere to a
+  program inside it, such as in `~/.local/bin`, still counts as yours.
+- A pkgmgr below the `pin.json` minimum stops `cut.py row` before the row
+  and names the version: its update is an operator row too.
 - pkgmgr is the operator's own tool: the row shows its resolved absolute
   path, but its install, often a user-writable venv, is not hashed.
-- A push that lands between `verify` and pkgmgr's own fetch still ships;
-  only a pkgmgr `--expect-tree` option closes that window.
+- A push that lands between `verify` and pkgmgr's own fetch still ships,
+  and the row then ends with 1; only a pkgmgr `--expect-tree` option closes
+  that window.
+- The row counts only the release it was signed for: the newest `vX.Y.Z` tag
+  in the history of the attested commit plus the bump, on the one commit
+  after it, with the row's message in the tag. That commit changes only
+  files pkgmgr writes: a changelog, and in any other one the version alone.
+  Another version, message or commit ends it with 1 and is named, also when
+  it was there before the run.
+- What follows `%changelog` in a spec file is not compared, so keep its other
+  sections above. A version in a Python module counts only in an
+  `__init__.py`; from any other module the row ends with 1 after its release.
+- Where the branch takes only pull requests, the row ends with 0 once the
+  tag is out; the release commit still needs its pull request. Merge it with
+  a merge commit before the next release: a remote release tag outside the
+  history stops the row before pkgmgr, which would count on from it, and a
+  squash or rebase leaves the tag outside for good.
+- Version files ahead of the newest tag make pkgmgr cut a higher version, so
+  the row ends with 1 after that release; only a first release may start
+  from them.
 - The interpreter and node digests and the quality package root in
   `pin.json` are host-specific; a null digest refuses until it is pinned.
 - The row's `$'...'` message needs bash or zsh as the operator's shell.
+- The row never uploads a package (`--no-publish`): the repository's CI
+  publishes from the tag, and a repository without such a job publishes in
+  its own operator row.

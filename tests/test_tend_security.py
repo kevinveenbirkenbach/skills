@@ -1,0 +1,185 @@
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import shlex
+import subprocess
+import unittest
+from pathlib import Path
+from unittest import mock
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+spec = importlib.util.spec_from_file_location("tend_security", REPO_ROOT / "skills" / "kvb-ci-tend-security" / "scripts" / "tend_security.py")
+tend_security = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(tend_security)
+
+
+class TestRouting(unittest.TestCase):
+    def test_each_kind_dismisses_through_its_own_endpoint_and_field(self):
+        self.assertEqual(shlex.split(tend_security.dismiss_command("o/r", "dependabot", 3, "not_used")), ["gh", "api", "-X", "PATCH", "repos/o/r/dependabot/alerts/3", "-f", "state=dismissed", "-f", "dismissed_reason=not_used"])
+        self.assertEqual(shlex.split(tend_security.dismiss_command("o/r", "code-scanning", 4, "won't fix"))[-2:], ["-f", "dismissed_reason=won't fix"])
+        self.assertEqual(shlex.split(tend_security.dismiss_command("o/r", "secret-scanning", 5, "false_positive"))[-4:], ["-f", "state=resolved", "-f", "resolution=false_positive"])
+        for kind, reason in (("dependabot", "false positive"), ("code-scanning", "not_used"), ("secret-scanning", "revoked")):
+            with self.subTest(kind=kind), self.assertRaises(ValueError):
+                tend_security.dismiss_command("o/r", kind, 1, reason)
+
+    def test_the_dismiss_card_recommends_keeping_the_alert_open_first(self):
+        argv = tend_security.card_argv("o/r", "code-scanning", 4, "false positive", "sanitized at app.py:12", "/work")
+        options = [argv[index + 1] for index, word in enumerate(argv) if word == "--option"]
+        self.assertEqual(options, [tend_security.KEEP, "Dismiss as false positive"])
+        self.assertEqual(argv[argv.index("--recommended") + 1], tend_security.KEEP)
+        self.assertEqual(argv[argv.index("--check") + 1], "decision")
+        self.assertIn("sanitized at app.py:12", argv[argv.index("--reason") + 1])
+        with self.assertRaises(ValueError):
+            tend_security.card_argv("o/r", "code-scanning", 4, "false positive", "  ", "/work")
+
+
+class TestSecret(unittest.TestCase):
+    def test_a_failed_call_is_not_acked(self):
+        calls = []
+        answer = subprocess.CompletedProcess([], 0, "{}", "")
+        with mock.patch.object(tend_security.subprocess, "run", side_effect=lambda argv, **_: calls.append(argv) or answer), \
+                mock.patch.object(tend_security.TEND, "call", return_value=False), self.assertRaises(tend_security.Failed):
+            tend_security.cmd_secret(argparse.Namespace(repo="o/r", number=5, fp="a1b2c3d4e5f6"))
+        self.assertEqual(len(calls), 1)
+
+
+TOKEN = "ghp_" + "realAlertTokenValue0123456789abcdefAB"
+MADE = {"path": "/w/sidetree", "branch": "fix/security/dependabot-3", "origin": "new from origin/main", "slot": 2, "hook": "none", "flow": None,
+        "warnings": [f"fetch failed: https://x-access-token:{TOKEN}@github.com/o/r"]}
+
+
+def fix_args(kind: str, evidence: str) -> argparse.Namespace:
+    return argparse.Namespace(repo="o/r", kind=kind, number=3, fp="a1b2c3d4e5f6", evidence=evidence, dir="/w/clone", base="origin/main", path="/w/sidetree")
+
+
+HOOKED = subprocess.CompletedProcess([], 1, json.dumps({**MADE, "hook": "worktree-init failed (2)"}), "")
+READY = subprocess.CompletedProcess([], 0, json.dumps(MADE), "")
+OK = subprocess.CompletedProcess([], 0, "", "")
+TASK = "tend/o/r/dependabot-3"
+
+
+class TestRealAlert(unittest.TestCase):
+    def setUp(self):
+        self.rows: dict[str, dict] = {}
+
+    def fixed(self, answers: dict[str, subprocess.CompletedProcess]) -> tuple[list[tuple[list[str], str | None]], str | Exception]:
+        """Args:
+            answers: per program name (pkgmgr, rasci.py, track.py) or per
+                program and subcommand (rasci.py kr) what it answers, the
+                subcommand's entry first; every other program fails the test.
+                The register reads self.rows.
+
+        Returns:
+            (argv, cwd) per started program, and cmd_fix's output or the
+            exception it raised.
+        """
+        calls = []
+
+        def answer(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess:
+            calls.append((argv, kwargs.get("cwd")))
+            name, sub = self.step(argv)
+            found = answers.get(f"{name} {sub}", answers.get(name))
+            self.assertIsNotNone(found, argv)
+            return found
+
+        with mock.patch.object(tend_security.subprocess, "run", side_effect=answer), mock.patch.object(tend_security.REGISTER, "merged", side_effect=lambda _done: self.rows):
+            try:
+                return calls, tend_security.cmd_fix(fix_args("dependabot", "lockfile pins lib 1.2 imported by app.py:4"))
+            except tend_security.Failed as error:
+                return calls, error
+
+    def step(self, argv: list[str]) -> list[str]:
+        return [Path(argv[1]).name, argv[2]] if argv[0] == tend_security.sys.executable else argv[:2]
+
+    def steps(self, calls: list[tuple[list[str], str | None]]) -> list[list[str]]:
+        return [self.step(argv) for argv, _ in calls]
+
+    def test_a_real_alert_gets_its_sidetree_registered_blocked_then_its_open_key_result_then_running_and_then_its_ack(self):
+        calls, out = self.fixed({"pkgmgr": READY, "rasci.py": OK, "track.py": OK})
+        self.assertEqual(calls[0], (["pkgmgr", "worktree", "up", "fix/security/dependabot-3", "--base", "origin/main", "--path", "/w/sidetree", "--json"], "/w/clone"))
+        self.assertEqual(self.steps(calls), [["pkgmgr", "worktree"], ["rasci.py", "set"], ["rasci.py", "kr"], ["rasci.py", "set"], ["track.py", "ack"]])
+        row, result, running, ack = (argv[2:] for argv, _ in calls[1:])
+        self.assertEqual((row[:2], row[row.index("--status") + 1]), (["set", TASK], "blocked"))
+        self.assertLessEqual({"--branch=fix/security/dependabot-3", "--base=origin/main", "--workdir=/w/sidetree"}, set(row))
+        self.assertEqual((result[:3], len(result)), (["kr", TASK, "add"], 4))
+        self.assertEqual(running, ["set", TASK, "--status", "running"])
+        self.assertEqual(ack[:2], ["ack", "a1b2c3d4e5f6"])
+        self.assertNotIn(TOKEN, out)
+        self.assertFalse(any(argv[0] == "gh" for argv, _ in calls))
+
+    def test_an_existing_branch_whose_base_pkgmgr_ignored_is_registered_without_a_base(self):
+        calls, _ = self.fixed({"pkgmgr": subprocess.CompletedProcess([], 0, json.dumps({**MADE, "origin": "existing"}), ""), "rasci.py": OK, "track.py": OK})
+        rows = [argv for argv, _ in calls if argv[2:3] == ["set"]]
+        self.assertEqual(len(rows), 2)
+        self.assertFalse(any(word == "--base" or word.startswith("--base=") for row in rows for word in row), rows)
+
+    def test_a_failed_init_hook_registers_the_task_blocked_with_a_second_open_result_and_leaves_the_alert_unacked(self):
+        calls, out = self.fixed({"pkgmgr": HOOKED, "rasci.py": OK})
+        self.assertIsInstance(out, tend_security.Failed)
+        self.assertEqual(self.steps(calls), [["pkgmgr", "worktree"], ["rasci.py", "set"], ["rasci.py", "kr"], ["rasci.py", "kr"]])
+        row = calls[1][0]
+        self.assertEqual(row[row.index("--status") + 1], "blocked")
+        self.assertEqual(len({argv[-1] for argv, _ in calls[2:]}), 2)
+        self.assertNotIn(TOKEN, str(out))
+
+    def test_an_answer_naming_another_branch_or_path_or_no_json_at_exit_0_is_neither_registered_nor_acked(self):
+        for answer in (json.dumps({**MADE, "path": "/w/elsewhere"}), json.dumps({**MADE, "branch": "fix/security/dependabot-4"}), "worktree made"):
+            with self.subTest(answer=answer):
+                calls, out = self.fixed({"pkgmgr": subprocess.CompletedProcess([], 0, answer, "")})
+                self.assertIsInstance(out, tend_security.Failed)
+                self.assertEqual(self.steps(calls), [["pkgmgr", "worktree"]])
+
+    def test_a_refused_sidetree_or_a_failed_one_without_an_answer_is_neither_registered_nor_acked_and_hides_the_token(self):
+        for code, answer in ((2, ""), (1, ""), (2, json.dumps(MADE))):
+            with self.subTest(code=code, answer=bool(answer)):
+                refused = subprocess.CompletedProcess([], code, answer, f"Refusing: fatal: unable to access 'https://x-access-token:{TOKEN}@github.com/o/r/'\n")
+                calls, out = self.fixed({"pkgmgr": refused})
+                self.assertIsInstance(out, tend_security.Failed)
+                self.assertEqual(self.steps(calls), [["pkgmgr", "worktree"]])
+                self.assertNotIn(TOKEN, str(out))
+
+    def test_a_failed_register_leaves_the_alert_unacked(self):
+        failed = subprocess.CompletedProcess([], 2, "", "rasci: invalid task\n")
+        calls, out = self.fixed({"pkgmgr": READY, "rasci.py": failed})
+        self.assertIsInstance(out, tend_security.Failed)
+        self.assertEqual(self.steps(calls), [["pkgmgr", "worktree"], ["rasci.py", "set"]])
+
+    def test_a_register_step_failing_after_the_blocked_row_starts_nothing_after_it_so_the_task_never_runs_and_the_alert_stays_unacked(self):
+        calls, out = self.fixed({"pkgmgr": READY, "rasci.py": OK, "rasci.py kr": subprocess.CompletedProcess([], 1, "", "rasci: locked\n"), "track.py": OK})
+        self.assertIsInstance(out, tend_security.Failed)
+        self.assertEqual(self.steps(calls)[1:], [["rasci.py", "set"], ["rasci.py", "kr"]])
+
+    def test_a_rerun_whose_hook_ran_marks_the_open_hook_result_of_its_path_met_and_removes_one_of_another_path(self):
+        earlier, _ = self.fixed({"pkgmgr": HOOKED, "rasci.py": OK})
+        bar, hook = [argv[-1] for argv, _ in earlier if argv[2:3] == ["kr"]]
+        moved = hook.replace(MADE["path"], "/w/old")
+        for results, closed in (([(bar, False), (moved, False), (hook, False)], [["kr", TASK, "met", "3"], ["kr", TASK, "rm", "2"]]),
+                                ([(bar, False), (moved, True), (hook, True)], [])):
+            with self.subTest(closed=closed):
+                self.rows = {TASK: {"status": "blocked", "key_results": [{"text": text, "met": met} for text, met in results]}}
+                calls, out = self.fixed({"pkgmgr": READY, "rasci.py": OK, "track.py": OK})
+                self.assertNotIsInstance(out, tend_security.Failed)
+                self.assertEqual([argv[2:] for argv, _ in calls if argv[2:3] == ["kr"]][1:], closed)
+                self.assertEqual(self.steps(calls)[-2:], [["rasci.py", "set"], ["track.py", "ack"]])
+
+    def test_a_rerun_on_a_running_task_whose_hook_ran_never_sets_it_blocked(self):
+        for status, made, first in (("running", READY, None), ("blocked", READY, "blocked"), ("running", HOOKED, "blocked")):
+            with self.subTest(status=status, ready=made is READY):
+                self.rows = {TASK: {"status": status}}
+                calls, _ = self.fixed({"pkgmgr": made, "rasci.py": OK, "track.py": OK})
+                row = calls[1][0]
+                self.assertEqual(row[row.index("--status") + 1] if "--status" in row else None, first)
+
+    def test_a_secret_alert_and_a_real_alert_without_evidence_or_with_a_relative_path_start_nothing(self):
+        relative = argparse.Namespace(**{**vars(fix_args("dependabot", "lib 1.2 imported by app.py:4")), "path": "sidetree"})
+        with mock.patch.object(tend_security.subprocess, "run") as started:
+            for args in (fix_args("secret-scanning", "leaked in app.py:3"), fix_args("dependabot", "  "), relative):
+                with self.subTest(args=args), self.assertRaises(ValueError):
+                    tend_security.cmd_fix(args)
+        started.assert_not_called()
+
+
+if __name__ == "__main__":
+    unittest.main()

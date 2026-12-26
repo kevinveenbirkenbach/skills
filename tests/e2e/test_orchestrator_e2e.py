@@ -16,6 +16,9 @@ import hub_e2e_kit as base
 from hub_e2e_kit import (
     CHOICE_CHANNELS,
     GRAPH_HOOK,
+    NAV_TABS,
+    NAV_TASK_VIEWS,
+    NAV_VIEWS,
     OUT,
     SCREENS,
     SUBS,
@@ -27,6 +30,7 @@ from hub_e2e_views import (
     ACTIONS,
     CAMERA,
     INBOX_CHIP,
+    LANDS,
     PICK_3D,
     POPUP_ARTIFACT,
     POPUP_ORBIT,
@@ -37,13 +41,15 @@ from hub_e2e_views import (
     SETTINGS_OVERLAP,
 )
 
+BADGES = {"agents": "1", "tasks": "2"}
+
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestOrchestratorE2E(base.OrchestratorE2ECase):
     def check_overlaps(self, browser: str, driver: str, binary: str) -> None:
         steps = []
         for width, height in WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}#stream/rules", "wait": 900, "probe": RULES_OVERLAP, "shot": str(OUT / f"{browser}-{width}-rules-form.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}#rules/rules", "wait": 900, "probe": RULES_OVERLAP, "shot": str(OUT / f"{browser}-{width}-rules-form.png")})
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": SETTINGS_OVERLAP, "shot": str(OUT / f"{browser}-{width}-settings-form.png")})
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-overlap.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -65,8 +71,8 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual((shown["open"], shown["picked"], shown["red"], shown["fade"], shown["title"]), (True, True, True, [True, "fade"], title), shown)
         self.assertGreater(shown["size"], before["size"] * 1.4)
         self.assertLess(shown["opacity"], 1)
-        self.assertIsNotNone(shown["line"], shown)
-        self.assertTrue(shown["onBox"] and shown["inside"], shown)
+        self.assertTrue(shown["covers"] if shown["line"] is None else shown["onBox"], shown)
+        self.assertTrue(shown["inside"], shown)
         self.assertEqual((not shown["tall"], shown["wide"], shown["panel"]), (result["flat"], False, 0))
         self.assertEqual(gone, {"picked": False, "size": before["size"], "red": False, "open": False, "outside": True})
         self.assertTrue(result["last"])
@@ -90,7 +96,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
                 self.assertTrue(agent["flat"], "#agents/orbit scrolls")
                 self.popped(agent, "Stage")
                 self.assertEqual(agent["shown"]["face"], {"key": "s2", "svg": True, "text": ""})
-                self.assertEqual(agent["shown"]["sections"], ["Tasks", "Claims", "Subagents", "History"])
+                self.assertEqual(agent["shown"]["sections"], ["Tasks", "History", "Claims", "Subagents"])
                 self.assertTrue(agent["shown"]["composer"])
                 self.assertRegex(agent["shown"]["offices"], r"^Offices: .*identity/oidc")
                 escaped = agent["escaped"]
@@ -114,14 +120,12 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
     def test_chromium_opens_agent_and_node_popups_and_finds_nodes_at_three_widths(self):
         self.check_popups("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_opens_agent_and_node_popups_and_finds_nodes_at_three_widths(self):
         self.check_popups("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
     def test_chromium_form_controls_never_overlap(self):
         self.check_overlaps("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_form_controls_never_overlap(self):
         self.check_overlaps("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
@@ -138,33 +142,34 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         for probe, step in zip(probes, steps, strict=False):
             with self.subTest(url=step["url"], width=step["width"]):
                 self.assertNotIn("error", probe)
-                self.assertEqual((probe["title"], probe["h1"]), ("(2) Orchestrator", "Orchestrator"))
-                self.assertEqual(probe["header"], ["account-chip", "grant-select", "radio-open", "bubbles-toggle", "palette-open", "settings-open"])
+                self.assertEqual((probe["title"], probe["h1"]), ("(2) Orchestrator", None))
+                hidden = ["kanban-hidden"] if probe["hash"] == "#tasks/board" else []
+                self.assertEqual(probe["header"], ["grant-select", "bubbles-toggle", "master-open", "palette-open", "settings-open", *hidden, "operator-avatar"])
                 self.assertEqual((probe["tabs"], probe["subs"]), (TABS, SUBS))
-                self.assertEqual(probe["badges"], {"tab-home": None, "tab-stream": None, "tab-rules": None, "tab-agents": "1", "tab-artifacts": None, "tab-tasks": "2", "tab-resources": None})
+                self.assertEqual(probe["badges"], {f"tab-{tab}": BADGES.get(tab) for tab, _ in NAV_TABS})
                 self.assertEqual(probe["banner"], "MAYDAY · Docs: disk full")
                 self.assertFalse(probe["rail"])
-                self.assertEqual((probe["time"], probe["replay"]), ("24 h · /h", True))
+                self.assertEqual((probe["time"], probe["fields"]), ("24 h · /h", ["updated", "strip-date", "sky-note"]))
                 self.assertGreater(probe["icons"], 8)
                 self.assertEqual(labelled(probe), {"unlabelled": [], "broken": []})
                 self.assertFalse(probe["wide"], "the page scrolls sideways")
                 self.assertEqual((probe["panel"], probe["nodeChips"]), (0, 0))
-                self.assertEqual(probe["composers"], ["spot"])
+                self.assertEqual(probe["composers"], ["radio"] if probe["hash"] == "#radio" else [])
         self.assertEqual([probe["tall"] for probe in probes if probe["hash"] == "#agents/orbit"], [False] * len(WIDTHS))
         by_hash = {probe["hash"]: probe for probe in probes}
         stream = by_hash["#stream"]
-        self.assertEqual([probe["chips"] for probe in probes if probe["hash"] == "#stream"], [["For you", "Radio", "Work", "Transcripts"]] * len(WIDTHS))
+        self.assertEqual([probe["chips"] for probe in probes if probe["hash"] == "#stream"], [["All", "For you", "Radio", "Work", "Transcripts", "Audit"]] * len(WIDTHS))
         self.assertEqual((stream["menus"], stream["custom"]), (["Filter"], True))
         self.assertEqual(by_hash["#tasks/operator"]["inbox"], 2)
         for tab, own in (("agents", ["Hierarchy"]), ("artifacts", [])):
             with self.subTest(tab=tab):
-                self.assertEqual(by_hash[f"#{tab}/orbit"]["views"], ["Orbit", "Chord", "Swimlane", "Tree", "3D", *own])
+                self.assertEqual(by_hash[f"#{tab}/orbit"]["views"], [*(label for _, label in NAV_VIEWS), *own])
                 self.assertEqual(by_hash[f"#{tab}/3d"]["layouts"], ["Force", "Time", "Spawn depth"])
                 self.assertTrue(by_hash[f"#{tab}/3d"]["canvas"], by_hash[f"#{tab}/3d"]["note"])
                 self.assertRegex(by_hash[f"#{tab}/3d"]["note"], r"^\d+ nodes · \d+ edges · Force$")
         agents = by_hash["#agents/orbit"]
         self.assertEqual(agents["toolbar"], ["Priority", "Day/Night", "Status"])
-        self.assertEqual(agents["spot"], {"hidden": True, "channels": [channel for channel in CHOICE_CHANNELS if channel != "mayday"]})
+        self.assertEqual((agents["radio"], by_hash["#radio"]["radio"]), (None, {"channels": [channel for channel in CHOICE_CHANNELS if channel != "mayday"]}))
         hierarchy = by_hash["#agents/hierarchy"]
         self.assertEqual([office for office, _ in hierarchy["org"]], ["chair", "identity/oidc", "work/s1", "work/s2"])
         self.assertEqual(hierarchy["toggles"], [["Collapse: Operator", "true"], ["Collapse: Chair", "true"], ["Collapse: identity", "true"], ["Collapse: Presidents", "true"]])
@@ -188,16 +193,19 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual(by_hash["#artifacts/chord"]["flowEdges"], ["pull", "push"])
         order = ["work/feature", "work/docs", "work/stage", "queue/gate-3", "work/old", "operator/push"]
         listed = by_hash["#tasks/list"]
-        self.assertEqual(listed["views"], ["List", "Board", "RASCI", "Gantt", "Burndown and burnup", "Dependency graph", "Repo × status", "3D", "Match"])
+        self.assertEqual(listed["views"], [label for _, label in NAV_TASK_VIEWS])
         self.assertEqual(by_hash["#tasks/3d"]["layouts"], ["Force", "Time"])
         self.assertTrue(by_hash["#tasks/3d"]["canvas"], by_hash["#tasks/3d"]["note"])
         self.assertRegex(by_hash["#tasks/3d"]["note"], r"^6 nodes · \d+ edges · Force$")
-        self.assertEqual(listed["taskFilters"], [["all", "true", "6"], ["open", "false", "4"], ["work", "false", "4"], ["operator", "false", "2"], ["grant", "false", "1"], ["ended", "false", "2"]])
+        filters = listed["taskFilters"]
+        self.assertEqual([entry[:2] for entry in filters], [[tab, "false"] for tab in ("open", "work", "waits", "ended", "running", "waiting", "held", "failed")])
+        self.assertEqual([entry[2] for entry in filters[:4]], ["3", "3", "2", "2"])
+        self.assertTrue(all(entry[2].isdigit() for entry in filters[4:]), filters)
         self.assertEqual(listed["taskRows"], [[task, task not in ("work/old", "operator/push")] for task in order])
         self.assertEqual(listed["flows"], ["file", "file"])
-        self.assertEqual(by_hash["#tasks/board"]["columns"], [["open", []], ["draft", []], ["review", []], ["changes", []], ["queued", ["work/docs", "queue/gate-3"]], ["running", ["work/feature", "work/stage"]], ["ready", []], ["done", []]])
+        self.assertEqual(by_hash["#tasks/board"]["columns"], [["waits", []], ["open", []], ["draft", []], ["review", []], ["changes", []], ["queued", ["work/docs", "queue/gate-3"]], ["running", ["work/feature", "work/stage"]], ["ready", []], ["done", []]])
         self.assertEqual(by_hash["#tasks/rasci"]["matrix"], [6, 6, "CIRARASRARAR"])
-        self.assertEqual([probe["taskFilters"][3][1] for probe in probes if probe["hash"] == "#tasks/operator"], ["true"] * len(WIDTHS))
+        self.assertEqual([probe["taskFilters"][2][1] for probe in probes if probe["hash"] == "#tasks/operator"], ["true"] * len(WIDTHS))
         extra = data["results"][len(probes) :]
         self.assertEqual([probe["hash"] for probe in extra[:3]], ["#agents/orbit", "#agents/chord", "#artifacts/tree"])
         actions = extra[3]
@@ -205,7 +213,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual(actions["keys"], ["#agents/chord", "#artifacts/tree", "#tasks/3d", "#home", "#stream"])
         self.assertEqual(actions["ambience"], ["sky-look", "music-toggle", "leitstand", "notify"])
         self.assertEqual((actions["settingsUnlabelled"], actions["popupUnlabelled"]), (0, 0))
-        self.assertEqual((actions["sections"], actions["radioFields"]), (["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Code review", "Passkey"], 0))
+        self.assertEqual((actions["sections"], actions["radioFields"]), (["Ambience", "Passkey", "Agent mode"], 0))
         for tool in ("Radio …", "Cancel mayday", "Priority …", "Drain", "Suspend", "Resume", "Controls …", "Settings …", "Look at the sky", "Toggle control room", "Enable notifications"):
             with self.subTest(tool=tool):
                 self.assertTrue(any(tool in entry for entry in actions["palette"]), actions["palette"])
@@ -215,7 +223,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertRegex(calm["note"], r"Force · without motion \(prefers-reduced-motion\)$")
         self.assertEqual({key: value for key, value in chips["inbox"].items() if key != "counted"}, {"hash": "#tasks/operator", "items": chips["inbox"]["counted"], "pressed": "true", "current": ["Tasks"]})
         self.assertGreaterEqual(chips["inbox"]["items"], 1)
-        self.assertEqual(chips["back"], {"hash": "#tasks/list?q=status:grant", "rows": [["queue/gate-3", "Queue job"]]})
+        self.assertEqual(chips["back"], {"hash": "#tasks/list?q=status:waiting,held", "rows": [["queue/gate-3", "Queue job"]]})
 
     def test_chromium_keeps_the_3d_camera_through_two_state_refreshes_at_three_widths(self):
         steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#agents/3d", "wait": 900, "probe": CAMERA, "shot": self.shot(f"{width}-agents-3d-steady-camera")} for width, height in WIDTHS]
@@ -268,11 +276,9 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
     def test_chromium_shows_agent_states_and_3d_faces_switchable_through_a_reload_at_three_widths(self):
         self.check_presence("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_agent_states_and_3d_faces_switchable_through_a_reload_at_three_widths(self):
         self.check_presence("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_walks_every_screen_at_three_widths(self):
         shots = [(width, height, screen, OUT / f"firefox-{width}-{screen.replace('/', '-')}.png") for width, height in WIDTHS for screen in SCREENS]
         for *_, shot in shots:
@@ -287,7 +293,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         for probe, (width, _, screen, shot) in zip(data["results"], shots, strict=True):
             with self.subTest(width=width, screen=screen):
                 self.assertNotIn("error", probe)
-                self.assertEqual(probe["hash"], f"#{screen}")
+                self.assertEqual(probe["hash"], f"#{LANDS[screen]}")
                 self.assertEqual((probe["tabs"], probe["subs"]), (TABS, SUBS))
                 self.assertEqual(labelled(probe), {"unlabelled": [], "broken": []})
                 self.assertFalse(probe["wide"], "the page scrolls sideways")

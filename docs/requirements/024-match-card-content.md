@@ -59,34 +59,34 @@ flowchart TD
 
 ### Merge diff
 
-- [ ] A review of a fixture merge commit with a tree and no diff yields a
+- [x] A review of a fixture merge commit with a tree and no diff yields a
       card whose files hold the merge's changed files with their hunks.
-- [ ] The card turns stale when HEAD moves after it was added.
-- [ ] A review whose tree is missing shows "No diff shipped with this
+- [x] The card turns stale when HEAD moves after it was added.
+- [x] A review whose tree is missing shows "No diff shipped with this
       stage." plus the read error.
 
 ### Stray text
 
-- [ ] A DOM scan of the Match view and its Home tile over fixture cards of
+- [x] A DOM scan of the Match view and its Home tile over fixture cards of
       every kind finds no text node equal to "null" or "undefined".
-- [ ] A command card with reason `-` or empty has no `.match-reason`.
+- [x] A command card with reason `-` or empty has no `.match-reason`.
 
 ### Chips
 
-- [ ] A score text with ⚖️ and 🏛️ values yields eight chips in decision 3's
+- [x] A score text with ⚖️ and 🏛️ values yields eight chips in decision 3's
       order; one without them yields no empty ⚖️ or 🏛️ chip.
 
 ### Count
 
-- [ ] With fixture state holding three operator rows that are no Match card
+- [x] With fixture state holding three operator rows that are no Match card
       and one ask, the badge reads 1 and Match "1 card waits".
-- [ ] Answering that ask drops the badge to hidden and the title count away
+- [x] Answering that ask drops the badge to hidden and the title count away
       within one state poll, without a reload.
 
 ### Tests
 
-- [ ] Unit: merge diff on a fixture repo (merge, plain commit, missing
+- [x] Unit: merge diff on a fixture repo (merge, plain commit, missing
       tree), chip order, the badge equals the open card count.
-- [ ] Integration: `/api/match` serves the merge card with its files and
+- [x] Integration: `/api/match` serves the merge card with its files and
       marks it stale after a HEAD move.
-- [ ] E2E: a merge card shows its diff; the text scan; screenshots.
+- [x] E2E: a merge card shows its diff; the text scan; screenshots.

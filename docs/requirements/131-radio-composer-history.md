@@ -72,7 +72,7 @@ flowchart TD
 
 ### Use again
 
-- [ ] Right-click on an own sent message in Stream and in the Radio log
+- [x] Right-click on an own sent message in Stream and in the Radio log
       offers `Use again`, which fills the composer with its text, channel
       and recipient.
 
@@ -84,6 +84,6 @@ flowchart TD
 - Integration:
   - n/a: no server change; the history lives in the browser.
 - E2E:
-  - [ ] A radio spec sends two messages, recalls them by `↑`, `Ctrl+R`
+  - [x] A radio spec sends two messages, recalls them by `↑`, `Ctrl+R`
         and 🕘, uses one again from Stream and checks that nothing extra
         was sent, at 1366 and 390 px.

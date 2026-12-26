@@ -66,7 +66,7 @@ class SourceHub(HubCase):
 
     def cycle(self, forged: runner.Forge | None = None, at: float | None = None) -> None:
         scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
-        host = runner.Host(shell="/bin/sh", operator=None, council=None, marker=self.state / runner.MARKER)
+        host = runner.Host("/bin/sh", operator=None, council=None, markers=self.state / runner.MARKERS)
         with mock.patch.object(github_actions, "gh_runner", lambda _binary: self.gh), mock.patch.object(runner.time, "time", return_value=at or time.time()):
             runner.cycle(hub_api.base_url(self.port), self.trust(), scripts, host, forged or self.forged())
 

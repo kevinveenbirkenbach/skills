@@ -55,7 +55,7 @@ class TestHubOffices(HubCase):
         state = self.snapshot()
         self.assertEqual([(node["id"], node["kind"]) for node in state["graph"]["nodes"][:2]], [("Operator", "operator"), ("s1", "chair")])
         self.assertEqual({claim["office"]: claim["kind"] for claim in state["claims"]}, {"chair": "chair", "cluster/gate": "cluster", "identity/oidc": "line", "work/hub": "work"})
-        code = re.sub(r'<script nonce="[^"]+" id="state" type="application/json">.*?</script>', "", self.index(), flags=re.DOTALL)
+        code = re.sub(r'<script nonce="[^"]+" id="state" type="application/json">.*?</script>', "", self.loaded(), flags=re.DOTALL)
         self.assertNotIn("Maintainer", code)
 
     def test_a_fifo_or_link_at_a_council_file_never_blocks_or_feeds_the_state(self):
@@ -255,7 +255,7 @@ class TestHostOffices(unittest.TestCase):
                     self.assertEqual(result["status"], "refused", result)
                     self.assertIn("holder changed", result["reason"])
                     self.assertEqual(self.holder("chair"), swapped)
-        self.assertEqual(self.files(), ["chair", "chair/claim.json"])
+        self.assertEqual(self.files(), [".offices.json", ".offices.lock", "chair", "chair/claim.json"])
 
     def test_a_claim_council_would_not_read_is_never_reported_recalled(self):
         (self.council / "chair").mkdir()

@@ -5,21 +5,35 @@ Usage:
     ci_failures.py RUN_ID [--repo OWNER/REPO] [--out DIR] [--artifacts]
 
 Prints how far HEAD moved since the run's commit, saves each finished failed
-job's log (colour stripped) under DIR (default /tmp/ci-logs-RUN_ID), and
+job's log (colour stripped) under DIR (default ci-logs-RUN_ID in the agent's
+log folder, `kvb-org-organize/scripts/councilroot.py logs`), and
 groups the jobs by the normalised error line that ended them (the last one). Jobs still running are
 listed but not fetched: their API log can stop hours early. The clustering is
 a heuristic; confirm a cluster's boundary against the logs.
+
+In a cloud session (CLAUDE_CODE_REMOTE=true) kvb-ci-observe's rest.py asks
+GitHub: a `rest:` line on stderr says whose branch the run is of, and a log
+or the list of artifacts that is refused, not gone, is named there and ends the
+call with exit code 1.
 """
 
 from __future__ import annotations
 
 import argparse
+import functools
+import importlib.util
 import json
+import os
 import re
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
+SKILLS = Path(__file__).resolve().parents[2]
+COUNCILROOT = SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py"
+REST = SKILLS / "kvb-ci-observe" / "scripts" / "rest.py"
+GONE = ("HTTP 404", "HTTP 410")
 FAILED = {"failure", "cancelled", "timed_out"}
 ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 STAMP = re.compile(r"^\d{4}-\d\d-\d\dT[\d:.]+Z\s?")
@@ -38,7 +52,21 @@ IGNORING = "...ignoring"
 REFUSAL = "terminal escape sequences"
 
 
+@functools.cache
+def load(path: Path) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"kvb_ci_{path.stem}", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def cloud() -> bool:
+    return os.environ.get("CLAUDE_CODE_REMOTE") == "true"
+
+
 def run(*cmd: str) -> subprocess.CompletedProcess:
+    if cmd[0] == "gh" and cloud():
+        return subprocess.CompletedProcess(cmd, *load(REST).gh(list(cmd[1:])))
     return subprocess.run(list(cmd), capture_output=True, text=True, check=False)
 
 
@@ -133,6 +161,68 @@ def behind(sha: str) -> str:
     return f"behind={count} moved={','.join(sorted(moved)) or '-'}"
 
 
+def agent_logs() -> Path:
+    """Returns:
+        This agent's log folder, <council root>/logs/<agent>, created by
+        kvb-org-organize's councilroot.logs_dir().
+    """
+    module = load(COUNCILROOT)
+    return module.logs_dir(module.root(), module.session_agent())
+
+
+def announce(repo: str, run_id: str) -> None:
+    if cloud():
+        load(REST).announce(argparse.Namespace(kind="run", repo=repo, ref=run_id))
+
+
+def refused(missing: list[str]) -> list[str]:
+    """Args:
+        missing: `<conclusion>\\t<job>\\t<reason>` per job without a log.
+
+    Returns:
+        Those whose log a cloud session was refused instead of gone, each
+        named on stderr.
+    """
+    found = [entry for entry in missing if cloud() and not any(code in entry.rsplit("\t", 1)[1] for code in GONE)]
+    for entry in found:
+        load(REST).note(f"log not readable, its cause is open: {entry}")
+    return found
+
+
+def unfetched(missing: list[str], out: Path) -> int:
+    """Args:
+        missing: what refused() takes.
+        out: the folder whose no-log.txt lists them.
+
+    Returns:
+        The exit code: 1 once a log was refused().
+    """
+    if not missing:
+        return 0
+    found = refused(missing)
+    (out / "no-log.txt").write_text("\n".join(missing) + "\n", encoding="utf-8")
+    counts = {c: sum(m.startswith(c) for m in missing) for c in FAILED}
+    summary = ", ".join(f"{n} {c}" for c, n in sorted(counts.items()) if n)
+    why = f"{len(found)} not readable, any other never started or expired" if found else "never started or expired"
+    print(f"no log for {len(missing)} jobs ({summary}; {why}): {out / 'no-log.txt'}")
+    return 1 if found else 0
+
+
+def artifacts(repo: str, run_id: str) -> int:
+    """Returns:
+        The exit code: 1 in a cloud session that got no answer, named on
+        stderr, as a refused list is not an empty one.
+    """
+    listing = run("gh", "api", f"/repos/{repo}/actions/runs/{run_id}/artifacts", "--paginate",
+                  "--jq", '.artifacts[] | "\\(.name)\\t\\(.size_in_bytes)"')
+    if listing.returncode and cloud():
+        load(REST).note(f"artifacts not readable, which is not none: {listing.stderr.strip()}")
+        return 1
+    print("artifacts:")
+    print(listing.stdout.rstrip() or "  none")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(prog="ci_failures")
     parser.add_argument("run_id")
@@ -152,10 +242,11 @@ def main() -> int:
         return 1
     data = json.loads(meta.stdout)
     jobs = [json.loads(line) for line in listing.stdout.splitlines() if line]
-    out = Path(args.out or f"/tmp/ci-logs-{args.run_id}")
+    out = Path(args.out) if args.out else agent_logs() / f"ci-logs-{args.run_id}"
     out.mkdir(parents=True, exist_ok=True)
     print(f"run={args.run_id} repo={repo} head={data['head_sha'][:10]} status={data['status']} "
           f"jobs={len(jobs)} {behind(data['head_sha'])}")
+    announce(repo, args.run_id)
     running = [j["name"] for j in jobs if j["status"] != "completed"]
     if running:
         print(f"running ({len(running)}, not fetched): {', '.join(running)}")
@@ -172,11 +263,7 @@ def main() -> int:
         path.write_text("\n".join(ANSI.sub("", line) for line in log.stdout.splitlines()), encoding="utf-8")
         text = "##[error]cancelled" if job["conclusion"] == "cancelled" else log.stdout
         fetched.append((f"{job['conclusion']}\t{job['name']}\t{path}", text))
-    if missing:
-        (out / "no-log.txt").write_text("\n".join(missing) + "\n", encoding="utf-8")
-        counts = {c: sum(m.startswith(c) for m in missing) for c in FAILED}
-        summary = ", ".join(f"{n} {c}" for c, n in sorted(counts.items()) if n)
-        print(f"no log for {len(missing)} jobs ({summary}; never started or expired): {out / 'no-log.txt'}")
+    unread = unfetched(missing, out)
     for number, (sig, jobs) in enumerate(cluster(fetched).items(), 1):
         print(f"cluster {number} ({len(jobs)} jobs): {sig}")
         for job in jobs[:3]:
@@ -185,12 +272,8 @@ def main() -> int:
             members = out / f"cluster-{number}.txt"
             members.write_text("\n".join(jobs) + "\n", encoding="utf-8")
             print(f"  ... +{len(jobs) - 3} more: {members}")
-    if args.artifacts:
-        listing = run("gh", "api", f"/repos/{repo}/actions/runs/{args.run_id}/artifacts", "--paginate",
-                      "--jq", '.artifacts[] | "\\(.name)\\t\\(.size_in_bytes)"')
-        print("artifacts:")
-        print(listing.stdout.rstrip() or "  none")
-    return 0
+    unlisted = artifacts(repo, args.run_id) if args.artifacts else 0
+    return max(unread, unlisted)
 
 
 if __name__ == "__main__":

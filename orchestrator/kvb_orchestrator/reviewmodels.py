@@ -6,6 +6,8 @@ from .errors import ToolError
 
 TIERS = ("small", "medium", "full")
 LENSES = ("reviewer", "standards", "legal", "skeptic", "blocker")
+KEYS = {"lines", "harnesses"}
+LEGACY = {"queued"}
 LINES = (1, 100_000)
 HARNESS_LIMIT = 12
 MODELS_LIMIT = 20
@@ -17,9 +19,9 @@ DEFAULTS = {
         "claude-code": {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
-                "small": {"reviewer": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                "medium": {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
-                "full": {"standards": "sonnet", "legal": "haiku", "skeptic": "sonnet", "blocker": "opus"},
+                "small": {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
+                "medium": {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                "full": {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},
@@ -50,13 +52,15 @@ def review_setting(raw: object) -> dict:
         raw: {"lines", "harnesses"} of requirement 159: lines the size above
             which a push review is MEDIUM; harnesses per harness name its
             selectable models and per tier and lens the model it runs, every
-            one of them from its models.
+            one of them from its models. A "queued" list that requirement
+            257 saved is dropped, so a file still holding it keeps every
+            other setting.
 
     Returns:
         The table kvb-code-review's review_tiers.table() reads from this
-        file; it holds model names only, never a secret.
+        file; it holds model and lens names only, never a secret.
     """
-    if not isinstance(raw, dict) or set(raw) != {"lines", "harnesses"}:
+    if not isinstance(raw, dict) or not KEYS <= set(raw) <= KEYS | LEGACY:
         raise ToolError("review must hold exactly lines and harnesses")
     lines = raw["lines"]
     if isinstance(lines, bool) or not isinstance(lines, int) or not LINES[0] <= lines <= LINES[1]:

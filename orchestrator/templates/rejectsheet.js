@@ -4,6 +4,13 @@ const RejectSheet = (() => {
     ["message", "Message", "a signed radio message now, no comment"],
     ["both", "Both", "the comment and a signed radio message now"],
   ];
+  const REPLY = [["reply", "Reply", "the reason goes to the agent that asked, at the release"]];
+  const COMMAND = [
+    ["send", "📨 Send", "📨 Send: the agent gets the reason at the release and can fix it; but it costs the agent a turn and tokens, and it interrupts it."],
+    ["note", "📝 Note", "📝 Note: the agent is not interrupted and the reason stays readable on the row (operator.py show); but the agent does not learn why and may repeat it."],
+  ];
+  const TAB_ORDER = ["note", "send", "comment", "message", "both", "reply"];
+  const SUBJECT_CUT = 60;
   const CHANNELS = [["post", "when its turn ends"], ["call", "at once, wakes it"], ["broadcast", "to all, at once"]];
   const DIRECT = new Set(["post", "call"]);
   const EVERYONE = "*";
@@ -11,7 +18,23 @@ const RejectSheet = (() => {
   const NO_RECIPIENT = "Pick at least one recipient for a post or a call.";
 
   const messaging = (mode) => mode === "message" || mode === "both";
-  const commenting = (mode) => mode === "comment" || mode === "both";
+  const commenting = (mode) => mode === "comment" || mode === "both" || mode === "reply" || mode === "send" || mode === "note";
+
+  /**
+   * @param {Object} card a Match card; card.github marks a card whose artefact takes a comment.
+   * @param {Object} feedback the hub's feedback settings (205); its cancel content "code" presets 📝 Note.
+   * @returns {Array<Array<string>>} [id, label, hint] of the modes the sheet offers, the preset first: Comment, Message
+   * and Both for a GitHub card, 📨 Send and 📝 Note for a command card, only Reply for every other card.
+   */
+  function modes(card, feedback) {
+    if (card.github) {
+      return MODES;
+    }
+    if (card.kind !== "command") {
+      return REPLY;
+    }
+    return feedback && feedback.cancel && feedback.cancel.content === "code" ? [COMMAND[1], COMMAND[0]] : COMMAND;
+  }
 
   /**
    * @param {Object} card a Match card; card.github marks a GitHub card.
@@ -73,7 +96,44 @@ const RejectSheet = (() => {
     return DIRECT.has(pick.channel) && !pick.recipients.length ? NO_RECIPIENT : "";
   }
 
-  return {MODES, CHANNELS, DIRECT, EVERYONE, messaging, commenting, preselected, roster, request, problem};
+  /**
+   * @param {Array<Array<string>>} offered modes() of a card.
+   * @returns {Array<Array<string>>} the same modes in the order their tabs stand: 📝 Note before 📨 Send whichever is
+   * the preset, the others as offered.
+   */
+  const tabs = (offered) => [...offered].sort((a, b) => TAB_ORDER.indexOf(a[0]) - TAB_ORDER.indexOf(b[0]));
+
+  /**
+   * @param {string} mode the active mode.
+   * @param {string} note what a comment does on the card.
+   * @param {string} bare what the reject does without a comment.
+   * @returns {string} the grey line under the field: the pros and cons of 📝 Note or 📨 Send, else note while the mode
+   * carries a comment, bare when it does not.
+   */
+  function told(mode, note, bare) {
+    const tab = COMMAND.find(([id]) => id === mode);
+    return tab ? tab[2] : commenting(mode) ? note : bare;
+  }
+
+  /**
+   * @param {string} word the confirm word of the sheet, such as "Reject".
+   * @param {string} mode the active mode.
+   * @returns {string} the confirm button's label: "Reject and send" under 📨 Send, the word alone otherwise.
+   */
+  const confirmWord = (word, mode) => (mode === "send" ? `${word} and send` : word);
+
+  /**
+   * @param {string} kind the card's kind as the deck names it, such as "Command".
+   * @param {string} text the card's title, a command's whole text.
+   * @returns {Object} {line, whole}: line the kind and at most the first SUBJECT_CUT characters of text, an ellipsis
+   * after a cut; whole the kind and the whole text, for the tooltip.
+   */
+  function subject(kind, text) {
+    const cut = text.length > SUBJECT_CUT ? `${text.slice(0, SUBJECT_CUT)}…` : text;
+    return {line: `${kind} · ${cut}`, whole: `${kind} · ${text}`};
+  }
+
+  return {MODES, REPLY, COMMAND, CHANNELS, DIRECT, EVERYONE, messaging, commenting, modes, tabs, told, confirmWord, subject, preselected, roster, request, problem};
 })();
 
 if (typeof module === "object" && module.exports) {

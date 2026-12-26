@@ -12,7 +12,7 @@ from hub_support import HUB
 MATCH = HUB / "templates" / "page-match.js"
 STYLE = HUB / "templates" / "style-match.css"
 BLOCKS = ("toBack", "releaseLast", "deckOrder", "idleDeck", "shuffleCycle", "shuffleFree", "shuffleGlide", "shuffleStep", "shuffleLand", "matchOrder", "decisionOf")
-LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "needsAction")
+LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction")
 GLIDE_RULE = re.compile(r"^\.match-deck\[data-shuffle\] > \.match-card\.front, \.match-deck\[data-shuffle\] > \.match-layer\[data-depth=\"1\"\] \{ transition: ([^}]*); \}$", re.MULTILINE)
 PROBE = r"""
 const vm = require("vm");
@@ -45,7 +45,7 @@ vm.runInNewContext(`
   });
   var deck = {dataset: marked({}), getBoundingClientRect: () => log.push([clock.now, "layout", deck.dataset.shuffle])};
   var front = {dataset: marked({})};
-  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null,
+  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set(),
     dom: {stack: {querySelector: (selector) => (selector === ".match-deck" ? deck : selector === ".match-card.front" ? front : null)}}};
   var cards = [];
   var fronts = [];
@@ -78,7 +78,7 @@ vm.runInNewContext(`
     calm.matches = reduced;
     log = [];
     fronts = [];
-    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null});
+    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set()});
     cards = deckCards;
     drawMatch();
   };

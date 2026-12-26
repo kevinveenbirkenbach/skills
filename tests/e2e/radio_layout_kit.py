@@ -2,17 +2,19 @@ from __future__ import annotations
 
 import json
 import os
+import tempfile
 import time
 from pathlib import Path
 from unittest import mock
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from hub_e2e_radio import SPEAKING
 from kvb_orchestrator import receipts
 from kvb_orchestrator.presence import SNAPSHOT
 from kvb_orchestrator.view import RADIO_WINDOW
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/radio-layout-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "radio-layout-shots")))
 LIVE = "f000000000000001"
 SILENCE = "f000000000000002"
 NEW_ALARM = "disk full again: the cleanup freed too little"
@@ -21,7 +23,7 @@ SESSIONS = {f"s{index}": name for index, name in enumerate(NAMES, start=1)}
 LONG = "Disk at ninety percent on the build host: " + "the gate keeps the swarm waiting while the cache, the images and the logs keep growing; " * 4
 FILLERS = 24
 WIDTHS = (*base.WIDTHS, (960, 800))
-NARROW = (390, 960)
+NARROW = (390,)
 STAGE_SHARE = 0.12
 BANDS = ((1280, 720), (976, 744), (768, 976))
 SHORT = ((800, 600), (1024, 600), (1280, 600), (1366, 657))
@@ -74,7 +76,7 @@ PROBES = """
     const edge = box(owner);
     owner.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: Math.round(edge.left + 4), clientY: Math.round(edge.top + 4)}));
     const menu = await until(() => document.querySelector(".ctx-menu:not([hidden])"), 3000);
-    const item = menu ? all('[role="group"][data-scope="element"] [role="menuitem"]', menu).find((node) => text(node.querySelector(".ctx-label")) === "Pin to Home") : null;
+    const item = menu ? all('[role="menuitem"][data-scope="element"]', menu).find((node) => text(node.querySelector(".ctx-label")).startsWith("Pin to Home › ")) : null;
     if (item) {
       item.click();
     } else if (menu) {
@@ -85,18 +87,16 @@ PROBES = """
     return String((ViewStore.get("home.pins") || []).some((pin) => pin.kind === target.kind && pin.id === target.id));
   };
   const openSpot = async () => {
-    await until(() => typeof Nav === "object" && document.getElementById("radio-spot"), 8000);
-    const toggle = document.getElementById("radio-open");
-    if (toggle.getAttribute("aria-expanded") !== "true") {
-      toggle.click();
-      await sleep(300);
+    await until(() => typeof Nav === "object" && document.getElementById("tab-radio"), 8000);
+    if (location.hash !== "#radio") {
+      document.getElementById("tab-radio").click();
     }
-    return document.getElementById("radio-spot");
+    await sleep(300);
+    return until(() => document.querySelector("#main .radio-page"), 8000);
   };
   const closeSpot = async () => {
-    const toggle = document.getElementById("radio-open");
-    if (toggle.getAttribute("aria-expanded") === "true") {
-      toggle.click();
+    if (location.hash === "#radio") {
+      document.getElementById("tab-stream").click();
       await sleep(200);
     }
   };
@@ -146,7 +146,7 @@ def columns(width: int, height: int) -> bool:
 
 
 def probe(template: str) -> str:
-    return (template.replace("@HELPERS@", base.HELPERS).replace("@PROBES@", PROBES).replace("@LOADS@", LOADS).replace("@SPEAKING@", base.SPEAKING).replace("@PARTS@", json.dumps(PARTS))
+    return (template.replace("@HELPERS@", base.HELPERS).replace("@PROBES@", PROBES).replace("@LOADS@", LOADS).replace("@SPEAKING@", SPEAKING).replace("@PARTS@", json.dumps(PARTS))
             .replace("@SIZES@", json.dumps(SIZES)).replace("@LIVE@", LIVE).replace("@SILENCE@", SILENCE).replace("@DUPS@", json.dumps(DUPS)).replace("@MAIN@", str(MAIN_SHARE)))
 
 

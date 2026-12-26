@@ -7,9 +7,10 @@ from .choosing import decision_status
 from .council import read_claims
 from .errors import ToolError
 from .messaging import DIRECT, EVERYONE, TO_ALL
-from .register import REGISTER, adder, operator_rows, read_register
+from .register import OPERATOR, REGISTER, operator_rows, read_register
+from .seen import REJECTED
 from .signed import operator_signed, signing
-from .skill_scripts import RASCI
+from .skill_scripts import OPERATOR_SCRIPT, RASCI
 
 DENIABLE = ("ask", "operator", "rule")
 NOTED = ("review",)
@@ -17,8 +18,10 @@ LAPSING = ("ask", "decision")
 LAPSED = "expired before the operator decided"
 DENY_KEYS = ("channel", "reason", "to")
 DENY_CHANNELS = {**DIRECT, **{name: words for name, words in TO_ALL.items() if name != "mayday"}}
+NOTE = "note"
 REASON_LIMIT = 2000
 REASONS_SHOWN = 5
+WHAT = 200
 
 
 def recent_reasons(messages: list[dict]) -> list[dict]:
@@ -48,11 +51,11 @@ def denial_note(raw: dict, requester: str) -> dict:
             signing; the signature binds it as the addressee.
     """
     channel, reason = raw["channel"], raw["reason"]
-    if not isinstance(channel, str) or channel not in DENY_CHANNELS:
-        raise ToolError(f"channel must be one of {', '.join(DENY_CHANNELS)}")
+    if not isinstance(channel, str) or (channel not in DENY_CHANNELS and channel != NOTE):
+        raise ToolError(f"channel must be one of {', '.join(DENY_CHANNELS)} or {NOTE}")
     if not isinstance(reason, str) or len(reason) > REASON_LIMIT:
         raise ToolError(f"reason must be text of at most {REASON_LIMIT} characters")
-    return {"channel": channel, "reason": " ".join(reason.split()), "to": requester if channel in DIRECT else EVERYONE}
+    return {"channel": channel, "reason": " ".join(reason.split()), "to": requester if channel in DIRECT or channel == NOTE else EVERYONE}
 
 
 def requester_of(claims: list[dict], who: str) -> tuple[str, str]:
@@ -86,6 +89,28 @@ def request_status(record: dict, now: float) -> str:
     return "expired" if record["status"] == "pending" and lapsed else record["status"]
 
 
+def denied_what(kind: str, record: dict, late: str) -> str:
+    """Args:
+        kind: the denied item's kind.
+        record: its ledger record; for kind operator its register row.
+        late: f", {LAPSED}" for a lapsed ask or decision, else empty.
+
+    Returns:
+        What was denied, in the words denial_text() tells the agent, each
+        command, title, question, pattern and scope cut to WHAT.
+    """
+    if kind == "operator":
+        command = record["command"][:WHAT]
+        return f"decision {record['task']}: {command}" if record["check"] == "decision" else f"operator command {command} in {record['directory']}"
+    if kind == "review":
+        return f"commit {record['title'][:WHAT]} on {record['branch']}"
+    if kind == "ask":
+        return f"ask {record['tool']}: {record['command'][:WHAT]}{late}"
+    if kind == "decision":
+        return f"decision {' '.join(record['question'].split())[:WHAT]}{late}"
+    return f"rule request {request_words({**record, 'pattern': record['pattern'][:WHAT], 'scope': record['scope'][:WHAT]})}"
+
+
 class Denying:
     def deny(self, item: dict, proof: dict | None) -> str:
         """Args:
@@ -106,20 +131,23 @@ class Denying:
                 return "refused: the row changed since the denial"
             if item["id"] in self.open_jobs():
                 return "already running"
+            if note["channel"] == NOTE:
+                run = self.scripts.run(OPERATOR_SCRIPT, ["noted", item["id"].removeprefix(OPERATOR), "--reason", note["reason"], "--command", row["command"], "--dir", row["directory"]])
+                return "stopped · the note stays on the row" if run["code"] == 0 else f"failed: {run['command']} → {run['code']}"
             run = self.scripts.run(RASCI, ["set", item["id"], "--status", "stopped"])
             if run["code"] != 0:
                 return f"failed: {run['command']} → {run['code']}"
-            command, directory = row["command"][:200], row["directory"]
-            what = f"decision {item['id']}: {command}" if row["check"] == "decision" else f"operator command {command} in {directory}"
-            return f"stopped · {self.tell(item, proof, adder(tasks[item['id']]), what)}"
+            return f"stopped · {self.tell(item, proof)}"
+        if note["channel"] == NOTE:
+            return "refused: only a command card keeps a note"
         if item["kind"] == "review":
             record, changed = self.reviews.decide(item["id"], {"status": "rejected", "proof": proof, **note})
             if record is None:
                 return "unknown"
             if not changed:
                 return f"already {record['status']}"
-            title, branch = record["title"][:200], record["branch"]
-            return f"rejected · {self.tell(item, proof, record.get('agent', ''), f'commit {title} on {branch}')}"
+            self.remember_hunks("review", item["id"], record["title"], REJECTED)
+            return f"rejected · {self.tell(item, proof)}"
         ledger = {"ask": self.asks, "decision": self.decisions}.get(item["kind"], self.rule_requests)
         record = ledger.get(item["id"])
         if record is None:
@@ -133,17 +161,20 @@ class Denying:
         record, changed = ledger.decide(item["id"], {"status": "denied", "proof": proof, **note})
         if not changed:
             return f"already {record['status']}"
-        late = f", {LAPSED}" if status == "expired" else ""
         if item["kind"] == "ask":
-            tool, command = record["tool"], record["command"][:200]
-            return f"denied · {self.tell(item, proof, record['session'], f'ask {tool}: {command}{late}')}"
-        if item["kind"] == "decision":
-            question = " ".join(record["question"].split())[:200]
-            return f"denied · {self.tell(item, proof, record['agent'], f'decision {question}{late}')}"
-        return f"denied · {self.tell(item, proof, record['agent'], f'rule request {request_words(record)}')}"
+            self.remember_hunks("ask", item["id"], item["title"], REJECTED)
+        return f"denied · {self.tell(item, proof)}"
 
     def addressee(self, who: str) -> tuple[str, str]:
-        return requester_of(read_claims(self.council), who)
+        """Args:
+            who: an agent name or a session.
+
+        Returns:
+            The name and radio address who answers under: the bound name of
+            a session bound_sessions() lists, else requester_of().
+        """
+        name = self.bound_sessions(time.time()).get(who)
+        return (name, name) if name else requester_of(read_claims(self.council), who)
 
     def pickable(self, channel: str, name: object) -> bool:
         """Returns:
@@ -154,15 +185,13 @@ class Denying:
         claims = read_claims(self.council)
         return channel in DIRECT and isinstance(name, str) and any(claim["agent"] == name and claim["address"] for claim in claims) and requester_of(claims, name)[0] == name
 
-    def tell(self, item: dict, proof: dict | None, who: str, what: str) -> str:
+    def tell(self, item: dict, proof: dict | None) -> str:
         """Args:
             item: the denied inbox item: its note holds the chosen channel,
                 the reason and the signed addressee, its signed the denial
-                item the proof lists.
+                item the proof lists, its told the text relayable() sized.
             proof: the operator's signature over the denial, kept with the
                 message operator_message proves.
-            who: the requesting agent's name or session; empty when unknown.
-            what: what was denied, in the agent's words.
 
         Returns:
             The class and addressee for the outcome line.
@@ -173,9 +202,33 @@ class Denying:
         address = self.addressee(note["to"])[1] if direct else EVERYONE
         if direct and not address:
             return f"no recipient for {channel}"
-        text = denial_text(what, self.addressee(who)[0], note["reason"])
         where = f"{channel} to {address}" if direct else f"{channel} to all"
-        fields = {"to": note["to"], "address": address, "text": text, "upload": None, "voice": None, "voice_sha256": "", "class": channel}
+        fields = {"to": note["to"], "address": address, "text": item["told"], "upload": None, "voice": None, "voice_sha256": "", "class": channel}
         record = self.messages.add({**fields, "denial": item["signed"], "proof": proof, "created_ts": time.time()})
         run = self.radioed(record, DENY_CHANNELS[channel])
         return where if run["code"] == 0 else f"{where} failed ({run['code']})"
+
+    def relayable(self, item: dict, who: str, record: dict, lapsed: bool) -> dict:
+        """Args:
+            item: a batch item inbox_item() built.
+            who: the requester item's denial names.
+            record: the item's ledger record; for kind operator its register
+                row.
+            lapsed: whether item denies an ask or a decision that expired
+                before the operator decided.
+
+        Returns:
+            item, its denial's denial_text() under told for tell(), once the
+            radio takes that text and the answer post of a decision the
+            permission hook does not hold.
+
+        Raises:
+            ToolError through fits(), before any signature, otherwise.
+        """
+        note, signed = item["note"], item["signed"]
+        if note is not None and note["channel"] != NOTE:
+            item = {**item, "told": denial_text(denied_what(item["kind"], record, f", {LAPSED}" if lapsed else ""), self.addressee(who)[0], note["reason"])}
+            self.fits(note["channel"], item["told"], None, None)
+        if item["verb"] == "approve" and signed["kind"] == "message" and not record.get("hooked"):
+            self.fits(signed["class"], signed["text"], None, None)
+        return item

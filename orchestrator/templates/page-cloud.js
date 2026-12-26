@@ -5,11 +5,12 @@
   const ANSWER_CUT = 60;
   const ANSWER_CARRIED = 5;
   const ANSWER_FORGOTTEN = 200;
+  const ANSWER_HINTS = 3;
   const HISTORY_COMMENT = "comment";
   const HISTORY_OWN = "radio";
   const HISTORY_ROOMY = 3;
   const HISTORY_FIELDS = 'textarea[data-history], input[data-history]:is(:not([type]), [type="text"], [type="search"], [type="url"], [type="email"], [type="tel"])';
-  const answerBook = {kept: new Map(), bound: new WeakSet(), fields: new WeakMap(), clouded: new WeakSet()};
+  const answerBook = {kept: new Map(), bound: new WeakSet(), fields: new WeakMap(), clouded: new WeakSet(), servers: new WeakMap()};
 
   /**
    * @param {HTMLElement} field a text field.
@@ -217,7 +218,58 @@
    * open their list.
    */
   function answerKeys(event, field) {
-    recallKeys(event, field, {scope: "comment", rows: () => answerRead(historyKind(field)), fill: (row) => answerFill(field, row)});
+    recallKeys(event, field, {scope: "comment", rows: () => answerRows(field), fill: (row) => answerFill(field, row)});
+  }
+
+  /**
+   * @param {HTMLElement} field a field with a field kind.
+   * @returns {Array<Object>} the answers of its kind in this browser, then the server reasons answerHintLine() lent the
+   * field as answerJoined() joins them; the 🕘 list, the history keys and the suggestions read these.
+   */
+  function answerRows(field) {
+    return answerJoined(answerRead(historyKind(field)), answerBook.servers.get(field) || [], answerForgotten());
+  }
+
+  /**
+   * @param {Array<Object>} rows the answers.
+   * @param {string} typed the field's text.
+   * @param {number} now the epoch seconds to weigh at.
+   * @returns {Array<Object>} at most ANSWER_HINTS of them, heaviest first, whose text holds the field's last line and is
+   * not that line already; none while the last line is blank.
+   */
+  function answerHints(rows, typed, now) {
+    const line = typed.split("\n").pop().trim();
+    return line ? answerMatch(rows, line).filter((row) => sentShown(row).trim() !== line).sort(answerHeavier(now)).slice(0, ANSWER_HINTS) : [];
+  }
+
+  /**
+   * @param {HTMLTextAreaElement} field a comment field.
+   * @param {string} text an answer, mentions in their wire form: it takes the place of the field's last line, the lines
+   * above stay; nothing is sent.
+   */
+  function answerSwap(field, text) {
+    const cut = field.value.lastIndexOf("\n");
+    field.value = cut < 0 ? "" : field.value.slice(0, cut);
+    answerPut(field, text, true);
+  }
+
+  /**
+   * @param {HTMLTextAreaElement} field the field the line serves; its field kind picks the store, and it gets no cloud.
+   * @param {Array<Object>} server the hub's recent reasons, joined in by answerRows() for this field.
+   * @returns {HTMLElement} one quiet line under the field: while typing, answerHints() as small buttons whose click puts
+   * that answer in place of the last line; hidden while none matches. The field's 🕘 lists them all.
+   */
+  function answerHintLine(field, server) {
+    answerBook.servers.set(field, server);
+    answerBook.clouded.add(field);
+    const line = h("p", {class: "muted answer-hints", role: "group", "aria-label": "Matching earlier answers", hidden: true});
+    field.addEventListener("input", () => {
+      const rows = answerHints(answerRows(field), field.value, Date.now() / 1000);
+      line.hidden = !rows.length;
+      line.replaceChildren(...rows.map((row) => h("button", {type: "button", class: "answer-hint", "data-answer": row.text, title: sentShown(row),
+        on: {mousedown: (event) => event.preventDefault(), click: () => answerSwap(field, row.text)}}, answerShort(sentShown(row)))));
+    });
+    return line;
   }
 
   /**
@@ -230,7 +282,8 @@
    * @param {HTMLElement} field a field with a field kind (data-history); the radio composer's kind keeps its own sent
    * messages (req 131) and is left alone.
    * Binds once: the history keys; for a kind other than the comment kind, whose sheets keep what they send, the text
-   * a change leaves; for a roomy field without a cloud yet, the cloud of its kind right before its frame.
+   * a change leaves; for a roomy field without a cloud or a suggestion line (answerHintLine()) yet, the cloud of its
+   * kind right before its frame.
    */
   function historyBind(field) {
     const kind = historyKind(field);
@@ -251,7 +304,7 @@
   function historyWatch() {
     const sweep = () => document.querySelectorAll(HISTORY_FIELDS).forEach(historyBind);
     sweep();
-    new MutationObserver(sweep).observe(document.body, {childList: true, subtree: true});
+    Panels.watch(document.body, HISTORY_FIELDS, sweep);
   }
 
   /**

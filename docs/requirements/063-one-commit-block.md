@@ -67,17 +67,17 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] `block.py` on a fixture repository prints the same table and block as
+- [x] `block.py` on a fixture repository prints the same table and block as
       today's chain of single scripts (golden test).
-- [ ] Its exit codes match `score.py`'s for a critical finding, a 90/5
+- [x] Its exit codes match `score.py`'s for a critical finding, a 90/5
       miss, an over-budget ask and a pass.
-- [ ] The commit path names `block.py` and loads at most three SKILL.md
+- [x] The commit path names `block.py` and loads at most three SKILL.md
       files: commit-no-verify, confidence and break-risk.
 
 ### Tests
 
-- [ ] Unit: the golden output, the exit codes, a failing sub-script named
+- [x] Unit: the golden output, the exit codes, a failing sub-script named
       (`tests/test_block.py`).
-- [ ] Integration: `block.py` with fake tokens, measure, security and gate
+- [x] Integration: `block.py` with fake tokens, measure, security and gate
       scripts beside the real `score.py`.
-- [ ] E2E: n/a: no page change.
+- [x] E2E: n/a: no page change.

@@ -2,170 +2,47 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import functools
 import os
 import select
-import shlex
 import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable
-from dataclasses import dataclass
+from pathlib import Path
 from types import ModuleType
 
-from kvbq_block import title_of
 from kvbq_common import (
-    ALIASES,
-    CANCELLED,
-    CLAIMS,
-    CODE,
-    DRAIN,
-    FROZEN,
-    GRANTED,
-    GRANTED_CPU,
-    GRANTED_MEM,
-    HOST_SKILLS,
-    HOTFIX,
-    LOG,
+    HELD_RAM,
+    HELD_STEP,
     NOT_RUN,
     OVERRIDE,
     POLL_SECONDS,
-    STALL,
-    Stale,
-    code_of,
-    config,
+    SETTLE_POLLS,
+    SETTLED,
+    TARGET,
+    TREE_AWAY,
+    TREE_RSS,
+    TREE_TICKS,
+    aimd,
+    cores,
     fail,
-    fresh,
     history,
-    learned,
+    memcap,
     nofollow,
     sibling,
     standstill,
     watch,
 )
-from kvbq_decision import (
-    Live,
-    Poll,
-    admitted_ram,
-    aimed,
-    decide,
-    footprint,
-    held_back,
-    labelled,
-    latched,
-    live_load,
-)
-from kvbq_escalation import DiskState, act, cleanup_outcome, stall_logs
-from kvbq_joblog import flushed, forwarded, job_log, outlet, stream_fd
-from kvbq_reasons import rejoin
-from kvbq_signatures import aliases, claims_of, workdir
-from kvbq_store import (
-    drop_log,
-    enqueue,
-    hand_over,
-    holding,
-    identity,
-    leave,
-    prune,
-    store,
-    update,
-)
+from kvbq_decision import keep_target
+from kvbq_load import host_ram, tree_memory, tree_ticks
+from kvbq_settings import band
+from kvbq_signatures import DEPLOY_TARGET
+from kvbq_store import log_path, store, update
+from kvbq_widen import widen
 
 
 def pause(wake: int) -> None:
     select.select([wake], [], [], POLL_SECONDS)
-
-
-def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | None, int, bool]:
-    """Poll until the grant.
-
-    Args:
-      cfg: the config at the hold's start; every poll reads it anew.
-      entry_id: this hold's entry.
-      caught: signals the caller caught; the first ends the wait.
-      wake: the read end of the signal wakeup pipe; a caught signal makes it
-        readable, so a pause between polls ends at once.
-
-    Returns:
-      (None, other active jobs at the grant, whether the entry carries
-      OVERRIDE, the footprint the grant booked or None) once granted, else
-      (the exit code, 0, False, None). Each poll steps the AIMD target
-      (aimed()) and decides under it.
-    """
-    shown = None
-    while not caught:
-        host = code_of(HOST_SKILLS)
-        if host not in (None, CODE):
-            raise Stale(host, caught)
-        cfg = fresh(cfg)
-        done, waiting = polled(cfg, entry_id, shown is not None)
-        if done is not None:
-            return done
-        sends, logs, session, position, reason = waiting
-        act(sends, logs, session)
-        if (position, reason) != shown:
-            print(f"queue: {entry_id} waits at position {position}: {reason}", file=sys.stderr, flush=True)
-            shown = (position, reason)
-        pause(wake)
-    return 128 + caught[0], 0, False, None
-
-
-def polled(cfg: dict, entry_id: str, waited: bool) -> tuple[tuple | None, tuple | None]:
-    """Args:
-        cfg: the config of this poll.
-        entry_id: this hold's entry.
-        waited: whether the hold showed a wait before; a grant then says so.
-
-    Returns:
-        (wait()'s result once the entry was cancelled or granted, None), else
-        (None, (the radio sends and log lines of stalled(), the entry's
-        session, its position, its reason)), from one pass under the store
-        lock.
-    """
-    cpu, mem = watch.load(cfg)
-    pressure = watch.memory()
-    free, _ = watch.disk(cfg)
-    now = time.time()
-    signatures, kinds = learned(cfg, now)
-    with store() as data:
-        data["entries"] = prune(data["entries"])
-        mine = [e for e in data["entries"] if e["id"] == entry_id]
-        if not mine:
-            print(f"queue: {entry_id} was cancelled", file=sys.stderr)
-            return (CANCELLED, 0, False, None), None
-        rejoin(data, mine[0], now)
-        live = Live(cpu=cpu, mem=mem, admitted=admitted_ram(data, now), now=now)
-        poll = Poll(
-            free_gb=free, now=now, signatures=signatures, kinds=kinds, loaded=held_back(cfg, data["entries"], signatures, kinds, live),
-            load=live_load(data["entries"], signatures, kinds, live), drain=data.get(DRAIN),
-            target=aimed(cfg, {"cpu": cpu, "ram": mem}, pressure, now), memory=pressure, granted=data.get(GRANTED),
-        )
-        steps: dict[str, list[str]] = {}
-        verdicts, drain, order = decide(cfg, data["entries"], poll, trace=steps)
-        data[DRAIN] = latched(data, drain, now)
-        mine[0]["trace"] = steps[entry_id]
-        if verdicts[entry_id] is None:
-            started = mark_granted(data, mine[0], labelled(verdicts, [])[entry_id], live, footprint(mine[0], signatures, kinds))
-            if waited:
-                print(f"queue: {entry_id} granted after waiting; running {mine[0]['cmd']}", file=sys.stderr, flush=True)
-            return started, None
-        sends, logs = stall_logs(data, order, verdicts, DiskState(cfg["thresholds_gb"]["stop"], free, functools.partial(cleanup_outcome, now), now))
-        reason = labelled(verdicts, data[STALL]["fired"] if STALL in data else [])[entry_id]
-        mine[0]["reason"] = reason
-    return None, (sends, logs, mine[0]["session"], list(verdicts).index(entry_id) + 1, reason)
-
-
-def mark_granted(data: dict, entry: dict, reason: str | None, live: Live, booked: dict | None) -> tuple[None, int, bool, dict | None]:
-    """Returns:
-        wait()'s result once entry is marked active on live and booked, the
-        grant stored in data.
-    """
-    concurrent = sum(e["status"] == "active" for e in data["entries"])
-    entry.update(status="active", granted=live.now, reason=reason, **{GRANTED_MEM: live.mem, GRANTED_CPU: live.cpu, FROZEN: booked})
-    data[GRANTED] = live.now
-    data.pop(STALL, None)
-    return None, concurrent, OVERRIDE in entry, booked
 
 
 def send(child: subprocess.Popen, signum: int) -> None:
@@ -180,30 +57,139 @@ def measure(cfg: dict) -> dict[str, float]:
     return {"free_gb": free, "mem": mem, "cpu": cpu}
 
 
-def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]]) -> tuple[int, dict | None]:
-    """Wait for the child, measuring every POLL_SECONDS and once at its end.
+def settles(peaks: list[int], away: bool) -> bool:
+    """Args:
+        peaks: the tree's resident bytes, one per poll since the start.
+        away: a member ever handed work to a daemon (tree_memory()).
 
+    Returns:
+        True once the tree's resident peak stood for SETTLE_POLLS polls, so
+        ramping() stops reserving the job's share: its RAM is inside the RAM
+        used by then. Never for a tree that handed work away or whose
+        memory /proc did not show.
+    """
+    return not away and len(peaks) > SETTLE_POLLS and 0 < max(peaks) == max(peaks[:-SETTLE_POLLS])
+
+
+def holding_marks(peaks: list[int], away: bool, told: dict) -> dict:
+    """Args:
+        peaks: as settles() takes them.
+        away: as settles() takes it.
+        told: the marks the entry carries, {} before its tree settled.
+
+    Returns:
+        The marks the entry shall carry: none before settles(), then SETTLED
+        for good and as HELD_RAM the peak in percent of the host's RAM, since
+        only the job's own hold sees its tree, another sandbox does not
+        (freed()). It follows a peak that grows by HELD_STEP points or more,
+        and is None once the tree handed work to a daemon, whose RAM no
+        tree shows.
+    """
+    if not told and not settles(peaks, away):
+        return told
+    taken = None if away else round(100 * max(peaks) / host_ram(), 2)
+    kept = told.get(HELD_RAM)
+    same = taken is kept if None in (taken, kept) else taken - kept < HELD_STEP
+    return told if told and same else {SETTLED: True, HELD_RAM: taken}
+
+
+def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]],
+              job: tuple[str, list[int], Path, list[int] | None], cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
+    """
     Args:
       cfg: the config.
       child: the running command, leading a session of its own.
-      samples: the measurements so far; each new one is appended.
+      samples: the measurements so far; each new one is appended, while the
+        child runs with its tree's TREE_RSS, TREE_TICKS and TREE_AWAY
+        (tree_memory()) for tree_usage().
+      job: (its entry id, the cores it is pinned to, the root whose
+        load-history.jsonl gets one cores.line() per measurement, the
+        tree's CPU over the measurement's load window among it, the online
+        cores before the holder pinned itself, with which every measurement
+        widens the tree's pin toward the max of its core span (widen()),
+        None for a fixed pin).
+      cap: the hold's memcap.Cap, None for no cap.
 
     Returns:
       (the child's return code, None); (standstill.HUNG_EXIT, the probe of
       standstill.Clock.report()) once its process tree stood still for
-      standstill.HUNG_SECONDS and stop() ended it.
+      standstill.HUNG_SECONDS and stop() ended it; (memcap.CAPPED_EXIT,
+      None) once the tree's resident bytes passed the cap and capped()
+      ended it, cap.hit naming the peak.
     """
+    entry_id, pinned, root, host = job
     clock = standstill.Clock(child.pid)
     code = None
+    ticks, at = tree_ticks(child.pid), time.monotonic()
+    peaks: list[int] = []
+    away, told = False, {}
     while code is None:
         with contextlib.suppress(subprocess.TimeoutExpired):
             code = child.wait(timeout=POLL_SECONDS)
+        mark, jiffies = tree_ticks(child.pid), watch.cpu_times()[0]
         samples.append(measure(cfg))
+        now_ticks, now = tree_ticks(child.pid), time.monotonic()
+        window = cores.share(now_ticks - mark, watch.cpu_times()[0] - jiffies)
+        if code is None:
+            held, handed = tree_memory(child.pid)
+            peaks.append(held)
+            away = away or handed
+            samples[-1] = {**samples[-1], TREE_RSS: held, TREE_TICKS: now_ticks, TREE_AWAY: away}
+            if cap is not None and breached(cap, held):
+                return capped(entry_id, child, cap), None
+            if (marks := holding_marks(peaks, away, told)) != told:
+                update(entry_id, **marks)
+                told = marks
+            pinned = widen(cfg, entry_id, child.pid, host, pinned)
+        spent = cores.tree_seconds(max(0, now_ticks - ticks)) / max(now - at, 1e-3) / max(1, len(pinned)) * 100
+        cores.append(root, cores.line(entry_id, pinned, samples[-1]["cpu"], samples[-1]["mem"], *((spent, window) if code is None else (None, None))))
+        ticks, at = now_ticks, now
         if code is None and clock.hung() and child.poll() is None:
             probe = clock.report()
             print(f"queue: {standstill.told(probe)}; ending the tree", file=sys.stderr, flush=True)
             return stop(child), probe
     return code, None
+
+
+def breached(cap: memcap.Cap, held: int) -> bool:
+    """Args:
+        cap: the hold's memcap.Cap.
+        held: the tree's resident bytes at this poll.
+
+    Returns:
+        Whether the tree passed the cap or, for a cap with a floor,
+        MemAvailable fell under it (memcap.Cap.starved()).
+    """
+    return cap.over(held) or cap.starved(None if cap.floor is None else watch.memory()["available"])
+
+
+def capped(entry_id: str, child: subprocess.Popen, cap: memcap.Cap) -> int:
+    """Args:
+        entry_id: the held entry; its reason becomes cap.reason(), so list
+            shows why the job ends while stop() takes its grace.
+        child: the running command; stop() ends its tree.
+        cap: the memcap.Cap that hit.
+
+    Returns:
+        memcap.CAPPED_EXIT.
+    """
+    text = cap.reason()
+    print(f"queue: {text}", file=sys.stderr, flush=True)
+    update(entry_id, reason=text, **{memcap.CAPPED: cap.hit})
+    stop(child)
+    return memcap.CAPPED_EXIT
+
+
+def log_capped(run: str | None, cap: memcap.Cap) -> None:
+    """Args:
+        run: the job log's name, None for a job without a log.
+        cap: the hold's memcap.Cap; after a hit its reason() is appended to
+            the log, never followed; a failed write leaves the log as is.
+    """
+    if run is None or cap.hit is None:
+        return
+    with contextlib.suppress(OSError):
+        nofollow.append(watch.ROOT, log_path(run), f"\nqueue: {cap.reason()}\n", 0o600)
 
 
 def stop(child: subprocess.Popen) -> int:
@@ -244,16 +230,61 @@ def finished(entry: dict, name: str, hung: dict | None, overridden: bool, booked
         with standstill's report when hold ended it, OVERRIDE true when
         `queue.py override` started it, history.PREDICTED the footprint
         booked, the margin's prediction, when the grant booked a learned
-        one.
+        one, and the entry's subkind, repository, branch and DEPLOY_TARGET
+        (signatures.deploy_target()) where it names them, the keys of its learning layers (history.layer_keys()), and
+        its enqueue time and agent name, the flow record of requirement 333.
     """
-    return {"id": f"{entry['id']}-{time.time_ns()}", "kind": entry["kind"], "signature": name, "workdir": entry["workdir"],
+    named = {key: entry[key] for key in (history.SUBKIND, history.REPOSITORY, history.BRANCH, "enqueued", "name", DEPLOY_TARGET) if entry.get(key)}
+    return {"id": f"{entry['id']}-{time.time_ns()}", "kind": entry["kind"], "signature": name, "workdir": entry["workdir"], **named,
             **({} if hung is None else {history.HUNG: hung}), **({OVERRIDE: True} if overridden else {}),
             **({history.PREDICTED: booked} if isinstance(booked, dict) else {})}
 
 
-def record(job: dict, start: float, code: int, samples: list[dict[str, float]], concurrent: int) -> None:
-    if code != NOT_RUN:
-        keep(history.row(job, start, time.time(), code, samples, concurrent))
+def tree_usage(samples: list[dict], seconds: float, total: int, count: int) -> dict:
+    """Args:
+        samples: supervise()'s measurements; those taken while the child ran
+            carry its tree's TREE_RSS, TREE_TICKS and TREE_AWAY.
+        seconds: the run's wall-clock seconds.
+        total: the host's RAM in bytes.
+        count: the host's cores; hold pinned itself to the job's cores, so
+            cores.online() would count only those.
+
+    Returns:
+        The history fields of the job's own tree: history.TREE_RSS, the peak
+        resident bytes, and history.TREE_CPU_S, the CPU seconds of the last
+        poll (a reaped child's time folds into its parent); with the
+        TREE_SHARES in percent of the host, the peak RAM and the mean CPU,
+        unless a member handed work to a daemon, whose load the tree does
+        not hold. {} without a poll while the child ran.
+    """
+    read = [s for s in samples if TREE_RSS in s]
+    if not read:
+        return {}
+    rss, cpu_s = max(s[TREE_RSS] for s in read), cores.tree_seconds(max(s[TREE_TICKS] for s in read))
+    found = {history.TREE_RSS: rss, history.TREE_CPU_S: round(cpu_s, 2)}
+    if any(s[TREE_AWAY] for s in read) or rss == 0:
+        return found
+    shares = {"mem": rss / total * 100, "cpu": cpu_s / max(seconds, 1e-3) / count * 100}
+    return {**found, **{history.TREE_SHARES[source]: round(value, 2) for source, value in shares.items()}}
+
+
+def record(cfg: dict, job: dict, start: float, code: int, samples: list[dict[str, float]], concurrent: int) -> None:
+    if code == NOT_RUN or not job["signature"]:
+        return
+    row = history.row(job, start, time.time(), code, samples, concurrent)
+    keep(row)
+    if history.under([row]):
+        raise_target(cfg)
+
+
+def raise_target(cfg: dict) -> None:
+    """Args:
+        cfg: the config; aimd.raised() steps TARGET within its band().
+            Taken under the store lock, like aimed(), so no poll's step is
+            lost between the read and the write.
+    """
+    with store():
+        keep_target(aimd.raised(watch.read_json(TARGET), band(cfg)))
 
 
 def gated(args: argparse.Namespace, here: str) -> tuple[ModuleType | None, int | None]:
@@ -284,212 +315,3 @@ def keep_receipt(gates: ModuleType | None, args: argparse.Namespace, here: str, 
         return
     gates.add_receipt(gates.root(here), before, args.receipt, os.path.abspath(args.log))
     print(f"queue: receipt {args.receipt} for tree {before}", file=sys.stderr)
-
-
-def check_hold(args: argparse.Namespace, cfg: dict) -> None:
-    """Args:
-        args: the hold arguments; fail() exits on an unknown kind, a command
-            that is no light run under a light kind, a task outside the
-            register or a missing hotfix row.
-        cfg: the watch config.
-    """
-    if args.kind not in cfg["slot_need_gb"]:
-        fail(f"kind {args.kind!r} is not in slot_need_gb of {watch.CONFIG}")
-    shown = shlex.join(args.command)
-    if args.kind in {watch.LIGHT_KIND, *cfg.get("light_kinds", [])} and not watch.light(shown, os.getcwd()):
-        fail(f"{shown} is no light run and the light kind {args.kind} skips every reservation; run `{watch.queue_hold(shown)}`")
-    rasci = sibling("rasci")
-    if args.task not in rasci.merged(False):
-        fail(f"{args.task} is no open task of the kvb-org-rasci register")
-    if args.hotfix is not None and HOTFIX + args.hotfix not in rasci.load():
-        fail(f"the register has no row {HOTFIX}{args.hotfix}")
-
-
-@dataclass(frozen=True)
-class Holder:
-    """Args:
-        args: the hold arguments.
-        cfg: the config at the hold's start.
-        here: the hold's workdir.
-        names: aliases() of the command.
-        gates: gated() of the hold: the gates module, None without --receipt.
-        out: the --log descriptor, None without --receipt.
-        caught: the signals caught before the command started.
-        running: the started command, once it runs; forward() sends to it.
-    """
-
-    args: argparse.Namespace
-    cfg: dict
-    here: str
-    names: tuple[str, ...]
-    gates: ModuleType | None
-    out: int | None
-    caught: list[int]
-    running: list[subprocess.Popen]
-
-
-def need_of(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
-    """Returns:
-        --need-gb, else the need history learned for names, else
-        slot_need_gb of the kind; fail() exits on a negative one.
-    """
-    signatures, kinds = learned(cfg, time.time())
-    need = args.need_gb
-    if need is None:
-        need = history.need_gb(signatures, kinds, args.kind, names)
-    if need is None:
-        need = cfg["slot_need_gb"][args.kind]
-    if need < 0:
-        fail("--need-gb must be 0 or more")
-    return need
-
-
-def armed(forward: Callable[[int, object], None]) -> int:
-    """Returns:
-        The read end of the signal wakeup pipe, once every forwarded()
-        signal calls forward.
-    """
-    wake, alarm = os.pipe()
-    os.set_blocking(alarm, False)
-    signal.set_wakeup_fd(alarm, warn_on_full_buffer=False)
-    for signum in forwarded():
-        signal.signal(signum, forward)
-    return wake
-
-
-def channels_of(out: int | None, entry_id: str) -> tuple[list[int | None], object, str | None]:
-    """Returns:
-        (the descriptors the command writes to, the copier of outlet() or
-        None, the job log's name while a copier writes it, else None); a log
-        no copier writes is dropped.
-    """
-    run, log = job_log(entry_id)
-    sinks = (stream_fd(sys.stdout), stream_fd(sys.stderr)) if out is None else (out, out)
-    given: list[int | None] = [out, out]
-    copier = None
-    try:
-        given[:], copier = outlet(sinks, log)
-    except OSError as error:
-        print(f"queue: the command writes to the caller itself, without a job log: {error.strerror}", file=sys.stderr, flush=True)
-    if log is None:
-        return given, copier, None
-    log.close()
-    if copier is None:
-        drop_log({LOG: run})
-        return given, copier, None
-    return given, copier, run
-
-
-def close_given(copier: object, given: list[int | None]) -> None:
-    if copier is not None:
-        for fd in set(given):
-            os.close(fd)
-
-
-def abandon(copier: object, given: list[int | None], logged: str | None) -> None:
-    if copier is not None:
-        close_given(copier, given)
-        flushed(copier)
-    if logged is not None:
-        drop_log({LOG: logged})
-
-
-def spawn(holder: Holder, lock_fd: int, given: list[int | None], copier: object, logged: str | None) -> subprocess.Popen | None:
-    """Returns:
-        The command started on given in a session of its own, keeping
-        lock_fd; None when it cannot start, its log dropped. The copier's
-        copies of given close either way.
-    """
-    command = holder.args.command
-    try:
-        return subprocess.Popen(command, start_new_session=True, pass_fds=(lock_fd,), stdout=given[0], stderr=given[1])
-    except OSError as error:
-        if logged is not None:
-            drop_log({LOG: logged})
-        print(f"queue: cannot start {command[0]}: {error.strerror}", file=sys.stderr)
-        return None
-    finally:
-        close_given(copier, given)
-
-
-def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None], lock_fd: int) -> int:
-    """Args:
-        holder: the hold.
-        entry: its granted entry.
-        grant: (other active jobs at the grant, whether OVERRIDE started it,
-            the footprint the grant booked).
-        lock_fd: the hold's lock, which the command keeps.
-
-    Returns:
-        The command's exit code, 128+N for signal N, 2 when it cannot start.
-    """
-    cfg, caught = holder.cfg, holder.caught
-    samples = [measure(cfg)]
-    before = start_tree(holder.gates, holder.here)
-    start_time = time.time()
-    given, copier, logged = channels_of(holder.out, entry["id"])
-    if caught:
-        abandon(copier, given, logged)
-        return 128 + caught[0]
-    child = spawn(holder, lock_fd, given, copier, logged)
-    if child is None:
-        return 2
-    holder.running.append(child)
-    for signum in caught:
-        send(child, signum)
-    update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: logged})
-    code, hung = supervise(cfg, child, samples)
-    if copier is not None:
-        flushed(copier)
-    code = code if code >= 0 else 128 - code
-    concurrent, overridden, booked = grant
-    job = {**finished(entry, holder.names[0], hung, overridden, booked), "task": entry["task"], **({LOG: logged} if logged is not None else {})}
-    record(job, start_time, code, samples, concurrent)
-    keep_receipt(holder.gates, holder.args, holder.here, before, code)
-    return code
-
-
-def granted_run(holder: Holder, entry: dict, wake: int, lock_fd: int) -> int:
-    try:
-        code, concurrent, overridden, booked = wait(holder.cfg, entry["id"], holder.caught, wake)
-    except Stale:
-        hand_over(entry["id"])
-        raise
-    if code is not None:
-        return code
-    if holder.caught:
-        return 128 + holder.caught[0]
-    return run_job(holder, entry, (concurrent, overridden, booked), lock_fd)
-
-
-def cmd_hold(args: argparse.Namespace) -> int:
-    title = title_of(sys.argv[2:])
-    cfg = config()
-    check_hold(args, cfg)
-    here = workdir()
-    gates, out = gated(args, here)
-    names = aliases(here, args.command, os.getcwd())
-    need = need_of(args, cfg, names)
-    council = sibling("council")
-    session, _ = council.caller(args.session)
-    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[])
-
-    def forward(signum: int, _frame: object) -> None:
-        if holder.running:
-            send(holder.running[0], signum)
-        else:
-            holder.caught.append(signum)
-
-    wake = armed(forward)
-    with holding() as (tag, lock_fd):
-        entry = enqueue({
-            "kind": args.kind, "task": args.task, "need_gb": need, "hotfix": args.hotfix,
-            "workdir": here, "session": session, "name": council.live_sessions().get(session) or session,
-            "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
-            "child_start": None, "status": "waiting", "enqueued": time.time(), "granted": None,
-            "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_of(here),
-        })
-        try:
-            return granted_run(holder, entry, wake, lock_fd)
-        finally:
-            leave(entry["id"])

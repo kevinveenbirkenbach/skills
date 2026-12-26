@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+import json
 from pathlib import Path
 
 from .records import read_json
+from .seen import hunk_hashes
 from .signed import client_module
 
 pr_refs = client_module("pr_refs", {})
@@ -40,12 +43,12 @@ def stored(folder: Path) -> dict:
             DIFFS_FILE into on the host; the hub only reads it.
 
     Returns:
-        {heads, diffs, errors} of DIFFS_FILE, each {} while it is missing,
-        unreadable or of another version.
+        {heads, diffs, errors, issues} of DIFFS_FILE, each {} while it is
+        missing, unreadable or of another version.
     """
     data = read_json(folder / DIFFS_FILE)
     data = data if isinstance(data, dict) and data.get("version") == VERSION else {}
-    return {name: data[name] if isinstance(data.get(name), dict) else {} for name in ("heads", "diffs", "errors")}
+    return {name: data[name] if isinstance(data.get(name), dict) else {} for name in ("heads", "diffs", "errors", "issues")}
 
 
 def card_refs(card: dict) -> list[tuple[dict, str]]:
@@ -91,7 +94,9 @@ def pr_diff(ref: dict, pin: str, data: dict, budget: int) -> tuple[dict, int]:
     Returns:
         ({slug, url, pinned, base, head, moved, state, error, files}, used):
         state ready with the stored diff of base...pin, or of the PR's
-        head without a pin, capped by pr_refs.cap() to budget; error with
+        head without a pin, capped by pr_refs.cap() to budget, each file
+        with its key "slug/path", its name in pr_hunks apart from the other
+        PRs' files (with_diffs()); error with
         the stored gh error while no diff is stored; loading while neither
         is. moved is whether the PR's head is no longer the pinned one.
     """
@@ -105,27 +110,54 @@ def pr_diff(ref: dict, pin: str, data: dict, budget: int) -> tuple[dict, int]:
     entry = {"slug": ref["slug"], "url": ref["url"], "pinned": pin, "base": text(head["base"]), "head": text(head["sha"]), "moved": bool(pin and head["sha"] and not head["sha"].startswith(pin)), "error": "", "files": []}
     if isinstance(raw, list):
         files, used = pr_refs.cap([file for file in map(diff_file, raw) if file is not None], budget)
-        return {**entry, "state": "ready", "files": files}, used
+        return {**entry, "state": "ready", "files": [{**file, "key": f"{ref['slug']}/{file['path']}"} for file in files]}, used
     if isinstance(error, dict) and text(error.get("error")):
         return {**entry, "state": "error", "error": text(error["error"])}, 0
     return {**entry, "state": "loading"}, 0
+
+
+def pr_hunks(diffs: list[dict]) -> dict[str, list[str]]:
+    """Args:
+        diffs: the pr_diff() entries of one card.
+
+    Returns:
+        Per file key (pr_diff()) the hunk_hashes() of the file over its path
+        in the pull request; a file without a hunk (capped, or sent without
+        a patch) gets unshown_hash() alone.
+    """
+    return {file["key"]: hunk_hashes(file["path"], file["patch"]) or [unshown_hash(diff, file)] for diff in diffs for file in diff["files"]}
+
+
+def unshown_hash(diff: dict, file: dict) -> str:
+    """Args:
+        diff: a ready pr_diff() entry.
+        file: one of its files the card cannot show.
+
+    Returns:
+        The sha256 hex over the PR's slug, the file's path and the head its
+        diff shows (the pin, else the PR's head).
+    """
+    return hashlib.sha256(json.dumps([diff["slug"], file["path"], diff["pinned"] or diff["head"]]).encode("utf-8")).hexdigest()
 
 
 def with_diffs(cards: list[dict], folder: Path) -> list[dict]:
     """Returns:
         The cards, each agent card that names a pull request with pr_diffs,
         one pr_diff() per reference in order, all sharing
-        pr_refs.CARD_LINES patch lines; the other cards unchanged.
+        pr_refs.CARD_LINES patch lines, without the references the host
+        found to be plain issues, and pr_hunks, the pr_hunks() of their
+        files, apart from hunks, which keeps the card's own files alone; the
+        other cards unchanged.
     """
     data = stored(folder)
     shown = []
     for card in cards:
-        found = card_refs(card)
+        found = [(ref, pin) for ref, pin in card_refs(card) if pr_refs.pr_key(ref["owner"], ref["repo"], ref["number"]) not in data["issues"]]
         budget = pr_refs.CARD_LINES
         diffs = []
         for ref, pin in found:
             diff, used = pr_diff(ref, pin, data, budget)
             budget -= used
             diffs.append(diff)
-        shown.append({**card, "pr_diffs": diffs} if diffs else card)
+        shown.append({**card, "pr_diffs": diffs, "pr_hunks": pr_hunks(diffs)} if diffs else card)
     return shown

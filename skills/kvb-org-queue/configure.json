@@ -1,0 +1,5 @@
+{
+  "steps": [
+    {"name": "runner DOCKER_HOST", "modes": ["guarded", "free"], "kind": "env", "var": "DOCKER_HOST", "value": "unix:///run/user/{runner_uid}/docker.sock"}
+  ]
+}

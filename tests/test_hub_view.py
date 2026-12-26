@@ -32,12 +32,14 @@ CHIPS_STYLE = HUB / "templates" / "style-legend-chips.css"
 FULL = {
     "resources": {"hidden": ["host:CPU", "agent:Stage", "disk:/mnt_20_data"], "tokens": "accumulated", "panels": ["combined", "accounts"], "combinedHidden": ["burn:scope"], "overview": False, "current": "accounts"},
     "burn": {"overlays": ["fix", "score"]},
-    "home": {"pins": [{"kind": "panel", "id": "resources-hardware", "w": 12, "h": 4}, {"kind": "task", "id": "work/feature", "w": 1, "h": 12}], "zoom": {"panel:resources-hardware": 130}},
+    "home": {"pins": [{"kind": "panel", "id": "resources-hardware", "w": 12, "h": 4}, {"kind": "task", "id": "work/feature", "w": 1, "h": 12}], "zoom": {"panel:resources-hardware": 130}, "bar": {"task:work/feature": True}},
     "kanban": {"hidden": ["line"], "board": "op:board:4"},
     "legend": {"views": {"resources-tokens": False, "tasks/burn": True}, "tiles": {"panel:resources-hardware": False}},
     "approval": {"mode": "select"},
     "funnel": {"widgets": {"tasks/match": {"show": ["ask", "hidden-cards"]}, "panel:resources-hardware": {"columns": ["email"]}}},
     "filter": {"query": "agent:Store"},
+    "keys": {"bindings": {"go-match": ["g m", "Ctrl+("], "help": []}, "templates": {"couch": {"label": "Couch", "keys": {"match-accept": ["pad:A", "k"]}}}}, "harbour": {"sound": True},
+    "rows": {"views": {"all": "timeline", "fuer-dich": "split", "audit": "lines"}},
 }
 PIN ={"kind": "panel", "id": "resources-hardware", "w": 6, "h": 3}
 EMBEDDED = re.compile(r'<script nonce="[^"]+" id="view" type="application/json">(.*?)</script>')
@@ -294,7 +296,21 @@ class TestViewDocument(unittest.TestCase):
     def test_the_defaults_and_a_full_document_pass_unchanged(self):
         self.assertEqual(valid_view(copy.deepcopy(VIEW)), VIEW)
         self.assertEqual(valid_view(copy.deepcopy(FULL)), FULL)
-        self.assertEqual(VIEW, {"resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"}, "burn": {"overlays": []}, "home": {"pins": [], "zoom": {}}, "kanban": {"hidden": [], "board": "merged"}, "legend": {"views": {}, "tiles": {}}, "approval": {"mode": "direct"}, "funnel": {"widgets": {}}, "filter": {"query": ""}})
+
+    def test_a_row_view_outside_the_six_reads_as_lines(self):
+        doc = copy.deepcopy(VIEW)
+        doc["rows"]["views"] = {"all": "cards", "funk": "table", "audit": "", "fuer-dich": "Lines", **{f"box-{index}": "timeline" for index in range(60)}}
+        views = valid_view(doc)["rows"]["views"]
+        self.assertEqual({key: views[key] for key in ("all", "funk", "audit", "fuer-dich")}, {"all": "cards", "funk": "lines", "audit": "lines", "fuer-dich": "lines"})
+        self.assertEqual(len(views), 64)
+
+    def test_a_stored_document_of_an_older_hub_gains_the_row_views(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        file = Path(folder.name) / "view.json"
+        older = {name: value for name, value in FULL.items() if name != "rows"}
+        file.write_text(json.dumps(older), encoding="utf-8")
+        self.assertEqual(ViewStore(file).get(), {**FULL, "rows": {"views": {}}})
 
     def test_unknown_or_missing_keys_and_malformed_values_are_refused(self):
         def changed(section: str | None, key: str | None, value: object) -> dict:
@@ -322,6 +338,12 @@ class TestViewDocument(unittest.TestCase):
             "current not a string": changed("resources", "current", 1),
             "panels not a list": changed("resources", "panels", "accounts"),
             "no panel": changed("resources", "panels", []),
+            "row views not a map": changed("rows", "views", ["lines"]),
+            "row view not a text": changed("rows", "views", {"all": 3}),
+            "row box with a dot": changed("rows", "views", {"stream.all": "lines"}),
+            "row box in capitals": changed("rows", "views", {"All": "lines"}),
+            "65 row boxes": changed("rows", "views", {f"box-{index}": "lines" for index in range(65)}),
+            "rows without views": changed("rows", "views", KeyError),
             "unknown panel": changed("resources", "panels", ["radio"]),
             "repeated panel": changed("resources", "panels", ["tokens", "tokens"]),
             "hidden not a list": changed("resources", "hidden", "host:CPU"),
@@ -449,7 +471,7 @@ class TestViewDocument(unittest.TestCase):
         store = self.store()
         store.patch(change({"home.pins": [PIN], "burn.overlays": ["fix"]}, {"home.pins": [], "burn.overlays": []}))
         found = store.patch(change({"resources.hidden": ["host:CPU"]}, {"resources.hidden": []}))
-        expected = {**VIEW, "resources": {**VIEW["resources"], "hidden": ["host:CPU"]}, "burn": {"overlays": ["fix"]}, "home": {"pins": [PIN], "zoom": {}}}
+        expected = {**VIEW, "resources": {**VIEW["resources"], "hidden": ["host:CPU"]}, "burn": {"overlays": ["fix"]}, "home": {**VIEW["home"], "pins": [PIN]}}
         self.assertEqual((found, ViewStore(store.file).get()), (expected, expected))
 
     def test_a_stale_tab_on_the_same_path_gets_a_conflict_and_its_retry_keeps_both_changes(self):
@@ -602,7 +624,7 @@ class TestHubView(HubCase):
     def test_two_tabs_changing_other_paths_keep_both_changes(self):
         self.assertEqual(self.patch(change({"home.pins": [PIN], "burn.overlays": ["fix"]}, {"home.pins": [], "burn.overlays": []}), self.guard(self.host))[0], 200)
         status, body = self.patch(change({"resources.hidden": ["host:CPU"]}, {"resources.hidden": []}), self.guard(self.host))
-        expected = {**VIEW, "resources": {**VIEW["resources"], "hidden": ["host:CPU"]}, "burn": {"overlays": ["fix"]}, "home": {"pins": [PIN], "zoom": {}}}
+        expected = {**VIEW, "resources": {**VIEW["resources"], "hidden": ["host:CPU"]}, "burn": {"overlays": ["fix"]}, "home": {**VIEW["home"], "pins": [PIN]}}
         self.assertEqual((status, json.loads(body), self.view()), (200, expected, expected))
 
     def test_a_stale_expect_answers_409_with_the_stored_view_and_stores_nothing(self):
@@ -767,7 +789,7 @@ class TestHubView(HubCase):
         self.assertEqual(self.view(), VIEW)
 
     def test_the_page_carries_the_store_the_chips_and_their_style(self):
-        html = self.index()
+        html = self.loaded()
         for path in (STORE, CHIPS, CHIPS_STYLE):
             with self.subTest(file=path.name):
                 self.assertIn(path.read_text(encoding="utf-8").strip(), html)

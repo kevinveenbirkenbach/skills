@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 import hub_e2e_kit as base
 from kvb_orchestrator import phrasing
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/radio-set-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "radio-set-shots")))
 WORD = phrasing.procedure("security")
 CUES = {"low": "c000000000000001", "high": "c000000000000002", "hold": "c000000000000003", "free": "c000000000000004", "alarm": "a000000000000001", "call": "a000000000000002", "dark": "d000000000000001", "light": "d000000000000002"}
 THRESHOLDS = {1920: 60, 1366: 70, 390: 80}
@@ -66,19 +67,23 @@ SPY = """() => {
   }
 }"""
 RADIO = """
-  const spotToggle = document.getElementById("radio-open");
-  await until(() => typeof Nav === "object" && document.getElementById("radio-spot"), 8000);
-  if (spotToggle.getAttribute("aria-expanded") !== "true") {
-    spotToggle.click();
+  await until(() => typeof Nav === "object" && document.getElementById("tab-radio"), 8000);
+  if (location.hash !== "#radio") {
+    document.getElementById("tab-radio").click();
+  }
+  const device = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
+  if (!device.open) {
+    device.querySelector(":scope > summary").click();
     await sleep(300);
   }
-  const spot = document.getElementById("radio-spot");
+  const spot = device.querySelector(".radio-device-box");
+  const page = await until(() => document.querySelector("#main .radio-page"), 8000);
   const audio = () => window.e2eAudio;
   const cue = (name) => fetch(`/api/voice/${{@CUES@}[name]}`, {cache: "no-store"});
   const refreshNow = () => window.dispatchEvent(new Event("focus"));
   const field = (name) => text(spot.querySelector(`.radio-display [data-field="${name}"]`));
   const lamp = () => spot.querySelector(".radio-lamp");
-  const fits = () => ({page: document.documentElement.scrollWidth <= innerWidth + 1, panel: spot.scrollWidth <= spot.clientWidth + 1});
+  const fits = () => ({page: document.documentElement.scrollWidth <= innerWidth + 1, panel: [spot, page].every((node) => node.scrollWidth <= node.clientWidth + 1)});
   const press = (mode) => spot.querySelector(`.radio-modes button[data-mode="${mode}"]`).click();
   const pressed = () => all(".radio-modes button", spot).filter((button) => button.getAttribute("aria-pressed") === "true").map((button) => button.dataset.mode);
   const mark = () => ({tts: audio().tts.length, starts: audio().starts.length, filters: audio().filters.length, oscillators: audio().oscillators, levels: audio().levels.length, requests: audio().requests.length});
@@ -88,7 +93,7 @@ RADIO = """
     filters: audio().filters.slice(at.filters).map((node) => [node.type, node.frequency.value]),
     oscillators: audio().oscillators - at.oscillators,
     levels: audio().levels.slice(at.levels),
-    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|match\\/closed|voice\\/[a-d]0)/.test(url)),
+    requests: audio().requests.slice(at.requests).filter((url) => !/\\/api\\/(state|stream|events|tts|tree|subagents|queue$|match$|match\\/closed|voice\\/[a-d]0)/.test(url)),
   });
   const cpuShown = async (label) => {
     refreshNow();
@@ -105,19 +110,19 @@ RADIO = """
     await until(() => lamp().dataset.lit === "false", 4000);
     return since(at);
   };
-  const tabs = () => Object.fromEntries(all('.radio-tabs [role="tab"]', spot).map((tab) => [tab.dataset.tab, Number(text(tab.querySelector(".count")))]));
-  const selected = () => (spot.querySelector('.radio-tabs [aria-selected="true"]') || {dataset: {}}).dataset.tab || null;
-  const rows = () => all(".radio-row:not([data-vanishing])", spot).map((item) => ({dir: item.dataset.dir, cls: item.dataset.class, route: text(item.querySelector(".radio-route")), line: text(item.querySelector(".radio-line")), ts: Number(item.querySelector("time").dataset.ts)}));
+  const tabs = () => Object.fromEntries(all('.radio-tabs [role="tab"]', page).map((tab) => [tab.dataset.tab, Number(text(tab.querySelector(".count")))]));
+  const selected = () => (page.querySelector('.radio-tabs [aria-selected="true"]') || {dataset: {}}).dataset.tab || null;
+  const rows = () => all(".radio-row:not([data-vanishing])", page).map((item) => ({dir: item.dataset.dir, cls: item.dataset.class, route: text(item.querySelector(".radio-route")), line: text(item.querySelector(".radio-line")), ts: Number(item.querySelector("time").dataset.ts)}));
   const chip = async (name, value) => {
-    const select = spot.querySelector(`.chip-select[data-chip="${name}"] select`);
+    const select = page.querySelector(`.chip-select[data-chip="${name}"] select`);
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
     await sleep(150);
   };
-  const chips = () => Object.fromEntries(all(".chip-select", spot).map((box) => [box.dataset.chip, box.querySelector("select").value]));
-  const search = () => spot.querySelector('.radio-logbox input[type="search"]');
+  const chips = () => Object.fromEntries(all(".chip-select", page).map((box) => [box.dataset.chip, box.querySelector("select").value]));
+  const search = () => page.querySelector('.radio-logbox input[type="search"]');
   const tab = async (id) => {
-    spot.querySelector(`.radio-tabs [data-tab="${id}"]`).click();
+    page.querySelector(`.radio-tabs [data-tab="${id}"]`).click();
     await sleep(150);
   };
   const modeMenu = async (mode, open) => {
@@ -127,7 +132,7 @@ RADIO = """
       await sleep(200);
     }
   };
-  const unlabelled = () => all(".radio-face :is(button, select, input), .radio-logbox :is(button, select, input), .radio-station button, form.composer :is(button, summary)", spot).filter((node) => node.getClientRects().length && !node.getAttribute("aria-label") && !text(node)).length;
+  const unlabelled = () => [spot, page].flatMap((root) => all(".radio-face :is(button, select, input), .radio-logbox :is(button, select, input), .radio-station button, form.composer :is(button, summary)", root)).filter((node) => node.getClientRects().length && !node.getAttribute("aria-label") && !text(node)).length;
 """.replace("@CUES@", ", ".join(f'"{name}": "{ident}"' for name, ident in CUES.items()))
 FACE = """(async () => {@HELPERS@@RADIO@
   await cpuShown("CPU 10 %");
@@ -153,9 +158,9 @@ FACE = """(async () => {@HELPERS@@RADIO@
   await sleep(150);
   const menuFits = fits();
   await modeMenu("auto", false);
-  const send = [name(spot.querySelector("form.composer .ptt-more")), spot.querySelector("form.composer .mayday-toggle").getAttribute("aria-pressed")];
+  const send = [name(page.querySelector("form.composer .ptt-more")), page.querySelector("form.composer .mayday-toggle").getAttribute("aria-pressed")];
   const stationsHead = text(spot.querySelector(".radio-station .group-title"));
-  const ptt = spot.querySelector('form.composer button[type="submit"]');
+  const ptt = page.querySelector('form.composer button[type="submit"]');
   const pageFits = fits();
   document.getElementById("settings-open").click();
   await until(() => document.querySelector("#sheet .sheet-box"), 4000);
@@ -189,11 +194,11 @@ LOG = """(async () => {@HELPERS@@RADIO@
   search().value = "please";
   search().dispatchEvent(new Event("input", {bubbles: true}));
   await sleep(150);
-  const none = [rows().length, text(spot.querySelector(".radio-log li.muted"))];
-  all(".radio-filters button", spot).find((button) => name(button) === "Clear filters").click();
+  const none = [rows().length, text(page.querySelector(".radio-log li.muted"))];
+  all(".radio-filters button", page).find((button) => name(button) === "Clear filters").click();
   await sleep(150);
   const clearedChips = [chips(), search().value, rows().length];
-  const faceOf = () => spot.querySelector(".radio-row:not([data-vanishing]) .radio-sender");
+  const faceOf = () => page.querySelector(".radio-row:not([data-vanishing]) .radio-sender");
   const sender = name(faceOf());
   faceOf().click();
   const switches = await until(() => document.getElementById("popup").open && document.querySelector("#popup .agent-settings"), 4000);
@@ -213,7 +218,7 @@ LOG = """(async () => {@HELPERS@@RADIO@
   const unmuted = [faceOf().dataset.quiet, await stored()];
   all("#popup .popup-head button").find((button) => name(button) === "Close").click();
   await sleep(150);
-  spot.querySelector(".radio-row:not([data-vanishing]) .radio-pick").click();
+  page.querySelector(".radio-row:not([data-vanishing]) .radio-pick").click();
   const full = await until(() => document.getElementById("popup").open && document.querySelector("#popup .radio-full"), 4000);
   const opened = [document.getElementById("popup").open, text(full)];
   all("#popup .popup-head button").find((button) => name(button) === "Close").click();
@@ -223,21 +228,21 @@ LOG = """(async () => {@HELPERS@@RADIO@
   search().value = "gate";
   search().dispatchEvent(new Event("input", {bubbles: true}));
   await sleep(200);
-  spot.querySelector(".radio-logbox").scrollIntoView({block: "start"});
+  page.querySelector(".radio-logbox").scrollIntoView({block: "start"});
   await sleep(200);
   return {counts, sent, received, every, posts, fromStage, narrowed, none, clearedChips, muted, unmuted, opened, kept: rows(), fits: fits()};
 })()"""
 LOG_KEPT = """(async () => {@HELPERS@@RADIO@
-  await until(() => spot.querySelector(".radio-tabs [role=tab]"), 8000);
+  await until(() => page.querySelector(".radio-tabs [role=tab]"), 8000);
   await sleep(300);
   const kept = {tab: selected(), chips: chips(), q: search().value, rows: rows()};
-  all(".radio-filters button", spot).find((button) => name(button) === "Clear filters").click();
+  all(".radio-filters button", page).find((button) => name(button) === "Clear filters").click();
   await tab("all");
-  const list = spot.querySelector(".radio-log");
+  const list = page.querySelector(".radio-log");
   list.scrollIntoView({block: "start"});
   await sleep(300);
-  const top = Math.max(list.getBoundingClientRect().top, spot.getBoundingClientRect().top, document.querySelector(".head").getBoundingClientRect().bottom);
-  const bottom = Math.min(list.getBoundingClientRect().bottom, spot.getBoundingClientRect().bottom, innerHeight);
+  const top = Math.max(list.getBoundingClientRect().top, page.getBoundingClientRect().top, document.querySelector(".head").getBoundingClientRect().bottom);
+  const bottom = Math.min(list.getBoundingClientRect().bottom, page.getBoundingClientRect().bottom, innerHeight);
   const shown = all(".radio-row:not([data-vanishing])", list).filter((item) => item.getBoundingClientRect().top >= top - 1 && item.getBoundingClientRect().bottom <= bottom + 1).length;
   return {...kept, shown, total: all(".radio-row:not([data-vanishing])", list).length, fits: fits()};
 })()"""

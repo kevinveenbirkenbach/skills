@@ -17,8 +17,10 @@ Environment:
 
 Args:
     send <class> "<text>" [--to <name> ...] [--wake] [--sid <id>]
-        [--no-silence] [--session <id>]: the radio, delivered at the
-        addressee's next tool step and waking it.
+        [--no-silence] [--session <id>] [--principal <id>]: the radio,
+        delivered at the addressee's next tool step and waking it.
+        --principal sends for an external principal (requirement 318) within
+        the post list of its <root>/radio-acl.json entry, under its name.
         call needs --to; broadcast, security, pan-pan and mayday go to all
         and take no --to. direct is the old alias: with --wake a call,
         without it a post. mayday also sets radio silence
@@ -26,30 +28,50 @@ Args:
         while the silence of another sender holds, which it never replaces;
         --no-silence goes with mayday only; a mayday that sets no silence
         tells the operator through the notify argv at once. Prints `ts: <ts>`, the
-        stored row's ts, flushed right after it is stored, then `sent ...`
-        and `wake: SendMessage to <name>` for every addressee without a live
-        listener. --sid pins a call with a single --to to that session as in
-        feedback send.
-    post "<text>" [--to <name> ...] [--session <id>]: the post, delivered
+        stored row's ts, flushed right after it is stored, then in one
+        untrusted.framed() frame `sent ...` and `wake: SendMessage to <name>`
+        for every addressee without a live listener. A call from a sender
+        that is no live session (Operator, the hub) also enters each such
+        addressee in <root>/radio-wake.json (to, session, since, row: the
+        row's ts, principal) for the hooks of the live agents to relay. --sid pins a call
+        with a single --to to that session as in feedback send; a text
+        untrusted.refused() exits 2, unstored.
+    post "<text>" [--to <name> ...] [--session <id>] [--principal <id>]: the post, delivered
         when the addressee's turn ends, never waking it: post with --to,
-        newsletter without; prints `ts: <ts>` as send does.
+        newsletter without; prints `ts: <ts>` and refuses a long text as send does.
     clear [--force] [--session <id>]: end radio silence; its sender may,
         anyone else only with --force.
     assist [--session <id>]: join the active mayday as a helper, whom the
         block lets through like its sender.
     hook: UserPromptSubmit hook; prints the active silence and the
-        undelivered radio rows, mayday first, at most 10, then the call
-        receipts while no other mail waits. Never fails.
-    tool: PostToolBatch hook; adds the undelivered radio rows as
-        additionalContext. Never fails.
+        undelivered radio rows, mayday first, then the call receipts while
+        no other mail waits, as capped() gives them; rows the frame has no
+        room for stay unseen for the next delivery. Never fails.
+    tool: PostToolBatch hook; adds the undelivered radio rows and the wake
+        lines relay() takes as additionalContext. Never fails.
     mailbox: Stop hook; prints the undelivered post, newsletters and call
-        receipts to stderr, at most 10, and exits 2 so the agent reads them
-        before it idles; receipts alone exit 0 and wait for the next prompt.
-        A receipt reads "read by <name> HH:MM" without the call's text.
-        Never fails.
-    listen: Stop hook with asyncRewake; polls every POLL_SECONDS until a
-        radio row reaches this session, prints it to stderr and exits 2;
-        exits 0 once a newer listener of the session took over.
+        receipts to stderr and the wake lines relay() takes, and exits 2 so
+        the agent reads them before it idles; receipts alone exit 0 and wait
+        for the next prompt. A receipt reads "read by <name> HH:MM" without
+        the call's text. Never fails. Both take, in the frame's room left,
+        the due wake-list entries not addressed to their session under
+        radio-wake.lock, oldest first, one taker per entry, as
+        untrusted.wake_line(); an entry taken WAKE_RETRY seconds ago is due
+        again, up to WAKE_TRIES takes, and the addressee's receipt of the
+        call removes it. Entries leave the list after WINDOW.
+    listen: Stop hook, and SessionStart hook of a resumed session, with
+        asyncRewake; polls every POLL_SECONDS until a radio row reaches this
+        session, prints it to stderr and exits 2. Every poll renews the mtime
+        of radio-listen/<session>.pid as its heartbeat (kvb-org-organize
+        listeners.py judges it, never the pid); a pid file that vanished or
+        names a listener without heartbeat is rewritten, and it exits 0 only
+        once the file names another listener with a heartbeat or its session
+        ended. After LISTEN_RENEW seconds, before the hook timeout of
+        enable-plugins.js kills it, it exits 2 with a renewal line, so the
+        turn it wakes ends and the next Stop starts a fresh listener. Its
+        start, every pid file renewal, every error and its exit with the
+        reason are appended to radio-listen/<session>.log; LISTEN_RETRIES
+        errors in a row exit 2 naming the error.
     block: PreToolUse hook; while a mayday holds, exits 2 for Edit, Write,
         MultiEdit, NotebookEdit and every Bash command but a plain call of
         this radio.py by absolute or ~/ path and a command a never_block or
@@ -57,13 +79,15 @@ Args:
         quote or backslash outside single quotes, or any parse error, blocks.
         The mayday's sender and its helpers pass. Never fails.
     show [--all] [--since <n>s|m|h|d] [--full] [--session <id>]: print
-        the active silence and the undelivered rows, or with --all one line
-        per class and sender with the count and the newest row, receipts
-        left out; --full prints every row instead; --since keeps the rows of
-        that last span. --summary is accepted and changes nothing.
+        the active silence, the undelivered rows and, once, the missed()
+        calls, or with --all one line per class and sender with the count
+        and the newest row, receipts left out; --full prints every row
+        instead; --since keeps the rows of that last span, all in one
+        untrusted.framed() frame. --summary is accepted and changes nothing.
     feedback set post|call [--session <id>]: store the channel feedback
-        send uses for the session, in <root>/feedback.json; post unless set.
-        operator.py does not use it: it always calls.
+        send uses for the session, in <root>/radio-feedback.json; post unless
+        set. operator.py does not use it: a row's stored session gets a call
+        unless feedback.py's setting for the outcome is off.
     feedback show [--session <id>]: print the session's channel.
     feedback send "<text>" --to <name> ... [--sid <id>] [--session <id>]: send
         text to each name as a call when the session --sid names, else the
@@ -83,9 +107,9 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import datetime
 import functools
 import importlib.util
+import itertools
 import json
 import math
 import os
@@ -115,21 +139,27 @@ STORED = "ts: "
 WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL = re.compile(r"[;&|`$()<>\n\r\\\"]")
 SINGLE_QUOTED = re.compile(r"'[^']*'")
+TEXT_TOOLS = re.compile(r"\b(?:radio|operator)\.py\b")
 INTERPRETER = re.compile(r"(?:(?:/usr(?:/local)?)?/bin/)?python3?(?:\.\d+)?")
 BARE_FLAGS = re.compile(r"-[bBdEIOPqsSuv]+")
 SCRIPT = re.compile(r"~?/[\w./-]+")
 WINDOW = 86400
+SKEW = 300
+HUMAN = "Operator"
 SHOWN = 5
 BRIEF = 200
 SESSION_WAIT = 2
 KEPT = 500
 SILENCE_SECONDS = 7200
 NOTIFY_SECONDS = 10
-POLL_SECONDS = 15
+WAKE_RETRY = 180
+WAKE_TRIES = 5
+LISTEN_RENEW = 21000
+LISTEN_RETRIES = 5
+LISTEN_LOG_LIMIT = 65536
 NEVER = 0.0
 DURATION = re.compile(r"(\d+)([smhd])")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
-HINT = "radio.py show --all --since 1d"
 HOOKS = ("hook", "tool", "mailbox", "listen", "block")
 
 
@@ -139,22 +169,29 @@ def fail(message: str) -> None:
 
 
 @functools.cache
-def organize(name: str) -> ModuleType:
-    spec = importlib.util.spec_from_file_location(f"kvb_radio_{name}", ORGANIZE / f"{name}.py")
+def loaded(folder: Path, name: str) -> ModuleType:
+    spec = importlib.util.spec_from_file_location(f"kvb_radio_{name}", folder / f"{name}.py")
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
 
 
+organize = functools.partial(loaded, ORGANIZE)
+sibling = functools.partial(loaded, SELF.parent)
+untrusted = sibling("untrusted")
+clip, clock = untrusted.text, untrusted.clock
 ROOT = organize("councilroot").root()
 NEWS = ROOT / "news.jsonl"
 LOCK = ROOT / "news.lock"
 SEEN = ROOT / "news-seen"
 STATE = ROOT / "radio-seen"
-LISTEN = ROOT / "radio-listen"
+LISTEN = ROOT / organize("listeners").FOLDER
 SILENCE = ROOT / "radio-silence.json"
 NOTIFIED = ROOT / "radio-notified"
-FEEDBACK = ROOT / "feedback.json"
+FEEDBACK = ROOT / "radio-feedback.json"
+WAKE = ROOT / "radio-wake.json"
+WAKE_LOCK = ROOT / "radio-wake.lock"
+POLL_SECONDS = organize("listeners").POLL_SECONDS
 
 
 def council() -> ModuleType:
@@ -171,13 +208,13 @@ def items() -> list[dict]:
         lines = nofollow.read_tail(ROOT, NEWS, nofollow.READ_LIMIT).splitlines()
     except OSError:
         return []
-    rows = []
+    rows, latest = [], time.time() + SKEW
     for line in lines:
         try:
             row = json.loads(line)
         except (ValueError, RecursionError):
             continue
-        if isinstance(row, dict) and isinstance(row.get("ts"), int | float):
+        if isinstance(row, dict) and untrusted.moment(row.get("ts")) and row["ts"] <= latest:
             rows.append(row)
     return rows
 
@@ -205,49 +242,52 @@ def ordered(rows: list[dict]) -> list[dict]:
     return sorted(rows, key=lambda row: (rank(row), row["ts"]))
 
 
-def clock(ts: float) -> str:
-    return datetime.datetime.fromtimestamp(ts).strftime("%H:%M")
-
-
-def clip(value: object) -> str:
-    return organize("watch").clip(value)
-
-
 def line(row: dict) -> str:
     if kind(row) == "receipt":
         call = row.get("call")
         sent = f" (your call of {clock(call)})" if isinstance(call, int | float) else ""
-        return f"MAIL CALL read by {clip(row.get('from'))} {clock(row['ts'])}{sent}"
-    target = f" to {', '.join(clip(name) for name in targets(row))}" if targets(row) else ""
+        return f"MAIL CALL read by {untrusted.name(row.get('from'))} {clock(row['ts'])}{sent}"
+    target = f" to {untrusted.listing(targets(row))}" if targets(row) else ""
     return (
         f"{channel(row).upper()} {kind(row).upper()} {clock(row['ts'])} "
-        f"{clip(row.get('from'))}{target}: {clip(row.get('text'))}"
+        f"{sibling('acl').mark(row)}{untrusted.name(row.get('from'))}{target}: {clip(row.get('text'))}"
     )
-
-
-def brief(text: str) -> str:
-    return text if len(text) <= BRIEF else f"{text[:BRIEF - 1]}…"
 
 
 def whole(row: dict) -> bool:
     """Returns:
-        True for a call, a row to named peers, an alarm or a receipt: it
-        carries an order or a signed operator text, so it is never cut or
-        held back.
+        True for a call, a row to named peers, an alarm, a receipt or a row
+        from HUMAN, the rows capped() shows uncut.
     """
-    return bool(targets(row)) or kind(row) in (*ALARMS, "call", "receipt")
+    return bool(targets(row)) or kind(row) in (*ALARMS, "call", "receipt") or row.get("from") == HUMAN
 
 
-def capped(rows: list[dict]) -> list[str]:
+def kept(rows: list[dict], room: int) -> list[dict]:
     """Returns:
-        Every whole() row, then the SHOWN newest other rows cut to BRIEF, in
-        radio order, and one line counting the rest.
+        rows in time order up to, not including, the first one past room
+        rows or past SHOWN rows that are not whole().
     """
-    kept = [row for row in rows if whole(row)]
-    others = sorted((row for row in rows if not whole(row)), key=lambda row: -row["ts"])
-    left = len(others) - SHOWN
-    more = [f"{channel(rows[0]).upper()} {left} more items: {HINT}"] if left > 0 else []
-    return [line(row) if whole(row) else brief(line(row)) for row in ordered(kept + others[:SHOWN])] + more
+    timed = sorted(rows, key=lambda row: row["ts"])
+    return [row for row, cut in zip(timed, itertools.accumulate(not whole(row) for row in timed), strict=True) if cut <= SHOWN][:max(0, room)]
+
+
+def marked(state: dict, family: str, rows: list[dict], room: int) -> tuple[list[dict], int]:
+    """Returns:
+        kept(rows, room) and how many of rows it leaves out; state's mark of
+        family moves to the newest kept row.
+    """
+    shown = kept(rows, room)
+    if shown:
+        state[family] = max(row["ts"] for row in shown)
+    return shown, len(rows) - len(shown)
+
+
+def capped(rows: list[dict], left: int, head: list[str], wakes: list[str], family: str) -> list[str]:
+    """Returns:
+        untrusted.delivery() of a delivery's kept() rows in radio order, those
+        not whole() cut to BRIEF, and of its silence head and wake lines.
+    """
+    return untrusted.delivery(head, ordered(rows), lambda row: line(row) if whole(row) else untrusted.brief(line(row), BRIEF), wakes, left, family.upper())
 
 
 def targets(row: dict) -> list:
@@ -332,15 +372,6 @@ def responders(active: dict) -> list[str]:
     return [active.get("by"), *listed(active.get("helpers"))]
 
 
-def silence_line(active: dict) -> str:
-    helpers = listed(active.get("helpers"))
-    helping = f"; helping: {', '.join(clip(name) for name in helpers)}" if helpers else ""
-    return (
-        f"MAYDAY ACTIVE since {clock(active['since'])} by {clip(active['by'])}: {clip(active['text'])}{helping}; "
-        "writing actions wait until radio.py clear unless you help with radio.py assist"
-    )
-
-
 def notify_once(active: dict | None) -> None:
     if active is None or not organize("popups").allowed(ROOT, "mayday", time.time()):
         return
@@ -349,7 +380,7 @@ def notify_once(active: dict | None) -> None:
         marker = NOTIFIED / str(active["since"])
         os.close(organize("nofollow").open_below(ROOT, marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600))
         subprocess.run(
-            [*argv, f"Agents radio MAYDAY by {active['by']}: {active['text']}"],
+            [*argv, f"Agents radio MAYDAY by {sibling('acl').mark(active)}{untrusted.name(active['by'])}: {clip(active['text'])}"],
             capture_output=True,
             timeout=NOTIFY_SECONDS,
             check=False,
@@ -359,33 +390,101 @@ def notify_once(active: dict | None) -> None:
 
 
 def listening(sid: str) -> bool:
-    try:
-        pid = int(organize("nofollow").read_text(ROOT, LISTEN / f"{sid}.pid"))
-    except (OSError, ValueError):
-        return False
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
+    return organize("listeners").fresh(LISTEN / f"{sid}.pid", time.time())
 
 
-def unreached(cls: str, to: list[str], sender: str, sessions: list[str]) -> list[str]:
-    """Returns:
+def unreached(cls: str, to: list[str], live: dict, sender: str, sessions: list[str]) -> list[str]:
+    """Args:
+        live: council().live_sessions().
+
+    Returns:
         Each addressee no live listener of its name or of the row's sessions
-        takes the row for, followed by `(session <id>)` when it has sessions.
+        takes the row for.
     """
-    live = council().live_sessions()
     if cls in ADDRESSED:
         targets = [(name, [*sessions, *(sid for sid, label in live.items() if name in (label, sid))]) for name in to]
     else:
         targets = [(name or sid, [sid]) for sid, name in live.items() if sid != sender]
-    pinned = f" (session {', '.join(sessions)})" if sessions else ""
-    return [f"{name}{pinned}" for name, sids in targets if not any(map(listening, sids))]
+    return [name for name, sids in targets if not any(map(listening, sids))]
+
+
+def wake_entries(data: dict) -> list[dict]:
+    entries = data.get("entries")
+    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
+
+
+@contextlib.contextmanager
+def wake_list() -> Iterator[list[dict]]:
+    """Yields:
+        The entries of radio-wake.json younger than WINDOW, under its lock;
+        the list as the block leaves it is written back.
+    """
+    with organize("nofollow").locked(ROOT, WAKE_LOCK, 0o600, SESSION_WAIT):
+        cutoff = time.time() - WINDOW
+        entries = [entry for entry in wake_entries(read_json(WAKE)) if isinstance(entry.get("since"), int | float) and entry["since"] >= cutoff]
+        yield entries
+        write_atomic(WAKE, json.dumps({"entries": entries}))
+
+
+def addressees(entry: dict) -> set[str]:
+    return {value for value in (entry.get("session"), entry.get("to")) if isinstance(value, str)}
+
+
+def row_of(entry: dict) -> float | None:
+    row = entry.get("row")
+    return row if isinstance(row, int | float) else None
+
+
+def tries(entry: dict) -> int:
+    count = entry.get("tries")
+    return count if isinstance(count, int) else 0
+
+
+def due(entry: dict, sid: str, name: str, now: float) -> bool:
+    """Returns:
+        Whether the session may relay the entry now: it is not its
+        addressee, nobody took it within WAKE_RETRY seconds, and it was
+        taken fewer than WAKE_TRIES times.
+    """
+    taken = entry.get("taken")
+    recent = isinstance(taken, int | float) and now - taken < WAKE_RETRY
+    return not {sid, name} & addressees(entry) and not recent and tries(entry) < WAKE_TRIES
+
+
+def relay(sid: str, room: int) -> list[str]:
+    """Returns:
+        The untrusted.wake_line() of the room oldest due entries this session
+        took, each marked taken by it, under the acl.present() name its to is
+        acl.alike(), its session only while live, an external principal's
+        marked; an entry whose to is alike() none leaves the list. A taken
+        entry is due again after WAKE_RETRY seconds until its addressee's
+        receipt clears it. Nothing while the list's lock stays held.
+    """
+    seen_now = wake_entries(read_json(WAKE)) if room > 0 else []
+    if not seen_now:
+        return []
+    name, now = name_of(sid), time.time()
+    if not any(due(entry, sid, name, now) for entry in seen_now):
+        return []
+    known = list(itertools.chain(*sibling("acl").present(ROOT, live := council().live_sessions(), council().is_stale)))
+    try:
+        with wake_list() as entries:
+            entries[:] = [entry for entry in entries if sibling("acl").alike(entry.get("to"), known) is not None]
+            taken = sorted((entry for entry in entries if due(entry, sid, name, now)), key=lambda entry: entry["since"])[:room]
+            for entry in taken:
+                entry.update(taken=now, by=sid, tries=tries(entry) + 1)
+    except OSError:
+        return []
+    return [untrusted.wake_line(sibling("acl").alike(entry["to"], known), next((one for one in live if one == entry.get("session")), None), sibling("acl").mark(entry)) for entry in taken]
+
+
+def unwake(sid: str, calls: list[dict]) -> None:
+    rows = {row["ts"] for row in calls}
+    if not any(row_of(entry) in rows for entry in wake_entries(read_json(WAKE))):
+        return
+    me = {sid, name_of(sid)}
+    with wake_list() as entries:
+        entries[:] = [entry for entry in entries if row_of(entry) not in rows or not me & addressees(entry)]
 
 
 def store(entries: list[dict]) -> float:
@@ -404,7 +503,7 @@ def store(entries: list[dict]) -> float:
     return entries[-1]["ts"]
 
 
-def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: list[str], silencing: bool) -> int:
+def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: list[str], silencing: bool, principal: str | None) -> int:
     """Args:
         sessions: the session ids of the addressees, kept under
             `to_sessions` beside their names; none keeps the row as before.
@@ -412,33 +511,45 @@ def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: l
             the active silence of another sender, and renewing its own keeps
             its helpers. A mayday that sets no silence runs the notify argv
             itself, since no silence brings it to the hooks.
+        principal: the external principal acl.posting() admits the row for,
+            None for a plain sender; its row, silence and wake entries carry it.
     """
     if cls in ADDRESSED and not to:
         fail(f"{cls} needs --to")
     if cls not in ADDRESSED and to:
         fail(f"{cls} goes to all; drop --to")
     text = " ".join(text.split())
-    if not text:
-        fail(f"{cls} needs a text")
+    if refused := untrusted.refused(cls, text):
+        fail(refused)
     sid, _ = council().caller(caller)
-    sender = name_of(sid)
+    claimed, titles = sibling("acl").present(ROOT, live := council().live_sessions(), council().is_stale)
+    refusal, sender = sibling("acl").posting(read_json(ROOT / sibling("acl").FILE), principal, name_of(sid), cls, claimed, titles)
+    if refusal:
+        fail(refusal)
+    own = {"principal": principal} if principal else {}
     ROOT.mkdir(parents=True, exist_ok=True)
     with organize("nofollow").locked(ROOT, LOCK, 0o600, None):
-        ts = store([{"from": sender, "to": to, "text": text, "class": cls, "v": VERSION, **({"to_sessions": sessions} if sessions else {})}])
+        ts = store([{"from": sender, "to": to, "text": text, "class": cls, "v": VERSION, **({"to_sessions": sessions} if sessions else {}), **own}])
         print(f"{STORED}{ts!r}", flush=True)
         active = (silence() or {}) if cls == "mayday" else {}
         silenced = silencing and active.get("by", sender) == sender
         if cls == "mayday" and silenced:
             write_atomic(
                 SILENCE,
-                json.dumps({**active, "since": ts, "until": ts + SILENCE_SECONDS, "by": sender, "text": text}),
+                json.dumps({**active, "since": ts, "until": ts + SILENCE_SECONDS, "by": sender, "text": text, **own}),
             )
     if cls == "mayday" and not silenced:
-        notify_once({"since": ts, "by": sender, "text": text})
-    print(f"sent {cls} to {', '.join(clip(name) for name in to) or 'all'}")
-    if cls in RADIO:
-        for name in unreached(cls, to, sid, sessions):
-            print(f"wake: SendMessage to {clip(name)}")
+        notify_once({"since": ts, "by": sender, "text": text, **own})
+    missed = unreached(cls, to, live, sid, sessions) if cls in RADIO else []
+    pinned = f" (session {', '.join(sessions)})" if sessions else ""
+    print("\n".join(untrusted.framed([f"sent {cls} to {', '.join(map(untrusted.name, to)) or 'all'}", *(f"wake: SendMessage to {untrusted.name(f'{name}{pinned}')}" for name in missed)])))
+    if cls == "call" and missed and sid not in live:
+        session = sessions[0] if sessions else None
+        try:
+            with wake_list() as entries:
+                entries.extend({"to": name, "session": session, "since": time.time(), "row": ts, **own} for name in missed)
+        except OSError as error:
+            print(f"radio: the wake list missed the call: {error}", file=sys.stderr)
     return 0
 
 
@@ -452,11 +563,11 @@ def cmd_send(args: argparse.Namespace) -> int:
         fail("--sid takes a call with a single --to")
     if args.no_silence and cls != "mayday":
         fail("--no-silence goes with mayday only")
-    return transmit(cls, args.to or [], args.text, args.session, [args.sid] if args.sid else [], not args.no_silence)
+    return transmit(cls, args.to or [], args.text, args.session, [args.sid] if args.sid else [], not args.no_silence, args.principal)
 
 
 def cmd_post(args: argparse.Namespace) -> int:
-    return transmit("post" if args.to else "newsletter", args.to or [], args.text, args.session, [], False)
+    return transmit("post" if args.to else "newsletter", args.to or [], args.text, args.session, [], False, args.principal)
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
@@ -468,12 +579,12 @@ def cmd_clear(args: argparse.Namespace) -> int:
         if active is None:
             print("no radio silence active")
             return 0
-        if active["by"] != me and not args.force:
-            print(f"radio silence held by {clip(active['by'])}; only they clear it, anyone else with --force")
+        if active.get("by") != me and not args.force:
+            print("\n".join(untrusted.framed([f"radio silence held by {untrusted.name(active.get('by'))}; only they clear it, anyone else with --force"])))
             return 3
         SILENCE.unlink(missing_ok=True)
-    forced = f", forced by {me}" if active["by"] != me else ""
-    print(f"cleared radio silence by {clip(active['by'])}{forced}")
+    forced = f", forced by {untrusted.name(me)}" if active.get("by") != me else ""
+    print("\n".join(untrusted.framed([f"cleared radio silence by {untrusted.name(active.get('by'))}{forced}"])))
     return 0
 
 
@@ -489,25 +600,20 @@ def cmd_assist(args: argparse.Namespace) -> int:
         if me not in responders(active):
             active["helpers"] = [*listed(active.get("helpers")), me]
             write_atomic(SILENCE, json.dumps(active))
-    print(f"assisting the MAYDAY by {clip(active['by'])}: {clip(active['text'])}")
+    print("assisting the MAYDAY")
     return 0
 
 
 def seen(row: dict, name: str, sid: str, prompt: float, state: dict, since: float) -> bool:
     """Args:
         row: a news.jsonl row with a numeric ts.
-        name: the session's name, as name_of() gives it.
-        sid: the session's id; a row pinned to it in to_sessions is for it
-            under any name.
-        prompt: the session's prompt mark, as prompt_mark() gives it.
-        state: the session's radio-seen state; the mark of the row's channel
-            holds the ts of the newest row the session took on it.
-        since: rows at or before it count as taken; the hooks pass the start
-            of WINDOW, a reader of the marks alone NEVER.
+        name, sid: the session; a row pinned to sid is for it under any name.
+        prompt: the session's prompt_mark().
+        state: its radio-seen state, per channel the newest ts it took.
+        since: rows at or before it count as taken; NEVER for the marks alone.
 
     Returns:
-        Whether the session has taken the row: it is for the session and its
-        ts is not after the prompt mark, since or the mark of its channel.
+        Whether the row is for the session and the session has taken it.
     """
     return for_me(row, name, sid) and not row["ts"] > max(prompt, since, mark(state, channel(row)))
 
@@ -517,24 +623,34 @@ def pending(sid: str, name: str, state: dict, family: str) -> list[dict]:
     return [row for row in items() if channel(row) == family and for_me(row, name, sid) and not seen(row, name, sid, prompt, state, since)]
 
 
-def take(sid: str, family: str, wanted: Callable[[list[dict]], bool]) -> list[dict]:
+def missed(sid: str, name: str, state: dict) -> list[dict]:
+    """Returns:
+        The newest SHOWN calls a hook took since show last ran: the turn it
+        spoke into may have been over.
+    """
+    prompt, since = prompt_mark(sid), max(time.time() - WINDOW, mark(state, "shown"))
+    return [row for row in items() if kind(row) == "call" and row["ts"] > since and seen(row, name, sid, prompt, state, NEVER)][-SHOWN:]
+
+
+def take(sid: str, family: str, wanted: Callable[[list[dict]], bool], room: int) -> tuple[list[dict], int]:
     """Args:
         sid: the session.
         family: radio or mail.
-        wanted: whether the pending rows of the family are taken now; one
-            mark covers the whole family, so they are taken all or none.
+        wanted: whether the pending rows of the family are taken now.
+        room: how many rows the delivery has room for.
 
     Returns:
-        The rows taken.
+        marked(): the rows taken, and how many it left out; a row left out
+        unseen comes with the next delivery.
     """
     name = name_of(sid)
     with session(sid) as state:
         rows = pending(sid, name, state, family)
         if not wanted(rows):
-            return []
-        state[family] = max(row["ts"] for row in rows)
+            return [], 0
+        taken = marked(state, family, rows, room)
         save(sid, state)
-    return rows
+    return taken
 
 
 def letters(rows: list[dict]) -> bool:
@@ -546,23 +662,15 @@ def receipts_only(rows: list[dict]) -> bool:
 
 
 def acknowledge(sid: str, rows: list[dict]) -> None:
-    calls = [
-        row
-        for row in rows
-        if kind(row) == "call" and isinstance(row.get("from"), str) and isinstance(row.get("text"), str)
-    ]
+    calls = [row for row in rows if kind(row) == "call" and isinstance(row.get("from"), str) and isinstance(row.get("text"), str)]
     if not calls:
         return
     me = name_of(sid)
-    receipts = [
-        {"from": me, "to": [row["from"]], "text": row["text"], "class": "receipt", "v": VERSION, "call": row["ts"]}
-        for row in calls
-    ]
-    try:
-        with organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
-            store(receipts)
-    except OSError:
-        return
+    receipts = [{"from": me, "to": [row["from"]], "text": row["text"], "class": "receipt", "v": VERSION, "call": row["ts"]} for row in calls]
+    with contextlib.suppress(OSError):
+        unwake(sid, calls)
+    with contextlib.suppress(OSError), organize("nofollow").locked(ROOT, LOCK, 0o600, SESSION_WAIT):
+        store(receipts)
 
 
 def cmd_hook(_: argparse.Namespace) -> int:
@@ -571,9 +679,10 @@ def cmd_hook(_: argparse.Namespace) -> int:
         if not sid:
             return 0
         active = silence()
-        rows = take(sid, "radio", bool)
-        receipts = take(sid, "mail", receipts_only)
-        out = ([silence_line(active)] if active else []) + capped(rows) + capped(receipts)
+        head = [untrusted.silence_line(active, sibling("acl").mark(active))] if active else []
+        rows, left = take(sid, "radio", bool, untrusted.ROWS - len(head))
+        receipts, later = take(sid, "mail", receipts_only, untrusted.ROWS - len(head) - len(rows))
+        out = capped(rows + receipts, left + later, head, [], "radio")
         if out:
             print("\n".join(out))
         notify_once(active)
@@ -588,18 +697,19 @@ def cmd_tool(_: argparse.Namespace) -> int:
         sid = hook_session()
         if not sid:
             return 0
+        rows, left = [], 0
         with session(sid) as state:
             mtime = news_mtime()
-            if mtime is None or mtime <= mark(state, "mtime"):
-                return 0
-            rows = pending(sid, name_of(sid), state, "radio")
-            state["mtime"] = mtime
-            if rows:
-                state["radio"] = max(row["ts"] for row in rows)
-            save(sid, state)
+            if mtime is not None and mtime > mark(state, "mtime"):
+                found = pending(sid, name_of(sid), state, "radio")
+                rows, left = marked(state, "radio", found, untrusted.ROWS)
+                if not any(row["ts"] > mark(state, "radio") for row in found):
+                    state["mtime"] = mtime
+                save(sid, state)
+        out = capped(rows, left, [], relay(sid, untrusted.ROWS - len(rows)), "radio")
+        if out:
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolBatch", "additionalContext": "\n".join(out)}}))
         if rows:
-            context = "\n".join(capped(rows))
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolBatch", "additionalContext": context}}))
             if any(kind(row) == "mayday" for row in rows):
                 notify_once(silence())
             acknowledge(sid, rows)
@@ -611,13 +721,52 @@ def cmd_tool(_: argparse.Namespace) -> int:
 def cmd_mailbox(_: argparse.Namespace) -> int:
     try:
         sid = hook_session()
-        rows = take(sid, "mail", letters) if sid else []
+        rows, left = take(sid, "mail", letters, untrusted.ROWS) if sid else ([], 0)
+        out = capped(rows, left, [], relay(sid, untrusted.ROWS - len(rows)) if sid else [], "mail")
     except Exception:  # noqa: BLE001
         return 0
-    if not rows:
+    if not out:
         return 0
-    print("\n".join(capped(rows)), file=sys.stderr)
+    print("\n".join(out), file=sys.stderr)
     return 2
+
+
+def listen_note(sid: str, text: str) -> None:
+    """Args:
+        sid: the listening session; its log is radio-listen/<sid>.log,
+            started over past LISTEN_LOG_LIMIT bytes.
+        text: a start, renewal, exit or error, written as one line with the
+            time and this listener's pid; never fails.
+    """
+    line = f"{time.strftime('%Y-%m-%dT%H:%M:%S')} pid {os.getpid()} {' '.join(text.split())}\n"
+    try:
+        fd = organize("nofollow").open_below(ROOT, LISTEN / f"{sid}.log", os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        with open(fd, "a", encoding="utf-8") as handle:
+            if os.fstat(fd).st_size > LISTEN_LOG_LIMIT:
+                os.ftruncate(fd, 0)
+            handle.write(line)
+    except OSError:
+        return
+
+
+def listen_ended(sid: str, code: int, reason: str) -> int:
+    listen_note(sid, f"exit {code}: {reason}")
+    return code
+
+
+def heartbeat(pidfile: Path, mine: str) -> str:
+    """Returns:
+        The pid the pid file names; when it names this listener, its mtime
+        is renewed as the heartbeat listeners.fresh() judges.
+
+    Raises:
+        FileNotFoundError: the pid file vanished.
+    """
+    with open(organize("nofollow").open_below(ROOT, pidfile, os.O_RDONLY, 0), "rb") as handle:
+        owner = handle.read(BRIEF).decode("utf-8", errors="replace")
+        if owner == mine:
+            os.utime(handle.fileno())
+    return owner
 
 
 def cmd_listen(_: argparse.Namespace) -> int:
@@ -628,23 +777,46 @@ def cmd_listen(_: argparse.Namespace) -> int:
         pidfile = LISTEN / f"{sid}.pid"
         mine = str(os.getpid())
         write_atomic(pidfile, mine)
-        parent = os.getppid()
-        known: float | None = None
-        # A listener outliving its session would poll forever; the session exiting changes its parent.
-        while organize("nofollow").read_text(ROOT, pidfile) == mine and os.getppid() == parent:
-            mtime = news_mtime()
-            if mtime != known:
-                known = mtime
-                rows = take(sid, "radio", bool)
-                if rows:
-                    print("\n".join(capped(rows)), file=sys.stderr)
-                    notify_once(silence())
-                    acknowledge(sid, rows)
-                    return 2
-            time.sleep(POLL_SECONDS)
     except Exception:  # noqa: BLE001
         return 0
-    return 0
+    listen_note(sid, "start")
+    parent = os.getppid()
+    deadline = time.monotonic() + LISTEN_RENEW
+    known: float | None = None
+    failures = 0
+    while True:
+        try:
+            if os.getppid() != parent:
+                return listen_ended(sid, 0, "its session ended")
+            try:
+                owner = heartbeat(pidfile, mine)
+            except FileNotFoundError:
+                owner = ""
+            if owner != mine:
+                if owner and organize("listeners").fresh(pidfile, time.time()):
+                    return listen_ended(sid, 0, f"listener {owner} took over")
+                write_atomic(pidfile, mine)
+                listen_note(sid, f"renewal: rewrote the pid file, which {f'named the silent listener {owner}' if owner else 'had vanished'}")
+            mtime = news_mtime()
+            if mtime != known:
+                rows, left = take(sid, "radio", bool, untrusted.ROWS)
+                known = mtime
+                if rows:
+                    print("\n".join(capped(rows, left, [], [], "radio")), file=sys.stderr)
+                    notify_once(silence())
+                    acknowledge(sid, rows)
+                    return listen_ended(sid, 2, f"woke on {len(rows)} radio rows")
+            failures = 0
+        except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; the listener counts and notes every error and keeps listening
+            failures += 1
+            listen_note(sid, f"error {type(error).__name__}: {error}")
+            if failures >= LISTEN_RETRIES:
+                print(f"radio: the listener failed {failures} times in a row ({type(error).__name__}); see {LISTEN / f'{sid}.log'}. End the turn; the next one starts a new listener.", file=sys.stderr)
+                return listen_ended(sid, 2, f"failed {failures} times in a row")
+        if time.monotonic() >= deadline:
+            print("radio: listener renewal, nothing arrived. End the turn without a reply; the next listener starts with it.", file=sys.stderr)
+            return listen_ended(sid, 2, "renewal before the hook timeout")
+        time.sleep(POLL_SECONDS)
 
 
 def passes(command: str) -> bool:
@@ -664,28 +836,55 @@ def passes(command: str) -> bool:
         return False
 
 
+def substitutes(command: str) -> bool:
+    """Returns:
+        Whether the shell runs a command substitution (a backtick or $( outside
+        single quotes) while it reads command.
+    """
+    quote, at = "", 0
+    while at < len(command):
+        char = command[at]
+        if quote == "'":
+            quote = "" if char == "'" else quote
+        elif char == "\\":
+            at += 1
+        elif char == "`" or command.startswith("$(", at):
+            return True
+        elif char == '"':
+            quote = "" if quote == '"' else '"'
+        elif char == "'" and not quote:
+            quote = "'"
+        at += 1
+    return False
+
+
 def cmd_block(_: argparse.Namespace) -> int:
+    active = None
     try:
         payload = json.load(sys.stdin)
+        command = str((payload.get("tool_input") or {}).get("command") or "")
+        if payload.get("tool_name") == "Bash" and TEXT_TOOLS.search(command) and substitutes(command):
+            print(
+                "kvb-org-radio: free text for radio.py or operator.py holds a backtick or $( the shell would run "
+                "before the tool sees it; quote it in single quotes, or pass the text as - and feed it on stdin "
+                "from a file (radio.py post --to X - < file).",
+                file=sys.stderr,
+            )
+            return 2
         active = silence()
-        if active is None:
-            return 0
-        sid = payload.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID")
-        if sid and name_of(sid) in responders(active):
-            return 0
-        tool = payload.get("tool_name")
+        tool = payload.get("tool_name") if active else None
         if tool == "Bash" and passes(str((payload.get("tool_input") or {}).get("command") or "")):
             return 0
         if tool != "Bash" and tool not in WRITERS:
             return 0
-        reason = (
-            f"kvb-org-radio: MAYDAY by {clip(active.get('by'))} holds radio silence: {clip(active.get('text'))}; "
-            "writing actions wait until radio.py clear. Read tools, the config's allowed commands and bare "
-            "radio.py calls (text in single quotes, no shell operators) still run; "
-            "to help fix it, join with radio.py assist first."
-        )
+        sid = payload.get("session_id") or os.environ.get("CLAUDE_CODE_SESSION_ID")
+        if sid and name_of(sid) in responders(active):
+            return 0
+        reason = untrusted.held(active, sibling("acl").mark(active))
     except Exception:  # noqa: BLE001
-        return 0
+        if active is None:
+            return 0
+        reason = untrusted.HELD
     print(reason, file=sys.stderr)
     return 2
 
@@ -699,35 +898,35 @@ def duration(text: str) -> int:
 
 def summary(rows: list[dict]) -> list[str]:
     """Returns:
-        One line per class and sender: the count and the newest row's time
-        and text, receipts without the text; radio classes first.
+        One line per class and sender, a principal's after MARK: the count
+        and the newest row's time and text, receipts without; radio first.
     """
     groups: dict[tuple[str, str], list[dict]] = {}
     for row in rows:
         if kind(row) != "receipt":
-            groups.setdefault((kind(row), clip(row.get("from"))), []).append(row)
+            groups.setdefault((kind(row), f"{sibling('acl').mark(row)}{untrusted.name(row.get('from'))}"), []).append(row)
     lines = []
     for (cls, peer), group in sorted(groups.items(), key=lambda item: ((RADIO + MAIL).index(item[0][0]), item[0][1])):
         last = max(group, key=lambda row: row["ts"])
-        lines.append(brief(f"{cls.upper()} {peer}: {len(group)}, last {clock(last['ts'])}: {clip(last.get('text'))}"))
+        lines.append(untrusted.brief(f"{cls.upper()} {peer}: {len(group)}, last {clock(last['ts'])}: {clip(last.get('text'))}", BRIEF))
     return lines
 
 
 def cmd_show(args: argparse.Namespace) -> int:
     active = silence()
-    if active:
-        print(silence_line(active))
     if args.all:
         rows = items()
     else:
         sid, _ = council().caller(args.session)
         name = name_of(sid)
         with session(sid) as state:
-            rows = ordered(pending(sid, name, state, "radio") + pending(sid, name, state, "mail"))
+            now, rows = time.time(), ordered(missed(sid, name, state) + pending(sid, name, state, "radio") + pending(sid, name, state, "mail"))
+            if args.since is None:
+                save(sid, {**state, "shown": now})
     if args.since is not None:
         cutoff = time.time() - args.since
         rows = [row for row in rows if row["ts"] >= cutoff]
-    for text in summary(rows) if args.all and not args.full else [line(row) for row in rows]:
+    for text in untrusted.framed([*([untrusted.silence_line(active, sibling("acl").mark(active))] if active else []), *(summary(rows) if args.all and not args.full else (untrusted.rendered(line, row) for row in rows))]):
         print(text)
     return 0
 
@@ -758,7 +957,7 @@ def cmd_feedback_send(args: argparse.Namespace) -> int:
         fail("--sid takes a single --to")
     chosen = read_json(FEEDBACK)
     for name in args.to:
-        transmit(feedback_of(chosen, args.sid or name), [name], args.text, args.session, [args.sid] if args.sid else [], False)
+        transmit(feedback_of(chosen, args.sid or name), [name], args.text, args.session, [args.sid] if args.sid else [], False, None)
     return 0
 
 
@@ -784,11 +983,13 @@ def main() -> int:
     p.add_argument("--sid")
     p.add_argument("--no-silence", action="store_true")
     p.add_argument("--session")
+    p.add_argument("--principal")
     p.set_defaults(func=cmd_send)
     p = sub.add_parser("post")
     p.add_argument("text")
     p.add_argument("--to", action="append")
     p.add_argument("--session")
+    p.add_argument("--principal")
     p.set_defaults(func=cmd_post)
     p = sub.add_parser("clear")
     p.add_argument("--force", action="store_true")
@@ -820,7 +1021,10 @@ def main() -> int:
     p.add_argument("--sid")
     p.add_argument("--session")
     p.set_defaults(func=cmd_feedback_send)
-    return guarded(parser.parse_args())
+    args = parser.parse_args()
+    if getattr(args, "text", None) == "-":
+        args.text = sys.stdin.read().strip()
+    return guarded(args)
 
 
 if __name__ == "__main__":

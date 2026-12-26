@@ -22,6 +22,7 @@ class Ledger:
         self.file = file
         self.changed = threading.Condition()
         self.items: dict[str, dict] = {}
+        self.order: tuple[dict[str, dict] | None, list[str]] = (None, [])
         self.moves = 0
         if file.is_file():
             self.items = json.loads(file.read_text(encoding="utf-8"))
@@ -78,12 +79,27 @@ class Ledger:
             return None if record is None else dict(record)
 
     def listed(self) -> list[dict]:
-        with self.changed:
-            records = [dict(record) for record in self.items.values()]
-        return sorted(records, key=lambda record: (record["created"], record["id"]))
+        """Returns:
+            A copy of every record, oldest created first, then by id; the
+            order is sorted once per items mapping, which every write and
+            note replaces.
+        """
+        return self.copied(lambda _record: True)
 
     def pending(self) -> list[dict]:
-        return [record for record in self.listed() if record.get("status") == "pending"]
+        return self.copied(lambda record: record.get("status") == "pending")
+
+    def copied(self, wanted: Callable[[dict], bool]) -> list[dict]:
+        """Args:
+            wanted: picks a stored record; only picked records are copied.
+
+        Returns:
+            A copy of each picked record in listed() order.
+        """
+        with self.changed:
+            if self.order[0] is not self.items:
+                self.order = (self.items, sorted(self.items, key=lambda item_id: (self.items[item_id]["created"], self.items[item_id]["id"])))
+            return [dict(record) for record in map(self.items.__getitem__, self.order[1]) if wanted(record)]
 
     def transition(self, item_id: str, before: str, changes: dict) -> tuple[dict | None, bool]:
         with self.changed:
@@ -109,6 +125,27 @@ class Ledger:
             updated = {**record, **changes}
             self.write({**self.items, item_id: updated})
             return dict(updated)
+
+    def once(self, item_id: str, name: str, key: str, value: object) -> tuple[object, bool]:
+        """Args:
+            name: the record's field that maps keys to values, each set once.
+            key: the key to set.
+            value: what is stored under key unless a call stored a value
+                there before.
+
+        Returns:
+            (the value stored under key, whether this call stored it), read
+            and written under one lock; (None, False) for no record.
+        """
+        with self.changed:
+            record = self.items.get(item_id)
+            if record is None:
+                return None, False
+            held = record.get(name, {})
+            if key in held:
+                return held[key], False
+            self.change(item_id, {name: {**held, key: value}})
+            return value, True
 
     def note(self, item_id: str, changes: dict) -> dict | None:
         """Returns:

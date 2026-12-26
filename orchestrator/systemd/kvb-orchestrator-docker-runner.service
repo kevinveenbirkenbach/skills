@@ -1,0 +1,25 @@
+[Unit]
+Description=Orchestrator Docker runner: runs the signed Docker jobs as kvb-runner on its rootless daemon
+Requires=user@@UID@.service
+After=network-online.target user@@UID@.service
+
+[Service]
+Type=simple
+User=kvb-runner
+Group=kvb-runner
+Environment=PATH=/usr/bin:/bin
+Environment=HOME=/var/lib/kvb-runner
+Environment=SHELL=/bin/bash
+Environment=XDG_RUNTIME_DIR=/run/user/@UID@
+Environment=DOCKER_HOST=unix:///run/user/@UID@/docker.sock
+ExecStart=/usr/bin/python3 -E -s -B /opt/kvb-runner/client/docker_runner.py --port @PORT@ --interval 2 --approvers /etc/kvb-runner/approvers.json --replay /var/lib/kvb-runner/state/replay.json --state /var/lib/kvb-runner/state --workspaces /var/lib/kvb-runner/workspaces --policy /etc/kvb-runner/docker-policy.json
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/kvb-runner /run/user/@UID@
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

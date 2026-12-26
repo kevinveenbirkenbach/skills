@@ -3,32 +3,51 @@ from __future__ import annotations
 import json
 import time
 
+from . import readonly
 from .asking import IN_CLAUDE, IN_CLAUDE_WORDS
 from .council import NEWS, read_claims
 from .denying import LAPSED, requester_of
-from .diffs import stored_diff
-from .errors import Conflict, Missing, ToolError
+from .diffs import bound_diff, stored_diff
+from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect, field
+from .foldreasons import diff_folds, payload_folds
 from .github import GITHUB
+from .handover import (
+    APPROVAL_EXPIRED,
+    done_recently,
+    handed_kind,
+    lapsed_kind,
+    lapsed_words,
+    latest_handed,
+)
+from .inbox import decision_item, item_base
 from .jobs import (
     blocked_kinds,
+    cli_fields,
     cli_marks,
     row_blocked,
     row_blocked_by,
     row_blocked_kind,
 )
+from .matchcards import isolated, listed_card
 from .payloads import denied_roots, payload_files, payload_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
-from .records import digest, iso_epoch, read_jsonl
+from .progresscards import Backdrop, done_card, handover_of, progress_card
+from .records import digest, iso_epoch, linked_status, read_jsonl
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
-from .signed import signing
+from .scriptpicks import choices
+from .seen import hunks_of
+from .signed import segments, signing
+from .sudoflag import runs_sudo
 from .tree import inside
 
 OPERATOR = "operator/"
 WAITING = ("ask", "decision", "rule")
+SHELL = "Bash"
 EXPIRED = "expired"
+DECK = "match"
 EXPIRED_REASONS = {
     "ask": f"{LAPSED.capitalize()}: its tool call went back to the terminal, only Reject is left",
     "decision": f"{LAPSED.capitalize()}: its agent stopped waiting for the answer, only Reject is left",
@@ -36,6 +55,19 @@ EXPIRED_REASONS = {
 
 
 HEADLINE = 120
+SCORED = ("scores", "overall")
+
+
+def asked(options: list | None) -> list:
+    """Args:
+        options: a waiting item's options, dicts for a choice, strings for a
+            decision row.
+
+    Returns:
+        The options without SCORED keys, which the score fill adds after the
+        card is shown; a card's hash binds what was asked, not its scores.
+    """
+    return [{key: value for key, value in option.items() if key not in SCORED} if isinstance(option, dict) else option for option in options or []]
 
 
 def headline(card: dict) -> dict:
@@ -110,13 +142,26 @@ def place_of(directory: str, scan: dict) -> tuple[str, str, str]:
     return max(found, key=lambda place: len(place[2])) if found else ("", "", directory)
 
 
+def env_chips(item: dict) -> list[dict]:
+    """Args:
+        item: an inbox item waits() keeps.
+
+    Returns:
+        The {name, value} of each variable a Bash ask's plain env prefixes
+        set, [] for any other item.
+    """
+    if item["kind"] != "ask" or item.get("tool") != SHELL:
+        return []
+    return [{"name": name, "value": value} for name, value in segments.settings(item["command"])]
+
+
 class Matching:
     def match_cards(self) -> dict:
         """Returns:
             {"now", "cards"}: every card waiting on the operator, none held
-            by a release in its undo window or while it applies and none
-            dismissed (Triage.hidden_refs()); a held
-            command card keeps its snapshot, so an undo shows it unchanged;
+            by a release in its undo window or while it applies, none another
+            card hands over (replaced_rows()) and none dismissed
+            (Triage.hidden_refs()); such a command card keeps its snapshot;
             an expired ask or decision stays, greyed by lapsed_card(),
             until the operator denies it or, for a bound one, a hook closes
             it.
@@ -131,21 +176,32 @@ class Matching:
         consoles = self.consoles()
         cards = [{**self.commit_card(review, born_of(senders[review["id"]], names, claims), labels), "to": requester_of(claims, senders[review["id"]])[0]} for review in reviews if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"])]
         tasks = read_register(self.council / REGISTER)
+        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        items = self.inbox(now, tasks, directory)
         blocked = self.blocked_rows(now)
         marks = cli_marks(tasks)
         hub = self.hub_jobs()
         kinds = blocked_kinds(self.jobs.listed(), marks)
         rows = [row for row in operator_rows(tasks) if row["check"] != "decision"]
-        releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])}
+        releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])} | {f"operator:{task}" for task in self.replaced_rows(tasks, items)}
         roots = denied_roots(self.settings_files()[0])
         scan = self.tree.get()
+        verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
+        approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
+        expired = {review_id for review_id in approved if linked_status(self.reviews.get(review_id), now) == EXPIRED}
+        handed = latest_handed(self.jobs.listed())
+        backdrop = Backdrop(names, claims, scan, labels)
         for row in rows:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):
                 continue
             owner = adder(tasks[row["task"]])
-            cards.append({**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": row_blocked(row, blocked), "blocked_kind": row_blocked_kind(row, kinds), "blocked_by": row_blocked_by(row, marks, hub)})
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
-        items = self.inbox(now, tasks, directory)
+            lapsed = [review_id for review_id in signing.verified_reviews(row["command"]) if review_id in expired]
+            kind = lapsed_kind(handed_kind(row, row_blocked_kind(row, kinds), approved), lapsed)
+            why = lapsed_words(lapsed) if kind == APPROVAL_EXPIRED else row_blocked(row, blocked)
+            card = {**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
+                    "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
+            cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
+        cards += self.done_cards(handed, rows, now, backdrop)
         cards += [self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels) for item in items if self.waits(item)]
         cards += [lapsed_card(self.waiting_card(item, born_of(item["agent"], names, claims), scan, labels), item) for item in self.lapsed_items(now, directory) if self.waits(item)]
         asked = {row["task"] for row in operator_rows(tasks) if row["check"] == "decision"}
@@ -159,40 +215,140 @@ class Matching:
                     store.remove(snapshot["id"])
         return {"now": now, "cards": with_diffs([headline(card) for card in cards], self.kept / GITHUB)}
 
+    def match_served(self, watched: bool) -> dict:
+        """Args:
+            watched: whether a browser asks while its tab is visible and its
+                Match deck shows, not a host script, a hidden tab or another
+                page; only such a read counts as the operator's poll
+                (match_visible()).
+
+        Returns:
+            {"cards", "bindings"}: every match_cards() card as
+            listed_card() lists it, and the agent name, fingerprint and per
+            rebind replaces, per contested ask contested, of each binding that waits for the
+            passkey, which lead the deck after a hub restart, nothing more; no
+            clock, so an unchanged deck answers the same bytes and its ETag
+            holds; built once per live_state generation and ttl (DECK key).
+        """
+        if watched:
+            self.match_watch.polled = time.time()
+        return self.live_state.shared(DECK, lambda: {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]})
+
+    def match_diff(self, card_id: str) -> dict:
+        """Returns:
+            {"id", "hash", "files", "pr_diffs"} of the listed card card_id,
+            with the text listed_card() leaves out, from MatchWatch.recent(),
+            which match_served() fills anew once it does not hold the card;
+            Missing for a card the deck does not list.
+        """
+        card = self.match_watch.recent(card_id)
+        if card is None:
+            self.match_served(False)
+            card = self.match_watch.recent(card_id)
+        if card is None:
+            raise Missing(card_id)
+        return {"id": card["id"], "hash": card["hash"], "files": card.get("files"), "pr_diffs": card.get("pr_diffs", [])}
+
+    def match_visible(self, arguments: dict) -> dict:
+        """Args:
+            arguments: {"id"}: a card id such as decision:<id>, or the id
+                its request returned.
+
+        Returns:
+            {"id", "listed", "operator_polled_s_ago"}: whether the deck lists
+            that card now, and how many seconds ago a browser last read
+            /api/match, None when none did since the hub started.
+        """
+        expect(arguments, ("id",))
+        wanted = arguments["id"]
+        if not isinstance(wanted, str) or not wanted:
+            raise ToolError("id must be a card id or the id its request returned")
+        listed = any(wanted in (card["id"], card["ref"]) for card in self.match_served(False)["cards"])
+        polled = self.match_watch.polled
+        return {"id": wanted, "listed": listed, "operator_polled_s_ago": None if polled is None else round(time.time() - polled, 1)}
+
     def pr_wanted(self) -> dict:
         """Returns:
             {refs}: the pull requests the open Match cards name, for the
-            host GitHub client to fetch their diffs (requirement 135).
+            host GitHub client to fetch their diffs (requirement 135), read
+            from the build match_served() shares with the browsers.
         """
-        return wanted(self.match_cards()["cards"])
+        return wanted(self.match_served(False)["cards"])
 
     def match_closed(self) -> dict:
         """Returns:
             {"closed"}: how many asks, decisions and reviews left pending
+            and hub jobs moved, so an approved card's stamp walks (383),
             since the hub started, read from the ledgers' counters without
             building a card or the state; a page that sees it move fetches
             Match and the state at once instead of at its next interval.
         """
-        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves}
+        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves + self.jobs.moves}
 
-    def match_open(self, inbox: list[dict]) -> int:
+    def handed_card(self, card: dict, job: dict | None, backdrop: Backdrop) -> dict:
         """Returns:
-            How many cards match_cards() lists that can be decided, by its
-            filters without building them: pending reviews, open command rows
-            not held by a release and without a row_blocked() reason, none
-            dismissed, and the inbox items waits() keeps.
+            card as progress_card() fronts it under the job a handover
+            queued for its row; card itself for a row with no such job.
         """
-        hidden = self.hidden_refs()
+        if job is None:
+            return card
+        return progress_card(card, job, self.source_face(job["source"], backdrop))
+
+    def done_cards(self, handed: dict[str, dict], rows: list[dict], now: float, backdrop: Backdrop) -> list[dict]:
+        """Args:
+            handed: latest_handed().
+            rows: the open command rows, whose own cards stand.
+
+        Returns:
+            The done_card() of every handover job that ended done and closed
+            its row, while done_recently(), for a source whose record stays.
+        """
+        shown = {row["task"] for row in rows}
+        faced = [(job, self.source_face(job["source"], backdrop)) for task, job in handed.items() if task not in shown and done_recently(job, now)]
+        return [done_card(job, face) for job, face in faced if face is not None]
+
+    def source_face(self, source: str, backdrop: Backdrop) -> dict | None:
+        """Args:
+            source: the card id of a handover job (handover.SOURCES).
+            backdrop: what the cards of the page are built against.
+
+        Returns:
+            The card that review or decision showed when it was approved,
+            None once its record is gone.
+        """
+        kind_name, _, source_id = source.partition(":")
+        if kind_name == "review" and (review := self.reviews.get(source_id)) is not None:
+            agent = review.get("agent", "")
+            return {**self.commit_card(review, born_of(agent, backdrop.names, backdrop.claims), backdrop.labels), "to": requester_of(backdrop.claims, agent)[0], "review_repo": review.get("repo", "")}
+        if kind_name == "decision" and (decision := self.decisions.get(source_id)) is not None:
+            item = {**decision_item(item_base(), decision), "to": requester_of(backdrop.claims, decision["agent"])[0]}
+            return self.waiting_card(item, born_of(decision["agent"], backdrop.names, backdrop.claims), backdrop.scan, backdrop.labels)
+        return None
+
+    def match_open(self, inbox: list[dict]) -> tuple[int, int]:
+        """Returns:
+            How many cards match_cards() lists that wait on the operator, by
+            its filters without building them, as (decide, cli): decide the
+            cards that can be decided, pending reviews, open command rows
+            without a row_blocked() reason, the inbox items waits() keeps
+            and the sessions that wait for the passkey, each a Bind card
+            (385 decision 6); cli the command cards of terminal rows (CLI
+            only), which row_blocked() keeps out of decide.
+        """
+        hidden, replaced = self.hidden_refs(), self.replaced_rows(read_register(self.council / REGISTER), inbox)
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
-        rows = sum(1 for row in self.open_rows() if not self.batches.holds("operator", row["task"]) and not row_blocked(row, {}) and not self.row_hidden(hidden, row, consoles))
-        return reviews + rows + sum(1 for item in inbox if self.waits(item))
+        rows = [row for row in self.open_rows() if row["task"] not in replaced and not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
+        free = sum(1 for row in rows if not row_blocked(row, {}))
+        binds = len(self.callers_view()["pending"])
+        return reviews + free + binds + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 
+    @isolated(lambda review: (f"review:{review.get('id', '')}", "commit", str(review.get("id", ""))))
     def commit_card(self, review: dict, born: float | None, labels: dict | None) -> dict:
         live = review.get("live_tree")
         reason = "the staged tree changed since it was added" if live not in (None, review["tree"]) else ""
         try:
-            files = stored_diff(self.reviews.pages, "review", review["id"])["diff"]
+            files = bound_diff(self.reviews.pages, review)["diff"]
         except Missing:
             files = None
         preview = self.review_preview(review["id"])
@@ -204,8 +360,11 @@ class Matching:
             "id": f"review:{review['id']}", "kind": "commit", "ref": review["id"], "agent": review.get("agent", ""), "born": born, "created_ts": iso_epoch(review["created"]),
             **place, "title": review["title"], "score": review.get("score", ""), "metrics": metric_chips(review.get("score", ""), labels, True), "gate": review.get("gate", ""),
             "hash": review["tree"], "live_hash": live or review["tree"],
-            "stale": bool(reason), "stale_reason": reason, "files": files, "command": "", "directory": review["worktree"], "reason": "",
-            "diff_error": None if preview is None else preview.get("error"),
+            "stale": bool(reason), "stale_reason": reason, "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"review:{review['id']}", files or []), "hunks": hunks_of(files or []), "command": "", "directory": review["worktree"], "reason": "",
+            "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
+            "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
+            "message": review.get("message", ""), "parent": review.get("parent", ""), "view": review.get("view", ""), "upstream": review.get("upstream", ""),
+            "handover": handover_of(review),
         }
 
     def card_payload(self, row: dict, roots: list[str] | None) -> tuple[list[dict], str, dict | None]:
@@ -234,6 +393,7 @@ class Matching:
             return item["check"] == "decision" and not item["settled"] and item["job"] is None and not item["answered"]
         return item["kind"] in WAITING
 
+    @isolated(lambda item: (f"{item.get('kind', '')}:{item.get('id', '')}", "decision" if item.get("kind") == "operator" else str(item.get("kind", "")), str(item.get("id", ""))))
     def waiting_card(self, item: dict, born: float | None, scan: dict, labels: dict | None) -> dict:
         """Args:
             item: an inbox item waits() keeps.
@@ -244,7 +404,14 @@ class Matching:
         Returns:
             Its card: kind ask, decision (a choice or a decision row) or rule;
             entry names the inbox kind a release signs, metrics the scores
-            its question, command or reason carries.
+            its question, command or reason carries, message the commit
+            message an ask's digest binds for a -F file, "" for none, raw
+            whether the ask is a raw one, env the {name, value} of each
+            variable a Bash ask's plain env prefixes set
+            (shell_segments.settings()), which the card lists above the
+            command, wants_diff whether its Accept waits for the diff of a
+            pull request it names: for every ask but a readonly.harmless()
+            one.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -256,15 +423,18 @@ class Matching:
         if preview is not None:
             files = preview.get("diff", [])
         repo, branch, worktree = place_of(item["directory"], scan) if item["directory"] else ("", "", "")
-        shown = digest(json.dumps([item["title"], item["command"], item["detail"], item["options"], item["rule"]], sort_keys=True))
+        shown = digest(json.dumps([item["title"], item["command"], item["detail"], asked(item["options"]), item["rule"]], sort_keys=True))
         return {
             "id": f"{item['kind']}:{item['id']}", "kind": "decision" if item["kind"] == "operator" else item["kind"], "entry": item["kind"], "ref": item["id"], "agent": item["agent"], "to": item["to"],
             "born": born, "created_ts": item["ts"], "repo": repo, "branch": branch, "worktree": worktree, "title": item["title"], "score": "",
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
-            "files": files, "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
+            "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
+            "env": env_chips(item), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
         }
 
+    @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))
     def command_card(self, row: dict, agent: str, born: float | None, roots: list[str] | None, scan: dict, labels: dict | None) -> dict:
         card_id = f"operator:{row['task']}"
         files, live, preview = self.card_payload(row, roots)
@@ -279,8 +449,9 @@ class Matching:
         return {
             "id": card_id, "kind": "command", "ref": row["task"], "agent": agent, "born": born, "created_ts": snapshot["taken"], "repo": repo, "branch": branch, "worktree": worktree,
             "title": row["command"], "score": "", "metrics": metric_chips(f"{row['command']}\n{row['why']}", labels, False), "gate": "", "hash": snapshot["hash"], "live_hash": live, "stale": stale,
-            "stale_reason": moved if stale else "", "files": snapshot["files"], "command": row["command"], "directory": row["directory"],
-            "reason": row["why"], "sha256": digest(row["command"]), "merge": merge,
+            "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
+            "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
+            "root": runs_sudo(row["command"]),
         }
 
     def live_payload(self, row: dict) -> str:
@@ -325,6 +496,44 @@ class Matching:
             raise Missing(review_id)
         self.reviews.change(review_id, {"live_tree": tree})
         return {"id": review_id, "stale": tree != review["tree"]}
+
+    def match_opened(self, body: bytes, operator: str) -> dict:
+        """Args:
+            body: {"record", "ask"}: the hunk hashes (the card's hunks) of a
+                file the operator opened in the Match detail view, and the
+                hashes whose marks the page wants.
+            operator: the signed-in operator's principal.
+
+        Returns:
+            {"seen": the hashes of ask that operator has opened, "kept":
+            whether the store keeps marks}; while the hub enforces no SSO it
+            keeps none and answers none, and a non-empty record raises
+            Unsigned without touching the store.
+        """
+        payload = decode(body)
+        expect(payload, ("record", "ask"))
+        if self.sso_enforced():
+            return {"seen": self.opened_hunks.opened(operator, payload["record"], payload["ask"]), "kept": True}
+        if payload["record"]:
+            raise Unsigned("the seen store keeps marks under single sign-on only; without it they stay in the page")
+        return {"seen": [], "kept": False}
+
+    def match_marks(self, body: bytes, operator: str) -> dict:
+        """Args:
+            body: {"card", "record", "verdict", "ask"}: the went-over marks
+                and file verdicts of the Match detail view as
+                seen.HunkMarks.mark() takes them, kept with or without
+                single sign-on.
+            operator: the signed-in operator's principal, seen.OPERATOR
+                without single sign-on.
+
+        Returns:
+            What HunkMarks.mark() returns.
+        """
+        payload = decode(body)
+        expect(payload, ("card", "record", "verdict", "ask"))
+        self.seen_hunks.marks.inherit(operator, payload["card"], lambda: self.earlier_versions(payload["card"]))
+        return self.seen_hunks.marks.mark(operator, payload["card"], payload["record"], payload["verdict"], payload["ask"])
 
     def match_snapshot(self, body: bytes) -> dict:
         """Args:

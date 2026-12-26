@@ -1,11 +1,10 @@
-"""Exercise requirement 157 in a browser: a red banner while jobs wait and the runner stopped polling."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +16,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import running
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-157-runner-down-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-157-runner-down-shots")))
 BANNER = """(async () => {@HELPERS@
   const banner = () => document.getElementById("runner-down");
   const shown = await until(() => banner() && !banner().hidden, 8000);

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,7 +13,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import test_match_release_card_e2e as deck
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-043-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-043-shots")))
 WORDS = "10 s remain to undo"
 TEXTS = """(async () => {@HELPERS@@CARD@@STEPS@
   const row = () => document.querySelector('#main .inbox-list > li[data-ref="@RED@"]');
@@ -24,8 +25,9 @@ TEXTS = """(async () => {@HELPERS@@CARD@@STEPS@
   const deny = sheet ? all(".sheet-box p.muted").map(text).find((line) => line.startsWith("The passkey signs the denial")) : null;
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => !document.querySelector(".sheet-box .deny-channels"), 4000);
-  document.getElementById("settings-open").click();
-  const dial = await until(() => document.querySelector(".sheet-box form.settings .undo-dial"), 8000);
+  location.hash = "#rules";
+  await controlsTab("rules/dialogs");
+  const dial = await until(() => document.querySelector("#main form.hub-rules .undo-dial"), 8000);
   if (!dial) {
     return {deny, error: "no dial"};
   }
@@ -53,12 +55,40 @@ RELEASED = """(async () => {@HELPERS@@CARD@@STEPS@
     risk.click();
   }
   const release = await until(() => document.querySelector("#main .match-release"), 4000);
-  return release ? {title: release.title} : {error: text(document.getElementById("main")).slice(0, 300)};
+  return release ? {title: release.getAttribute("data-tip") || ""} : {error: text(document.getElementById("main")).slice(0, 300)};
+})()"""
+AT_ONCE = """(async () => {@HELPERS@@CARD@@STEPS@
+  await screenShown(8000);
+  if (!(await until(card, 8000)) || !(await decideAll())) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const risk = document.querySelector('#main .match-decision[data-card="@RED@"] .match-accept-risk');
+  if (risk) {
+    risk.click();
+    await sleep(200);
+  }
+  const decisions = all("#main .match-decision[data-verdict]").filter((row) => row.dataset.bad !== "true" && row.dataset.withdrawn !== "true").length;
+  const seen = {undo: 0, tones: []};
+  const look = () => {
+    seen.undo += all("#toasts [data-undo]").length;
+    all("#toasts .notice").map((node) => node.dataset.tone).filter((tone) => !seen.tones.includes(tone)).forEach((tone) => seen.tones.push(tone));
+  };
+  const watch = new MutationObserver(look);
+  watch.observe(document.getElementById("toasts"), {childList: true, subtree: true});
+  window.e2eSubmits.length = 0;
+  key("d");
+  await until(() => window.e2eSubmits.length >= decisions, 20000);
+  await sleep(1500);
+  look();
+  watch.disconnect();
+  return {decisions, submits: window.e2eSubmits.length, undo: seen.undo, tones: seen.tones};
 })()"""
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestUndoDial(deck.ReleaseDeck):
+    real_undo = True
+
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
@@ -81,7 +111,21 @@ class TestUndoDial(deck.ReleaseDeck):
         self.assertEqual(texts["keys"], [["ArrowRight", "11"], ["PageUp", "16"], ["End", "60"], ["ArrowRight", "60"], ["PageDown", "55"], ["Home", "0"], ["ArrowLeft", "0"]], texts)
         self.assertEqual(texts["zero"], {"text": "0 seconds: takes effect at once", "readout": "0:00"}, texts)
         self.assertEqual((texts["focused"], texts["inside"], texts["wide"]), (True, True, False), texts)
-        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}. · D"), released)
+        self.assertTrue(released["title"].endswith(f"after each signature {WORDS}. · D or K"), released)
+
+    def test_chromium_with_zero_saved_a_release_applies_at_once_without_an_undo_toast(self):
+        payload = {**self.snapshot()["settings"], "undo": 0, "proof": None}
+        self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?zero#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-1920-undo-zero.png"), "probe": deck.probe(AT_ONCE, red=f"review:{self.red}")}
+        data = self.drive([step], self.authenticator(), init=deck.INIT)
+        (OUT / "chromium-undo-zero.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertGreater(found["decisions"], 0, found)
+        self.assertEqual((found["submits"], found["undo"]), (found["decisions"], 0), found)
+        self.assertNotIn("wait", found["tones"], found)
+        self.assertEqual((self.status(self.red), self.status(self.commit)), ("approved", "approved"))
 
 
 if __name__ == "__main__":

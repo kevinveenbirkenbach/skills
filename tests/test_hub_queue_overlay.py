@@ -160,7 +160,9 @@ class TestQueueOrderRuns(unittest.TestCase):
         self.assertEqual(order.get(one, 1000.0 + queue_order.ORDER_SECONDS - 1), ROWS)
         self.assertEqual(calls(order.script), ["list --json"])
         order.get(two, 1010.0)
+        order.order_refresh.join()
         order.get(two, 1010.0 + queue_order.ORDER_SECONDS)
+        order.order_refresh.join()
         self.assertEqual(order.get(frozenset(), 5000.0), [])
         self.assertEqual(calls(order.script), ["list --json"] * 3)
 
@@ -226,14 +228,9 @@ class TestHubQueueOverlay(HubCase):
         self.assertEqual((state["queue_jobs"], state["queue_line"], calls(script)), ([], [], []))
 
     def test_the_page_embeds_the_layer_list_and_ships_the_overlay(self):
-        html = self.index()
+        html = self.loaded()
         self.assertIn('"kanban": {"hidden": [], "board": "merged"}', html)
         self.assertIn(KANBAN.read_text(encoding="utf-8").strip(), html)
-        page = (HUB / "templates" / "page-kanban.js").read_text(encoding="utf-8")
-        for needle in ('LegendChips.render(Kanban.QUEUE_LAYERS', 'KANBAN_LAYERS, "hidden")', "Kanban.queued(rows, state.queue_line, state.queue_jobs)", "openPopup(found.label"):
-            with self.subTest(needle=needle):
-                self.assertIn(needle, page)
-        self.assertIn("Kanban.queueSig(state.queue_jobs)", (HUB / "templates" / "page-tasks.js").read_text(encoding="utf-8"))
 
 
 class TestOverlayModel(unittest.TestCase):

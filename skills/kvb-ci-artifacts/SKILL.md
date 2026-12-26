@@ -1,11 +1,14 @@
 ---
 name: kvb-ci-artifacts
+metadata:
+  cloud: true
 description: >
   Pull failed CI job logs, clustered by error line, and cause-holding
   artifacts. Trigger to explain a CI failure.
 ---
 
-A job log tells you what broke. An artifact tells you why.
+A job log tells you what broke. An artifact tells you why. In a cloud session
+(`CLAUDE_CODE_REMOTE=true`) read `cloud.md` next to this file first.
 
 ## Getting the log
 
@@ -14,7 +17,9 @@ For a GitHub Actions run, one call does it:
     ${CLAUDE_SKILL_DIR}/scripts/ci_failures.py <RUN_ID> [--repo <owner>/<repo>] [--artifacts]
 
 It prints how far HEAD moved since the run's commit, saves every finished
-failed job's log to `/tmp/ci-logs-<run>/` (colour stripped, even while the run
+failed job's log to `<logs>/ci-logs-<run>/` (`<logs>`: what
+`${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs` prints;
+colour stripped, even while the run
 is still in progress), and clusters the jobs by the normalised error line that
 ended them. Results that `failed_when: false` or `ignore_errors` tolerate never
 end a job. Jobs still running are listed, not fetched: their API log can stop

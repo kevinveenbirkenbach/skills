@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import hub_e2e_kit as base
 import test_home_dashboard_e2e as dash
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-085-empty-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-085-empty-shots")))
 EMPTY = """(async () => {@HELPERS@@HOME@
   if (@WIDGET@) {
     await ViewStore.update("home.pins", () => [{kind: "panel", id: "tasks/match", w: 12, h: 8}]);
@@ -31,7 +32,7 @@ EMPTY = """(async () => {@HELPERS@@HOME@
   const box = empty.getBoundingClientRect();
   const look = getComputedStyle(empty);
   return {
-    headed: all("#main .box-head .match-glass, #main .home-head .match-glass").length,
+    headed: all("#main .box-head .match-glass, #main .home-head .match-glass, #page-tools .box-head .match-glass").length,
     glass: Boolean(empty.querySelector("button.match-glass.large .match-glass-face")),
     words: [text(empty.querySelector("h2")), text(empty.querySelector("p"))],
     frame: [look.borderTopStyle, look.borderTopWidth, look.backgroundImage, look.backgroundColor],

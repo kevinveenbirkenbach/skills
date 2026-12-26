@@ -1,20 +1,20 @@
 from __future__ import annotations
 
+import json
 import time
 
 from .denying import request_status, request_words, requester_of
 from .errors import Conflict, Missing, ToolError
 from .fields import MCP_WAIT_CAP, bounded, decode, expect, field, seconds
-from .records import iso_epoch
+from .records import digest, iso_epoch
 from .rules import EVERY_AGENT, rule_fields, rule_matches, signed_fields, subject_of
-from .signed import signing
+from .signed import scopes, signing, signing_env
 
-# Trip-wire: MCP carries no caller identity, so an agent may name itself anew for each request; AGENT_CAP only spreads the queue, TOTAL_CAP is the bound.
 AGENT_CAP = 3
 TOTAL_CAP = 20
 WHY_LIMIT = 1000
 RECENT_DAYS = 7
-MATCH_WINDOW = 50
+MATCH_WINDOW = 200
 COUNT_ID = "0" * 16
 RULE_FIELDS = ("kind", "tool", "pattern", "scope", "expires")
 REQUEST_STATE = ("id", "status", "rule", "reason", "decided")
@@ -31,8 +31,8 @@ def created_of(record: dict) -> float:
 def unsigned_rule(record: dict) -> dict:
     """Args:
         record: id, kind, tool, pattern, scope and expires of a rule, with
-            agents when it applies to one agent or group only and syntax
-            regex for a regex rule.
+            agents when it applies to one agent or group only, env when it
+            names variables and syntax regex for a regex rule.
 
     Returns:
         The rule, on, with the payload it would sign as its proof, for
@@ -41,6 +41,7 @@ def unsigned_rule(record: dict) -> dict:
     payload = signing.rule_payload(record["id"], [record["kind"]], record["tool"], record["pattern"], record["scope"], int(record["expires"]))
     if "agents" in record:
         payload = signing.targeted(payload, record["agents"])
+    payload = signing_env.env_rule(payload, record.get(signing.ENV, {}))
     if record.get(signing.SYNTAX) == signing.REGEX:
         payload = signing.regex_rule(payload)
     return {**{key: record[key] for key in RULE_FIELDS}, "enabled": True, "proof": {"payload": payload, "assertion": None}}
@@ -59,7 +60,7 @@ def matched(record: dict, subjects: list[dict], now: float) -> int:
     return sum(rule_matches(rule, record["kind"], subject, now) for subject in subjects)
 
 
-def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
+def answers_of(rule: dict, subjects: list[dict], now: float) -> list[bool]:
     """Args:
         rule: kind, tool, pattern and scope of a stored or draft rule, with
             agents when it applies to one agent or group only.
@@ -67,10 +68,25 @@ def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
         now: the current time in epoch seconds.
 
     Returns:
-        How many subjects matched() lets the rule approve, on or off,
-        expired or not.
+        Per subject whether the rule would approve it, on or off, expired
+        or not.
     """
-    return matched({**rule, "id": COUNT_ID, "expires": now + RECENT_DAYS * 86400}, subjects, now)
+    draft = unsigned_rule({**rule, "id": COUNT_ID, "expires": now + RECENT_DAYS * 86400})
+    return [rule_matches(draft, rule["kind"], subject, now) for subject in subjects]
+
+
+def content(record: dict) -> str:
+    """Returns:
+        One text per content of a rule or of what it is matched against.
+    """
+    return digest(json.dumps(record, sort_keys=True, default=sorted))
+
+
+def counted_matches(rule: dict, subjects: list[dict], now: float) -> int:
+    """Returns:
+        How many of answers_of() are yes.
+    """
+    return sum(answers_of(rule, subjects, now))
 
 
 def window_count(rule: dict, subjects: list[dict], now: float) -> dict:
@@ -143,10 +159,29 @@ class Requesting:
 
         Returns:
             window_count() of each rule by id over the last MATCH_WINDOW
-            records of its kind.
+            records of its kind. rule_answers keeps each answer until its
+            rule or record changes or the record leaves the window.
         """
-        subjects = {kind_name: self.last_subjects(kind_name) for kind_name in {rule["kind"] for rule in stored}}
-        return {rule["id"]: window_count(rule, subjects[rule["kind"]], now) for rule in stored}
+        windows = {kind_name: [(content(subject), subject) for subject in self.last_subjects(kind_name)] for kind_name in {rule["kind"] for rule in stored}}
+        known, kept, counts = dict(self.rule_answers), {}, {}
+        for rule in stored:
+            name, window = content({**rule, "id": COUNT_ID, "expires": 0, "enabled": True, "proof": None}), windows[rule["kind"]]
+            fresh = {(name, seen): subject for seen, subject in window if (name, seen) not in known}
+            kept |= {(name, seen): known[name, seen] for seen, _ in window if (name, seen) in known}
+            kept |= zip(fresh, answers_of(rule, list(fresh.values()), now), strict=True)
+            counts[rule["id"]] = {"matched": sum(kept[name, seen] for seen, _ in window), "of": len(window)}
+        self.keep_answers(known, kept)
+        return counts
+
+    def keep_answers(self, known: dict, kept: dict) -> None:
+        """Args:
+            known: the answers rule_counts() started from.
+            kept: those it ends with; the others of known go, one another
+                request added meanwhile stays.
+        """
+        self.rule_answers.update(kept)
+        for left in known.keys() - kept.keys():
+            self.rule_answers.pop(left, None)
 
     def match_rule(self, body: bytes) -> dict:
         """Args:
@@ -171,7 +206,7 @@ class Requesting:
     def request_items(self, base: dict, now: float, claims: list[dict]) -> list[dict]:
         items = []
         for record in self.open_requests(now):
-            rule = {key: record[key] for key in RULE_FIELDS}
+            rule = {**{key: record[key] for key in RULE_FIELDS}, "where": scopes.described(record["scope"]), "agents": EVERY_AGENT}
             fields = {"title": f"Rule: {request_words(record)}", "agent": record["agent"], "to": requester_of(claims, record["agent"])[0], "detail": record["why"], "rule": rule, "dry_run": self.dry_run(record, now), "deniable": True}
             items.append({**base, "kind": "rule", "id": record["id"], "ts": record["created_ts"], **fields})
         return items
@@ -187,8 +222,21 @@ class Requesting:
             raise Conflict({"id": request_id, "status": "held"})
         return record
 
-    def sign_request(self, request_id: str) -> dict:
+    def sign_request(self, request_id: str, body: bytes) -> dict:
+        """Args:
+            request_id: the pending rule request.
+            body: its RULE_FIELDS as the page showed them.
+
+        Returns:
+            The rule offer of the request; ToolError (400) when the shown
+            fields differ from the stored request, so a request changed
+            after the page drew it is never offered for a signature.
+        """
         record = self.pending_request(request_id)
+        payload = decode(body)
+        expect(payload, RULE_FIELDS)
+        if [payload[key] for key in RULE_FIELDS] != [record[key] for key in RULE_FIELDS]:
+            raise ToolError("the rule shown differs from the request: reload the page")
         return {**self.rule_offer(rule_fields(record, EVERY_AGENT, time.time())), "sign": True}
 
     def accept_request(self, request_id: str, body: bytes) -> dict:

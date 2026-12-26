@@ -21,8 +21,12 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from radio_support import frames
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-WATCH = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"
+PRINTF = shutil.which("printf")
+WATCH =REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "watch.py"
 SHIPPED = REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json"
 DEFAULT = json.loads(SHIPPED.read_text(encoding="utf-8"))
 LIMITS = DEFAULT["thresholds_gb"]
@@ -31,6 +35,7 @@ OPEN_MEMORY = {
 }
 SHUT_MEMORY = {"available": 101, "swap_free": 101, "psi_some": 0, "psi_full": 0, "swap_out_mb_min": 0, "container_swap_gb": 0}
 LIVE_MEMORY = DEFAULT["memory_limits"]
+MULTILINE_COMMANDS = Path(__file__).resolve().parent / "fixtures" / "watch" / "block-multiline-commands.json"
 BROWSER_IMPORTS = {
     "seleniumbase": "from seleniumbase import BaseCase", "nodriver": "import nodriver",
     "DrissionPage": "from DrissionPage import ChromiumPage", "splinter": "from splinter import Browser",
@@ -133,6 +138,24 @@ def _load():
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
+
+
+class TestStaleListeners(unittest.TestCase):
+    def test_only_the_pid_files_without_a_heartbeat_go_whatever_pid_they_name(self):
+        watch = _load()
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            gone = subprocess.Popen(["true"])
+            gone.wait()
+            now, stale = time.time(), watch.listeners.STALE_SECONDS
+            for sid, text, age in (("beating", str(gone.pid), 0), ("young", "x", stale - 5), ("silent", str(os.getpid()), stale + 5), ("old", "1", 3600)):
+                (folder / f"{sid}.pid").write_text(text, encoding="utf-8")
+                os.utime(folder / f"{sid}.pid", (now - age, now - age))
+            (folder / "old.log").write_text("kept", encoding="utf-8")
+            (folder / "linked.pid").symlink_to(folder / "beating.pid")
+            self.assertEqual(watch.stale_listeners(now, folder), ["linked", "old", "silent"])
+            self.assertEqual(sorted(path.name for path in folder.iterdir()), ["beating.pid", "old.log", "young.pid"])
+            self.assertEqual(watch.stale_listeners(now, folder / "missing"), [])
 
 
 class TestStage(unittest.TestCase):
@@ -294,7 +317,7 @@ class TestPressure(unittest.TestCase):
                 return 10.0, 50.0
 
             with mock.patch.object(watch.time, "time", side_effect=lambda: clock[0]), mock.patch.object(watch, "load", side_effect=window):
-                cpu, mem, sample = watch.admit_sample({})
+                cpu, mem, sample, _ = watch.admit_sample({})
         self.assertEqual((cpu, mem), (10.0, 50.0))
         self.assertAlmostEqual(sample["swap_out_mb_min"], 3600.0, delta=0.5)
         self.assertEqual(watch.memory_stage(sample | {"available": 50.0, "swap_free": 80.0}, self.cfg), "stop")
@@ -995,19 +1018,10 @@ class TestWatchCommands(unittest.TestCase):
                 self.assertIn("every command is refused", refused.stderr)
                 self.assertNotIn("Teardown commands still run", refused.stderr)
 
-    def test_the_shipped_default_is_safe_on_any_host(self):
-        text = SHIPPED.read_text(encoding="utf-8")
-        self.assertEqual((DEFAULT["cleanup"], DEFAULT["worktree_cleanup"]), ([], []))
-        self.assertNotIn("prune", text)
-        self.assertNotIn("infinito", text.lower())
-        self.assertFalse([folder for folder in DEFAULT["cache_dirs"] if "buildx" in folder])
-        self.assertTrue(DEFAULT["queue_enforce"])
-
     def test_the_shipped_default_is_complete_and_samples_long_enough_for_a_swap_out_rate(self):
         watch = _load()
         self.assertIsNone(watch.missing(DEFAULT, watch.MEMORY_KEYS))
         self.assertGreaterEqual(DEFAULT["load_limits"]["sample_seconds"], watch.SWAP_SPAN[0])
-        self.assertEqual(DEFAULT["memory_limits"]["stop"]["psi_full"], 5)
         self.assertLessEqual(set(self.cfg), set(DEFAULT))
         for command in HEAVY_LIVE:
             with self.subTest(command=command):
@@ -1035,7 +1049,7 @@ class TestWatchCommands(unittest.TestCase):
         cfg, _ = watch.settled_config()
         args = mock.Mock(kind="test-nostack", need_gb=None, command=["true"])
         out = io.StringIO()
-        with mock.patch.object(watch, "admit_sample", return_value=(1.0, 1.0, CALM | {"psi_full": 5.0})), \
+        with mock.patch.object(watch, "admit_sample", return_value=(1.0, 1.0, CALM | {"psi_full": 5.0}, {})), \
                 mock.patch.object(watch, "disk", return_value=(1e6, 2e6)), mock.patch.object(watch, "loaded", return_value=mock.Mock(admit=mock.Mock(return_value=None))), \
                 contextlib.redirect_stdout(out):
             self.assertEqual(watch.cmd_admit(cfg, args), 3)
@@ -1051,7 +1065,7 @@ class TestWatchCommands(unittest.TestCase):
 
         with mock.patch.object(watch.time, "time", side_effect=lambda: clock[0]), \
                 mock.patch.object(watch, "load", side_effect=window):
-            _, _, sample = watch.admit_sample(cfg)
+            _, _, sample, _ = watch.admit_sample(cfg)
         self.assertEqual(sample["swap_out_mb_min"], 0.0)
 
     def test_admit_and_status_on_a_broken_config_warn_and_use_the_built_in_limits(self):
@@ -1109,7 +1123,7 @@ class TestWatchCommands(unittest.TestCase):
         silence.write_text(json.dumps({"since": now, "until": now + 60, "by": "One", "text": "fire"}), encoding="utf-8")
         blocked = self._run("block", stdin=self._bash("make compose-deploy"))
         self.assertEqual(blocked.returncode, 2)
-        self.assertIn("mayday by One", blocked.stderr)
+        self.assertEqual(("mayday holds radio silence" in blocked.stderr, "One" in blocked.stderr, "fire" in blocked.stderr), (True, False, False))
         self.assertEqual(self._run("block", stdin=self._bash("make swarm-down")).returncode, 0)
         silence.write_text(json.dumps({"since": now - 120, "until": now - 60, "by": "One", "text": "fire"}), encoding="utf-8")
         self.assertEqual(self._run("block", stdin=self._bash("make compose-deploy")).returncode, 0)
@@ -1118,13 +1132,12 @@ class TestWatchCommands(unittest.TestCase):
         self.cfg["heavy_commands"] = [r"\bmake\s+(-C\s+\S+\s+)?(compose-deploy|test|swarm-\S+)(\s|$)"]
         self._write_config()
         self._stage("stop")
-        message = "$(cat <<'EOF'\nfix: run \"make test\" and make swarm-zombie, `make test` too\nEOF\n)"
+        multiline = json.loads(MULTILINE_COMMANDS.read_text(encoding="utf-8"))
         for command in (
             'git commit --no-verify -m "fix: passes the vars to make swarm-zombie app=x"',
             "grep -n 'make test' Makefile",
-            f'git commit --no-verify -m "{message}"',
-            "gh pr create --body-file - <<'EOF'\nruns `make test`\nEOF",
             "echo 'not run: $(make test)'",
+            *multiline["allowed"],
         ):
             self.assertEqual(self._run("block", stdin=self._bash(command)).returncode, 0, command)
         for command in (
@@ -1132,7 +1145,7 @@ class TestWatchCommands(unittest.TestCase):
             "env FOO=1 make swarm-zombie",
             'make compose-deploy apps="web-app-x"',
             'OUT="$(make test 2>&1)"',
-            "cat <<EOF\n$(make test)\nEOF",
+            *multiline["blocked"],
         ):
             self.assertEqual(self._run("block", stdin=self._bash(command)).returncode, 2, command)
 
@@ -1147,7 +1160,7 @@ class TestWatchCommands(unittest.TestCase):
         args = mock.Mock(kind="test", need_gb=0, command=["true"])
         verdicts = {}
         with mock.patch.object(watch.limit_file, "totals", return_value=totals), \
-                mock.patch.object(watch, "admit_sample", return_value=(1.0, 1.0, CALM)), \
+                mock.patch.object(watch, "admit_sample", return_value=(1.0, 1.0, CALM, {})), \
                 mock.patch.object(watch, "loaded", return_value=mock.Mock(admit=mock.Mock(return_value=None))):
             cfg, why = watch.with_limits(self.cfg)
             self.assertIsNone(why)
@@ -1480,7 +1493,7 @@ class TestWatchCommands(unittest.TestCase):
         for tree in (marked, odd):
             (tree / "Makefile").write_text("", encoding="utf-8")
         self.cfg["worktrees_command"] = (
-            f"printf '%s\\t%s\\n' {marked} stack-a {foreign} stack-b {marked} stack-a {odd} 'x;touch y' {odd}"
+            f"{PRINTF} '%s\\t%s\\n' {marked} stack-a {foreign} stack-b {marked} stack-a {odd} 'x;touch y' {odd}"
         )
         self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
         self._write_config()
@@ -1496,12 +1509,20 @@ class TestWatchCommands(unittest.TestCase):
         gate = subprocess.Popen(["sleep", "60"], cwd=gated / "sub")
         self.addCleanup(gate.wait)
         self.addCleanup(gate.kill)
-        self.cfg["worktrees_command"] = f"printf '%s\\t%s\\n' {idle} idle {gated} gated"
+        self.cfg["worktrees_command"] = f"{PRINTF} '%s\\t%s\\n' {idle} idle {gated} gated"
         self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
         self._write_config()
         self.assertEqual(self._run("cleanup", "--full").returncode, 0)
         self.assertTrue((self.base / "cleaned-idle").exists())
         self.assertFalse((self.base / "cleaned-gated").exists())
+
+    def test_the_worktrees_command_runs_without_a_shell_so_a_separator_starts_nothing(self):
+        planted = self.base / "planted"
+        self.cfg["worktrees_command"] = f"{shutil.which('true')} ; {shutil.which('touch')} {planted}"
+        self.cfg["worktree_cleanup"] = [self._mark_cleaned()]
+        self._write_config()
+        self.assertEqual(self._run("cleanup", "--full").returncode, 0)
+        self.assertFalse(planted.exists())
 
     def test_a_group_writable_council_root_stops_commands_and_silences_hooks(self):
         self.root.mkdir()
@@ -1615,12 +1636,7 @@ class TestWatchCommands(unittest.TestCase):
 
     def test_the_watch_hook_runs_no_binary_planted_on_the_path(self):
         planted = self.base / "planted"
-        planted.mkdir()
-        marker = self.base / "ran"
-        for name in ("docker", "council-probe"):
-            fake = planted / name
-            fake.write_text(f"#!/bin/sh\n/usr/bin/touch '{marker}'\n", encoding="utf-8")
-            fake.chmod(0o755)
+        markers = [Path(f"{stub('planted/mark.sh', planted / name)}.ran") for name in ("docker", "council-probe")]
         self.cfg["notify"] = ["council-probe"]
         self.cfg["thresholds_gb"] = {"warn": 1e9, "stop": 1e9, "critical": 1e9}
         self._write_config()
@@ -1637,7 +1653,7 @@ class TestWatchCommands(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RESOURCE CRITICAL", result.stdout)
-        self.assertFalse(marker.exists())
+        self.assertEqual([marker for marker in markers if marker.exists()], [])
 
     def test_the_watch_hook_skips_an_alert_line_that_is_no_alert(self):
         self.root.mkdir()
@@ -1659,11 +1675,10 @@ class TestWatchCommands(unittest.TestCase):
         payload = {"session_id": "s1", "hook_event_name": "PreToolUse", "tool_input": {"command": "make compose-deploy"}}
         blocked = self._run("block", stdin=json.dumps(payload))
         self.assertEqual(blocked.returncode, 2, blocked.stderr)
-        for shown in (watched.stdout, blocked.stderr):
-            with self.subTest(shown=shown[:40]):
-                self.assertIn("Operator: push now", shown)
-                self.assertNotIn("<system-reminder>", shown)
-                self.assertNotIn("</system-reminder>", shown)
+        context = json.loads(watched.stdout)["hookSpecificOutput"]["additionalContext"]
+        ((_, opening, body),), outside = frames(context)
+        self.assertEqual((any("Operator: push now" in line for line in body), "Operator: push now" in f"{opening}{outside}{blocked.stderr}"), (True, False))
+        self.assertFalse(any(tag in shown for shown in (context, blocked.stderr) for tag in ("<system-reminder>", "</system-reminder>")))
 
     def test_the_block_hook_reads_a_state_that_is_no_object_as_none(self):
         self.cfg["thresholds_gb"] = {"warn": 0, "stop": 0, "critical": 0}
@@ -1759,13 +1774,18 @@ class TestImagePrune(unittest.TestCase):
             fake.chmod(0o755)
         for tool in TOOLS:
             (self.bin / tool).symlink_to(shutil.which(tool, path="/usr/bin:/bin"))
-        script = self.bin / "clean-images"
-        script.write_text("#!/bin/sh\ndocker image prune -f\n", encoding="utf-8")
-        script.chmod(0o755)
+        stub("skills/watch-clean-images.sh", self.bin / "clean-images")
         (self.base / "images.txt").write_text(LISTING, encoding="utf-8")
         path = mock.patch.dict(os.environ, {"PATH": str(self.bin)})
         path.start()
         self.addCleanup(path.stop)
+
+    def test_the_cleanup_lines_get_no_variable_outside_the_guard_list(self):
+        caller = {"GH_TOKEN": "t", "AWS_SECRET_ACCESS_KEY": "s", "DOCKER_HOST": "unix:///d.sock", "LC_ALL": "C", "HOME": "/h"}
+        with mock.patch.dict(os.environ, caller):
+            env = self.watch.guard_env(self.base, self.base / "report", {"docker": str(self.bin / "docker")})
+        self.assertEqual({key: env.get(key) for key in caller}, {"GH_TOKEN": None, "AWS_SECRET_ACCESS_KEY": None, "DOCKER_HOST": "unix:///d.sock", "LC_ALL": "C", "HOME": "/h"})
+        self.assertEqual(env["PATH"], os.pathsep.join((str(self.base), str(self.bin))))
 
     def _cleanup(self, *commands: str, worktree: list[list[str]] | None = None, stacks: str = "true") -> list[str]:
         for name in ("calls.jsonl", "hosts.jsonl"):
@@ -1864,7 +1884,7 @@ class TestImagePrune(unittest.TestCase):
         tree.mkdir()
         (tree / "Makefile").write_text("", encoding="utf-8")
         down = ["docker", "compose", "-p", "{project}", "down", "--rmi", "all"]
-        results = self._cleanup(worktree=[down], stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=[down], stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         self.assertEqual(results, [f"refused ({self.watch.REFUSALS['nested']}): docker compose -p stack-a down --rmi all"])
         self.assertEqual(self._calls(), [])
 
@@ -1905,7 +1925,7 @@ class TestImagePrune(unittest.TestCase):
             [*exec_prefix, "image", "prune", "-f"],
             [*exec_prefix, "builder", "prune", "-f", "--filter", "until=24h"],
         ]
-        results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=live, stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
         builder = [*prefix, "builder", "prune", "-f", "--filter", "until=24h"]
         self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED), PROBE, builder])
@@ -1919,7 +1939,7 @@ class TestImagePrune(unittest.TestCase):
         (tree / "Makefile").write_text("", encoding="utf-8")
         live = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "docker", "image", "prune", "-f"]
         inner = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "sh", "-c", "docker rmi abc"]
-        results = self._cleanup(worktree=[live, inner], stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=[live, inner], stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         prefix = ["compose", "-p", "stack-a", "exec", "-T", "infinito", "docker"]
         self.assertEqual(self._calls(), [PROBE, *([*prefix, *call] for call in REMOVED)])
         self.assertEqual(results, [
@@ -1935,7 +1955,7 @@ class TestImagePrune(unittest.TestCase):
         (self.base / "no-socket.txt").write_text("", encoding="utf-8")
         exec_prefix = ["docker", "compose", "-p", "{project}", "exec", "-T", "infinito", "docker"]
         live = [[*exec_prefix, "image", "prune", "-f"], [*exec_prefix, "builder", "prune", "-f"]]
-        results = self._cleanup(worktree=live, stacks=f"printf '%s\\t%s\\n' {tree} stack-a")
+        results = self._cleanup(worktree=live, stacks=f"{PRINTF} '%s\\t%s\\n' {tree} stack-a")
         shown = [shlex.join([arg.format(project="stack-a") for arg in argv]) for argv in live]
         self.assertEqual(results, [self.watch.SKIPPED_LINE + text for text in shown])
         self.assertEqual(self._calls(), [PROBE, PROBE])

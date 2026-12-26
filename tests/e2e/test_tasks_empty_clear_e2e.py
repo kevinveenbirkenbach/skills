@@ -1,11 +1,10 @@
-"""Exercise the Tasks empty state: a search no task matches names the search and the filters, and Clear shows every task again."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,11 +14,11 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-tasks-empty-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-tasks-empty-shots")))
 SEARCH = "quality-high-2528"
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
-  const field = await until(() => document.querySelector("#main .task-bar input[type=search]"), 8000);
+  const field = await until(() => document.querySelector("#page-tools .task-bar input[type=search]"), 8000);
   const items = () => all("#main .task-list > li").length;
   if (!(await until(() => items() === @COUNT@, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
@@ -37,14 +36,16 @@ PROBE = """(async () => {@HELPERS@
   const button = searched ? searched.querySelector("#task-empty-clear") : null;
   const label = name(button);
   await openTaskMenu("task-filter", "status");
-  document.querySelector('#main input[name="task-filter"][value="ended"]').dispatchEvent(new Event("change", {bubbles: true}));
+  const ended = document.querySelector('#task-filter [aria-label="Task filters"] input[value="ended"]');
+  ended.checked = true;
+  ended.dispatchEvent(new Event("change", {bubbles: true}));
   await sleep(200);
   const filtered = text(empty() ? empty().querySelector("p") : null);
   document.getElementById("task-empty-clear").click();
   await until(() => !empty(), 8000);
   await sleep(200);
-  const checked = document.querySelector('#main input[name="task-filter"]:checked');
-  return {before, note, label, filtered, after: items(), field: document.querySelector("#main .task-bar input[type=search]").value, filter: checked ? checked.value : null, gone: !empty(), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const checked = [...document.querySelectorAll('#task-filter [aria-label="Task filters"] input:checked')].map((input) => input.value);
+  return {before, note, label, filtered, after: items(), field: document.querySelector("#page-tools .task-bar input[type=search]").value, filter: checked.length ? checked.join(",") : "all", gone: !empty(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 TASKS = ("work/alpha", "work/beta", "fix/gamma")
 

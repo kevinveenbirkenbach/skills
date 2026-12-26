@@ -1,11 +1,18 @@
 ---
 name: kvb-check-security
+metadata:
+  cloud: true
 description: >
-  MEDUSA security scan of a repository, working tree or secret stores:
-  vetting a repo, leaked secrets in chat or shell history. Defensive only.
+  MEDUSA scan of a repository, worktree or secret stores:
+  vetting repos, leaked secrets in chat or shell history. Defensive only.
 ---
 
 MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).
+
+**In a cloud session** `${CLAUDE_SKILL_DIR}/cloud.md` replaces "Security value
+of a change" and wins wherever this file differs: another range, no `accept`,
+and what is found stays out of every public text. `CLAUDE_CODE_REMOTE=true`
+marks one; where the runtime does not set it, set it yourself.
 
 ## Setup
 
@@ -29,10 +36,10 @@ The 🛡️ value of the `kvb-check-score` block:
 python3 ${CLAUDE_SKILL_DIR}/scripts/security.py --repo <root> --base <ref>
 ```
 
-It scans the files changed since `<ref>`, untracked ones included, once and
-prints one line: 100 % is safe, each critical, high, medium and low finding
+It scans the files changed since `<ref>`, untracked ones and every renamed
+file at its new path included, once and prints one line: 100 % is safe, each critical, high, medium and low finding
 costs 50, 25, 10 and 2. Pass the value as `--security` and the `critical <n>`
-count as `--critical` to `score.py`. A complete run is cached. Run long
+count as `--critical` to `score.py`. A complete run is cached per file. Run long
 files in the background, the log under `skills/.state`.
 
 - Exit 0: 100 %. Exit 3: below 100 without a critical; the score gate asks
@@ -41,7 +48,9 @@ files in the background, the log under `skills/.state`.
 - **Accepted false positives**: `security.py accept --repo <root> --rule <id>
   [--rule <id> ...] --path <path> --sha1 <sha1> --line <n> --reason "<one line>"`
   (values from `--json`) keeps a finding out of the score until its line or
-  neighbourhood changes; `--line` is required when the text recurs. Accept
+  neighbourhood changes, also on the new path of an exact rename in the diff
+  (same name, top folder and bytes), listed as `accepts carried`;
+  `--line` is required when the text recurs. Accept
   only after `kvb-think-criticize` judged it a false positive or by design;
   name each acceptance in the commit message.
 - **Waived rules**: `MEDUSA-MM-SCAN-058` (`PLA`) and `MEDUSA-WM-SCAN-354`

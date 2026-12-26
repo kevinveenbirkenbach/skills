@@ -41,11 +41,12 @@ const FileMode = (() => {
 
   /**
    * @param {Object} card a Match card or an inbox item.
-   * @returns {Object|null} {kind, id} of the whole files the hub keeps for it: review for a commit card, ask for an ask;
-   * null for any other.
+   * @returns {Object|null} {kind, id} of the whole files the hub keeps for it: review for a commit card, ask for an ask,
+   * decision for a decision's documents (210); null for any other, an operator row's decision card included.
    */
   function sourceOf(card) {
-    const kind = card.kind === "commit" || card.kind === "review" ? "review" : card.kind === "ask" ? "ask" : "";
+    const decision = card.kind === "decision" && card.entry !== "operator";
+    const kind = card.kind === "commit" || card.kind === "review" ? "review" : card.kind === "ask" ? "ask" : decision ? "decision" : "";
     const id = card.kind === "commit" ? card.ref : card.ref || card.id;
     return kind && /^[0-9a-f]{16}$/.test(String(id)) ? {kind, id: String(id)} : null;
   }
@@ -66,13 +67,33 @@ const FileMode = (() => {
   const needsMermaid = (data) => Boolean(data) && data.render === "markdown" && data.mermaid === true;
 
   /**
+   * @param {string} mode the hub's colour mode, dark or light (document.documentElement.dataset.mode).
+   * @returns {Object} the Mermaid configuration (260): strict security level, so no HTML label and no click handler,
+   * the dark theme in dark mode and the default one otherwise, and no error diagram drawn into the page.
+   */
+  const mermaidConfig = (mode) => ({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: mode === "dark" ? "dark" : "default",
+    htmlLabels: false,
+    flowchart: {htmlLabels: false},
+    suppressErrorRendering: true,
+  });
+
+  /**
+   * @param {*} error what Mermaid rejected a render with.
+   * @returns {string} the parse error a failed diagram carries as its tooltip, "Diagram error" when it says nothing.
+   */
+  const diagramError = (error) => String((error && (error.message || error.str)) || error || "").trim() || "Diagram error";
+
+  /**
    * @param {string} src the frame route.
    * @param {string} path the file, for the frame title.
    * @returns {Object} the iframe attributes: an empty sandbox, so no script runs, no same origin and no form or popup.
    */
   const frameAttrs = (src, path) => ({class: "file-frame", sandbox: "", src, referrerpolicy: "no-referrer", title: `Rendered: ${path}`});
 
-  return {WITHHELD, fileable, sidesOf, viewOf, changed, sourceOf, route, needsMermaid, frameAttrs};
+  return {WITHHELD, fileable, sidesOf, viewOf, changed, sourceOf, route, needsMermaid, mermaidConfig, diagramError, frameAttrs};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = FileMode;

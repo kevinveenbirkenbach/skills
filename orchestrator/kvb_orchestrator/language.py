@@ -5,7 +5,7 @@ import time
 from dataclasses import dataclass, field
 
 from . import transport
-from .council import NEWS, ordered, read_claims
+from .council import NEWS, UNASSIGNED, ordered, read_claims
 from .denying import DENIABLE, NOTED, REASON_LIMIT
 from .errors import ToolError
 from .events import VIEWS
@@ -18,7 +18,7 @@ NL_LIMIT = 2000
 NL_ACTION_LIMIT = 20
 LLM_TIMEOUT = 60
 LLM_REPLY = 1 << 20
-SCREENS = ("stream", "inbox", "rules", "agents", "artifacts", "tasks")
+SCREENS = ("stream", "inbox", "rules", "audit", "agents", "artifacts", "tasks", "data")
 IDS = {"type": "array", "items": {"type": "string"}, "minItems": 1, "description": "Ids from items."}
 REASON = {"type": "string", "maxLength": REASON_LIMIT, "description": "Why, in the operator's words, for the requesting agent; empty when the operator gave none."}
 NL_ACTIONS = [
@@ -192,6 +192,6 @@ class Language:
         directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
         self.watch.see(tasks, now)
         items = self.inbox(now, tasks, directory)
-        agents = ordered({claim["agent"] for claim in claims if claim["agent"]} | set(agent_order(tasks, [], [])))
+        agents = ordered({claim["agent"] for claim in claims if claim["agent"]} | set(agent_order(tasks, [], [])) - {UNASSIGNED})
         shown_items = [{"id": item["id"], "kind": item["kind"], "title": item["title"][:200]} for item in items]
         return nl_actions(self.model.complete(nl_messages(text, shown_items, agents)), items, agents)

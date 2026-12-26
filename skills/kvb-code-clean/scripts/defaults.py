@@ -8,13 +8,7 @@ and a match counts when it starts on an added line. The file name picks the
 language; a .j2 or .jinja suffix adds the Jinja rules to the inner type.
 
 Args:
-    --repo: a directory inside the git work tree to scan.
-    --staged: scan only the staged changes (git diff --cached) against the
-        index version of each file. Without it: every change against HEAD,
-        staged and unstaged, against the working tree file.
-    --file: scan this whole file, every line counted as added; repeatable,
-        relative to --repo or absolute. Untracked files are in no diff.
-    --json: print the hits as a JSON list instead of tab-separated lines.
+    those of changed_lines.scan_parser(), which --help prints.
 
 Output:
     One line per hit: file:line, language, construct, instead, and a fifth
@@ -34,8 +28,9 @@ standing in for optional parameters (both need judgement), and `||` with a
 non-literal right operand (mostly logic).
 
 Exit codes:
-    0 no hits, 1 hits, 2 usage error, git failure, or a file that cannot be
-    read or, for Python, parsed.
+    0 no hits, 1 hits, 2 usage error, git failure, no merge base (the message
+    names the command that fetches it), or a file that cannot be read or, for
+    Python, parsed.
 """
 
 from __future__ import annotations
@@ -43,14 +38,14 @@ from __future__ import annotations
 import argparse
 import ast
 import bisect
-import io
 import json
 import re
-import subprocess
 import sys
 import tokenize
 from dataclasses import asdict, dataclass
-from pathlib import Path, PurePosixPath
+from pathlib import PurePosixPath
+
+from changed_lines import ScanError, parse_python, scan_parser, sources
 
 WIDTH = 80
 WINDOW = 200
@@ -91,7 +86,6 @@ BACKTICK = r"`(?:\\.|[^`\\])*`"
 CHAR = r"'(?:\\.|[^'\\\n])'"
 SQL_STRING = r"'(?:''|[^'])*'"
 
-HUNK = re.compile(r"^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@")
 JINJA_SUFFIX = re.compile(r"\.(?:j2|jinja2?)$")
 DOCKERFILE = re.compile(
     r"^(?:Dockerfile|Containerfile)(?:\..+)?$|\.(?:dockerfile|containerfile)$", re.IGNORECASE
@@ -137,10 +131,6 @@ SQL_EXEMPT = re.compile(r"\b(?:DROP|ON\s+(?:DELETE|UPDATE)\s+SET)\s+\Z", re.IGNO
 SQL_VALUE = re.compile(r"\s+('(?:''|[^'])*'|[^\s,;)]+(?:\([^)]*\))?)")
 TF_VARIABLE = re.compile(r"\bvariable\s+\"[^\"\n]*\"\s*\{")
 TF_DEFAULT = re.compile(r"\bdefault[ \t]*=(?!=)[ \t]*")
-
-
-class ScanError(Exception):
-    pass
 
 
 @dataclass(frozen=True)
@@ -576,11 +566,7 @@ def python_rules(node: ast.AST):
 
 
 def scan_python(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
-    try:
-        tree = ast.parse(text, filename=path)
-        tokens = list(tokenize.generate_tokens(io.StringIO(text).readline))
-    except (SyntaxError, ValueError, tokenize.TokenError) as error:
-        raise ScanError(f"{path}: unparseable Python: {error}") from error
+    tree, tokens = parse_python(path, text)
     commented = {token.start[0] for token in tokens if token.type == tokenize.COMMENT}
     comment_only = {line for line, row in enumerate(text.split("\n"), 1) if row.lstrip().startswith("#")}
     hits = []
@@ -599,85 +585,16 @@ def scan(path: str, text: str, wanted: set[int] | None) -> list[Hit]:
     return scan_masked(path, text, langs, wanted)
 
 
-def git(root: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=root, capture_output=True, check=False)
-    if result.returncode != 0:
-        raise ScanError(f"git {args[0]}: {result.stderr.decode('utf-8', 'replace').strip()}")
-    return result.stdout.decode("utf-8", "replace")
-
-
-def unquote(name: str) -> str:
-    if name.startswith('"'):
-        return ast.literal_eval(f"b{name}").decode("utf-8", "replace")
-    return name
-
-
-def added_lines(root: Path, staged: bool) -> dict[str, set[int]]:
-    diff = git(
-        root, "diff", "--cached" if staged else "HEAD", "--no-color", "--no-ext-diff", "--no-textconv",
-        "--find-renames", "--unified=0", "--src-prefix=a/", "--dst-prefix=b/",
-    )
-    added: dict[str, set[int]] = {}
-    path, line, header = None, 0, False
-    for row in diff.split("\n"):
-        if row.startswith("diff "):
-            path, header = None, True
-        elif header and row.startswith("+++ "):
-            target = unquote(row[4:].removesuffix("\t"))
-            path = target[2:] if target.startswith("b/") else None
-        elif row.startswith("@@"):
-            header = False
-            hunk = HUNK.match(row)
-            if hunk:
-                line = int(hunk.group(1))
-            else:
-                path = None
-        elif path and not header and row.startswith("+"):
-            added.setdefault(path, set()).add(line)
-            line += 1
-    return added
-
-
-def read(path: Path) -> str:
-    try:
-        return path.read_text(encoding="utf-8", errors="replace")
-    except OSError as error:
-        raise ScanError(f"{path}: {error.strerror}") from error
-
-
-def collect(repo: Path, staged: bool, files: list[str]) -> list[Hit]:
-    if not repo.is_dir():
-        raise ScanError(f"{repo} is not a directory")
-    root = Path(git(repo, "rev-parse", "--show-toplevel").strip()).resolve()
-    targets: dict[str, tuple[str, set[int] | None]] = {}
-    for path, lines in added_lines(root, staged).items():
-        if languages(path):
-            text = git(root, "cat-file", "blob", f":{path}") if staged else read(root / path)
-            targets[path] = (text, lines)
-    for name in files:
-        target = (repo / name).resolve()
-        if not target.is_file():
-            raise ScanError(f"{name}: no such file")
-        shown = target.relative_to(root).as_posix() if target.is_relative_to(root) else str(target)
-        if not languages(shown):
-            print(f"defaults: {shown}: no rules for this file type", file=sys.stderr)
-            continue
-        targets[shown] = (read(target), None)
-    hits = []
-    for path, (text, wanted) in targets.items():
-        hits += scan(path, text, wanted)
+def collect(args: argparse.Namespace) -> list[Hit]:
+    found = sources(args, lambda path: bool(languages(path)), "defaults: {}: no rules for this file type")
+    hits = [hit for path, (text, wanted) in found.items() for hit in scan(path, text, wanted)]
     return sorted(hits, key=lambda hit: (hit.file, hit.line, hit.language, hit.construct))
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--repo", required=True)
-    parser.add_argument("--staged", action="store_true")
-    parser.add_argument("--file", action="append", default=[])
-    parser.add_argument("--json", action="store_true")
-    args = parser.parse_args()
+    args = scan_parser(__doc__.splitlines()[0]).parse_args()
     try:
-        hits = collect(Path(args.repo), args.staged, args.file)
+        hits = collect(args)
     except ScanError as error:
         print(f"defaults: {error}", file=sys.stderr)
         return 2
