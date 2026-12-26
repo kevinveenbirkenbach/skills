@@ -75,6 +75,6 @@ flowchart TD
   - [x] negative control: the current `focus-skip` binding fails it.
 - Integration: n/a: keys are client-side; no API changes.
 - E2E:
-  - [ ] Chromium (`tests/e2e/test_match_wasd_e2e.py`): press W/S in each
+  - [x] Chromium (`tests/e2e/test_match_ws_keys_e2e.py`): press W/S in each
         of the four contexts and in focus mode, assert the shown card id;
         press PageDown, assert the file head moved.

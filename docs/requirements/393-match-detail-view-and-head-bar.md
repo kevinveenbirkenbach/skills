@@ -103,14 +103,14 @@ flowchart TD
 
 - [x] A card whose hub title is cut shows its `title_full` as the title,
       and a card without one shows its `title`.
-- [ ] At 1920×1080 in Normal and in Full, a decision card with a
+- [x] At 1920×1080 in Normal and in Full, a decision card with a
       question of 200 characters shows it whole: the title's scroll width
       does not exceed its client width and no `text-overflow: ellipsis`
       applies.
 
 ### Answers
 
-- [ ] In Normal and in Full, every option row of a decision card spans
+- [x] In Normal and in Full, every option row of a decision card spans
       the option list's width, wraps its label (`white-space: normal`) and
       shows its description.
 - [ ] Each option row shows a round number badge; the recommended option
@@ -131,20 +131,20 @@ flowchart TD
 
 ### Head bar
 
-- [ ] The bar holds who, states with the score, and the tool group in
+- [x] The bar holds who, states with the score, and the tool group in
       that order; the tool group holds the size button, the eye and Audit,
       and a bind card shows no Audit.
-- [ ] At 1920×1080 in Normal and in Full, the avatar lies inside the
+- [x] At 1920×1080 in Normal and in Full, the avatar lies inside the
       card, the tool buttons have one size and one vertical centre, and the
       tool group ends at the bar's right edge.
-- [ ] At 390×844 the tool group does not overlap the states.
+- [x] At 390×844 the tool group does not overlap the states.
 
 ### Deck strip
 
-- [ ] With 12 decided and 12 coming cards at 1920×1080, the strip spans
+- [x] With 12 decided and 12 coming cards at 1920×1080, the strip spans
       the Match area's width, and every shown token lies whole inside the
       strip and inside its side.
-- [ ] The newest decided token is the one nearest the current token, and
+- [x] The newest decided token is the one nearest the current token, and
       the current token is centred within 2 px.
 - [x] A decided token wrapped out of view leaves past the left edge and
       never slides.
@@ -154,7 +154,7 @@ flowchart TD
 - [x] While a job runs, Accept's icons are the walking and the standing
       person and never ✓; exactly one shows at a time, and it switches
       between 8 and 12 times in 7 s.
-- [ ] Under reduced motion the walking person shows still.
+- [x] Under reduced motion the walking person shows still.
 
 ### Tests
 
@@ -171,9 +171,9 @@ flowchart TD
 - Integration:
   - [ ] n/a: page-only change, the hub already serves `title_full`.
 - E2E:
-  - [ ] `tests/e2e/test_match_detail_view_e2e.py`: a long question and a
+  - [x] `tests/e2e/test_match_detail_view_e2e.py`: a long question and a
         stacked answer list in Normal and Full, the head bar's tool group,
         and the strip with 12 decided and 12 coming cards, with
         screenshots.
-  - [ ] `tests/e2e/test_idle_deck_pause_e2e.py`: the walking Accept and its
+  - [x] `tests/e2e/test_idle_deck_pause_e2e.py`: the walking Accept and its
         reduced-motion still.

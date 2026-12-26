@@ -14,12 +14,12 @@ Operator, 23 December 2026:
 4. **The line answers by itself**, at most three times per agent, without a click. The answer is text to an agent the operator has already started. Every answer shows in the hub, and the operator can stop it.
 5. **One way.** A cloud agent commits in its session and hands in the package. This way needs no upload, no copy of a repository and no extra key.
 6. **Artifacts tab** shows per package: the list of all, the handover, the code, a light for the tests, questions with an answer field, the way to GitHub.
-7. **Kanban:** one card per agent on the existing board of the hub. It moves by itself.
+7. **Kanban:** one card per agent on the existing board of the hub. It moves by itself. The board itself is [480](480-the-board-steers-all-work.md).
 8. **Plain code does the calls**, on seven events, no model in between.
 9. **Settings on three levels:** general, repository, order. The most exact entry wins.
 10. **Addition, no replacement.** What was built for cloud agents stays.
 11. **One sign-in.** Cloud agents run on the account the laptop is signed in to, with its one GitHub connection. Nothing ever asks the operator to sign in to a second account.
-12. **At most 15 cloud agents at work at the same time.** When one is done, the next waiting order starts.
+12. **At most 15 cloud agents at work at the same time** (25 since [480](480-the-board-steers-all-work.md), steered on the board). When one is done, the next waiting order starts.
 13. **Three walls.** No secret in sessions or orders. Network only to a list of allowed sites. A package is foreign code.
 
 ## Known Limits
@@ -27,6 +27,27 @@ Operator, 23 December 2026:
 - **A private artifact opens only in a signed-in Claude session of the account that made it.** Programs do not sign in to claude.ai and do not read its pages. So with the store `claude` a session of the owning line fetches the package with the documented artifact tools, once per call, and files it in the same local folder; from there on everything is plain code again. Fetching without a model needs `nextcloud`, `github` or `gitea`. The hub says both when somebody chooses `claude`.
 - Proven on 23 December: an artifact carries `commits.patch`, `HANDOVER.md` and `package.json` byte for byte, and `git am` gives the same tree. Not proven yet: the same from inside a cloud session.
 - A comment on an artifact wakes the session that made it only while that session lives. The channel `claude` therefore sends a message to the session itself.
+
+## Added on 25 December 2026 (operator-confirmed 2026-12-25, answer `44428e1eb4b72e97` checked by EOC; do not re-litigate)
+
+1. **An inbox for each agent.** A message or a next task lies there signed, also before the
+   agent is finished, and the agent takes it with everything it knows. This is the use of a
+   session again, and it hangs on no Claude account.
+2. **Agents still upload nothing to GitHub themselves.**
+
+## Added on 25 December 2026 from a day of use (operator-confirmed 2026-12-26, answer `a82d638a9dda6a29`; do not re-litigate)
+
+1. **The saved state is a package.** With each sign of life
+   ([438](438-every-cloud-agent-with-its-sign-of-life.md)) the agent hands in a version with
+   `state: working`: all unfinished work in `commits.patch`, committed first on the agent's own
+   branch, new files too, as the patch holds commits only; and done, in work and the next
+   steps in `HANDOVER.md`. Another agent can go on from it. No file is new for that.
+2. **The laptop keeps a copy** of the newest version of each topic, so that a lost session
+   or a lost store costs at most the work since the last sign.
+3. **The first text carries the rules by itself**: sign of life, saved state, never wait, and
+   a last sign that says done. Nobody types them per order.
+4. **Silence has one measure**: the 90 minutes of the event "Agent silent" become the two
+   steps of 438, 30 and 60 minutes.
 
 ## The Norm
 
@@ -85,7 +106,7 @@ They live where the hub keeps the cloud part today: Rules, Routing, section `clo
 | `store` | `claude`, `nextcloud`, `github`, `gitea` | `nextcloud` where one is entered, else `claude` |
 | `channel` | `claude`, `nextcloud`, `github`, `gitea`, `openproject` | `claude` |
 | `tests` | `session`, `github`, `gitea` | `session` |
-| `limits` | agents at once, hours per agent, answers without a click | 15, 12, 3 |
+| `limits` | agents at once, hours per agent, answers without a click | 25, 12, 3 |
 | `runs_on` | model, effort | the model of the routing |
 | `calls` | owning line, and which events call it | the line that ordered the work, all events |
 | `keep_days` | days until an old package is deleted | 30 after `merged` or `declined`, never before |
@@ -191,6 +212,21 @@ One adapter per store and per channel, each with the same three functions: list,
 - [ ] The size is limited before the download, and again when unpacking: unpacked size, number of files, versions per topic. Paths that leave the folder and links are refused and named.
 - [ ] The leak check runs over each package before a line or a page sees it. After a hit the package is held, the place is named without the value, and a card asks for a new credential.
 - [ ] Every start uses the sign-in of the laptop. No page, card or row of the cloud part asks for a second account or for a key of GitHub.
+
+### Inbox
+
+- [ ] An agent takes a signed next task that names its topic; a forged, changed, repeated or
+      foreign one changes nothing and is reported.
+- [ ] The key that signs lies only on the laptop, and no agent can read it.
+- [ ] A next task comes only from a list the operator approved.
+
+### Saved State
+
+- [ ] A second agent goes on from the newest `working` version of a stopped one without a
+      look into its session.
+- [ ] A `working` version made while a file was changed and a new one not yet added holds both.
+- [ ] The newest version of each topic lies on the laptop within five minutes.
+- [ ] The first text of every order holds the four rules, within the 6144 bytes.
 
 ## Tests
 

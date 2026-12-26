@@ -101,7 +101,7 @@ flowchart TD
 - [ ] On a sudo card, a ✓ press released before 1 s runs nothing; a 1 s
       hold runs the command once. The same holds for the accept key.
 - [ ] A fill ring around ✓ shows the hold's progress.
-- [ ] Bind and plain command cards accept on a normal press, as before.
+- [x] Bind and plain command cards accept on a normal press, as before.
 
 ### Tests
 

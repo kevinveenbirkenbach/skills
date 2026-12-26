@@ -58,9 +58,9 @@ flowchart TD
 
 ### Release card
 
-- [ ] With three cards needing a manual release, Tab focuses them in order and wraps; Shift+Tab goes back (e2e in CI).
-- [ ] Tab alone releases nothing: the release count is unchanged after three Tabs (e2e in CI).
-- [ ] Space on a focused card runs its main action (e2e in CI).
+- [x] With three cards needing a manual release, Tab focuses them in order and wraps; Shift+Tab goes back (e2e in CI).
+- [x] Tab alone releases nothing: the release count is unchanged after three Tabs (e2e in CI).
+- [x] Space on a focused card runs its main action (e2e in CI).
 
 ### Grant
 

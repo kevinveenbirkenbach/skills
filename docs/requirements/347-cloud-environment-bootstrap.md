@@ -101,7 +101,7 @@ flowchart TD
 
 ### Cloud skill set
 
-- [ ] `make cloud` installs exactly the skills whose frontmatter carries
+- [x] `make cloud` installs exactly the skills whose frontmatter carries
       `metadata: {cloud: true}` plus the third-party skills `cloud.json`
       lists, without the files `cloud.json` excludes.
 - [ ] The build refuses a cloud skill that calls queue.py, radio.py,
@@ -112,9 +112,9 @@ flowchart TD
 
 ### Contract and repository part
 
-- [ ] `make cloud` writes `cloud/CLAUDE.md` to `$HOME/.claude/CLAUDE.md`
+- [x] `make cloud` writes `cloud/CLAUDE.md` to `$HOME/.claude/CLAUDE.md`
       byte for byte.
-- [ ] With an `agent-setup` target in `$REPO`, `make cloud` runs it after the
+- [x] With an `agent-setup` target in `$REPO`, `make cloud` runs it after the
       skills and exits non-zero when it fails; without the target it prints
       that it skipped it.
 - [ ] `make cloud` ends within 300 seconds on the cloud VM (smoke record).
@@ -130,7 +130,7 @@ flowchart TD
   - [ ] Frontmatter selection, each build refusal, the host-path check and
         the contract copy.
 - Integration:
-  - [ ] `make cloud REPO=<fixture>` with a temporary `HOME` installs the set,
+  - [x] `make cloud REPO=<fixture>` with a temporary `HOME` installs the set,
         writes the contract and runs the fixture's `agent-setup`.
 - E2E:
   - [ ] The phase 0 smoke session and one real cloud lane after phase B list

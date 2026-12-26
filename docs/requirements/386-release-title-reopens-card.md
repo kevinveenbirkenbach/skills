@@ -50,19 +50,19 @@ flowchart TD
 
 - [ ] Every row title in the Release overview is a `button` with an
       accessible name that names the card and says it reopens it (E2E).
-- [ ] A click on a row title closes the overview and the deck's front card
+- [x] A click on a row title closes the overview and the deck's front card
       is that card (E2E, card id compared).
-- [ ] Enter on a focused row title does the same as a click (E2E).
-- [ ] After the reopen, the card is no longer listed in the overview and no
+- [x] Enter on a focused row title does the same as a click (E2E).
+- [x] After the reopen, the card is no longer listed in the overview and no
       other row changed its verdict or order (E2E).
 
 ### Keys on the reopened card
 
-- [ ] D on the reopened card accepts it; it is listed again in the overview
+- [x] D on the reopened card accepts it; it is listed again in the overview
       with Accept (E2E).
-- [ ] A on the reopened card rejects it; it is listed again with its reject
+- [x] A on the reopened card rejects it; it is listed again with its reject
       verdict (E2E).
-- [ ] Q on the reopened card sends it to the back of the deck undecided; it
+- [x] Q on the reopened card sends it to the back of the deck undecided; it
       is not listed in the overview (E2E).
 - [ ] W and S on the reopened card do what they do on any front card (E2E,
       same outcome as on a card that never left the deck).

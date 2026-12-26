@@ -24,7 +24,7 @@ that matter now.
    presence heartbeat, ask, card, radio post or call, queue job and
    register change. Rejected: the session heartbeat alone, which drops a
    parked agent that still talks on the radio.
-4. **Subagents switch, default hidden**: a hidden subagent folds into its
+4. **Subagents switch, default hidden** (on the board [480](480-the-board-steers-all-work.md) decision 9 adds marks and cards): a hidden subagent folds into its
    parent agent. Its rows and offices disappear; its counts, cards and
    messages count for the parent, so no total shrinks. Rejected: removing
    subagents outright (their counts would vanish) and showing them by
