@@ -80,6 +80,19 @@ class TestWaiverLens(ReviewCase):
         self.tier = "small"
         self.assertRegex(self.ok("brief", "--repo", str(self.repo), "--target", self.target, "--lens", "reviewer"), TEST_RULES)
 
+    def test_the_autonomy_and_reviewer_briefs_may_cite_the_autonomy_checks(self):
+        section = r"kvb-check-autonomy/checks\.md:\d+ ## Model calls"
+        for lens, tier in (("autonomy", "medium"), ("reviewer", "small")):
+            with self.subTest(lens=lens):
+                self.tier = tier
+                self.assertRegex(self.ok("brief", "--repo", str(self.repo), "--target", self.target, "--lens", lens), section)
+
+    def test_changed_autonomy_checks_rerun_the_lenses_that_cite_them_and_no_other(self):
+        self.reviewed([])
+        checks = self.root / "skills" / "kvb-check-autonomy" / "checks.md"
+        checks.write_text("# Autonomy checks\n\n## Knowledge\n\nCheck it.\n", encoding="utf-8")
+        self.assertEqual([bool(self.lens(name)["missing"]) for name in ("standards", "legal", "autonomy")], [False, False, True])
+
 
 class TestReviewLevels(ReviewCase):
     def planned(self, *extra: str) -> dict:
@@ -92,12 +105,12 @@ class TestReviewLevels(ReviewCase):
         empty = self.root / "empty.json"
         empty.write_text("[]", encoding="utf-8")
         self.ok("run", "--repo", str(self.repo), "--target", self.target, "--tier", "medium")
-        for lens in ("standards", "legal"):
+        for lens in ("standards", "legal", "autonomy"):
             self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(empty), "--tier", "medium")
         self.assertEqual(self.missing("standards", "--tier", "medium"), [])
         self.assertEqual(sorted(self.missing("standards", "--occasion", "merge")), sorted(self.missing("legal", "--occasion", "merge")))
         self.assertNotEqual(self.missing("standards", "--occasion", "merge"), [])
-        for lens in ("standards", "legal"):
+        for lens in ("standards", "legal", "autonomy"):
             self.ok("record", "--repo", str(self.repo), "--target", self.target, "--lens", lens, "--findings", str(empty), "--occasion", "merge")
         self.assertEqual((self.missing("standards", "--occasion", "merge"), self.missing("legal", "--occasion", "merge")), ([], []))
         self.assertEqual((self.missing("standards", "--tier", "medium"), self.missing("standards")), ([], []))

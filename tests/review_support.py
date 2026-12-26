@@ -104,8 +104,9 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         path.write_text(FAKE.format(name=name, default=OUTPUTS.get(name, {})), encoding="utf-8")
     shutil.copy2(REPO_ROOT / "skills" / CORES, root / "skills" / CORES)
     shutil.copy2(REPO_ROOT / "skills" / SHELF, root / "skills" / SHELF)
-    (root / "skills" / "kvb-check-legal").mkdir(parents=True, exist_ok=True)
-    (root / "skills" / "kvb-check-legal" / "checks.md").write_text("# Legal checks\n\n## Licences\n\nCheck them.\n", encoding="utf-8")
+    for name, text in (("legal", "# Legal checks\n\n## Licences\n\nCheck them.\n"), ("autonomy", "# Autonomy checks\n\n## Model calls\n\nCheck them.\n")):
+        (root / "skills" / f"kvb-check-{name}").mkdir(parents=True, exist_ok=True)
+        (root / "skills" / f"kvb-check-{name}" / "checks.md").write_text(text, encoding="utf-8")
     bin_dir = root / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(f"#!/usr/bin/python3\n{GH}", encoding="utf-8")
@@ -292,6 +293,7 @@ class ReviewCase(unittest.TestCase):
         self.ok("run", "--repo", str(self.repo), "--target", self.target)
         self.record("standards", findings)
         self.record("legal", [])
+        self.record("autonomy", [])
 
     def lens(self, name: str) -> dict:
         return next(item for item in self.plan()["lenses"] if item["lens"] == name)

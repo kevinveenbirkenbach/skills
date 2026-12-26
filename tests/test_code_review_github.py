@@ -271,7 +271,7 @@ class NotCheckedHere(GitHubCase):
     def review_of(self, target: str, *flags: str) -> None:
         self.target = target
         self.ok("run", "--repo", str(self.repo), "--target", target, *flags)
-        for lens in ("standards", "legal"):
+        for lens in ("standards", "legal", "autonomy"):
             path = self.root / "none.json"
             path.write_text("[]", encoding="utf-8")
             self.ok("record", "--repo", str(self.repo), "--target", target, "--lens", lens, "--findings", str(path), *flags)

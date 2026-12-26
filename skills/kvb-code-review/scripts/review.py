@@ -132,7 +132,7 @@ def file_records(connection: sqlite3.Connection, lens: review_lenses.Lens, files
 
 def judged(connection: sqlite3.Connection, files: dict[str, str], context: str, need: tuple[dict, list[str]]) -> dict[str, list]:
     """Returns:
-        Per file both judges of a larger tier reviewed at the level a SMALL
+        Per file every judge of a larger tier reviewed at the level a SMALL
         review's reviewer needs, their findings together, so such a file
         is never reviewed again in SMALL.
     """

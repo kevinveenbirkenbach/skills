@@ -27,7 +27,7 @@ PRINCIPLES = SKILLS / "kvb-check-principles" / "scripts" / "principles.py"
 MEASURE = SKILLS / "kvb-check-efficiency" / "scripts" / "measure.py"
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 CORES = QUEUE.with_name("cores.py")
-LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
+LEGAL, AUTONOMY = SKILLS / "kvb-check-legal" / "checks.md", SKILLS / "kvb-check-autonomy" / "checks.md"
 TESTS = HERE / "tests.md"
 WAIVERS, CATALOG_CHECK = HERE / "scripts" / "waivers.py", HERE / "scripts" / "catalogs.py"
 QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
@@ -95,11 +95,12 @@ RANGED = ("security", "waivers")
 JUDGES = (
     Lens("standards", "file", False, True),
     Lens("legal", "file", False, False),
+    Lens("autonomy", "file", False, False),
 )
 REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "legal": LEGAL}
-CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "legal": LEGAL, "autonomy": AUTONOMY}
+CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal", "autonomy": "kvb-check-autonomy"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
 
@@ -110,7 +111,7 @@ def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | 
     Returns:
         The script lenses, for github without QUALITY but always with SECRETS;
         CATALOGS when paths hold a generated catalog; one reviewer in SMALL,
-        both judges above it; what review_tiers.harness_lenses() keeps.
+        every judge above it; what review_tiers.harness_lenses() keeps.
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
     kept = review_tiers.harness_lenses(tier, harness, paths or [])
@@ -139,7 +140,8 @@ def version(lens: Lens, paths: Container[str]) -> str:
 def versions(lens: Lens, paths: Container[str]) -> tuple[str, ...]:
     """Returns the key new findings get, then the earlier ones whose findings still count."""
     if lens.standards or lens.name.startswith(HARNESS):
-        return review_words.keys(file_digest(TESTS) if lens.standards else "")
+        rules = (TESTS, AUTONOMY) if lens == REVIEWER else (TESTS,) if lens.standards else ()
+        return review_words.keys("".join(map(file_digest, rules)))
     return (version(lens, paths),)
 
 
@@ -463,17 +465,15 @@ def index(root: Path, names: list[str]) -> str:
 
 def cited(lens: Lens, repo: Path, names: list[str]) -> tuple[str, str]:
     """Returns:
-        The index of the sections the lens may cite and where they live: the
-        legal checks for legal, the standards files for standards, both for
-        the reviewer of a SMALL review.
+        The index of the sections the lens may cite and where they live: own
+        checks, the standards files for standards, all of them for REVIEWER.
     """
-    legal = index(LEGAL.parent, [LEGAL.name])
-    if lens.name == "legal":
-        return legal, f"{LEGAL}"
-    rules = index(TESTS.parent, [TESTS.name])
-    if lens.name == REVIEWER.name:
-        return "\n".join(part for part in (index(repo, names), rules, legal) if part), f"{repo}, {TESTS} and {LEGAL}"
-    return "\n".join(part for part in (index(repo, names), rules) if part), f"{repo} and {TESTS}"
+    if lens in JUDGES and not lens.standards:
+        return index(SKILLS, [f"{SOURCES[lens.name].relative_to(SKILLS)}"]), f"{SKILLS}"
+    parts, places = [index(repo, names), index(TESTS.parent, [TESTS.name])], f"{repo} and {TESTS}"
+    if lens == REVIEWER:
+        parts, places = [*parts, index(SKILLS, [f"{path.relative_to(SKILLS)}" for path in (LEGAL, AUTONOMY)])], f"{places} and {SKILLS}"
+    return "\n".join(filter(None, parts)), places
 
 
 def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], names: list[str], run: tuple[str, str] = (review_tiers.DEFAULT_MODEL, review_tiers.EFFORT[review_tiers.PUSH])) -> str:

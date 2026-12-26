@@ -35,8 +35,8 @@ DEFAULTS = {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
                 SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
-                MEDIUM: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
-                FULL: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                MEDIUM: {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
+                FULL: {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},

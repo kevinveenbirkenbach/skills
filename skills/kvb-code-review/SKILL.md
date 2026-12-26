@@ -47,7 +47,7 @@ In one message:
   The `catalogs` lens checks generated gettext catalogs, never their
   msgstr text. A push leaves `quality`, and in the skills repository
   `security`, to GitHub where it runs them; `secrets` runs here always.
-- **Judging lenses** (`reviewer` in SMALL, else `standards` and `legal`)
+- **Judging lenses** (`reviewer` in SMALL, else `standards`, `legal`, `autonomy`)
   with missing files: one subagent each, its brief exactly what
   `review.py brief --lens <name>` prints, on the model and effort it names;
   its JSON answer goes to a scratch file and into

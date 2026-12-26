@@ -188,10 +188,10 @@ class TestLenses(ReviewCase):
         self.assertIn("skipped: quality: quality is not installed", out)
         self.assertIn("skipped: performance: no runnable code to measure", out)
 
-    def test_each_of_the_seven_check_skills_runs_is_skipped_or_feeds_the_score_block(self):
+    def test_each_check_skill_runs_is_skipped_or_feeds_the_score_block(self):
         self.reviewed([])
         out = self.call("verdict", "--repo", str(self.repo), "--target", self.target).stdout
-        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "quality ran", "secrets ran", "standards ran"):
+        for shown in ("security (kvb-check-security) ran", "principles (kvb-check-principles) ran", "performance (kvb-check-efficiency) skipped", "legal (kvb-check-legal) ran", "autonomy (kvb-check-autonomy) ran", "quality ran", "secrets ran", "standards ran"):
             self.assertIn(shown, out)
         self.assertIn("score block (step 5): kvb-check-break-risk, kvb-check-confidence, kvb-check-score", out)
 

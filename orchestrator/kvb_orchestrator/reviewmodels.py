@@ -5,7 +5,7 @@ import re
 from .errors import ToolError
 
 TIERS = ("small", "medium", "full")
-LENSES = ("reviewer", "standards", "legal", "skeptic", "blocker")
+LENSES = ("reviewer", "standards", "legal", "autonomy", "skeptic", "blocker")
 KEYS = {"lines", "harnesses"}
 LEGACY = {"queued"}
 LINES = (1, 100_000)
@@ -20,8 +20,8 @@ DEFAULTS = {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
                 "small": {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
-                "medium": {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
-                "full": {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
+                "medium": {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
+                "full": {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
             },
         },
         "codex": {"models": [], "lenses": {}},

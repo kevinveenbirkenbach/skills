@@ -2,7 +2,7 @@
 name: kvb-skill-silence
 description: >
   Cut the tokens and agent messages this repository's skills and the skills
-  repo cost. kvb-optimize runs it.
+  repo cost.
 ---
 
 Every word in the skill listing, a loaded SKILL.md or a hook's output is paid
