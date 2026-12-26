@@ -308,7 +308,7 @@ class TestHubComposer(HubCase):
         payload = {"to": "Skills", "text": "x", "upload": "", "class": "post", "voice": ""}
         proof = self.message_proof(payload, signer)
         missing = self.state / "no-such-tmp"
-        with mock.patch.object(signed.passkey, "serialization", None), mock.patch.object(tempfile, "tempdir", str(missing)):
+        with mock.patch.object(signed.passkey, "serialization", None), mock.patch.object(signed.passkey, "scratch_root", return_value=None), mock.patch.object(tempfile, "tempdir", str(missing)):
             status, _, body = self.post_json("/api/messages", {**payload, "proof": proof}, self.guard(self.host))
         self.assertEqual(status, 400, body)
         self.assertTrue(body.startswith(b"not signed: "), body)

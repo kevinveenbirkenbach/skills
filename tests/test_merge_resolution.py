@@ -24,6 +24,7 @@ from merge_fixture import (
 from test_hub_operator_tasks import git
 
 diffs = importlib.import_module("kvb_orchestrator.diffs")
+gitobjects = importlib.import_module("gitobjects")
 
 
 class TestMergeResolution(MergeFixture):
@@ -42,6 +43,22 @@ class TestMergeResolution(MergeFixture):
         self.assertIn(f"-<<<<<<< {self.main}", diff[0]["patch"].splitlines())
         self.assertIn("+resolved", diff[0]["patch"].splitlines())
         self.assertEqual(staged_tree.reviewed_diff(self.repo, self.tree, self.parents, signing.RESOLUTION, self.masking)[0], diff)
+
+    def test_a_resolution_that_also_changes_drops_or_moves_a_file_both_sides_left_alone_is_shown(self):
+        base = self.main
+        for name in ("edited.txt", "gone.txt", "moved.txt"):
+            base = self.commit_tree([base], name, f"{name}\nold\n")
+        second = self.commit_tree([base, self.side], "second.txt", "second\n")
+        first = self.commit_tree([base], "first.txt", "first\n")
+        git(self.repo, "read-tree", git(self.repo, "merge-tree", "--write-tree", first, second).split()[0])
+        blob = git(self.repo, "rev-parse", f"{base}:moved.txt").strip()
+        edited = git(self.repo, "rev-parse", f"{self.side}:side.txt").strip()
+        git(self.repo, "update-index", "--force-remove", "gone.txt")
+        git(self.repo, "update-index", "--force-remove", "moved.txt")
+        git(self.repo, "update-index", "--add", "--cacheinfo", f"100644,{blob},new.txt", "--cacheinfo", f"100644,{edited},edited.txt")
+        diff, _, _ = staged_diff.remerge_review(self.repo, git(self.repo, "write-tree").strip(), [first, second], self.masking)
+        self.assertEqual({entry["path"]: entry["status"] for entry in diff}, {"edited.txt": "M", "gone.txt": "D", "new.txt": "R"})
+        self.assertIn("-old", next(entry["patch"] for entry in diff if entry["path"] == "gone.txt").splitlines())
 
     def test_an_approved_child_of_an_unreviewed_commit_never_earns_the_resolution_view_so_the_full_view_shows_it(self):
         self.approve(self.main)
@@ -235,7 +252,7 @@ class TestMergeResolution(MergeFixture):
         command, env = run.call_args.args[0], run.call_args.kwargs["env"]
         self.assertEqual([key for key in hostile if key in env], [])
         self.assertEqual({key: env.get(key) for key in proxies}, proxies)
-        self.assertLessEqual({key for key in env if key.startswith("GIT_")}, {*staged_diff.FIXED_ENV, "GIT_TERMINAL_PROMPT"})
+        self.assertLessEqual({key for key in env if key.startswith("GIT_")}, {*gitobjects.FIXED_ENV, "GIT_TERMINAL_PROMPT"})
         self.assertLess(command.index("http.sslVerify=true"), command.index("ls-remote"))
         bundles = [word for word in command if word.startswith("http.sslCAInfo=")]
         self.assertEqual(bundles, [f"http.sslCAInfo={bundle}" for bundle in staged_tree.CA_BUNDLES if os.path.isfile(bundle)][:1])

@@ -9,6 +9,8 @@ import subprocess
 import tempfile
 from collections.abc import Callable
 
+from signing import scratch_root
+
 KIND = "assistant"
 LIMIT = 60.0
 PROMPT_LIMIT = 16384
@@ -57,8 +59,9 @@ def run(job: dict, report: Callable[[dict], None], limit: float = LIMIT) -> int:
         The exit code, -9 after the kill, 127 when it did not start.
     """
     argv = ARGV[job["harness"]][1](job["model"])
-    with tempfile.TemporaryDirectory(prefix="kvb-assistant-") as empty:
+    with contextlib.ExitStack() as cleanup:
         try:
+            empty = cleanup.enter_context(tempfile.TemporaryDirectory(prefix="kvb-assistant-", dir=scratch_root()))
             process = subprocess.Popen(argv, cwd=empty, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors="replace", start_new_session=True)
         except OSError as error:
             report({"output": f"could not start: {error}", "code": 127, "refused": False})

@@ -266,6 +266,7 @@ class TestHandover(HubCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve(rerun, self.signed(rerun, signer))[0], 202)
             self.settle(lambda: sorted(job["status"] for job in self.httpd.hub.jobs.listed() if job["task"] == "operator/commit-x") == ["queued", "refused"])
+            self.drained()
         renewed = self.httpd.hub.reviews.get(rerun[0]["id"])
         self.assertEqual((renewed["status"], renewed["proof"]["payload"]["expires"] > time.time() + signing.LIFETIME), ("approved", True))
         self.assertEqual(self.match_card(f"review:{rerun[0]['id']}")["blocked_kind"], handover.HANDED)

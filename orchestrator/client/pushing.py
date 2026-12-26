@@ -49,7 +49,7 @@ from pathlib import Path
 
 import committing
 import staged_diff
-from signing import Refused
+from signing import Refused, scratch_root
 
 PROTOCOLS = ("ssh",)
 PUSH_TIMEOUT = 600
@@ -217,7 +217,7 @@ def push(worktree: Path, sha: str, tree: str, url: str, branch: str, expected: s
     if rest and scheme not in protocols:
         raise Refused(f"a {scheme} URL cannot push here: no credential helper runs and git may not prompt; use the ssh URL (git@host:owner/repo.git)")
     repo = committing.repository(worktree)
-    with tempfile.TemporaryDirectory(prefix="kvb-push-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="kvb-push-", dir=scratch_root()) as scratch:
         bare = Path(scratch)
         run(bare, ["init", "--bare", "-q", "."], None)
         (bare / "objects" / "info" / "alternates").write_text(f"{Path(repo) / 'objects'}\n", encoding="utf-8")
