@@ -2,10 +2,13 @@ from __future__ import annotations
 
 import base64
 import copy
+import errno
 import fnmatch
 import functools
 import hashlib
 import json
+import os
+import pwd
 import re
 import re._constants
 import re._parser
@@ -18,6 +21,8 @@ from glyphs import EMOJI_BASES, unseen
 from signing_env import ENV, ENV_LIMIT, ENV_NAME, ENV_VALUE_LIMIT, env_value_problem
 
 RP_ID = "localhost"
+SCRATCH = (".local", "state", "kvb-orchestrator-approvals", "scratch")
+NOT_PERMITTED = (errno.EACCES, errno.EPERM, errno.EROFS)
 VERSION = 1
 LIFETIME = 900
 REVIEW_LIFETIME = 7200
@@ -171,6 +176,24 @@ BREAKS = "\t\n"
 DEPTH_LIMIT = 64
 WARNINGS = (*((label, re.compile(pattern)) for label, pattern in hub_limits.GIT_GRANTS["warnings"].items()),
             ("root", re.compile(rf"\b(?:{'|'.join(map(re.escape, hub_limits.GIT_GRANTS['root']))})\b")))
+
+
+def scratch_root() -> str | None:
+    """Returns:
+        The folder for temporary files other programs read back, beside the
+        trust stores, where no agent's sandbox can write; None, tempfile's own
+        default, for a process that may not write there either.
+    """
+    try:
+        root = Path(pwd.getpwuid(os.getuid()).pw_dir, *SCRATCH)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    except KeyError:
+        return None
+    except OSError as error:
+        if error.errno in NOT_PERMITTED:
+            return None
+        raise
+    return str(root) if os.access(root, os.W_OK | os.X_OK) else None
 
 
 class Refused(Exception):

@@ -562,7 +562,7 @@ Each is fixed and tested with a negative control:
   and page alike, and a granted read-only call runs hardened. Tests:
   `test_the_round_15_lines_never_reach_the_hub_and_a_bare_remote_show_still_does`,
   `test_a_granted_read_only_git_call_runs_hardened_so_a_planted_hook_never_runs`
-  in `tests/test_hook_exec_hardening.py`;
+  in `tests/test_hook_git_runs.py`;
   `test_the_page_refuses_every_round_15_line_and_signs_none_of_them_over_a_bound_diff`,
   `test_the_page_shows_the_hardened_line_the_hook_runs_for_a_read_only_git_call`
   in `tests/test_hub_open_before_grant.py`.
@@ -618,7 +618,7 @@ Each is fixed and tested with a negative control:
   and dies (exit 128, nothing runs), so it stays as a fail-closed guard
   and `--no-ext-diff` is what turns the external diff off. Test:
   `test_a_granted_read_only_git_call_never_runs_a_planted_external_diff_or_textconv_driver`
-  in `tests/test_hook_exec_hardening.py` (the raw line runs each planted
+  in `tests/test_hook_git_runs.py` (the raw line runs each planted
   program; the page shows the same line,
   `test_the_page_shows_the_hardened_line_the_hook_runs_for_a_read_only_git_call`).
 - Round 16: `tree-commit` accepted any fresh replay store under

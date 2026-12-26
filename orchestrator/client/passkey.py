@@ -8,7 +8,7 @@ import subprocess
 import tempfile
 from pathlib import Path
 
-from signing import RP_ID, Refused, b64encode, challenge
+from signing import RP_ID, Refused, b64encode, challenge, scratch_root
 
 try:
     from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
@@ -258,7 +258,7 @@ def by_openssl(alg: int, spki: bytes, data: bytes, signature: bytes) -> bool:
     if not key_type(alg, spki):
         return False
     try:
-        with tempfile.TemporaryDirectory(prefix="kvb-orchestrator-verify-") as folder:
+        with tempfile.TemporaryDirectory(prefix="kvb-orchestrator-verify-", dir=scratch_root()) as folder:
             key, message, sealed = (Path(folder) / name for name in ("key.pem", "data.bin", "signature.bin"))
             key.write_text(f"-----BEGIN PUBLIC KEY-----\n{base64.encodebytes(spki).decode('ascii')}-----END PUBLIC KEY-----\n", encoding="ascii")
             message.write_bytes(data)

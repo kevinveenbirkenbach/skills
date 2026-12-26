@@ -16,9 +16,14 @@ FOLDER = HUB / "vendor" / "mermaid"
 FILEMODE = HUB / "templates" / "filemode.js"
 PROBE = """
 const F = require(process.argv[1]);
+const style = (selectorText, values) => ({type: 1, cssRules: [], selectorText, cssText: `${selectorText} { }`, style: {getPropertyValue: (name) => values[name] || ""}});
 const failed = new Error("Parse error on line 2:\\nflowchart TD\\n    A -->\\n-----------^\\nExpecting 'NODE_STRING'");
 console.log(JSON.stringify({
   dark: F.mermaidConfig("dark"), light: F.mermaidConfig("light"), unknown: F.mermaidConfig(""),
+  kept: [
+    style("#d1 .node rect", {}), style("#d1", {"font-size": "16px", position: "fixed"}), style("#d1 .a, .match-card", {}), style("#d1 ~ .match-card", {}),
+    style(":root", {}), {...style("#d1 .a", {}), cssRules: [{}]}, {type: 7, name: "match-flip", cssRules: [{}, {}], cssText: "@keyframes match-flip {}"}, {type: 5, cssText: "@font-face {}"},
+  ].map((rule) => F.confined("d1", rule)),
   errors: [failed, {str: "Lexical error"}, "plain", null, new Error("  ")].map(F.diagramError),
 }));
 """
@@ -81,6 +86,9 @@ class TestMermaidConfig(unittest.TestCase):
                 config = self.data[mode]
                 self.assertEqual((config["securityLevel"], config["theme"], config["startOnLoad"]), ("strict", theme, False))
                 self.assertEqual((config["htmlLabels"], config["flowchart"]["htmlLabels"], config["suppressErrorRendering"]), (False, False, True))
+
+    def test_of_a_diagram_style_only_rules_for_its_own_parts_stay(self):
+        self.assertEqual(self.data["kept"], ["#d1 .node rect { }", "#d1 { font-size: 16px; }", "", "", "", "", "", ""])
 
     def test_a_parse_error_becomes_the_tooltip_and_an_empty_one_a_fallback(self):
         errors = self.data["errors"]

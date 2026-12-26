@@ -17,10 +17,6 @@ KEY = "provenance"
 Side = tuple[str, str]
 
 
-def tree_paths(top: Path, tree: str) -> dict[str, Side]:
-    return staged_diff.listed(staged_diff.git(top, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
-
-
 def moves(old: dict[str, Side], new: dict[str, Side]) -> dict[str, str]:
     """Returns:
         Per path of a pure move, git's R100, MOVED: each added path whose
@@ -81,7 +77,7 @@ def reviewed_marks(cwd: Path, tree: str, parents: list[str], against: list[str])
         path without one.
     """
     top = staged_diff.toplevel(cwd)
-    new = tree_paths(top, tree)
-    old = tree_paths(top, against[0]) if against else {}
-    trees = [tree_paths(top, parent) for parent in parents] if len(parents) > 1 else []
+    new = staged_diff.tree_paths(top, tree)
+    old = staged_diff.tree_paths(top, against[0]) if against else {}
+    trees = [staged_diff.tree_paths(top, parent) for parent in parents] if len(parents) > 1 else []
     return marks(old, new, trees)

@@ -6,6 +6,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 import committing
+import gitobjects
 import provenance
 import staged_diff
 from signing import (
@@ -130,8 +131,14 @@ def committed(cwd: Path, commit: str) -> tuple[str, str, str]:
         as bound_parents() writes them; Refused when it names no commit.
     """
     full = git(cwd, ["rev-parse", "--verify", "--end-of-options", f"{commit}^{{commit}}"])
-    tree = git(cwd, ["rev-parse", "--verify", f"{full}^{{tree}}"])
-    return full, tree, " ".join(git(cwd, ["rev-list", "--parents", "-n", "1", full]).split()[1:])
+    return full, *facts(cwd, full)[:2]
+
+
+def facts(cwd: Path, commit: str) -> tuple[str, str, str]:
+    try:
+        return staged_diff.commit_facts(cwd, commit)
+    except staged_diff.DiffError as error:
+        raise Refused(str(error)) from error
 
 
 def commit_message(cwd: Path, commit: str) -> str:
@@ -139,17 +146,19 @@ def commit_message(cwd: Path, commit: str) -> str:
         The message the commit object records, stripped as approval.py
         request strips a --message file.
     """
-    return git(cwd, ["cat-file", "commit", commit]).partition("\n\n")[2].strip()
+    return facts(cwd, commit)[2].strip()
 
 
 class History(NamedTuple):
     """Args:
-        bare: a staged_diff.neutral_repo() of the worktree.
+        top: the worktree.
+        bare: a gitobjects.neutral_repo() of the walked commits.
         known: committing.recorded_commits() of the ledger.
         head: the upstream head whose ancestors count as reviewed, "" for
             none.
     """
 
+    top: Path
     bare: Path
     known: dict[str, dict]
     head: str
@@ -178,12 +187,11 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
     merged = parents.split()
     if len(merged) != 2:
         return "", ""
-    head = upstream.rpartition(" ")[2]
     try:
-        with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
-            if head and exit_code(bare, ["rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"]):
-                raise Refused(f"the upstream head {head} is not here; fetch {upstream.rpartition(' ')[0]} first")
-            history = History(bare, committing.recorded_commits(ledger), head)
+        top = staged_diff.toplevel(cwd)
+        head = upstream_head(top, upstream)
+        with staged_diff.neutral_repo(top, [*merged, *([head] if head else [])]) as bare:
+            history = History(top, bare, committing.recorded_commits(ledger), head)
             seen: set[tuple[str, str]] = set()
             first = walked(bare, ["-n", "1", merged[0]])[0]
             gap = "" if upstreamed(history, first[0]) else gap_of(history, first, seen)
@@ -195,17 +203,25 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
     return ("", gap) if gap else (RESOLUTION, "")
 
 
+def upstream_head(top: Path, upstream: str) -> str:
+    """Returns:
+        The head an upstream of reviewed_view() names, "" for none; Refused
+        when it is no commit here.
+    """
+    ref, _, head = upstream.rpartition(" ")
+    if head and exit_code(top, ["rev-parse", "--verify", "--quiet", f"{head}^{{commit}}"]):
+        raise Refused(f"the upstream head {head} is not here; fetch {ref} first")
+    return head
+
+
 def exit_code(bare: Path, args: list[str]) -> int:
     """Returns:
         The exit code of git args in bare, 0 or 1; DiffError for any other
         or a git that does not start or outlasts staged_diff.GIT_TIMEOUT.
     """
-    try:
-        done = subprocess.run([*staged_diff.SAFE, *args], cwd=bare, capture_output=True, timeout=staged_diff.GIT_TIMEOUT, check=False, env=staged_diff.git_env())
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise staged_diff.DiffError(f"git {args[0]} failed to start: {error}") from error
+    done = gitobjects.run_git(bare, args, None)
     if done.returncode not in (0, 1):
-        raise staged_diff.DiffError(f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
+        raise gitobjects.failed(args, done)
     return done.returncode
 
 
@@ -319,7 +335,7 @@ def ancestor(cwd: Path, commit: str, of: str) -> bool:
         staged_diff.neutral_repo() reads them; Refused when it cannot tell.
     """
     try:
-        with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
+        with staged_diff.neutral_repo(staged_diff.toplevel(cwd), [commit, of]) as bare:
             return exit_code(bare, ["merge-base", "--is-ancestor", commit, of]) == 0
     except (OSError, staged_diff.DiffError) as error:
         raise Refused(f"whether {commit} is below {of} cannot be read: {error}") from error
@@ -348,9 +364,10 @@ def upstream_holds(cwd: Path, ledger: Path, upstream: str) -> None:
     if now == head:
         return
     try:
-        with staged_diff.neutral_repo(staged_diff.toplevel(cwd)) as bare:
-            if exit_code(bare, ["rev-parse", "--verify", "--quiet", f"{now}^{{commit}}"]):
-                raise Refused(f"the upstream head moved to {now}, which is not here; fetch {source} first")
+        top = staged_diff.toplevel(cwd)
+        if exit_code(top, ["rev-parse", "--verify", "--quiet", f"{now}^{{commit}}"]):
+            raise Refused(f"the upstream head moved to {now}, which is not here; fetch {source} first")
+        with staged_diff.neutral_repo(top, [head, now]) as bare:
             if exit_code(bare, ["merge-base", "--is-ancestor", head, now]):
                 raise Refused(f"the upstream head moved to {now}, which does not descend from the reviewed {head}; request a new review")
     except (OSError, staged_diff.DiffError) as error:
@@ -387,7 +404,7 @@ def gap_of(history: History, fact: tuple[str, str, str], seen: set[tuple[str, st
         resolved = len(inner) > 1 and history.known[commit].get("view", "") == RESOLUTION
         if not resolved:
             return ""
-    elif len(inner) != 2 or staged_diff.remerged(history.bare, inner) != tree:
+    elif len(inner) != 2 or gitobjects.remerged(history.top, history.bare, inner) != tree:
         return commit
     if len(inner) != 2:
         return commit
@@ -410,10 +427,7 @@ def unreviewed(history: History, first: str, second: str, seen: set[tuple[str, s
     if (first, second) in seen:
         return ""
     seen.add((first, second))
-    try:
-        bases = staged_diff.git(history.bare, ["merge-base", "--all", first, second], None).decode("ascii").split()
-    except staged_diff.DiffError:
-        bases = []
+    bases = gitobjects.pair_bases(history.bare, first, second)
     found = ""
     for fact in walked(history.bare, ["--first-parent", second, "--not", *bases]):
         if upstreamed(history, fact[0]):

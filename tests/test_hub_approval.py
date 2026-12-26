@@ -394,7 +394,7 @@ class TestApproval(unittest.TestCase):
         signer = key(-7, "main")
         data = os.urandom(64)
         signature = signer.sign(data)
-        with mock.patch.object(tempfile, "tempdir", str(self.base / "no-such-tmp")), self.assertRaisesRegex(signing.Refused, "no writable temporary directory"):
+        with mock.patch.object(passkey, "scratch_root", return_value=None), mock.patch.object(tempfile, "tempdir", str(self.base / "no-such-tmp")), self.assertRaisesRegex(signing.Refused, "no writable temporary directory"):
             passkey.by_openssl(-7, signer.spki, data, signature)
         self.assertTrue(passkey.by_openssl(-7, signer.spki, data, signature))
 
