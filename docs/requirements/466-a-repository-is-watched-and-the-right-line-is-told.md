@@ -17,7 +17,9 @@ timer of `kvb-ci-tend` called once per finding (25 calls for one pull request on
 
 ## Decisions of the agent (not confirmed)
 
-1. **`kvb-ci-tend` learns it**, no second watcher: one timer and one registry.
+1. **`kvb-ci-tend` learns it**, no second watcher: one timer and one registry. Replaced by
+   [481](481-the-observer-tells-every-owner.md), which takes over the timer for all
+   repositories; the other points stay.
 2. **What is watched**: red jobs on the default branch, red jobs on the head of an open
    pull request, open threads and comments of people, conflicts with the default branch,
    reports of a failed run, new issues. Drafts and pull requests with the label for

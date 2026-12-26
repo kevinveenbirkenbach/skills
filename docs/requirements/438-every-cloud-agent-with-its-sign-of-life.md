@@ -38,6 +38,22 @@ each account, so that I notice trouble within half an hour.
 6. **Order of the list**: needs an answer, silent, at the limit, working,
    handed over, done.
 
+## Added on 25 December 2026 from a day of use (operator-confirmed 2026-12-26, answer `a82d638a9dda6a29`; do not re-litigate)
+
+1. **The agent writes its sign of life itself**, about every 20 minutes, so that the 30
+   minutes of decision 2 only pass when something is wrong. A loop in the background never
+   writes it: it would go on after the agent has stopped.
+2. **One line, five things**: time, what is being done, what is handed in, how much is
+   finished, and whether something waits for the owner. No weakness, password or person.
+3. **The line does not hang on a Claude account.** It goes to the store of the packages
+   ([464](464-packages-of-cloud-agents.md)) as well, so it arrives after the laptop has
+   changed its account. The newest of all signs counts.
+4. **Two steps**: yellow after 30 minutes; after 60 the hub calls the coordinator once.
+5. **Each agent says whether it can finish alone**, yes or no with the reason.
+6. **A read value and an estimate are never mixed.** The use of an account shows the read
+   value with its time; an estimate stands beside it and is marked as one. On 25 December
+   the estimate was seven points too high.
+
 ## Approach
 
 ```mermaid
@@ -96,6 +112,17 @@ flowchart TD
       alone, and nothing scrolls sideways at 1920, 1366 and 390 pixels.
 - [x] A warning is a word and a sign, not a colour alone.
 - [x] A repository whose rule is missing (436) is named above the list.
+
+### Added on 25 December
+
+- [ ] With the agent stopped and its background programs running, no new sign appears.
+- [ ] After a change of the Claude account on the laptop the next sign of a running agent
+      shows on the page.
+- [ ] A line with a mail address, or with a hit of the leak check, is held and its place is
+      named without the value.
+- [ ] After 60 minutes of silence the coordinator is called once, and not again before a new
+      sign.
+- [ ] A read share of an account shows its time, an estimate the word "estimated".
 
 ### Tests
 

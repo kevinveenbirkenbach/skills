@@ -65,7 +65,7 @@ flowchart TD
 
 ### Pause menu
 
-- [ ] Opening the pause menu leaves the Now and Controls toolbar where it
+- [x] Opening the pause menu leaves the Now and Controls toolbar where it
       was (same bounding box before and after).
 
 ### Tests
@@ -76,5 +76,5 @@ flowchart TD
 - Integration:
   - [ ] The counts the page shows equal the hub's task and queue state.
 - E2E:
-  - [ ] Tick Running only: the clock shows running jobs only; the pause
+  - [x] Tick Running only: the clock shows running jobs only; the pause
         menu opens without moving the toolbar.

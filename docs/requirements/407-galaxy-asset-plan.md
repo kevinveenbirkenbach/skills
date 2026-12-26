@@ -83,24 +83,24 @@ flowchart TD
 
 ### Ledger
 
-- [ ] `docs/harbour-art/BUDGET.md` has a section for this plan whose rows sum to its running total, and the running total is at or below 1000 (a ledger test adds the credits column).
-- [ ] Every batch row names its items, settings, credits each and credits, and the section ends with a balance read (ledger test over the columns).
-- [ ] The balance read after the last batch is at or above 525 credits (the ledger's last balance line).
-- [ ] No row of the section names a video model or a video job (ledger test over the settings column against the list of picture and 3D models used).
+- [x] `docs/harbour-art/BUDGET.md` has a section for this plan whose rows sum to its running total, and the running total is at or below 1000 (a ledger test adds the credits column).
+- [x] Every batch row names its items, settings, credits each and credits, and the section ends with a balance read (ledger test over the columns).
+- [x] The balance read after the last batch is at or above 525 credits (the ledger's last balance line).
+- [x] No row of the section names a video model or a video job (ledger test over the settings column against the list of picture and 3D models used).
 - [ ] Every draw on the reserve has a ledger line with a reason (ledger test: a reserve row without a reason fails).
 - [ ] Each of the rows 2 to 13 has a probe line dated before its other batches (ledger test over the order).
-- [ ] Every batch has the id of its review card and that card's answer in `docs/harbour-art/models-jobs.json`, or the closing card afd3284d and its answer where pick 78ee3375 replaced the batch's card (test over the job file).
+- [x] Every batch has the id of its review card and that card's answer in `docs/harbour-art/models-jobs.json`, or the closing card afd3284d and its answer where pick 78ee3375 replaced the batch's card (test over the job file).
 
 ### Models
 
-- [ ] `orchestrator/models/models.json` lists every model of rows 2 to 9, 11 and 12 with name, digest, triangles, size and source job ids, and every listed file exists with that digest (asset test).
-- [ ] Every building, machine and station model stands with its lowest point at height 0 and its footprint centred on the origin within 5 cm (asset test over the bounding boxes).
-- [ ] Every figure model measures between 1.5 and 1.9 units from sole to crown (asset test, shared with 394).
-- [ ] Every model's triangle count is at or below the budget of its class in 408 (asset test).
+- [x] `orchestrator/models/models.json` lists every model of rows 2 to 9, 11 and 12 with name, digest, triangles, size and source job ids, and every listed file exists with that digest (asset test).
+- [x] Every building, machine and station model stands with its lowest point at height 0 and its footprint centred on the origin within 5 cm (asset test over the bounding boxes).
+- [x] Every figure model measures between 1.5 and 1.9 units from sole to crown (asset test, shared with 394).
+- [x] Every model's triangle count is at or below the budget of its class in 408 (asset test).
 - [ ] Every model with a lamp has at least one mesh named `lamp-*`, and no model has a mesh material brighter than the lamp colours outside those meshes (asset test over mesh names and material values).
 - [ ] No texture of any model contains a glyph: the review card of each batch, or the closing card afd3284d, carries the operator's tick on "no text, no logo" (the card's answer in the job file).
-- [ ] Each figure file carries the ten clips idle, walk, sit, work, wave, carry, hammer, talk, cheer and sleep by name (asset test over the animation names).
-- [ ] Each of the six town buildings exists in the three states finished, construction site and damaged (asset test over the manifest names).
+- [x] Each figure file carries the ten clips idle, walk, sit, work, wave, carry, hammer, talk, cheer and sleep by name (asset test over the animation names).
+- [x] Each of the six town buildings exists in the three states finished, construction site and damaged (asset test over the manifest names).
 - [ ] The model route serves a listed model with its digest in the URL and answers 404 for another digest and for an unlisted name (integration).
 
 ### Sequencing

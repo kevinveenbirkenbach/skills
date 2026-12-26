@@ -95,6 +95,31 @@ hold what came out of it.
     stays the same. The hub takes questions only from sessions it started, and
     only so many an hour that nobody can fill Match.
 
+## Added on 25 December 2026 (operator-confirmed 2026-12-25, answer `44428e1eb4b72e97` checked by EOC; do not re-litigate)
+
+1. **The program against waiting goes into every repository with cloud agents.**
+
+## Added on 25 December 2026 from a day of use (not confirmed)
+
+What was seen: an agent stood still at its first prompt and nobody could tell, for the
+window shows only in the browser of the account that started it. Most prompts came from
+harmless reading, because an ask rule matches a word such as "create" anywhere in a command,
+also inside a search text.
+
+1. **First a program that refuses instead of waiting.** Until the hub can answer, the hook
+   `PermissionRequest` allows what the short list in the decisions of the agent holds and refuses the
+   rest at once with a reason the agent reads. Deny rules stay above it. The answer of the
+   hub later takes the place of the refusal.
+2. **`PermissionRequest`, not `PreToolUse`, for "may I"**: a `PreToolUse` hook that says
+   allow does not skip an ask rule.
+3. **Nothing rests on the allow rules of a repository**: by the documentation a cloud session
+   takes hooks, deny rules and ask rules from its repository, but not the allow rules. Not
+   tried by us.
+4. **Text and program together**: the first text tells the agent to leave out what asks,
+   to go on with something else and to note what it left out.
+5. **One source for every repository**: the program and its tests live here, and the one
+   setup of all cloud agents brings them.
+
 ## Approach
 
 ```mermaid
@@ -147,6 +172,13 @@ flowchart TD
       writing connector get No without an answer, whatever the preset says.
 - [ ] Preset and minutes are set in the Controls and hold for running agents.
 - [ ] A question answered by the preset leaves Match by itself.
+
+### Before the hub answers
+
+- [ ] A command on the short list runs in a cloud session without a prompt, although an ask
+      rule matches it; one on no list is refused within a second with a reason.
+- [ ] A command under a deny rule stays refused, whatever the program says.
+- [ ] One real cloud session goes on after a refused command and names it in its handover.
 
 ### Tests
 

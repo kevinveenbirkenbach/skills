@@ -44,7 +44,7 @@ flowchart TD
 - [x] With 0 running jobs only the blue half shows; with 0 cards only the
       green half; with both 0 no badge.
 - [x] The tooltip names the cards, the running and the waiting jobs.
-- [ ] A click on the green half opens Tasks › Queue, on the blue half
+- [x] A click on the green half opens Tasks › Queue, on the blue half
       Match.
 
 ### Tests
@@ -55,4 +55,4 @@ flowchart TD
   - [x] The running count the page receives equals the queue's jobs in the
         running state.
 - E2E:
-  - [ ] A 5/5 fixture: the pill, the tooltip and both click targets.
+  - [x] A 5/5 fixture: the pill, the tooltip and both click targets.

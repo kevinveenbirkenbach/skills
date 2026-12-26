@@ -9,7 +9,7 @@ visible and out of reach of the agents it limits.
 
 ## Decisions (operator-confirmed 2026-12-09; do not re-litigate)
 
-1. **A signed hub setting.** Two values: live subagents per session and a
+1. **A signed hub setting** (since [480](480-the-board-steers-all-work.md) decision 8 the chairman changes limits of the board too). Two values: live subagents per session and a
    hub-wide ceiling over all sessions. Changed only by a passkey-signed
    operator action like every other hub setting. Rejected: a constant in
    kvb-org-perform (needs a commit to change); a key in the agent-writable
@@ -21,7 +21,7 @@ visible and out of reach of the agents it limits.
 3. **Defaults (operator pick 2026-12-09).** 4 per session, 12 hub-wide. The hub-wide ceiling
    is shared first come, first served; a session at its own limit waits even
    if the hub has room.
-4. **On the board.** The Tasks kanban shows per session "n of limit" beside
+4. **On the board** (replaced by [480](480-the-board-steers-all-work.md) decision 7: the limit stands on the column). The Tasks kanban shows per session "n of limit" beside
    its running column and the hub-wide sum in the board's header; a session
    at its limit shows the WIP mark.
 5. **Read by the spawn gate.** The spawn and resume gate of requirement 326

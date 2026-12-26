@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shlex
 import subprocess
 import unittest
@@ -19,6 +20,14 @@ class TestE2eShards(unittest.TestCase):
         parts = [self.specs(f"{shard}/{len(shards)}") for shard in shards]
         self.assertEqual(sorted(spec for part in parts for spec in part), sorted(str(path.relative_to(REPO_ROOT)) for path in (REPO_ROOT / "tests" / "e2e").glob("test_*.py")))
         self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
+
+    def test_the_job_over_all_parts_passes_only_when_every_part_passed(self):
+        job = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]["e2e-all"]
+        (step,) = job["steps"]
+        for result, passed in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False), ("", False)):
+            with self.subTest(result=result):
+                ran = subprocess.run(["bash", "-e", "-c", step["run"]], env={"PATH": os.defpath, "RESULT": result}, timeout=60, check=False)
+                self.assertEqual(ran.returncode == 0, passed)
 
     def specs(self, shard: str) -> list[str]:
         """

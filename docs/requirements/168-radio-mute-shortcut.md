@@ -55,5 +55,5 @@ flowchart TD
 - Integration:
   - n/a: no route changes.
 - E2E:
-  - [ ] Shift+M sets `data-muted="true"` and the radio mode to Silence;
+  - [x] Shift+M sets `data-muted="true"` and the radio mode to Silence;
         a reload keeps it; Shift+M again restores the previous mode.
