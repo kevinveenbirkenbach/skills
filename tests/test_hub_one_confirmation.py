@@ -6,7 +6,7 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import OPTIONS, REPO_ROOT, key, signing
+from hub_support import OPTIONS, REPO_ROOT, files_read, key, signing
 from kvb_orchestrator import asking, batches, handover
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.register import REGISTER, operator_rows, read_register
@@ -311,6 +311,7 @@ class TestBoundDecision(OneConfirmationCase):
         """
         self.picked()
         self.httpd.hub.jobs.transition(self.job_of("operator/bound-x")["id"], "queued", {"status": "refused", "output": "refused: the signature has expired", "finished": time.time()})
+        files_read(self)
         card = next(card for card in self.match_cards().values() if card["ref"] == "operator/bound-x")
         self.assertEqual((card["blocked"], self.waiting()), ("", 1))
         return card, self.asked(bound_options(str(self.pages)))["structuredContent"]["id"]

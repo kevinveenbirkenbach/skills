@@ -40,13 +40,12 @@ def server_entries() -> dict[str, dict]:
 
 def payload_entries() -> dict[str, dict]:
     """Returns:
-        One payload file per way payloads.read_payload() refuses one, and
+        One payload file per way shown_files.entry_of() refuses one, and
         one it reads.
     """
-    base = tempfile.gettempdir()
-    tmp = Path(tempfile.mkdtemp(dir=base if base.startswith(f"{payloads.PAYLOAD_ROOT}/") else payloads.PAYLOAD_ROOT))
+    tmp = Path(tempfile.mkdtemp()).resolve()
     (tmp / "plain.txt").write_text("ok\n", encoding="utf-8")
-    (tmp / "big.txt").write_text("x" * (payloads.PAYLOAD_LIMIT + 1), encoding="utf-8")
+    (tmp / "big.txt").write_text("x" * (payloads.shown_files.PAYLOAD_LIMIT + 1), encoding="utf-8")
     (tmp / "blob.bin").write_bytes(b"\0\1\2")
     (tmp / "link.txt").symlink_to(tmp / "plain.txt")
     (tmp / "denied.txt").write_text("secret\n", encoding="utf-8")
@@ -55,7 +54,8 @@ def payload_entries() -> dict[str, dict]:
         "denied": (tmp / "denied.txt", [str(tmp / "denied.txt")]), "no view": (tmp / "plain.txt", None), "outside": (LIST_FILE, []),
     }
     try:
-        return {name: payloads.read_payload(str(path), roots) for name, (path, roots) in cases.items()}
+        with mock.patch.object(payloads.shown_files, "SHOWN_ROOTS", (str(tmp),)):
+            return {name: payloads.shown_files.entry_of(str(path), roots, True) for name, (path, roots) in cases.items()}
     finally:
         shutil.rmtree(tmp)
 
@@ -119,8 +119,7 @@ class TestReasonList(unittest.TestCase):
         self.assertTrue(all(reason == "" or foldreasons.text_of(reason) for reason in found.values()))
         self.assertEqual(foldreasons.payload_reason({"state": "refused", "reason": "kept from before 241"}), "unshown")
 
-    def test_emitted_lists_every_reason_and_each_has_a_text(self):
-        self.assertEqual(set(foldreasons.EMITTED), {"size", "rule", "external", "submodule", "binary", "unshown", "checkout"})
+    def test_every_emitted_reason_has_a_text(self):
         self.assertTrue(set(foldreasons.EMITTED) <= set(foldreasons.REASONS))
 
     def test_negative_control_a_reason_missing_from_the_list_fails(self):

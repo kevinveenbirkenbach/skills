@@ -63,7 +63,8 @@ PROMPT_WORDS = {prompts.DEVICE: "a browser or device login", prompts.CONFIRM: "a
 def runner_job(job: dict) -> dict:
     """Returns:
         What the runner claims: an operator command, with head when a Match
-        release bound it to a merge preview of that HEAD, or a task or gate
+        release bound it to a merge preview of that HEAD and shown when it
+        bound it to the files its card listed, or a task or gate
         change with kind and argv, and not_before when the signed item
         holds the job back until then, and a GitHub job the signed items of
         its card, and an agent start (requirement 324) its signed item and
@@ -77,7 +78,7 @@ def runner_job(job: dict) -> dict:
     change = {"kind": AGENT_JOB, "item": job["item"], "prompt": job["prompt"]} if job.get("kind") == AGENT_JOB else change
     change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER) else change
     change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
-    head = {"head": job["head"]} if job.get("head") else {}
+    head = {key: job[key] for key in ("head", "shown") if job.get(key)}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
     queued = {key: job[key] for key in ROW_QUEUE if job.get(key)}
     return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **head, **held, **queued, "proof": job.get("proof")}
@@ -388,7 +389,7 @@ class Jobs:
         if item["id"] in self.open_jobs():
             return "already running"
         head = self.previewed_head(row["task"], row["command"]) if item.get("bound") else ""
-        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "head": head, **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
+        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "head": head, "shown": item.get("shown"), **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
         self.jobs.add({**job, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": False})
         return "handed to the runner"
 

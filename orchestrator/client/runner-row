@@ -8,6 +8,9 @@
 #   KVB_ROW_DRAIN    optional, the install's drain flag (drain.py,
 #                    requirement 304): the command starts only once it is
 #                    gone; then KVB_ROW_STAMP, the row's stamp, names this pid.
+#   KVB_ROW_FILES    optional, the marks of the files the signed card listed;
+#                    filemarks.py, run by KVB_ROW_PYTHON, refuses the row once
+#                    one of them changed while it waited.
 set -euo pipefail
 
 command="${KVB_ROW_COMMAND:?}"
@@ -16,7 +19,10 @@ if [[ -n "${KVB_ROW_DRAIN:-}" ]]; then
 	while [[ -e "${KVB_ROW_DRAIN}" || -L "${KVB_ROW_DRAIN}" ]]; do sleep 1; done
 	printf '{"pid": %d}\n' "$$" >"${KVB_ROW_STAMP:?}"
 fi
+if [[ -n "${KVB_ROW_FILES:-}" ]]; then
+	"${KVB_ROW_PYTHON:?}" -I -B "$(dirname -- "${BASH_SOURCE[0]}")/filemarks.py"
+fi
 PATH="${KVB_ROW_PATH:?}"
 export PATH
-unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP
+unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP KVB_ROW_FILES KVB_ROW_PYTHON
 exec "${shell}" -ic "${command}"

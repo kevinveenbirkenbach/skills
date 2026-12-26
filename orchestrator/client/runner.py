@@ -188,6 +188,7 @@ import cloudorders
 import desktop
 import docker_jobs
 import drain
+import filemarks
 import github_actions
 import github_owners
 import hub_api
@@ -196,6 +197,8 @@ import openproject
 import opscripts
 import prompts
 import pruning
+import sandbox_paths
+import shown_files
 import signing
 import source_edits
 import source_items
@@ -220,6 +223,7 @@ ROW_DIR = Path(__file__).resolve().parent
 ROW_COMMAND = "KVB_ROW_COMMAND"
 ROW_SHELL = "KVB_ROW_SHELL"
 ROW_PATH = "KVB_ROW_PATH"
+ROW_PYTHON = "KVB_ROW_PYTHON"
 ROW_SESSION = "Operator"
 ROW_KIND = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 SESSION_LIMIT = 128
@@ -232,6 +236,7 @@ DETACHED = "the command exited; a child it left running still holds the output, 
 CANCELLED = "cancelled by the operator's signed ⏹ Cancel row in the hub\n"
 PREVIEW_SECONDS = 10.0
 TREE_KIND = "commit-tree"
+FILES_KIND = "files"
 SAFE_PATH = "/usr/bin:/bin"
 TASK_JOB = "task"
 TASK_LIMIT = 30.0
@@ -841,6 +846,28 @@ def preview(row: dict, rules: Path | None) -> dict | None:
     return {"task": row["task"], "command": row["command"], "head": head, **shown}
 
 
+def files_shown(row: dict) -> dict | None:
+    """Args:
+        row: an open operator row with task, command, directory and files,
+            the hash of the list the hub holds, None for none.
+
+    Returns:
+        The list to post of the files the command names on this host
+        (shown_files.listed()), with kind FILES_KIND; None while the hub
+        holds the same one, and for a row preview() previews.
+    """
+    if staged_diff.merge_of(row["command"], row["directory"]) is not None or staged_diff.commit_tree_of(row["command"], row["directory"]) is not None:
+        return None
+    try:
+        roots = sandbox_paths.denied_roots(Path(row["directory"]))
+    except sandbox_paths.Unreadable:
+        roots = None
+    files = shown_files.listed(row["command"], row["directory"], roots)
+    if shown_files.payload_hash(row["command"], row["directory"], shown_files.bound(files)) == row["files"]:
+        return None
+    return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files}
+
+
 def tree_preview(found: tuple[Path, str, str], rules: Path | None) -> dict:
     """Args:
         found: the directory, tree and parent staged_diff.commit_tree_of
@@ -913,21 +940,35 @@ def oversized(shown: dict, keys: tuple[str, ...]) -> dict:
     return {**{key: shown[key] for key in keys}, "error": f"the preview passes the hub's {hub_limits.DIFF_BODY_LIMIT} bytes"}
 
 
+def post_preview(base: str, shown: dict | None, keys: tuple[str, ...]) -> list[urllib.error.HTTPError]:
+    """Args:
+        shown: the preview, None for nothing new.
+        keys: what stays of one too large to post.
+
+    Returns:
+        The error of a preview the hub refused, so the ones after it are
+        still posted; empty once it took it.
+    """
+    try:
+        if shown is not None:
+            call(base, PREVIEWS, oversized(shown, tuple(key for key in keys if key in shown)))
+    except urllib.error.HTTPError as error:
+        return [error]
+    return []
+
+
 def previews(base: str, rules: Path | None) -> None:
     call(base, HARNESSES, {"installed": assistant.installed()})
     listed = call(base, PREVIEWS, None)
+    failed: list[urllib.error.HTTPError] = []
     for row in listed["rows"]:
-        shown = preview(row, rules)
-        if shown is not None:
-            call(base, PREVIEWS, oversized(shown, tuple(key for key in ("task", "command", "kind", "head") if key in shown)))
+        failed += post_preview(base, preview(row, rules) or files_shown(row), ("task", "command", "kind", "head"))
     for row in listed["reviews"]:
-        shown = review_preview(row, rules)
-        if shown is not None:
-            call(base, PREVIEWS, oversized(shown, ("id", "head")))
+        failed += post_preview(base, review_preview(row, rules), ("id", "head"))
     for ask in listed["asks"]:
-        shown = ask_preview(ask, rules)
-        if shown is not None:
-            call(base, PREVIEWS, oversized(shown, ("ask", "head")))
+        failed += post_preview(base, ask_preview(ask, rules), ("ask", "head"))
+    if failed:
+        raise failed[0]
 
 
 def council_refusal(council: Path) -> str | None:
@@ -1157,8 +1198,10 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         runner-row <job id>` (session ROW_SESSION when the row names none),
         whose admission decides when the row starts; the command reaches
         the ROW_WRAPPER beside this file only through the environment
-        (ROW_COMMAND, the shell in ROW_SHELL and the row's PATH in
-        ROW_PATH), so neither queue.json nor `queue.py list` ever holds its
+        (ROW_COMMAND, the shell in ROW_SHELL, the row's PATH in ROW_PATH
+        and, for a card that listed files, their marks in
+        filemarks.ROW_FILES with this interpreter in ROW_PYTHON, compared
+        once more after the wait), so neither queue.json nor `queue.py list` ever holds its
         argv; with host.drain it starts no row while an install drains the
         runner (drain.gate()). UNKINDED for a row without a queue kind, a
         refusal for a kind, job id or session queue.py would misread or a
@@ -1180,6 +1223,9 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         return gated
     env = {key: value for key, value in prepared.env.items() if key != AGENT_SESSION}
     path = env.get("PATH", SAFE_PATH)
+    marks = shown_files.marks_of(job)
+    if marks:
+        env.update({filemarks.ROW_FILES: json.dumps(marks), ROW_PYTHON: sys.executable})
     env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR}{os.pathsep}{path}", **gated})
     if host.council is not None:
         env["AGENTS_COUNCIL_ROOT"] = str(host.council)
@@ -1618,6 +1664,16 @@ def sender(base: str, job_id: str) -> Callable[[dict], dict]:
     return send
 
 
+def changed_since(claimed: dict, docker: docker_jobs.Docker | None) -> str | None:
+    """Returns:
+        shown_files.refusal() of a claimed operator command; None for every
+        other kind and for a Docker job, whose commit and tree
+        docker_jobs.refusal() checked and whose runner cannot look at the
+        operator's folders.
+    """
+    return None if claimed.get("kind") or docker is not None else shown_files.refusal(claimed)
+
+
 def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forge) -> str | None:
     kind, register = claimed.get("kind"), scripts.register
     if kind == assistant.KIND:
@@ -1712,7 +1768,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
         except urllib.error.HTTPError:
             continue
         send = sender(base, claimed["id"])
-        reason = refused(claimed, trust, scripts, forged) or docker_jobs.refusal(claimed, trust, host.docker, time.time()) or drain.mark(host.markers, claimed)
+        reason = refused(claimed, trust, scripts, forged) or docker_jobs.refusal(claimed, trust, host.docker, time.time()) or changed_since(claimed, host.docker) or drain.mark(host.markers, claimed)
         if reason is None and threaded(claimed):
             reason = hub_mark(host, claimed)
             if reason is not None:

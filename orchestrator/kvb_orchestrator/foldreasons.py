@@ -27,6 +27,7 @@ UNSHOWN = "unshown"
 CHECKOUT = "checkout"
 RULE = "rule"
 SIZE = "size"
+STEPS = "steps"
 NOTE_REASONS = {
     limits.OVER_DIFF: SIZE,
     limits.OVER_BLOB: SIZE,
@@ -35,7 +36,7 @@ NOTE_REASONS = {
     limits.EXTERNAL: "external",
     limits.GITLINK_NOTE: "submodule",
 }
-PAYLOAD_REASONS = (CHECKOUT, RULE, SIZE, BINARY)
+PAYLOAD_REASONS = (CHECKOUT, RULE, SIZE, BINARY, STEPS)
 EMITTED = tuple(dict.fromkeys((*NOTE_REASONS.values(), BINARY, UNSHOWN, *PAYLOAD_REASONS)))
 FILE_KIND = "file.decided"
 EXECUTABLE = "=> 100755"
@@ -69,7 +70,7 @@ def diff_reason(entry: dict) -> str:
 
 def payload_reason(entry: dict) -> str:
     """Args:
-        entry: a payload file of a command card (payloads.read_payload()).
+        entry: a payload file of a command card (payloads.drawn()).
 
     Returns:
         "" for a file read, else the why it was refused with; unshown for

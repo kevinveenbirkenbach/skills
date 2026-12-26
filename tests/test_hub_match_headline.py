@@ -36,7 +36,7 @@ class TestHeadlineCard(MatchCase):
         card = self.card("operator:operator/steer")
         self.assertLessEqual(len(card["title"]), HEADLINE)
         self.assertEqual((card["command"], card["title_full"]), (LONG, LONG))
-        self.assertEqual(card["hash"], payloads.payload_hash(LONG, str(self.work), card["files"]))
+        self.assertEqual(card["hash"], payloads.shown_files.payload_hash(LONG, str(self.work), payloads.shown_files.bound(payloads.shown_files.listed(LONG, str(self.work), []))))
 
 
 if __name__ == "__main__":

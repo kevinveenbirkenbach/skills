@@ -23,11 +23,15 @@ import json
 import os
 import re
 import stat
+from collections.abc import Iterator
 from pathlib import Path
 
 MANAGED = Path("/etc/claude-code")
 SETTINGS = ("settings.json", "settings.local.json")
 SETTINGS_LIMIT = 1 << 20
+FOLDERS_LIMIT = 8
+ROOTS_LIMIT = 1024
+RULE_LIMIT = 1024
 GLOB = re.compile(r"[*?\[]")
 FLOOR = ("~/.ssh", "~/.gnupg", "~/.aws", "~/.kube", "~/.netrc", "~/.git-credentials", "~/.config/gcloud", "~/.docker/config.json", "~/.claude", "~/.azure", "~/.okta", "~/.vault-token",
          "~/.terraformrc", "~/.terraform.d/credentials.tfrc.json", "/proc", "/sys", "/dev")
@@ -109,7 +113,7 @@ def settings_data(file: Path) -> object:
     try:
         text = settings_text(file)
         return json.loads(text) if text and text.strip() else {}
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, RecursionError) as error:
         raise Unreadable(f"settings {file} unreadable: {type(error).__name__}") from error
 
 
@@ -123,19 +127,17 @@ def strings_at(data: object, keys: tuple[str, ...]) -> list[str]:
     return data
 
 
-def rule_paths(rules: list[str], scope: Path, folders: list[Path]) -> list[str]:
+def rule_paths(rules: list[str], scope: Path, folders: list[Path]) -> Iterator[str]:
     """Returns:
         The paths the permissions.deny Read rules name, read as Claude Code
         reads them: //x absolute, ~/x under home, /x under scope, any other
         under scope and every one of folders, a name without / at any depth;
         a bare Read denies /.
     """
-    found = []
     for entry in rules:
         match = READ_RULE.fullmatch(entry)
         if match:
-            found += rule_path(match.group(1) or "//", scope, folders)
-    return found
+            yield from rule_path(match.group(1) or "//", scope, folders)
 
 
 def rule_path(spec: str, scope: Path, folders: list[Path]) -> list[str]:
@@ -153,18 +155,45 @@ def rule_path(spec: str, scope: Path, folders: list[Path]) -> list[str]:
 
 
 def denied_roots(top: Path) -> list[str]:
+    """Raises:
+        Unreadable for settings nobody can read or rules with over
+        ROOTS_LIMIT roots.
+    """
+    roots = []
+    for entry, scope in denied_entries(top):
+        roots += resolved(entry, scope)
+        if len(roots) > ROOTS_LIMIT:
+            raise Unreadable(f"the rules name over {ROOTS_LIMIT} paths")
+    return roots
+
+
+def denied_entries(top: Path) -> Iterator[tuple[str, Path]]:
     folders = project_roots(top)
-    entries = [(entry, Path.home()) for entry in (*FLOOR, str(CLAUDE_TEMP / "bash-edit-diff"), str(DAEMON_TEMP))]
+    yield from ((entry, Path.home()) for entry in (*FLOOR, str(CLAUDE_TEMP / "bash-edit-diff"), str(DAEMON_TEMP)))
     for file, scope in settings_files(top):
         data = settings_data(file)
-        entries += [(entry, scope) for entry in strings_at(data, ("sandbox", "filesystem", "denyRead"))]
-        entries += [(entry, scope) for entry in rule_paths(strings_at(data, ("permissions", "deny")), scope, folders)]
-    return [root for entry, scope in entries for root in resolved(entry, scope)]
+        yield from ((entry, scope) for entry in strings_at(data, ("sandbox", "filesystem", "denyRead")))
+        yield from ((entry, scope) for entry in rule_paths(strings_at(data, ("permissions", "deny")), scope, folders))
 
 
 def resolved(entry: str, base: Path) -> set[str]:
+    """Raises:
+        Unreadable for an entry no path can have, of over RULE_LIMIT
+        letters with base, or with over FOLDERS_LIMIT **/ below it,
+        each of which doubles its spellings.
+    """
+    try:
+        return spellings(entry, base)
+    except ValueError as error:
+        raise Unreadable("a rule names no possible path") from error
+
+
+def spellings(entry: str, base: Path) -> set[str]:
     found = set()
-    for path in zero_folders("/" + os.path.normpath(os.path.join(base, os.path.expanduser(entry))).lstrip("/")):
+    whole = "/" + os.path.normpath(os.path.join(base, os.path.expanduser(entry))).lstrip("/")
+    if len(whole) > RULE_LIMIT or whole.count("**/") > FOLDERS_LIMIT:
+        raise Unreadable(f"a rule holds over {RULE_LIMIT} letters or {FOLDERS_LIMIT} **/")
+    for path in zero_folders(whole):
         cut = GLOB.search(path)
         head = os.path.dirname(path[: cut.start()]) if cut else path
         found |= {path, os.path.realpath(head) + path[len(head) :]}

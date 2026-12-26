@@ -200,8 +200,8 @@ class TestRegisterCache(HubCase):
         return sum(1 for call in calls if call.args[0].name == register.REGISTER)
 
     def test_two_states_on_an_unchanged_register_parse_it_once(self):
-        self.write_council({"rasci.json": REGISTER})
         with mock.patch.object(register, "read_json", wraps=register.read_json) as reader:
+            self.write_council({"rasci.json": REGISTER})
             self.snapshot()
             self.snapshot()
             self.assertEqual(self.parses(reader.call_args_list), 1)

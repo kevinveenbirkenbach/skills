@@ -196,7 +196,8 @@ class TestQueueStore(unittest.TestCase):
         config = self.base / "config.json"
         config.write_text(json.dumps({
             "disk": str(self.base), "thresholds_gb": {"warn": 0, "stop": 0, "critical": 0}, "projection_minutes": 30,
-            "slot_need_gb": {"test": 0.001, "test-nostack": 0}, "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1, "band_low": 99, "band_high": 100},
+            "slot_need_gb": {"test": 0.001, "test-nostack": 0},
+            "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1, "band_low": 99, "band_high": 100, "swap_used_percent": 101, "swap_out_mb_min": 1e9, "editor_gb": 1e6},
             "budget_percent": {"ram": 75, "cpu": 100}, "memory_limits": {stage: OPEN_MEMORY for stage in ("warn", "stop")},
             "heavy_commands": ["^make compose-deploy"], "never_block": ["^make compose-down"], "light_kinds": ["test-nostack"], "exclusive_kinds": ["test"],
         }), encoding="utf-8")

@@ -290,10 +290,10 @@ class Approving:
                 return self.answer_row(item, proof)
             if not all(self.payload_holds(bound) for bound in item.get("bound", [])):
                 return "refused: a payload file changed since the release"
-            return repicked(item, self.council, self.scripts) or self.queue_job(item, proof)
+            shown = {**item, "shown": self.signed_files(item)}
+            return repicked(item, self.council, self.scripts) or self.queue_job(shown, proof)
         if item["kind"] == "ask":
-            record = self.asks.get(item["id"])
-            if record is None or ask_state(record, time.time())["status"] == "expired":
+            if (record := self.asks.get(item["id"])) is None or ask_state(record, time.time())["status"] == "expired":
                 return "expired"
             record, changed = self.asks.decide(item["id"], {"status": "allowed" if approve else "denied", "proof": proof})
         elif item["kind"] == "review":

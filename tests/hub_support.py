@@ -321,6 +321,18 @@ def zero_led(label: int) -> Key:
     raise AssertionError(f"no P-256 key with a zero-led coordinate {label} in {ZERO_LED_TRIES} tries")
 
 
+def files_read(case: object) -> None:
+    """Args:
+        case: the HubCase whose hub gets, as from the runner on the host,
+            the files each open operator row names.
+    """
+    hub = case.httpd.hub
+    for row in hub.preview_rows()["rows"]:
+        shown = runner.files_shown(row)
+        if shown is not None:
+            hub.record_preview(json.dumps(shown).encode("utf-8"))
+
+
 def listed_with_diff(case: object) -> list[dict]:
     """Args:
         case: the HubCase asking the hub.
@@ -329,6 +341,7 @@ def listed_with_diff(case: object) -> list[dict]:
         Every card /api/match lists, each with the text /api/match/diff
         serves for it, as the deck holds a card once shown.
     """
+    files_read(case)
     status, _, body = case.get("/api/match")
     case.assertEqual(status, 200, body)
     cards = []
