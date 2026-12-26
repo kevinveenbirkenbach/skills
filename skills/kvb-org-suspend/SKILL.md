@@ -2,7 +2,7 @@
 name: kvb-org-suspend
 description: >
   Suspend every agent but this session: park work, write a handover,
-  hold messages. kvb-org-resume undoes it.
+  hold messages.
 ---
 
 When tokens or rate limits run short, the organisation narrows to one working

@@ -32,6 +32,13 @@ Query the codebase-memory-mcp graph first (`detect_changes`, `trace_path`,
 `search_graph`; the `kvb-agent-optimize` skill sets it up), grep and read
 after.
 
+- `scripts/consumers.py --repo <root> [--base <ref>]` lists every function,
+  class, constant and file the change alters or removes, with the lines that
+  name it outside the change. Exit 3: it is named elsewhere, read those
+  places. Exit 1: something removed is still named; clear that up before any
+  number under 5%. Exit 0 is no proof: the count goes by name and misses calls
+  built from text, imports by module name, other repositories and readers of
+  an output. The number itself stays your judgement.
 - Search the **committed** state, not just the working tree. A symbol that looks
   unused in your branch may still be called from a file you have not opened
   (`git grep <symbol> HEAD`). Removing a function with zero external callers is

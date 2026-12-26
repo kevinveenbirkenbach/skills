@@ -2,7 +2,7 @@
 name: kvb-agent-resume
 description: >
   Resume this agent from kvb-agent-drain or kvb-agent-suspend into its old
-  roles; kvb-org-resume sends it to all.
+  roles.
 ---
 
 Verify first with `${CLAUDE_SKILL_DIR}/../kvb-org-suspend/scripts/night.py

@@ -11,6 +11,9 @@
     "value": {"emoji": "💰", "label": "Value", "former": []},
     "gate": {"emoji": "🚦", "label": "Gate", "former": []},
     "legal": {"emoji": "⚖️", "label": "Legal", "former": [], "before": "score"},
-    "architecture": {"emoji": "🏛️", "label": "Architecture", "former": [], "before": "score"}
+    "architecture": {"emoji": "🏛️", "label": "Architecture", "former": [], "before": "score"},
+    "ux": {"emoji": "✨", "label": "UX", "former": [], "before": "score"},
+    "branch": {"emoji": "🌿", "label": "Branch", "former": [], "before": "score"},
+    "history": {"emoji": "📜", "label": "History", "former": [], "before": "score"}
   }
 }

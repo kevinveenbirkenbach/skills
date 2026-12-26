@@ -1,7 +1,7 @@
 ---
 name: kvb-git-diff
 description: >
-  Approve staged commits in the Orchestrator; commit skills run it.
+  Approve staged commits in the Orchestrator.
 ---
 
 A hub approval whose pinned passkey signature verifies here is the

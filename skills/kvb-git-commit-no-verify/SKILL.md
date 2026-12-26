@@ -14,7 +14,7 @@ description: >
    prints:
 
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/../kvb-check-score/scripts/block.py --repo <worktree> --base HEAD --fix <n> --break <n> [--transcripts ~/.claude/projects [--saves <tokens/day> --evidence "<line>"]] [-- <command...>]
+   python3 ${CLAUDE_SKILL_DIR}/../kvb-check-score/scripts/block.py --repo <worktree> --base HEAD --fix <n> --break <n> [--subject '<planned subject>'] [--transcripts ~/.claude/projects [--saves <tokens/day> --evidence "<line>"]] [-- <command...>]
    ```
 
    Fix confidence comes from the kvb-check-confidence skill, break risk
@@ -24,8 +24,9 @@ description: >
    then the whole call runs inside
    `${CLAUDE_SKILL_DIR}/../kvb-org-queue/scripts/queue.py hold --kind test
    --task <task> --`. It prints the commit table (📁 worktree, 🌿 branch,
-   📊 staged diff stat, fix, break, tokens, velocity, security, legal and
-   architecture through Quality's score once installed, score, gate), the
+   📊 staged diff stat, fix, break, tokens, velocity, security, legal,
+   architecture, UX, branch and history through Quality's score once
+   installed, score, gate), the
    `gate.py status` verdict that 90/5 also needs, the message
    block and the call for step 5. Show the table and the verdict right
    before the `git commit` call, never only after it. Exit 2 names the
