@@ -73,23 +73,25 @@ Returns:
         pinned_commit: the binding, tree, parent and branch the permission
         hook pins for it.
 
-Every git call runs GIT with core.fsmonitor, core.hooksPath, the attributes
+Every git call runs GIT with core.fsmonitor, hooks (core.hooksPath and those
+a config names for the events these calls raise), the attributes
 files, lazy fetching, replace refs, grafts, the system and the global config
 off, and an environment of only PASSED_ENV and FIXED_ENV (PATH set to
-TRUSTED_PATH), so every object reads as the bytes a commit records. No git
+TRUSTED_PATH), and every object is hashed again before its bytes count
+(gitobjects), so each reads as the bytes a commit records. No git
 diff, checkout or --textconv/--filters read runs: patches are computed here
 from raw blobs, so no repository filter, textconv, diff driver or
 .gitattributes entry changes what is shown. The permission hook and runner path
 (binding, bound_diff, commit_tree_diff, merge_preview, commit_tree_preview,
 head_of, commit_of, tree_of, commit_tree_of, merge_of) runs only plumbing that writes nothing (rev-parse,
-merge-base, symbolic-ref, ls-tree, ls-files, cat-file, config); approval.py
+symbolic-ref, rev-list, pack-objects to its output, ls-files, cat-file, config); approval.py
 and the permission hook's pinned_commit add git write-tree, which writes
-only tree objects of the staged index; remerge_review runs git init and git
-merge-tree --write-tree only in a fresh bare repository under a temporary
-directory that reads the repository's objects through an alternates file
-(neutral()), so no repository config, attribute, merge driver or commit-graph
-applies and nothing is written to the repository; staged_tree.reviewed_view()
-walks history only in such a repository too. The diff itself is computed here:
+only tree objects of the staged index. Trees, history and merges (git init,
+index-pack, merge-base, ls-tree, merge-tree --write-tree) are read only in a
+fresh bare repository under a temporary directory (neutral_repo()), so no
+repository config, attribute, merge driver or commit-graph applies and nothing
+is written to the repository; staged_tree.reviewed_view() walks history only
+there too. The diff itself is computed here:
 the permission hook and the runner call this outside the sandbox in a directory the agent
 chose, where a planted repository config, hook, filter, diff driver, promisor
 remote or program on PATH must start nothing, and nothing in the working tree
@@ -100,7 +102,6 @@ message_text() checks, never the working tree itself.
 from __future__ import annotations
 
 import codecs
-import contextlib
 import difflib
 import fnmatch
 import functools
@@ -130,7 +131,28 @@ from diffmask import (
     value_spans,
     values_index,
 )
+from gitobjects import (
+    FOREIGN,
+    GIT_TIMEOUT,
+    GITLINK,
+    OBJECT_ID,
+    SAFE,
+    DiffError,
+    absent,
+    commit_bytes,
+    copied,
+    git,
+    git_env,
+    listed,
+    listed_tree,
+    naming,
+    neutral_repo,
+    proven,
+    remerged,
+    tree_paths,
+)
 from shell_segments import git_words, index_only, long_option
+from signing import scratch_root
 
 DIFF_LIMIT = hub_limits.DIFF_LIMIT
 FILE_CAP = hub_limits.FILE_CAP
@@ -148,8 +170,6 @@ BLOB_LIMIT = 2 << 20
 BINARY_PROBE = 8000
 NEVER_BYTES = 64 << 10
 CONTEXT = 3
-GIT_TIMEOUT = 30
-GITLINK = "160000"
 LFS_POINTER = b"version https://git-lfs"
 EXTERNAL_ATTRIBUTE = re.compile(r"(?<![\w-])(?:filter|working-tree-encoding)\b")
 SECRET_CWE = re.compile(r"CWE-(?:259|321|540|798)\b")
@@ -159,12 +179,6 @@ COMMIT_MESSAGE_LIMIT = hub_limits.COMMIT_MESSAGE_LIMIT
 RULES_HOME = ACCOUNT_HOME / ".local" / "pipx" / "venvs" / "medusa-security" / "lib"
 RULES_TAIL = "python3*/site-packages/medusa/rules"
 CACHE = ACCOUNT_HOME / ".cache" / "kvb-orchestrator" / "secret-rules.json"
-GIT = "/usr/bin/git"
-TRUSTED_PATH = "/usr/bin:/bin"
-SAFE = (GIT, "--no-pager", "--no-lazy-fetch", "--no-replace-objects", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "core.attributesFile=/dev/null")
-PASSED_ENV = ("HOME", "LANG", "LC_ALL", "LC_CTYPE")
-FIXED_ENV = {"GIT_OPTIONAL_LOCKS": "0", "GIT_NO_LAZY_FETCH": "1", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull, "GIT_NO_REPLACE_OBJECTS": "1",
-             "GIT_GRAFT_FILE": os.devnull, "GIT_ATTR_NOSYSTEM": "1", "PATH": TRUSTED_PATH}
 INTENT_TO_ADD = 0x20000000
 TOPLEVELS: dict[str, tuple[Path, tuple]] = {}
 TOPLEVELS_KEPT = 64
@@ -172,7 +186,6 @@ DEBUG_LINES = 5
 QUIET_FLAGS = frozenset({"quiet", "no-verify", "no-edit", "gpg-sign", "no-gpg-sign", "no-amend"})
 SHORT_VALUED = {"m": "message", "F": "file", "S": ""}
 LS_FILES = ["ls-files", "-s", "-z", "--debug"]
-OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 TREE_ARGS = ("-m", "-F", "-p")
 SIGNING = ("--gpg-sign", "--no-gpg-sign")
 MERGE_ARGS = ("-m", "-F")
@@ -186,48 +199,6 @@ RECORD = re.compile(rb"[0-7]{6} (?:[0-9a-f]{40}|[0-9a-f]{64}) [0-3]\t.+", re.DOT
 FLAGS_LINE = re.compile(rb"  size: [0-9]+\tflags: ([0-9a-f]+)")
 CONTROL = re.compile("[\x00-\x08\x0b-\x1f\x7f-\x9f⟨⟩\udc80-\udcff]")
 Rules = list[tuple[tuple[str, ...], Patterns]]
-
-
-class DiffError(Exception):
-    pass
-
-
-def private_tmpdir() -> dict[str, str]:
-    """Returns:
-        {"TMPDIR": path} when the environment's TMPDIR is a real directory of
-        this user that no group or other user can enter, else {}.
-    """
-    value = os.environ.get("TMPDIR", "")
-    try:
-        info = os.lstat(value) if os.path.isabs(value) else None
-    except OSError:
-        return {}
-    private = info is not None and stat.S_ISDIR(info.st_mode) and info.st_uid == os.getuid() and not info.st_mode & 0o077
-    return {"TMPDIR": value} if private else {}
-
-
-def git_env() -> dict[str, str]:
-    return {**{key: os.environ[key] for key in PASSED_ENV if key in os.environ}, **private_tmpdir(), **FIXED_ENV}
-
-
-def git(cwd: Path, args: list[str], data: bytes | None) -> bytes:
-    try:
-        done = subprocess.run([*SAFE, *args], cwd=cwd, input=data, capture_output=True, timeout=GIT_TIMEOUT, check=False, env=git_env())
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise DiffError(f"git {args[0]} failed to start: {error}") from error
-    if done.returncode != 0:
-        raise DiffError(f"git {' '.join(args)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
-    return done.stdout
-
-
-def listed(raw: bytes, object_field: int) -> dict[str, tuple[str, str]]:
-    found = {}
-    for record in raw.split(b"\0"):
-        head, _, path = record.partition(b"\t")
-        if path:
-            fields = head.decode("ascii").split()
-            found[path.decode("utf-8", "surrogateescape")] = (fields[0], fields[object_field])
-    return found
 
 
 def blob_sizes(cwd: Path, oids: set[str]) -> dict[str, int]:
@@ -249,28 +220,35 @@ def blobs(cwd: Path, oids: set[str]) -> dict[str, bytes]:
     for oid in order:
         end = out.index(b"\n", at)
         size = int(out[at:end].split()[2])
-        found[oid] = out[end + 1 : end + 1 + size]
+        found[oid] = proven(oid, "blob", out[end + 1 : end + 1 + size])
         at = end + 2 + size
     return found
 
 
-def streamed(cwd: Path, oid: str) -> tuple[bytes, int, str]:
-    """Returns:
+def streamed(cwd: Path, oid: str, expected: int) -> tuple[bytes, int, str]:
+    """Args:
+        expected: its size as blob_sizes() reads it.
+
+    Returns:
         The first BINARY_PROBE bytes of blob oid, its size and its sha256,
-        read in chunks so a blob over BLOB_LIMIT is never held whole.
+        read in chunks so a blob over BLOB_LIMIT is never held whole;
+        DiffError when those bytes are not what git names oid.
     """
-    digest, probe, size = hashlib.sha256(), b"", 0
+    digest, running, probe, size = hashlib.sha256(), naming(oid, "blob", expected), b"", 0
     try:
         with subprocess.Popen([*SAFE, "cat-file", "blob", oid], cwd=cwd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=git_env()) as process:
             for chunk in iter(lambda: process.stdout.read(1 << 20), b""):
                 probe = probe or chunk[:BINARY_PROBE]
                 digest.update(chunk)
+                running.update(chunk)
                 size += len(chunk)
             code = process.wait(timeout=GIT_TIMEOUT)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise DiffError(f"git cat-file failed to start: {error}") from error
     if code != 0:
         raise DiffError(f"git cat-file blob {oid} failed")
+    if running.hexdigest() != oid:
+        raise DiffError(FOREIGN.format(oid))
     return probe, size, digest.hexdigest()
 
 
@@ -447,7 +425,7 @@ def sides(cwd: Path, tree: str | None, index: bytes | None, parents: list[str] |
     roots = denied_roots(top)
     old = head_tree(top) if parents is None else parent_tree(top, parents)
     if tree is not None:
-        new = listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
+        new = tree_paths(top, tree)
     else:
         new = listed(index if index is not None else staged(top), 1)
     return old, new, denied_contents(top, roots, old, new)
@@ -481,15 +459,15 @@ def head_tree(top: Path) -> dict[str, tuple[str, str]]:
             neither resolves nor is a symbolic ref.
     """
     try:
-        git(top, ["rev-parse", "-q", "--verify", "HEAD"], None)
+        head = git(top, ["rev-parse", "-q", "--verify", "HEAD"], None).decode("ascii").strip()
     except DiffError:
         git(top, ["symbolic-ref", "-q", "HEAD"], None)
         return {}
-    return listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", "HEAD"], None), 2)
+    return tree_paths(top, head)
 
 
 def parent_tree(top: Path, parents: list[str]) -> dict[str, tuple[str, str]]:
-    return listed(git(top, ["ls-tree", "-r", "-z", "--full-tree", parents[0]], None), 2) if parents else {}
+    return tree_paths(top, parents[0]) if parents else {}
 
 
 def rules_digest(root: Path | None) -> str:
@@ -663,66 +641,13 @@ def typed(top: Path, tree: str, parents: list[str]) -> None:
         raise DiffError("git commit-tree names a tree that is no tree or a parent that is no commit here")
 
 
-def neutral(bare: Path, top: Path) -> None:
-    """Args:
-        bare: an empty directory that becomes the bare repository.
-        top: the worktree whose repository's objects it reads.
-
-    Raises:
-        DiffError unless bare becomes a bare repository of top's object
-        format, without template, with core.commitGraph off as its only
-        config of its own, whose alternates file names the objects folder
-        of top's repository.
-    """
-    form = git(top, ["rev-parse", "--show-object-format"], None).decode("ascii").strip()
-    common = git(top, ["rev-parse", "--path-format=absolute", "--git-common-dir"], None).decode("utf-8", "surrogateescape").strip()
-    git(bare, ["init", "--bare", "-q", "--template=", f"--object-format={form}", "."], None)
-    git(bare, ["config", "core.commitGraph", "false"], None)
-    (bare / "objects" / "info").mkdir(parents=True, exist_ok=True)
-    (bare / "objects" / "info" / "alternates").write_text(f"{Path(common).resolve() / 'objects'}\n", encoding="utf-8")
-
-
-@contextlib.contextmanager
-def neutral_repo(top: Path) -> Iterator[Path]:
-    """Yields:
-        A neutral() repository of top's in a temporary directory, removed
-        when the block ends.
-    """
-    with tempfile.TemporaryDirectory(prefix="kvb-remerge-") as scratch:
-        bare = Path(scratch)
-        neutral(bare, top)
-        yield bare
-
-
-def remerged(bare: Path, parents: list[str]) -> str:
-    """Args:
-        bare: a neutral() repository.
-        parents: a merge's two parents, full object ids.
-
-    Returns:
-        The tree git merge-tree --write-tree writes there of their automatic
-        merge, every conflicted file holding its conflict markers labelled
-        with the parent ids; the same tree for the same parents on the same
-        git version, which approval.py request and verify both run on this
-        host. DiffError when merge-tree fails, not when it conflicts.
-    """
-    try:
-        done = subprocess.run([*SAFE, "merge-tree", "--write-tree", "--no-messages", *parents], cwd=bare, capture_output=True, timeout=GIT_TIMEOUT, check=False, env=git_env())
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise DiffError(f"git merge-tree failed to start: {error}") from error
-    tree = done.stdout.decode("ascii", "replace").split("\n", 1)[0]
-    if done.returncode not in (0, 1) or not OBJECT_ID.fullmatch(tree):
-        raise DiffError(f"git merge-tree of {' '.join(parents)} failed: {done.stderr.decode('utf-8', 'replace').strip()}")
-    return tree
-
-
 def remerge_review(cwd: Path, tree: str, parents: list[str], rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
     """Args:
         parents: the two parents of the merge whose tree is tree.
 
     Returns:
-        collected() of tree against remerged() of the parents, in a
-        neutral() repository of cwd's that is gone afterwards; paths
+        collected() of tree against remerged() of the parents, in
+        a neutral_repo() of cwd's that is gone afterwards; paths
         sandbox_paths denies under cwd's worktree stay unread.
     """
     top = toplevel(cwd)
@@ -730,10 +655,23 @@ def remerge_review(cwd: Path, tree: str, parents: list[str], rules: Path | None)
         raise DiffError("a resolution view takes a merge of exactly two parents")
     typed(top, tree, parents)
     roots = denied_roots(top)
-    with neutral_repo(top) as bare:
-        old = listed(git(bare, ["ls-tree", "-r", "-z", "--full-tree", remerged(bare, parents)], None), 2)
-        new = listed(git(bare, ["ls-tree", "-r", "-z", "--full-tree", tree], None), 2)
-        return collected(bare, (old, new, denied_contents(top, roots, old, new)), rules)
+    new = tree_paths(top, tree)
+    with neutral_repo(top, parents) as bare:
+        old = listed_tree(bare, remerged(top, bare, parents))
+        contents = denied_contents(top, roots, old, new)
+        changed = {side[path] for path in old.keys() | new.keys() if old.get(path) != new.get(path) for side in (old, new) if path in side}
+        copied(top, bare, set(absent(bare, {oid for mode, oid in changed if mode != GITLINK and oid not in contents})))
+        return collected(bare, (old, new, contents), rules)
+
+
+def commit_facts(top: Path, commit: str) -> tuple[str, str, str]:
+    """Returns:
+        (tree, parents space-joined, message) as the bytes of commit record
+        them.
+    """
+    head, _, message = commit_bytes(top, commit).decode("utf-8", "surrogateescape").partition("\n\n")
+    fields = [line.split(" ") for line in head.split("\n")]
+    return fields[0][1], " ".join(field[1] for field in fields if field[0] == "parent"), message
 
 
 def head_of(cwd: Path) -> str:
@@ -748,8 +686,9 @@ def merge_preview(cwd: Path, target: str, rules: Path | None) -> dict:
     """
     top = toplevel(cwd)
     head = head_of(top)
-    base = git(top, ["merge-base", head, target], None).decode("ascii").strip()
-    tree = git(top, ["rev-parse", "--verify", f"{target}^{{tree}}"], None).decode("ascii").strip()
+    with neutral_repo(top, [head, target]) as bare:
+        base = git(bare, ["merge-base", head, target], None).decode("ascii").strip()
+    tree = commit_facts(top, target)[0]
     return {"head": head, "base": base, "target": target, "diff": commit_tree_diff(top, tree, [base], rules)[0]}
 
 
@@ -775,7 +714,7 @@ def fetched(cwd: Path, old: dict, new: dict, changed: list[str], contents: dict[
     needed = {side[path][1] for side in (old, new) for path in changed if path in side and side[path][0] != GITLINK and side[path][1] not in contents}
     sizes = blob_sizes(cwd, needed)
     contents.update(blobs(cwd, {oid for oid in needed if sizes[oid] <= BLOB_LIMIT}))
-    return {oid: streamed(cwd, oid) for oid in sorted(needed) if sizes[oid] > BLOB_LIMIT}
+    return {oid: streamed(cwd, oid, sizes[oid]) for oid in sorted(needed) if sizes[oid] > BLOB_LIMIT}
 
 
 def shown_path(path: str) -> str:
@@ -1122,7 +1061,7 @@ def pinned_commit(cwd: Path) -> dict:
         raise DiffError("HEAD names no branch")
     parent = git(top, ["for-each-ref", "--format=%(objectname)", ref], None).decode("ascii").strip()
     index = Path(git(top, ["rev-parse", "--path-format=absolute", "--git-path", "index"], None).decode("utf-8", "surrogateescape").strip())
-    with tempfile.TemporaryDirectory(prefix="kvb-pinned-index-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="kvb-pinned-index-", dir=scratch_root()) as scratch:
         copy = Path(scratch) / "index"
         try:
             copy.write_bytes(index.read_bytes())
@@ -1130,6 +1069,8 @@ def pinned_commit(cwd: Path) -> dict:
             raise DiffError(f"the index cannot be read: {error}") from error
         records = staged_of(indexed_git(top, LS_FILES, copy))
         tree = indexed_git(top, ["write-tree"], copy).decode("ascii").strip()
+    if tree_paths(top, tree) != listed(records, 1):
+        raise DiffError("the index names a tree its entries do not make; run git read-tree HEAD and stage again")
     return {"binding": hashlib.sha256(records).hexdigest(), "tree": tree, "parent": parent, "branch": ref.removeprefix("refs/heads/")}
 
 

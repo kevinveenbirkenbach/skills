@@ -288,7 +288,7 @@
     fileModeView.drawn += 1;
     mermaid.render(`md-mermaid-${fileModeView.drawn}`, fileModeView.sources.get(block))
       .then(({svg}) => {
-        block.replaceChildren(nonced(svg));
+        block.replaceChildren(restyled(nonced(svg)));
         block.dataset.state = "drawn";
         block.dataset.mode = mode;
         block.removeAttribute("data-tip");
@@ -298,6 +298,19 @@
         block.dataset.state = "failed";
         FullText.tip(block, FileMode.diagramError(error));
       });
+  }
+
+  /**
+   * @param {Element} drawn a diagram's SVG, not yet in the page.
+   * @returns {Element} drawn, its style elements cut to what FileMode.confined() keeps of each rule.
+   */
+  function restyled(drawn) {
+    drawn.querySelectorAll("style").forEach((style) => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(style.textContent);
+      style.textContent = [...sheet.cssRules].map((rule) => FileMode.confined(drawn.id, rule)).join("\n");
+    });
+    return drawn;
   }
 
   /**

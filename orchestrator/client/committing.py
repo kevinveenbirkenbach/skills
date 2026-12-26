@@ -42,9 +42,10 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import gitobjects
 import staged_diff
 import verifier
-from signing import Refused
+from signing import Refused, scratch_root
 
 SIGN_TIMEOUT = 300
 TRUE = ("true", "yes", "on", "1")
@@ -66,8 +67,8 @@ def global_settings() -> dict[str, str]:
         value of a key winning; read outside any repository, with no system
         config and no inherited GIT_ variable.
     """
-    env = {"PATH": staged_diff.TRUSTED_PATH, "HOME": str(staged_diff.ACCOUNT_HOME), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": os.devnull}
-    done = subprocess.run([staged_diff.GIT, "config", "--global", "--includes", "--list", "-z"], cwd="/", env=env, capture_output=True, timeout=staged_diff.GIT_TIMEOUT, check=False)
+    env = {"PATH": gitobjects.TRUSTED_PATH, "HOME": str(staged_diff.ACCOUNT_HOME), "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_SYSTEM": os.devnull}
+    done = subprocess.run([gitobjects.GIT, "config", "--global", "--includes", "--list", "-z"], cwd="/", env=env, capture_output=True, timeout=gitobjects.GIT_TIMEOUT, check=False)
     if done.returncode not in (0, 1):
         raise Refused(f"the global git config cannot be read: {done.stderr.decode('utf-8', 'replace').strip()}")
     found = {}
@@ -93,7 +94,7 @@ def ident(config: Callable[[str], str], when: float) -> str:
 
 
 def signer_env() -> dict[str, str]:
-    return {"PATH": staged_diff.TRUSTED_PATH, "HOME": str(staged_diff.ACCOUNT_HOME), **{key: os.environ[key] for key in SIGNER_ENV if key in os.environ}}
+    return {"PATH": gitobjects.TRUSTED_PATH, "HOME": str(staged_diff.ACCOUNT_HOME), **{key: os.environ[key] for key in SIGNER_ENV if key in os.environ}}
 
 
 def openpgp_run(program: str, args: list[str], payload: bytes) -> subprocess.CompletedProcess:
@@ -104,7 +105,7 @@ def openpgp_run(program: str, args: list[str], payload: bytes) -> subprocess.Com
 
 
 def verified_openpgp(program: str, payload: bytes, signature: bytes) -> bool:
-    with tempfile.NamedTemporaryFile(prefix="kvb-commit-sig-", suffix=".asc") as detached:
+    with tempfile.NamedTemporaryFile(prefix="kvb-commit-sig-", suffix=".asc", dir=scratch_root()) as detached:
         detached.write(signature)
         detached.flush()
         done = openpgp_run(program, ["--status-fd=1", "--verify", detached.name, "-"], payload)
@@ -124,7 +125,7 @@ def signed_openpgp(payload: bytes, config: Callable[[str], str], key: str) -> by
 
 def signed_ssh(payload: bytes, config: Callable[[str], str], key: str) -> bytes:
     program = config("gpg.ssh.program") or "ssh-keygen"
-    with tempfile.TemporaryDirectory(prefix="kvb-commit-sign-") as scratch:
+    with tempfile.TemporaryDirectory(prefix="kvb-commit-sign-", dir=scratch_root()) as scratch:
         literal = key.startswith(SSH_LITERAL)
         keyfile = Path(scratch) / "key.pub" if literal else staged_diff.ACCOUNT_HOME / key[2:] if key.startswith("~/") else Path(key)
         if literal:
@@ -182,9 +183,9 @@ def message_of(paragraphs: list[str], trailers: list[str], signoff: bool, config
     added = [*trailers, *([f"Signed-off-by: {ident(config, 0).rsplit(' ', 2)[0]}"] if signoff else [])]
     if not message or not added:
         return message
-    env = {"PATH": staged_diff.TRUSTED_PATH, "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
-    command = [staged_diff.GIT, "interpret-trailers", *(part for trailer in added for part in ("--trailer", trailer))]
-    done = subprocess.run(command, cwd="/", env=env, input=message.encode("utf-8"), capture_output=True, timeout=staged_diff.GIT_TIMEOUT, check=False)
+    env = {"PATH": gitobjects.TRUSTED_PATH, "HOME": os.devnull, "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
+    command = [gitobjects.GIT, "interpret-trailers", *(part for trailer in added for part in ("--trailer", trailer))]
+    done = subprocess.run(command, cwd="/", env=env, input=message.encode("utf-8"), capture_output=True, timeout=gitobjects.GIT_TIMEOUT, check=False)
     if done.returncode != 0:
         raise Refused(f"the trailers cannot be added: {done.stderr.decode('utf-8', 'replace').strip()}")
     return done.stdout.decode("utf-8")
