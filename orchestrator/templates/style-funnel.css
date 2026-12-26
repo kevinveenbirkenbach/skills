@@ -1,6 +1,6 @@
 .funnel { display: inline-flex; flex: none; }
 .funnel[hidden] { display: none; }
-.funnel > summary.funnel-btn { gap: 4px; padding: 3px 7px; border-color: transparent; background: transparent; color: var(--muted); font-weight: inherit; }
+.funnel > summary.funnel-btn { gap: 4px; min-height: 24px; padding: 3px 7px; border-color: transparent; background: transparent; color: var(--muted); font-weight: inherit; }
 .funnel > summary.funnel-btn:hover { color: var(--text); }
 .funnel[open] > summary.funnel-btn, .funnel:not([data-active="0"]) > summary.funnel-btn { color: var(--accent); }
 .funnel-count { min-width: 1.5em; padding: 0 5px; border-radius: 999px; background: var(--accent); color: var(--panel); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; font-weight: 700; line-height: 1.5; text-align: center; }

@@ -63,6 +63,9 @@
 }
 body.fit .graph.tasks > .tasks-body, body.fit .graph.tasks > .inbox { flex: 1; min-height: 0; overflow: auto; }
 .inbox { overflow-anchor: none; }
+/* A Tasks view and the key sheet lie on a plate like every other section, so their headings, legends and pagers never
+   meet the bare sky; the negative margin gives the plate its rim without moving what it holds. */
+.graph.tasks > .inbox, .graph.tasks > .tasks-body:has(> :is(.task-list, .gh-list, .kanban-box, .matrix-box, .gantt-box, .gh-timeline-box, .burn-box, .dep-box)), .keymap { margin: calc(-1 * var(--sp-2)); padding: var(--sp-2); border-radius: var(--radius); background: var(--glass-card); box-shadow: 0 0 0 1px var(--line), var(--shadow); }
 .choice-agents { display: grid; gap: 6px; max-height: 30vh; overflow: auto; }
 .choice-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .chip .count { margin-left: 2px; }
