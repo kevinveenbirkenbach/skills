@@ -2,20 +2,19 @@
     The host actor of the signed GitHub actions of requirement 126, which
     client/runner.py runs as the operator with the operator's own gh login:
     the hub relays one passkey-signed batch of signing.github_item()s of one
-    card and holds no token; this module turns it into an allow-listed list
-    of `gh api` argv lists, each run without a shell, its JSON document on
-    stdin, so no body text ever reaches a shell or an argument. Merge, close
-    and request changes also wait for the operator's click on a desktop
-    notification of the host (decision 7).
+    card and holds no token; this module runs the `gh api` argv lists
+    ghcalls.plan() turns it into and ghcalls.allowed() lets through, each
+    without a shell, its JSON document on stdin, so no body text ever
+    reaches a shell or an argument. Merge, close and request changes also
+    wait for the operator's click on a desktop notification of the host
+    (decision 7).
 
 Returns:
-    batch() (one card's items), plan() (the writes of one item), allowed()
-    (the allow-list every argv passes before it runs), source_problem() (the
-    host file's owners and the sampled items), notifier() (the host
-    confirmation), act() (confirmation, preconditions, then the writes in
-    order, never retried; the approve of an approve + merge batch first on
-    its own) and audit() (one append-only line per item, the
-    log bounded with one rotation).
+    batch() (one card's items), source_problem() (the host file's owners and
+    the sampled items), notifier() (the host confirmation), act()
+    (confirmation, preconditions, then the writes in order, never retried;
+    the approve of an approve + merge batch first on its own) and audit()
+    (one append-only line per item, the log bounded with one rotation).
 """
 
 from __future__ import annotations
@@ -24,45 +23,24 @@ import hashlib
 import html
 import json
 import os
-import re
 import subprocess
 import time
-import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 
+import ghcalls
 import github_sources
 import signing
 import verifier
+from ghcalls import allowed, first_line, plan
 
 GH_SECONDS = 60
 SAFE_PATH = "/usr/bin:/bin"
 GH_ENV = {"GH_PROMPT_DISABLED": "1", "GH_NO_UPDATE_NOTIFIER": "1", "NO_COLOR": "1"}
-ERROR_TEXT = 300
 TITLE_TEXT = 120
 BATCH_LIMIT = 20
 AUDIT_LIMIT = 1 << 20
-REPO = r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/[A-Za-z0-9._-]{1,100}"
-NUMBER = r"[1-9][0-9]{0,9}"
-SHA = r"[0-9a-f]{40}"
-LABEL = r"(?!\.+\Z)[A-Za-z0-9%._~-]{1,200}"
-CHECK_RUNS = re.compile(rf"repos/{REPO}/commits/{SHA}/check-runs\?per_page=100")
-ENDPOINTS = (
-    ("GET", re.compile(rf"repos/{REPO}")),
-    ("GET", re.compile(rf"repos/{REPO}/pulls/{NUMBER}")),
-    ("GET", re.compile(rf"repos/{REPO}/commits/{SHA}/status")),
-    ("POST", re.compile(rf"repos/{REPO}/pulls/{NUMBER}/reviews")),
-    ("POST", re.compile(rf"repos/{REPO}/issues/{NUMBER}/comments")),
-    ("PATCH", re.compile(rf"repos/{REPO}/(?:pulls|issues)/{NUMBER}")),
-    ("PUT", re.compile(rf"repos/{REPO}/pulls/{NUMBER}/merge")),
-    ("POST", re.compile(rf"repos/{REPO}/issues/{NUMBER}/labels")),
-    ("DELETE", re.compile(rf"repos/{REPO}/issues/{NUMBER}/labels/{LABEL}")),
-)
-GREEN_CONCLUSIONS = ("success", "neutral", "skipped")
 MERGE_METHODS = (("allow_merge_commit", "merge"), ("allow_squash_merge", "squash"), ("allow_rebase_merge", "rebase"))
-EVENTS = {"approve": "APPROVE", "request_changes": "REQUEST_CHANGES"}
-STATES = {"close": "closed", "reopen": "open"}
-DONE = {"approve": "approved", "request_changes": "requested changes on", "comment": "commented on", "merge": "merged", "close": "closed", "reopen": "reopened", "label_add": "labelled", "label_remove": "unlabelled"}
 WORDS = {"merge": "Merge", "close": "Close", "request_changes": "Request changes on"}
 DESTRUCTIVE = tuple(WORDS)
 APPROVE_MERGE = ["approve", "merge"]
@@ -109,6 +87,19 @@ def session_bus() -> dict[str, str]:
     return {"DBUS_SESSION_BUS_ADDRESS": address, "XDG_RUNTIME_DIR": runtime} if address else {}
 
 
+def clicked(done: subprocess.CompletedProcess[str], seconds: int) -> tuple[bool, str]:
+    """Returns:
+        What a notify-send that ran to its end confirms: (True, "") only for
+        exit 0 with the allow action printed, else (False, why).
+    """
+    answer = done.stdout.strip()
+    if done.returncode == 0 and answer == "allow":
+        return True, ""
+    if done.returncode != 0:
+        return False, f"{ON_HOST}: the notifier failed: {first_line(done.stderr) or f'exit {done.returncode}'}; nothing was sent"
+    return False, f"{ON_HOST}: {'denied' if answer == 'deny' else f'no click within {seconds} s'}; nothing was sent"
+
+
 def notifier(binary: Path | None, seconds: int) -> Confirm:
     """Args:
         binary: notify-send (--notify), None when the runner has none.
@@ -133,12 +124,7 @@ def notifier(binary: Path | None, seconds: int) -> Confirm:
             return False, f"{ON_HOST}: no click within {seconds} s; nothing was sent"
         except OSError as error:
             return False, f"{ON_HOST}: the notifier could not start: {error}; nothing was sent"
-        answer = done.stdout.strip()
-        if done.returncode == 0 and answer == "allow":
-            return True, ""
-        if done.returncode != 0:
-            return False, f"{ON_HOST}: the notifier failed: {first_line(done.stderr) or f'exit {done.returncode}'}; nothing was sent"
-        return False, f"{ON_HOST}: {'denied' if answer == 'deny' else f'no click within {seconds} s'}; nothing was sent"
+        return clicked(done, seconds)
 
     return confirm
 
@@ -157,98 +143,18 @@ def confirm_text(items: list[dict], title: str) -> str:
     return "\n".join([*lines, f'"{shown(title)}"'])
 
 
-def allowed(argv: list[str]) -> bool:
-    """Returns:
-        True for exactly `api <endpoint>` (a read), `api --paginate
-        <check-runs endpoint>` or `api --method <M> <endpoint> [--input -]`
-        where (M, endpoint) is one of ENDPOINTS, a write with --input - and
-        DELETE without; every other argv is refused.
-    """
-    if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv) or argv[:1] != ["api"]:
-        return False
-    if len(argv) == 3 and argv[1] == "--paginate":
-        return bool(CHECK_RUNS.fullmatch(argv[2]))
-    if len(argv) == 2:
-        method, endpoint, rest = "GET", argv[1], []
-    elif len(argv) >= 4 and argv[1] == "--method":
-        method, endpoint, rest = argv[2], argv[3], argv[4:]
-    else:
-        return False
-    shaped = rest == (["--input", "-"] if method in ("POST", "PATCH", "PUT") else [])
-    return shaped and any(method == known and pattern.fullmatch(endpoint) for known, pattern in ENDPOINTS)
-
-
-def review_comment(comment: dict) -> dict:
-    where = {"line": comment["line"], "side": "RIGHT"} if comment["line"] else {"subject_type": "file"}
-    return {"path": comment["path"], "body": comment["body"], **where}
-
-
-def label_segment(label: str) -> str:
-    # quote() keeps "." and "..", which a path resolver would collapse into another endpoint.
-    quoted = urllib.parse.quote(label, safe="")
-    return quoted.replace(".", "%2E") if set(label) == {"."} else quoted
-
-
-def plan(item: dict, method: str) -> list[tuple[list[str], dict | None]]:
-    """Args:
-        item: a signing.github_checked() item.
-        method: the merge method a merge uses (merge_method()), else "".
-
-    Returns:
-        The writes of the item in order, each (argv, document): argv a gh
-        api call allowed() accepts, the document its JSON stdin or None.
-    """
-    repo, number, action = item["repo"], item["number"], item["action"]
-    issue = f"repos/{repo}/issues/{number}"
-    if action in EVENTS:
-        document = {"commit_id": item["head"], "event": EVENTS[action], **({"body": item["body"]} if item["body"] else {}), "comments": [review_comment(comment) for comment in item["comments"]]}
-        return [(["api", "--method", "POST", f"repos/{repo}/pulls/{number}/reviews", "--input", "-"], document)]
-    if action == "comment":
-        return [(["api", "--method", "POST", f"{issue}/comments", "--input", "-"], {"body": item["body"]})]
-    if action in STATES:
-        place = "pulls" if item["target"] == "pr" else "issues"
-        return [(["api", "--method", "PATCH", f"repos/{repo}/{place}/{number}", "--input", "-"], {"state": STATES[action]})]
-    if action == "merge":
-        return [(["api", "--method", "PUT", f"repos/{repo}/pulls/{number}/merge", "--input", "-"], {"sha": item["head"], "merge_method": method})]
-    if action == "label_add":
-        return [(["api", "--method", "POST", f"{issue}/labels", "--input", "-"], {"labels": item["labels"]})]
-    return [(["api", "--method", "DELETE", f"{issue}/labels/{label_segment(label)}"], None) for label in item["labels"]]
-
-
-def first_line(text: str) -> str:
-    return next((line.strip()[:ERROR_TEXT] for line in text.splitlines() if line.strip()), "")
-
-
-def documents(text: str) -> list[object] | None:
-    """Returns:
-        The JSON documents `gh api --paginate` printed one after another,
-        one per page; None when the text is no such sequence.
-    """
-    decoder, found, index = json.JSONDecoder(), [], 0
-    try:
-        while index < len(text):
-            if text[index].isspace():
-                index += 1
-                continue
-            value, index = decoder.raw_decode(text, index)
-            found.append(value)
-    except (ValueError, RecursionError):
-        return None
-    return found
-
-
 def call(gh: Gh, argv: list[str], document: dict | None) -> tuple[int, object, str]:
     """Returns:
         (code, parsed stdout or None, error line) of one gh call; an argv
         allowed() refuses never runs and answers code 126.
     """
     if not allowed(argv):
-        return 126, None, f"refused: {' '.join(argv[:4])[:ERROR_TEXT]} is no allow-listed gh api call"
+        return 126, None, f"refused: {' '.join(argv[:4])[:ghcalls.ERROR_TEXT]} is no allow-listed gh api call"
     code, out, err = gh(argv, None if document is None else json.dumps(document))
     try:
         parsed = json.loads(out) if out.strip() else None
     except (ValueError, RecursionError):
-        parsed = documents(out) if argv[1] == "--paginate" else None
+        parsed = ghcalls.documents(out) if argv[1] == "--paginate" else None
     return code, parsed, "" if code == 0 else first_line(err) or first_line(out) or f"gh exited {code}"
 
 
@@ -291,9 +197,9 @@ def check_runs(gh: Gh, repo: str, sha: str) -> list[dict]:
         or the runs read differ from the first page's total_count.
     """
     endpoint = f"repos/{repo}/commits/{sha}/check-runs?per_page=100"
-    code, pages, error = call(gh, ["api", "--paginate", endpoint], None)
-    pages = [pages] if isinstance(pages, dict) else pages
-    if code != 0 or not isinstance(pages, list) or not pages or not all(isinstance(page, dict) and isinstance(page.get("check_runs"), list) for page in pages):
+    code, answer, error = call(gh, ["api", "--paginate", endpoint], None)
+    pages = ghcalls.run_pages(answer)
+    if code != 0 or not pages:
         raise signing.Refused(f"refused: the check runs of {sha[:12]} could not be read: {error or 'no check_runs list'}; nothing was sent")
     runs = [run for page in pages for run in page["check_runs"]]
     total = pages[0].get("total_count")
@@ -304,15 +210,12 @@ def check_runs(gh: Gh, repo: str, sha: str) -> list[dict]:
 
 def red_checks(gh: Gh, repo: str, sha: str) -> list[str]:
     """Returns:
-        What keeps sha from green: every check run that is not completed
-        with a GREEN_CONCLUSIONS conclusion (queued, in progress, no
-        conclusion, failed), named with its conclusion or status, and
-        "status <state>" unless the combined commit status is success or
-        pending without any status; [] only when everything is green.
+        What keeps sha from green: every ghcalls.unfinished() check run
+        (queued, in progress, no conclusion, failed), and "status <state>"
+        unless the combined commit status is success or pending without any
+        status; [] only when everything is green.
     """
-    runs = check_runs(gh, repo, sha)
-    red = [f"{str(run.get('name'))[:80] if isinstance(run, dict) else '?'} {(run.get('conclusion') or run.get('status')) if isinstance(run, dict) else 'unreadable'}" for run in runs
-           if not (isinstance(run, dict) and run.get("status") == "completed" and run.get("conclusion") in GREEN_CONCLUSIONS)]
+    red = list(filter(None, map(ghcalls.unfinished, check_runs(gh, repo, sha))))
     status = read(gh, f"repos/{repo}/commits/{sha}/status")
     state, count = status.get("state"), status.get("total_count")
     quiet = state == "pending" and count == 0 and not isinstance(count, bool)
@@ -366,7 +269,7 @@ def precondition(gh: Gh, item: dict) -> tuple[str, str]:
         return problem, ""
     red = red_checks(gh, item["repo"], item["head"])
     if red:
-        return f"refused: merge waits until every check is green: {', '.join(red)[:ERROR_TEXT]}; nothing was sent", ""
+        return f"refused: merge waits until every check is green: {', '.join(red)[:ghcalls.ERROR_TEXT]}; nothing was sent", ""
     return "", merge_method(gh, item["repo"])
 
 
@@ -383,6 +286,46 @@ def reviewed_note(gh: Gh, item: dict) -> str:
     if sha == item["head"]:
         return ""
     return f"; the PR head moved to {str(sha)[:12]} while the review was posted: GitHub keeps the review on {item['head'][:12]}, not on the new head"
+
+
+def declined(items: list[dict], confirm: Confirm, title: str) -> str:
+    """Returns:
+        Why the host confirmation the batch needs for a DESTRUCTIVE item is
+        not given; "" when it is, or when no item needs one.
+    """
+    if not any(item["action"] in DESTRUCTIVE for item in items):
+        return ""
+    given, why = confirm(confirm_text(items, title))
+    return "" if given else why or f"{ON_HOST}: not confirmed; nothing was sent"
+
+
+def merge_methods(gh: Gh, items: list[dict]) -> list[str]:
+    """Returns:
+        The precondition() merge method of each item.
+
+    Raises:
+        signing.Refused with the first problem; the items after it are not
+        read.
+    """
+    methods = []
+    for item in items:
+        problem, method = precondition(gh, item)
+        if problem:
+            raise signing.Refused(problem)
+        methods.append(method)
+    return methods
+
+
+def sent(gh: Gh, item: dict, method: str) -> tuple[int, str]:
+    """Returns:
+        (code, error line) of the first write of the item's plan() that
+        fails, the ones after it never run; (0, "") once all passed.
+    """
+    for argv, document in plan(item, method):
+        code, _, error = call(gh, argv, document)
+        if code != 0:
+            return code, error
+    return 0, ""
 
 
 def refused(output: str) -> dict:
@@ -429,30 +372,23 @@ def act_together(items: list[dict], gh: Gh, confirm: Confirm, title: str) -> dic
         done counts the items whose writes all passed. A failed write is
         never retried, the writes after it never run.
     """
-    if any(item["action"] in DESTRUCTIVE for item in items):
-        given, why = confirm(confirm_text(items, title))
-        if not given:
-            return refused(why or f"{ON_HOST}: not confirmed; nothing was sent")
-    methods = []
+    why = declined(items, confirm, title)
+    if why:
+        return refused(why)
     try:
-        for item in items:
-            problem, method = precondition(gh, item)
-            if problem:
-                return refused(problem)
-            methods.append(method)
+        methods = merge_methods(gh, items)
     except signing.Refused as error:
         return refused(str(error))
     lines: list[str] = []
     try:
-        for done, (item, method) in enumerate(zip(items, methods, strict=True)):
-            for argv, document in plan(item, method):
-                code, _, error = call(gh, argv, document)
-                if code != 0:
-                    return {"output": "; ".join([*lines, f"failed: {DONE[item['action']]} {item['repo']}#{item['number']}: {error}" if lines else f"failed: {error}"]), "code": code, "refused": False, "done": done}
-            note = reviewed_note(gh, item) if item["action"] in EVENTS else ""
-            lines.append(f"{DONE[item['action']]} {item['repo']}#{item['number']}{note}")
+        for item, method in zip(items, methods, strict=True):
+            code, error = sent(gh, item, method)
+            if code != 0:
+                return {"output": "; ".join([*lines, f"failed: {ghcalls.finished(item)}: {error}" if lines else f"failed: {error}"]), "code": code, "refused": False, "done": len(lines)}
+            note = reviewed_note(gh, item) if item["action"] in ghcalls.EVENTS else ""
+            lines.append(f"{ghcalls.finished(item)}{note}")
     except Exception as error:  # noqa: BLE001
-        return {"output": "; ".join([*lines, f"failed on host after the writes before it: {type(error).__name__}: {error}"])[:ERROR_TEXT * 4], "code": 1, "refused": False, "done": len(lines)}
+        return {"output": "; ".join([*lines, f"failed on host after the writes before it: {type(error).__name__}: {error}"])[:ghcalls.ERROR_TEXT * 4], "code": 1, "refused": False, "done": len(lines)}
     return {"output": "; ".join(lines), "code": 0, "refused": False, "done": len(items)}
 
 
@@ -477,8 +413,12 @@ def sampled_rows(found: dict) -> list[dict]:
     return [row for name in ("prs", "issues") for row in (found.get(name) if isinstance(found.get(name), list) else []) if isinstance(row, dict)]
 
 
+def repo_rows(found: dict, item: dict) -> list[dict]:
+    return [row for row in sampled_rows(found) if str(row.get("repo")).lower() == item["repo"].lower()]
+
+
 def title_of(found: dict, item: dict) -> str:
-    row = next((row for row in sampled_rows(found) if str(row.get("repo")).lower() == item["repo"].lower() and row.get("number") == item["number"]), {})
+    row = next((row for row in repo_rows(found, item) if row.get("number") == item["number"]), {})
     return row.get("title") if isinstance(row.get("title"), str) else "(no sampled title)"
 
 
@@ -501,7 +441,7 @@ def source_problem(item: dict, config: dict, found: dict) -> str | None:
         owners and scope are never consulted.
     """
     owner = item["repo"].split("/", 1)[0].lower()
-    rows = [row for row in sampled_rows(found) if str(row.get("repo")).lower() == item["repo"].lower()]
+    rows = repo_rows(found, item)
     if not rows:
         return f"{item['repo']} holds no item of the configured sources"
     scope = config.get(github_sources.SCOPE) or github_sources.SCOPES[0]

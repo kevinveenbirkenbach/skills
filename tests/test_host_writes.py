@@ -12,6 +12,7 @@ import hub_support  # noqa: F401
 import sessions
 import settings_writer
 import staged_diff
+import worktrees
 
 ENV = {"PATH": "/usr/bin:/bin", "HOME": "/nonexistent", "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull}
 
@@ -53,7 +54,7 @@ class TestHostWrites(unittest.TestCase):
         sub.mkdir(parents=True)
         subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], env=ENV, check=True)
         staged_diff.TOPLEVELS.clear()
-        with mock.patch.object(staged_diff, "git", wraps=staged_diff.git) as calls:
+        with mock.patch.object(worktrees, "git", wraps=worktrees.git) as calls:
             self.assertEqual((staged_diff.toplevel(sub), staged_diff.toplevel(sub)), (repo.resolve(), repo.resolve()))
             self.assertEqual(calls.call_count, 1)
             subprocess.run(["git", "symbolic-ref", "HEAD", "refs/heads/other"], cwd=repo, env=ENV, check=True)

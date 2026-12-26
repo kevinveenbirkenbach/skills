@@ -410,7 +410,7 @@ class Handler(Exchange):
         elif bundled:
             self.bundled(bundled.group(1))
         elif tile:
-            self.attempt(lambda: harbour.picture(hub.templates, *tile.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
+            self.attempt(lambda: harbour.picture(hub.templates, harbour.Tile(*tile.groups())), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
         elif posed:
             self.attempt(lambda: harbour.pose(hub.templates, *posed.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP, "Cache-Control": harbour.CACHE}))
         elif modelled:

@@ -45,6 +45,7 @@ import re
 import subprocess
 import tempfile
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import committing
@@ -60,13 +61,35 @@ GOODSIG = "[GNUPG:] GOODSIG "
 KEY_ID = re.compile(r"(?:0x)?([0-9A-Fa-f]{8,40})!?")
 
 
+@dataclass(frozen=True, slots=True)
+class Push:
+    """Args:
+        The arguments of the module.
+    """
+
+    worktree: Path
+    sha: str
+    tree: str
+    url: str
+    branch: str
+    expected: str
+    new: bool
+    protocols: tuple[str, ...]
+    config: Callable[[str], str]
+    ledger: Path
+
+
 def pushed_config(protocols: tuple[str, ...]) -> list[str]:
     allowed = [part for name in protocols for part in ("-c", f"protocol.{name}.allow=always")]
     return ["-c", "protocol.allow=never", *allowed, "-c", "core.sshCommand=ssh", "-c", "credential.helper=", "-c", "push.gpgSign=false"]
 
 
+def passed_env() -> dict[str, str]:
+    return {key: os.environ[key] for key in PASSED if key in os.environ}
+
+
 def run(cwd: Path, args: list[str], data: bytes | None) -> str:
-    env = {**staged_diff.git_env(), **{key: os.environ[key] for key in PASSED if key in os.environ}, "GIT_TERMINAL_PROMPT": "0"}
+    env = {**staged_diff.git_env(), **passed_env(), "GIT_TERMINAL_PROMPT": "0"}
     try:
         done = subprocess.run([*staged_diff.SAFE, *args], cwd=cwd, input=data, capture_output=True, timeout=PUSH_TIMEOUT, check=False, env=env)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -96,6 +119,17 @@ def signer_settings(config: Callable[[str], str]) -> list[str]:
     return ["-c", "gpg.format=ssh", "-c", f"gpg.ssh.program={config('gpg.ssh.program') or 'ssh-keygen'}", "-c", f"gpg.ssh.allowedSignersFile={account_path(allowed)}"]
 
 
+def signed_by(said: str, key: str) -> bool:
+    """Args:
+        said: what git verify-commit --raw printed.
+        key: a key id, hexadecimal digits only.
+
+    Returns:
+        Whether a VALIDSIG line of said names a fingerprint ending with key.
+    """
+    return any(found.upper().endswith(key.upper()) for match in VALIDSIG.finditer(said) for found in match.groups())
+
+
 def verified_signature(bare: Path, commit: str, config: Callable[[str], str]) -> None:
     """Raises:
         Refused unless git verify-commit, run with signer_settings() only and
@@ -104,7 +138,7 @@ def verified_signature(bare: Path, commit: str, config: Callable[[str], str]) ->
         openpgp a GOODSIG whose VALIDSIG fingerprint ends with the global
         user.signingkey when that is a key id.
     """
-    env = {**staged_diff.git_env(), "HOME": str(staged_diff.ACCOUNT_HOME), **{key: os.environ[key] for key in PASSED if key in os.environ}}
+    env = {**staged_diff.git_env(), "HOME": str(staged_diff.ACCOUNT_HOME), **passed_env()}
     try:
         done = subprocess.run([*staged_diff.SAFE, *signer_settings(config), "verify-commit", "--raw", commit], cwd=bare, capture_output=True, timeout=PUSH_TIMEOUT, check=False, env=env, stdin=subprocess.DEVNULL)
     except (OSError, subprocess.TimeoutExpired) as error:
@@ -113,7 +147,7 @@ def verified_signature(bare: Path, commit: str, config: Callable[[str], str]) ->
     if done.returncode != 0 or not (GOOD_SSH in said or GOODSIG in said):
         raise Refused(f"commit {commit} carries no signature the operator's global signing setup verifies")
     key = KEY_ID.fullmatch(config("user.signingkey").strip())
-    if GOODSIG in said and key and not any(found.upper().endswith(key.group(1).upper()) for match in VALIDSIG.finditer(said) for found in match.groups()):
+    if GOODSIG in said and key and not signed_by(said, key.group(1)):
         raise Refused(f"commit {commit} is signed by another key than the global user.signingkey")
 
 
@@ -173,10 +207,26 @@ def leased(found: dict[str, str], branch: str, expected: str, new: bool, held: C
         raise Refused(f"the remote's {ref} names {found.get(ref) or 'nothing'}, not --expected {expected}")
 
 
-def reviewed_line(bare: Path, expected: str, sha: str, bound: tuple[str, str], config: Callable[[str], str], ledger: Path) -> list[str]:
+def first_parent_line(bare: Path, expected: str, sha: str) -> list[list[str]]:
+    """Returns:
+        [commit, *parents] of each first-parent commit of expected..sha,
+        oldest first; Refused unless expected is an ancestor of sha and
+        there is one.
+    """
+    try:
+        run(bare, ["merge-base", "--is-ancestor", expected, sha], None)
+    except Refused as error:
+        raise Refused(f"{expected} is no ancestor of {sha} here; fetch the remote branch and name its head as --expected") from error
+    line = [entry.split() for entry in run(bare, ["rev-list", "--reverse", "--first-parent", "--parents", f"{expected}..{sha}"], None).splitlines()]
+    if not line:
+        raise Refused(f"{sha} adds nothing to {expected}")
+    return line
+
+
+def reviewed_line(bare: Path, order: Push, repo: str) -> list[str]:
     """Args:
-        bound: the branch pushed and committing.repository() of the
-            worktree, which every ledger entry of the line must name.
+        repo: committing.repository() of the worktree, which every ledger
+            entry of the line must name beside the branch pushed.
 
     Returns:
         The first-parent commits of expected..sha, oldest first; Refused
@@ -189,43 +239,37 @@ def reviewed_line(bare: Path, expected: str, sha: str, bound: tuple[str, str], c
         the resolution view only when approval.py found that parent's side
         closed under review (staged_tree.reviewed_view()).
     """
-    try:
-        run(bare, ["merge-base", "--is-ancestor", expected, sha], None)
-    except Refused as error:
-        raise Refused(f"{expected} is no ancestor of {sha} here; fetch the remote branch and name its head as --expected") from error
-    line = [entry.split() for entry in run(bare, ["rev-list", "--reverse", "--first-parent", "--parents", f"{expected}..{sha}"], None).splitlines()]
-    if not line:
-        raise Refused(f"{sha} adds nothing to {expected}")
-    known, before = committing.recorded_commits(ledger), expected
+    line = first_parent_line(bare, order.expected, order.sha)
+    known, before = committing.recorded_commits(order.ledger), order.expected
     for commit, *parents in line:
         entry = known.get(commit, {})
         if parents[:1] != [before] or entry.get("parent") != " ".join(parents) or entry.get("tree") != run(bare, ["rev-parse", "--verify", f"{commit}^{{tree}}"], None):
             raise Refused(f"commit {commit} is no hub-approved reviewed commit on {before}; only commits approval.py commit, tree-commit or record recorded are pushed")
-        if (entry.get("branch"), entry.get("repo")) != bound:
-            raise Refused(f"commit {commit} was recorded for branch {entry.get('branch')} of {entry.get('repo') or 'no repository'}, not for {bound[0]} of {bound[1]}")
-        verified_signature(bare, commit, config)
+        if (entry.get("branch"), entry.get("repo")) != (order.branch, repo):
+            raise Refused(f"commit {commit} was recorded for branch {entry.get('branch')} of {entry.get('repo') or 'no repository'}, not for {order.branch} of {repo}")
+        verified_signature(bare, commit, order.config)
         before = commit
     return [commit for commit, *_ in line]
 
 
-def push(worktree: Path, sha: str, tree: str, url: str, branch: str, expected: str, new: bool, protocols: tuple[str, ...], config: Callable[[str], str], ledger: Path) -> str:
-    if not all(staged_diff.OBJECT_ID.fullmatch(oid) for oid in (sha, tree, expected)):
+def push(order: Push) -> str:
+    if not all(staged_diff.OBJECT_ID.fullmatch(oid) for oid in (order.sha, order.tree, order.expected)):
         raise Refused("the commit, the tree and the expected remote head must be full object ids")
-    if not url or url.startswith("-") or "::" in url:
-        raise Refused(f"{url!r} is no remote URL")
-    scheme, _, rest = url.partition("://")
-    if rest and scheme not in protocols:
+    if not order.url or order.url.startswith("-") or "::" in order.url:
+        raise Refused(f"{order.url!r} is no remote URL")
+    scheme, _, rest = order.url.partition("://")
+    if rest and scheme not in order.protocols:
         raise Refused(f"a {scheme} URL cannot push here: no credential helper runs and git may not prompt; use the ssh URL (git@host:owner/repo.git)")
-    repo = committing.repository(worktree)
+    repo = committing.repository(order.worktree)
     with tempfile.TemporaryDirectory(prefix="kvb-push-") as scratch:
         bare = Path(scratch)
         run(bare, ["init", "--bare", "-q", "."], None)
         (bare / "objects" / "info" / "alternates").write_text(f"{Path(repo) / 'objects'}\n", encoding="utf-8")
-        run(bare, ["check-ref-format", f"refs/heads/{branch}"], None)
-        if run(bare, ["rev-parse", "--verify", f"{sha}^{{tree}}"], None) != tree:
-            raise Refused(f"commit {sha} does not record the gated tree {tree}")
-        leased(advertised(bare, url, protocols), branch, expected, new, lambda head: default_holds(bare, url, protocols, head, expected))
-        line = reviewed_line(bare, expected, sha, (branch, repo), config, ledger)
-        lease = f"--force-with-lease=refs/heads/{branch}:{'' if new else expected}"
-        run(bare, [*pushed_config(protocols), "push", "--no-verify", lease, url, f"{sha}:refs/heads/{branch}"], None)
-    return f"pushed {sha} (tree {tree}, {len(line)} reviewed commits after {expected}) to {url} as refs/heads/{branch}"
+        run(bare, ["check-ref-format", f"refs/heads/{order.branch}"], None)
+        if run(bare, ["rev-parse", "--verify", f"{order.sha}^{{tree}}"], None) != order.tree:
+            raise Refused(f"commit {order.sha} does not record the gated tree {order.tree}")
+        leased(advertised(bare, order.url, order.protocols), order.branch, order.expected, order.new, lambda head: default_holds(bare, order.url, order.protocols, head, order.expected))
+        line = reviewed_line(bare, order, repo)
+        lease = f"--force-with-lease=refs/heads/{order.branch}:{'' if order.new else order.expected}"
+        run(bare, [*pushed_config(order.protocols), "push", "--no-verify", lease, order.url, f"{order.sha}:refs/heads/{order.branch}"], None)
+    return f"pushed {order.sha} (tree {order.tree}, {len(line)} reviewed commits after {order.expected}) to {order.url} as refs/heads/{order.branch}"

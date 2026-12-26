@@ -1055,7 +1055,7 @@ def main() -> int:
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
-    github_belts.sync(args.out, sample(args.out, args.sources, gh_graphql, time.time())["repos"], gh_graphql, time.time(), read_json, replace)
+    github_belts.sync(github_belts.Sampler(out=args.out, repos=sample(args.out, args.sources, gh_graphql, time.time())["repos"], run=gh_graphql, now=time.time(), read=read_json, write=replace))
     if args.port is not None:
         pr_diffs(args.out, args.port)
     if args.council is not None and args.cloudstat is not None:

@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from kvb_orchestrator.flows import NewEdge, Run
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-218-shots")))
 FILES = ["app.py", "README.md"]
@@ -117,10 +118,10 @@ class TestArtifactsFlow(HubCase):
         self.repo = f"{root}/repos/github.com/anon/web"
         hub = self.httpd.hub
         now = time.time()
-        merged = hub.flows.add(self.repo, "chore/ancestor-local", "main", "operator", None, now)
-        conflict = hub.flows.add(self.repo, "main", "feature/open", "operator", None, now)
-        hub.flows.record(merged["id"], "merged", "", [], 1, None, now)
-        hub.flows.record(conflict["id"], "conflict", "merge conflict", FILES, 2, "aaaa bbbb", now)
+        merged = hub.flows.add(NewEdge(self.repo, "chore/ancestor-local", "main", "operator", None, now))
+        conflict = hub.flows.add(NewEdge(self.repo, "main", "feature/open", "operator", None, now))
+        hub.flows.record(Run(merged["id"], "merged", "", [], 1, None, now))
+        hub.flows.record(Run(conflict["id"], "conflict", "merge conflict", FILES, 2, "aaaa bbbb", now))
 
     def edges(self) -> list[tuple[str, str]]:
         return [(edge["from"], edge["to"]) for edge in self.httpd.hub.flows.listed()]

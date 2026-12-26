@@ -7,6 +7,7 @@ import ssl
 import threading
 import time
 from collections.abc import Callable
+from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 from . import NAME
@@ -78,17 +79,30 @@ def media_source(url: str) -> str:
     return f"https://{shown}" if parts.port is None else f"https://{shown}:{parts.port}"
 
 
+@dataclass(frozen=True, slots=True)
+class Reach:
+    """Args:
+        tls: the context the hop's certificate is verified against.
+        opener: opens the TCP connection.
+        timeout: seconds each socket operation of the hop may take.
+        public: connect only to a global address.
+    """
+
+    tls: ssl.SSLContext
+    opener: Dial
+    timeout: float
+    public: bool
+
+
 class Hop(http.client.HTTPConnection):
     default_port = 443
 
-    def __init__(self, host: str, port: int, tls: ssl.SSLContext, opener: Dial, timeout: float, public: bool) -> None:
-        super().__init__(host, port, timeout=timeout)
-        self.tls = tls
-        self.opener = opener
-        self.public = public
+    def __init__(self, host: str, port: int, reach: Reach) -> None:
+        super().__init__(host, port, timeout=reach.timeout)
+        self.reach = reach
 
     def connect(self) -> None:
-        self.sock = self.tls.wrap_socket(self.opener(self.host, self.port, self.timeout, self.public), server_hostname=self.host)
+        self.sock = self.reach.tls.wrap_socket(self.reach.opener(self.host, self.port, self.timeout, self.reach.public), server_hostname=self.host)
 
 
 class Redirects:
@@ -118,7 +132,7 @@ class Redirects:
             live stream never ends and some stream servers refuse HEAD.
         """
         parts = urlsplit(url)
-        connection = Hop(parts.hostname or "", parts.port or Hop.default_port, self.tls, self.dial, self.timeout, public)
+        connection = Hop(parts.hostname or "", parts.port or Hop.default_port, Reach(self.tls, self.dial, self.timeout, public))
         try:
             connection.request("GET", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), headers=HEADERS)
             with connection.getresponse() as response:

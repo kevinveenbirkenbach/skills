@@ -485,7 +485,7 @@ def main() -> int:
     steps = {"verify": lambda found, rules: verify_commit(found, rules, committing.LEDGER), "commit": lambda found, rules: commit_reviewed(found, rules, committing.global_config(), committing.LEDGER),
              "record": lambda found, rules: record_reviewed(found, rules, committing.LEDGER), "request": lambda found, rules: request_review(found, rules, committing.LEDGER)}
     direct = {"pin": pin_credential, "withdraw": withdraw_review, "tree-commit": lambda found: commit_pinned(found, staged_diff.rules_root(), committing.global_config(), committing.LEDGER),
-              "push": lambda found: pushing.push(found.worktree, found.sha, found.tree, found.url, found.branch, found.expected, found.new, pushing.PROTOCOLS, committing.global_config(), committing.LEDGER)}
+              "push": lambda found: pushing.push(pushing.Push(worktree=found.worktree, sha=found.sha, tree=found.tree, url=found.url, branch=found.branch, expected=found.expected, new=found.new, protocols=pushing.PROTOCOLS, config=committing.global_config(), ledger=committing.LEDGER))}
     run = direct.get(args.action) or (lambda found: steps[args.action](found, staged_diff.rules_root()))
     try:
         print(run(args))

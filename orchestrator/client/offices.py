@@ -187,6 +187,10 @@ def live(home: Path, session: str) -> bool:
     return False
 
 
+def ended(item: dict, status: str, reason: str, code: int | None, output: str) -> dict:
+    return {**item, "status": status, "reason": reason, "code": code, "output": output}
+
+
 class Offices:
     def __init__(self, trust: verifier.Trust, council: Path, script: Path, home: Path) -> None:
         self.trust = trust
@@ -201,6 +205,53 @@ class Offices:
             return argv, {**env, "CLAUDE_CODE_SESSION_ID": item["session"]}
         return [*argv, f"--session={item['session']}"], env
 
+    def refusal(self, item: dict, proof: object, now: float) -> str | None:
+        """Returns:
+            Why the order must not be carried out, or None: it needs the
+            operator's signature, a safe path below the council directory and
+            the holder that was signed.
+        """
+        try:
+            verifier.check(proof, signing.office_item(**item), "", self.trust, now)
+        except (signing.Refused, OSError) as error:
+            return f"no valid operator signature: {error}"
+        reason = unsafe(self.council, item["office"])
+        if reason:
+            return reason
+        current = holder_of(self.council, item["office"])
+        if current == item["holder"]:
+            return None
+        now_held = "unreadable" if current is None else current or "vacant"
+        return f"the holder changed since the signature: signed {item['holder'] or 'vacant'}, now {now_held}"
+
+    def emptied(self, item: dict) -> dict | None:
+        """Returns:
+            The result of a takeover or recall that ends with vacate(), None
+            once the office is empty for the successor.
+        """
+        try:
+            reason = vacate(self.council, item["office"], item["holder"])
+        except OSError as error:
+            return ended(item, "failed", f"the office could not be emptied: {error.strerror or error}; nothing changed", None, "")
+        if reason:
+            return ended(item, "refused", reason, None, "")
+        return ended(item, "done", "", None, f"recalled {item['office']} from {item['holder']}") if item["action"] == "recall" else None
+
+    def claimed(self, item: dict) -> dict:
+        """Returns:
+            The result of the council.py claim for the successor.
+        """
+        argv, env = self.command(item)
+        try:
+            done = subprocess.run(argv, cwd="/", env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=TIMEOUT, check=False)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            return ended(item, "failed", f"{error}; the office is vacant now", 127, "")
+        output = (done.stdout + done.stderr)[-OUTPUT_LIMIT:]
+        if done.returncode == 0:
+            return ended(item, "done", "", 0, output)
+        vacant = "; the office is vacant now" if item["action"] == "takeover" else ""
+        return ended(item, "failed", f"{output.strip()[-500:]}{vacant}", done.returncode, output)
+
     def item(self, item: dict, proof: object, now: float) -> dict:
         """Args:
             item: one well-formed office order.
@@ -212,39 +263,11 @@ class Offices:
             exit code and the output of council.py; a refused order changed
             nothing.
         """
-        def ended(status: str, reason: str, code: int | None, output: str) -> dict:
-            return {**item, "status": status, "reason": reason, "code": code, "output": output}
-
-        try:
-            verifier.check(proof, signing.office_item(**item), "", self.trust, now)
-        except (signing.Refused, OSError) as error:
-            return ended("refused", f"no valid operator signature: {error}", None, "")
-        reason = unsafe(self.council, item["office"])
+        reason = self.refusal(item, proof, now)
         if reason:
-            return ended("refused", reason, None, "")
-        current = holder_of(self.council, item["office"])
-        if current != item["holder"]:
-            now_held = "unreadable" if current is None else current or "vacant"
-            return ended("refused", f"the holder changed since the signature: signed {item['holder'] or 'vacant'}, now {now_held}", None, "")
-        if item["action"] != "appoint":
-            try:
-                reason = vacate(self.council, item["office"], item["holder"])
-            except OSError as error:
-                return ended("failed", f"the office could not be emptied: {error.strerror or error}; nothing changed", None, "")
-            if reason:
-                return ended("refused", reason, None, "")
-            if item["action"] == "recall":
-                return ended("done", "", None, f"recalled {item['office']} from {item['holder']}")
-        argv, env = self.command(item)
-        try:
-            done = subprocess.run(argv, cwd="/", env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors="replace", timeout=TIMEOUT, check=False)
-        except (OSError, subprocess.TimeoutExpired) as error:
-            return ended("failed", f"{error}; the office is vacant now", 127, "")
-        output = (done.stdout + done.stderr)[-OUTPUT_LIMIT:]
-        if done.returncode == 0:
-            return ended("done", "", 0, output)
-        vacant = "; the office is vacant now" if item["action"] == "takeover" else ""
-        return ended("failed", f"{output.strip()[-500:]}{vacant}", done.returncode, output)
+            return ended(item, "refused", reason, None, "")
+        outcome = None if item["action"] == "appoint" else self.emptied(item)
+        return self.claimed(item) if outcome is None else outcome
 
     def job(self, folder: int, path: Path, now: float) -> dict:
         try:

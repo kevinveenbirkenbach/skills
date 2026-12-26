@@ -8,6 +8,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "orchestrator" / "client"))
 
+import accounthome
 import staged_diff
 
 RULES = """
@@ -48,12 +49,12 @@ def message_roots(case: unittest.TestCase, root: Path) -> tuple[Path, Path]:
         root: a scratch directory both folders are made under.
 
     Returns:
-        The folders sandbox_paths.CLAUDE_TEMP and staged_diff.AGENTS_SHARED
+        The folders sandbox_paths.CLAUDE_TEMP and accounthome.AGENTS_SHARED
         name for the rest of the test, the roots a commit ask's -F message
         file is read from.
     """
     roots = (root / "claude-temp", root / "agents-shared")
-    for folder, (module, name) in zip(roots, ((staged_diff.sandbox_paths, "CLAUDE_TEMP"), (staged_diff, "AGENTS_SHARED")), strict=True):
+    for folder, (module, name) in zip(roots, ((staged_diff.sandbox_paths, "CLAUDE_TEMP"), (accounthome, "AGENTS_SHARED")), strict=True):
         folder.mkdir()
         patch = mock.patch.object(module, name, folder)
         patch.start()

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import threading
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -109,53 +110,63 @@ def failure_words(row: dict) -> str:
     return f"{why}; output: {where}" if where else why
 
 
+def row_option(raw: object) -> dict | None:
+    """Returns:
+        One option as {"label", "description"}, None unless it is an object
+        whose label is one non-empty line of at most LABEL_LIMIT characters.
+    """
+    if not isinstance(raw, dict):
+        return None
+    label, description = raw.get("label"), raw.get("description", "")
+    if not (isinstance(label, str) and isinstance(description, str) and label.strip() and label.isprintable() and len(label) <= LABEL_LIMIT):
+        return None
+    return {"label": label.strip(), "description": " ".join(description.split())[:DESCRIPTION_LIMIT]}
+
+
 def row_options(row: dict) -> list[dict]:
     """Args:
         row: an operator row of the register, which agents write.
 
     Returns:
         A decision row's options as {"label", "description"}, at most
-        OPTION_LIMIT, each label one non-empty line of at most LABEL_LIMIT
-        characters and unique; [] for any other row or malformed options.
+        OPTION_LIMIT, each label unique; [] for any other row or malformed
+        options.
     """
     raw = row.get("options")
     if row.get("check") != "decision" or not isinstance(raw, list):
         return []
-    options = []
-    for option in raw[:OPTION_LIMIT]:
-        label = option.get("label") if isinstance(option, dict) else None
-        description = option.get("description", "") if isinstance(option, dict) else None
-        if isinstance(label, str) and isinstance(description, str) and label.strip() and label.isprintable() and len(label) <= LABEL_LIMIT:
-            options.append({"label": label.strip(), "description": " ".join(description.split())[:DESCRIPTION_LIMIT]})
-    labels = [option["label"] for option in options]
-    return options if len(set(labels)) == len(labels) else []
+    options = [option for option in map(row_option, raw[:OPTION_LIMIT]) if option is not None]
+    return options if len({option["label"] for option in options}) == len(options) else []
+
+
+def operator_row(task: str, row: dict) -> dict:
+    """Returns:
+        The operator row as the page, the Match cards and the hub's runner
+        read it, every text shown() and "" for none.
+    """
+    options = row_options(row)
+    recommended = row.get("recommended")
+    return {
+        "task": task,
+        "command": shown(row.get("title")),
+        "directory": shown(row.get("workdir")),
+        "why": shown(row.get("description")),
+        "check": shown(row.get("check")),
+        "status": status_of(row),
+        "options": options,
+        "recommended": recommended if recommended in [option["label"] for option in options] else "",
+        "terminal": row.get("terminal") is True,
+        "cli_why": shown(row.get("cli_why")) if row.get("terminal") is True and row.get("cli_why") else "",
+        "waits": shown(row.get("waits")) if row.get("waits") else "",
+        "missed": row.get("missed") is True,
+        "failed": failure_words(row) if failed_row(task, row) else "",
+        "not_before": gate.get("not_before") if isinstance(gate := row.get("gate"), dict) and isinstance(gate.get("not_before"), int) else None,
+        **script_fields(row),
+    }
 
 
 def operator_rows(tasks: dict[str, dict]) -> list[dict]:
-    rows = []
-    for task, row in sorted(tasks.items()):
-        if not is_open(task, row, True) and not failed_row(task, row):
-            continue
-        options = row_options(row)
-        recommended = row.get("recommended")
-        rows.append({
-            "task": task,
-            "command": shown(row.get("title")),
-            "directory": shown(row.get("workdir")),
-            "why": shown(row.get("description")),
-            "check": shown(row.get("check")),
-            "status": status_of(row),
-            "options": options,
-            "recommended": recommended if recommended in [option["label"] for option in options] else "",
-            "terminal": row.get("terminal") is True,
-            "cli_why": shown(row.get("cli_why")) if row.get("terminal") is True and row.get("cli_why") else "",
-            "waits": shown(row.get("waits")) if row.get("waits") else "",
-            "missed": row.get("missed") is True,
-            "failed": failure_words(row) if failed_row(task, row) else "",
-            "not_before": gate.get("not_before") if isinstance(gate := row.get("gate"), dict) and isinstance(gate.get("not_before"), int) else None,
-            **script_fields(row),
-        })
-    return rows
+    return [operator_row(task, row) for task, row in sorted(tasks.items()) if is_open(task, row, True) or failed_row(task, row)]
 
 
 def installed_scripts() -> dict:
@@ -310,6 +321,22 @@ def renamed(tasks: dict[str, dict], directory: Directory, ts: float) -> dict[str
     return found
 
 
+def unpinned(tasks: dict[str, dict], council: Path) -> list[str]:
+    """Returns:
+        The stored agents, then the workers and parties of the open rows,
+        beside whom no session id is kept yet, each once as stored.
+    """
+    kept = stored_pins(council / AGENT_ORDER)
+    texts = [name for name in stored_order(council / AGENT_ORDER) if name not in kept]
+    for row in tasks.values():
+        if status_of(row) in ENDED:
+            continue
+        own = pins_of(row.get("sessions"))
+        roles = row.get("roles") if isinstance(row.get("roles"), dict) else {}
+        texts += [text for text in (row.get("worker"), *roles) if isinstance(text, str) and text not in own]
+    return list(dict.fromkeys(texts))
+
+
 def migration(tasks: dict[str, dict], council: Path, directory: Directory, ts: float) -> tuple[dict[str, str], list[str]]:
     """Args:
         tasks: the register as stored.
@@ -324,16 +351,8 @@ def migration(tasks: dict[str, dict], council: Path, directory: Directory, ts: f
         agents pin`; and the names that resolve to no session, which stay
         unchanged.
     """
-    kept = stored_pins(council / AGENT_ORDER)
-    texts = [name for name in stored_order(council / AGENT_ORDER) if name not in kept]
-    for row in tasks.values():
-        if status_of(row) in ENDED:
-            continue
-        own = pins_of(row.get("sessions"))
-        roles = row.get("roles") if isinstance(row.get("roles"), dict) else {}
-        texts += [text for text in (row.get("worker"), *roles) if isinstance(text, str) and text not in own]
     pins, unresolved = {}, []
-    for text in dict.fromkeys(texts):
+    for text in unpinned(tasks, council):
         plain = agent(text)
         if not plain or plain in (HUMAN, UNASSIGNED, "-") or subagent(plain):
             continue
@@ -362,14 +381,14 @@ def current_order(tasks: dict[str, dict], claims: list[dict], council: Path, dir
     return agent_order(tasks, held, current_stored(council, directory, ts))
 
 
-def order_pins(names: list[str], tasks: dict[str, dict], claims: list[dict], council: Path, directory: Directory, ts: float) -> list[str]:
+def order_pins(names: list[str], tasks: dict[str, dict], claims: list[dict], council: Path, find: Callable[[str], str]) -> list[str]:
     """Args:
         names: the agents of a new order, as the page shows them.
         tasks: the register as stored.
         claims: every office claim.
         council: the directory of agent-order.json.
-        directory: the session names with their aliases.
-        ts: the moment the names are read at.
+        find: Directory.find() at the moment of the order: the session a
+            name stands for, "" for none.
 
     Returns:
         `--pins <json>` for `rasci.py agents order`: the session each name
@@ -382,7 +401,7 @@ def order_pins(names: list[str], tasks: dict[str, dict], claims: list[dict], cou
     stored = stored_pins(council / AGENT_ORDER)
     pins = {}
     for name in names:
-        session = directory.find(agent(name), ts)
+        session = find(agent(name))
         if name != UNASSIGNED and session and not session.startswith(PSEUDO) and (name not in raw or stored.get(name, session) != session):
             pins[name] = session
     return ["--pins", json.dumps(pins, sort_keys=True)] if pins else []
@@ -395,6 +414,18 @@ def current_stored(council: Path, directory: Directory, ts: float) -> list[str]:
     """
     pins = stored_pins(council / AGENT_ORDER)
     return list(dict.fromkeys(shown_name(name, directory, ts, pins.get(name, "")) for name in stored_order(council / AGENT_ORDER)))
+
+
+def working_agents(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -> list[str]:
+    """Returns:
+        Each agent (canonical_agents() against the stored order and the
+        office holders) once: the workers of open tasks by pin, UNASSIGNED
+        among them, then the remaining office holders by name.
+    """
+    office = ordered({claim["address"] or claim["session"] for claim in claims})
+    workers = [row["worker"] for _, row in sorted(tasks.items(), key=pinned) if status_of(row) not in ENDED and isinstance(row.get("worker"), str)]
+    canonical = canonical_agents(workers, [*stored, *office])
+    return list(dict.fromkeys([*(canonical[worker] for worker in workers), *office]))
 
 
 def agent_order(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -> list[str]:
@@ -410,10 +441,7 @@ def agent_order(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -
         the remaining office holders by name, UNASSIGNED last whatever the
         stored order says.
     """
-    office = ordered({claim["address"] or claim["session"] for claim in claims})
-    workers = [row["worker"] for _, row in sorted(tasks.items(), key=pinned) if status_of(row) not in ENDED and isinstance(row.get("worker"), str)]
-    canonical = canonical_agents(workers, [*stored, *office])
-    names = list(dict.fromkeys([*(canonical[worker] for worker in workers), *office]))
+    names = working_agents(tasks, claims, stored)
     known = [name for name in names if ORDER_NAME.fullmatch(name) and name != UNASSIGNED]
     listed = [name for name in dict.fromkeys(stored) if name in known]
     return [*listed, *(name for name in known if name not in listed), *([UNASSIGNED] if UNASSIGNED in names else [])]

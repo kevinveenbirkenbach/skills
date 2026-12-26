@@ -22,8 +22,8 @@ class TestHubGraph(HubCase):
             place = layout["orbit"][name]
             return place["radius"] * math.cos(place["angle"]), place["radius"] * math.sin(place["angle"])
 
-        layout = orbits.affinity(nodes, talk, {}, [], now, str)
-        self.assertEqual(layout, orbits.affinity(nodes, talk, {}, [], now, str))
+        layout = orbits.affinity(nodes, orbits.Contacts(talk, {}, []), now, str)
+        self.assertEqual(layout, orbits.affinity(nodes, orbits.Contacts(talk, {}, []), now, str))
         self.assertEqual(set(layout["order"]), {"Maintainer", "Alpha", "Beta", "Gamma"})
         self.assertLess(math.dist(spot(layout, "Alpha"), spot(layout, "Beta")), math.dist(spot(layout, "Alpha"), spot(layout, "Gamma")))
         self.assertLess(math.dist(spot(layout, "Alpha"), spot(layout, "Beta")), math.dist(spot(layout, "Beta"), spot(layout, "Gamma")))
@@ -31,9 +31,9 @@ class TestHubGraph(HubCase):
         self.assertEqual(layout["orbit"]["Gamma"]["radius"], orbits.OUTER)
         old = [{**row, "ts": now - 86400} for row in talk]
         fresh = [{"ts": now - 60, "source": "Gamma", "targets": ["Beta"], "class": "direct", "text": "x"}] * 3
-        later = orbits.affinity(nodes, old + fresh, {}, [], now, str)
+        later = orbits.affinity(nodes, orbits.Contacts(old + fresh, {}, []), now, str)
         self.assertLess(math.dist(spot(later, "Beta"), spot(later, "Gamma")), math.dist(spot(later, "Alpha"), spot(later, "Beta")))
-        shared = orbits.affinity(nodes, [], {"work/x": {"status": "running", "worker": "Alpha", "roles": {"Gamma": "C"}}}, [], now, str)
+        shared = orbits.affinity(nodes, orbits.Contacts([], {"work/x": {"status": "running", "worker": "Alpha", "roles": {"Gamma": "C"}}}, []), now, str)
         self.assertLess(math.dist(spot(shared, "Alpha"), spot(shared, "Gamma")), math.dist(spot(shared, "Alpha"), spot(shared, "Beta")))
         self.assertIn("layout", self.snapshot()["graph"])
 

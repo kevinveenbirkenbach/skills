@@ -126,10 +126,73 @@ def assist_prompt(words: list[dict], picks: list[str], context: dict, message: s
     return f"{INSTRUCTION}\n{json.dumps(shown, separators=(',', ':'), ensure_ascii=False)}\n"
 
 
-def reply_of(output: str, words: list[dict], offered: list[dict]) -> dict:
+def answered(output: str) -> tuple[str, int | None]:
     """Args:
         output: what the harness printed; Claude Code's JSON envelope keeps
             the text under result and the token usage under usage.
+
+    Returns:
+        (text, tokens): the assistant's text and the reported input plus
+        output tokens, None for an output without an envelope or usage.
+    """
+    try:
+        envelope = json.loads(output)
+    except ValueError:
+        return output, None
+    if not isinstance(envelope, dict) or not isinstance(envelope.get("result"), str):
+        return output, None
+    usage = envelope.get("usage") if isinstance(envelope.get("usage"), dict) else {}
+    counted = [usage.get(key) for key in ("input_tokens", "output_tokens") if isinstance(usage.get(key), int)]
+    return envelope["result"], sum(counted) if counted else None
+
+
+def answer_in(text: str) -> dict | None:
+    """Returns:
+        The {picks, reason} JSON object in the assistant's text, None when
+        it holds none.
+    """
+    found = REPLY.search(text)
+    try:
+        answer = json.loads(found[0]) if found else None
+    except ValueError:
+        return None
+    shaped = isinstance(answer, dict) and isinstance(answer.get("picks"), (list, str)) and isinstance(answer.get("reason"), str)
+    return answer if shaped else None
+
+
+def taken(word: dict, pick: object) -> str | None:
+    """Returns:
+        pick as the rule takes it for word, path as path:<directory>, or
+        None for a class the word does not take.
+    """
+    name = pick.split(":", 1)[0] if isinstance(pick, str) else ""
+    if name not in word["classes"]:
+        return None
+    return f"path:{word['directory']}" if name == "path" else name
+
+
+def safe_picks(answer: dict, words: list[dict], offered: list[dict]) -> tuple[list[str] | str | None, str]:
+    """Returns:
+        (picks, problem) as reply_of() gives them for one answer_in().
+    """
+    if any(key in answer for key in OWN_PATTERN):
+        return None, "the assistant wrote a pattern of its own; it may only pick the safe classes"
+    picks = answer["picks"]
+    if isinstance(picks, str):
+        known = picks in {f"{readonly.PREFIX}{form['id']}" for form in offered}
+        return (picks, "") if known else (None, f"the assistant proposed {picks[:60]}, which is no safe form for this command")
+    if len(picks) != len(words):
+        return None, f"the assistant gave {len(picks)} picks for {len(words)} words"
+    checked = [taken(word, pick) for word, pick in zip(words, picks, strict=True)]
+    if None in checked:
+        word, pick = words[checked.index(None)], picks[checked.index(None)]
+        return None, f"the assistant picked {str(pick)[:40]} for {word['text'][:40]}, which takes only {', '.join(word['classes'])}"
+    return checked, ""
+
+
+def reply_of(output: str, words: list[dict], offered: list[dict]) -> dict:
+    """Args:
+        output: what the harness printed, as answered() reads it.
         words: the command's word rows {text, classes, directory}.
         offered: the read-only forms the command fits, each with its id.
 
@@ -142,40 +205,23 @@ def reply_of(output: str, words: list[dict], offered: list[dict]) -> dict:
         offered or a class its word does not take lie outside the safe
         classes.
     """
-    text, tokens = output, None
-    try:
-        envelope = json.loads(output)
-    except ValueError:
-        envelope = None
-    if isinstance(envelope, dict) and isinstance(envelope.get("result"), str):
-        text = envelope["result"]
-        usage = envelope.get("usage") if isinstance(envelope.get("usage"), dict) else {}
-        counted = [usage.get(key) for key in ("input_tokens", "output_tokens") if isinstance(usage.get(key), int)]
-        tokens = sum(counted) if counted else None
-    found = REPLY.search(text)
-    try:
-        answer = json.loads(found[0]) if found else None
-    except ValueError:
-        answer = None
-    if not isinstance(answer, dict) or not isinstance(answer.get("picks"), (list, str)) or not isinstance(answer.get("reason"), str):
+    text, tokens = answered(output)
+    answer = answer_in(text)
+    if answer is None:
         return {"picks": None, "reason": "", "tokens": tokens, "problem": "the assistant answered no {picks, reason} JSON"}
-    reason = answer["reason"][:REASON_LIMIT]
-    if any(key in answer for key in OWN_PATTERN):
-        return {"picks": None, "reason": reason, "tokens": tokens, "problem": "the assistant wrote a pattern of its own; it may only pick the safe classes"}
-    picks = answer["picks"]
-    if isinstance(picks, str):
-        if picks not in {f"{readonly.PREFIX}{form['id']}" for form in offered}:
-            return {"picks": None, "reason": reason, "tokens": tokens, "problem": f"the assistant proposed {picks[:60]}, which is no safe form for this command"}
-        return {"picks": picks, "reason": reason, "tokens": tokens, "problem": ""}
-    if len(picks) != len(words):
-        return {"picks": None, "reason": reason, "tokens": tokens, "problem": f"the assistant gave {len(picks)} picks for {len(words)} words"}
-    checked = []
-    for word, pick in zip(words, picks, strict=True):
-        name = pick.split(":", 1)[0] if isinstance(pick, str) else ""
-        if name not in word["classes"]:
-            return {"picks": None, "reason": reason, "tokens": tokens, "problem": f"the assistant picked {str(pick)[:40]} for {word['text'][:40]}, which takes only {', '.join(word['classes'])}"}
-        checked.append(f"path:{word['directory']}" if name == "path" else name)
-    return {"picks": checked, "reason": reason, "tokens": tokens, "problem": ""}
+    picks, problem = safe_picks(answer, words, offered)
+    return {"picks": picks, "reason": answer["reason"][:REASON_LIMIT], "tokens": tokens, "problem": problem}
+
+
+def talk_checked(message: object, history: object) -> None:
+    """Raises:
+        ToolError unless message is text within MESSAGE_LIMIT and history
+        lists earlier {message, reply}.
+    """
+    if not isinstance(message, str) or len(message) > MESSAGE_LIMIT:
+        raise ToolError(f"message must be text of at most {MESSAGE_LIMIT} characters")
+    if not isinstance(history, list) or not all(isinstance(entry, dict) and isinstance(entry.get("message"), str) and isinstance(entry.get("reply"), str) for entry in history):
+        raise ToolError("history must list {message, reply}")
 
 
 class Assisting:
@@ -202,6 +248,17 @@ class Assisting:
         installed = set(self.runner_seen.harnesses)
         return {"harnesses": [{"name": name, "models": entry["models"], "installed": name in installed} for name, entry in configured.items()]}
 
+    def harness_checked(self, harness: object, model: object) -> None:
+        """Raises:
+            ToolError unless harness is configured and installed on the
+            runner host and its review list names model.
+        """
+        configured = self.settings.get()["review"]["harnesses"]
+        if harness not in configured or harness not in self.runner_seen.harnesses:
+            raise ToolError("harness must be configured and installed on the runner host")
+        if not isinstance(model, str) or not MODEL.fullmatch(model) or model not in configured[harness]["models"]:
+            raise ToolError(f"model must be one of the models review.harnesses.{harness} lists")
+
     def assist_rule(self, body: bytes) -> dict:
         """Args:
             body: ASSIST_INPUT: ask, the id of a stored ask; harness and
@@ -220,25 +277,17 @@ class Assisting:
         if ask is None:
             raise Missing(str(payload["ask"])[:40])
         harness, model = payload["harness"], payload["model"]
-        configured = self.settings.get()["review"]["harnesses"]
-        if harness not in configured or harness not in self.runner_seen.harnesses:
-            raise ToolError("harness must be configured and installed on the runner host")
-        if not isinstance(model, str) or not MODEL.fullmatch(model) or model not in configured[harness]["models"]:
-            raise ToolError(f"model must be one of the models review.harnesses.{harness} lists")
+        self.harness_checked(harness, model)
         words = suggester.word_rows(ask["command"])
         offered = readonly.matching(self.settings.get()["readonly"], ask["tool"], ask["command"])
         picks = payload["picks"]
         if readonly.chosen(picks, offered) is None and (not isinstance(picks, list) or len(picks) != len(words) or not all(isinstance(pick, str) for pick in picks)):
             raise ToolError("picks must hold one text per word")
-        message, history = payload["message"], payload["history"]
-        if not isinstance(message, str) or len(message) > MESSAGE_LIMIT:
-            raise ToolError(f"message must be text of at most {MESSAGE_LIMIT} characters")
-        if not isinstance(history, list) or not all(isinstance(entry, dict) and isinstance(entry.get("message"), str) and isinstance(entry.get("reply"), str) for entry in history):
-            raise ToolError("history must list {message, reply}")
+        talk_checked(payload["message"], payload["history"])
         asks = self.kind_records("ask")
         count = self.suggest_rule(json.dumps({"ask": payload["ask"], "picks": picks, "tool": None, "scope": None, "agents": None}).encode())
         context = {"tool": ask["tool"], "cwd": ask["cwd"], "recent": recent_commands(ask["command"], asks), "rules": count["matched"] or 0, "readonly": [readonly.shown(form) for form in offered]}
-        prompt = assist_prompt(words, picks, context, message, history)
+        prompt = assist_prompt(words, picks, context, payload["message"], payload["history"])
         fields = {"kind": KIND, "task": TASK, "harness": harness, "model": model, "prompt": prompt, "ask": payload["ask"], "command": f"{harness} {model}", "directory": "", "sha256": "", "status": "queued", "proof": None}
         job = self.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": True})
         return {"job": job["id"]}

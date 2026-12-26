@@ -15,7 +15,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso
 from kvb_orchestrator import hub, names
-from kvb_orchestrator.graph import graph
+from kvb_orchestrator.graph import Scene, graph
 from kvb_orchestrator.names import PSEUDO, Directory
 from kvb_orchestrator.register import (
     AGENT_ORDER,
@@ -124,7 +124,7 @@ class TestStores(unittest.TestCase):
 
     def test_no_graph_node_keeps_a_pseudo_key_for_a_held_name(self):
         directory = Directory(RENAMED)
-        drawn = graph([], [], renamed(self.REGISTER, directory, 25.0), [], (0.0, 25.0), directory)
+        drawn = graph(Scene([], [], renamed(self.REGISTER, directory, 25.0), [], (0.0, 25.0), directory))
         ids = [node["id"] for node in drawn["nodes"]]
         self.assertIn("s1", ids)
         self.assertFalse([key for key in ids if key in (f"{PSEUDO}WALL-E", f"{PSEUDO}Walle Integrator")])
@@ -132,9 +132,10 @@ class TestStores(unittest.TestCase):
     def test_an_order_naming_an_old_name_another_session_took_lands_on_that_session(self):
         self.order({"agents": ["WALL-E", "Beta"], "sessions": {"WALL-E": "s1"}})
         tasks = {"work/b": {"worker": "Beta", "status": "running"}, "work/w": {"worker": "WALL-E", "status": "running"}}
-        pins = order_pins(["Walle Integrator", "WALL-E", "Beta"], tasks, [], self.council, Directory(TAKEN), 40.0)
+        taken = Directory(TAKEN)
+        pins = order_pins(["Walle Integrator", "WALL-E", "Beta"], tasks, [], self.council, lambda name: taken.find(name, 40.0))
         self.assertEqual(pins, ["--pins", json.dumps({"WALL-E": "s2", "Walle Integrator": "s1"}, sort_keys=True)])
-        self.assertEqual(order_pins(["Beta"], tasks, [], self.council, Directory(TAKEN), 40.0), [])
+        self.assertEqual(order_pins(["Beta"], tasks, [], self.council, lambda name: taken.find(name, 40.0)), [])
 
 
 class TestRasciPin(unittest.TestCase):

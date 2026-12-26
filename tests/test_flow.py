@@ -111,20 +111,20 @@ class TestStore(unittest.TestCase):
 
     def test_the_store_uses_the_shared_sqlite_module_and_refuses_under_its_transaction(self):
         self.assertIsInstance(self.store, sqlitedb.Database)
-        self.store.add("/r", "iam", "store", "host", None, 1.0)
-        self.store.add("/r", "store", "further", "host", None, 2.0)
+        self.store.add(flows.NewEdge("/r", "iam", "store", "host", None, 1.0))
+        self.store.add(flows.NewEdge("/r", "store", "further", "host", None, 2.0))
         for source, target in (("iam", "store"), ("further", "iam"), ("iam", "iam")):
             with self.subTest(source=source, target=target), self.assertRaises(flows.Refused):
-                self.store.add("/r", source, target, "host", None, 3.0)
+                self.store.add(flows.NewEdge("/r", source, target, "host", None, 3.0))
         self.assertEqual([(e["from"], e["to"]) for e in self.store.listed()], [("iam", "store"), ("store", "further")])
 
     def test_a_record_keeps_result_files_and_heads(self):
-        stored = self.store.add("/r", "iam", "store", "host", None, 1.0)
-        self.store.record(stored["id"], "conflict", "why", ["a.txt"], 2, "s t", 5.0)
+        stored = self.store.add(flows.NewEdge("/r", "iam", "store", "host", None, 1.0))
+        self.store.record(flows.Run(stored["id"], "conflict", "why", ["a.txt"], 2, "s t", 5.0))
         self.assertEqual({k: self.store.get(stored["id"])[k] for k in ("result", "reason", "files", "behind", "heads", "last_run")},
                          {"result": "conflict", "reason": "why", "files": ["a.txt"], "behind": 2, "heads": "s t", "last_run": 5.0})
         with self.assertRaises(flows.Refused):
-            self.store.record(stored["id"], "green", "", [], 0, None, 6.0)
+            self.store.record(flows.Run(stored["id"], "green", "", [], 0, None, 6.0))
         self.assertEqual(self.store.remove("/r", "iam", "store")["id"], stored["id"])
         with self.assertRaises(flows.Refused):
             self.store.remove("/r", "iam", "store")
@@ -181,7 +181,7 @@ class FixtureCase(unittest.TestCase):
 
     def link(self, *pairs: tuple[str, str]) -> None:
         for source, target in pairs:
-            self.edges.add(str(self.repo), source, target, "test", None, 1.0)
+            self.edges.add(flows.NewEdge(str(self.repo), source, target, "test", None, 1.0))
 
     def apply(self) -> dict:
         return self.flow.apply(flows, self.edges, self.host, 10.0)
