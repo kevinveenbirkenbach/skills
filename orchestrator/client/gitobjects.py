@@ -220,6 +220,19 @@ def pair_bases(bare: Path, first: str, second: str) -> list[str]:
     return done.stdout.decode("ascii").split()
 
 
+def merge_base(top: Path, first: str, second: str) -> str:
+    """Args:
+        first, second: full commit ids.
+
+    Returns:
+        The commit git merge starts from, in a history that ends where
+        top's repository says it does, so a shallow clone has one too.
+    """
+    with neutral_repo(top, [first, second]) as bare:
+        (bare / "shallow").write_bytes(git(top, ["rev-list", "--max-parents=0", first, second, "--"], None))
+        return git(bare, ["merge-base", first, second], None).decode("ascii").strip()
+
+
 def merge_inputs(bare: Path, parents: list[str]) -> list[str]:
     """Returns:
         parents, their merge bases, and the merge bases of those in turn,

@@ -91,7 +91,7 @@ class TestPermissionHookGit(Isolated):
     def test_the_binding_changes_with_the_staged_tree_and_only_with_it(self):
         pinned = staged_diff.binding(self.repo)
         self.assertEqual(staged_diff.bound_diff(self.repo, pinned, None), staged_diff.review_diff(self.repo, None))
-        (self.repo / "added.txt").write_text("unstaged\n", encoding="utf-8")  # nocheck: clean.embedded-code -- plain text whose file mode the test changes
+        (self.repo / "added.txt").write_text("unstaged\n", encoding="utf-8")
         git(self.repo, "status", "--porcelain")
         self.assertEqual(staged_diff.binding(self.repo), pinned)
         git(self.repo, "add", "added.txt")
@@ -99,11 +99,9 @@ class TestPermissionHookGit(Isolated):
         self.assertNotEqual(content, pinned)
         with self.assertRaises(staged_diff.DiffError):
             staged_diff.bound_diff(self.repo, pinned, None)
-        (self.repo / "added.txt").chmod(0o755)
-        git(self.repo, "add", "added.txt")
+        git(self.repo, "update-index", "--chmod=+x", "added.txt")
         self.assertNotIn(staged_diff.binding(self.repo), (pinned, content))
-        (self.repo / "added.txt").write_text("fresh\n", encoding="utf-8")  # nocheck: clean.embedded-code -- plain text whose file mode the test changes
-        (self.repo / "added.txt").chmod(0o644)
+        (self.repo / "added.txt").write_text("fresh\n", encoding="utf-8")
         git(self.repo, "add", "added.txt")
         self.assertEqual(staged_diff.binding(self.repo), pinned)
 
@@ -260,12 +258,12 @@ class TestHookGitEnvironment(Isolated):
         self.assertEqual((pinned, preview, chosen), (expected, [("added.txt", "A"), ("base.txt", "M")], ALLOW))
         self.assertTrue(seen)
         for argv, env in seen:
-            copy = Path(env.get("GIT_INDEX_FILE", "kvb-pinned-index-/index"))
+            private = "GIT_INDEX_FILE" not in env or Path(env["GIT_INDEX_FILE"]).parent.name.startswith("kvb-pinned-index-")
             self.assertLessEqual(set(env) - {"GIT_INDEX_FILE"}, {*gitobjects.PASSED_ENV, *gitobjects.FIXED_ENV, "TMPDIR"})
             if "--get-regexp" in argv:
                 self.assertEqual(("GIT_CONFIG_GLOBAL" in env, env["HOME"], env["PATH"]), (False, str(staged_diff.ACCOUNT_HOME), gitobjects.TRUSTED_PATH))
                 continue
-            self.assertEqual((env["GIT_CONFIG_GLOBAL"], env["PATH"], copy.parent.name.startswith("kvb-pinned-index-")), (os.devnull, gitobjects.TRUSTED_PATH, True))
+            self.assertEqual((env["GIT_CONFIG_GLOBAL"], env["PATH"], private), (os.devnull, gitobjects.TRUSTED_PATH, True))
 
 
 class TestPasskeyOpenssl(Scratch):

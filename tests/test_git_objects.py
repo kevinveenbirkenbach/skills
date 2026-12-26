@@ -128,6 +128,17 @@ class TestCheckedCopy(MergeFixture):
             self.assertEqual(len(gitobjects.pair_bases(bare, first, second)), 2)
             self.assertEqual(gitobjects.remerged(self.repo, bare, [first, second]), made.stdout.split("\n", 1)[0])
 
+    def test_a_shallow_clone_previews_a_merge_as_git_does(self):
+        for name in ("one", "two"):
+            git(self.repo, "branch", name, self.commit_tree([self.main], name, name))
+        clones = {depth: self.root / f"cut{depth}" for depth in ("1", "2")}
+        for depth, cut in clones.items():
+            git(self.root, "clone", "-q", "--depth", depth, "--no-single-branch", "--branch", "one", f"file://{self.repo}", str(cut))
+        target = git(self.repo, "rev-parse", "two").strip()
+        self.assertEqual(staged_diff.merge_preview(clones["2"], target, None)["base"], self.main)
+        with self.assertRaises(staged_diff.DiffError):
+            staged_diff.merge_preview(clones["1"], target, None)
+
     def test_the_copy_leaves_nothing_behind(self):
         with gitobjects.neutral_repo(self.repo, [self.main]) as bare:
             self.assertTrue(Path(bare, "objects").is_dir())

@@ -86,6 +86,12 @@ class TestNothingInTheSharedFolder(ScratchCase):
             self.assertEqual(assistant.run({"harness": "claude-code", "model": "haiku", "prompt": "hello"}, reports.append), 0)
         self.assertEqual(reports[0]["output"], "hello")
 
+    def test_a_harness_without_its_folder_reports_that_it_did_not_start(self):
+        reports = []
+        with mock.patch.object(assistant, "scratch_root", side_effect=OSError(errno.ENOSPC, "disk full")):
+            self.assertEqual(assistant.run({"harness": "claude-code", "model": "haiku", "prompt": "hello"}, reports.append), 127)
+        self.assertEqual([(report["code"], "disk full" in report["output"]) for report in reports], [(127, True)])
+
 
 if __name__ == "__main__":
     main()

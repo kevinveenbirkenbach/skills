@@ -145,6 +145,7 @@ from gitobjects import (
     git_env,
     listed,
     listed_tree,
+    merge_base,
     naming,
     neutral_repo,
     proven,
@@ -686,8 +687,7 @@ def merge_preview(cwd: Path, target: str, rules: Path | None) -> dict:
     """
     top = toplevel(cwd)
     head = head_of(top)
-    with neutral_repo(top, [head, target]) as bare:
-        base = git(bare, ["merge-base", head, target], None).decode("ascii").strip()
+    base = merge_base(top, head, target)
     tree = commit_facts(top, target)[0]
     return {"head": head, "base": base, "target": target, "diff": commit_tree_diff(top, tree, [base], rules)[0]}
 
