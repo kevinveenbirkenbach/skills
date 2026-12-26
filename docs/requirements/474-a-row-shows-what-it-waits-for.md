@@ -33,7 +33,7 @@ flowchart TD
     W2 -- "🔴 no" --> W3["📝 Show the words of the row"]
     W2 -- "🟢 yes" --> W4["🔄 The sync of the host counts the jobs"]
     W4 --> W5["🟢 green, 🔵 running, 🔴 red, link and age"]
-    W5 --> W6{"📝 Next line of the row?"}
+    W5 --> W6{"📝 A line that is no waiting line?"}
     W6 -- "🔴 no" --> W4
     W6 -- "🟢 yes" --> W7["▶️ The row shows its output again"]
 ```
@@ -47,7 +47,7 @@ flowchart TD
 - [ ] Two open browsers cause no more requests to GitHub than one.
 - [ ] A line without an address, or with one that is not on github.com, shows its words without a link.
 - [ ] The words of the row are shown as text: markup in them has no effect.
-- [ ] After the next line of the row the numbers are gone.
+- [ ] A repeated waiting line keeps the numbers; after the first other line of the row they are gone.
 
 ### Tests
 

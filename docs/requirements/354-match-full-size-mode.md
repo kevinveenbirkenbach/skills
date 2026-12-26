@@ -95,6 +95,6 @@ flowchart TD
 - E2E:
   - [x] The layout checks above at both viewport sizes, Shift+F at
         1366×768 and 390×844, and the reload.
-  - [x] The whole-width check of decision 7 on a commit card with a
+  - [ ] The whole-width check of decision 7 on a commit card with a
         multi-file diff, at both viewport sizes; it fails on the layout of
         the 2026-12-17 screenshot.

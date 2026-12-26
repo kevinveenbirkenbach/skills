@@ -39,7 +39,8 @@ Operator, 23 December 2026:
 
 1. **The saved state is a package.** With each sign of life
    ([438](438-every-cloud-agent-with-its-sign-of-life.md)) the agent hands in a version with
-   `state: working`: all unfinished work in `commits.patch`, and done, in work and the next
+   `state: working`: all unfinished work in `commits.patch`, committed first on the agent's own
+   branch, new files too, as the patch holds commits only; and done, in work and the next
    steps in `HANDOVER.md`. Another agent can go on from it. No file is new for that.
 2. **The laptop keeps a copy** of the newest version of each topic, so that a lost session
    or a lost store costs at most the work since the last sign.
@@ -223,6 +224,7 @@ One adapter per store and per channel, each with the same three functions: list,
 
 - [ ] A second agent goes on from the newest `working` version of a stopped one without a
       look into its session.
+- [ ] A `working` version made while a file was changed and a new one not yet added holds both.
 - [ ] The newest version of each topic lies on the laptop within five minutes.
 - [ ] The first text of every order holds the four rules, within the 6144 bytes.
 

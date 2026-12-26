@@ -26,7 +26,7 @@ class TestE2eShards(unittest.TestCase):
         (step,) = job["steps"]
         for result, passed in (("success", True), ("failure", False), ("cancelled", False), ("skipped", False), ("", False)):
             with self.subTest(result=result):
-                ran = subprocess.run(["bash", "-e", "-c", step["run"]], env={"PATH": os.defpath, "RESULT": result}, timeout=60, check=False)
+                ran = subprocess.run(["bash", "-e", "-c", step["run"]], env={"PATH": os.environ["PATH"], "RESULT": result}, timeout=60, check=False)
                 self.assertEqual(ran.returncode == 0, passed)
 
     def specs(self, shard: str) -> list[str]:
