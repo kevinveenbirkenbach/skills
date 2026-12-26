@@ -9,8 +9,8 @@ SCORES = "scores.jsonl"
 LABELS = "kvb-check-score/labels.json"
 FILE_LIMIT = 64 << 20
 VARIATION = "️"
-VALUE = r"([0-9]+(?:\.[0-9]+)?(?:\s*%|:[0-9]+(?:\.[0-9]+)?)?|–|-|new)(?![0-9.])"
-CHIP_EXTRAS = ("legal", "architecture", "value")
+VALUE = r"([0-9]+(?:\.[0-9]+)?(?:\s*%|:[0-9]+(?:\.[0-9]+)?)?|–|-|new)(?![0-9.]|-\w)"
+CHIP_EXTRAS = ("legal", "architecture", "ux", "branch", "history", "value")
 
 
 def checked(labels: object) -> dict | None:

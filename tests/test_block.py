@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import shlex
 import shutil
@@ -22,6 +23,7 @@ FAKES = {
     "measure": "kvb-check-efficiency",
     "security": "kvb-check-security",
     "gate": "kvb-check-gate",
+    "aware": "kvb-git-merge-fix",
 }
 FAKE = """import os, pathlib, sys
 stem = pathlib.Path(sys.argv[0]).stem.upper()
@@ -38,6 +40,8 @@ OUTPUTS = {
     "SECURITY": "🛡️ security 100 % critical 0 (medusa: 0 findings in 2 files)\n",
     "GATE": "green\ttest\t/tmp/gate-test.log\t2026-11-25T10:00\t-\ngate: green\n",
 }
+AWARE = {"branch": 35, "branch_match": "similar-path: a.py on other", "branch_ref": "other", "branch_path": "a.py", "history": 100, "history_match": "", "history_sha": "", "history_why": ""}
+REPORT = '{"legal": 100, "legal_blockers": 0, "architecture": 95, "ux": 90}'
 FIGURES = ["--fix", "95", "--break", "2"]
 
 
@@ -167,6 +171,41 @@ class TestQualityScore(BlockCase):
         values = f"{' '.join(FIGURES)} --efficiency - --speed - --security 100 --critical 0 --legal ~100 --legal-blockers 0 --architecture 95"
         self.assertEqual(self.calls()[-3:], ["QUALITY check --staged --json",f"SCORE {values} --commit-table {self.repo}", f"SCORE {values} --message-block"])
         self.assertNotIn("unscored", done.stderr)
+
+    def know(self, *extras: str) -> None:
+        labels = self.tmp / ".claude" / "skills" / "kvb-quality-score" / "labels.json"
+        labels.write_text(json.dumps({"extras": dict.fromkeys(extras)}), encoding="utf-8")
+
+    def scored(self) -> str:
+        return next(call for call in self.calls() if call.startswith("SCORE"))
+
+    def test_a_quality_that_knows_them_gets_ux_branch_and_history_with_the_match(self):
+        self.install_quality(REPORT)
+        self.know("ux", "branch", "history")
+        self.run_block(*FIGURES, "--subject", "fix: a", AWARE=json.dumps(AWARE))
+        self.assertIn(f"AWARE score --repo {self.repo} --json --subject fix: a", self.calls())
+        self.assertIn("--architecture 95 --ux 90 --branch 35 --history 100 --branch-match other:a.py --commit-table", self.scored())
+
+    def test_a_match_in_another_worktree_shows_no_folder_of_this_host(self):
+        self.install_quality(REPORT)
+        self.know("branch", "history")
+        self.run_block(*FIGURES, AWARE=json.dumps({**AWARE, "branch_ref": "", "branch_path": "/srv/other/tree:src/a.py"}))
+        self.assertIn("--branch-match worktree:src/a.py", self.scored())
+        self.assertNotIn("/srv/other", self.scored())
+
+    def test_an_older_quality_gets_no_flag_it_does_not_know(self):
+        self.install_quality(REPORT)
+        self.know("legal", "architecture")
+        self.run_block(*FIGURES, AWARE=json.dumps(AWARE))
+        self.assertIn("--architecture 95 --commit-table", self.scored())
+        self.assertFalse(any(call.startswith("AWARE") for call in self.calls()))
+
+    def test_a_failed_aware_is_named_and_leaves_both_fields_out(self):
+        self.install_quality(REPORT)
+        self.know("ux", "branch", "history")
+        done = self.run_block(*FIGURES, AWARE_ERR="aware: no score\n", AWARE_CODE="2")
+        self.assertIn("block: branch and history unscored: aware.py exited 2: aware: no score", done.stderr)
+        self.assertIn("--ux 90 --commit-table", self.scored())
 
     def test_without_quality_or_with_a_report_lacking_a_value_the_own_score_runs_and_says_so(self):
         for name, report in (("missing", None), ("no architecture", '{"legal": 100, "legal_blockers": 0}')):

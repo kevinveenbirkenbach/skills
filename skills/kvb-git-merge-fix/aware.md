@@ -15,6 +15,7 @@ It prints 🌿 Branch and 📜 History, 0 to 100 each, with the worst match:
 the same patch elsewhere (twin), a similar new file or path, similar content,
 a file in an open pull request, a revert or re-apply, a re-add of a deleted
 file, churn, a repeated subject. Below 80 is a stop for the caller
-(kvb-git-commit-next step 2). `--json` prints `branch`, `branch_match`,
+(kvb-git-commit-next step 2); `kvb-check-branch` and `kvb-check-history` say how
+to judge a match. `--json` prints `branch`, `branch_match`,
 `history`, `history_match` and every match. The pull request lists are cached
 for 15 minutes; `--offline` skips them.

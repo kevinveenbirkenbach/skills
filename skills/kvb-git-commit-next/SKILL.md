@@ -14,9 +14,9 @@ description: >
    here: never cherry-pick or merge, never touch the staging index or the
    tree.
 2. 🌿 Branch or 📜 History below 80, or a similar fix on another branch, is
-   a stop: run the kvb-think-dialectic
-   skill on the two candidates (staged version as thesis, foreign commit as
-   antithesis) until one survives, then present sha, branch, both diff stats, the
+   a stop: judge the match by the kvb-check-branch or kvb-check-history
+   skill, then run the kvb-think-dialectic skill on the two candidates
+   (staged version as thesis, foreign commit as antithesis) until one survives, then present sha, branch, both diff stats, the
    verdict and the recommended move (keep staged / take theirs / combine).
    Wait for the operator's decision; do not commit.
 3. Nothing similar found, or the operator picked the staged version: run the

@@ -96,6 +96,15 @@ class TestChips(unittest.TestCase):
         self.assertEqual([chip["id"] for chip in scores.metric_chips(OLD, self.labels(), True)], [key for key in ORDER if key not in ("legal", "architecture")])
 
 
+    def test_the_fields_of_a_quality_block_follow_architecture_and_a_branch_name_is_no_value(self):
+        for name in ("feature/one", "351-fix", "new-page"):
+            with self.subTest(branch=name):
+                self.assertEqual(scores.metric_chips(f"🌿 Branch: {name}", self.labels(), True), [])
+        block = "🌿 Branch: 351-fix\n🎯 Fix: 95 %\n🏛️ Architecture: 97 %\n✨ UX: 90 %\n🌿 Branch: 35 % ¹\n📜 History: –\n🏆 Score: 80"
+        found = [(chip["id"], chip["value"]) for chip in scores.metric_chips(block, self.labels(), True)]
+        self.assertEqual(found, [("fix", "95 %"), ("architecture", "97 %"), ("ux", "90 %"), ("branch", "35 %"), ("history", "–"), ("score", "80")])
+
+
 class TestCount(MatchCase):
     def test_the_tasks_badge_counts_exactly_the_open_match_cards(self):
         self.claim("s1", "Skills session")

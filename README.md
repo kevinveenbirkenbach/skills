@@ -88,6 +88,9 @@ flowchart LR
   check --> check_efficiency[kvb-check-efficiency]
   check --> check_ansible[kvb-check-ansible]
   check --> check_leaks[kvb-check-leaks]
+  check --> check_branch[kvb-check-branch]
+  check --> check_history[kvb-check-history]
+  check --> check_ux[kvb-check-ux]
   check --> check_score[kvb-check-score]
   org --> org_organize[kvb-org-organize]
   org --> org_swarm[kvb-org-swarm]
@@ -216,6 +219,9 @@ flowchart LR
     gate[kvb-check-gate]
     efficiency[kvb-check-efficiency]
     check_ansible[kvb-check-ansible]
+    branch_aware[kvb-check-branch]
+    history_aware[kvb-check-history]
+    ux[kvb-check-ux]
     score[kvb-check-score]
   end
   subgraph cat_org [org]
@@ -280,6 +286,10 @@ flowchart LR
   commit_next --> commit_no_verify
   commit_next --> explain
   commit_next --> dialectic
+  commit_next --> branch_aware
+  commit_next --> history_aware
+  branch_aware --> merge_fix
+  history_aware --> merge_fix
   issue_close --> confidence
   issue_solve --> issue_close
   issue_solve --> funnel
@@ -305,6 +315,8 @@ flowchart LR
   score --> confidence
   score --> break_risk
   score --> efficiency
+  score --> merge_fix
+  score -. judged part .-> ux
   efficiency -. heavy commands .-> queue
   git_push --> code_review
   code_review --> medusa

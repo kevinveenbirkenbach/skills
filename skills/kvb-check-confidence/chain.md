@@ -20,8 +20,16 @@ The rules below bind every skill of the commit chain that points here:
 | 💸 | tokens, `--efficiency` | `tokens.py` (skills) or `measure.py` (code) of `kvb-check-efficiency` |
 | ⏱️ | velocity, `--speed` | `measure.py`, see `kvb-check-efficiency` |
 | 🛡️ | security, critical count | `security.py` of `kvb-check-security`; `~<n>` from a review by hand |
+| ⚖️ | legal, blocker count | `quality check --json`; what no rule sees: `kvb-check-legal` |
+| 🏛️ | architecture | `quality check --json`; what no rule sees: `kvb-check-principles` |
+| ✨ | UX | `ux.py` of `kvb-check-ux`; `~<n>` with judged findings |
+| 🌿 | branch | `aware.py score` of `kvb-git-merge-fix`, its match judged by `kvb-check-branch` |
+| 📜 | history | the same call, its match judged by `kvb-check-history` |
 | 💰 | cost:value quotient, tables and message block only | 💰 line of `tokens.py` (skills) of `kvb-check-efficiency` |
 | 🏆 | score | `score.py` of `kvb-check-score` |
+
+⚖️ 🏛️ ✨ 🌿 📜 show only in the block of Quality's `kvb-quality-score`, which
+`block.py` uses once Quality is installed.
 
 Velocity comes from the same `kvb-check-efficiency` run as tokens. Outside
 a commit, `kvb-check-confidence` passes them with both numbers to
