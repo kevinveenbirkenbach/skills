@@ -7,11 +7,11 @@ import shlex
 from .errors import Conflict, ToolError
 from .fields import decode
 from .foldreasons import PAYLOAD_REASONS
-from .signed import client_module, signing, verifier
+from .signed import client_module, segments, signing, verifier
 
 filemarks = client_module("filemarks", {})
 sandbox_paths = client_module("sandbox_paths", {})
-shown_files = client_module("shown_files", {"filemarks": filemarks, "sandbox_paths": sandbox_paths, "signing": signing, "verifier": verifier})
+shown_files = client_module("shown_files", {"filemarks": filemarks, "sandbox_paths": sandbox_paths, "shell_segments": segments, "signing": signing, "verifier": verifier})
 
 SHAPE = {"path": str, "state": str, "reason": str, "why": str, "mark": str, "size": int, "content": str}
 MARK = re.compile(r"absent|folder|device|unreadable|pipe|closed|(?:sha256|inode) [0-9a-f]{64}")

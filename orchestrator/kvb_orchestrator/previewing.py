@@ -126,20 +126,27 @@ class Previewing:
         """
         return self.preview_of(row) is None and self.files_of(row) is None and row["directory"].startswith("/")
 
-    def signed_files(self, item: dict) -> dict | None:
+    def signed_evidence(self, item: dict) -> dict | None:
         """Args:
-            item: a release's operator item whose payload_holds().
+            item: a release's operator item.
 
         Returns:
-            The command its Match card showed and shown_files.bound() of the
-            files it listed, for the runner to compare again before the
-            command starts; None for a row released without its card or by
-            a merge preview.
+            What its job carries for the runner to compare again: head, the
+            HEAD a merge preview showed, and shown, the command its Match
+            card showed with shown_files.bound() of the files it listed;
+            neither for a row released without its card. None once the hub
+            holds nothing whose hash is the signed one.
         """
-        row = next((row for row in self.open_rows() if row["task"] == item["id"]), None)
-        if not item.get("bound") or row is None or self.preview_of(row) is not None:
+        if not item.get("bound"):
+            return {"head": "", "shown": None}
+        row = next((row for row in operator_rows(read_register(self.council / REGISTER)) if row["task"] == item["id"]), None)
+        if row is None:
             return None
-        return {"command": row["command"], "files": shown_files.bound(self.card_files(row))}
+        signed = {bound["hash"] for bound in item["bound"]}
+        preview, files = self.preview_of(row), self.card_files(row)
+        if preview is not None and signed == {merge_hash(row, preview)}:
+            return {"head": preview["head"], "shown": None}
+        return {"head": "", "shown": {"command": row["command"], "files": shown_files.bound(files)}} if signed == {listing_hash(row, files)} else None
 
     def unsealed(self, review: dict, seen: dict) -> bool:
         """Returns:
@@ -367,7 +374,3 @@ class Previewing:
         self.merge_previews.remove(card_id(task))
         self.merge_previews.insert(card_id(task), record)
         return {"id": card_id(task), "head": record["head"]}
-
-    def previewed_head(self, task: str, command: str) -> str:
-        found = self.merge_previews.get(card_id(task))
-        return found["head"] if found is not None and found["command"] == command and "diff" in found else ""

@@ -18,9 +18,11 @@ import json
 import os
 import re
 import shlex
+from pathlib import Path
 
 import filemarks
 import sandbox_paths
+import shell_segments
 import signing
 import verifier
 
@@ -68,6 +70,10 @@ UNSAID = "refused: the hub does not say whether a card listed files for this row
 MISSHAPEN = "refused: the job lists the card's files in no readable shape"
 UNLISTED = "refused: the command names {}, which its card did not list"
 TOO_MANY = "refused: the command names more files than a row can compare"
+VEILED = "a variable stands before git, so no card can preview this merge or commit-tree and the row will not start; use --no-edit or -m instead of an editor and remove the variable"
+UNPREVIEWED = "refused: the card of this merge showed no preview of it; add the row again and approve it once its card shows the merge"
+PREVIEWED = ("merge", "commit-tree")
+OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
 def split(command: str) -> list[str]:
@@ -311,15 +317,35 @@ def unisolated(command: str) -> bool:
     return first.endswith(".py") or (os.path.basename(first).startswith("python") and not any("I" in flag for flag in flags))
 
 
+def veiled(command: str, directory: str) -> bool:
+    """Returns:
+        Whether a variable before git is all that keeps
+        shell_segments.git_words() from a merge or commit-tree of a full
+        object id, so its card lists files and binds no HEAD.
+    """
+    if shell_segments.git_words(command, directory) is not None:
+        return False
+    try:
+        every = shlex.split(command)
+    except ValueError:
+        return False
+    _, words = shell_segments.launched(Path(directory), [re.sub("^GIT_", "X", word) for word in every])
+    found = shell_segments.git_words(shlex.join(words), directory)
+    return found is not None and found[1][0] in PREVIEWED and any(map(OBJECT_ID.fullmatch, found[1]))
+
+
 def note_of(command: str, directory: str, entries: list[dict]) -> str:
     """Args:
         entries: entry_of() the files the card lists.
 
     Returns:
-        CROWDED when refusal() will find too many names, NOTE when the
-        command is not told(), is unisolated() or no file lies where its
-        script should, "" otherwise.
+        VEILED for a veiled() command, CROWDED when refusal() will find
+        too many names, NOTE when the command is not told(), is
+        unisolated() or no file lies where its script should, ""
+        otherwise.
     """
+    if veiled(command, directory):
+        return VEILED
     here = [{"path": directory, "state": REFUSED, "reason": "", "mark": filemarks.FOLDER}]
     if crowded({"command": command, "directory": directory, "shown": {"files": bound([*here, *entries])}}):
         return CROWDED
@@ -398,7 +424,7 @@ def unlisted(job: dict) -> str | None:
     return next((path for path in found if path not in known and filemarks.mark_of(path, False) not in filemarks.NOTHING), None)
 
 
-def refusal(job: dict) -> str | None:
+def unsigned(job: dict) -> str | None:
     """Args:
         job: a claimed operator command whose proof verifier.check() took;
             shown holds the command its Match card showed, which differs
@@ -406,10 +432,9 @@ def refusal(job: dict) -> str | None:
             it listed, or is null when no card listed any.
 
     Returns:
-        Why it must not start: the hub, older than the runner, does not
-        say what the card showed, the signature names another list, the
-        command names a file the list lacks or too many of them, or one of
-        them changed; None otherwise.
+        Why its list counts for nothing: the hub, older than the runner,
+        does not say what the card showed, or the signature names another
+        list; None for a signed list and for null.
     """
     if "shown" not in job:
         return UNSAID
@@ -419,8 +444,21 @@ def refusal(job: dict) -> str | None:
     if not well_formed(shown):
         return MISSHAPEN
     item = signing.match_item(f"operator:{job['task']}", payload_hash(shown["command"], job["directory"], shown["files"]))
-    if not verifier.listed(job.get("proof"), item):
-        return UNSIGNED
+    return None if verifier.listed(job.get("proof"), item) else UNSIGNED
+
+
+def refusal(job: dict) -> str | None:
+    """Args:
+        job: as unsigned() takes it.
+
+    Returns:
+        Why it must not start: it is unsigned() or veiled(), the command
+        names a file the list lacks or too many of them, or one of them
+        changed; None otherwise.
+    """
+    reason = unsigned(job) or (f"refused: {VEILED}" if veiled(job["command"], job["directory"]) else None)
+    if reason is not None or job["shown"] is None:
+        return reason
     extra = unlisted(job)
     if extra is not None:
         return UNLISTED.format(repr(extra))

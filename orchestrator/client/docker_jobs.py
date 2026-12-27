@@ -11,14 +11,18 @@
     whose signature binds that repository, worktree, branch and tree.
     refusal() refuses before any Docker call; run() checks the tree out into
     the runner's own workspace (docker_workspace.checkout()), checks the
-    compose config against Quality's policy (docker_policy), waits for the
-    queue slot the hub holds for it in the operator's council (admission(),
-    requirement 284) and only then hands the argv to the runner's execute()
-    under a Lease, which stops it once the grant is gone.
+    compose config against Quality's policy (docker_policy) and the files
+    the argv names outside of the checkout against the signed card
+    (outside()), waits for the queue slot the hub holds for it in the
+    operator's council (admission(), requirement 284), checks those files
+    again and only then hands the argv to the runner's execute() under a
+    Lease, which stops it once the grant is gone.
 """
 
 from __future__ import annotations
 
+import csv
+import itertools
 import os
 import re
 import shlex
@@ -31,6 +35,8 @@ from typing import NamedTuple
 import docker_policy
 import docker_status
 import docker_workspace
+import filemarks
+import shown_files
 import signing
 import verifier
 
@@ -56,6 +62,16 @@ ENDED = "ended"
 WAITING = ("asked", "held")
 BEAT = 2.0
 LOST_SECONDS = 30.0
+HIDDEN = (filemarks.UNREADABLE, filemarks.CLOSED)
+UNSEEN = (filemarks.ABSENT, *HIDDEN)
+NO_FILE = frozenset((*filemarks.NOTHING, *UNSEEN))
+VOLUME = re.compile(r"(?:-[ditqPT]*v=?|--volume=)\$?([^:]+):(?!:).*")
+MOUNT = re.compile(r"--mount=(.+)")
+SOURCE = re.compile(r"(?i)(?:source|src|volume-opt=device)=\$?(.+)")
+DEVICE = re.compile(r"(?:-o=?|--opt=)device=\$?(.+)")
+OWN = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/[0-9]+)|/proc/(?:self|thread-self)/fd/[0-9]+")
+CONTROL = re.compile(r"[\x00-\x1f\x7f]")
+UNMOUNTED = f"{REFUSED}: this runner does not see {{}} as the card showed it, so no container may mount it; put it into the repository or into a folder both users can read"
 NO_GRANT = 1
 UNADMITTED = "this runner has no admission route to the hub, so no queue slot can grant the job"
 LOST_HUB = f"lost the hub: no answer for {LOST_SECONDS:g} s"
@@ -148,6 +164,17 @@ def options(words: list[str]) -> dict[str, str]:
     return found
 
 
+def plain(argv: list[str]) -> list[str]:
+    """Raises:
+        signing.Refused for a word with a control character, such as a
+        line break, at which sources() would stop reading it.
+    """
+    broken = next(filter(CONTROL.search, argv), None)
+    if broken is not None:
+        raise signing.Refused(f"the Docker job's word {broken!r} holds a control character; use a script of the repository instead")
+    return argv
+
+
 def parse(command: str) -> Spec:
     """Args:
         command: the signed command of a Docker job.
@@ -166,7 +193,7 @@ def parse(command: str) -> Spec:
     if words[:1] != [WORD] or "--" not in words:
         raise signing.Refused(f"a Docker job reads {WORD} <options> -- <argv>")
     split = words.index("--")
-    found, argv = options(words[1:split]), words[split + 1:]
+    found, argv = options(words[1:split]), plain(words[split + 1:])
     missing = [name for name in REQUIRED if name not in found]
     if missing:
         raise signing.Refused(f"no operator-signed tree: the Docker job names no {' and no '.join(missing)}, so nothing binds the tree it would run")
@@ -303,6 +330,88 @@ def admission(job: dict, spec: Spec, docker: Docker, wait: Callable[[float], Non
         wait(BEAT)
 
 
+def beyond(named: list[str], workspace: Path) -> list[str]:
+    """Returns:
+        Each path one of the named may stand for in the workspace that
+        lies outside it, as it is written or once its links are followed,
+        before or after each .. took a folder away, as Docker does it.
+    """
+    top = os.path.realpath(workspace)
+    paths = dict.fromkeys(path for value in named for path in shown_files.joined(value, top))
+    return [path for path in paths if any(os.path.commonpath([top, place]) != top for place in (os.path.normpath(path), os.path.realpath(path), os.path.realpath(os.path.normpath(path))))]
+
+
+def values(words: list[str]) -> list[str]:
+    return [value for word in words for value in shown_files.values_of(word)]
+
+
+def sources(words: list[str]) -> list[str]:
+    """Args:
+        words: shown_files.parts_of() a command.
+
+    Returns:
+        What it hands the Docker daemon as the source of a mount: with -v,
+        --volume or --mount, or as the device of a volume, each option
+        glued to its value, joined by = or before it as a word.
+    """
+    options = [*words, *map("=".join, itertools.pairwise(words))]
+    fields = [field for option in options if (found := MOUNT.fullmatch(option)) for field in next(csv.reader([found[1]]))]
+    matches = (*map(VOLUME.fullmatch, options), *map(DEVICE.fullmatch, options), *map(SOURCE.fullmatch, fields))
+    return [found[1] for found in matches if found]
+
+
+def same(path: str, shown: str | None) -> bool:
+    """Args:
+        shown: the mark the card listed for the path, None for none.
+
+    Returns:
+        Whether this user finds what the card showed, no file where the
+        card showed none either, as for a path of the container, one of
+        the OWN open files of a process, or the runner's own Docker
+        socket in a folder closed to who drew the card.
+    """
+    now = filemarks.mark_of(path, False)
+    if shown is None:
+        return now in (*UNSEEN, filemarks.FOLDER) or (now == filemarks.DEVICE and OWN.fullmatch(path) is not None)
+    return (shown in NO_FILE and now in UNSEEN) or (shown in HIDDEN and filemarks.own_socket(path)) or filemarks.changed([[path, shown]]) is None
+
+
+def mountable(path: str, shown: str | None) -> bool:
+    """Returns:
+        Whether the daemon, which opens the path outside this user's view
+        of /home and /tmp, finds what the card showed: same(), but never
+        for a path the card did not show, that this user cannot see or
+        that holds a .., which the daemon resolves before any link.
+    """
+    now = filemarks.mark_of(path, False)
+    return shown not in (None, filemarks.ABSENT) and os.path.normpath(path) == path and same(path, shown) and (now not in UNSEEN or now == shown == filemarks.UNREADABLE)
+
+
+def outside(job: dict, spec: Spec, workspace: Path) -> str | None:
+    """Args:
+        job: the claimed Docker job, whose card's list is signed.
+        spec: parse() of its command.
+        workspace: the checkout of the signed tree the argv runs in.
+
+    Returns:
+        Why the argv must not run: one of its sources() beyond() the
+        workspace is not mountable(), or another path it names there is
+        not the same() as on the card. None otherwise, and for a job no
+        card listed files for.
+    """
+    if job["shown"] is None:
+        return None
+    listed = {path: mark for path, _, _, mark in job["shown"]["files"]}
+    words = shown_files.parts_of(shlex.join(spec.argv))
+    unmounted = next((path for path in beyond(sources(words), workspace) if not mountable(path, listed.get(path))), None)
+    if unmounted:
+        return UNMOUNTED.format(repr(unmounted))
+    other = next((path for path in beyond(values(words), workspace) if not same(path, listed.get(path))), None)
+    if other:
+        return (filemarks.CHANGED if other in listed else shown_files.UNLISTED).format(repr(other))
+    return None
+
+
 def stop_containers(job_id: str, docker: Docker, env: dict[str, str]) -> list[str]:
     """Returns:
         The ids of the job's running containers (docker_status.sample()),
@@ -328,8 +437,9 @@ def run(job: dict, docker: Docker, report: Callable[[dict], object], execute: Ca
         slot, reported through a Lease; once the Lease ended, the job's
         containers are stopped (stop_containers()). None after a refusal
         reported to the hub: the checkout failed or its tree is not the
-        signed one, the compose config cannot be read, or an entry breaks
-        Quality's policy, which the refusal names; None too after a failure
+        signed one, the compose config cannot be read, an entry breaks
+        Quality's policy, which the refusal names, or outside() refuses,
+        before the wait or after it; None too after a failure
         reported with NO_GRANT and the reason when no grant came, and no
         container started.
     """
@@ -341,12 +451,17 @@ def run(job: dict, docker: Docker, report: Callable[[dict], object], execute: Ca
         problem = docker_policy.config_problem(docker_policy.compose_config(workspace, docker.docker, env), policy, workspace)
     except (signing.Refused, OSError) as error:
         problem = str(error)
-    if problem:
-        report({"output": f"{REFUSED}: {problem}", "code": None, "refused": True})
+    refused = f"{REFUSED}: {problem}" if problem else outside(job, spec, workspace)
+    if refused:
+        report({"output": refused, "code": None, "refused": True})
         return None
     denied = admission(job, spec, docker)
     if denied:
         report({"output": f"{FAILED}: {denied}; the rootless runner started no container for it (requirement 284)", "code": NO_GRANT, "refused": False})
+        return None
+    late = outside(job, spec, workspace)
+    if late:
+        report({"output": late, "code": None, "refused": True})
         return None
     lease = Lease(report)
     code = execute({**job, "command": shlex.join(spec.argv), "directory": str(workspace)}, lease)

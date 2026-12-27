@@ -800,12 +800,12 @@ def moved(job: dict) -> str | None:
             Match card previewed the merge against.
 
     Returns:
-        Why a git merge (staged_diff.merge_of) must not run because HEAD is
-        no longer that commit or cannot be read; None otherwise.
+        Why a git merge (staged_diff.merge_of) must not run: its card listed
+        files instead, or HEAD moved or cannot be read; None otherwise.
     """
-    found = staged_diff.merge_of(job["command"], job["directory"]) if job.get("head") else None
-    if found is None:
-        return None
+    found = staged_diff.merge_of(job["command"], job["directory"])
+    if found is None or not job.get("head"):
+        return shown_files.UNPREVIEWED if found is not None and job.get("shown") else None
     try:
         head = staged_diff.head_of(found[0])
     except PREVIEW_FAILURES as error:
@@ -1666,12 +1666,12 @@ def sender(base: str, job_id: str) -> Callable[[dict], dict]:
 
 def changed_since(claimed: dict, docker: docker_jobs.Docker | None) -> str | None:
     """Returns:
-        shown_files.refusal() of a claimed operator command; None for every
-        other kind and for a Docker job, whose commit and tree
-        docker_jobs.refusal() checked and whose runner cannot look at the
-        operator's folders.
+        shown_files.refusal() of a claimed operator command; of a Docker
+        job only shown_files.unsigned(), as docker_jobs.run() compares the
+        files outside its checkout; None for every other kind.
     """
-    return None if claimed.get("kind") or docker is not None else shown_files.refusal(claimed)
+    checked = shown_files.refusal if docker is None else shown_files.unsigned
+    return None if claimed.get("kind") else checked(claimed)
 
 
 def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forge) -> str | None:

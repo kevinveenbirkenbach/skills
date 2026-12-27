@@ -288,10 +288,9 @@ class Approving:
                 return self.hand_over(item, proof)
             if item["label"]:
                 return self.answer_row(item, proof)
-            if not all(self.payload_holds(bound) for bound in item.get("bound", [])):
+            if (evidence := self.signed_evidence(item)) is None:
                 return "refused: a payload file changed since the release"
-            shown = {**item, "shown": self.signed_files(item)}
-            return repicked(item, self.council, self.scripts) or self.queue_job(shown, proof)
+            return repicked(item, self.council, self.scripts) or self.queue_job({**item, **evidence}, proof)
         if item["kind"] == "ask":
             if (record := self.asks.get(item["id"])) is None or ask_state(record, time.time())["status"] == "expired":
                 return "expired"

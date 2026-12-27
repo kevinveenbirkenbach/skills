@@ -48,27 +48,32 @@ def identity(info: os.stat_result) -> str:
     return IDENTITY + hashlib.sha256(json.dumps([info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]).encode()).hexdigest()
 
 
-def kept(folder: str) -> bool:
-    """Returns:
-        Whether only KEEPERS can put another entry at the folder's place or
-        into it; false for one that cannot be looked at.
+def kept(folder: str, sticky: bool) -> bool:
+    """Args:
+        sticky: whether others may add entries of their own to it, as in
+            /tmp, since the entry that matters there belongs to KEEPERS.
+
+    Returns:
+        Whether only KEEPERS can put another entry at the folder's place or,
+        but for sticky, into it; false for one that cannot be looked at.
     """
     try:
         info = os.lstat(folder)
     except OSError:
         return False
-    return info.st_uid in KEEPERS and (info.st_mode & stat.S_ISVTX != 0 or info.st_mode & OTHERS_WRITE == 0)
+    return info.st_uid in KEEPERS and (info.st_mode & OTHERS_WRITE == 0 or (sticky and info.st_mode & stat.S_ISVTX != 0))
 
 
 def shut(path: str) -> bool:
     """Returns:
-        Whether a folder above the path keeps this program out and it and
-        every folder above it is kept(); false when no folder does, so
-        something else hides the path, such as a link that leads to itself.
+        Whether a folder above the path keeps this program out, only
+        KEEPERS write into it and every folder above it is kept(); false
+        when no folder does, so something else hides the path, such as a
+        link that leads to itself.
     """
     folders = [str(folder) for folder in reversed(Path(path).parents)]
     closed = next((place for place, folder in enumerate(folders) if not os.access(folder, os.X_OK)), None)
-    return closed is not None and all(map(kept, folders[: closed + 1]))
+    return closed is not None and all(kept(folder, place < closed) for place, folder in enumerate(folders[: closed + 1]))
 
 
 def hidden(path: str) -> str:
@@ -134,6 +139,14 @@ def mark_of(path: str, whole: bool) -> str:
     if stat.S_ISREG(info.st_mode):
         return file_mark(path, info) if whole else identity(info)
     return other(info)
+
+
+def own_socket(path: str) -> bool:
+    try:
+        info = os.stat(path)
+    except (OSError, ValueError):
+        return False
+    return stat.S_ISSOCK(info.st_mode) and info.st_uid == os.geteuid()
 
 
 def is_file(mark: str) -> bool:

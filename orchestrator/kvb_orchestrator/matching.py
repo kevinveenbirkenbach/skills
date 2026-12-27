@@ -483,11 +483,6 @@ class Matching:
             raise Conflict({"id": row["task"], "status": "stale"})
         return [signing.match_item(f"operator:{row['task']}", shown)]
 
-    def payload_holds(self, bound: dict) -> bool:
-        task = bound["id"].removeprefix("operator:")
-        row = next((row for row in operator_rows(read_register(self.council / REGISTER)) if row["task"] == task), None)
-        return row is not None and self.live_payload(row) == bound["hash"]
-
     def match_stale(self, body: bytes) -> dict:
         """Args:
             body: {"id", "tree"}: a pending review and the tree git

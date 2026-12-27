@@ -12,7 +12,7 @@ from unittest import TestCase, main, mock, skipIf
 
 from hub_case import HubCase
 from hub_support import LOGIN_SHELL_STUB, files_read, runner
-from kvb_orchestrator import payloads
+from kvb_orchestrator import payloads, previewing
 from kvb_orchestrator.errors import Conflict, ToolError
 from stubs import stub
 
@@ -250,6 +250,21 @@ class TestRefusal(ShownCase):
             self.base.chmod(0o777)
             self.assertEqual(shown_files.refusal(direct), self.changed(folders[0] / "row.sh"))
 
+    @skipIf(os.geteuid() == 0, "root opens every folder")
+    def test_a_closed_folder_others_write_into_never_starts_though_it_is_sticky(self):
+        folder = self.base / "closed"
+        folder.mkdir()
+        (folder / "row.sh").write_text("echo hidden\n", encoding="utf-8")
+        self.addCleanup(folder.chmod, 0o700)
+        with mock.patch.object(runner.filemarks, "KEEPERS", {os.geteuid(), *(parent.stat().st_uid for parent in self.base.parents)}):
+            for mode, reason in ((0o1000, None), (0o1070, self.changed(folder / "row.sh")), (0o1007, self.changed(folder / "row.sh"))):
+                folder.chmod(mode)
+                with self.subTest(mode=oct(mode)):
+                    self.assertEqual(shown_files.refusal(self.job(f"sudo bash {folder}/row.sh")), reason)
+            folder.chmod(0)
+            self.base.chmod(0o1777)
+            self.assertIsNone(shown_files.refusal(self.job(f"sudo bash {folder}/row.sh")))
+
     def test_a_path_no_closed_folder_hides_never_starts(self):
         loop = self.base / "loop.sh"
         loop.symlink_to(loop)
@@ -291,11 +306,13 @@ class TestRefusal(ShownCase):
             job = self.job(f"bash {self.script}")
             self.assertEqual((shown_files.refusal(job), job["shown"]["files"][0][2]), (shown_files.TOO_MANY, shown_files.CROWDED))
 
-    def test_only_the_operators_runner_compares_the_files(self):
+    def test_a_docker_job_leaves_the_files_to_its_checkout_but_needs_the_signed_list(self):
         job = self.job(f"bash {self.script}")
         self.script.unlink()
         self.assertEqual(runner.changed_since(job, None), self.changed(self.script))
         self.assertIsNone(runner.changed_since(job, mock.sentinel.docker))
+        self.assertEqual(runner.changed_since({**job, "shown": {**job["shown"], "files": []}}, mock.sentinel.docker), shown_files.UNSIGNED)
+        self.assertEqual(runner.changed_since({key: value for key, value in job.items() if key != "shown"}, mock.sentinel.docker), shown_files.UNSAID)
 
     def test_a_misshapen_list_is_refused(self):
         job = self.job(f"bash {self.script}")
@@ -382,7 +399,7 @@ class TestCardWaits(HubCase):
 
     def test_a_merge_behind_a_variable_that_names_a_file_lists_that_file(self):
         oid, library = "a" * 40, str(self.council / "a.so")
-        for verb, prefix in itertools.product(("merge", "commit-tree -p " + oid), ("LD_PRELOAD={}", "GIT_EDITOR={}", "env GIT_PAGER={}", "GIT_AUTHOR_NAME=x LD_PRELOAD={}")):
+        for verb, prefix in itertools.product(("merge", "commit-tree -p " + oid), ("LD_PRELOAD={}", "GIT_EDITOR={}", "env GIT_PAGER={}", "GIT_AUTHOR_NAME=x LD_PRELOAD={}", "HOME=/home/git GIT_DIR=/r/.git EDITOR={}", "env -C /srv/git EDITOR={}", "GIT_GIT_X=1 EDITOR={}", "GIT_1=x EDITOR={}")):
             command = f"{prefix.format(library)} git {verb} {oid}"
             with self.subTest(command=command):
                 self.row(command, "/r")
@@ -390,8 +407,36 @@ class TestCardWaits(HubCase):
                 self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
                 row = {"task": "operator/ship", "command": command, "directory": "/r", "head": None, "files": None}
                 self.assertIsNone(runner.preview(row, None))
-                self.assertIn(library, [entry["path"] for entry in runner.files_shown(row)["files"]])
+                listed = runner.files_shown(row)["files"]
+                self.assertIn(library, [entry["path"] for entry in listed])
+                self.assertEqual(listed[0]["reason"], shown_files.VEILED)
+                for shown in (None, {"command": command, "files": shown_files.bound(listed)}):
+                    item = signing.match_item("operator:operator/ship", shown_files.payload_hash(command, "/r", shown_files.bound(listed)))
+                    job = {**row, "head": oid, "shown": shown, "proof": {"payload": {"items": [signing.item_hash(item)]}}}
+                    self.assertEqual(shown_files.refusal(job), f"refused: {shown_files.VEILED}")
         self.assertIsNone(runner.files_shown({**row, "command": f"GIT_AUTHOR_NAME=x git merge {oid}"}))
+
+    def test_a_merge_whose_card_listed_files_instead_of_it_never_starts(self):
+        job = {"command": f"git merge {'a' * 40}", "directory": "/r", "head": "", "shown": {"command": "", "files": []}}
+        self.assertEqual(runner.moved(job), shown_files.UNPREVIEWED)
+        self.assertIsNone(runner.moved({**job, "shown": None}))
+
+    def test_a_release_hands_over_only_what_the_signed_hash_covers(self):
+        hub, oid, command = self.httpd.hub, "a" * 40, f"git merge {'a' * 40}"
+        self.row(command, "/r")
+        (row,) = hub.open_rows()
+        preview = {"command": command, "kind": "merge", "head": oid, "base": oid, "target": oid, "diff": []}
+        listing = {"command": command, "kind": previewing.FILES, "directory": "/r", "files": [], "hash": ""}
+        failed = {"command": command, "kind": "merge", "head": oid, "error": "x"}
+        signed = {name: {"id": row["task"], "bound": [{"hash": digest}]} for name, digest in (("merge", previewing.merge_hash(row, preview)), ("failed", previewing.merge_hash(row, failed)), ("files", payloads.listing_hash(row, [])))}
+        carried = {"merge": {"head": oid, "shown": None}, "failed": {"head": oid, "shown": None}, "files": {"head": "", "shown": {"command": command, "files": []}}}
+        for held, record in (("merge", preview), ("failed", failed), ("files", listing)):
+            hub.merge_previews.remove(previewing.card_id(row["task"]))
+            hub.merge_previews.insert(previewing.card_id(row["task"]), record)
+            with self.subTest(held=held):
+                self.assertEqual(hub.signed_evidence(signed[held]), carried[held])
+        self.assertIsNone(hub.signed_evidence(signed["merge"]))
+        self.assertEqual(hub.signed_evidence({"id": row["task"]}), {"head": "", "shown": None})
 
     def test_only_a_runner_that_compares_the_files_claims_a_job_whose_card_listed_them(self):
         fields = {"task": "operator/ship", "command": "bash row.sh", "directory": "/r", "sha256": "", "status": "queued", "proof": None, "head": ""}
