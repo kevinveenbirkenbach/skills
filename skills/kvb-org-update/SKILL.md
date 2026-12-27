@@ -1,8 +1,7 @@
 ---
 name: kvb-org-update
 description: >
-  Tell every agent which skills changed, as one newsletter. Run after
-  installing skills.
+  Tell every agent which skills changed. Run after installing skills.
 ---
 
 Agents keep the skill text they read earlier in their context and go on using

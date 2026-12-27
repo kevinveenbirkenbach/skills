@@ -118,6 +118,7 @@ flowchart LR
   agent --> agent_suspend[kvb-agent-suspend]
   agent --> agent_resume[kvb-agent-resume]
   agent --> agent_workspace[kvb-agent-workspace]
+  agent --> agent_nextcloud[kvb-agent-nextcloud]
   skill --> skill_tune[kvb-skill-tune]
   skill --> skill_auto[kvb-skill-auto]
   skill --> skill_essence[kvb-skill-essence]
@@ -246,6 +247,7 @@ flowchart LR
     agent_suspend[kvb-agent-suspend]
     agent_resume[kvb-agent-resume]
     agent_workspace[kvb-agent-workspace]
+    agent_nextcloud[kvb-agent-nextcloud]
   end
   subgraph cat_skill [skill]
     autotune[kvb-skill-tune]

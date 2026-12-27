@@ -3,9 +3,8 @@ name: kvb-think-dialectic
 metadata:
   cloud: true
 description: >
-  Thesis, independent skeptic antithesis, synthesis, iterated to ~99%
-  confidence. Trigger for any uncertain root cause, design or costly
-  decision.
+  Thesis, independent skeptic antithesis, synthesis. Trigger for any
+  uncertain root cause, design or costly decision.
 ---
 
 Reach the truth by dialectic, not by first guess. Do not stop at a plausible

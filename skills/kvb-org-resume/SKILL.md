@@ -1,7 +1,7 @@
 ---
 name: kvb-org-resume
 description: >
-  Resume every agent after kvb-org-drain or kvb-org-suspend into its old roles.
+  Resume every agent after kvb-org-drain or kvb-org-suspend.
 ---
 
 Undoes the night of `kvb-org-drain` or `kvb-org-suspend`; the state lives in
