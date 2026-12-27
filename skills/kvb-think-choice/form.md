@@ -13,9 +13,12 @@ markdown list of step 3; never move the questions to a public service.
   `1B`, `2A`), and count on while older questions are open, so that a code
   stays unique.
 - The favourite comes first and is marked in its text. Never preselect it.
-- Every question is optional (`isRequired: false`). A choice also takes free
-  text (`allowOtherAnswer: true`), and one long text field at the end takes
-  the rest.
+- Every question is optional (`isRequired: false`). Every choice, yes/no
+  included, takes free text on the question itself
+  (`extraSettings.allowOtherAnswer: true`), so that the respondent can correct
+  a recommendation; a single field at the end is not enough. Read it back per
+  question. One long text field at the end takes the rest.
+- A free-text correction overrides the recommendation.
 - Say in the description what happens without an answer: things stay private
   and unchanged. An empty field is never consent.
 - A video gets a section of its own: title, link, a choice for the verdict and
