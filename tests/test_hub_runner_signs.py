@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import threading
 import time
 import urllib.error
@@ -100,6 +101,20 @@ class TestRunnerSigns(RunnerCase):
         self.assertEqual((code, printed), (0, ""))
         self.assertEqual(self.state_of(job), "refused")
 
+    def test_the_runner_signs_with_a_library_that_cannot_load_the_post_quantum_key(self):
+        stored = json.loads(hostkey.exported(self.pair_host(self.pin())))
+        tool = self.tool(json.dumps({**stored, "mlkem": "AA", "x25519": "AA"}))
+        job = self.job(ROW, "queued")
+        with mock.patch.object(hostkey.hostkem, "mlkem", None):
+            self.assertRaises(OSError, hostkey.looked_up, tool)
+            code, printed = self.serve(tool, "--once")
+        self.assertEqual((code, printed, self.state_of(job)), (0, "", "refused"))
+
+    def test_a_malformed_entry_is_no_key(self):
+        for text in ("", "no json", "[]", "{}", json.dumps({"sign": "x", "seal": "x"})):
+            with self.subTest(text=text):
+                self.assertIsNone(hostkey.signer(self.tool(text)))
+
     def test_a_computer_that_is_not_linked_never_asks_the_secret_service(self):
         job = self.job(ROW, "queued")
         self.assertEqual(self.serve(self.tool(""), "--once")[0], 0)
@@ -171,7 +186,7 @@ class TestDoor(TestCase):
             asked.set()
             free.wait(30)
 
-        with mock.patch.object(hostkey, "looked_up", slow), contextlib.redirect_stderr(io.StringIO()):
+        with mock.patch.object(hostkey, "signer", slow), contextlib.redirect_stderr(io.StringIO()):
             look = threading.Thread(target=door.renewed)
             look.start()
             self.assertTrue(asked.wait(10))

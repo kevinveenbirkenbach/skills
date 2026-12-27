@@ -322,6 +322,20 @@ def exported(key: HostKey) -> str:
     return json.dumps({"sign": pem(key.sign), "seal": pem(key.seal), **(hostkem.exported(key.kem) if key.kem is not None else {})})
 
 
+def paired(raw: object) -> HostKey | None:
+    """Args:
+        raw: the parsed Secret Service entry.
+
+    Returns:
+        Its P-256 keys without its KemKey, None for a malformed one.
+    """
+    try:
+        keys = [serialization.load_pem_private_key(raw[name].encode("ascii"), None) for name in ("sign", "seal")]
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    return HostKey(*keys, None) if all(isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP256R1) for key in keys) else None
+
+
 def imported(text: str) -> HostKey | None:
     """Returns:
         The key pair exported() wrote, None for a malformed one; OSError for
@@ -329,11 +343,19 @@ def imported(text: str) -> HostKey | None:
     """
     try:
         raw = json.loads(text)
-        keys = [serialization.load_pem_private_key(raw[name].encode("ascii"), None) for name in ("sign", "seal")]
-        kem = hostkem.imported(raw)
-    except (ValueError, KeyError, TypeError, AttributeError):
+        key = paired(raw)
+        return None if key is None else key._replace(kem=hostkem.imported(raw))
+    except (ValueError, TypeError, AttributeError):
         return None
-    return HostKey(*keys, kem) if all(isinstance(key, ec.EllipticCurvePrivateKey) and isinstance(key.curve, ec.SECP256R1) for key in keys) else None
+
+
+def entry(secret_tool: str) -> str:
+    """Returns:
+        The text the Secret Service holds for the host client, "" for none.
+    """
+    need_library()
+    done = subprocess.run([secret_tool, "lookup", *KEYRING], capture_output=True, text=True, timeout=SECRET_SECONDS, check=False)
+    return done.stdout.strip() if done.returncode == 0 else ""
 
 
 def looked_up(secret_tool: str) -> HostKey | None:
@@ -341,9 +363,19 @@ def looked_up(secret_tool: str) -> HostKey | None:
         The host client's key pair from the Secret Service, None when none
         is stored; nothing is made here.
     """
-    need_library()
-    done = subprocess.run([secret_tool, "lookup", *KEYRING], capture_output=True, text=True, timeout=SECRET_SECONDS, check=False)
-    return imported(done.stdout.strip()) if done.returncode == 0 and done.stdout.strip() else None
+    text = entry(secret_tool)
+    return imported(text) if text else None
+
+
+def signer(secret_tool: str) -> HostKey | None:
+    """Returns:
+        looked_up() without its KemKey, for a program that only signs its
+        calls: it works with a python-cryptography without ML-KEM-768 too.
+    """
+    try:
+        return paired(json.loads(entry(secret_tool)))
+    except ValueError:
+        return None
 
 
 def kept(secret_tool: str, key: HostKey) -> HostKey:

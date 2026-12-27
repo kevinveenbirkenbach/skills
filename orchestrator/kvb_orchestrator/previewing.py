@@ -94,10 +94,16 @@ class Previewing:
     def shown_anew(self, job: dict) -> None:
         """Args:
             job: a job that just ended; a refused row's card is built from
-                what the runner finds next, not from what it refused.
+                what the runner finds next, not from what it refused, and
+                still says when a file of the row changed.
         """
-        if job["status"] == "refused":
-            self.merge_previews.remove(card_id(job["task"]))
+        if job["status"] != "refused":
+            return
+        key = card_id(job["task"])
+        found = self.merge_previews.get(key)
+        self.merge_previews.remove(key)
+        if found is not None and found.get("kind") != FILES:
+            self.match_snapshots.remove(key)
 
     def files_of(self, row: dict) -> dict | None:
         """Returns:

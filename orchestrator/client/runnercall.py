@@ -52,7 +52,7 @@ class Door:
                 return self.key
             self.looked = time.monotonic()
             try:
-                self.key = hostkey.looked_up(self.secret_tool)
+                self.key = hostkey.signer(self.secret_tool)
                 problem = "" if self.key else NO_KEY
             except (OSError, ValueError, subprocess.SubprocessError) as error:
                 problem = f"this computer's key cannot be read: {type(error).__name__}"

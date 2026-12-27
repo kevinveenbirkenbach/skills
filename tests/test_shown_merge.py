@@ -141,9 +141,9 @@ class TestHubRelease(MatchCase):
         self.operator_row(TASK, self.command, str(self.repo))
         self.card(f"operator:{TASK}")
 
-    def release(self) -> None:
-        card = self.card(f"operator:{TASK}")
-        entry = {"kind": "operator", "id": TASK, "verb": "approve", "label": "", "sha256": card["sha256"], "payload": card["hash"]}
+    def release(self, task: str) -> None:
+        card = self.card(f"operator:{task}")
+        entry = {"kind": "operator", "id": task, "verb": "approve", "label": "", "sha256": card["sha256"], "payload": card["hash"]}
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
             self.settle(lambda: self.httpd.hub.jobs.listed() != [])
@@ -158,7 +158,7 @@ class TestHubRelease(MatchCase):
         head = head_in(self.repo)
         invented = {"task": TASK, "command": self.command, "head": head, "base": head, "target": self.target, "diff": []}
         self.assertEqual(self.post_json("/api/runner/previews", invented, self.client())[0], 200)
-        self.release()
+        self.release(TASK)
         status, output = self.ended()
         self.assertEqual((status, head_in(self.repo)), ("refused", head))
         self.assertIn(shown_merge.CHANGED, output)
@@ -168,10 +168,35 @@ class TestHubRelease(MatchCase):
 
     def test_the_hub_hands_on_the_merge_its_card_showed_and_it_runs(self):
         self.run_runner(register=False)
-        self.release()
+        self.release(TASK)
         (job,) = self.runner_jobs()
         self.assertTrue(shown_merge.is_merge(job))
         self.assertEqual((self.ended()[0], head_in(self.repo)), ("done", self.target))
+
+    def test_after_a_refused_merge_the_card_shows_what_the_runner_finds_next(self):
+        self.run_runner(register=False)
+        self.release(TASK)
+        moved = move_head(self.repo)
+        self.assertEqual(self.ended()[0], "refused")
+        self.run_runner(register=False)
+        card = self.card(f"operator:{TASK}")
+        self.assertEqual((card["stale"], card["merge"]["head"]), (False, moved))
+
+    def test_after_a_refused_row_the_card_still_says_that_its_file_changed(self):
+        task, script = "operator/script", self.work / "run.sh"
+        script.write_text("true\n", encoding="utf-8")
+        self.operator_row(task, f"bash {script}", str(self.work))
+        self.run_runner(register=False)
+        self.release(task)
+        script.write_text("false\n", encoding="utf-8")
+        self.assertEqual(self.ended()[0], "refused")
+        self.run_runner(register=False)
+        self.assertTrue(self.card(f"operator:{task}")["stale"])
+
+    def test_a_queued_merge_keeps_the_head_an_older_hub_compares(self):
+        self.run_runner(register=False)
+        self.release(TASK)
+        self.assertEqual([job["head"] for job in self.httpd.hub.jobs.listed()], [head_in(self.repo)])
 
 
 if __name__ == "__main__":

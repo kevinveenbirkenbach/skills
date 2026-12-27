@@ -386,7 +386,7 @@ class Jobs:
             return "refused: the row changed since the grant"
         if item["id"] in self.open_jobs():
             return "already running"
-        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "shown": item.get("shown"), **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
+        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "shown": item.get("shown"), "head": (item.get("shown") or {}).get("head"), **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
         self.jobs.add({**job, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": False})
         return "handed to the runner"
 
