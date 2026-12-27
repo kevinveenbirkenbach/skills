@@ -6,6 +6,7 @@ Returns:
     listed: what lies at each of them on this host, as its Match card shows
         and binds it.
     payload_hash: the hash that card is signed for.
+    preview_hash: the hash a card that shows a merge is signed for.
     refusal: why a signed command must not start, since one of them differs.
 """
 
@@ -387,6 +388,21 @@ def payload_hash(command: str, directory: str, files: list[list[str]]) -> str:
     return signing.item_hash({"kind": "payload", "command": command, "directory": directory, "files": files})
 
 
+def preview_hash(row: dict, preview: dict) -> str:
+    """Args:
+        preview: the kind, HEAD, merge base, target (the parent twice and
+            the tree for a commit-tree) and diff the runner built, or the
+            error that kept it.
+
+    Returns:
+        The sha256 a merge or commit-tree card is bound to, over those and
+        the row's command and directory.
+    """
+    parts = {key: preview.get(key, "") for key in ("head", "base", "target", "error")}
+    diff = hashlib.sha256(json.dumps(preview.get("diff", []), sort_keys=True).encode()).hexdigest()
+    return signing.item_hash({"kind": preview["kind"], "command": row["command"], "directory": row["directory"], **parts, "diff": diff})
+
+
 def well_formed(shown: object) -> bool:
     files = shown.get("files") if isinstance(shown, dict) and isinstance(shown.get("command"), str) else None
     return isinstance(files, list) and all(isinstance(entry, list) and len(entry) == BOUND and all(isinstance(part, str) for part in entry) for entry in files)
@@ -396,9 +412,10 @@ def marks_of(job: dict) -> list[list[str]]:
     """Returns:
         [path, mark] of each file the card of a claimed command listed, and
         ABSENT, FOLDER or DEVICE for each other of its places(), where no
-        file may appear before it starts.
+        file may appear before it starts; none for a card that showed a
+        merge.
     """
-    if not job.get("shown"):
+    if not job.get("shown") or "files" not in job["shown"]:
         return []
     marks = [[path, mark] for path, _, _, mark in job["shown"]["files"]]
     known = {path for path, _ in marks}

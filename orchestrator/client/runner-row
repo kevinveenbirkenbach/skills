@@ -11,6 +11,9 @@
 #   KVB_ROW_FILES    optional, the marks of the files the signed card listed;
 #                    filemarks.py, run by KVB_ROW_PYTHON, refuses the row once
 #                    one of them changed while it waited.
+#   KVB_ROW_MERGE    optional, the merge the signed card showed; shown_merge.py,
+#                    run by KVB_ROW_PYTHON, refuses the row once it would
+#                    bring other changes.
 set -euo pipefail
 
 command="${KVB_ROW_COMMAND:?}"
@@ -22,7 +25,10 @@ fi
 if [[ -n "${KVB_ROW_FILES:-}" ]]; then
 	"${KVB_ROW_PYTHON:?}" -I -B "$(dirname -- "${BASH_SOURCE[0]}")/filemarks.py"
 fi
+if [[ -n "${KVB_ROW_MERGE:-}" ]]; then
+	"${KVB_ROW_PYTHON:?}" -E -s -B "$(dirname -- "${BASH_SOURCE[0]}")/shown_merge.py"
+fi
 PATH="${KVB_ROW_PATH:?}"
 export PATH
-unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP KVB_ROW_FILES KVB_ROW_PYTHON
+unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP KVB_ROW_FILES KVB_ROW_MERGE KVB_ROW_PYTHON
 exec "${shell}" -ic "${command}"

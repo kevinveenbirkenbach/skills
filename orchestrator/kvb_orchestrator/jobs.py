@@ -63,9 +63,8 @@ PROMPT_WORDS = {prompts.DEVICE: "a browser or device login", prompts.CONFIRM: "a
 
 def runner_job(job: dict) -> dict:
     """Returns:
-        What the runner claims: an operator command, with head when a Match
-        release bound it to a merge preview of that HEAD and shown, the
-        files its card listed or null, or a task or gate change with kind
+        What the runner claims: an operator command, with shown, the files
+        or the merge its card showed (signed_evidence()) or null, or a task or gate change with kind
         and argv, and not_before when the signed item holds it back until
         then, a GitHub job its card's signed items, an agent start (324) its
         signed item and prompt, an order or answer to cloud agents (423, 435)
@@ -77,10 +76,10 @@ def runner_job(job: dict) -> dict:
     change = {"kind": AGENT_JOB, "item": job["item"], "prompt": job["prompt"]} if job.get("kind") == AGENT_JOB else change
     change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER) else change
     change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
-    head = {key: job.get(key) for key in ("head", "shown") if job.get(key) or (key == "shown" and key in job and not job.get("kind"))}
+    shown = {"shown": job["shown"]} if "shown" in job and not job.get("kind") else {}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
     queued = {key: job[key] for key in ROW_QUEUE if job.get(key)}
-    return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **head, **held, **queued, "proof": job.get("proof")}
+    return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **shown, **held, **queued, "proof": job.get("proof")}
 
 
 def row_queue(entry: dict) -> dict:
@@ -387,7 +386,7 @@ class Jobs:
             return "refused: the row changed since the grant"
         if item["id"] in self.open_jobs():
             return "already running"
-        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "head": item.get("head", ""), "shown": item.get("shown"), **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
+        job = {"task": row["task"], "command": row["command"], "directory": row["directory"], "sha256": item["sha256"], "status": "queued", "proof": proof, "shown": item.get("shown"), **row_queue(tasks[row["task"]]), **({"source": item["handover"]} if item.get("handover") else {})}
         self.jobs.add({**job, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": False})
         return "handed to the runner"
 
@@ -571,6 +570,7 @@ class Jobs:
             self.lane_answered(job)
         if job.get("kind") == CLOUD_MESSAGE:
             self.message_told(job)
+        self.shown_anew(job)
         runs = self.close_row(job, status, code, checked)
         tail = "\n".join(job["output"].splitlines()[-20:])
         self.log.add({"kind": "run", "title": f"{status}: {job['command'][:200]}", "text": tail, "ref": {"job": job["id"], "task": job["task"], "code": code, "status": status}})

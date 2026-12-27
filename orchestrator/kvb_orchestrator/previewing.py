@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 import time
 
@@ -21,7 +20,6 @@ from .diffs import (
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
 from .payloads import listing_hash, shown_files, valid_listing
-from .records import digest
 from .register import OPERATOR, REGISTER, operator_rows, read_register
 from .signed import segments, signing
 
@@ -41,6 +39,7 @@ KINDS = (MERGE, TREE)
 FILES = "files"
 LISTED = ("task", "command", "directory", "files")
 SHELL = "Bash"
+merge_hash = shown_files.preview_hash
 
 
 def card_id(task: str) -> str:
@@ -79,17 +78,6 @@ def object_id(payload: dict, name: str, empty: bool) -> str:
     return value
 
 
-def merge_hash(row: dict, preview: dict) -> str:
-    """Returns:
-        The sha256 a merge or commit-tree card is bound to: its kind,
-        command, directory, the HEAD, merge base and target the runner
-        previewed (the parent twice and the tree for a commit-tree) and the
-        digest of the diff or the error it sent.
-    """
-    shown = {key: preview.get(key, "") for key in ("head", "base", "target", "error")}
-    return signing.item_hash({"kind": preview.get("kind", MERGE), "command": row["command"], "directory": row["directory"], **shown, "diff": digest(json.dumps(preview.get("diff", []), sort_keys=True))})
-
-
 class Previewing:
     def open_rows(self) -> list[dict]:
         held = self.open_jobs()
@@ -102,6 +90,14 @@ class Previewing:
         """
         found = self.merge_previews.get(card_id(row["task"]))
         return found if found is not None and found["command"] == row["command"] and found.get("kind") != FILES else None
+
+    def shown_anew(self, job: dict) -> None:
+        """Args:
+            job: a job that just ended; a refused row's card is built from
+                what the runner finds next, not from what it refused.
+        """
+        if job["status"] == "refused":
+            self.merge_previews.remove(card_id(job["task"]))
 
     def files_of(self, row: dict) -> dict | None:
         """Returns:
@@ -131,22 +127,23 @@ class Previewing:
             item: a release's operator item.
 
         Returns:
-            What its job carries for the runner to compare again: head, the
-            HEAD a merge preview showed, and shown, the command its Match
-            card showed with shown_files.bound() of the files it listed;
-            neither for a row released without its card. None once the hub
-            holds nothing whose hash is the signed one.
+            {"shown"}, what its Match card showed, for the runner to compare
+            again before the command starts: the command and
+            shown_files.bound() of the files it listed, or, for a merge, the
+            command, HEAD, error ("" for none) and merge_hash() of its
+            preview; null for a row released without its card. None once the
+            hub holds nothing whose hash is the signed one.
         """
         if not item.get("bound"):
-            return {"head": "", "shown": None}
+            return {"shown": None}
         row = next((row for row in operator_rows(read_register(self.council / REGISTER)) if row["task"] == item["id"]), None)
         if row is None:
             return None
         signed = {bound["hash"] for bound in item["bound"]}
         preview, files = self.preview_of(row), self.card_files(row)
         if preview is not None and signed == {merge_hash(row, preview)}:
-            return {"head": preview["head"], "shown": None}
-        return {"head": "", "shown": {"command": row["command"], "files": shown_files.bound(files)}} if signed == {listing_hash(row, files)} else None
+            return {"shown": {"command": row["command"], "head": preview["head"], "error": preview.get("error", ""), "hash": merge_hash(row, preview)}}
+        return {"shown": {"command": row["command"], "files": shown_files.bound(files)}} if signed == {listing_hash(row, files)} else None
 
     def unsealed(self, review: dict, seen: dict) -> bool:
         """Returns:

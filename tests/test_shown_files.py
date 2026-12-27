@@ -309,10 +309,12 @@ class TestRefusal(ShownCase):
     def test_a_docker_job_leaves_the_files_to_its_checkout_but_needs_the_signed_list(self):
         job = self.job(f"bash {self.script}")
         self.script.unlink()
-        self.assertEqual(runner.changed_since(job, None), self.changed(self.script))
-        self.assertIsNone(runner.changed_since(job, mock.sentinel.docker))
-        self.assertEqual(runner.changed_since({**job, "shown": {**job["shown"], "files": []}}, mock.sentinel.docker), shown_files.UNSIGNED)
-        self.assertEqual(runner.changed_since({key: value for key, value in job.items() if key != "shown"}, mock.sentinel.docker), shown_files.UNSAID)
+        host = runner.Host("/bin/sh", operator=None, council=None, markers=self.base)
+        docker = host._replace(docker=mock.sentinel.docker)
+        self.assertEqual(runner.changed_since(job, host), self.changed(self.script))
+        self.assertIsNone(runner.changed_since(job, docker))
+        self.assertEqual(runner.changed_since({**job, "shown": {**job["shown"], "files": []}}, docker), shown_files.UNSIGNED)
+        self.assertEqual(runner.changed_since({key: value for key, value in job.items() if key != "shown"}, docker), shown_files.UNSAID)
 
     def test_a_misshapen_list_is_refused(self):
         job = self.job(f"bash {self.script}")
@@ -406,20 +408,23 @@ class TestCardWaits(HubCase):
                 told = {"task": "operator/ship", "command": command, "head": oid, "error": "x", "kind": verb.split()[0]}
                 self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
                 row = {"task": "operator/ship", "command": command, "directory": "/r", "head": None, "files": None}
-                self.assertIsNone(runner.preview(row, None))
+                self.assertIsNone(runner.shown_merge.preview(row, None))
                 listed = runner.files_shown(row)["files"]
                 self.assertIn(library, [entry["path"] for entry in listed])
                 self.assertEqual(listed[0]["reason"], shown_files.VEILED)
                 for shown in (None, {"command": command, "files": shown_files.bound(listed)}):
                     item = signing.match_item("operator:operator/ship", shown_files.payload_hash(command, "/r", shown_files.bound(listed)))
-                    job = {**row, "head": oid, "shown": shown, "proof": {"payload": {"items": [signing.item_hash(item)]}}}
+                    job = {**row, "shown": shown, "proof": {"payload": {"items": [signing.item_hash(item)]}}}
                     self.assertEqual(shown_files.refusal(job), f"refused: {shown_files.VEILED}")
         self.assertIsNone(runner.files_shown({**row, "command": f"GIT_AUTHOR_NAME=x git merge {oid}"}))
 
     def test_a_merge_whose_card_listed_files_instead_of_it_never_starts(self):
-        job = {"command": f"git merge {'a' * 40}", "directory": "/r", "head": "", "shown": {"command": "", "files": []}}
-        self.assertEqual(runner.moved(job), shown_files.UNPREVIEWED)
-        self.assertIsNone(runner.moved({**job, "shown": None}))
+        host = runner.Host("/bin/sh", operator=None, council=None, markers=self.council)
+        for command in (f"git merge {'a' * 40}", f"git commit-tree -p {'b' * 40} {'a' * 40}"):
+            job = {"command": command, "directory": "/r", "shown": {"command": command, "files": []}}
+            with self.subTest(command=command):
+                self.assertEqual(runner.changed_since(job, host), shown_files.UNPREVIEWED)
+                self.assertIsNone(runner.changed_since({**job, "shown": None}, host))
 
     def test_a_release_hands_over_only_what_the_signed_hash_covers(self):
         hub, oid, command = self.httpd.hub, "a" * 40, f"git merge {'a' * 40}"
@@ -428,15 +433,17 @@ class TestCardWaits(HubCase):
         preview = {"command": command, "kind": "merge", "head": oid, "base": oid, "target": oid, "diff": []}
         listing = {"command": command, "kind": previewing.FILES, "directory": "/r", "files": [], "hash": ""}
         failed = {"command": command, "kind": "merge", "head": oid, "error": "x"}
-        signed = {name: {"id": row["task"], "bound": [{"hash": digest}]} for name, digest in (("merge", previewing.merge_hash(row, preview)), ("failed", previewing.merge_hash(row, failed)), ("files", payloads.listing_hash(row, [])))}
-        carried = {"merge": {"head": oid, "shown": None}, "failed": {"head": oid, "shown": None}, "files": {"head": "", "shown": {"command": command, "files": []}}}
+        digests = {"merge": previewing.merge_hash(row, preview), "failed": previewing.merge_hash(row, failed), "files": payloads.listing_hash(row, [])}
+        signed = {name: {"id": row["task"], "bound": [{"hash": digest}]} for name, digest in digests.items()}
+        carried = {name: {"shown": {"command": command, "head": oid, "error": error, "hash": digests[name]}} for name, error in (("merge", ""), ("failed", "x"))}
+        carried["files"] = {"shown": {"command": command, "files": []}}
         for held, record in (("merge", preview), ("failed", failed), ("files", listing)):
             hub.merge_previews.remove(previewing.card_id(row["task"]))
             hub.merge_previews.insert(previewing.card_id(row["task"]), record)
             with self.subTest(held=held):
                 self.assertEqual(hub.signed_evidence(signed[held]), carried[held])
         self.assertIsNone(hub.signed_evidence(signed["merge"]))
-        self.assertEqual(hub.signed_evidence({"id": row["task"]}), {"head": "", "shown": None})
+        self.assertEqual(hub.signed_evidence({"id": row["task"]}), {"shown": None})
 
     def test_only_a_runner_that_compares_the_files_claims_a_job_whose_card_listed_them(self):
         fields = {"task": "operator/ship", "command": "bash row.sh", "directory": "/r", "sha256": "", "status": "queued", "proof": None, "head": ""}

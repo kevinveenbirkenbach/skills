@@ -18,6 +18,7 @@ from . import (
     harbour,
     oidc,
     principalcalls,
+    runnerdoor,
     sso,
 )
 from .accounts_io import Transfer
@@ -32,7 +33,7 @@ from .connections import (
     JOBS_ROUTE,
     STATUS_ROUTE,
 )
-from .containers import CONTAINERS_POST, CONTAINERS_ROUTE
+from .containers import CONTAINERS_ROUTE
 from .diffs import DIFF_BODY_LIMIT
 from .engines import INPUT_LIMIT, STT_LIMIT
 from .errors import ToolError, Unsigned
@@ -87,8 +88,6 @@ ENTRY = re.compile(r"/api/stream/([0-9]{1,12})")
 BOARD = re.compile(r"/api/board/([a-z-]{1,32})")
 UPLOADS = "/api/uploads"
 CLOSED_ROUTE = "/api/match/closed"
-PREVIEWS_ROUTE = "/api/runner/previews"
-RESTART_ROUTE = "/api/runner/restart"
 MATCH_POSTS = {"/api/match/stale": "match_stale", "/api/match/snapshot": "match_snapshot"}
 HOOK_POSTS = {"/api/asks": "ask", "/api/decisions": "question"}
 ASK_RAN = "/api/asks/ran"
@@ -103,7 +102,6 @@ INBOX_ROUTE = re.compile(r"/api/inbox/(approve|mark|dismiss)")
 UNDO_ROUTE = re.compile(r"/api/inbox/undo/([0-9a-f]{16})")
 RULE_ROUTE = re.compile(r"/api/rules/([0-9a-f]{16})/(enable|disable|delete)")
 REQUEST_ROUTE = re.compile(r"/api/rule-requests/([0-9a-f]{16})/(sign|accept)")
-RUNNER_ROUTE = re.compile(r"/api/runner/([0-9a-f]{16})/(claim|report|admit)")
 PROOF_ROUTE = re.compile(r"/api/reviews/([0-9a-f]{16})")
 SIGN_ROUTE = "/api/sign"
 RULE_SIGN_ROUTE = "/api/rules/sign"
@@ -111,7 +109,6 @@ RULE_MATCH_ROUTE = "/api/rules/match"
 RULE_SUGGEST_ROUTE = "/api/rules/suggest"
 RULE_ASSIST_ROUTE = "/api/rules/assist"
 RULE_ASSIST_JOB = re.compile(r"/api/rules/assist/([0-9a-f]{16})")
-HARNESSES_ROUTE = "/api/runner/harnesses"
 AUDIT_ROUTE = "/api/audit"
 FILE_AUDIT_ROUTE = "/api/audit/file"
 DATA_ROUTE = "/api/data"
@@ -143,7 +140,6 @@ SOURCES_ROUTE = "/api/sources"
 SOURCE_ACTIONS_ROUTE = "/api/sources/actions"
 SOURCE_WANT_ROUTE = "/api/sources/want"
 SOURCE_WANTED_ROUTE = "/api/sources/wanted"
-SOURCE_DETAILS_ROUTE = "/api/sources/details"
 SOURCE_UNDO = re.compile(r"/api/sources/undo/([0-9a-f]{16})")
 ENCODER_ROUTE = "/gibberlink"
 VENDOR_ROUTE = re.compile(r"/vendor/([a-z0-9.-]{1,64})")
@@ -181,9 +177,8 @@ MARKS_ROUTE = "/api/match/marks"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
 QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE, ASK_RAN)
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
-CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
-CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, PREVIEWS_ROUTE, RESTART_ROUTE, SOURCE_DETAILS_ROUTE, HARNESSES_ROUTE, CONTAINERS_POST, galaxy.FACTS_ROUTE)
-RECORDS = {RESTART_ROUTE: "restart_runner", CONTAINERS_POST: "record_containers", HARNESSES_ROUTE: "record_harnesses", SOURCE_DETAILS_ROUTE: "record_details"}
+CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
+CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
 ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *galaxy.ANSWERS)
 
@@ -260,7 +255,7 @@ class Handler(Exchange):
         if self.command == "GET":
             item = ITEM.fullmatch(path)
             return path in CLIENT_GETS or bool(item and item.group(3) is None) or PROOF_ROUTE.fullmatch(path) is not None
-        return self.command == "POST" and (path in CLIENT_POSTS or any(route.fullmatch(path) is not None for route in (MATRIX_CLIENT, RUNNER_ROUTE, ADMISSION_ROUTE, principalcalls.ROUTE, WITHDRAW_ROUTE, enrolment.ROUTE)))
+        return self.command == "POST" and (path in CLIENT_POSTS or any(route.fullmatch(path) is not None for route in (MATRIX_CLIENT, runnerdoor.JOB_ROUTE, ADMISSION_ROUTE, principalcalls.ROUTE, WITHDRAW_ROUTE, enrolment.ROUTE)))
 
     def document(self, path: str) -> bool:
         """Returns:
@@ -525,9 +520,9 @@ class Handler(Exchange):
             self.answer(hub.containers_view, HTTPStatus.OK)
         elif path == MEMORY_ROUTE:
             self.answer(memory_view, HTTPStatus.OK)
-        elif path in ("/api/runner/jobs", PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
+        elif path in ("/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
             if self.client():
-                self.answer({"/api/runner/jobs": hub.runner_jobs, PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
+                self.answer({"/api/runner/jobs": hub.runner_jobs, runnerdoor.PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
             else:
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
         elif entry:
@@ -709,27 +704,14 @@ class Handler(Exchange):
         return None
 
     def posted(self, path: str) -> bool:
-        return any(pattern.fullmatch(path) for pattern in (INBOX_ROUTE, UNDO_ROUTE, RULE_ROUTE, REQUEST_ROUTE, RUNNER_ROUTE, ADMISSION_ROUTE, FIREWALL_DROP, REVEAL_ROUTE, ACCOUNT_ITEM, SOURCE_UNDO))
+        return any(pattern.fullmatch(path) for pattern in (INBOX_ROUTE, UNDO_ROUTE, RULE_ROUTE, REQUEST_ROUTE, runnerdoor.JOB_ROUTE, ADMISSION_ROUTE, FIREWALL_DROP, REVEAL_ROUTE, ACCOUNT_ITEM, SOURCE_UNDO))
 
     def runner(self, path: str, body: bytes) -> None:
-        hub = self.server.hub
-        route = RUNNER_ROUTE.fullmatch(path)
-        admission = ADMISSION_ROUTE.fullmatch(path)
-        if admission is not None:
-            job_id, verb = admission.groups()
-            self.answer(lambda: hub.admission_hold(job_id) if verb == "hold" else (hub.admission_beat if verb == "beat" else hub.admission_end)(job_id, body), HTTPStatus.OK)
-        elif path in RECORDS:
-            self.answer(lambda: getattr(hub, RECORDS[path])(body), HTTPStatus.OK)
-        elif path == galaxy.FACTS_ROUTE:
-            self.host_signed(body, lambda: galaxy.record(hub, body))
-        elif route is None:
-            self.answer(lambda: hub.record_preview(body), HTTPStatus.OK)
-        elif route.group(2) == "claim":
-            self.answer(lambda: hub.claim(route.group(1), body), HTTPStatus.OK)
-        elif route.group(2) == "admit":
-            self.answer(lambda: hub.runner_admit(route.group(1), body), HTTPStatus.OK)
+        run = runnerdoor.run_of(self.server.hub, path, body)
+        if runnerdoor.signed(self.server.hub, path, body):
+            self.host_signed(body, run)
         else:
-            self.answer(lambda: hub.report(route.group(1), body), HTTPStatus.OK)
+            self.answer(run, HTTPStatus.OK)
 
     def receiver(self, path: str, host: str) -> Callable[[bytes], None] | None:
         """Returns:
@@ -757,7 +739,7 @@ class Handler(Exchange):
                 return lambda body: self.host_signed(body, lambda: self.server.hub.matrix_client(path, body))
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the Matrix client calls with the X-Kvb-Orchestrator header and no origin only")
             return None
-        if RUNNER_ROUTE.fullmatch(path) or ADMISSION_ROUTE.fullmatch(path) or path in (PREVIEWS_ROUTE, *RECORDS, galaxy.FACTS_ROUTE):
+        if runnerdoor.taken(path):
             if self.client():
                 return lambda body: self.runner(path, body)
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
@@ -775,7 +757,7 @@ class Handler(Exchange):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        length = self.body_length({UPLOADS: UPLOAD_LIMIT, STT_ROUTE: INPUT_LIMIT, VOICE_ROUTE: STT_LIMIT, "/mcp": DIFF_BODY_LIMIT, "/api/asks": DIFF_BODY_LIMIT, PREVIEWS_ROUTE: DIFF_BODY_LIMIT, galaxy.FACTS_ROUTE: galaxy.FACTS_LIMIT}.get(path, BODY_LIMIT))
+        length = self.body_length({UPLOADS: UPLOAD_LIMIT, STT_ROUTE: INPUT_LIMIT, VOICE_ROUTE: STT_LIMIT, "/mcp": DIFF_BODY_LIMIT, "/api/asks": DIFF_BODY_LIMIT, runnerdoor.PREVIEWS_ROUTE: DIFF_BODY_LIMIT, galaxy.FACTS_ROUTE: galaxy.FACTS_LIMIT}.get(path, BODY_LIMIT))
         if length is None:
             return
         host = self.host()

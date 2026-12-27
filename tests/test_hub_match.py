@@ -895,7 +895,7 @@ class TestMergeCards(MatchCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
             self.settle(lambda: self.httpd.hub.jobs.listed() != [])
-        self.assertEqual([job["head"] for job in self.runner_jobs()], [card["merge"]["head"]])
+        self.assertEqual([job["shown"]["head"] for job in self.runner_jobs()], [card["merge"]["head"]])
         return repo, target, card
 
     def test_the_runner_previews_a_merge_row_and_its_card_turns_stale_once_head_moves(self):

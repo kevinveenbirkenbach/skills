@@ -139,8 +139,9 @@ Returns:
     CLI; nothing after a password prompt is posted. Before a poll, at most
     every PREVIEW_SECONDS, it posts, for each open operator row that is a git merge of a full commit
     id (staged_diff.merge_of) whose HEAD differs from the preview the hub
-    holds, staged_diff.merge_preview, which its Match card shows; such a
-    merge whose job names the previewed HEAD is refused once HEAD moved.
+    holds, staged_diff.merge_preview, which its Match card shows; right
+    before it runs such a merge it builds the preview again and refuses it
+    unless that is the one signed (shown_merge.refusal()).
     For each open operator row and each pending Bash ask that shipped no
     diff that is a git commit-tree with a parent (staged_diff.commit_tree_of)
     and has no preview of that parent at the hub, it posts
@@ -175,7 +176,6 @@ import sys
 import threading
 import time
 import urllib.error
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
@@ -197,8 +197,10 @@ import openproject
 import opscripts
 import prompts
 import pruning
+import runnercall
 import sandbox_paths
 import shown_files
+import shown_merge
 import signing
 import source_edits
 import source_items
@@ -229,13 +231,12 @@ ROW_KIND = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]{0,63}")
 SESSION_LIMIT = 128
 AGENT_SESSION = "CLAUDE_CODE_SESSION_ID"
 ERROR_LIMIT = 500
-PREVIEW_FAILURES = (OSError, ValueError, staged_diff.DiffError)
+PREVIEW_FAILURES = shown_merge.FAILURES
 BEAT = 2.0
 DRAIN = 2.0
 DETACHED = "the command exited; a child it left running still holds the output, so later lines are not kept\n"
 CANCELLED = "cancelled by the operator's signed ⏹ Cancel row in the hub\n"
 PREVIEW_SECONDS = 10.0
-TREE_KIND = "commit-tree"
 FILES_KIND = "files"
 SAFE_PATH = "/usr/bin:/bin"
 TASK_JOB = "task"
@@ -309,6 +310,7 @@ class Host(NamedTuple):
             drain flag (drain.py, requirement 304); None never drains.
         hub: the hub's base url on loopback, whose /mcp a hub-started
             agent's signing proxy calls (requirement 324); "" starts none.
+        rules: the MEDUSA rules directory previews mask with.
     """
 
     shell: str
@@ -322,6 +324,7 @@ class Host(NamedTuple):
     script_path: str = SAFE_PATH
     drain: Path | None = None
     hub: str = ""
+    rules: Path | None = None
 
 
 class Park(NamedTuple):
@@ -414,14 +417,7 @@ class Forge(NamedTuple):
     op_send: openproject.Send = openproject.send_http
 
 
-def call(base: str, path: str, payload: dict | None) -> dict:
-    headers = dict(hub_api.GUARD)
-    data = None
-    if payload is not None:
-        headers["Content-Type"] = "application/json"
-        data = json.dumps(payload).encode()
-    request = urllib.request.Request(f"{base}{path}", data=data, headers=headers, method="GET" if payload is None else "POST")
-    return hub_api.call(request, hub_api.SLACK)
+call = runnercall.call
 
 
 def collect(stream: object, tail: prompts.Tail, lock: threading.Lock) -> None:
@@ -794,58 +790,6 @@ def not_due(job: dict, now: float) -> bool:
     return pruning.whole(not_before) and not_before > now
 
 
-def moved(job: dict) -> str | None:
-    """Args:
-        job: a claimed operator command; head, when set, is the HEAD its
-            Match card previewed the merge against.
-
-    Returns:
-        Why a git merge (staged_diff.merge_of) must not run: its card listed
-        files instead, or HEAD moved or cannot be read; None otherwise.
-    """
-    found = staged_diff.merge_of(job["command"], job["directory"])
-    if found is None or not job.get("head"):
-        return shown_files.UNPREVIEWED if found is not None and job.get("shown") else None
-    try:
-        head = staged_diff.head_of(found[0])
-    except PREVIEW_FAILURES as error:
-        return f"refused: HEAD cannot be read, so the merge is not the one previewed: {error}"
-    return None if head == job["head"] else f"refused: HEAD moved from {job['head'][:12]} to {head[:12]} since the Match card previewed the merge"
-
-
-def preview(row: dict, rules: Path | None) -> dict | None:
-    """Args:
-        row: an open operator row with task, command, directory and head,
-            the HEAD of the preview the hub holds, None for none.
-        rules: the MEDUSA rules directory.
-
-    Returns:
-        The preview to post for a git merge row whose HEAD differs from the
-        hub's: staged_diff.merge_preview, or {head, error} when it cannot be
-        built; for a git commit-tree row, with kind TREE_KIND,
-        tree_preview() once head is not its parent; None for every other
-        row.
-    """
-    found = staged_diff.merge_of(row["command"], row["directory"])
-    if found is None:
-        tree = staged_diff.commit_tree_of(row["command"], row["directory"])
-        return None if tree is None or tree[2] == row["head"] else {"task": row["task"], "command": row["command"], "kind": TREE_KIND, **tree_preview(tree, rules)}
-    try:
-        head = staged_diff.head_of(found[0])
-    except PREVIEW_FAILURES as error:
-        head, shown = "", {"error": str(error)[:ERROR_LIMIT]}
-    else:
-        shown = None
-    if head == row["head"]:
-        return None
-    if shown is None:
-        try:
-            shown = staged_diff.merge_preview(found[0], found[1], rules)
-        except PREVIEW_FAILURES as error:
-            shown = {"error": str(error)[:ERROR_LIMIT]}
-    return {"task": row["task"], "command": row["command"], "head": head, **shown}
-
-
 def files_shown(row: dict) -> dict | None:
     """Args:
         row: an open operator row with task, command, directory and files,
@@ -854,9 +798,9 @@ def files_shown(row: dict) -> dict | None:
     Returns:
         The list to post of the files the command names on this host
         (shown_files.listed()), with kind FILES_KIND; None while the hub
-        holds the same one, and for a row preview() previews.
+        holds the same one, and for a row shown_merge.preview() previews.
     """
-    if staged_diff.merge_of(row["command"], row["directory"]) is not None or staged_diff.commit_tree_of(row["command"], row["directory"]) is not None:
+    if shown_merge.named(row["command"], row["directory"]) is not None:
         return None
     try:
         roots = sandbox_paths.denied_roots(Path(row["directory"]))
@@ -868,22 +812,6 @@ def files_shown(row: dict) -> dict | None:
     return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files}
 
 
-def tree_preview(found: tuple[Path, str, str], rules: Path | None) -> dict:
-    """Args:
-        found: the directory, tree and parent staged_diff.commit_tree_of
-            read from a git commit-tree.
-        rules: the MEDUSA rules directory.
-
-    Returns:
-        staged_diff.commit_tree_preview, or {head, error} with the parent
-        as head and the git error line that kept it.
-    """
-    try:
-        return staged_diff.commit_tree_preview(*found, rules)
-    except PREVIEW_FAILURES as error:
-        return {"head": found[2], "error": str(error)[:ERROR_LIMIT]}
-
-
 def ask_preview(ask: dict, rules: Path | None) -> dict | None:
     """Args:
         ask: a pending Bash ask that shipped no diff, with id, command, cwd
@@ -891,11 +819,11 @@ def ask_preview(ask: dict, rules: Path | None) -> dict | None:
         rules: the MEDUSA rules directory.
 
     Returns:
-        {ask, ...tree_preview()} for a git commit-tree with a parent whose
+        {ask, ...shown_merge.built()} for a git commit-tree with a parent whose
         preview the hub lacks; None for every other ask.
     """
     found = staged_diff.commit_tree_of(ask["command"], ask["cwd"])
-    return None if found is None or found[2] == ask["head"] else {"ask": ask["id"], **tree_preview(found, rules)}
+    return None if found is None or found[2] == ask["head"] else {"ask": ask["id"], **shown_merge.built((shown_merge.TREE, found), rules)}
 
 
 def review_preview(row: dict, rules: Path | None) -> dict | None:
@@ -962,7 +890,7 @@ def previews(base: str, rules: Path | None) -> None:
     listed = call(base, PREVIEWS, None)
     failed: list[urllib.error.HTTPError] = []
     for row in listed["rows"]:
-        failed += post_preview(base, preview(row, rules) or files_shown(row), ("task", "command", "kind", "head"))
+        failed += post_preview(base, shown_merge.preview(row, rules) or files_shown(row), ("task", "command", "kind", "head"))
     for row in listed["reviews"]:
         failed += post_preview(base, review_preview(row, rules), ("id", "head"))
     for ask in listed["asks"]:
@@ -1192,7 +1120,8 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         prepared: desktop.prepare() of its command.
 
     Returns:
-        The argv and environment that run the row. Without host.queue
+        The argv and environment that run the row, with shown_merge.git_env()
+        for a merge its card showed. Without host.queue
         `$SHELL -ic <command>` itself. Else `python3 -I -B <queue> hold
         --kind=<queue_kind> --task=<task> --session=<session> --
         runner-row <job id>` (session ROW_SESSION when the row names none),
@@ -1200,15 +1129,16 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         the ROW_WRAPPER beside this file only through the environment
         (ROW_COMMAND, the shell in ROW_SHELL, the row's PATH in ROW_PATH
         and, for a card that listed files, their marks in
-        filemarks.ROW_FILES with this interpreter in ROW_PYTHON, compared
-        once more after the wait), so neither queue.json nor `queue.py list` ever holds its
+        filemarks.ROW_FILES, for one that showed a merge shown_merge.row_env(),
+        with this interpreter in ROW_PYTHON, compared once more after the wait), so neither queue.json nor `queue.py list` ever holds its
         argv; with host.drain it starts no row while an install drains the
         runner (drain.gate()). UNKINDED for a row without a queue kind, a
         refusal for a kind, job id or session queue.py would misread or a
         stamp drain.gate() cannot write.
     """
+    plain = {**prepared.env, **shown_merge.git_env(job)}
     if host.queue is None:
-        return [host.shell, "-ic", prepared.command], prepared.env
+        return [host.shell, "-ic", prepared.command], plain
     kind, session = job.get("queue_kind"), job.get("session") or ROW_SESSION
     if not kind:
         return UNKINDED
@@ -1221,11 +1151,12 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
     gated = drain.gate(host.drain, job["id"])
     if isinstance(gated, str):
         return gated
-    env = {key: value for key, value in prepared.env.items() if key != AGENT_SESSION}
+    env = {key: value for key, value in plain.items() if key != AGENT_SESSION}
     path = env.get("PATH", SAFE_PATH)
     marks = shown_files.marks_of(job)
-    if marks:
-        env.update({filemarks.ROW_FILES: json.dumps(marks), ROW_PYTHON: sys.executable})
+    compared = {**({filemarks.ROW_FILES: json.dumps(marks)} if marks else {}), **shown_merge.row_env(job, host.rules)}
+    if compared:
+        env.update({**compared, ROW_PYTHON: sys.executable})
     env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR}{os.pathsep}{path}", **gated})
     if host.council is not None:
         env["AGENTS_COUNCIL_ROOT"] = str(host.council)
@@ -1656,7 +1587,8 @@ def sender(base: str, job_id: str) -> Callable[[dict], dict]:
 
     def send(result: dict) -> dict:
         try:
-            found = call(base, f"/api/runner/{job_id}/report", result)
+            post = functools.partial(call, base, f"/api/runner/{job_id}/report", result)
+            found = runnercall.patient(post) if result["code"] is not None or result["refused"] else post()
         except (OSError, ValueError, TypeError):
             return {}
         return found if isinstance(found, dict) else {}
@@ -1664,14 +1596,23 @@ def sender(base: str, job_id: str) -> Callable[[dict], dict]:
     return send
 
 
-def changed_since(claimed: dict, docker: docker_jobs.Docker | None) -> str | None:
+def changed_since(claimed: dict, host: Host) -> str | None:
     """Returns:
-        shown_files.refusal() of a claimed operator command; of a Docker
-        job only shown_files.unsigned(), as docker_jobs.run() compares the
-        files outside its checkout; None for every other kind.
+        shown_merge.refusal() or shown_files.refusal() of a claimed operator
+        command, by what its card showed; shown_files.UNPREVIEWED for a merge
+        whose card listed files instead; of a Docker job only
+        shown_files.unsigned(), as docker_jobs.run() compares the files
+        outside its checkout; None for every other kind.
     """
-    checked = shown_files.refusal if docker is None else shown_files.unsigned
-    return None if claimed.get("kind") else checked(claimed)
+    if claimed.get("kind"):
+        return None
+    if host.docker is not None:
+        return shown_files.unsigned(claimed)
+    if shown_merge.is_merge(claimed):
+        return shown_merge.refusal(claimed, host.rules)
+    if claimed.get("shown") and shown_merge.named(claimed["command"], claimed["directory"]) is not None:
+        return shown_files.UNPREVIEWED
+    return shown_files.refusal(claimed)
 
 
 def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forge) -> str | None:
@@ -1694,7 +1635,7 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
         return UNSCHEDULED if scripts.schedules is None or register is None else council_refusal(register.council) or schedule_refusal(claimed, trust, time.time())
     if kind == PRUNE_JOB:
         return UNPRUNED if scripts.radio is None or register is None else council_refusal(register.council) or prune_refusal(claimed, trust, time.time())
-    return refusal(claimed, trust, time.time()) or moved(claimed)
+    return refusal(claimed, trust, time.time())
 
 
 def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callable[[dict], object], park: Park | None = None) -> None:
@@ -1768,7 +1709,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
         except urllib.error.HTTPError:
             continue
         send = sender(base, claimed["id"])
-        reason = refused(claimed, trust, scripts, forged) or docker_jobs.refusal(claimed, trust, host.docker, time.time()) or changed_since(claimed, host.docker) or drain.mark(host.markers, claimed)
+        reason = refused(claimed, trust, scripts, forged) or docker_jobs.refusal(claimed, trust, host.docker, time.time()) or changed_since(claimed, host) or drain.mark(host.markers, claimed)
         if reason is None and threaded(claimed):
             reason = hub_mark(host, claimed)
             if reason is not None:
@@ -1799,7 +1740,7 @@ def restart(base: str, markers: Path, scope: dict | None = None) -> None:
     """
     drain.reset(markers)
     try:
-        call(base, RESTART, scope or {})
+        runnercall.patient(lambda: call(base, RESTART, scope or {}))
     except (OSError, ValueError, TypeError) as error:
         print(f"runner: the hub keeps the jobs an earlier runner left running: {error}", file=sys.stderr)
 
@@ -1845,6 +1786,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--notify", type=Path)
     parser.add_argument("--openproject", type=Path)
     parser.add_argument("--op-config", type=Path)
+    parser.add_argument("--secret-tool")
     parser.add_argument("--once", action="store_true")
     return parser.parse_args(argv)
 
@@ -1860,10 +1802,10 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
         no row and no hold is left (drain.SWAPPING); otherwise it loops for
         good.
     """
-    base = hub_api.base_url(args.port)
+    base, runnercall.DOOR.secret_tool = hub_api.base_url(args.port), args.secret_tool
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
     scripts = Scripts(register=Register(rasci=args.rasci, council=args.council) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio)
-    host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base)
+    host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base, rules=rules)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)
     told, previewed, swept, rows, holds = "", None, None, Rows(ROWS), Rows(HOLDS)
@@ -1895,8 +1837,12 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
             rows.join()
             lane.close()
             return 0
-        if paused == drain.SWAPPING and rows.idle() and holds.idle() and lane.idle():
+        shut = runnercall.DOOR.shut()
+        if (shut or paused == drain.SWAPPING) and rows.idle() and holds.idle() and lane.idle():
             lane.close()
+            if shut:
+                print(f"runner: {runnercall.SHUT}; if this goes on, check in the hub that this computer is still linked", file=sys.stderr)
+                return 1
             print("runner: no row and no hold left; it restarts on the newly installed code", file=sys.stderr)
             return 0
         time.sleep(args.interval)
