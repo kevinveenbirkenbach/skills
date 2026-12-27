@@ -91,7 +91,7 @@ class TestOneConfirmation(HubCase):
             if now - self.since.setdefault(f"{job['id']}:{job['status']}", now) < HOLD:
                 continue
             if job["status"] == "queued":
-                self.httpd.hub.claim(job["id"])
+                self.httpd.hub.claim(job["id"], b'{"shown": true}')
                 continue
             bad = job["task"].startswith("operator/bad-")
             if bad:

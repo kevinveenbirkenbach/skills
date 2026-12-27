@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import json
 import re
 import time
 
@@ -20,9 +19,9 @@ from .diffs import (
 )
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
-from .records import digest
+from .payloads import listing_hash, shown_files, valid_listing
 from .register import OPERATOR, REGISTER, operator_rows, read_register
-from .signed import signing
+from .signed import segments, signing
 
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ERROR_LIMIT = 500
@@ -37,7 +36,10 @@ ASK_FAILED = ("ask", "head", "error")
 MERGE = "merge"
 TREE = "commit-tree"
 KINDS = (MERGE, TREE)
+FILES = "files"
+LISTED = ("task", "command", "directory", "files")
 SHELL = "Bash"
+merge_hash = shown_files.preview_hash
 
 
 def card_id(task: str) -> str:
@@ -76,17 +78,6 @@ def object_id(payload: dict, name: str, empty: bool) -> str:
     return value
 
 
-def merge_hash(row: dict, preview: dict) -> str:
-    """Returns:
-        The sha256 a merge or commit-tree card is bound to: its kind,
-        command, directory, the HEAD, merge base and target the runner
-        previewed (the parent twice and the tree for a commit-tree) and the
-        digest of the diff or the error it sent.
-    """
-    shown = {key: preview.get(key, "") for key in ("head", "base", "target", "error")}
-    return signing.item_hash({"kind": preview.get("kind", MERGE), "command": row["command"], "directory": row["directory"], **shown, "diff": digest(json.dumps(preview.get("diff", []), sort_keys=True))})
-
-
 class Previewing:
     def open_rows(self) -> list[dict]:
         held = self.open_jobs()
@@ -98,7 +89,67 @@ class Previewing:
             sent none for this command.
         """
         found = self.merge_previews.get(card_id(row["task"]))
-        return found if found is not None and found["command"] == row["command"] else None
+        return found if found is not None and found["command"] == row["command"] and found.get("kind") != FILES else None
+
+    def shown_anew(self, job: dict) -> None:
+        """Args:
+            job: a job that just ended; a refused row's card is built from
+                what the runner finds next, not from what it refused, and
+                still says when a file of the row changed.
+        """
+        if job["status"] != "refused":
+            return
+        key = card_id(job["task"])
+        found = self.merge_previews.get(key)
+        self.merge_previews.remove(key)
+        if found is not None and found.get("kind") != FILES:
+            self.match_snapshots.remove(key)
+
+    def files_of(self, row: dict) -> dict | None:
+        """Returns:
+            What the runner listed for the files the row's command names:
+            {command, directory, files, hash}; None when it listed none for
+            this command in this directory.
+        """
+        found = self.merge_previews.get(card_id(row["task"]))
+        return found if found is not None and found.get("kind") == FILES and all(found[key] == row[key] for key in ("command", "directory")) else None
+
+    def card_files(self, row: dict) -> list[dict]:
+        """Returns:
+            The files of files_of() the row, none before the runner listed any.
+        """
+        found = self.files_of(row)
+        return [] if found is None else found["files"]
+
+    def awaits_files(self, row: dict) -> bool:
+        """Returns:
+            Whether the runner has neither listed the files of the row's
+            command nor previewed its merge, so no card shows it yet.
+        """
+        return self.preview_of(row) is None and self.files_of(row) is None and row["directory"].startswith("/")
+
+    def signed_evidence(self, item: dict) -> dict | None:
+        """Args:
+            item: a release's operator item.
+
+        Returns:
+            {"shown"}, what its Match card showed, for the runner to compare
+            again before the command starts: the command and
+            shown_files.bound() of the files it listed, or, for a merge, the
+            command, HEAD, error ("" for none) and merge_hash() of its
+            preview; null for a row released without its card. None once the
+            hub holds nothing whose hash is the signed one.
+        """
+        if not item.get("bound"):
+            return {"shown": None}
+        row = next((row for row in operator_rows(read_register(self.council / REGISTER)) if row["task"] == item["id"]), None)
+        if row is None:
+            return None
+        signed = {bound["hash"] for bound in item["bound"]}
+        preview, files = self.preview_of(row), self.card_files(row)
+        if preview is not None and signed == {merge_hash(row, preview)}:
+            return {"shown": {"command": row["command"], "head": preview["head"], "error": preview.get("error", ""), "hash": merge_hash(row, preview)}}
+        return {"shown": {"command": row["command"], "files": shown_files.bound(files)}} if signed == {listing_hash(row, files)} else None
 
     def unsealed(self, review: dict, seen: dict) -> bool:
         """Returns:
@@ -168,11 +219,26 @@ class Previewing:
         """
         return self.merge_previews.get(ask_card(ask_id))
 
+    def row_to_preview(self, row: dict) -> dict:
+        preview, files = self.preview_of(row), self.files_of(row)
+        return {"task": row["task"], "command": row["command"], "directory": row["directory"], "head": None if preview is None else preview.get("head"), "files": None if files is None else files.get("hash")}
+
+    def review_to_preview(self, review: dict) -> dict:
+        seen = self.merge_previews.get(review_card(review["id"])) or {}
+        return {"id": review["id"], "worktree": review["worktree"], "tree": review["tree"], "salt": review.get("salt", ""),
+                "head": None if self.unsealed(review, seen) else seen.get("moved") or seen.get("head")}
+
+    def ask_to_preview(self, ask: dict) -> dict:
+        preview = self.ask_preview(ask["id"])
+        return {"id": ask["id"], "command": ask["command"], "cwd": ask["cwd"], "head": None if preview is None else preview.get("head")}
+
     def preview_rows(self) -> dict:
         """Returns:
             {"rows", "reviews"}: every open operator row in an absolute
-            directory with the HEAD of the preview the hub holds, None for
-            none, for the runner to preview the git merges among them; and
+            directory with the HEAD of the preview the hub holds and the
+            hash of the files it holds, each None for none, for the runner
+            to preview the git merges among them and to list the files the
+            others name; and
             every pending review in an absolute worktree that shipped no
             diff, with its tree, its salt and the HEAD the hub last saw, for
             the runner to diff the tree against HEAD; and "asks", every ask
@@ -181,15 +247,10 @@ class Previewing:
             commit-trees among them.
         """
         now = time.time()
-        rows = [row for row in self.open_rows() if row["directory"].startswith("/")]
-        asks = [ask for ask in self.asks.pending() if previewable(ask, now)]
-        reviews = [review for review in self.reviews.pending() if review["worktree"].startswith("/") and not self.shipped(review["id"])]
-        seen = {review["id"]: self.merge_previews.get(review_card(review["id"])) or {} for review in reviews}
         return {
-            "rows": [{"task": row["task"], "command": row["command"], "directory": row["directory"], "head": (self.preview_of(row) or {}).get("head")} for row in rows],
-            "reviews": [{"id": review["id"], "worktree": review["worktree"], "tree": review["tree"], "salt": review.get("salt", ""),
-                         "head": None if self.unsealed(review, seen[review["id"]]) else seen[review["id"]].get("moved") or seen[review["id"]].get("head")} for review in reviews],
-            "asks": [{"id": ask["id"], "command": ask["command"], "cwd": ask["cwd"], "head": (self.ask_preview(ask["id"]) or {}).get("head")} for ask in asks],
+            "rows": [self.row_to_preview(row) for row in self.open_rows() if row["directory"].startswith("/")],
+            "reviews": [self.review_to_preview(review) for review in self.reviews.pending() if review["worktree"].startswith("/") and not self.shipped(review["id"])],
+            "asks": [self.ask_to_preview(ask) for ask in self.asks.pending() if previewable(ask, now)],
         }
 
     def record_ask_preview(self, payload: dict) -> dict:
@@ -259,6 +320,26 @@ class Previewing:
         self.merge_previews.insert(key, record)
         return {"id": key, "head": head}
 
+    def previewed_row(self, payload: dict) -> dict:
+        task = payload["task"]
+        if not isinstance(task, str) or not task.startswith(OPERATOR) or not signing.TASK.fullmatch(task):
+            raise ToolError("task must be an operator row")
+        row = next((row for row in self.open_rows() if row["task"] == task), None)
+        if row is None:
+            raise Missing(task)
+        if any(payload[key] != row[key] for key in ("command", "directory") if key in payload):
+            raise Conflict({"id": task, "status": "changed"})
+        return row
+
+    def record_files(self, payload: dict) -> dict:
+        expect(payload, LISTED)
+        row = self.previewed_row(payload)
+        files = valid_listing(payload["files"])
+        key = card_id(row["task"])
+        self.merge_previews.remove(key)
+        self.merge_previews.insert(key, {"command": row["command"], "directory": row["directory"], "kind": FILES, "files": files, "hash": listing_hash(row, files), "taken": time.time()})
+        return {"id": key}
+
     def record_preview(self, body: bytes) -> dict:
         """Args:
             body: from the runner, {task, command, head, base, target, diff}
@@ -268,7 +349,9 @@ class Previewing:
                 tree); {id, head, diff} or {id, head, error} for a review
                 that shipped no diff; {ask, head, base, target, diff} or
                 {ask, head, error} for the commit-tree of an ask
-                previewable() keeps; head is empty when HEAD is unreadable.
+                previewable() keeps; {task, command, directory, files} with
+                kind FILES for the files any other row names
+                (valid_listing()); head is empty when HEAD is unreadable.
         """
         payload = decode(body)
         if "id" in payload:
@@ -276,17 +359,16 @@ class Previewing:
         if "ask" in payload:
             return self.record_ask_preview(payload)
         kind = payload.pop("kind", MERGE)
+        if kind == FILES:
+            return self.record_files(payload)
         if kind not in KINDS:
-            raise ToolError(f"kind must be one of {', '.join(KINDS)}")
+            raise ToolError(f"kind must be one of {', '.join((*KINDS, FILES))}")
         expect(payload, FAILED if "error" in payload else SHOWN)
-        task = payload["task"]
-        if not isinstance(task, str) or not task.startswith(OPERATOR) or not signing.TASK.fullmatch(task):
-            raise ToolError("task must be an operator row")
-        row = next((row for row in self.open_rows() if row["task"] == task), None)
-        if row is None:
-            raise Missing(task)
-        if payload["command"] != row["command"]:
-            raise Conflict({"id": task, "status": "changed"})
+        row = self.previewed_row(payload)
+        words = segments.git_words(row["command"], row["directory"])
+        if words is None or words[1][0] != kind:
+            raise ToolError(f"the row's command is no git {kind}")
+        task = row["task"]
         record = {"command": row["command"], "kind": kind, "head": object_id(payload, "head", "error" in payload), "taken": time.time()}
         if "error" in payload:
             record["error"] = bounded(payload, "error", ERROR_LIMIT)
@@ -295,7 +377,3 @@ class Previewing:
         self.merge_previews.remove(card_id(task))
         self.merge_previews.insert(card_id(task), record)
         return {"id": card_id(task), "head": record["head"]}
-
-    def previewed_head(self, task: str, command: str) -> str:
-        found = self.merge_previews.get(card_id(task))
-        return found["head"] if found is not None and found["command"] == command and "diff" in found else ""

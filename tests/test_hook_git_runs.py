@@ -102,6 +102,7 @@ class TestPermissionHookGit(Isolated):
         git(self.repo, "update-index", "--chmod=+x", "added.txt")
         self.assertNotIn(staged_diff.binding(self.repo), (pinned, content))
         (self.repo / "added.txt").write_text("fresh\n", encoding="utf-8")
+        git(self.repo, "update-index", "--chmod=-x", "added.txt")
         git(self.repo, "add", "added.txt")
         self.assertEqual(staged_diff.binding(self.repo), pinned)
 

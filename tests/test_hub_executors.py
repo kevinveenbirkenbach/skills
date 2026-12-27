@@ -55,7 +55,7 @@ class TestHubExecutors(HubCase):
                 self.assertEqual(status, 400)
                 self.assertIn(code, body.decode("utf-8"))
         plain = self.entry("operator", "operator/plain", "", hashlib.sha256(b"make test").hexdigest())
-        self.assertEqual(len(self.prepare([plain])["payload"]["items"]), 1)
+        self.assertEqual(len(self.prepare([plain])["payload"]["items"]), 2)
 
     def test_the_runner_runs_only_signed_commands_once(self):
         command = shlex.join(["sh", str(STUBS / "hub/runner/hello-world.sh")])

@@ -192,14 +192,15 @@ const SignItems = (() => {
    * @param {Object} entry that entry.
    * @returns {Object[]} what the approval signs beside the subject: the Match payload binding of an operator row and
    * the row a review or every picked option of a decision hands over, in option order (handover.handover_item(), 383).
+   * A command whose card showed no payload signs "" as its hash (handover.signed_parts()).
    */
   function bound(shown, entry) {
-    if (shown.kind === "operator" && typeof entry.payload === "string") {
-      return [items.match(`operator:${shown.id}`, entry.payload)];
+    if (shown.kind === "operator") {
+      return shown.check === "decision" ? [] : [items.match(`operator:${shown.id}`, typeof entry.payload === "string" ? entry.payload : "")];
     }
     const picked = shown.kind === "decision" && entry.verb === "approve" ? pickedOptions(shown, entry.label) : [];
     const handed = shown.kind === "review" ? [shown.handover] : picked.map((option) => option.handover);
-    return handed.filter(Boolean).map((handover) => items.operator(handover.task, handover.command, handover.directory));
+    return handed.filter(Boolean).flatMap((handover) => [items.operator(handover.task, handover.command, handover.directory), items.match(`operator:${handover.task}`, "")]);
   }
 
   /**

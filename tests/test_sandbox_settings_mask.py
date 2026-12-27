@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import importlib
+import json
 import os
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -21,6 +23,24 @@ class TestSandboxSettingsMask(unittest.TestCase):
         self.assertFalse(sandbox_paths.masked(Path("/dev/zero")))
         with self.assertRaises(sandbox_paths.Unreadable):
             sandbox_paths.settings_data(Path("/dev/zero"))
+
+    def test_a_rule_no_path_can_have_is_unreadable(self):
+        for rule in ("/a\0b/c", "/a/" + "**/" * (sandbox_paths.FOLDERS_LIMIT + 1) + "b", "/a" * sandbox_paths.RULE_LIMIT):
+            with self.subTest(rule=rule), self.assertRaises(sandbox_paths.Unreadable):
+                sandbox_paths.resolved(rule, Path("/"))
+
+    def test_a_base_of_many_such_folders_is_unreadable(self):
+        with self.assertRaises(sandbox_paths.Unreadable):
+            sandbox_paths.resolved("x", Path("/" + "**/" * (sandbox_paths.FOLDERS_LIMIT + 1)))
+
+    def test_settings_made_to_exhaust_the_reader_are_unreadable(self):
+        many = json.dumps({"sandbox": {"filesystem": {"denyRead": [f"/{number}/" + "**/" * sandbox_paths.FOLDERS_LIMIT + "x" for number in range(400)]}}})
+        for name, text in (("nested", "[" * 400_000), ("many", many)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as folder:
+                (Path(folder) / ".claude").mkdir()
+                (Path(folder) / ".claude" / "settings.json").write_text(text, encoding="utf-8")
+                with self.assertRaises(sandbox_paths.Unreadable):
+                    sandbox_paths.denied_roots(Path(folder))
 
     def test_a_missing_path_is_no_mask(self):
         self.assertFalse(sandbox_paths.masked(Path("/nonexistent/settings.json")))

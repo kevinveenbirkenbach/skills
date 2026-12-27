@@ -18,7 +18,7 @@ import hub_e2e_kit as base
 import match_deck_kit as deck_kit
 from hub_case import HubCase
 from hub_support import iso
-from kvb_orchestrator import ledger, matching, payloads
+from kvb_orchestrator import ledger
 from kvb_orchestrator.seen import OPERATOR, SEEN
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-keeps-place-shots")))
@@ -388,8 +388,7 @@ class TestMatchKeepsPlace(HubCase):
         self.write_council({"rasci.json": {"operator/swap": {"title": "bash ./run.sh", "workdir": work.name, "description": "free swap", "check": "manual", "roles": {"Skills": "A", "Operator": "R"}, "terminal": True, "cli_why": "its reason says CLI ONLY"}}})
         card = self.review("feat: after the cli card", "feature/keeps-park", [plain("p.py", patch(5, "park"))], self.now - 300)
         jobs = self.httpd.hub.jobs.listed()
-        with mock.patch.object(matching, "payload_files", lambda command, directory, roots: payloads.payload_files(command, directory, [])):
-            (found,) = self.driven(browser, driver, [self.step(browser, "park", flow(PARK, card, "operator:operator/swap"), True)], "park")
+        (found,) = self.driven(browser, driver, [self.step(browser, "park", flow(PARK, card, "operator:operator/swap"), True)], "park")
         self.assertTrue(found["moved"], found)
         self.assertEqual(found["layers"], ["operator:operator/swap"], found)
         self.assertEqual(found["coming"][-1], ["operator:operator/swap", True, True], found)

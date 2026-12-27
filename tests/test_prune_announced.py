@@ -26,18 +26,18 @@ class TestApplyNeedsItsAnnouncement(PruneCase):
     def test_an_apply_job_whose_announce_job_failed_is_refused_at_its_claim(self):
         apply = self.apply_after("failed")
         with self.assertRaises(Conflict):
-            self.httpd.hub.claim(apply)
+            self.httpd.hub.claim(apply, b'{"shown": true}')
         self.assertEqual(self.httpd.hub.jobs.get(apply)["status"], "refused")
 
     def test_an_apply_job_whose_announce_job_never_ran_is_refused_at_its_claim(self):
         apply = self.apply_after("queued")
         with self.assertRaises(Conflict):
-            self.httpd.hub.claim(apply)
+            self.httpd.hub.claim(apply, b'{"shown": true}')
         self.assertEqual(self.httpd.hub.jobs.get(apply)["status"], "refused")
 
     def test_negative_control_an_apply_job_whose_announce_job_is_done_is_claimed(self):
         apply = self.apply_after("done")
-        self.httpd.hub.claim(apply)
+        self.httpd.hub.claim(apply, b'{"shown": true}')
         self.assertEqual(self.httpd.hub.jobs.get(apply)["status"], "running")
 
 

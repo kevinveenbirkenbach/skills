@@ -13,6 +13,7 @@
     "size": "Over the size limit: more changed lines or bytes than a card opens or carries.",
     "submodule": "Submodule: the change names a commit of another repository, whose code is not shown here.",
     "rule": "Hidden by a rule: a sandbox deny rule, a missing secret rule or your Controls → Diffs setting keeps it closed.",
+    "steps": "Files unsure: the command's words do not tell all its files, so this list may be incomplete.",
     "unshown": "Unshown: the file ships no patch to read, as an empty file, a pure rename or a patch left out."
   },
   "aliases": {

@@ -5,7 +5,7 @@ import time
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import key, runner
+from hub_support import bare_proof, key, runner
 from kvb_orchestrator.needsyou import ANSWER_ROUTE, ANSWER_SIGN_ROUTE, NEEDS_YOU
 from kvb_orchestrator.skill_scripts import OPERATOR_SCRIPT
 
@@ -82,7 +82,7 @@ class TestNeedsYouRunner(Answering):
 
     def queued(self, slug: str, command: str) -> str:
         self.seq += 1
-        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": None, "head": ""}
+        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": bare_proof(f"operator/{slug}"), "head": "", "shown": None}
         return self.httpd.hub.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time() + self.seq, "started": None, "finished": None, "dismissed": False})["id"]
 
     def cycle(self, rows: runner.Rows) -> None:

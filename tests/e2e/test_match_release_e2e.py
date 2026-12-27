@@ -16,7 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import match_deck_kit as deck_kit
 from hub_case import HubCase
-from hub_support import iso
+from hub_support import iso, runner
 from kvb_orchestrator import batches, ledger, skill_scripts
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-012-release-shots")))
@@ -150,10 +150,9 @@ class TestMatchRelease(HubCase):
         })
         self.rejected = self.review("feat: rejected stage", "feature/one", "Skills", [(FIRST, 20), ("docs/notes.md", 8)], now - 120)
         self.accepted = self.review("feat: accepted stage", "feature/two", "Stage", [("src/two.py", 12)], now - 60)
-        folder = self.state / "firewall"
-        folder.mkdir(parents=True, exist_ok=True)
-        files = [{"path": "/home/op/.claude/settings.json", "exists": True, "sha256": "", "settings": {"sandbox": {"filesystem": {"denyRead": []}}}}]
-        (folder / "view.json").write_text(json.dumps({"written": "2026-11-14T12:00:00+00:00", "files": files}), encoding="utf-8")
+        rules = mock.patch.object(runner.sandbox_paths, "denied_roots", lambda _directory: [])
+        rules.start()
+        self.addCleanup(rules.stop)
         self.write_council({"rasci.json": {"operator/ship": {"title": "make ship", "workdir": str(self.work), "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}})
         self.cards = [f"review:{self.rejected}", f"review:{self.accepted}", "operator:operator/ship"]
 

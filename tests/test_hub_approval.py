@@ -168,6 +168,8 @@ class TestApproval(unittest.TestCase):
         plain = signing.operator_item("operator/plain", "git commit", "/repo")
         later = int(self.now) + signing.LIFETIME + 60
         self.assertEqual((signing.lifetime([tree, commit]), signing.lifetime([commit]), signing.lifetime([tree, plain])), (signing.REVIEW_LIFETIME, signing.REVIEW_LIFETIME, signing.LIFETIME))
+        unlisted, listed = signing.match_item("operator:operator/commit", ""), signing.match_item("operator:operator/commit", "a" * 64)
+        self.assertEqual((signing.lifetime([tree, commit, unlisted]), signing.lifetime([tree, plain, unlisted]), signing.lifetime([tree, commit, listed])), (signing.REVIEW_LIFETIME, signing.LIFETIME, signing.LIFETIME))
         verifier.check(signer.proof(self.payload([tree, commit], later), ORIGIN), commit, "", self.trust, self.now)
         self.refused(signer.proof(self.payload([tree, plain], later), ORIGIN), plain, "", "too far")
 

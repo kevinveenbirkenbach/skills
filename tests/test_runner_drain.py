@@ -14,7 +14,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL_STUB, REPO_ROOT, runner
+from hub_support import LOGIN_SHELL_STUB, REPO_ROOT, bare_proof, runner
 from stubs import STUBS, stub
 from test_hub_runner_restart import FakeHub
 
@@ -237,7 +237,7 @@ class TestServe(DrainCase):
         return ["--port", str(hub.server_address[1]), "--approvers", str(self.base / "approvers.json"), "--replay", str(self.approvals / "replay.json"), "--state", str(self.state), *extra]
 
     def job(self, job_id: str, command: str) -> dict:
-        return {"id": job_id, "task": f"operator/{job_id[0]}", "command": command, "directory": str(self.base), "sha256": "", "proof": None}
+        return {"id": job_id, "task": f"operator/{job_id[0]}", "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": bare_proof(f"operator/{job_id[0]}")}
 
     def test_a_draining_runner_claims_no_row_and_claims_it_once_the_drain_ended(self):
         hub = self.hub([self.job(QUEUED, "true")])

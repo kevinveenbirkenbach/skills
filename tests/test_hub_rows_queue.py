@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, runner
+from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, bare_proof, runner
 from kvb_orchestrator.jobs import blocked_reasons, queue_waits, row_queue, runner_job
 from kvb_orchestrator.tasks import queue_row
 from stubs import STUBS, cool_sys, stub
@@ -89,7 +89,7 @@ class TestHeld(unittest.TestCase):
         self.assertEqual(argv, [sys.executable, "-I", "-B", "/skills/queue.py", "hold", "--kind=operator", "--task=operator/push", "--session=sid-1", "--", "runner-row", HEAVY])
         self.assertFalse([word for word in argv if TOKEN in word])
         self.assertEqual((env[runner.ROW_COMMAND], env[runner.ROW_SHELL], env[runner.ROW_PATH]), (self.prepared.command, "/bin/sh", "/usr/bin"))
-        self.assertEqual((env["PATH"], env["AGENTS_COUNCIL_ROOT"], "CLAUDE_CODE_SESSION_ID" in env), (f"{runner.ROW_DIR}:/usr/bin", "/council", False))
+        self.assertEqual((env["PATH"], env["AGENTS_COUNCIL_ROOT"], "CLAUDE_CODE_SESSION_ID" in env), (f"{runner.ROW_DIR}/held:/usr/bin", "/council", False))
         bare, _ = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator"}, self.host, self.prepared)
         self.assertIn("--session=Operator", bare)
 
@@ -101,12 +101,19 @@ class TestHeld(unittest.TestCase):
                 self.assertTrue(runner.held({**row, **changed}, self.host, self.prepared).startswith("refused: "))
         self.assertEqual(runner.held(row, self.host._replace(queue=None), self.prepared), (["/bin/sh", "-ic", self.prepared.command], self.prepared.env))
 
+    def test_a_wrapper_without_the_comparison_put_in_place_while_a_row_waits_never_runs_it(self):
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(runner, "ROW_DIR", Path(tmp)):
+            stub(LOGIN_SHELL_STUB, Path(tmp) / runner.ROW_WRAPPER)
+            argv, env = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator"}, self.host, self.prepared)
+            with self.assertRaises(FileNotFoundError):
+                subprocess.run(argv[argv.index("--") + 1 :], env=env, check=False)
+
     def test_the_wrapper_runs_the_command_with_the_row_path_and_drops_its_variables(self):
-        wrapper = runner.ROW_DIR / runner.ROW_WRAPPER
+        wrapper = runner.ROW_DIR / "held" / runner.ROW_WRAPPER
         self.assertTrue(os.access(wrapper, os.X_OK))
         with tempfile.TemporaryDirectory() as tmp:
             shell = stub(LOGIN_SHELL_STUB, Path(tmp) / "shell")
-            env = {runner.ROW_COMMAND: 'printf "%s|%s" "${KVB_ROW_COMMAND-unset}" "$PATH"', runner.ROW_SHELL: str(shell), runner.ROW_PATH: "/usr/bin:/bin", "PATH": f"{runner.ROW_DIR}:/usr/bin:/bin"}
+            env = {runner.ROW_COMMAND: 'printf "%s|%s" "${KVB_ROW_COMMAND-unset}" "$PATH"', runner.ROW_SHELL: str(shell), runner.ROW_PATH: "/usr/bin:/bin", "PATH": f"{runner.ROW_DIR}/held:/usr/bin:/bin"}
             done = subprocess.run([runner.ROW_WRAPPER, HEAVY], env=env, capture_output=True, text=True, check=False)
         self.assertEqual((done.returncode, done.stdout), (0, "unset|/usr/bin:/bin"), done.stderr)
 
@@ -131,7 +138,7 @@ class TestRowsSideBySide(unittest.TestCase):
         return hub
 
     def job(self, job_id: str, task: str, command: str, kind: str) -> dict:
-        return {"id": job_id, "task": task, "command": command, "directory": str(self.base), "sha256": "", "proof": None, "queue_kind": kind, "session": "sid-1"}
+        return {"id": job_id, "task": task, "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": bare_proof(task), "queue_kind": kind, "session": "sid-1"}
 
     def cycle(self, hub: FakeHub, rows: runner.Rows | None = None) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
@@ -196,7 +203,8 @@ class TestQueueStore(unittest.TestCase):
         config = self.base / "config.json"
         config.write_text(json.dumps({
             "disk": str(self.base), "thresholds_gb": {"warn": 0, "stop": 0, "critical": 0}, "projection_minutes": 30,
-            "slot_need_gb": {"test": 0.001, "test-nostack": 0}, "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1, "band_low": 99, "band_high": 100},
+            "slot_need_gb": {"test": 0.001, "test-nostack": 0},
+            "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1, "band_low": 99, "band_high": 100, "swap_used_percent": 101, "swap_out_mb_min": 1e9, "editor_gb": 1e6},
             "budget_percent": {"ram": 75, "cpu": 100}, "memory_limits": {stage: OPEN_MEMORY for stage in ("warn", "stop")},
             "heavy_commands": ["^make compose-deploy"], "never_block": ["^make compose-down"], "light_kinds": ["test-nostack"], "exclusive_kinds": ["test"],
         }), encoding="utf-8")

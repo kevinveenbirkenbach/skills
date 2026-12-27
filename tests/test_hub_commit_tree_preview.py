@@ -59,7 +59,7 @@ class TestCommitTreePreview(MatchCase):
         self.assertEqual(self.written(), before)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD").strip(), self.parent)
         status, _, body = self.call("GET", "/api/runner/previews", None, self.client())
-        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/commit", "command": command, "directory": str(self.repo), "head": self.parent}]))
+        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/commit", "command": command, "directory": str(self.repo), "head": self.parent, "files": None}]))
         taken = self.httpd.hub.merge_previews.get("operator:operator/commit")["taken"]
         self.previewed()
         self.assertEqual(self.httpd.hub.merge_previews.get("operator:operator/commit")["taken"], taken)

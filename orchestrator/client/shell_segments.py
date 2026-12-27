@@ -60,7 +60,8 @@ LONG_ARGS = {"message", "file", "reuse-message", "reedit-message", "template", "
 NARROWING = {"only", "include", "interactive", "patch", "pathspec-from-file", "no-all"}
 REWRITING = {"amend"}
 SHORT_ARGS = set("mFcCtuSU")
-KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER", "GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
+PLAIN_VARS = {"GIT_TERMINAL_PROMPT", "GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_AUTHOR_DATE", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "GIT_COMMITTER_DATE"}
+KEPT_VARS = {"GIT_EDITOR", "GIT_SEQUENCE_EDITOR", "GIT_PAGER"} | PLAIN_VARS
 
 
 class Unparsed(Exception):
@@ -390,22 +391,21 @@ def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
     """Returns:
         For a command that is one git VERBS call, optionally behind what
         staged_diff.commit_of() passes, the directory it runs in and its
-        words from the verb on; None for any other command and for one
-        holding any of SHELL_MARKS, which a shell would expand or chain.
+        words from the verb on; None for any other command, for one with any
+        of SHELL_MARKS and for a merge or commit-tree not behind PLAIN_VARS only.
     """
     if any(mark in command for mark in SHELL_MARKS):
         return None
     try:
-        words = shlex.split(command)
+        every = shlex.split(command)
     except ValueError:
         return None
-    if any(word in {";", "&&", "||", "|", "&"} for word in words):
+    place, words = launched(Path(cwd), every)
+    if Path(*words[:1]).name != "git":
         return None
-    place, words = launched(Path(cwd), words)
-    if not words or Path(words[0]).name != "git":
-        return None
+    names = {found.group(1) for word in every[: len(every) - len(words)] if (found := ASSIGNMENT.match(word))}
     place, rest = past_git_options(place, words[1:])
-    return (place, rest) if rest else None
+    return (place, rest) if rest and (rest[0] == "commit" or names <= PLAIN_VARS) else None
 
 
 def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:

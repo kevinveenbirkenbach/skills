@@ -1,22 +1,20 @@
 from __future__ import annotations
 
 import hashlib
-import os
 import re
 import shlex
-import stat
 
-from .foldreasons import BINARY, CHECKOUT, RULE, SIZE
-from .signed import client_module, signing
+from .errors import Conflict, ToolError
+from .fields import decode
+from .foldreasons import PAYLOAD_REASONS
+from .signed import client_module, segments, signing, verifier
 
+filemarks = client_module("filemarks", {})
 sandbox_paths = client_module("sandbox_paths", {})
+shown_files = client_module("shown_files", {"filemarks": filemarks, "sandbox_paths": sandbox_paths, "shell_segments": segments, "signing": signing, "verifier": verifier})
 
-PAYLOAD_LIMIT = 64 << 10
-PAYLOAD_FILES = 8
-PAYLOAD_ROOT = "/tmp"
-BINARY_PROBE = 8000
-EXTENSION = re.compile(r"[^/]+\.[A-Za-z0-9]{1,8}")
-URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+SHAPE = {"path": str, "state": str, "reason": str, "why": str, "mark": str, "size": int, "content": str}
+MARK = re.compile(r"absent|folder|device|unreadable|pipe|closed|(?:sha256|inode) [0-9a-f]{64}")
 
 
 def words_of(command: str) -> list[str]:
@@ -26,101 +24,74 @@ def words_of(command: str) -> list[str]:
         return command.split()
 
 
-def named_paths(command: str, directory: str) -> list[str]:
+def agrees(entry: dict) -> bool:
     """Returns:
-        Every word of the command, or value of a --name=value option, that
-        names a path: one holding a / or ending in a file extension, no
-        URL; relative ones joined to directory, each once, in order.
+        Whether an entry of the SHAPE holds together: a read file the digest
+        of its content, a refused one a reason and no content, and any other
+        a path without a file.
     """
-    found: list[str] = []
-    for word in words_of(command):
-        value = word.split("=", 1)[1] if word.startswith("-") and "=" in word else word
-        if not value or value.startswith("-") or URL.match(value) or not ("/" in value or EXTENSION.fullmatch(value)):
-            continue
-        path = os.path.normpath(os.path.join(directory, os.path.expanduser(value)))
-        if path not in found:
-            found.append(path)
-    return found
+    if entry["state"] == shown_files.READ:
+        data = entry["content"].encode("utf-8", "surrogatepass")
+        return len(data) <= shown_files.PAYLOAD_LIMIT and entry["mark"] == filemarks.CONTENT + hashlib.sha256(data).hexdigest() and not entry["reason"] + entry["why"]
+    if entry["state"] == shown_files.REFUSED:
+        return entry["why"] in PAYLOAD_REASONS and bool(entry["reason"]) and not entry["content"]
+    return entry["state"] == shown_files.QUIET and entry["mark"] in filemarks.NOTHING and not entry["reason"] + entry["why"] + entry["content"]
 
 
-def refused(path: str, reason: str, size: int, why: str) -> dict:
-    """Args:
-        why: the reason of foldreasons.PAYLOAD_REASONS the card closes the
-            file under (241); payload_hash() binds reason, never why.
-    """
-    return {"path": path, "state": "refused", "reason": reason, "why": why, "sha256": "", "size": size, "content": ""}
+def shaped(entry: object) -> bool:
+    return isinstance(entry, dict) and {key: type(value) for key, value in entry.items()} == SHAPE
 
 
-def read_payload(path: str, roots: list[str] | None) -> dict | None:
-    """Args:
-        path: an absolute, normalized path a command names.
-        roots: the sandbox denyRead roots, None when the hub knows none yet.
-
-    Returns:
-        The file as shown on a card: read with its content and sha256, or
-        refused with the reason and no content; None when nothing lies at
-        the path or it is no file.
-    """
-    try:
-        info = os.lstat(path)
-    except OSError:
-        return None
-    if stat.S_ISLNK(info.st_mode):
-        return refused(path, "a symlink, never followed", 0, CHECKOUT)
-    if not stat.S_ISREG(info.st_mode):
-        return None
-    if not path.startswith(f"{PAYLOAD_ROOT}/") or os.path.realpath(path) != path:
-        return refused(path, f"outside {PAYLOAD_ROOT} or behind a symlinked folder", info.st_size, CHECKOUT)
-    if roots is None:
-        return refused(path, "no sandbox view yet, so no file is read", info.st_size, RULE)
-    if sandbox_paths.denied(path, roots):
-        return refused(path, "the sandbox denies reading it", info.st_size, RULE)
-    if info.st_size > PAYLOAD_LIMIT:
-        return refused(path, f"{info.st_size} bytes, over the {PAYLOAD_LIMIT} bytes a card shows", info.st_size, SIZE)
-    try:
-        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError as error:
-        return refused(path, f"unreadable: {error.strerror}", info.st_size, CHECKOUT)
-    with os.fdopen(descriptor, "rb") as handle:
-        if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-            return refused(path, "no regular file", info.st_size, CHECKOUT)
-        data = handle.read(PAYLOAD_LIMIT + 1)
-    if len(data) > PAYLOAD_LIMIT:
-        return refused(path, f"over the {PAYLOAD_LIMIT} bytes a card shows", len(data), SIZE)
-    if b"\0" in data[:BINARY_PROBE]:
-        return refused(path, "a binary file", len(data), BINARY)
-    return {"path": path, "state": "read", "reason": "", "sha256": hashlib.sha256(data).hexdigest(), "size": len(data), "content": data.decode("utf-8", "replace")}
+def fits(entry: dict) -> bool:
+    return entry["path"].startswith("/") and MARK.fullmatch(entry["mark"]) is not None and agrees(entry)
 
 
-def payload_files(command: str, directory: str, roots: list[str] | None) -> list[dict]:
-    found = (read_payload(path, roots) for path in named_paths(command, directory) if directory.startswith("/"))
-    return [entry for entry in found if entry is not None][:PAYLOAD_FILES]
-
-
-def payload_hash(command: str, directory: str, files: list[dict]) -> str:
+def awaited_in(snapshot: dict) -> bool:
     """Returns:
-        The sha256 a command card is bound to: its command, directory and
-        each named file's path, state, reason and content digest.
+        Whether a card's snapshot was taken before the runner told its files;
+        one an older hub took says so only by holding no preview.
     """
-    listed = [[entry["path"], entry["state"], entry["reason"], entry["sha256"]] for entry in files]
-    return signing.item_hash({"kind": "payload", "command": command, "directory": directory, "files": listed})
+    return snapshot["awaited"] if "awaited" in snapshot else not snapshot.get("previewed")
 
 
-def denied_roots(settings_files: list[dict]) -> list[str] | None:
+def valid_listing(files: object) -> list[dict]:
     """Args:
-        settings_files: the settings files of the hub's sandbox view, each
-            with its permissions and sandbox sections.
+        files: shown_files.listed() as the runner posts it.
 
-    Returns:
-        Every absolute sandbox.filesystem.denyRead entry of them, None when
-        the view lists no file.
+    Raises:
+        ToolError for an entry of another shape, one that does not hold
+        together, a path listed twice or more contents than a card shows.
     """
-    if not settings_files:
-        return None
-    roots: list[str] = []
-    for entry in settings_files:
-        sandbox = entry["settings"].get("sandbox")
-        filesystem = sandbox.get("filesystem") if isinstance(sandbox, dict) else None
-        listed = filesystem.get("denyRead") if isinstance(filesystem, dict) else None
-        roots += [path.rstrip("/") or "/" for path in listed or [] if isinstance(path, str) and path.startswith("/")]
-    return roots
+    if not isinstance(files, list) or not all(map(shaped, files)):
+        raise ToolError(f"files must be a list of objects with {', '.join(SHAPE)}")
+    if not all(map(fits, files)):
+        raise ToolError("files holds an entry whose state, mark and content do not fit")
+    if len({entry["path"] for entry in files}) != len(files) or sum(entry["state"] == shown_files.READ for entry in files) > shown_files.PAYLOAD_FILES:
+        raise ToolError("files lists a path twice or too many contents")
+    return files
+
+
+def drawn(files: list[dict]) -> list[dict]:
+    """Returns:
+        The listed files a card draws: each read or refused one, with the
+        sha256 of a content it shows.
+    """
+    return [{**{key: entry[key] for key in ("path", "state", "reason", "why", "size", "content")}, "sha256": entry["mark"].removeprefix(filemarks.CONTENT) if entry["state"] == shown_files.READ else ""}
+            for entry in files if entry["state"] != shown_files.QUIET]
+
+
+def listing_hash(row: dict, files: list[dict]) -> str:
+    return shown_files.payload_hash(row["command"], row["directory"], shown_files.bound(files))
+
+
+def claimable(job: dict | None, body: bytes) -> None:
+    """Args:
+        body: {"shown": true} from a runner that compares the files a card
+            listed with those it finds.
+
+    Raises:
+        Conflict for a job whose card listed files, claimed by an older
+        runner that would start it uncompared; the job stays queued.
+    """
+    if decode(body).get("shown") is not True and job is not None and job.get("shown"):
+        raise Conflict({"id": job["id"], "status": job["status"]})

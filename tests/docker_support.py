@@ -17,6 +17,7 @@ docker_policy = docker_jobs.docker_policy
 docker_workspace = docker_jobs.docker_workspace
 docker_runner = importlib.import_module("docker_runner")
 docker_status = docker_runner.docker_status
+shown_files = runner.shown_files
 
 IMAGE = "postgres:16@sha256:" + "a" * 64
 UNPINNED = "postgres:16"
@@ -119,7 +120,18 @@ def command(repo: Path | str, tree: str | None, commit: str | None, argv: list[s
 
 
 def row(job_id: str, text: str, directory: Path, proof: dict | None) -> dict:
-    return {"id": job_id, "task": f"operator/docker-{job_id[:4]}", "command": text, "directory": str(directory), "sha256": "", "proof": proof}
+    return {"id": job_id, "task": f"operator/docker-{job_id[:4]}", "command": text, "directory": str(directory), "sha256": "", "shown": None, "proof": proof}
+
+
+def carded_row(job_id: str, text: str, directory: Path) -> dict:
+    """Returns:
+        signed_row() of a job whose Match card listed the files the command
+        names as they are now, both items under one signature.
+    """
+    found = row(job_id, text, directory, None)
+    files = shown_files.bound(shown_files.listed(text, str(directory), []))
+    items = [signing.operator_item(found["task"], text, str(directory)), signing.match_item(f"operator:{found['task']}", shown_files.payload_hash(text, str(directory), files))]
+    return {**found, "shown": {"command": text, "files": files}, "proof": approved(items)}
 
 
 def fake_docker(base: Path) -> Path:
@@ -134,5 +146,10 @@ def signed_row(job_id: str, text: str, directory: Path) -> dict:
 
 
 def signed_for(job_id: str, text: str, directory: Path, origin: str) -> dict:
+    """Returns:
+        The job of a row the operator signed with a card that listed no
+        files, both items under one signature.
+    """
     found = row(job_id, text, directory, None)
-    return {**found, "proof": approved_for([signing.operator_item(found["task"], text, str(directory))], origin)}
+    items = [signing.operator_item(found["task"], text, str(directory)), signing.match_item(f"operator:{found['task']}", "")]
+    return {**found, "proof": approved_for(items, origin)}

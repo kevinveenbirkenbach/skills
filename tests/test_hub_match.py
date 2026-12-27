@@ -22,6 +22,7 @@ from hub_support import (
     OPERATOR,
     OPTIONS,
     REPO_ROOT,
+    files_read,
     key,
     listed_with_diff,
     signing,
@@ -106,11 +107,9 @@ class MatchCase(HubCase):
         self.sandbox_view([])
 
     def sandbox_view(self, denied: list[str]) -> None:
-        folder = self.state / "firewall"
-        folder.mkdir(parents=True, exist_ok=True)
-        settings = {"sandbox": {"filesystem": {"denyRead": denied}}}
-        files = [{"path": "/home/op/.claude/settings.json", "exists": True, "sha256": "", "settings": settings}]
-        (folder / "view.json").write_text(json.dumps({"written": "2026-11-14T12:00:00+00:00", "files": files}), encoding="utf-8")
+        patch = mock.patch.object(runner.sandbox_paths, "denied_roots", lambda _directory: denied)
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def match(self, cwd: Path, *args: str) -> subprocess.CompletedProcess:
         command = [sys.executable, str(MATCH), *args, "--port", str(self.port), "--client", str(CLIENT)]
@@ -631,7 +630,7 @@ class TestMatchRelease(MatchCase):
         entry = {**inbox, "payload": card["hash"]}
         row = signing.item_hash(signing.operator_item("operator/ship", command, str(self.work)))
         bound = signing.match_item("operator:operator/ship", card["hash"])
-        self.assertEqual(self.prepare([inbox])["payload"]["items"], [row])
+        self.assertEqual(self.prepare([inbox])["payload"]["items"], sorted([row, signing.item_hash(signing.match_item("operator:operator/ship", ""))]))
         self.assertEqual(sorted(self.prepare([entry])["payload"]["items"]), sorted([row, signing.item_hash(bound)]))
         signer = self.pin()
         bare = signer.proof(signing.approval_payload([row], secrets.token_hex(16), int(time.time()) + 60), self.origin)
@@ -642,6 +641,7 @@ class TestMatchRelease(MatchCase):
             with self.subTest(bad=bad):
                 self.assertEqual(self.post_json("/api/sign", {"items": [bad]}, self.guard(self.host))[0], code)
         body.write_text("# Release, changed\n", encoding="utf-8")
+        files_read(self)
         status, _, answer = self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))
         self.assertEqual(status, 409, answer)
         self.assertIn("stale", answer.decode())
@@ -650,14 +650,17 @@ class TestMatchRelease(MatchCase):
         self.assertNotEqual(json.loads(answer)["hash"], card["hash"])
         self.assertEqual(self.post_json("/api/sign", {"items": [entry]}, self.guard(self.host))[0], 409)
         body.write_text("# Release\n", encoding="utf-8")
+        files_read(self)
         status, _, answer = self.post_json("/api/match/snapshot", {"task": "operator/ship"}, self.local())
         self.assertEqual(json.loads(answer)["hash"], card["hash"], answer)
         with mock.patch.object(batches, "UNDO", 0.4):
             self.assertEqual(self.approve([entry], self.signed([entry], signer))[0], 202)
             body.write_text("# Release, changed after the release\n", encoding="utf-8")
+            files_read(self)
             self.settle(lambda: any("payload file changed" in row["text"] for row in self.events("kinds=approval")["events"]))
         self.assertEqual(self.httpd.hub.jobs.listed(), [])
         body.write_text("# Release\n", encoding="utf-8")
+        files_read(self)
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve([entry], self.signed([entry], signer))[0], 202)
             self.settle(lambda: self.httpd.hub.jobs.listed() != [])
@@ -680,7 +683,7 @@ class TestCommandCards(MatchCase):
         body = self.work / "body.md"
         body.write_text("# Release\n\nline two\n", encoding="utf-8")
         (self.work / "link.md").symlink_to(body)
-        (self.work / "big.txt").write_text("x" * (payloads.PAYLOAD_LIMIT + 1), encoding="utf-8")
+        (self.work / "big.txt").write_text("x" * (payloads.shown_files.PAYLOAD_LIMIT + 1), encoding="utf-8")
         (self.work / "secret.txt").write_text("hidden\n", encoding="utf-8")
         return f"gh issue create --body-file {body} --list link.md --big=big.txt --key {self.work / 'secret.txt'} --base origin/main"
 
@@ -698,11 +701,11 @@ class TestCommandCards(MatchCase):
                 self.assertEqual((files[name]["state"], files[name]["content"]), ("refused", ""))
                 self.assertIn(words, files[name]["reason"])
 
-    def test_without_a_sandbox_view_every_payload_file_is_refused(self):
-        (self.state / "firewall" / "view.json").unlink()
+    def test_while_the_sandbox_rules_cannot_be_read_every_file_is_refused(self):
         command = self.payload_command()
         self.operator_row("operator/ship", command, str(self.work))
-        states = {entry["state"] for entry in self.card("operator:operator/ship")["files"]}
+        with mock.patch.object(runner.sandbox_paths, "denied_roots", side_effect=runner.sandbox_paths.Unreadable("broken")):
+            states = {entry["state"] for entry in self.card("operator:operator/ship")["files"]}
         self.assertEqual(states, {"refused"})
 
     def test_a_changed_payload_file_turns_the_card_stale_until_it_is_added_again(self):
@@ -892,7 +895,7 @@ class TestMergeCards(MatchCase):
         with mock.patch.object(batches, "UNDO", 0.05):
             self.assertEqual(self.approve([entry], self.signed([entry], self.pin()))[0], 202)
             self.settle(lambda: self.httpd.hub.jobs.listed() != [])
-        self.assertEqual([job["head"] for job in self.runner_jobs()], [card["merge"]["head"]])
+        self.assertEqual([job["shown"]["head"] for job in self.runner_jobs()], [card["merge"]["head"]])
         return repo, target, card
 
     def test_the_runner_previews_a_merge_row_and_its_card_turns_stale_once_head_moves(self):
@@ -905,7 +908,7 @@ class TestMergeCards(MatchCase):
         shown = {"": "@@ -1 +1,2 @@\n keep = 1\n+added = 2", "content withheld": ""}
         self.assertEqual([(entry["path"], entry["status"], entry["additions"], entry["patch"] == shown[entry["note"]]) for entry in card["files"]], [("app.py", "M", 1, True)])
         status, _, body = self.call("GET", "/api/runner/previews", None, self.client())
-        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/merge", "command": command, "directory": str(repo), "head": head}]))
+        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/merge", "command": command, "directory": str(repo), "head": head, "files": None}]))
         taken = self.httpd.hub.merge_previews.get("operator:operator/merge")["taken"]
         self.run_runner(register=False)
         self.assertEqual(self.httpd.hub.merge_previews.get("operator:operator/merge")["taken"], taken)
@@ -937,20 +940,6 @@ class TestMergeCards(MatchCase):
         job = self.httpd.hub.jobs.listed()[0]
         self.assertEqual((job["status"], git(repo, "rev-parse", "HEAD").strip()), ("refused", moved))
         self.assertIn(f"HEAD moved from {card['merge']['head'][:12]} to {moved[:12]}", job["output"])
-
-
-class TestPayloadHash(unittest.TestCase):
-    def test_the_hash_binds_command_directory_and_every_file_state(self):
-        files = [{"path": "/tmp/a", "state": "read", "reason": "", "sha256": "1" * 64, "size": 3, "content": "abc"}]
-        base = payloads.payload_hash("make ship", "/repo", files)
-        self.assertEqual(base, payloads.payload_hash("make ship", "/repo", [dict(files[0])]))
-        self.assertRegex(base, "^[0-9a-f]{64}$")
-        for changed in (payloads.payload_hash("make ship ", "/repo", files), payloads.payload_hash("make ship", "/other", files), payloads.payload_hash("make ship", "/repo", [{**files[0], "sha256": "2" * 64}]), payloads.payload_hash("make ship", "/repo", [{**files[0], "state": "refused"}])):
-            self.assertNotEqual(changed, base)
-
-    def test_named_paths_come_from_words_and_option_values_resolved_in_the_directory(self):
-        named = payloads.named_paths("gh issue create --body-file /tmp/x/body.md --list=list.txt scripts/run.sh 'quoted file.md' https://example.org/a.md", "/repo")
-        self.assertEqual(named, ["/tmp/x/body.md", "/repo/list.txt", "/repo/scripts/run.sh", "/repo/quoted file.md"])
 
 
 class TestMetricChips(unittest.TestCase):

@@ -30,7 +30,7 @@ from .jobs import (
     row_blocked_kind,
 )
 from .matchcards import isolated, listed_card
-from .payloads import denied_roots, payload_files, payload_hash
+from .payloads import awaited_in, drawn, listing_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .progresscards import Backdrop, done_card, handover_of, progress_card
@@ -47,6 +47,8 @@ OPERATOR = "operator/"
 WAITING = ("ask", "decision", "rule")
 SHELL = "Bash"
 EXPIRED = "expired"
+READING = "reading"
+UNREAD = "The files it names are still being read."
 DECK = "match"
 EXPIRED_REASONS = {
     "ask": f"{LAPSED.capitalize()}: its tool call went back to the terminal, only Reject is left",
@@ -184,7 +186,6 @@ class Matching:
         kinds = blocked_kinds(self.jobs.listed(), marks)
         rows = [row for row in operator_rows(tasks) if row["check"] != "decision"]
         releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])} | {f"operator:{task}" for task in self.replaced_rows(tasks, items)}
-        roots = denied_roots(self.settings_files()[0])
         scan = self.tree.get()
         verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
         approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
@@ -198,7 +199,9 @@ class Matching:
             lapsed = [review_id for review_id in signing.verified_reviews(row["command"]) if review_id in expired]
             kind = lapsed_kind(handed_kind(row, row_blocked_kind(row, kinds), approved), lapsed)
             why = lapsed_words(lapsed) if kind == APPROVAL_EXPIRED else row_blocked(row, blocked)
-            card = {**self.command_card(row, owner, born_of(owner, names, claims), roots, scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
+            if not why and self.awaits_files(row):
+                kind, why = READING, UNREAD
+            card = {**self.command_card(row, owner, born_of(owner, names, claims), scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
                     "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
             cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
         cards += self.done_cards(handed, rows, now, backdrop)
@@ -367,17 +370,18 @@ class Matching:
             "handover": handover_of(review),
         }
 
-    def card_payload(self, row: dict, roots: list[str] | None) -> tuple[list[dict], str, dict | None]:
+    def card_payload(self, row: dict) -> tuple[list[dict], str, dict | None]:
         """Returns:
             What a command card shows and is bound to: the runner's merge
             preview diff and merge_hash() for a git merge or commit-tree it previewed, else
-            the named payload files and payload_hash(); and the preview.
+            the files the runner listed for it and their hash; and the
+            preview.
         """
         preview = self.preview_of(row)
         if preview is not None:
             return preview.get("diff", []), merge_hash(row, preview), preview
-        files = payload_files(row["command"], row["directory"], roots)
-        return files, payload_hash(row["command"], row["directory"], files), None
+        files = self.card_files(row)
+        return drawn(files), listing_hash(row, files), None
 
     def waits(self, item: dict) -> bool:
         """Returns:
@@ -435,13 +439,15 @@ class Matching:
         }
 
     @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))
-    def command_card(self, row: dict, agent: str, born: float | None, roots: list[str] | None, scan: dict, labels: dict | None) -> dict:
+    def command_card(self, row: dict, agent: str, born: float | None, scan: dict, labels: dict | None) -> dict:
         card_id = f"operator:{row['task']}"
-        files, live, preview = self.card_payload(row, roots)
+        files, live, preview = self.card_payload(row)
+        awaited = preview is None and self.files_of(row) is None
         snapshot = self.match_snapshots.get(card_id)
-        if snapshot is None or snapshot["command_sha256"] != digest(row["command"]) or (preview is not None and not snapshot.get("previewed")):
+        same = snapshot is not None and snapshot["command_sha256"] == digest(row["command"])
+        if not same or (preview is not None and not snapshot.get("previewed")) or (not awaited and awaited_in(snapshot)):
             self.match_snapshots.remove(card_id)
-            snapshot = self.match_snapshots.insert(card_id, {"command_sha256": digest(row["command"]), "hash": live, "files": files, "previewed": preview is not None, "taken": time.time()})
+            snapshot = self.match_snapshots.insert(card_id, {"command_sha256": digest(row["command"]), "hash": live, "files": files, "previewed": preview is not None, "awaited": awaited, "taken": snapshot["taken"] if same else time.time()})
         stale = snapshot["hash"] != live
         merge = preview_line(preview)
         moved = "a payload file changed since it was added" if merge is None else "its diff changed since it was added" if merge["kind"] == TREE else "HEAD or the merge base moved since it was added"
@@ -455,7 +461,7 @@ class Matching:
         }
 
     def live_payload(self, row: dict) -> str:
-        return self.card_payload(row, denied_roots(self.settings_files()[0]))[1]
+        return "" if self.awaits_files(row) else self.card_payload(row)[1]
 
     def payload_bound(self, row: dict, shown: object) -> list[dict]:
         """Args:
@@ -476,11 +482,6 @@ class Matching:
         if snapshot is None or snapshot["command_sha256"] != digest(row["command"]) or snapshot["hash"] != shown or self.live_payload(row) != shown:
             raise Conflict({"id": row["task"], "status": "stale"})
         return [signing.match_item(f"operator:{row['task']}", shown)]
-
-    def payload_holds(self, bound: dict) -> bool:
-        task = bound["id"].removeprefix("operator:")
-        row = next((row for row in operator_rows(read_register(self.council / REGISTER)) if row["task"] == task), None)
-        return row is not None and self.live_payload(row) == bound["hash"]
 
     def match_stale(self, body: bytes) -> dict:
         """Args:

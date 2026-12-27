@@ -34,6 +34,7 @@ from hub_support import (
     FakeScripts,
     Key,
     Redirects,
+    files_read,
     hostkey,
     key,
     offline_redirects,
@@ -41,7 +42,7 @@ from hub_support import (
     server,
     signing,
 )
-from kvb_orchestrator import batches, callers, engines
+from kvb_orchestrator import batches, callers, engines, register
 from kvb_orchestrator.handler import SETTINGS_ROUTE, SETTINGS_SIGN_ROUTE
 from kvb_orchestrator.settings import Settings
 from stubs import stub
@@ -436,8 +437,9 @@ class HubCase(unittest.TestCase):
         for name, content in files.items():
             path = self.council / name
             path.parent.mkdir(parents=True, exist_ok=True)
-            text = content if isinstance(content, str) else json.dumps(content)
-            path.write_text(text, encoding="utf-8")
+            path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
+        if register.REGISTER in files:
+            files_read(self)
 
     def write_tree(self) -> Path:
         return self.write_fixture("branch-tree.json")
@@ -447,8 +449,7 @@ class HubCase(unittest.TestCase):
             fixture: the tree file under tests/ to write, @ROOT@ replaced.
         """
         root = self.outside / "scan"
-        sample = (Path(__file__).parent / fixture).read_text(encoding="utf-8")
-        self.tree_file.write_text(sample.replace("@ROOT@", str(root)), encoding="utf-8")
+        self.tree_file.write_text((Path(__file__).parent / fixture).read_text(encoding="utf-8").replace("@ROOT@", str(root)), encoding="utf-8")
         self.write_local_plan(json.loads(self.tree_file.read_text(encoding="utf-8")), {})
         return root
 
@@ -505,8 +506,7 @@ class HubCase(unittest.TestCase):
                 /api/tts accepts it.
         """
         speech = self.httpd.hub.speech
-        keys = [f"s{number}" for number in range(1000)]
-        key = next((key for key in keys if engines.voice_of(key, speech.pool, speech.operator) == voice), "Operator")
+        key = next((key for key in map("s{}".format, range(1000)) if engines.voice_of(key, speech.pool, speech.operator) == voice), "Operator")
         self.assertEqual(speech.voice_of(key), voice)
 
     def post_json(self, path: str, payload: object, headers: dict[str, str]) -> tuple[int, dict, bytes]:

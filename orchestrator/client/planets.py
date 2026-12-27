@@ -453,7 +453,7 @@ def main() -> int:
         parser.add_argument(flag, type=kind, required=True)
     args = parser.parse_args()
     try:
-        key = hostkey.looked_up(str(args.secret_tool))
+        key = hostkey.signer(str(args.secret_tool))
         if key is None:
             print(f"planets: {NO_HOST_KEY}", file=sys.stderr)
             return 0

@@ -390,7 +390,7 @@ def main() -> int:
     reason = NO_SERVER.format(args.config) if url is None else NO_TOKEN if token is None else ""
     server = None if reason else Homeserver(base=url, token=token, send=opened)
     try:
-        key = hostkey.looked_up(str(args.secret_tool))
+        key = hostkey.signer(str(args.secret_tool))
         if key is None:
             print(f"matrix: {NO_HOST_KEY}", file=sys.stderr)
             return 0

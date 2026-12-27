@@ -26,6 +26,10 @@ const sandbox = {card: JSON.parse(process.argv[2])};
 vm.runInNewContext(process.argv[1], sandbox);
 console.log(JSON.stringify(vm.runInNewContext("[greyStamp(card), showState(card)]", sandbox)));
 """
+PAYLOAD_PROBE = r"""
+const SignItems = require(process.argv[1]);
+console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([shown, entry]) => SignItems.bound(shown, {verb: "approve", ...entry}))));
+"""
 
 
 def spec(directory: str = "/repo") -> dict:
@@ -74,6 +78,19 @@ class TestHandoverSpec(unittest.TestCase):
         tree = signing.review_item(REVIEW, "/repo/.git", "/repo", "main", "a" * 40, "")
         self.assertEqual((item["id"], item["signed"], item["handover"]), ("operator/commit-x", row, f"review:{REVIEW}"))
         self.assertEqual(signing.lifetime([tree, item["signed"]]), signing.REVIEW_LIFETIME)
+
+    def test_only_a_command_the_operator_approves_signs_that_its_card_showed_no_payload(self):
+        row = {"id": "operator/commit-x", "verb": "approve", "signed": signing.operator_item("operator/commit-x", "make x", "/repo")}
+        none, some = signing.match_item("operator:operator/commit-x", ""), signing.match_item("operator:operator/commit-x", "ab" * 32)
+        tree = {**row, "id": REVIEW, "signed": signing.review_item(REVIEW, "/repo/.git", "/repo", "main", "a" * 40, "")}
+        self.assertEqual([handover.signed_parts(item) for item in (row, {**row, "bound": [some]}, {**row, "bound": []}, {**row, "verb": "reject"}, tree, {**row, "signed": None})],
+                         [[row["signed"], none], [row["signed"], some], [row["signed"], none], [row["signed"]], [tree["signed"]], []])
+
+    def test_the_page_signs_the_payload_an_operator_row_showed_or_none(self):
+        shown = {"kind": "operator", "id": "operator/x", "check": ""}
+        cases = [[shown, {"payload": "ab" * 32}], [shown, {}], [{**shown, "check": "decision"}, {}]]
+        done = subprocess.run(["node", "-e", PAYLOAD_PROBE, str(HUB / "templates" / "signitems.js"), json.dumps(cases)], capture_output=True, text=True, timeout=60, check=True)
+        self.assertEqual(json.loads(done.stdout), [[signing.match_item("operator:operator/x", "ab" * 32)], [signing.match_item("operator:operator/x", "")], []])
 
     def test_only_a_queued_row_of_approved_reviews_reads_as_handed(self):
         row = {"command": COMMAND.replace(handover.MARK, REVIEW)}
@@ -190,8 +207,8 @@ class TestHandover(HubCase):
         entry = [self.entry("review", review_id, "", "")]
         prepared = self.prepare(entry)
         row = signing.operator_item("operator/commit-x", command, str(self.pages))
-        self.assertIn(signing.item_hash(row), prepared["payload"]["items"])
-        self.assertEqual(len(prepared["payload"]["items"]), 2)
+        self.assertLessEqual({signing.item_hash(row), signing.item_hash(signing.match_item("operator:operator/commit-x", ""))}, set(prepared["payload"]["items"]))
+        self.assertEqual(len(prepared["payload"]["items"]), 3)
         self.hand_over(entry, self.pin())
         self.assertEqual(self.status(review_id), "approved")
         tasks = read_register(self.council / REGISTER)

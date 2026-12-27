@@ -6,8 +6,8 @@ import shutil
 import sys
 import tempfile
 import time
-import unittest
 from pathlib import Path
+from unittest import main, mock, skipUnless
 
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
@@ -15,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import match_deck_kit as deck_kit
 from hub_case import HubCase
-from hub_support import iso
+from hub_support import iso, runner
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-012-shots")))
 FILES = (("src/app.py", 60), ("src/view.js", 30), ("docs/notes.md", 12))
@@ -123,7 +123,7 @@ def patch(lines: int) -> str:
     return "\n".join(rows)
 
 
-@unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
+@skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchReview(HubCase):
     drive = base.OrchestratorE2ECase.drive
 
@@ -159,10 +159,9 @@ class TestMatchReview(HubCase):
         body = self.work / "body.md"
         body.write_text("".join(f"Release note line {number}\n" for number in range(1, 15)), encoding="utf-8")
         (self.work / "link.md").symlink_to(body)
-        folder = self.state / "firewall"
-        folder.mkdir(parents=True, exist_ok=True)
-        files = [{"path": "/home/op/.claude/settings.json", "exists": True, "sha256": "", "settings": {"sandbox": {"filesystem": {"denyRead": []}}}}]
-        (folder / "view.json").write_text(json.dumps({"written": "2026-11-14T12:00:00+00:00", "files": files}), encoding="utf-8")
+        rules = mock.patch.object(runner.sandbox_paths, "denied_roots", lambda _directory: [])
+        rules.start()
+        self.addCleanup(rules.stop)
         self.command = f"gh issue create --body-file {body} --list link.md"
         self.write_council({"rasci.json": {"operator/issue": {"title": self.command, "workdir": str(self.work), "description": "file the release issue", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}})
 
@@ -223,7 +222,7 @@ class TestMatchReview(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, base.WIDTHS)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
+    @skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_face_place_files_on_scroll_and_marks_at_three_widths(self):
         data = self.drive(self.steps("firefox", base.WIDTHS), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-match.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -232,4 +231,4 @@ class TestMatchReview(HubCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

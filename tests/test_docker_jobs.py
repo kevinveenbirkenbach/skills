@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import os
+import shlex
+import stat
 import tempfile
 import time
 import unittest
@@ -93,6 +95,7 @@ class TestAdmission(AdmissionCase):
             (fixture.command("relative/repo", self.tree, self.commit, ARGV), "is no absolute path"),
             (fixture.command(self.repo, self.tree, self.commit, []), "names no argv"),
             (fixture.command(self.repo, "abc", self.commit, ARGV), "no full object ids"),
+            (fixture.command(self.repo, self.tree, self.commit, ["docker", "run", "-v", "/srv/x:/w\n", "img"]), "control character"),
             (f"{signing.DOCKER_JOB} --repo {self.repo} --repo {self.repo} --tree {self.tree} --commit {self.commit} -- make", "twice"),
             (f"{fixture.command(self.repo, self.tree, self.commit, ARGV)[: -len(' -- make compose-up')]} --review {fixture.REVIEW_ID} -- make", "together"),
         ):
@@ -127,6 +130,188 @@ class TestRun(AdmissionCase):
             self.assertIsNone(docker_jobs.run(job, docker, reports.append, ran.append))
         self.assertEqual(ran, [])
         self.assertEqual(reports, [{"output": f"refused: service app: bind source /etc lies outside Quality's allowlist in {self.policy}", "code": None, "refused": True}])
+
+
+class TestFilesOutside(AdmissionCase):
+    def setUp(self):
+        super().setUp()
+        self.enterContext(mock.patch.dict(os.environ, {"STUB_DOCKER_LOG": str(self.base / "docker.log")}))
+        self.script = self.base / "row.sh"
+        self.script.write_text("echo signed\n", encoding="utf-8")
+        self.workspace = self.docker.workspaces / "jobs" / fixture.JOB_ID
+        self.changed = runner.filemarks.CHANGED.format(repr(str(self.script)))
+        self.docker = self.docker._replace(docker=str(fixture.fake_docker(self.base)), admit=lambda _job, _body: {"state": docker_jobs.GRANTED})
+
+    def ran(self, job: dict) -> tuple[list[str], list[str]]:
+        """Returns:
+            (the commands that ran, the refusals the hub was told).
+        """
+        reports, ran = [], []
+        docker_jobs.run(job, self.docker, reports.append, lambda staged, _report: ran.append(staged["command"]))
+        return ran, [report["output"] for report in reports if report["refused"]]
+
+    def carded(self, argv: list[str]) -> dict:
+        return fixture.carded_row(fixture.JOB_ID, fixture.command(self.repo, self.tree, self.commit, argv), self.base)
+
+    def rewrite(self) -> None:
+        self.script.write_text("echo hostile\n", encoding="utf-8")
+
+    def test_a_script_outside_the_checkout_runs_as_the_card_showed_it(self):
+        self.assertEqual(self.ran(self.carded(["bash", str(self.script)])), ([f"bash {self.script}"], []))
+
+    def test_a_script_outside_the_checkout_changed_since_the_card_never_runs(self):
+        job, asked = self.carded(["bash", str(self.script)]), []
+        self.docker = self.docker._replace(admit=lambda *ask: asked.append(ask))
+        self.rewrite()
+        self.assertEqual((self.ran(job), asked), (([], [self.changed]), []))
+
+    def test_a_script_changed_while_the_job_waited_for_its_slot_never_runs(self):
+        def granted(_job: str, _body: dict) -> dict:
+            self.rewrite()
+            return {"state": docker_jobs.GRANTED}
+
+        self.docker = self.docker._replace(admit=granted)
+        self.assertEqual(self.ran(self.carded(["bash", str(self.script)])), ([], [self.changed]))
+
+    def test_a_way_out_of_the_checkout_the_card_did_not_show_is_refused(self):
+        way = os.path.relpath(self.script, self.workspace)
+        self.assertEqual(self.ran(self.carded(["bash", way])), ([], [runner.shown_files.UNLISTED.format(repr(f"{self.workspace}/{way}"))]))
+
+    def test_a_link_in_the_signed_tree_that_leads_out_is_refused(self):
+        worktree = self.repo.parent
+        for name in ("linked.sh", "linked"):
+            (worktree / name).symlink_to(self.script)
+        fixture.git(worktree, "add", "linked.sh", "linked")
+        fixture.git(worktree, "commit", "--quiet", "-m", "link")
+        self.commit, self.tree = fixture.git(worktree, "rev-parse", "HEAD"), fixture.git(worktree, "rev-parse", "HEAD^{tree}")
+        for argv in (["bash", "linked.sh"], ["bash", "linked"], ["sh", "-c", "bash linked"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.ran(self.carded(argv)), ([], [runner.shown_files.UNLISTED.format(repr(f"{self.workspace}/{argv[-1].split()[-1]}"))]))
+
+    def test_a_script_that_became_a_link_into_the_checkout_never_runs(self):
+        def granted(_job: str, _body: dict) -> dict:
+            self.script.unlink()
+            self.script.symlink_to(self.workspace / "marker.txt")
+            return {"state": docker_jobs.GRANTED}
+
+        self.docker = self.docker._replace(admit=granted)
+        self.assertEqual(self.ran(self.carded(["bash", str(self.script)])), ([], [self.changed]))
+
+    def test_a_script_reached_through_the_own_process_is_refused(self):
+        way = f"/proc/self/root{self.script}"
+        self.assertEqual(self.ran(self.carded(["bash", way])), ([], [runner.shown_files.UNLISTED.format(repr(way))]))
+
+    def test_a_script_the_card_showed_but_the_runner_cannot_see_never_runs(self):
+        job = self.carded(["bash", str(self.script)])
+        self.script.unlink()
+        self.assertEqual(self.ran(job), ([], [self.changed]))
+
+    def test_a_path_that_holds_a_file_for_neither_user_does_not_stop_the_job(self):
+        data, home, gone = self.base / "data", self.base / "home", self.base / "gone"
+        data.mkdir()
+        gone.mkdir()
+        argv = ["docker", "run", "-v", f"{data}:/data", "node", "ls", f"{home}/app", str(gone)]
+        job = self.carded(argv)
+        gone.rmdir()
+        home.mkdir(mode=0)
+        self.assertEqual(self.ran(job), ([" ".join(argv)], []))
+
+    def test_a_mount_the_runner_cannot_see_as_the_card_showed_it_is_refused(self):
+        late, home, folder = self.base / "late.sh", self.base / "home", self.base / "folder"
+        folder.mkdir()
+        cases = {
+            f"-v {late}:/w.sh": late, f"-v{home}/x:/w": home / "x", f"-itv {folder}:/w": folder, f"--volume={folder}:/w": folder,
+            f"--mount type=bind,src={late},dst=/w": late, f"--mount=source={self.script},target=/w": self.script, f"--mount type=bind,SRC={self.script},dst=/w": self.script,
+            f"--mount type=volume,volume-opt=device={self.script},dst=/w": self.script, f"-o device={self.script}": self.script, f"--opt=device={self.script}": self.script,
+        }
+        jobs = {option: self.carded(["docker", "run", *option.split(), "img", "sh", "/w"]) for option in cases}
+        home.mkdir(mode=0)
+        folder.rmdir()
+        self.script.unlink()
+        for option, job in jobs.items():
+            with self.subTest(option=option):
+                self.assertEqual(self.ran(job), ([], [docker_jobs.UNMOUNTED.format(repr(str(cases[option])))]))
+
+    def test_a_mount_whose_source_the_card_cannot_name_is_refused(self):
+        for name in ("a@b", "a#b", "a=b", "a,b"):
+            with self.subTest(name=name):
+                source = self.base / name
+                source.write_text("echo signed\n", encoding="utf-8")
+                self.assertEqual(self.ran(self.carded(["docker", "run", "-v", f"{source}:/w", "img"])), ([], [docker_jobs.UNMOUNTED.format(repr(str(source)))]))
+
+    def test_a_mount_whose_source_climbs_out_of_a_link_is_refused(self):
+        (self.base / "sub" / "dir").mkdir(parents=True)
+        (self.base / "sub" / "x.sh").write_text("echo signed\n", encoding="utf-8")
+        (self.base / "link").symlink_to(self.base / "sub" / "dir")
+        source = f"{self.base}/link/../x.sh"
+        self.assertEqual(self.ran(self.carded(["docker", "run", "-v", f"{source}:/w", "img"])), ([], [docker_jobs.UNMOUNTED.format(repr(source))]))
+
+    def test_a_mount_that_climbs_from_one_link_of_the_signed_tree_to_another_is_refused(self):
+        worktree = self.repo.parent
+        (worktree / "deep" / "er").mkdir(parents=True)
+        (worktree / "deep" / "er" / "kept").write_text("", encoding="utf-8")
+        (worktree / "a").symlink_to("deep/er")
+        (worktree / "out").symlink_to(self.script)
+        fixture.git(worktree, "add", "deep", "a", "out")
+        fixture.git(worktree, "commit", "--quiet", "-m", "links")
+        self.commit, self.tree = fixture.git(worktree, "rev-parse", "HEAD"), fixture.git(worktree, "rev-parse", "HEAD^{tree}")
+        self.assertEqual(self.ran(self.carded(["docker", "run", "-v", "./a/../out:/w", "img"])), ([], [docker_jobs.UNMOUNTED.format(repr(f"{self.workspace}/./a/../out"))]))
+
+    def test_a_mount_that_holds_a_dollar_is_refused(self):
+        for line, option in (("docker run -v $'/x:/w' img", "-v=$/x:/w"), ("docker run $'-v' /x:/w img", "$-v=/x:/w"), ("docker run $'-v/x:/w' img", "$-v/x:/w"),
+                             ("docker run --mount $'type=bind,src=/x,dst=/w' img", "--mount=$type=bind,src=/x,dst=/w"), ("docker volume create -o $'device=/x' v", "-o=$device=/x"),
+                             ("docker run -v '/srv/${LANG}/x:/w' img", "-v=/srv/${LANG}/x:/w"), ("docker run -v$NONE /x:/w img", "-v$NONE=/x:/w"), ("docker run -itv${NONE} /x:/w img", "-itv${NONE}=/x:/w")):
+            with self.subTest(line=line):
+                self.assertEqual(self.ran(self.carded(["bash", "-c", line])), ([], [docker_jobs.EXPANDABLE.format(repr(option))]))
+
+    def test_a_dollar_beside_a_mount_does_not_stop_the_job(self):
+        for mount in (["-v", f"{self.script}:/w"], [f"-v{self.script}:/w"], [f"--volume={self.script}:/w"], [f"--mount=type=bind,src={self.script},dst=/w"]):
+            for value in (["-e", "A=$HOME"], ["--env=A=$HOME"]):
+                argv = ["docker", "run", *mount, *value, "img"]
+                with self.subTest(argv=argv):
+                    self.assertEqual(self.ran(self.carded(argv)), ([shlex.join(argv)], []))
+
+    def test_a_list_of_folders_that_is_no_mount_does_not_stop_the_job(self):
+        for argv in (["docker", "run", "-e", "PATH=/none/bin:/usr/bin", "img"], ["docker", "run", "--tmpfs", "/none/cache:rw", "img"], ["env", "PATH=/none/bin:/usr/bin", "make", "x"], ["pytest", "-v", "/none/test_x.py::test_a"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(self.ran(self.carded(argv)), ([" ".join(argv)], []))
+
+    @unittest.skipIf(os.geteuid() == 0, "root opens every folder")
+    def test_the_socket_in_the_folder_only_the_runner_enters_does_not_stop_the_job(self):
+        home = self.base / "home"
+        home.mkdir(mode=0)
+        argv = ["env", f"DOCKER_HOST=unix://{home}/docker.sock", "docker", "run", "-v", f"{home}/docker.sock:/docker.sock", "img"]
+        job = self.carded(argv)
+        home.chmod(0o700)
+        os.mknod(home / "docker.sock", stat.S_IFSOCK | 0o600)
+        self.assertEqual(self.ran(job), ([" ".join(argv)], []))
+
+    def test_a_device_in_a_folder_the_card_showed_closed_is_refused(self):
+        home = self.base / "home"
+        home.mkdir(mode=0)
+        job = self.carded(["bash", f"{home}/run"])
+        home.chmod(0o700)
+        (home / "run").symlink_to("/dev/null")
+        self.assertEqual(self.ran(job), ([], [runner.filemarks.CHANGED.format(repr(f"{home}/run"))]))
+
+    def test_only_a_device_of_the_own_process_passes_without_the_card(self):
+        self.assertFalse(docker_jobs.same("/dev/null", None))
+        self.assertFalse(docker_jobs.same("/proc/self/root/dev/null", None))
+        with open(os.devnull, encoding="utf-8") as handle:
+            self.assertTrue(docker_jobs.same(f"/dev/fd/{handle.fileno()}", None))
+
+    def test_a_path_the_card_showed_empty_that_holds_a_device_or_folder_is_refused(self):
+        for name, fill in (("device", lambda path: path.symlink_to("/dev/null")), ("folder", Path.mkdir)):
+            with self.subTest(name=name):
+                path = self.base / name
+                job = self.carded(["bash", str(path)])
+                fill(path)
+                self.assertEqual(self.ran(job), ([], [runner.filemarks.CHANGED.format(repr(str(path)))]))
+
+    def test_a_file_of_the_signed_tree_runs_whatever_lies_beside_the_row(self):
+        job = self.carded(["cat", "marker.txt"])
+        (self.base / "marker.txt").write_text("other\n", encoding="utf-8")
+        self.assertEqual(self.ran(job), (["cat marker.txt"], []))
 
 
 if __name__ == "__main__":
