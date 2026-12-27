@@ -82,7 +82,7 @@ class TestNeedsYouRunner(Answering):
 
     def queued(self, slug: str, command: str) -> str:
         self.seq += 1
-        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": None, "head": ""}
+        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": None, "head": "", "shown": None}
         return self.httpd.hub.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time() + self.seq, "started": None, "finished": None, "dismissed": False})["id"]
 
     def cycle(self, rows: runner.Rows) -> None:

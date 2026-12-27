@@ -8,6 +8,7 @@ from .assisting import shown_output
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
 from .needsyou import NEEDS_YOU, cli_of, needs_of, prompts
+from .payloads import claimable
 from .records import iso_epoch
 from .register import (
     OPERATOR,
@@ -63,14 +64,12 @@ PROMPT_WORDS = {prompts.DEVICE: "a browser or device login", prompts.CONFIRM: "a
 def runner_job(job: dict) -> dict:
     """Returns:
         What the runner claims: an operator command, with head when a Match
-        release bound it to a merge preview of that HEAD and shown when it
-        bound it to the files its card listed, or a task or gate
-        change with kind and argv, and not_before when the signed item
-        holds the job back until then, and a GitHub job the signed items of
-        its card, and an agent start (requirement 324) its signed item and
-        prompt, and an answer or an order to cloud agents (requirements 423,
-        435) its signed item, and an agent's own message to one its words; a runner that predates such changes verifies them as an
-        operator command and refuses them.
+        release bound it to a merge preview of that HEAD and shown, the
+        files its card listed or null, or a task or gate change with kind
+        and argv, and not_before when the signed item holds it back until
+        then, a GitHub job its card's signed items, an agent start (324) its
+        signed item and prompt, an order or answer to cloud agents (423, 435)
+        its signed item; an older runner refuses each kind it does not know.
     """
     change = {"kind": job["kind"], "argv": job["argv"]} if job.get("kind") in CHANGES else {}
     change = {**change, "items": job.get("items")} if job.get("kind") in (GITHUB_JOB, SOURCE_JOB) else change
@@ -78,7 +77,7 @@ def runner_job(job: dict) -> dict:
     change = {"kind": AGENT_JOB, "item": job["item"], "prompt": job["prompt"]} if job.get("kind") == AGENT_JOB else change
     change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER) else change
     change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
-    head = {key: job[key] for key in ("head", "shown") if job.get(key)}
+    head = {key: job.get(key) for key in ("head", "shown") if job.get(key) or (key == "shown" and key in job and not job.get("kind"))}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
     queued = {key: job[key] for key in ROW_QUEUE if job.get(key)}
     return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **head, **held, **queued, "proof": job.get("proof")}
@@ -455,7 +454,8 @@ class Jobs:
         queued = self.jobs.copied(lambda job: job["status"] == "queued")
         return {"jobs": [runner_job(job) for job in sorted(queued, key=lambda job: job.get("created_ts") or 0)]}
 
-    def claim(self, job_id: str) -> dict:
+    def claim(self, job_id: str, body: bytes) -> dict:
+        claimable(self.jobs.get(job_id), body)
         job, changed = self.jobs.transition(job_id, "queued", {"status": "running", "started": time.time()})
         if job is None:
             raise Missing(job_id)

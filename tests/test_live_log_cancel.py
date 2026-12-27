@@ -36,7 +36,7 @@ class LiveCase(HubCase):
         self.write_council({"rasci.json": {f"operator/{slug}": row}})
 
     def queued(self, slug: str, command: str) -> str:
-        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": None, "head": ""}
+        fields = {"task": f"operator/{slug}", "command": command, "directory": str(self.outside), "sha256": "", "status": "queued", "proof": None, "head": "", "shown": None}
         return self.httpd.hub.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None, "dismissed": False})["id"]
 
     def runner_post(self, path: str, payload: dict) -> tuple[int, dict]:

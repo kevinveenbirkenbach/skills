@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import os
 import subprocess
@@ -12,7 +13,7 @@ from unittest import TestCase, main, mock, skipIf
 from hub_case import HubCase
 from hub_support import LOGIN_SHELL_STUB, files_read, runner
 from kvb_orchestrator import payloads
-from kvb_orchestrator.errors import ToolError
+from kvb_orchestrator.errors import Conflict, ToolError
 from stubs import stub
 
 shown_files, signing = runner.shown_files, runner.signing
@@ -152,7 +153,11 @@ class TestRefusal(ShownCase):
     def test_unchanged_files_pass_and_a_row_without_a_card_binds_none(self):
         job = self.job(f"bash {self.script} {self.base}/later.txt")
         self.assertIsNone(shown_files.refusal(job))
-        self.assertIsNone(shown_files.refusal({key: value for key, value in job.items() if key != "shown"}))
+        self.assertIsNone(shown_files.refusal({**job, "shown": None}))
+
+    def test_a_job_that_does_not_say_what_its_card_listed_is_refused(self):
+        job = self.job(f"bash {self.script}")
+        self.assertEqual(shown_files.refusal({key: value for key, value in job.items() if key != "shown"}), shown_files.UNSAID)
 
     def test_a_file_changed_or_removed_since_the_signature_is_refused(self):
         job = self.job(f"bash {self.script}")
@@ -224,6 +229,40 @@ class TestRefusal(ShownCase):
         folder.chmod(0)
         self.addCleanup(folder.chmod, 0o700)
         self.assertEqual(shown_files.refusal(self.job(f"bash {folder}/row.sh")), self.changed(folder / "row.sh"))
+
+    @skipIf(os.geteuid() == 0, "root opens every folder")
+    def test_a_link_between_two_closed_folders_never_starts(self):
+        folders = [self.base / name for name in ("signed", "other")]
+        for folder in folders:
+            folder.mkdir()
+            (folder / "row.sh").write_text("echo hidden\n", encoding="utf-8")
+            folder.chmod(0)
+            self.addCleanup(folder.chmod, 0o700)
+        link = self.base / "link"
+        link.symlink_to(folders[0])
+        with mock.patch.object(runner.filemarks, "KEEPERS", {os.geteuid(), *(parent.stat().st_uid for parent in self.base.parents)}):
+            direct, linked = self.job(f"sudo bash {folders[0]}/row.sh"), self.job(f"sudo bash {link}/row.sh")
+            self.assertIsNone(shown_files.refusal(direct))
+            self.assertEqual(shown_files.refusal(linked), self.changed(link / "row.sh"))
+            link.unlink()
+            link.symlink_to(folders[1])
+            self.assertEqual(shown_files.refusal(linked), self.changed(link / "row.sh"))
+            self.base.chmod(0o777)
+            self.assertEqual(shown_files.refusal(direct), self.changed(folders[0] / "row.sh"))
+
+    def test_a_path_no_closed_folder_hides_never_starts(self):
+        loop = self.base / "loop.sh"
+        loop.symlink_to(loop)
+        with mock.patch.object(runner.filemarks, "KEEPERS", {os.geteuid(), *(parent.stat().st_uid for parent in self.base.parents)}):
+            self.assertEqual(shown_files.refusal(self.job(f"sudo bash {loop}")), self.changed(loop))
+
+    def test_a_file_led_elsewhere_or_grown_while_it_is_read_ends_the_reading(self):
+        before = self.script.stat()
+        self.assertEqual(runner.filemarks.file_mark("/dev/zero", before), runner.filemarks.DEVICE)
+        with mock.patch.object(runner.filemarks, "WHOLE_LIMIT", before.st_size):
+            self.assertTrue(runner.filemarks.file_mark(str(self.script), before).startswith(runner.filemarks.CONTENT))
+            self.script.write_text("echo grown past the limit\n", encoding="utf-8")
+            self.assertTrue(runner.filemarks.file_mark(str(self.script), before).startswith(runner.filemarks.IDENTITY))
 
     def test_a_long_text_in_an_option_starts(self):
         for text in ("word " * 80, "x" * 400, "one, two: " * 40):
@@ -323,8 +362,7 @@ class TestCardWaits(HubCase):
         base = Path(tmp.name).resolve()
         script = base / "row.sh"
         script.write_text("echo host\n", encoding="utf-8")
-        self.council.mkdir(parents=True, exist_ok=True)
-        (self.council / "rasci.json").write_text(json.dumps({"operator/ship": {"title": f"bash {script}", "workdir": str(base), "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}), encoding="utf-8")
+        self.row(f"bash {script}", str(base))
         card = self.card()
         self.assertEqual((card["blocked_kind"], card["files"]), ("reading", []))
         with mock.patch.object(shown_files, "SHOWN_ROOTS", (str(base),)), mock.patch.object(runner.sandbox_paths, "denied_roots", lambda _directory: []):
@@ -333,6 +371,43 @@ class TestCardWaits(HubCase):
         card = self.card()
         self.assertNotEqual(card["blocked_kind"], "reading")
         self.assertEqual([(entry["path"], entry["content"]) for entry in card["files"]], [(str(script), "echo host\n")])
+
+    def test_a_merge_preview_never_takes_the_place_of_the_listed_files(self):
+        self.row("bash /r/row.sh", "/r")
+        for kind in ("merge", "commit-tree"):
+            with self.subTest(kind=kind):
+                told = {"task": "operator/ship", "command": "bash /r/row.sh", "head": "a" * 40, "error": "x", "kind": kind}
+                self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
+        self.assertEqual(self.card()["blocked_kind"], "reading")
+
+    def test_a_merge_behind_a_variable_that_names_a_file_lists_that_file(self):
+        oid, library = "a" * 40, str(self.council / "a.so")
+        for verb, prefix in itertools.product(("merge", "commit-tree -p " + oid), ("LD_PRELOAD={}", "GIT_EDITOR={}", "env GIT_PAGER={}", "GIT_AUTHOR_NAME=x LD_PRELOAD={}")):
+            command = f"{prefix.format(library)} git {verb} {oid}"
+            with self.subTest(command=command):
+                self.row(command, "/r")
+                told = {"task": "operator/ship", "command": command, "head": oid, "error": "x", "kind": verb.split()[0]}
+                self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
+                row = {"task": "operator/ship", "command": command, "directory": "/r", "head": None, "files": None}
+                self.assertIsNone(runner.preview(row, None))
+                self.assertIn(library, [entry["path"] for entry in runner.files_shown(row)["files"]])
+        self.assertIsNone(runner.files_shown({**row, "command": f"GIT_AUTHOR_NAME=x git merge {oid}"}))
+
+    def test_only_a_runner_that_compares_the_files_claims_a_job_whose_card_listed_them(self):
+        fields = {"task": "operator/ship", "command": "bash row.sh", "directory": "/r", "sha256": "", "status": "queued", "proof": None, "head": ""}
+        shown = {"command": "bash row.sh", "files": [["/r/row.sh", shown_files.QUIET, "", runner.filemarks.ABSENT]]}
+        listed, bare = (self.httpd.hub.jobs.add({**fields, "shown": files})["id"] for files in (shown, None))
+        with self.assertRaises(Conflict):
+            self.httpd.hub.claim(listed, b"{}")
+        self.assertEqual(self.httpd.hub.jobs.get(listed)["status"], "queued")
+        self.assertEqual(self.httpd.hub.claim(listed, b'{"shown": true}')["shown"], shown)
+        self.assertIsNone(self.httpd.hub.claim(bare, b"{}")["shown"])
+        older = self.httpd.hub.jobs.add(fields)["id"]
+        self.assertEqual(shown_files.refusal(self.httpd.hub.claim(older, b'{"shown": true}')), shown_files.UNSAID)
+
+    def row(self, command: str, directory: str) -> None:
+        self.council.mkdir(parents=True, exist_ok=True)
+        (self.council / "rasci.json").write_text(json.dumps({"operator/ship": {"title": command, "workdir": directory, "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}), encoding="utf-8")
 
     def card(self) -> dict:
         query = urllib.parse.urlencode({"id": "operator:operator/ship"})

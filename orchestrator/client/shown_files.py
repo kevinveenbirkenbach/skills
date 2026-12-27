@@ -61,9 +61,10 @@ CROWDED = "the command names more files than a row can compare, so the row will 
 KEPT_OUT = {
     filemarks.UNREADABLE: "it cannot be read",
     filemarks.PIPE: "a pipe, whose content no check can hold, so the row will not start",
-    filemarks.CLOSED: "its folder is closed to the runner but not to its owner, so the row will not start",
+    filemarks.CLOSED: "it cannot be read and others than root can lead its path to another file, so the row will not start",
 }
 UNSIGNED = "refused: the signature does not cover the files the card showed"
+UNSAID = "refused: the hub does not say whether a card listed files for this row; install hub and runner from one version"
 MISSHAPEN = "refused: the job lists the card's files in no readable shape"
 UNLISTED = "refused: the command names {}, which its card did not list"
 TOO_MANY = "refused: the command names more files than a row can compare"
@@ -400,16 +401,19 @@ def unlisted(job: dict) -> str | None:
 def refusal(job: dict) -> str | None:
     """Args:
         job: a claimed operator command whose proof verifier.check() took;
-            shown, when set, holds the command its Match card showed, which
-            differs once a param was picked there (307), and bound() of the
-            files it listed.
+            shown holds the command its Match card showed, which differs
+            once a param was picked there (307), and bound() of the files
+            it listed, or is null when no card listed any.
 
     Returns:
-        Why it must not start: the signature names another list, the
+        Why it must not start: the hub, older than the runner, does not
+        say what the card showed, the signature names another list, the
         command names a file the list lacks or too many of them, or one of
         them changed; None otherwise.
     """
-    shown = job.get("shown")
+    if "shown" not in job:
+        return UNSAID
+    shown = job["shown"]
     if shown is None:
         return None
     if not well_formed(shown):

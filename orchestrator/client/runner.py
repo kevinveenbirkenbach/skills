@@ -1764,7 +1764,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
         if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
             continue
         try:
-            claimed = call(base, f"/api/runner/{job['id']}/claim", {})
+            claimed = call(base, f"/api/runner/{job['id']}/claim", {"shown": True})
         except urllib.error.HTTPError:
             continue
         send = sender(base, claimed["id"])
@@ -1785,7 +1785,7 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
 
 
 def cloud_lane(base: str, trust: verifier.Trust, host: Host, forged: Forge, scripts: Scripts) -> cloudlane.Lane:
-    hub = cloudlane.Hub(jobs=lambda: call(base, "/api/runner/jobs", None)["jobs"], claim=lambda job_id: call(base, f"/api/runner/{job_id}/claim", {}), sender=lambda job_id: sender(base, job_id), trust=trust)
+    hub = cloudlane.Hub(jobs=lambda: call(base, "/api/runner/jobs", None)["jobs"], claim=lambda job_id: call(base, f"/api/runner/{job_id}/claim", {"shown": True}), sender=lambda job_id: sender(base, job_id), trust=trust)
     desk = cloudlane.desk_of(github_actions.gh_runner(forged.gh) if forged.gh else lambda _argv, _stdin: (127, "", UNFORGED), trust.replay, scripts.register and scripts.register.rasci, forged.sample)
     return cloudlane.Lane(hub, (host.markers, host.drain), desk, cloudlane.Rows(orders=Rows(ORDERS), messages=Rows(1)))
 

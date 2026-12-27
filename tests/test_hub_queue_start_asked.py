@@ -127,7 +127,7 @@ class TestHubQueueRefresh(HubCase):
         status, _, body = self.post_json("/api/queue", {"items": items, "proof": self.signed(items, self.pin())}, self.guard(self.host))
         self.assertEqual(status, 202, body)
         job_id = json.loads(body)["jobs"][0]
-        self.httpd.hub.claim(job_id)
+        self.httpd.hub.claim(job_id, b'{"shown": true}')
         self.httpd.hub.report(job_id, json.dumps({"output": "", "code": 0, "refused": False}).encode())
         self.assertTrue(self.waiting("q-3")["override"])
         self.assertEqual(calls(script), ["list --json"] * 2)

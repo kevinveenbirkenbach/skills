@@ -23,7 +23,7 @@ from .fields import bounded, decode, expect, field
 from .payloads import listing_hash, shown_files, valid_listing
 from .records import digest
 from .register import OPERATOR, REGISTER, operator_rows, read_register
-from .signed import signing
+from .signed import segments, signing
 
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 ERROR_LIMIT = 500
@@ -355,6 +355,9 @@ class Previewing:
             raise ToolError(f"kind must be one of {', '.join((*KINDS, FILES))}")
         expect(payload, FAILED if "error" in payload else SHOWN)
         row = self.previewed_row(payload)
+        words = segments.git_words(row["command"], row["directory"])
+        if words is None or words[1][0] != kind:
+            raise ToolError(f"the row's command is no git {kind}")
         task = row["task"]
         record = {"command": row["command"], "kind": kind, "head": object_id(payload, "head", "error" in payload), "taken": time.time()}
         if "error" in payload:

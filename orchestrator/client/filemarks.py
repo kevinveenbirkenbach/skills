@@ -18,6 +18,8 @@ import json
 import os
 import stat
 import sys
+from pathlib import Path
+from typing import BinaryIO
 
 ROW_FILES = "KVB_ROW_FILES"
 ABSENT = "absent"
@@ -28,9 +30,12 @@ PIPE = "pipe"
 CLOSED = "closed"
 NOTHING = (ABSENT, FOLDER, DEVICE)
 NEVER = (PIPE, CLOSED)
+KEEPERS = (0,)
+OTHERS_WRITE = stat.S_IWGRP | stat.S_IWOTH
 CONTENT = "sha256 "
 IDENTITY = "inode "
 WHOLE_LIMIT = 64 << 20
+CHUNK = 1 << 20
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG)
 CHANGED = "refused: {} is no longer what the signed card showed"
 
@@ -43,30 +48,70 @@ def identity(info: os.stat_result) -> str:
     return IDENTITY + hashlib.sha256(json.dumps([info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]).encode()).hexdigest()
 
 
+def kept(folder: str) -> bool:
+    """Returns:
+        Whether only KEEPERS can put another entry at the folder's place or
+        into it; false for one that cannot be looked at.
+    """
+    try:
+        info = os.lstat(folder)
+    except OSError:
+        return False
+    return info.st_uid in KEEPERS and (info.st_mode & stat.S_ISVTX != 0 or info.st_mode & OTHERS_WRITE == 0)
+
+
+def shut(path: str) -> bool:
+    """Returns:
+        Whether a folder above the path keeps this program out and it and
+        every folder above it is kept(); false when no folder does, so
+        something else hides the path, such as a link that leads to itself.
+    """
+    folders = [str(folder) for folder in reversed(Path(path).parents)]
+    closed = next((place for place, folder in enumerate(folders) if not os.access(folder, os.X_OK)), None)
+    return closed is not None and all(map(kept, folders[: closed + 1]))
+
+
 def hidden(path: str) -> str:
     """Returns:
-        The mark of a path that cannot be looked at: UNREADABLE below a
-        folder of root, CLOSED below any other, whose owner can open it,
-        swap the file and close it again.
+        The mark of a path that cannot be looked at: UNREADABLE when it
+        leads through no link and is shut(), CLOSED for any other, which
+        somebody can lead to another file unseen.
     """
-    folder = os.path.dirname(path)
-    while True:
-        try:
-            return UNREADABLE if os.stat(folder).st_uid == 0 else CLOSED
-        except OSError:
-            folder = os.path.dirname(folder)
+    return UNREADABLE if os.path.realpath(path) == path and shut(path) else CLOSED
+
+
+def content_mark(handle: BinaryIO) -> str:
+    """Returns:
+        The mark of the file that was opened, whatever its path led to
+        before: other() when it is no regular file, its identity() when it
+        holds over WHOLE_LIMIT bytes or grows past them while it is read,
+        else CONTENT with the sha256 of its bytes.
+    """
+    info = os.fstat(handle.fileno())
+    if not stat.S_ISREG(info.st_mode):
+        return other(info)
+    digest = hashlib.sha256()
+    while handle.tell() <= WHOLE_LIMIT and (chunk := handle.read(CHUNK)):
+        digest.update(chunk)
+    return identity(info) if handle.tell() > WHOLE_LIMIT else CONTENT + digest.hexdigest()
+
+
+def other(info: os.stat_result) -> str:
+    if stat.S_ISFIFO(info.st_mode):
+        return PIPE
+    return FOLDER if stat.S_ISDIR(info.st_mode) else DEVICE
 
 
 def file_mark(path: str, info: os.stat_result) -> str:
     """Returns:
-        CONTENT with the sha256 of the file's bytes, or its identity() when
-        it holds more than WHOLE_LIMIT bytes or keeps them closed.
+        The content_mark() of the file, or its identity() when it holds
+        more than WHOLE_LIMIT bytes or keeps them closed.
     """
     if info.st_size > WHOLE_LIMIT:
         return identity(info)
     try:
         with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
-            return CONTENT + hashlib.file_digest(handle, "sha256").hexdigest()
+            return content_mark(handle)
     except OSError as error:
         return ABSENT if error.errno in GONE else identity(info)
 
@@ -88,9 +133,7 @@ def mark_of(path: str, whole: bool) -> str:
         return ABSENT if error.errno in GONE else hidden(path)
     if stat.S_ISREG(info.st_mode):
         return file_mark(path, info) if whole else identity(info)
-    if stat.S_ISFIFO(info.st_mode):
-        return PIPE
-    return FOLDER if stat.S_ISDIR(info.st_mode) else DEVICE
+    return other(info)
 
 
 def is_file(mark: str) -> bool:

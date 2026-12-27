@@ -82,7 +82,7 @@ class TestRunnerRestart(unittest.TestCase):
         return hub
 
     def job(self, job_id: str, command: str) -> dict:
-        return {"id": job_id, "task": "operator/push", "command": command, "directory": str(self.base), "sha256": "", "proof": None}
+        return {"id": job_id, "task": "operator/push", "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": None}
 
     def start(self, hub: FakeHub) -> tuple[int, str]:
         argv = ["--port", str(hub.server_address[1]), "--interval", "0.1", "--approvers", str(self.base / "approvers.json"), "--replay", str(self.base / "replay.json"), "--state", str(self.state), "--once"]

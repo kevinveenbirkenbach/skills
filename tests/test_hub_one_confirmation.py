@@ -69,7 +69,7 @@ class OneConfirmationCase(HubCase):
 
     def ended(self, task: str, code: int, output: str) -> None:
         job = self.job_of(task)
-        self.httpd.hub.claim(job["id"])
+        self.httpd.hub.claim(job["id"], b'{"shown": true}')
         self.httpd.hub.report(job["id"], json.dumps({"output": output, "code": code, "refused": False, "checked": True}).encode())
 
 
@@ -102,7 +102,7 @@ class TestApprovedCommitCard(OneConfirmationCase):
     def test_the_stamp_walks_running_then_done_with_the_commit_and_the_row_closes(self):
         review_id, _ = self.approved()
         job = self.job_of("operator/commit-x")
-        self.httpd.hub.claim(job["id"])
+        self.httpd.hub.claim(job["id"], b'{"shown": true}')
         running = self.match_cards()[f"review:{review_id}"]
         self.assertEqual(running["blocked_kind"], "running")
         self.assertIsNotNone(running["progress"]["started"])
@@ -199,7 +199,7 @@ class TestApprovedCommitCard(OneConfirmationCase):
     def test_a_running_run_sends_no_tail(self):
         review_id, _ = self.approved()
         job = self.job_of("operator/commit-x")
-        self.httpd.hub.claim(job["id"])
+        self.httpd.hub.claim(job["id"], b'{"shown": true}')
         self.httpd.hub.jobs.change(job["id"], {"output": "token=ghp_" + "A1b2" * 9 + "\nworking"})
         self.assertEqual(self.match_cards()[f"review:{review_id}"]["progress"]["tail"], "")
 

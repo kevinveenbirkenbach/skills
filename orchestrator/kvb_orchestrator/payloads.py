@@ -4,7 +4,8 @@ import hashlib
 import re
 import shlex
 
-from .errors import ToolError
+from .errors import Conflict, ToolError
+from .fields import decode
 from .foldreasons import PAYLOAD_REASONS
 from .signed import client_module, signing, verifier
 
@@ -81,3 +82,16 @@ def drawn(files: list[dict]) -> list[dict]:
 
 def listing_hash(row: dict, files: list[dict]) -> str:
     return shown_files.payload_hash(row["command"], row["directory"], shown_files.bound(files))
+
+
+def claimable(job: dict | None, body: bytes) -> None:
+    """Args:
+        body: {"shown": true} from a runner that compares the files a card
+            listed with those it finds.
+
+    Raises:
+        Conflict for a job whose card listed files, claimed by an older
+        runner that would start it uncompared; the job stays queued.
+    """
+    if decode(body).get("shown") is not True and job is not None and job.get("shown"):
+        raise Conflict({"id": job["id"], "status": job["status"]})

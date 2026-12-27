@@ -725,7 +725,7 @@ class Handler(Exchange):
         elif route is None:
             self.answer(lambda: hub.record_preview(body), HTTPStatus.OK)
         elif route.group(2) == "claim":
-            self.answer(lambda: hub.claim(route.group(1)), HTTPStatus.OK)
+            self.answer(lambda: hub.claim(route.group(1), body), HTTPStatus.OK)
         elif route.group(2) == "admit":
             self.answer(lambda: hub.runner_admit(route.group(1), body), HTTPStatus.OK)
         else:
