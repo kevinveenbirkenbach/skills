@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   Turn a request into an objective-oriented plan for kvb-org-robot.
-  Trigger on plan, breakdown or strategy requests before work starts.
+  Trigger on plan, breakdown or strategy requests.
 ---
 
 Produce a plan whose every item is an outcome with a check, then execute it

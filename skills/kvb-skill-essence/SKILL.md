@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   Compact skills and memory after a dead-weight health pass. Trigger when
-  skills or MEMORY.md grow too long or duplicate.
+  skills or MEMORY.md grow too long.
 ---
 
 Shorter, not thinner. Every fact that still earns its place survives; what goes

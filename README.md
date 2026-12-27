@@ -37,6 +37,7 @@ flowchart LR
   think --> think_gaps[kvb-think-gaps]
   create --> create_plan[kvb-create-plan]
   create --> create_requirement[kvb-create-requirement]
+  create --> create_studio[kvb-create-studio]
   code --> code_scope_guard[kvb-code-scope-guard]
   code --> code_clean[kvb-code-clean]
   code --> code_refactor[kvb-code-refactor]
@@ -161,6 +162,7 @@ flowchart LR
   subgraph cat_create [create]
     plan[kvb-create-plan]
     requirement[kvb-create-requirement]
+    studio[kvb-create-studio]
   end
   subgraph cat_code [code]
     scope_guard[kvb-code-scope-guard]

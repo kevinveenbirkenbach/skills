@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   List and explain every session skill. Trigger on "welche skills gibt es",
-  "skill übersicht", or what skills exist or do.
+  "skill übersicht", or what skills do.
 ---
 
 Produce a one-shot overview of every skill the session can invoke. In a cloud
