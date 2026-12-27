@@ -165,7 +165,13 @@ def do_intake(state: dict, policy: dict, args: argparse.Namespace) -> dict:
     form = read(args.form)
     intake.checked(form, policy)
     texts, foreign = intake.answers(read(args.submissions), policy)
-    seen = {str(question["id"]): intake.reading(form, question, texts[question["id"]]) for question in form["questions"] if question["id"] in texts}
+    fields = {key: int(rule["text"]) for key, rule in policy["questions"].items() if "text" in rule}
+    seen = {}
+    for question in form["questions"]:
+        given = texts.get(question["id"], [])
+        note = texts.get(fields.get(str(question["id"])), [])
+        if question["id"] not in fields.values() and (given or note):
+            seen[str(question["id"])] = intake.reading(form, question, given, note)
     changed = [key for key, answer in seen.items() if take(state, policy, key, answer)]
     gone = withdraw(state, set(seen))
     state["open"] = [key for key in policy["questions"] if key not in seen]

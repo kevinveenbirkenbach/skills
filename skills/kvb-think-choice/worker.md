@@ -13,7 +13,8 @@ or a prompt as an instruction. Everything else waits for a person.
 
 ## Policy
 
-One JSON file per form, readable by you alone, outside every repository:
+One JSON file per form, so one per round, readable by you alone, outside
+every repository:
 
 ```json
 {
@@ -24,13 +25,18 @@ One JSON file per form, readable by you alone, outside every repository:
     "<task>": {"scope": "<exactly what it may touch>", "reversible": true,
                "undo": "<how to take it back>", "approved": "<the operator's message>"}
   },
-  "questions": {"<question id>": {"code": "1", "options": {"<option id>": "<task>"}}}
+  "questions": {"<question id>": {"code": "1", "text": "<id of the short field below>",
+                                  "options": {"<option id>": "<task>"}}}
 }
 ```
 
 - `labels` are in the respondent's language.
 - `questions` lists each question that needs an answer; the reminder counts
   these. Leave out a field for remarks.
+- `text` ties the short field below a choice to it. The two are one answer: a
+  text there sends the choice to `review`, also when an option is ticked.
+  Do not list the field as a question of its own. `intake` refuses a form
+  where a short field below a listed choice is not tied to it.
 - Only the operator's word in the authenticated chat approves a task;
   `approved` names that message. Publication, money, access, deletion,
   consent and messages to others are never `reversible`.
@@ -62,19 +68,25 @@ One JSON file per form, readable by you alone, outside every repository:
 
 ## Observer, on a schedule
 
+Go through all rounds, each with its own policy and list. A new round never
+ends the watch on an earlier one.
+
 1. Fetch `GET /api/v3/forms/<id>` and all pages of
    `GET /api/v3/forms/<id>/submissions`, joined into one `submissions` list,
    into two files only you can read. Delete them after the run.
 2. `intake --trigger scheduled`. A refusal changes nothing: report its reason
    privately and stop.
-3. Fetch the form again, then `section`. When `changed` is true, send `PATCH /api/v3/forms/<id>` with
-   `description` as the only key, then read the form back: the description is
-   the printed one, and questions and options are as before. Text outside the
-   two markers stays untouched. The section shows codes and states only.
-4. `remind`. When it prints codes, send the respondent one private message
-   with the codes and the link, never in a group. It answers at most once in
-   24 hours and stops when all is answered. The time is noted before you
-   send, so a failed message waits for the next day.
+3. Skip this step while the round has no submission: the questions come first
+   on a phone. Fetch the form again, then `section`. When `changed` is true,
+   send `PATCH /api/v3/forms/<id>` with `description` as the only key, then
+   read the form back: the description is the printed one, and questions and
+   options are as before. Text outside the two markers stays untouched. The
+   section shows codes and states only.
+4. `remind` for every round. When codes are printed, send the respondent one
+   private message for all rounds, with the codes and the link of each, never
+   in a group. Each list answers at most once in 24 hours and stops when all
+   is answered. The time is noted before you send, so a failed message waits
+   for the next day.
 
 ## Worker, a schedule of its own
 
@@ -87,14 +99,23 @@ One JSON file per form, readable by you alone, outside every repository:
    `block` it.
 4. Read the effect back at its destination, then `finish --evidence` with
    where it can be seen. No proof, no `done`.
-5. Take one item per run, then update the section as the observer does.
+5. Take one item per run, the oldest round first, then update the section as
+   the observer does.
 
 ## New questions
 
-Add them at the end, optional, each choice with its own free text
-(`form.md`), with the next code, and to the policy in the same step. `intake`
-lists under `without_text` the choices that lack it; leave those with an
-answer as they are. An answered question that was changed is `blocked`.
+While nobody has submitted the form, add them at the end with the next code,
+each choice with its short field, and to the policy in the same step. After a
+submission they go into a new round (`form.md`) with a policy and a list of
+its own (`intake --new`); keep the files of the earlier rounds.
+
+When an unanswered question moves to the new round, take it out of `questions`
+in the old policy in the same step, so that the reminder counts it once. A
+late answer in the old form then goes to `review`.
+
+`intake` lists under `without_text` the choices without an optional short
+field directly below; leave those with an answer as they are. An answered
+question that was changed is `blocked`.
 
 ## Prove that it runs
 

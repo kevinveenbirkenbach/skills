@@ -21,15 +21,19 @@ POLICY = {
         "publish": {"scope": "one post", "reversible": False, "undo": "", "approved": ""},
     },
     "questions": {
-        "10": {"code": "1", "options": {"101": "tidy", "102": "tidy"}},
-        "11": {"code": "2", "options": {"111": "publish"}},
+        "10": {"code": "1", "text": "20", "options": {"101": "tidy", "102": "tidy"}},
+        "11": {"code": "2", "text": "21", "options": {"111": "publish"}},
     },
 }
 
 
 def question(number: int, text: str) -> dict:
     options = [{"id": number * 10 + place, "text": label} for place, label in enumerate("AB", 1)]
-    return {"id": number, "type": "multiple_unique", "text": text, "isRequired": False, "options": options, "extraSettings": {"allowOtherAnswer": True}}
+    return {"id": number, "type": "multiple_unique", "text": text, "isRequired": False, "options": options, "extraSettings": {}}
+
+
+def field(number: int) -> dict:
+    return {"id": number, "type": "short", "text": "In your own words", "isRequired": False, "options": [], "extraSettings": {}}
 
 
 FORM = {
@@ -40,7 +44,7 @@ FORM = {
     "isAnonymous": False,
     "access": {"permitAllUsers": False, "showToAllUsers": False},
     "shares": [{"shareType": 0, "shareWith": "person", "permissions": ["submit"]}],
-    "questions": [question(10, "1 Tidy?"), question(11, "2 Publish?")],
+    "questions": [question(10, "1 Tidy?"), field(20), question(11, "2 Publish?"), field(21)],
 }
 
 
@@ -234,8 +238,49 @@ class TestWorklist(unittest.TestCase):
         self.assertEqual(self.done("remind")["remind"], [])
 
     def test_a_choice_without_free_text_is_named(self):
-        self.form["questions"][1]["extraSettings"] = []
+        self.assertEqual(self.answered({})["without_text"], [])
+        self.form["questions"][3]["isRequired"] = True
         self.assertEqual(self.answered({})["without_text"], ["2"])
+        policy = copy.deepcopy(POLICY)
+        del policy["questions"]["11"]["text"]
+        self.write("policy", policy)
+        del self.form["questions"][3]
+        self.assertEqual(self.answered({})["without_text"], ["2"])
+
+    def test_a_text_below_a_choice_stops_the_ticked_option(self):
+        for given in ({10: "A", 20: "only the title"}, {20: "neither"}, {10: "A", 20: "A"}):
+            with self.subTest(given):
+                result = self.answered(given)
+                self.assertEqual((result["changed"], result["open"]), (["1"], ["2"]))
+                self.assertEqual(list(self.done("status")["items"]), ["10"])
+                self.assertEqual(self.item("10")["state"], "review")
+                self.assertIsNone(self.claim("scheduled"))
+
+    def test_a_text_added_during_the_work_blocks_it(self):
+        self.answered({10: "A"})
+        self.assertEqual(self.claim("scheduled"), "10")
+        self.answered({10: "A", 20: "stop"})
+        self.assertEqual(self.item("10")["state"], "blocked")
+
+    def test_a_text_field_the_policy_overlooks_is_refused(self):
+        for text in (None, "21"):
+            with self.subTest(text):
+                policy = copy.deepcopy(POLICY)
+                policy["questions"]["10"].pop("text")
+                if text:
+                    policy["questions"]["10"]["text"] = text
+                self.write("policy", policy)
+                self.refused(*self.intake(submission(1, "person", {10: "A", 20: "no"})))
+                self.assertFalse(self.state.exists())
+
+    def test_a_question_moved_to_the_next_round_is_not_counted_here(self):
+        self.answered({10: "A"})
+        policy = copy.deepcopy(POLICY)
+        del policy["questions"]["11"]
+        self.write("policy", policy)
+        self.assertEqual(self.answered({10: "A"})["open"], [])
+        self.answered({10: "A", 11: "A"})
+        self.assertEqual(self.item("11")["state"], "review")
 
 
 if __name__ == "__main__":

@@ -16,11 +16,32 @@ def digest(value: object) -> str:
     return hashlib.sha256(json.dumps(value, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def below(form: dict) -> dict[str, dict]:
+    """Returns:
+        Per choice question the short text question directly after it, or an
+        empty one.
+    """
+    questions = form["questions"]
+    pairs = zip(questions, [*questions[1:], {}], strict=True)
+    return {str(question["id"]): after if after.get("type") == "short" else {} for question, after in pairs if question["type"] in CHOICES}
+
+
+def linked(form: dict, policy: dict) -> bool:
+    """Returns:
+        Whether the policy ties every text field below one of its choices to
+        that choice.
+    """
+    rules = policy["questions"]
+    return all(rules[key].get("text") == str(field["id"]) for key, field in below(form).items() if field and key in rules)
+
+
 def checked(form: dict, policy: dict) -> None:
     """Raises:
-        Refused: the form is another one, or somebody besides the respondent
-            can answer it.
+        Refused: the form is another one, somebody besides the respondent can
+            answer it, or the policy overlooks one of its text fields.
     """
+    rules = policy["questions"]
+    needed = set(rules) | {rule["text"] for rule in rules.values() if "text" in rule}
     shares = [(share["shareType"], share["shareWith"], share["permissions"]) for share in form["shares"]]
     access = form["access"]
     checks = {
@@ -29,7 +50,8 @@ def checked(form: dict, policy: dict) -> None:
         "open to all accounts": access["permitAllUsers"] is False and access["showToAllUsers"] is False,
         "anonymous answers": form["isAnonymous"] is False,
         "not exactly one submit-only share with the respondent": shares == [(USER_SHARE, policy["respondent"], ["submit"])],
-        "a question of the policy is missing": set(policy["questions"]) <= {str(question["id"]) for question in form["questions"]},
+        "a question of the policy is missing": needed <= {str(question["id"]) for question in form["questions"]},
+        "a text field below a choice is not tied to it in the policy": linked(form, policy),
     }
     failed = [name for name, passed in checks.items() if not passed]
     if failed:
@@ -63,8 +85,11 @@ def answers(listed: dict, policy: dict) -> tuple[dict[int, list[str]], int]:
     return newest, len(submissions) - len(own)
 
 
-def reading(form: dict, question: dict, texts: list[str]) -> dict:
-    """Returns:
+def reading(form: dict, question: dict, texts: list[str], note: list[str]) -> dict:
+    """Args:
+        note: the texts of the field below the question.
+
+    Returns:
         asked, the digest of the question and its options; picked, the ids of
         the chosen options; free, whether the respondent wrote a text of their
         own; fingerprint, the digest of all of it with that text.
@@ -78,19 +103,15 @@ def reading(form: dict, question: dict, texts: list[str]) -> dict:
         raise Refused(f"question {question['id']} has two options with the same text")
     asked = digest([question["type"], question["text"], sorted([option["id"], option["text"]] for option in listed)])
     picked = sorted(options[text] for text in texts if text in options)
-    free = sorted(text for text in texts if text not in options)
+    free = sorted([*(text for text in texts if text not in options), *note])
     return {"asked": asked, "picked": picked, "free": bool(free), "fingerprint": digest([form["hash"], question["id"], asked, picked, free])}
 
 
 def without_text(form: dict) -> list[int]:
     """Returns:
-        The ids of the choice questions that are required or take no text of
-        the respondent's own.
+        The ids of the choice questions that are required or have no optional
+        text field directly below.
     """
-    found = []
-    for question in form["questions"]:
-        extra = question["extraSettings"]
-        other = isinstance(extra, dict) and extra.get("allowOtherAnswer") is True
-        if question["type"] in CHOICES and (question["isRequired"] or not other):
-            found.append(question["id"])
-    return found
+    fields = below(form)
+    choices = [question for question in form["questions"] if question["type"] in CHOICES]
+    return [question["id"] for question in choices if question["isRequired"] or fields[str(question["id"])].get("isRequired") is not False]
