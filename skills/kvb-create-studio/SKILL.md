@@ -18,8 +18,10 @@ $S record --manifest episode.json --ledger ledger.jsonl --segment <key> --second
 
 ## Steps
 
-1. Finish the sound, then write the manifest. Reuse shots of earlier episodes
-   by copying their entries unchanged: equal content has an equal key.
+1. Finish the sound of every planned language, then write the manifest: there is
+   one video track for all of them, and each section lasts as long as its
+   longest version. Reuse shots of earlier episodes by copying their entries
+   unchanged: equal content has an equal key.
 2. Run `check`, then `plan`, and obey its exit code:
 
    | Code | Decision | Do |
@@ -36,9 +38,9 @@ $S record --manifest episode.json --ledger ledger.jsonl --segment <key> --second
    `record` its wall-clock time with start, checks and encoding. Count the
    frames in the file with `ffprobe -count_frames`; never copy the ordered
    number. Then plan again before the next order.
-5. Assemble locally: sound, captions, text and private overlays go over the
-   clean pictures. Look at samples of every new shot before release; a
-   checksum proves the bytes, not the picture.
+5. Assemble locally: private overlays go over the clean pictures, each language
+   gets its own audio track and caption file. Look at samples of every new shot
+   before release; a checksum proves the bytes, not the picture.
 6. Report station time, reused segments, local assembly time and what is left.
 
 ## Rules

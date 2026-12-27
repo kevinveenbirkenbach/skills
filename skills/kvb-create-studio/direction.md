@@ -16,10 +16,26 @@ Mark such a shot with `"move": "board"`; `check` then refuses one without hold
 or return. Captions stand still meanwhile. Vary the moves and leave pauses: a
 camera that always drifts explains nothing.
 
+## One picture, several languages
+
+An episode has one video track and one audio track per language, so the picture
+must be right for all of them:
+
+- Show symbols, numbers, drawings and proper names, no sentences, in overlays
+  too. What a screenshot says, the voice says as well.
+- Captions are one file per language, never burned in.
+- Finish the sound of every planned language first. A section lasts as long as
+  its longest version; fill the rest with a loop or music.
+- Tie gestures to the start of a section, not to a word, and use a talking
+  motion that fits every language instead of exact lip sync.
+- Keep voice, music and effects as separate stems: a new language then costs a
+  mix and no picture.
+- Test that the player offers several audio tracks before you promise them.
+
 ## Overlays
 
-Text, highlights and screenshots lie over the picture and are added locally,
-so a new word costs no 3D frame. Give each overlay `"private": true` when it
+Highlights, symbols and screenshots lie over the picture and are added locally,
+so a change costs no 3D frame. Give each overlay `"private": true` when it
 shows anything not meant for the station. Cut private edges off before the
 move, because every frame of a transition is visible.
 
