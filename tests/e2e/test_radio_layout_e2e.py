@@ -26,7 +26,6 @@ from radio_layout_kit import (
     SCROLLER,
     STAGE_SHARE,
     STATES,
-    VIEWS,
     WIDTHS,
     columns,
     probe,
@@ -72,10 +71,10 @@ class TestRadioLayout(kit.RadioLayoutCase):
         self.assertEqual(layout["avatars"], {"most": cap, "inside": True, "after": True, "stacked": True}, layout)
         self.assertEqual(layout["folds"], [[total, min(total, cap), [f"+{total - cap}"] if total > cap else []] for total, _, _ in layout["folds"]], layout)
         self.assertGreaterEqual(layout["sliver"], 10, layout)
-        self.assertTrue(layout["order"]["stacked" if width == 390 else "beside"], layout)
-        self.assertEqual(layout["labels"], 1, layout)
+        self.assertEqual(layout["order"], {"full": True, "below": True}, layout)
+        self.assertEqual(layout["bar"], {"inBar": True, "closed": True, "inPage": False, "reclosed": True}, layout)
+        self.assertEqual(layout["device"], {"labels": 1, "stations": [True, False], "inside": True, "stars": 0}, layout)
         self.assertEqual((layout["pinnable"], layout["stars"]), ([[part, True] for part in PARTS], 0), layout)
-        self.assertEqual(layout["stations"], [True, False], layout)
 
     def check_popup(self, popup: dict) -> None:
         self.assertNotIn("error", popup, popup)
@@ -120,8 +119,7 @@ class TestRadioLayout(kit.RadioLayoutCase):
         self.assertEqual(content["radio"], [True, True, True], home)
         self.assertEqual(content["device"], ["Auto", 6], home)
         self.assertEqual(content["speak"], [True, True], home)
-        self.assertEqual(content["log"][0], content["log"][2], home)
-        self.assertEqual(content["log"][1], content["log"][2], home)
+        self.assertEqual(content["log"][0], content["log"][1], home)
         self.assertEqual((content["gone"], content["stars"], content["ids"]), (0, 0, []), home)
         self.assertIsNotNone(home["live"], home)
         self.assertEqual(home["live"][0], home["live"][1], home)
@@ -129,30 +127,23 @@ class TestRadioLayout(kit.RadioLayoutCase):
         self.assertFalse(home["wide"], home)
 
     def check_fit(self, fit: dict, size: tuple[int, int]) -> None:
-        self.assertTrue(fit["fit"], fit)
         self.assertFalse(fit["wide"], fit)
         self.assertTrue(fit["speak"], fit)
-        self.assertEqual((fit["closed"]["boxes"], fit["closed"]["tall"]), (0, False), fit)
-        self.assertGreaterEqual(fit["closed"]["stage"], 2 * STAGE_SHARE * fit["height"], fit)
         self.assertEqual(fit["scrollers"], ["radio-log"], fit)
-        if not columns(*size):
-            self.assertTrue(fit["tall"], fit)
-            self.assertGreaterEqual(fit["stage"], 2 * STAGE_SHARE * fit["height"], fit)
-        else:
-            self.assertGreater(fit["closed"]["stage"], fit["stage"], fit)
+        self.assertEqual((fit["closed"]["boxes"], fit["closed"]["menu"], fit["closed"]["tall"]), (0, False, False), fit)
+        self.assertGreaterEqual(fit["closed"]["stage"], 2 * STAGE_SHARE * fit["height"], fit)
+        if columns(*size):
             self.assertFalse(fit["tall"], fit)
-            self.assertGreaterEqual(fit["stage"], STAGE_SHARE * fit["height"], fit)
             self.assertGreaterEqual(fit["list"], 60, fit)
 
     def laptop_steps(self, browser: str, states: list[str]) -> list[dict]:
-        places = [(width, height, view) for width, height in LAPTOPS for view in VIEWS]
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}x{height}-{states[-1]}#stream" if view == VIEWS[0] else None, "wait": 1500 if view == VIEWS[0] else 0, "gesture": True,
-                 "probe": probe(SPOT.replace("@VIEW@", view).replace("@STATES@", json.dumps(states)).replace("@CUE@", f"layout-cue-{index}")),
-                 "shot": str(OUT / f"{browser}-{width}x{height}-{view[1:].replace('/', '-')}-{states[-1]}.png")} for index, (width, height, view) in enumerate(places)]
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}x{height}-{states[-1]}#radio", "wait": 1500, "gesture": True,
+                 "probe": probe(SPOT.replace("@STATES@", json.dumps(states)).replace("@CUE@", f"layout-cue-{index}")),
+                 "shot": str(OUT / f"{browser}-{width}x{height}-radio-{states[-1]}.png")} for index, (width, height) in enumerate(LAPTOPS)]
 
     def laptops(self, browser: str, *driver: str) -> dict:
         self.stations()
-        self.speaks(tuple(f"layout-cue-{index}" for index in range(len(LAPTOPS) * len(VIEWS))))
+        self.speaks(tuple(f"layout-cue-{index}" for index in range(len(LAPTOPS))))
         runs = [self.drive(self.laptop_steps(browser, [state for state in STATES if state not in ALARMS]), None, *driver)]
         for state, words in ALARMS.items():
             self.silence(words)
@@ -162,31 +153,24 @@ class TestRadioLayout(kit.RadioLayoutCase):
     def check_laptops(self, data: dict, browser: str) -> None:
         results = iter(data["results"])
         for width, height in LAPTOPS:
-            for view in VIEWS:
-                states = next(results)
-                for state in STATES:
-                    with self.subTest(browser=browser, size=f"{width}x{height}", view=view, state=state):
-                        self.check_state(states[state], state, view)
-                        self.check_side(states[state], width, height)
+            states = next(results)
+            for state in STATES:
+                with self.subTest(browser=browser, size=f"{width}x{height}", state=state):
+                    self.check_state(states[state], state)
+                    self.check_side(states[state], width, height)
 
     def check_side(self, found: dict, width: int, height: int) -> None:
-        self.assertGreaterEqual(found["main"], found["floor"], found)
         self.assertLessEqual(found["page"][0], found["page"][2], found)
         self.assertLessEqual(found["stack"]["head"], found["stack"]["chips"][0] + 1, found)
         self.assertLessEqual(found["stack"]["chips"][1], found["stack"]["list"] + 1, found)
+        self.assertTrue(found["order"], found)
+        if found["menu"] is not None:
+            self.assertTrue(found["menu"]["inside"], found)
         if columns(width, height):
             self.assertLessEqual(found["page"][1], found["page"][3], found)
             self.assertEqual(found["scrollers"], ["radio-log"], found)
-            self.assertTrue(found["order"], found)
-            if found["fit"]:
-                self.assertGreaterEqual(found["stage"], STAGE_SHARE * height, found)
-            return
-        self.assertGreaterEqual(found["main"], found["full"] - 1, found)
-        self.assertTrue(found["beneath"], found)
-        if found["fit"]:
-            self.assertGreaterEqual(found["stage"], 2 * STAGE_SHARE * height, found)
 
-    def check_state(self, found: dict, state: str, view: str) -> None:
+    def check_state(self, found: dict, state: str) -> None:
         self.assertEqual(found["active"], {"stations": 3 if state == "stations" else 0, "voice": state == "voice", "speech": state == "speech"}, found)
         self.assertEqual(found["banner"] is not None, state in ALARMS, found)
         if state in ALARMS:
@@ -209,8 +193,8 @@ class TestRadioLayout(kit.RadioLayoutCase):
             self.assertEqual(found["who"], "Stage speaking", found)
             self.assertGreaterEqual(found["line"][0], 4 * found["rem"], found)
             self.assertGreater(found["line"][1], 0, found)
-        self.assertEqual(found["fit"], view != "#stream", found)
-        self.assertEqual(found["cards"], [True, True], found)
+        self.assertEqual(found["cards"], [True], found)
+        self.assertEqual(found["menu"] is not None, state in ("stations", "speech"), found)
         self.assertGreaterEqual(found["list"], 60, found)
         self.assertGreaterEqual(found["rows"], 2, found)
 
@@ -237,21 +221,19 @@ class TestRadioLayout(kit.RadioLayoutCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_pins_at_four_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-layout.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.check(data, "firefox")
 
-    def test_chromium_keeps_the_main_floor_and_reachable_radio_controls_in_six_states_on_both_sides_of_the_height_threshold(self):
+    def test_chromium_keeps_every_radio_tab_and_device_menu_control_reachable_in_six_states_at_every_laptop_size(self):
         data = self.laptops("chromium")
         (OUT / "chromium-radio-laptops.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         self.check_laptops(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_keeps_the_main_floor_and_reachable_radio_controls_in_six_states_on_both_sides_of_the_height_threshold(self):
+    def test_firefox_keeps_every_radio_tab_and_device_menu_control_reachable_in_six_states_at_every_laptop_size(self):
         data = self.laptops("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-laptops.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

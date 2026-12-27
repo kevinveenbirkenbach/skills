@@ -90,5 +90,5 @@ flowchart TD
   - [x] The host runner against a stub `gh` executes each action and
         refuses unsigned or altered records.
 - E2E:
-  - [ ] A Match spec approves, comments on and closes fixture items with a
+  - [x] A Match spec approves, comments on and closes fixture items with a
         stubbed passkey and stub `gh`.

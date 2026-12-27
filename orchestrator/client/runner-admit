@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# Args:
+#   $1  the hub job id of the Docker job; only the queue entry shows it (requirement 284).
+# Environment:
+#   KVB_ADMIT_GRANT  the file it writes on the grant, which the hub runner tells the hub.
+#   KVB_QUEUE_JOB    the queue entry queue.py hold granted, written into that file.
+# Returns:
+#   0 once its input closes: the hub runner ends the hold then, or died.
+set -euo pipefail
+
+printf '%s\n' "${KVB_QUEUE_JOB:-}" >"${KVB_ADMIT_GRANT:?}"
+exec cat >/dev/null

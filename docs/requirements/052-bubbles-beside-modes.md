@@ -41,14 +41,14 @@ flowchart TD
 
 ### Toggle
 
-- [ ] The mode row holds a `.radio-bubbles` button with `aria-pressed`
+- [x] The mode row holds a `.radio-bubbles` button with `aria-pressed`
       equal to the `bubbles` setting, separated from the mode buttons by a
       divider.
-- [ ] Clicking it flips bubbles; the active mode stays the same and
+- [x] Clicking it flips bubbles; the active mode stays the same and
       `#bubbles-toggle` shows the new state.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: the setting exists.
-- [ ] E2E: the Toggle checks in Chromium; screenshots.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: the setting exists.
+- [x] E2E: the Toggle checks in Chromium; screenshots.

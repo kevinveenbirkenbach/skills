@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
-"""Run the skills' Bash hooks in one interpreter.
+"""Run the skills' Bash and Agent hooks in one interpreter.
 
-pre-bash   radio.py block, watch.py block, queue.py block, graph.py hook, review_hook.py
-post-bash  watch.py watch, log.py persist
+pre-bash       radio.py block, watch.py block, queue.py block, queue.py gate, graph.py hook, review_hook.py, body.py hook, merge_gate.py hook, branch_rule.py hook, agent_mode.py observe
+post-bash      watch.py watch, log.py persist
+pre-agent      queue.py gate
+session-start  agent_mode.py session-start, reboot_check.py hook
 
 Every handler reads the same hook event; exit 2 of any handler blocks with the
-stderr of each handler that exited 2, otherwise their JSON answers merge.
+stderr of each handler that exited 2, otherwise their JSON answers merge. A
+script runs its module code once per call, however many handlers it serves.
 """
 
 from __future__ import annotations
@@ -16,6 +19,7 @@ import io
 import json
 import sys
 from pathlib import Path
+from types import ModuleType
 
 SKILLS = Path(__file__).resolve().parents[2]
 BLOCK = 2
@@ -24,14 +28,27 @@ HANDLERS = {
         ("kvb-org-radio/scripts/radio.py", "block"),
         ("kvb-org-organize/scripts/watch.py", "block"),
         ("kvb-org-queue/scripts/queue.py", "block"),
+        ("kvb-org-queue/scripts/queue.py", "gate"),
         ("kvb-agent-optimize/scripts/graph.py", "hook"),
         ("kvb-code-review/scripts/review_hook.py", "hook"),
+        ("kvb-git-pr-create/scripts/body.py", "hook"),
+        ("kvb-git-pr-merge/scripts/merge_gate.py", "hook"),
+        ("kvb-git-push/scripts/branch_rule.py", "hook"),
+        ("kvb-org-organize/scripts/agent_mode.py", "observe"),
     ),
     "post-bash": (
         ("kvb-org-organize/scripts/watch.py", "watch"),
         ("kvb-org-perform/scripts/log.py", "persist"),
     ),
+    "pre-agent": (
+        ("kvb-org-queue/scripts/queue.py", "gate"),
+    ),
+    "session-start": (
+        ("kvb-org-organize/scripts/agent_mode.py", "session-start"),
+        ("kvb-org-rasci/scripts/reboot_check.py", "hook"),
+    ),
 }
+MODULES: dict[Path, ModuleType] = {}
 RANK = {"allow": 0, "ask": 1, "deny": 2}
 JOINED = ("additionalContext", "systemMessage")
 
@@ -41,6 +58,16 @@ def exit_code(stop: SystemExit) -> int:
         return stop.code or 0
     print(stop.code, file=sys.stderr)
     return 1
+
+
+def imported(path: Path) -> ModuleType:
+    name = f"kvb_hook_{path.parent.parent.name.replace('-', '_')}_{path.stem}"
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    MODULES[path] = module
+    return module
 
 
 def handle(script: str, sub: str, raw: str) -> tuple[int, str, str]:
@@ -60,11 +87,7 @@ def handle(script: str, sub: str, raw: str) -> tuple[int, str, str]:
     sys.argv, sys.stdin = [str(path), sub], io.StringIO(raw)
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
-            name = f"kvb_hook_{path.parent.parent.name.replace('-', '_')}_{path.stem}"
-            spec = importlib.util.spec_from_file_location(name, path)
-            module = importlib.util.module_from_spec(spec)
-            sys.modules[name] = module
-            spec.loader.exec_module(module)
+            module = MODULES.get(path) or imported(path)
             code = module.main()
         except SystemExit as stop:
             code = exit_code(stop)

@@ -60,10 +60,10 @@ flowchart TD
 
 ### Board
 
-- [ ] Each level on the Limits board shows a unit switch; switching it
+- [x] Each level on the Limits board shows a unit switch; switching it
       converts the shown value at the current total and saves `{value,
       unit}` after the passkey.
-- [ ] Dragging a limit line on the chart keeps the level's unit.
+- [x] Dragging a limit line on the chart keeps the level's unit.
 
 ### Tests
 
@@ -73,5 +73,5 @@ flowchart TD
 - Integration:
   - [x] The limits API round trip of a level switched to GB and back.
 - E2E:
-  - [ ] `tests/e2e/test_resource_limits_e2e.py` switches a disk level to
+  - [x] `tests/e2e/test_resource_limits_e2e.py` switches a disk level to
         GB, saves it and finds it after a reload.

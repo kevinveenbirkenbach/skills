@@ -1,9 +1,8 @@
 ---
 name: kvb-org-organize
 description: >
-  Keep parallel agents from duplicating work: the first claim owns it, a
-  chair allocates. Run AUTOMATICALLY before work another agent might also
-  do.
+  Stop parallel agents duplicating work: the first claim owns it. Run
+  AUTOMATICALLY before work another agent might do.
 ---
 
 The first claim owns a piece of work; a later agent hands its findings to the
@@ -39,6 +38,10 @@ after a restart.
 
 Read `capacity.md` before any run beyond one lint or one test file, when you
 hold the chair, a job seems hung, or a `RESOURCE` line fires.
+
+The `hooks.py` `pre-bash` and `pre-agent` hooks deny a light test, lint or
+search run and every Agent spawn while host CPU reaches the queue band's
+upper edge: retry once below it; between the edges such a run starts at nice.
 
 ## Schedules
 

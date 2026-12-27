@@ -52,7 +52,7 @@ class VoiceNotes:
             self.speech.admit(seconds)
             note_id = secrets.token_hex(8)
             write_atomic(self.folder / f"{note_id}.wav", body)
-            note = {"id": note_id, "status": "pending", "text": "", "error": "", "seconds": round(seconds, 2), "created_ts": time.time()}
+            note = {"id": note_id, "status": "pending", "text": "", "error": "", "seconds": round(seconds, 2), "created_ts": time.time(), "sha256": hashlib.sha256(body).hexdigest()}
             self.notes[note_id] = note
         self.trim()
         threading.Thread(target=self.hear, args=(note_id, body), daemon=True).start()
@@ -87,7 +87,9 @@ class VoiceNotes:
     def attached(self, note_id: object) -> tuple[str, str]:
         """Returns:
             ("", "") for no recording, else the id of a recording the hub
-            keeps and the sha256 of its bytes.
+            keeps and the sha256 of its bytes; ToolError when those bytes are
+            no longer the ones submit() received, whose digest the page
+            signs.
         """
         if note_id == "":
             return "", ""
@@ -97,7 +99,12 @@ class VoiceNotes:
             wav = self.audio(note_id)
         except Missing:
             raise ToolError(f"no recording {note_id:.40}: it was never uploaded or is past the {VOICE_KEEP} kept") from None
-        return note_id, hashlib.sha256(wav).hexdigest()
+        digest = hashlib.sha256(wav).hexdigest()
+        with self.lock:
+            received = self.notes.get(note_id, {}).get("sha256")
+        if received is not None and received != digest:
+            raise ToolError(f"recording {note_id:.40} changed since it was received")
+        return note_id, digest
 
     @contextlib.contextmanager
     def held(self, note_id: object) -> Iterator[None]:

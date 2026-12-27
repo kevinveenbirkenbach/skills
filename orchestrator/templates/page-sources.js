@@ -38,7 +38,7 @@
    */
   async function signSrc(one) {
     const label = SourceEdit.lineOf(one);
-    const signed = await proofFor([one], label);
+    const signed = await proofFor([one], label, undefined, [SignItems.items.source(one)]);
     if (signed === null) {
       return false;
     }

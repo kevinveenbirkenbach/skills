@@ -2,8 +2,8 @@
 """Measure a command's CPU seconds, peak RAM and wall time on a base ref and on the working tree.
 
 Args:
-    --base: git ref to compare with; checked out as a detached worktree under /tmp
-        and removed again, whatever happens.
+    --base: git ref to compare with; checked out detached in a shared clone under /tmp,
+        which writes nothing into the repository's .git, and removed again, whatever happens.
     --json: print the figures as JSON instead of the line.
     -- <command...>: the command, run without a shell from the same directory
         relative to each tree's root; its output is discarded.
@@ -211,7 +211,8 @@ def main(argv: list[str]) -> int:
     tree = parent / "base"
     runs: dict[str, list[dict]] = {"base": [], "head": []}
     try:
-        git(root, "worktree", "add", "--detach", str(tree), resolved.stdout.strip())
+        git(parent, "clone", "--shared", "--no-checkout", "--quiet", str(root), tree.name)
+        git(tree, "checkout", "--detach", "--quiet", resolved.stdout.strip())
         base_cwd = tree / relative
         if not base_cwd.is_dir():
             fail(f"{relative} does not exist at {args.base}")
@@ -223,7 +224,6 @@ def main(argv: list[str]) -> int:
                 break
         loads.append(idle_load())
     finally:
-        subprocess.run(["git", "worktree", "remove", "--force", str(tree)], cwd=root, capture_output=True, check=False)
         shutil.rmtree(parent, ignore_errors=True)
 
     found = figures(runs, loads + run_loads(runs))

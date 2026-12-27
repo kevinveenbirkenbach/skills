@@ -49,31 +49,32 @@ flowchart TD
 
 ### Card
 
-- [ ] An ask or decision past its `expires` is still in `/api/match` with
+- [x] An ask or decision past its `expires` is still in `/api/match` with
       `blocked_kind: "expired"` and its `expires` time.
-- [ ] The card shows the `EXPIRED` stamp; hovering it shows a tooltip with
+- [x] The card shows the `EXPIRED` stamp; hovering it shows a tooltip with
       the expiry time and how long ago it was.
-- [ ] Accept is disabled on the card; Reject works.
-- [ ] An expired ask whose call ran afterwards (same session, tool and input
+- [x] Accept is disabled on the card; Reject works.
+- [x] An expired ask whose call ran afterwards (same session, tool and input
       digest) is closed as answered in the terminal and is not in
       `/api/match`.
-- [ ] An expired ask more than 24 h past its `expires` is not in
+- [x] An expired ask more than 24 h past its `expires` is not in
       `/api/match`.
 
 ### Release
 
-- [ ] After the release, the agent's radio holds "expired before the
-      operator decided" and the feedback text.
-- [ ] After the release, the card is gone from `/api/match`.
+- [ ] ~~After the release, the agent's radio holds "expired before the
+      operator decided" and the feedback text.~~ superseded by 096 (operator
+      pick 2026-12-09)
+- [x] After the release, the card is gone from `/api/match`.
 
 ### Tests
 
 - Unit:
-  - [ ] The expired filter keeps an expired ask with `blocked_kind:
+  - [x] The expired filter keeps an expired ask with `blocked_kind:
         "expired"` and drops a decided one.
 - Integration:
-  - [ ] A denied expired card goes through the release and posts the radio
-        note.
+  - [ ] ~~A denied expired card goes through the release and posts the radio
+        note.~~ superseded by 096 (operator pick 2026-12-09)
 - E2E:
-  - [ ] `tests/e2e/test_match_expired_e2e.py`: stamp, tooltip text, Accept
+  - [x] `tests/e2e/test_match_expired_e2e.py`: stamp, tooltip text, Accept
         disabled, Deny, screenshots at 1920, 1366 and 390.

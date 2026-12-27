@@ -59,38 +59,38 @@ flowchart TD
 
 ### Reconciler
 
-- [ ] On a fixture host the view lists rows of all four sources with
+- [x] On a fixture host the view lists rows of all four sources with
       `source`, `schedule`, `next`, `last` and `on`.
-- [ ] An override with times for a System timer writes
+- [x] An override with times for a System timer writes
       `<unit>.d/schedule.conf` and calls `daemon-reload`; "Reset" removes the
       file.
-- [ ] An invalid `OnCalendar` keeps the old schedule and shows the row's
+- [x] An invalid `OnCalendar` keeps the old schedule and shows the row's
       error.
-- [ ] A Claude task override changes its cron in `scheduled_tasks.json` and
+- [x] A Claude task override changes its cron in `scheduled_tasks.json` and
       keeps every other key byte for byte.
 
 ### Hub
 
-- [ ] Saving a System or Claude row without a valid passkey proof answers 403
+- [x] Saving a System or Claude row without a valid passkey proof answers 403
       and stores nothing; with one, 200.
-- [ ] A Skills row saves without a proof.
-- [ ] A bad cron answers 400 naming the field.
+- [x] A Skills row saves without a proof.
+- [x] A bad cron answers 400 naming the field.
 
 ### Page
 
-- [ ] The source chips filter the table; clicking a schedule cell turns it
+- [x] The source chips filter the table; clicking a schedule cell turns it
       into a field, and Enter saves.
-- [ ] A foreign row's save opens the passkey prompt.
+- [x] A foreign row's save opens the passkey prompt.
 
 ### Tests
 
 - Unit:
-  - [ ] Reconciler listing and override application on fixture files in
+  - [x] Reconciler listing and override application on fixture files in
         `tests/test_schedules.py`.
 - Integration:
-  - [ ] `/api/schedules` overrides with and without a proof through the
+  - [x] `/api/schedules` overrides with and without a proof through the
         handler.
 - E2E:
-  - [ ] `tests/e2e/test_schedules_e2e.py`: chips, inline edit, the passkey
+  - [x] `tests/e2e/test_schedules_e2e.py`: chips, inline edit, the passkey
         prompt for a foreign row (virtual authenticator), screenshots at
         1920, 1366 and 390.

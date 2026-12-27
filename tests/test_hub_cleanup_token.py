@@ -14,6 +14,7 @@ from pathlib import Path
 
 from hub_case import HubCase
 from hub_support import GIT_ENV, HUB, ORIGIN, REPO_ROOT, key, signing, verifier
+from kvb_orchestrator.signed import pruning
 from test_hub_cleanup import INSTALLED_PKGMGR
 
 CLEANUP_SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_cleanup_token_runner", HUB / "client" / "cleanup.py")
@@ -113,7 +114,7 @@ class TestHubCleanupToken(HubCase):
                  ("full local ref", {**entry, "merged_into": "refs/heads/main"}, "main", False))
         for name, candidate, default, free in cases:
             with self.subTest(name=name):
-                self.assertEqual(signing.token_free(candidate, default), free)
+                self.assertEqual(pruning.token_free(candidate, default), free)
 
     def test_without_the_token_the_dry_run_offers_the_token_free_branch_and_blocks_the_rest(self):
         kept, done = self.items(self.tree(False, None))
@@ -145,14 +146,14 @@ class TestHubCleanupToken(HubCase):
         status, _, body = self.post_json("/api/sign", {"items": [free]}, self.guard(self.host))
         self.assertEqual(status, 200, body)
         self.assertEqual(json.loads(body)["payload"]["items"], [signing.item_hash(free)])
-        self.assertEqual(notes["topic/patch-local"]["plan"][1], "pkgmgr branch cleanup --local keeps it: merged by patch, tip is no ancestor of refs/remotes/origin/master; use branch gc (kvb-git-gc, pkgmgr gc)")
+        self.assertEqual(notes["topic/patch-local"]["plan"][1], "pkgmgr branch cleanup --local keeps it: merged by patch, tip is no ancestor of refs/remotes/origin/master; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)")
         patch = signing.cleanup_item(f"{root}/repos/git.example.org/anon/notes", "topic/patch-local", "", "6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b1c2d3e4f5a")
         data = json.loads(self.tree_file.read_text(encoding="utf-8"))
         for ready in (False, True):
             with self.subTest(delete_ready=ready):
                 self.tree_file.write_text(json.dumps({**data, "delete_ready": ready}), encoding="utf-8")
                 status, _, body = self.post_json("/api/sign", {"items": [patch]}, self.guard(self.host))
-                self.assertEqual((status, body.decode()), (400, f"topic/patch-local in {root}/repos/git.example.org/anon/notes is no merged-clean branch without skip reason that the --local dry run deletes at that tip\n"))
+                self.assertEqual((status, body.decode()), (400, f"topic/patch-local in {root}/repos/git.example.org/anon/notes is no merged-clean branch without skip reason that the --local dry run removes at that tip\n"))
 
     def test_with_the_token_every_merged_clean_branch_without_skip_reason_is_offered(self):
         kept, done = self.items(self.tree(True, None))
@@ -170,7 +171,7 @@ class TestHubCleanupToken(HubCase):
         self.assertEqual((script, args[:4]), ("kvb-org-operator/scripts/operator.py", ["add", "pkgmgr-github-token", "--dir", "/"]))
         command = args[args.index("--command") + 1]
         self.assertEqual(shlex.split(command), ["env", "secret-tool", "store", "--label=pkgmgr-github", "service", "pkgmgr:github", "username", "github.com|-", "</dev/tty"])
-        self.assertEqual(args[args.index("--check") + 1], "manual")
+        self.assertEqual((args[args.index("--check") + 1], args[-1]), ("manual", "--cli"))
         self.assertEqual(args[args.index("--reason") + 1], "Store the GitHub token in the Secret Service under the key pkgmgr reads; Delete all merged then also deletes the local branch of a merged branch that has a remote branch; never the remote branch.")
         self.assertIsNone(operator_script.unrunnable(command, "/"))
         self.assertEqual(self.post_json("/api/cleanup/token", {"extra": 1}, self.guard(self.host))[0], 400)

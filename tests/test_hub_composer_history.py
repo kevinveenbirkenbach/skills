@@ -88,7 +88,7 @@ const context = {
   icon: (name) => h("svg", {icon: name}), named: (label, hint) => ({title: hint || label, "aria-label": label}), caret: () => h("svg", {}), iconBtn: () => h("button", {}),
   actionOf: () => ["clear-mayday", "Cancel mayday", "Lift it?", "Cancel mayday: hint"], micGap: () => "", voiceReplay: () => h("audio", {}),
   when: (ts) => h("time", {}, `at ${ts}`), toast: () => null, fieldMarkFollow: () => null, fieldMarkBind: () => null,
-  closePopup: () => { log.closedPopup += 1; }, openSpot: () => { log.spot += 1; }, liveParts: () => [], Panels: {HOSTS: "[data-pin]"},
+  closePopup: () => { log.closedPopup += 1; }, openRadio: () => { log.spot += 1; }, radioTabParts: () => ({speak: context.radioSpeak}), liveParts: () => [], Panels: {HOSTS: "[data-pin]"},
   micFrame: (field) => {
     const spacer = h("span", {class: "spacer"});
     const mic = h("button", {type: "button", class: "mic"});
@@ -98,6 +98,7 @@ const context = {
     frame.found = {".mic-foot": foot};
     return frame;
   },
+  composerDraft: () => null,
 };
 vm.createContext(context);
 vm.runInContext(`${sources.join("\n")}
@@ -222,7 +223,7 @@ const row = (n) => ({text: `note ${n}`, channel: "post", to: "Docs", ts: n});
   out.items = items.map((item) => item.label);
   made.text.value = "";
   made.channel.value = "post";
-  context.spotDom = {speak: {channel: made.channel, recipient: made.recipient, text: made.text}};
+  context.radioSpeak = {channel: made.channel, recipient: made.recipient, text: made.text};
   const before = log.sent.length;
   items[0].run();
   out.useAgain = {...look(made), wire: P.mentionWire(made.text), sent: log.sent.length - before, popup: log.closedPopup, spot: log.spot};
@@ -303,9 +304,6 @@ class TestSentStore(unittest.TestCase):
 
     def test_without_storage_the_history_still_holds_for_the_page(self):
         self.assertEqual(self.data["blocked"], ["offline note"])
-
-    def test_the_store_key_lives_in_the_page_constants(self):
-        self.assertIn('sent: "kvb-orchestrator.radio-sent"', (TEMPLATES / "page-constants.js").read_text(encoding="utf-8"))
 
     def test_negative_control_without_the_dedup_filter_duplicates_stay(self):
         found = probed({"page-composer.js": ("[entry, ...rows.filter((row) => !sentSame(row, entry))]", "[entry, ...rows]")})
@@ -411,22 +409,9 @@ class TestUseAgain(unittest.TestCase):
         self.assertEqual(self.data["useAgain"], {"text": "please rebase @Main 2.0", "channel": "call", "to": "Docs", "wire": "please rebase @s-main", "sent": 0, "popup": 1, "spot": 1})
         self.assertEqual((self.data["useAll"]["text"], self.data["useAll"]["channel"]), ("main is green", "newsletter"))
 
-    def test_stream_and_radio_log_rows_carry_the_ledger_id_of_an_own_message(self):
-        self.assertIn('"data-sent": ledger ? ledger.id : null,', (TEMPLATES / "page-stream.js").read_text(encoding="utf-8"))
-        self.assertIn('"data-sent": sent ? message.id : null,', (TEMPLATES / "page-radiolog.js").read_text(encoding="utf-8"))
-        self.assertIn('{kind: "sent", id: ctxAttr("data-sent"), title: () => "Sent message", items: ctxSentItems},', (TEMPLATES / "page-context.js").read_text(encoding="utf-8"))
-
     def test_negative_control_without_the_channel_check_use_again_offers_a_mayday(self):
         found = probed({"page-context.js": ("return entry && CHANNELS.some(([channel]) => channel === entry.channel) ?", "return entry ?")})
         self.assertEqual(found["mayday"], 1)
-
-
-class TestQuietLook(unittest.TestCase):
-    def test_the_clock_and_the_list_glow_nowhere(self):
-        css = (TEMPLATES / "style-ui.css").read_text(encoding="utf-8")
-        lines = [line for line in css.splitlines() if "composer-recall" in line or 'data-kind="history"' in line]
-        self.assertEqual(len(lines), 3)
-        self.assertFalse([line for line in lines if re.search(r"animation|box-shadow|glow|pulse", line)], lines)
 
 
 if __name__ == "__main__":

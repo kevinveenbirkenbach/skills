@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import hub_e2e_kit as base
 import test_match_review_e2e as matched
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-039-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-039-shots")))
 INIT = """() => {
   window.e2eViolations = [];
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
@@ -22,7 +23,7 @@ INIT = """() => {
   window.e2eSent = [];
   window.fetch = (input, options) => {
     const url = String(input && input.url ? input.url : input);
-    if (url.startsWith("/api/match") && window.e2eMatch) {
+    if (url === "/api/match" && window.e2eMatch) {
       return Promise.resolve(new Response(JSON.stringify({cards: window.e2eMatch}), {headers: {"Content-Type": "application/json"}}));
     }
     if (url === "/api/messages" && options && options.method === "POST") {
@@ -36,7 +37,7 @@ STEPS = """
   const key = (name) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true}));
   const actionable = async () => {
     for (let tries = 0; tries < 6 && card() && card().querySelector(".match-stale-note, [data-stale='true']"); tries += 1) {
-      key("w");
+      key("q");
       await sleep(600);
     }
     return card() && card().dataset.card;
@@ -54,7 +55,7 @@ STEPS = """
     return id;
   };
   const release = async () => {
-    const open = document.querySelector("#main .match-open-overview");
+    const open = document.querySelector("#page-tools .match-open-overview");
     if (open && !open.hidden) {
       open.click();
     }
@@ -89,9 +90,9 @@ ACCEPTED = """(async () => {@HELPERS@@CARD@@STEPS@
   const cards = await served();
   const id = await actionable();
   const title = (cards.find((one) => one.id === id) || {}).title;
-  key("d");
+  await walkCard("d");
   await until(() => !card() || card().dataset.card !== id, 4000);
-  const tally = () => text(document.querySelector("#main .match-tally"));
+  const tally = () => text(document.querySelector("#page-tools .match-tally"));
   const before = tally();
   const shown = new Set(all("#toasts .toast"));
   await serve(cards.map((one) => (one.id === id ? {...one, hash: `${one.hash}0`} : one)));

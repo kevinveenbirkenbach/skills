@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import test_match_review_e2e as matched
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/pin-by-menu-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "pin-by-menu-shots")))
 OLD = {"kind": "panel", "id": "tasks/list", "w": 6, "h": 4}
 SEED = f"""(async () => {{
   await ViewStore.update("home.pins", () => [{json.dumps(OLD)}]);
@@ -113,8 +114,8 @@ class TestPinByMenu(HubCase):
                 self.assertEqual({view: (row["stars"], row["slots"]) for view, row in views.items()}, dict.fromkeys(heads.VIEWS, (0, 0)), views)
                 self.assertGreater(sum(row["owners"] for row in views.values()), 0, views)
             with self.subTest(width=width, step="menu"):
-                pinned = {"before": "Pin to Home", "added": True, "after": "Unpin from Home"}
-                self.assertEqual((menu["gantt"], menu["stream"]), (pinned, pinned), menu)
+                pinned = [{"before": f"Pin to Home › {name}", "added": True, "after": f"Unpin from Home › {name}"} for name in ("Tasks: Gantt", "Stream")]
+                self.assertEqual([menu["gantt"], menu["stream"]], pinned, menu)
             with self.subTest(width=width, step="home"):
                 self.assertEqual(home["tiles"], ["panel:tasks/list", "panel:tasks/gantt", "panel:stream"], home)
                 self.assertEqual((home["stars"], home["slots"]), (0, 0), home)

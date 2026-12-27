@@ -25,18 +25,21 @@ const Organigram = (() => {
 
   /**
    * @param claims - the council claims.
+   * @param byPriority - optional comparator of two claims by their holders' place in the operator's agent order; it
+   * goes first, the order below breaks its ties.
    * @returns {chair, staff, units}: chair the chair's claim or null; staff the staff positions, organizers before the
    * other offices, each by office; units the line units, one per dimension by name and then the presidents, each
    * {id, kind, label, positions} with its positions by office.
    */
-  function chart(claims) {
-    const lines = claims.filter((claim) => position(claim) === "line").sort(byOffice);
+  function chart(claims, byPriority) {
+    const first = byPriority || (() => 0);
+    const lines = claims.filter((claim) => position(claim) === "line").sort((a, b) => first(a, b) || byOffice(a, b));
     const dimensions = [...new Set(lines.filter((claim) => claim.kind === "line").map((claim) => claim.dimension))].sort(byName);
     const units = dimensions.map((dimension) => ({id: `dimension:${dimension}`, kind: "dimension", label: dimension, positions: lines.filter((claim) => claim.kind === "line" && claim.dimension === dimension)}));
     const presidents = lines.filter((claim) => claim.kind === "work");
     return {
       chair: claims.find((claim) => claim.kind === "chair") || null,
-      staff: claims.filter((claim) => position(claim) === "staff").sort(ranked),
+      staff: claims.filter((claim) => position(claim) === "staff").sort((a, b) => first(a, b) || ranked(a, b)),
       units: presidents.length ? [...units, {...PRESIDENTS, positions: presidents}] : units,
     };
   }

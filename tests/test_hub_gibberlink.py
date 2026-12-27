@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import time
 import unittest
@@ -10,7 +9,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import HUB
 from kvb_orchestrator import council, engines, exchange, settings
-from kvb_orchestrator.view import ENCODER_CSP
+from test_hub_static_bundles import csp_directives, scripts_and_body
 
 TEMPLATES = HUB / "templates"
 RADIOSET = TEMPLATES / "radioset.js"
@@ -99,7 +98,7 @@ function radio(plays, change) {
     RadioSet, Morse, Voice, radioSet: RadioSet.valid({mode: "gibberlink", classes: RadioSet.CLASSES, ...change}),
     state: {now: 1000, messages: [], speech: {tts: false, gate: {open: false}}},
     speech: {pending: [], busy: false, warned: 0, current: null, source: null, loading: null, timer: 0, item: null},
-    settings: {bubbles: false, music: {on: false, volume: 0.4}, morse: {wpm: 20}}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator",
+    settings: {bubbles: false, music: {on: false, volume: 0.4}, morse: {wpm: 20}, forget: 600}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator",
     Bubbles: {reading: () => 0.001}, wordsRead: () => 0, saidOf: (item) => item.words,
     keep: stub, drawRadioSet: stub, drawBubbles: stub, drawSpeaker: stub, duck: stub, clearBubbles: stub, silenceBeeps: stub, toast: stub,
     performance: {now: () => 0}, window: {setTimeout: () => 0, clearTimeout: stub}, context: () => audio,
@@ -382,21 +381,23 @@ class TestEncoder(unittest.TestCase):
 class TestEncoderHttp(HubCase):
     def test_the_encoder_page_carries_its_own_csp_and_the_hub_page_never_allows_eval(self):
         status, headers, body = self.get("/gibberlink")
-        page = body.decode("utf-8")
-        nonces = set(re.findall(r'<script nonce="([^"]+)"', page))
-        self.assertEqual((status, headers["content-type"], len(nonces)), (200, "text/html; charset=utf-8", 1), page)
-        csp = headers["content-security-policy"]
-        self.assertEqual(csp, ENCODER_CSP.format(nonces.pop()))
-        self.assertIn("'unsafe-eval' 'wasm-unsafe-eval'", csp)
-        self.assertTrue(csp.startswith("sandbox allow-scripts;"), "the server keeps the encoder in an opaque origin even at top level")
-        self.assertIn("connect-src 'none'", csp)
-        self.assertIn('src="/vendor/ggwave.js"', page)
-        self.assertIn("Gibberlink.serve(window, ggwave_factory(", page)
-        self.assertLess(page.index("window.fetch = () => Promise.reject("), page.index("Gibberlink.serve("), "the frame asks for nothing before ggwave loads its wasm")
-        self.assertNotEqual(self.get("/gibberlink")[1]["content-security-policy"], csp, "every load gets a fresh nonce")
-        index = self.get("/")[1]["content-security-policy"]
-        self.assertNotIn("unsafe-eval", index)
-        self.assertIn("frame-src 'self'", index)
+        self.assertEqual((status, headers["content-type"].split(";", 1)[0].strip()), (200, "text/html"), body)
+        scripts, _ = scripts_and_body(body.decode("utf-8"))
+        sources = [attrs.get("src") for attrs, _ in scripts]
+        self.assertEqual(len(sources), 2, sources)
+        self.assertEqual(sources[0], "/vendor/ggwave.js", "ggwave loads before the bundle that starts it")
+        self.assertTrue(sources[1].startswith("/static/"), sources)
+        self.assertEqual(self.get(sources[1])[0], 200)
+        [nonce] = {attrs.get("nonce") for attrs, _ in scripts}
+        policy = csp_directives(headers["content-security-policy"])
+        self.assertEqual(policy["script-src"], {f"'nonce-{nonce}'", "'unsafe-eval'", "'wasm-unsafe-eval'"})
+        self.assertEqual(policy["sandbox"], {"allow-scripts"}, "the server keeps the encoder in an opaque origin even at top level")
+        self.assertEqual(policy["connect-src"], {"'none'"})
+        again = csp_directives(self.get("/gibberlink")[1]["content-security-policy"])
+        self.assertNotEqual(again["script-src"], policy["script-src"], "every load gets a fresh nonce")
+        index = csp_directives(self.get("/")[1]["content-security-policy"])
+        self.assertEqual([name for name, tokens in index.items() if "'unsafe-eval'" in tokens], [])
+        self.assertIn("'self'", index.get("frame-src", set()))
 
     def test_the_vendor_route_serves_ggwave_under_the_plain_csp(self):
         status, headers, body = self.get("/vendor/ggwave.js")

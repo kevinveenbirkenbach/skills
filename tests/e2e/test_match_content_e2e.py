@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,7 +19,7 @@ import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 from test_hub_match import git, merge_repo
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/match-content-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "match-content-shots")))
 SCAN = """
   const stray = (root) => {
     const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -39,8 +40,8 @@ MERGE = """(async () => {@HELPERS@@CARD@@SCAN@
   const files = shown ? all(".match-file", shown).map((file) => file.dataset.path) : null;
   const added = shown ? all(".match-file tr", shown).some((row) => text(row).includes("added = 2")) : false;
   const visited = [];
-  for (const tab of all("#main .match-peek")) {
-    tab.click();
+  for (const id of all("#main .match-deck-dot").map((dot) => dot.dataset.card)) {
+    document.querySelector(`#main .match-deck-dot[data-card="${id}"]`).click();
     await sleep(250);
     visited.push(stray(document.getElementById("main")));
   }

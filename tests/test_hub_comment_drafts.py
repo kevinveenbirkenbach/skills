@@ -74,6 +74,7 @@ const sandbox = {
   mentionPicksOf: (field) => field.picks || [],
   matchView: {marks: new Map(), markSeq: 0, drafts: new Map(), typing: null},
   diffView: {markSeq: 0, marks: new Map(), drafts: new Map(), typing: null},
+  LineKinds: require(process.argv[2]),
   out: {},
   draws: 0,
 };
@@ -178,7 +179,7 @@ def probed(code: str) -> dict:
     Returns:
         What PROBE found.
     """
-    done = subprocess.run(["node", "-e", PROBE, code], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, code, str(TEMPLATES / "linekinds.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)

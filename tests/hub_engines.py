@@ -20,7 +20,7 @@ parser.add_argument("--speaker", type=int)
 args = parser.parse_args()
 text = sys.stdin.read()
 with open(os.path.join(os.environ["HOME"], "piper.jsonl"), "a", encoding="utf-8") as log:
-    log.write(json.dumps({"argv": sys.argv[1:], "text": text, "tmp": os.environ["TMPDIR"], "cwd": os.getcwd()}) + "\\n")
+    log.write(json.dumps({"argv": sys.argv[1:], "text": text, "tmp": os.environ["TMPDIR"], "cwd": os.getcwd(), "cores": sorted(os.sched_getaffinity(0)), "nice": os.nice(0)}) + "\\n")
 if "FAIL" in text:
     sys.exit(3)
 with wave.open(args.output_file, "wb") as out:

@@ -42,7 +42,7 @@ flowchart TD
 - [x] A message to a human agent with a Matrix id reaches its direct room.
 - [x] A reply in that room shows in the Stream within one sync.
 - [x] No access token reaches the hub's state, settings, page or logs.
-- [ ] Without a token the composer says Matrix is not set up instead of
+- [x] Without a token the composer says Matrix is not set up instead of
       failing silently.
 
 ### Tests
@@ -53,4 +53,4 @@ flowchart TD
 - Integration:
   - [x] A stubbed homeserver: send and sync through the host client.
 - E2E:
-  - [ ] Composer to a human agent and a seeded reply in the Stream.
+  - [x] Composer to a human agent and a seeded reply in the Stream.

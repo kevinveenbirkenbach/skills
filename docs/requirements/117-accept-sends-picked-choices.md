@@ -56,5 +56,5 @@ flowchart TD
 - Integration:
   - n/a: the answer endpoint stays as it is.
 - E2E:
-  - [ ] `tests/e2e/test_question_multi_e2e.py` toggles two options,
+  - [x] `tests/e2e/test_question_multi_e2e.py` toggles two options,
         accepts, and checks the empty case and the green Other send.

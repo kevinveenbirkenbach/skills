@@ -1,0 +1,8 @@
+[Unit]
+Description=One kvb-ci-tend pass: conditional GitHub polls, a radio call per new finding
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-ci-tend/scripts/tend.py poll
+TimeoutStartSec=240

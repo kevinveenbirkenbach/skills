@@ -48,24 +48,24 @@ flowchart TD
 
 ### Setting
 
-- [ ] With 10 s saved, a new batch's `due` lies 10 s (±0.5) after its
+- [x] With 10 s saved, a new batch's `due` lies 10 s (±0.5) after its
       creation.
-- [ ] With 0 saved, a new batch applies at once and no undo toast appears.
-- [ ] The server refuses −1, 61 and 2.5 with 400.
+- [x] With 0 saved, a new batch applies at once and no undo toast appears.
+- [x] The server refuses −1, 61 and 2.5 with 400.
 
 ### Dial
 
-- [ ] The dial has `role="slider"`, `aria-valuemin="0"`,
+- [x] The dial has `role="slider"`, `aria-valuemin="0"`,
       `aria-valuemax="60"` and `aria-valuenow` equal to the readout.
-- [ ] The right arrow raises the value by 1, Page Up by 5, capped at 60.
+- [x] The right arrow raises the value by 1, Page Up by 5, capped at 60.
 
 ### Texts
 
-- [ ] With 10 s set, the deny sheet note and the release button title say
+- [x] With 10 s set, the deny sheet note and the release button title say
       "10 s".
 
 ### Tests
 
-- [ ] Unit: settings validation for 0, 60, −1, 61 and 2.5.
-- [ ] Integration: batch due time for 0 and 10 through the HTTP API.
-- [ ] E2E: the dial and text checks above; screenshot of the dial.
+- [x] Unit: settings validation for 0, 60, −1, 61 and 2.5.
+- [x] Integration: batch due time for 0 and 10 through the HTTP API.
+- [x] E2E: the dial and text checks above; screenshot of the dial.

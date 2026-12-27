@@ -1,8 +1,8 @@
 ---
 name: kvb-org-drain
 description: >
-  Drain every agent but this session: finish its task, end its loops,
-  start nothing new. kvb-org-resume undoes it.
+  Drain every agent but this session: finish its task, end loops, start
+  nothing new. kvb-org-resume undoes it.
 ---
 
 The soft step before `kvb-org-suspend`: this session keeps working, every

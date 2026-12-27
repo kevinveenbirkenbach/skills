@@ -45,25 +45,26 @@ flowchart TD
 
 ### Marks
 
-- [ ] A task with an active queue job shows the cpu chip with kind and
-      runtime and the accent border.
-- [ ] A task whose worker beat 2 minutes ago shows the agent chip; one that
+- [ ] ~~A task with an active queue job shows the cpu chip with kind and
+      runtime and the accent border.~~ superseded by 090 (operator pick
+      2026-12-09)
+- [x] A task whose worker beat 2 minutes ago shows the agent chip; one that
       beat 10 minutes ago shows none.
-- [ ] `runner-job.json` naming the task's row shows the terminal chip.
-- [ ] The "Running" chip hides every unmarked card.
+- [x] `runner-job.json` naming the task's row shows the terminal chip.
+- [x] The "Running" chip hides every unmarked card.
 
 ### Motion
 
-- [ ] The glow animates only `opacity` over 3 s; `prefers-reduced-motion`
-      stops it.
+- [ ] ~~The glow animates only `opacity` over 3 s; `prefers-reduced-motion`
+      stops it.~~ superseded by 086 (operator pick 2026-12-09)
 
 ### Tests
 
 - Unit:
-  - [ ] `Kanban.marks` over fixtures of all three sources.
+  - [x] `Kanban.marks` over fixtures of all three sources.
 - Integration:
-  - [ ] The state payload carries the presence and runner sources the board
+  - [x] The state payload carries the presence and runner sources the board
         reads.
 - E2E:
-  - [ ] `tests/e2e/test_board_running_e2e.py`: chips, border, filter,
+  - [x] `tests/e2e/test_board_running_e2e.py`: chips, border, filter,
         screenshots at 1920, 1366 and 390.

@@ -51,8 +51,8 @@ function synced(before, after) {
 function spoken(aloud, bubbles, agents = {}, cls = "security") {
   const said = [];
   const sandbox = {
-    RadioSet, Bubbles, Voice, radioSet: RadioSet.valid({mode: "auto"}), HUMAN: "Operator", SPEECH_FRESH: 300, short: (value) => value, quietBubbles: () => null,
-    state: {now: 1000, messages: [], speech: {tts: true, gate: {open: true}}}, settings: {bubbles, channels: {...ON, aloud}, agents},
+    RadioSet, Bubbles, Voice, radioSet: RadioSet.valid({mode: "auto"}), HUMAN: "Operator", short: (value) => value, quietBubbles: () => null,
+    state: {now: 1000, messages: [], speech: {tts: true, gate: {open: true}}}, settings: {bubbles, channels: {...ON, aloud}, agents, forget: 600},
   };
   vm.runInNewContext(speechCode, sandbox);
   sandbox.say = (...items) => said.push(...items.map((item) => [item.silent, item.bubble]));
@@ -62,8 +62,8 @@ function spoken(aloud, bubbles, agents = {}, cls = "security") {
 function perAgent(agents, cls = "security") {
   const said = [];
   const sandbox = {
-    RadioSet, Bubbles, Voice, radioSet: RadioSet.valid({mode: "quiet"}), HUMAN: "Operator", SPEECH_FRESH: 300, short: (value) => value, quietBubbles: () => null,
-    state: {now: 1000, messages: [], speech: {tts: true, gate: {open: true}}}, settings: {bubbles: true, channels: ON, agents},
+    RadioSet, Bubbles, Voice, radioSet: RadioSet.valid({mode: "quiet"}), HUMAN: "Operator", short: (value) => value, quietBubbles: () => null,
+    state: {now: 1000, messages: [], speech: {tts: true, gate: {open: true}}}, settings: {bubbles: true, channels: ON, agents, forget: 600},
   };
   vm.runInNewContext(speechCode, sandbox);
   sandbox.say = (...items) => said.push(...items.map((item) => [item.silent, item.bubble]));

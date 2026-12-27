@@ -64,21 +64,21 @@ flowchart TD
 
 ### Hooks
 
-- [ ] One Bash call starts one Python per hook event, counted by a fake
+- [x] One Bash call starts one Python per hook event, counted by a fake
       interpreter; every handler's exit 2 and output stay as before.
-- [ ] A crash in one handler leaves the other handlers running.
+- [x] A crash in one handler leaves the other handlers running.
 
 ### Runner and units
 
-- [ ] A running job with output writes `jobs.json` 0 times until it ends.
-- [ ] The unit files hold the intervals and conditions of decisions 3
+- [x] A running job with output writes `jobs.json` 0 times until it ends.
+- [x] The unit files hold the intervals and conditions of decisions 3
       and 4.
-- [ ] `sample` with an empty queue starts no `queue.py`.
+- [x] `sample` with an empty queue starts no `queue.py`.
 
 ### Tests
 
-- [ ] Unit: dispatcher order, exit codes and crash isolation; ledger
+- [x] Unit: dispatcher order, exit codes and crash isolation; ledger
       writes; `sample` without a queue; the unit file pins.
-- [ ] Integration: `enable-plugins.js` rewrites the six Bash entries to
+- [x] Integration: `enable-plugins.js` rewrites the six Bash entries to
       two.
-- [ ] E2E: n/a: no page change.
+- [x] E2E: n/a: no page change.

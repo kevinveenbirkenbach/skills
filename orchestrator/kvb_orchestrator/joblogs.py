@@ -9,6 +9,7 @@
     CHUNK_LIMIT, TAIL_LINES, TAIL_BYTES: the most bytes one read answers,
         and the last lines (out of at most the last TAIL_BYTES) a first read
         or a finished job shows.
+    SHEET_LINES: the masked lines the queue job sheet's tail shows (240).
     RECENT_SECONDS, JOBS_SHOWN: how long a finished job stays listed, and
         how many jobs a task lists.
 """
@@ -24,6 +25,7 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .assisting import masked
 from .errors import ToolError, Unsigned
 from .fields import decode, expect
 from .records import read_json, shown
@@ -36,6 +38,7 @@ GRANT_IDLE = 60
 GRANT_LIMIT = 30 * 60
 CHUNK_LIMIT = 256 << 10
 TAIL_LINES = 500
+SHEET_LINES = 200
 TAIL_BYTES = 1 << 20
 RECENT_SECONDS = 86400
 JOBS_SHOWN = 10
@@ -94,12 +97,12 @@ def file_key(fd: int) -> tuple[int, int, bytes]:
     return info.st_dev, info.st_ino, generation
 
 
-def tail_of(fd: int, size: int) -> bytes:
+def tail_of(fd: int, size: int, lines: int) -> bytes:
     start = max(0, size - TAIL_BYTES)
     data = os.pread(fd, size - start, start)
     if start:
         data = data[data.find(b"\n") + 1:]
-    return b"".join(data.splitlines(keepends=True)[-TAIL_LINES:])
+    return b"".join(data.splitlines(keepends=True)[-lines:])
 
 
 def whole_lines(data: bytes) -> bytes:
@@ -126,7 +129,7 @@ def read_from(fd: int, offset: int, done: bool) -> dict:
     size = os.fstat(fd).st_size
     reset = 0 <= size < offset
     if offset < 0 or reset:
-        return {"text": tail_of(fd, size).decode("utf-8", errors="replace"), "offset": size, "reset": reset}
+        return {"text": tail_of(fd, size, TAIL_LINES).decode("utf-8", errors="replace"), "offset": size, "reset": reset}
     data = os.pread(fd, min(size - offset, CHUNK_LIMIT), offset)
     if not done or len(data) == CHUNK_LIMIT:
         data = whole_lines(data)
@@ -303,6 +306,31 @@ class JobLogs:
             return {"job": job, **found, "reset": truncated, "truncated": truncated, "done": done, "exit": code}
         finally:
             os.close(fd)
+
+    def tail_job_log(self, body: bytes) -> dict:
+        """Args:
+            body: {job}: the LOG_NAME a running entry or a recent history row
+                names (listed_job()), never a path.
+
+        Returns:
+            {job, lines, done, exit} (240): the last SHEET_LINES lines of the
+            job's log, each through assisting.masked(), with no passkey, since
+            no line leaves unmasked; ToolError for any other job and for a
+            log open_log() refuses.
+        """
+        payload = decode(body)
+        expect(payload, ("job",))
+        job = self.listed_job(payload["job"])
+        done, code = self.job_done(job)
+        try:
+            fd = open_log(self.council, job)
+        except OSError:
+            raise ToolError("the job log is gone") from None
+        try:
+            text = tail_of(fd, os.fstat(fd).st_size, SHEET_LINES).decode("utf-8", errors="replace")
+        finally:
+            os.close(fd)
+        return {"job": job, "lines": [masked(line) for line in text.splitlines()][-SHEET_LINES:], "done": done, "exit": code}
 
     def close_job_log(self, body: bytes) -> dict:
         payload = decode(body)

@@ -15,7 +15,14 @@
 .deny-channel span { display: grid; gap: 1px; }
 .deny-channel small { color: var(--muted); font-size: var(--fs-xs); }
 .deny-reason { display: grid; gap: var(--sp-1); color: var(--muted); font-size: var(--fs-sm); }
-.reject-modes { grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); }
+.reject-subject { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-sm); }
+.reject-tabs { display: flex; gap: var(--sp-3); min-width: 0; border-bottom: 1px solid var(--line); }
+.reject-tab { margin-bottom: -1px; padding: 4px 2px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; font-size: var(--fs-sm); cursor: pointer; }
+.reject-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: inherit; font-weight: 650; }
+.reject-note { margin: 0; font-size: var(--fs-sm); }
+.answer-hints { display: flex; flex-wrap: nowrap; gap: var(--sp-2); min-width: 0; margin: 0; overflow: hidden; font-size: var(--fs-sm); }
+.answer-hints[hidden] { display: none; }
+.answer-hint { min-width: 0; max-width: 34%; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
 .reject-message { display: grid; gap: var(--sp-2); min-width: 0; }
 .reject-message[hidden], .reject-recipients[hidden], .reject-why[hidden] { display: none; }
 .reject-recipients .deny-channel span { min-width: 0; overflow-wrap: anywhere; }

@@ -20,7 +20,7 @@ def symbols(sprite: Path) -> dict[str, str]:
 def used(templates: Path) -> list[str]:
     names: set[str] = set()
     for pattern in SOURCES:
-        for path in sorted(templates.glob(pattern)):
+        for path in sorted(templates.rglob(pattern)):
             names.update(NAME.findall(path.read_text(encoding="utf-8")))
     return sorted(names)
 

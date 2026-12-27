@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-037-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-037-shots")))
 FRAME = """
   const frame = () => {
     const look = getComputedStyle(document.getElementById("main"));
@@ -26,7 +27,7 @@ PINS = """(async () => {@HELPERS@@FRAME@
   await screenShown(8000);
   const tile = await until(() => document.querySelector("#main .home-tile"), 8000);
   await sleep(600);
-  const nav = document.querySelector(".navbar");
+  const nav = document.querySelector("header.top");
   const edge = nav.getBoundingClientRect().left + parseFloat(getComputedStyle(nav).paddingLeft);
   return {frame: frame(), offset: Math.round((tile.getBoundingClientRect().left - edge) * 10) / 10, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -63,7 +64,7 @@ class TestHomeFrame(HubCase):
         self.snapshot()
         self.page_url = f"http://localhost:{self.port}/"
 
-    def test_chromium_draws_home_without_a_box_and_keeps_the_box_on_the_stream(self):
+    def test_chromium_draws_no_box_around_main_on_home_and_on_the_stream(self):
         steps = []
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
@@ -81,14 +82,11 @@ class TestHomeFrame(HubCase):
             with self.subTest(width=width):
                 for found in (pins, empty, stream):
                     self.assertNotIn("error", found, found)
-                for bare in (pins["frame"], empty["frame"]):
+                for bare in (pins["frame"], empty["frame"], stream["frame"]):
                     self.assertEqual(bare, {"background": CLEAR, "image": "none", "border": "0px", "shadow": "none"}, bare)
                 self.assertLessEqual(abs(pins["offset"]), 2, pins)
                 self.assertFalse(pins["wide"])
                 self.assertEqual(empty["card"], [True, "dashed", "Nothing pinned yet"], empty)
-                self.assertNotEqual(stream["frame"]["background"], CLEAR, stream)
-                self.assertEqual(stream["frame"]["border"], "1px", stream)
-                self.assertNotEqual(stream["frame"]["shadow"], "none", stream)
 
 
 if __name__ == "__main__":

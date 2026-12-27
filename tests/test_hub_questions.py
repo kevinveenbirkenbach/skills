@@ -8,8 +8,8 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import CLIENT, HOOK, PRESENT, Key, key
-from kvb_orchestrator import batches
+from hub_support import HOOK, HOOK_ONCE, PRESENT, Key, key
+from kvb_orchestrator import batches, choosing
 
 PICK = "Execute (Recommended)"
 QUESTION = {
@@ -54,7 +54,7 @@ class TestHubQuestions(HubCase):
 
     def hook(self, payload: dict, timeout: str) -> subprocess.Popen:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json")]
-        process = subprocess.Popen([sys.executable, str(CLIENT), "--port", str(self.port), "--timeout", timeout, *trust], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        process = subprocess.Popen([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         process.stdin.write(json.dumps(payload))
         process.stdin.close()
         self.addCleanup(process.stdout.close)
@@ -124,7 +124,7 @@ class TestHubQuestions(HubCase):
         self.claim("s1", "Skills session")
         signer = self.pin()
         single, multi, mcp = self.ask_question(BODY), self.ask_question(MULTI_BODY), self.decision("")
-        for decision_id, label in ((single, " padded"), (single, "x" * 1001), (single, "tab\there"), (mcp, "two\nlines"), (mcp, "padded ")):
+        for decision_id, label in ((single, " padded"), (single, "x" * (choosing.OTHER_LIMIT + 1)), (single, "tab\there"), (mcp, "two\nlines"), (mcp, "padded ")):
             with self.subTest(label=label[:20]):
                 self.assertEqual(self.approve([self.entry("decision", decision_id, label, "")], None)[0], 400)
         self.pick(single, "Keep the old one", signer)

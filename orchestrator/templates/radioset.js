@@ -246,10 +246,11 @@ const RadioSet = (() => {
   /**
    * @param {object} row a radio row.
    * @param {Array<object>} messages the hub's message ledger of the state.
-   * @returns {object|null} the ledger message the row relays; null for a row no message of this hub sent, whatever its sender name.
+   * @param {string} human the operator's name.
+   * @returns {object|null} the ledger message the row relays: only a row human sent and no external principal; null for any other row, whatever its text carries.
    */
-  function ledgerOf(row, messages) {
-    const found = MARK.exec(row.text);
+  function ledgerOf(row, messages, human) {
+    const found = row.from === human && !row.principal ? MARK.exec(row.text) : null;
     return found ? messages.find((message) => message.id === found[1]) || null : null;
   }
 

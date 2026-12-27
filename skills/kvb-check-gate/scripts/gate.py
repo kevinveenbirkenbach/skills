@@ -250,8 +250,12 @@ def parse(path: Path, repo: Path, found: dict, seen: set) -> None:
                 found[name] = f"{shown}:{number}"
 
 
+def makefile_of(repo: Path) -> Path | None:
+    return next((repo / n for n in MAKEFILES if (repo / n).is_file()), None)
+
+
 def targets(repo: Path) -> dict[str, str]:
-    makefile = next((repo / n for n in MAKEFILES if (repo / n).is_file()), None)
+    makefile = makefile_of(repo)
     if makefile is None:
         fail(f"{repo} has no {', '.join(MAKEFILES)}")
     found: dict[str, str] = {}
@@ -640,7 +644,7 @@ def cell(value: str | None) -> str:
 
 def cmd_status(args: argparse.Namespace) -> int:
     repo = repository(args.repo)
-    found = targets(repo)
+    found = targets(repo) if makefile_of(repo) else {}
     sha = head(repo)
     state = load(state_path(repo))
     dirty, untracked = tree(repo)

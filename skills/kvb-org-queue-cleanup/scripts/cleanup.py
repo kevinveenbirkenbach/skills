@@ -3,7 +3,7 @@
 
 Usage:
     cleanup.py run --window SECONDS
-    cleanup.py status
+    cleanup.py status [--json]
     cleanup.py request
 
 Environment:
@@ -41,7 +41,7 @@ Args:
         once it is sent. Each job of the round still queued under the same
         id and lock tag and still dead at the end, judged under the queue
         lock, leaves the queue; nothing is signalled and no stop is written.
-        Radio silence on any poll, a gap above DEAD_SECONDS between the
+        A refused alarm part, radio silence on any poll, a gap above DEAD_SECONDS between the
         round's own last beat and the end of a poll's sleep or the moment
         the delete holds the queue lock, a newer round in the host state, or
         radio silence or a vacant or stale chair before the delete ends the
@@ -49,11 +49,12 @@ Args:
         error after the claim, a queue store gone invalid included, records
         phase stopped, deletes nothing more, posts one line to the chair and
         exits FAILED. The result goes by post to the chair and into task
-        queue-cleanup of the kvb-org-rasci register. Every row it sends
-        comes from the station queue-cleanup.
+        queue-cleanup of the kvb-org-rasci register. Every row it sends comes from the station queue-cleanup, in
+        the radio's untrusted.parts(); a part the radio refuses ends that row, its reason on stderr.
     status: the open round's phase and deadline, then one line per job it
         judged: id, status, kind and delete for a dead one, id and held or
         unclear for the others; without an open round the last result.
+        --json prints timing.status() instead.
     request: append a line to the request file in place, so
         kvb-org-queue-cleanup.path starts a round outside the sandbox;
         refused while a round runs and for SPACING_SECONDS after one ended.
@@ -90,13 +91,10 @@ WORKER = "systemd kvb-org-queue-cleanup"
 OBJECTIVE = "Delete the queue jobs no living process holds"
 WINDOW_FLOOR = 900
 POLL_SECONDS = 5
-DEAD_SECONDS = 180
-SPACING_SECONDS = 1800
 CREATED_SECONDS = 10
 NAMES_SHOWN = 6
 NAME_WIDTH = 32
 OPEN = ("need", "warn")
-ENDED = ("done", "stopped")
 STATUSES = ("waiting", "active")
 DEAD, HELD, UNCLEAR = "dead", "held", "unclear"
 GONE = "gone"
@@ -129,6 +127,8 @@ def script(name: str, path: Path) -> ModuleType:
 queue = script("queue", SKILLS / "kvb-org-queue" / "scripts" / "queue.py")
 radio = script("radio", SKILLS / "kvb-org-radio" / "scripts" / "radio.py")
 rasci = script("rasci", SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py")
+timing = script("timing", SELF.with_name("timing.py"))
+DEAD_SECONDS, SPACING_SECONDS, busy = timing.DEAD_SECONDS, timing.SPACING_SECONDS, timing.busy
 watch, nofollow = queue.watch, queue.nofollow
 REQUEST = watch.ROOT / "queue-cleanup.request"
 STATE = watch.KEPT / "queue-cleanup.json"
@@ -138,10 +138,6 @@ STATE_LOCK = watch.KEPT / "queue-cleanup.lock"
 def fail(message: str) -> NoReturn:
     print(f"queue-cleanup: {message}", file=sys.stderr)
     sys.exit(2)
-
-
-def council() -> ModuleType:
-    return radio.council()
 
 
 def host_state() -> dict:
@@ -167,10 +163,6 @@ def alive(state: dict, now: float) -> bool:
     return state.get("phase") in OPEN and now - state["beat"] <= DEAD_SECONDS
 
 
-def busy(state: dict, now: float) -> bool:
-    return "beat" in state and state["phase"] not in ENDED and now - state["beat"] <= DEAD_SECONDS
-
-
 def stalled(state: dict, now: float) -> str | None:
     gap = now - state["beat"]
     return f"the round stalled for {gap:.0f} s" if gap > DEAD_SECONDS else None
@@ -181,17 +173,18 @@ def top_chair() -> tuple[str | None, str]:
         (session, name) of the live holder of the council office chair, else
         (None, why no one is accountable).
     """
-    claim = council().read_claim(council().ROOT / "chair")
+    council = radio.council()
+    claim = council.read_claim(council.ROOT / "chair")
     if claim is None:
         return None, "the council office chair is vacant"
-    if council().is_stale(claim, council().live_sessions()):
-        return None, f"the chair {radio.clip(claim.get('name') or claim['session'])} is stale"
+    if council.is_stale(claim, council.live_sessions()):
+        return None, f"the chair {radio.untrusted.name(claim.get('name') or claim['session'])} is stale"
     return claim["session"], radio.name_of(claim["session"])
 
 
 def hushed() -> str | None:
     active = radio.silence()
-    return None if active is None else f"radio silence by {radio.clip(active.get('by'))} holds"
+    return None if active is None else f"radio silence by {radio.untrusted.name(active.get('by'))} holds"
 
 
 def tagged(tag: object) -> bool:
@@ -352,18 +345,23 @@ def outcome(groups: dict[str, list[dict]], gone: list[dict]) -> dict[str, list[s
     return {word: ids for word, ids in found.items() if ids or word == "deleted"}
 
 
-def send(cls: str, to: list[str], text: str) -> None:
-    radio.transmit(cls, to, text, STATION, [], True)
+def send(cls: str, to: list[str], text: str) -> str | None:
+    for part in radio.untrusted.parts(text):
+        try:
+            radio.transmit(cls, to, part, STATION, [], True, None)
+        except SystemExit:
+            return f"the radio refused the {cls}"
+    return None
 
 
 def capped(ids: list[str]) -> str:
     hidden = len(ids) - NAMES_SHOWN
-    shown = ", ".join(council().short(radio.clip(i), NAME_WIDTH) for i in ids[:NAMES_SHOWN])
+    shown = ", ".join(radio.council().short(radio.clip(i), NAME_WIDTH) for i in ids[:NAMES_SHOWN])
     return (shown or "none") + (f", +{hidden} more" if hidden > 0 else "")
 
 
 def head(state: dict) -> str:
-    return f"queue cleanup {state['round']}, chair {council().short(radio.clip(state['chair']), NAME_WIDTH)}"
+    return f"queue cleanup {state['round']}, chair {radio.council().short(radio.clip(state['chair']), NAME_WIDTH)}"
 
 
 def unclear(state: dict) -> str:
@@ -397,14 +395,17 @@ def alarm(state: dict, phase: str, clock: Clock) -> str | None:
         clock: time, monotonic and sleep.
 
     Returns:
-        Why the round must stop (radio silence or a stall on a poll), else
-        None once the window has run on both clocks.
+        Why the round must stop (the radio refused the alarm, radio silence
+        or a stall on a poll), else None once the window has run on both
+        clocks.
     """
     cls, text = ALARMS[phase]
     window = state["window"]
     state.update(phase=phase, deadline=clock.time() + window, beat=clock.time())
     publish(state)
-    send(cls, [], text(state))
+    refused = send(cls, [], text(state))
+    if refused is not None:
+        return refused
     wall, mono = clock.time(), clock.monotonic()
     state.update(deadline=wall + window, beat=wall)
     publish(state)
@@ -437,14 +438,10 @@ def register(state: dict, status: str) -> None:
         print(f"queue-cleanup: the round is missing from the rasci register ({error})", file=sys.stderr)
 
 
-def listed(ids: list[str]) -> str:
-    return ", ".join(ids) if ids else "none"
-
-
 def finish(state: dict, named: dict[str, list[str]], status: str) -> int:
     handled = {job_id for ids in named.values() for job_id in ids}
     outcome = {**named, "left the queue": [job["id"] for job in state["jobs"] if job["id"] not in handled]}
-    result = f"queue cleanup {state['round']}: " + "; ".join(f"{word} {listed(ids)}" for word, ids in outcome.items())
+    result = f"queue cleanup {state['round']}: " + "; ".join(f"{word} {', '.join(ids) or 'none'}" for word, ids in outcome.items())
     state.update(phase="done", result=result, end=time.time())
     publish(state)
     counts = "; ".join(f"{word} {len(ids)}" for word, ids in outcome.items())
@@ -517,15 +514,15 @@ def trim_histories(now: float) -> None:
     cutoff = now - queue.history.WINDOW_SECONDS
     dropped = trim_history(watch.ROOT, watch.HISTORY, cutoff) + trim_history(watch.KEPT, watch.KEPT_HISTORY, cutoff)
     if dropped:
-        print(f"queue-cleanup: dropped {dropped} queue history rows that ended over "
-              f"{queue.history.WINDOW_SECONDS // 86400} days ago")
+        print(f"queue-cleanup: dropped {dropped} queue history rows that ended over {queue.history.WINDOW_SECONDS // 86400} days ago")
 
 
 def trim_logs(now: float) -> None:
-    dropped = queue.sweep_logs(queue.read_store()["entries"], now)
+    cfg, _ = watch.announced_config()
+    hours = queue.strategies.policy(cfg if isinstance(cfg, dict) else {})["log_age_hours"]
+    dropped = queue.sweep_logs(queue.read_store()["entries"], now, hours * 3600)
     if dropped:
-        print(f"queue-cleanup: dropped {dropped} job logs of jobs that left the queue over "
-              f"{queue.LOG_SECONDS // 3600} hours ago")
+        print(f"queue-cleanup: dropped {dropped} job logs of jobs that left the queue over {hours} hours ago")
 
 
 def run_round(window: float, clock: Clock) -> int:
@@ -597,8 +594,11 @@ def close(state: dict, doomed: list[dict], clock: Clock) -> int:
     return halt(state, found) if isinstance(found, str) else finish(state, found, "done")
 
 
-def cmd_status(_: argparse.Namespace) -> int:
+def cmd_status(args: argparse.Namespace) -> int:
     state = host_state()
+    if args.json:
+        print(json.dumps(timing.status(state, time.time())))
+        return 0
     if not alive(state, time.time()):
         print(f"no open round; last: {state['result']}" if "result" in state else "no open round")
         return 0
@@ -617,8 +617,8 @@ def cmd_request(_: argparse.Namespace) -> int:
     state, now = host_state(), time.time()
     if busy(state, now):
         fail(f"round {state['round']} runs; status shows it")
-    if "end" in state and now - state["end"] < SPACING_SECONDS:
-        fail(f"the last round ended at {radio.clock(state['end'])}; request again from {radio.clock(state['end'] + SPACING_SECONDS)}")
+    if (again := timing.next_request(state, now)) > now:
+        fail(f"the last round ended at {radio.clock(state['end'])}; request again from {radio.clock(again)}")
     nofollow.append(watch.ROOT, REQUEST, f"{now}\n", 0o600)
     print(f"requested a queue-cleanup round through {REQUEST}")
     return 0
@@ -639,7 +639,8 @@ def cli() -> argparse.ArgumentParser:
     sub = parser.add_subparsers(dest="cmd", required=True)
     run = sub.add_parser("run")
     run.add_argument("--window", type=float, required=True)
-    sub.add_parser("status")
+    status = sub.add_parser("status")
+    status.add_argument("--json", action="store_true")
     sub.add_parser("request")
     return parser
 

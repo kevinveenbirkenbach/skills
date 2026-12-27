@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,11 +16,11 @@ from github_support import FIXTURES
 from hub_case import HubCase
 from kvb_orchestrator import github
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-match-github-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-match-github-shots")))
 CARDS = ["gh:infinito-nexus/core#301", "gh:infinito-nexus/core#303", "gh:kevinveenbirkenbach/skills#63", "gh:infinito-nexus/core#400"]
 SKIPPED = {"infinito-nexus/core#302": "Bot PRs", "kevinveenbirkenbach/skills#61": "Drafts", "kevinveenbirkenbach/skills#62": "My PRs without news"}
 DECK = """(async () => {@HELPERS@
-  const deck = () => [...all("#main .match-deck .match-card.front"), ...all("#main .match-peek")].map((node) => node.dataset.card);
+  const deck = () => [...all("#main .match-deck .match-card.front"), ...all('#main .match-deck-dot:not([data-turn="0"])').sort((a, b) => a.dataset.turn - b.dataset.turn)].map((node) => node.dataset.card);
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
   if (!(await until(() => deck().some((id) => id.startsWith("gh:")), 8000))) {
     return {error: text(document.getElementById("main"))};
@@ -27,27 +28,27 @@ DECK = """(async () => {@HELPERS@
   const cards = deck();
   const front = document.querySelector("#main .match-card.front");
   const pills = all(".pill", front).map(text);
-  const actions = all("#main .match-actions .match-act-label").map(text);
+  const actions = all("#main .match-actions .match-act").map((button) => button.getAttribute("aria-label"));
   document.activeElement.blur();
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
   await until(() => document.querySelector('#main .match-card.front[data-focus="true"]'), 4000);
   const dots = all("#main .match-dot").length;
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
   await until(() => !document.querySelector('#main .match-card.front[data-focus="true"]'), 4000);
-  Funnel.open("tasks/match");
-  const panel = all('#main details.funnel[data-funnel="tasks/match"] .funnel-group').map((group) => [group.getAttribute("aria-label"), all("[data-funnel-item]", group).map((item) => item.dataset.funnelItem)]);
-  document.querySelector('#main details.funnel[data-funnel="tasks/match"] [data-funnel-item="prs"]').click();
+  Funnel.open(Funnel.VIEW_CAT);
+  const panel = all('#dock-filter details#task-filter [data-funnel-widget="tasks/match"] .funnel-group').map((group) => [group.getAttribute("aria-label"), all("[data-funnel-item]", group).map((item) => item.dataset.funnelItem)]);
+  document.querySelector('#dock-filter details#task-filter [data-funnel-widget="tasks/match"][data-funnel-item="prs"]').click();
   await until(() => !deck().some((id) => /^gh:.*#(301|303|63)$/.test(id)), 4000);
   const noPrs = deck();
   return {front: front.dataset.card, cards, pills, actions, dots, panel, noPrs, wide: wide()};
 })()"""
 RELOADED = """(async () => {@HELPERS@
-  const item = () => (Funnel.open("tasks/match") ? document.querySelector('#main details.funnel[data-funnel="tasks/match"] [data-funnel-item="prs"]') : null);
+  const item = () => (Funnel.open(Funnel.VIEW_CAT) ? document.querySelector('#dock-filter details#task-filter [data-funnel-widget="tasks/match"][data-funnel-item="prs"]') : null);
   if (!(await until(item, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   const pressed = item().getAttribute("aria-pressed");
-  const deck = [...all("#main .match-deck .match-card.front"), ...all("#main .match-peek")].map((node) => node.dataset.card);
+  const deck = [...all("#main .match-deck .match-card.front"), ...all('#main .match-deck-dot:not([data-turn="0"])').sort((a, b) => a.dataset.turn - b.dataset.turn)].map((node) => node.dataset.card);
   item().click();
   return {pressed, deck};
 })()"""
@@ -58,7 +59,7 @@ TASKS = """(async () => {@HELPERS@
   return {skipped: Object.fromEntries(all("#main .gh-skipped").map((pill) => [pill.closest(".gh-row").dataset.github, pill.dataset.skipped])), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 RULE = """(async () => {@HELPERS@
-  if (!(await until(() => document.querySelector('#main details[data-fold="skips"] .gh-skip-new'), 8000))) {
+  if (!(await until(() => document.querySelector("#main .gh-skip-new"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   const rules = all("#main .gh-skip").map((row) => row.dataset.skip);
@@ -79,8 +80,8 @@ RULE = """(async () => {@HELPERS@
   return {rules, refused, saved: all("#main .gh-skip").map((row) => row.dataset.skip)};
 })()"""
 AFTER_RULE = """(async () => {@HELPERS@
-  await until(() => all("#main .match-peek, #main .match-card.front").length > 0, 8000);
-  const deck = [...all("#main .match-deck .match-card.front"), ...all("#main .match-peek")].map((node) => node.dataset.card);
+  await until(() => all("#main .match-deck-dot, #main .match-card.front").length > 0, 8000);
+  const deck = [...all("#main .match-deck .match-card.front"), ...all('#main .match-deck-dot:not([data-turn="0"])').sort((a, b) => a.dataset.turn - b.dataset.turn)].map((node) => node.dataset.card);
   return {deck};
 })()"""
 
@@ -113,7 +114,7 @@ class TestMatchGithub(HubCase):
             steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe(DECK), "shot": str(OUT / f"chromium-{width}-deck.png")})
             steps.append({"width": width, "height": height, "url": f"{local}?{width}-again#tasks/match", "wait": 1500, "probe": probe(RELOADED), "shot": str(OUT / f"chromium-{width}-reloaded.png")})
             steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "wait": 1200, "probe": probe(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")})
-        steps.append({"width": 1366, "height": 900, "url": f"{local}?rule#stream/rules", "wait": 1500, "probe": probe(RULE), "shot": str(OUT / "chromium-rule.png")})
+        steps.append({"width": 1366, "height": 900, "url": f"{local}?rule#rules/rules/skips","wait": 1500, "probe": probe(RULE), "shot": str(OUT / "chromium-rule.png")})
         steps.append({"width": 1366, "height": 900, "url": f"{local}?after#tasks/match", "wait": 1500, "probe": probe(AFTER_RULE), "shot": str(OUT / "chromium-after-rule.png")})
         return steps
 

@@ -1,49 +1,31 @@
 from __future__ import annotations
 
-import importlib.util
-import sys
-from pathlib import Path
-from types import ModuleType
+from . import clientload
+from .clientload import client_module, limits
 
-CLIENT = Path(__file__).resolve().parents[1] / "client"
+CLIENT = clientload.CLIENT
 
-
-def client_module(name: str, uses: dict[str, ModuleType]) -> ModuleType:
-    """Args:
-        name: a module of orchestrator/client, loaded under its own
-            kvb_orchestrator_<name> name.
-        uses: the client modules it imports by their bare names; they are
-            visible under those names only while it loads.
-    """
-    spec = importlib.util.spec_from_file_location(f"kvb_orchestrator_{name}", CLIENT / f"{name}.py")
-    module = importlib.util.module_from_spec(spec)
-    before = {key: sys.modules.get(key) for key in uses}
-    sys.modules.update(uses)
-    try:
-        spec.loader.exec_module(module)
-    finally:
-        for key, old in before.items():
-            if old is None:
-                sys.modules.pop(key, None)
-            else:
-                sys.modules[key] = old
-    return module
-
-
-limits = client_module("hub_limits", {})
-signing = client_module("signing", {})
+scopes = client_module("rule_scopes", {})
+segments = client_module("shell_segments", {"hub_limits": limits})
+signing_env = client_module("signing_env", {})
+glyphs = client_module("glyphs", {})
+signing = client_module("signing", {"hub_limits": limits, "rule_scopes": scopes, "signing_env": signing_env, "glyphs": glyphs})
+gh_calls = client_module("gh_calls", {})
+matcher = client_module("rule_match", {"gh_calls": gh_calls, "hub_limits": limits, "signing": signing, "rule_scopes": scopes, "shell_segments": segments})
 passkey = client_module("passkey", {"signing": signing})
-verifier = client_module("verifier", {"signing": signing, "passkey": passkey})
+verifier = client_module("verifier", {"signing": signing, "passkey": passkey, "rule_match": matcher, "shell_segments": segments})
 pruning = client_module("pruning", {"signing": signing})
-suggester = client_module("rules", {"signing": signing})
+suggester = client_module("rules", {"hub_limits": limits, "signing": signing, "shell_segments": segments, "rule_match": matcher})
+opscripts = client_module("opscripts", {})
+agentstart = client_module("agentstart", {})
 
 
 def ask_signed(ask: dict) -> dict:
-    return signing.ask_item(ask["id"], ask["tool"], ask["command"], ask["cwd"], ask["session"])
+    return signing.diff_ask_item(signing.ask_item(ask["id"], ask["tool"], ask["command"], ask["cwd"], ask["session"]), ask.get("diff_sha256", ""))
 
 
 def review_signed(review: dict) -> dict:
-    return signing.review_item(review["id"], review.get("repo", ""), review["worktree"], review["branch"], review["tree"])
+    return signing.review_item(review["id"], review.get("repo", ""), review["worktree"], review["branch"], review["tree"], review.get("diff_sha256", ""))
 
 
 def operator_signed(row: dict) -> dict:
@@ -54,6 +36,18 @@ def request_signed(request: dict) -> dict:
     return signing.rule_request_item(request["id"], request["kind"], request["tool"], request["pattern"], request["scope"], int(request["expires"]))
 
 
-def message_signed(message: dict) -> dict:
+def message_signed(message: dict, answered: str) -> dict:
+    """Args:
+        message: a stored operator message.
+        answered: the documents_sha256 of the decision whose pick message
+            is, "" for none; it counts only for a message stored without
+            documents.
+
+    Returns:
+        The item the operator's passkey signed for message: a choice item
+        carries the documents digest of the decision it answers.
+    """
     upload = message["upload"]
-    return signing.message_item(message["to"], message["class"], message["text"], "" if upload is None else upload["id"], message["voice"] or "", message["voice_sha256"])
+    item = signing.message_item(message["to"], message["class"], message["text"], "" if upload is None else upload["id"], message["voice"] or "", message["voice_sha256"])
+    documents = message.get("documents", answered)
+    return {**item, "documents": documents} if documents else item

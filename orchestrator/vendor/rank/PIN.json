@@ -1,0 +1,10 @@
+{
+  "package": "@kevinveenbirkenbach/rank",
+  "commit": "c96052ae422fe4bd4ad3f302b3faf426c0ebcba3",
+  "source": "https://github.com/kevinveenbirkenbach/rank",
+  "files": {
+    "agent-rank-insignia.mjs": "aecb10f1dbfe80b40995258b6fc143955450fd310d961c3aa19ff2bea585494d",
+    "agent-rank-insignia.css": "847c908a39146e6610e9431ad9602b7a1f4974340a31aed78bcb82eb25b0e974"
+  },
+  "license": "MIT"
+}

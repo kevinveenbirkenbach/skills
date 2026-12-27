@@ -1,21 +1,27 @@
 ---
 name: kvb-code-tune
+metadata:
+  cloud: true
 description: >
-  Speed up CI, deploys, builds and hot paths without losing logic or
-  coverage. Trigger on a job over budget or where time goes.
+  Speed up CI, deploys, builds, hot paths without losing logic or coverage.
+  Trigger on over-budget jobs or where time goes.
 ---
 
 One rule outranks every optimization: **nothing that reduces logic, coverage or
 correctness counts as a speed-up.**
 
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` first.
+
+Every `.md` file named here lies next to this one.
+
 ## Session limits
 
 First run in a session: before measuring, invoke the `kvb-think-listen` skill
-with the questions of `listen.md` next to this file. Keep the answers for the
-session, never ask again, work only inside them; a candidate outside them
-becomes a proposal. Invoked by another skill (kvb-ci-triage, kvb-ci-observe)
+with the questions of `listen.md`. Keep the answers for the session, never
+ask again, work only inside them; a candidate outside them becomes a
+proposal. Invoked by another skill (kvb-ci-triage, kvb-ci-observe)
 or an autonomous run: no questions; examine the handed-over log with the
-defaults (10 s floor per run, the `kvb-org-swarm` skill's 90/5 bar as merge
+defaults (10 s floor per run, the `kvb-org-parallel` skill's 90/5 bar as merge
 bar, 60 minutes per delegated agent), ask only when an operator-only fact
 blocks.
 
@@ -33,7 +39,7 @@ never a tuning.
 ## Measure first
 
 - Never tune the unmeasured; read numbers from logs, not by eye (`logs.md`
-  next to this file for profilers, build logs and gate tables).
+  for profilers, build logs and gate tables).
 - Stream every run to a log file and compare runs by their logs; never re-run
   for a lost number.
 - **Rank by fixed cost x count**: one console boot, package-manager call or
@@ -63,16 +69,16 @@ On each measured hot path, whatever the operator picked, listed in the output
 even when clean:
 
 - **Language and framework**: the most efficient fit? Time in computation or
-  inside the framework: read `language.md` next to this file.
+  inside the framework: read `language.md`.
 - **Unnecessary recursion**: a hot path recursing or a tool calling itself:
-  read `recursion.md` next to this file.
+  read `recursion.md`.
 
 ## The loop
 
 1. Measure; name the single biggest cost with its log line and number.
 2. Coordinate it; work it only when you identified it first.
-3. Read `candidate.md` next to this file; form one candidate, harden it with
-   the `kvb-think-dialectic` skill, delegate, merge or propose, re-measure.
+3. Read `candidate.md`; form one candidate, harden it with the
+   `kvb-think-dialectic` skill, delegate, merge or propose, re-measure.
 4. Repeat until the next candidate is worth less than the run measuring it.
 
 ## Output

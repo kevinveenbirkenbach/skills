@@ -280,7 +280,6 @@ class TestRadioSet(HubCase):
         self.assertEqual(data["errors"], [])
         self.check_morse(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_keys_every_row_whole_in_morse_at_the_hub_speed_in_its_sender_pitch_and_stop_cuts_it_at_three_widths(self):
         data = self.drive(self.morse_steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=MORSE_SPY)
         (OUT / "firefox-radio-morse.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -293,7 +292,6 @@ class TestRadioSet(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium", True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_plays_the_radio_set_modes_burst_and_procedure_words_and_keeps_the_threshold_unsigned_at_three_widths(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=SPY)
         (OUT / "firefox-radio-set.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

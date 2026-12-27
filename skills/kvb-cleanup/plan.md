@@ -14,11 +14,21 @@ bans.
   joins Step 4) and `worktrees.md` here when present.
 - **Agent dirs**: pip, npm, pre-commit, act, gh, buildx caches; Ansible and
   build temp dirs.
-- **Council root** (`~/.local/state/agents-shared`): `archive/` only.
+- **Council root** (`~/.local/state/agents-shared`): `archive/`, and agent
+  logs older than 14 days under `logs/<agent>/`, which
+  `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py
+  expire-logs` deletes as a low-risk item.
 - **Register**: `council.py list --long`; `rasci.py artifacts`
   (`kvb-org-artefacts`, `--ended` for candidates).
 - **Queue**: `${CLAUDE_SKILL_DIR}/../kvb-org-queue-cleanup/scripts/cleanup.py
   request`; go on meanwhile.
+- **Memory**: `ramswap.py report` of this skill names who holds swap and
+  the scratch in `/tmp` nobody used for two days; `/tmp` lies in RAM, so
+  its files fill swap. In this order: `ramswap.py expire` (the plan's `RAM
+  disk` item, on the host), prepared hub calls older than one day, idle
+  windows of the programs named, and last the `swap_relief` operator script,
+  offered only while available RAM exceeds used swap plus 4096 MB; below
+  that the plan says how much is missing.
 - **Live use**: `fuser` (exit 1 or 123: free), `lsof`, `ps -o
   pid,etime,comm`; never full command lines or environments (credentials).
   Sandboxed, an empty result proves nothing.

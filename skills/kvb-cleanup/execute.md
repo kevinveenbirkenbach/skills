@@ -4,7 +4,9 @@
   a peer may have started something since the inventory.
 - Delete exactly the selected items, by name or path, never by a blanket
   prune (`docker system prune -a --volumes`, `rm -rf /tmp/*`). For more than
-  a handful of paths, write the list to a file under `/tmp`, grep it against
+  a handful of paths, write the list to a file in the log folder
+  `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`
+  prints (never under a path it deletes), grep it against
   every claim once more, then `xargs -d '\n' rm -rf -- < <list>`; never
   `find -exec rm -rf`, which the classifier refuses.
 - Never stop, take down or kill a running job to free space, nor ask its

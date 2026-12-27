@@ -7,7 +7,7 @@ import re
 import subprocess
 import unittest
 
-from hub_support import HUB
+from hub_support import HUB, template_files
 
 TEMPLATES = HUB / "templates"
 JS_FIELD = re.compile(r'\bh\(\s*"(input|textarea)"\s*,\s*\{')
@@ -105,7 +105,7 @@ def templates(changes: dict[str, tuple[str, str]]) -> dict[str, str]:
     """Args:
         changes: file name to (old, new), one replacement each, for the negative controls; old "" appends new.
     """
-    files = {path.name: path.read_text(encoding="utf-8") for path in sorted(TEMPLATES.iterdir()) if path.suffix in {".js", ".j2"}}
+    files = {name: path.read_text(encoding="utf-8") for name, path in template_files(TEMPLATES, ".js", ".j2")}
     for name, (old, new) in changes.items():
         if old and old not in files[name]:
             raise AssertionError(f"{name} lost {old!r}")
@@ -122,7 +122,7 @@ class TestInventory(unittest.TestCase):
     def test_the_palette_the_credential_the_numeric_queue_cell_and_the_bookmarked_task_search_opt_out(self):
         outs = {(row["file"], row["opt_out"]) for row in inventory(templates({})) if row["opt_out"] is not None}
         self.assertLessEqual({("page-palette.js", "command palette: the arrows move its own result list"), ("page-passkey.js", "read-only credential to copy"),
-                              ("page-queue.js", "numeric"), ("page-tasks.js", "search with its own bookmarks")}, outs)
+                              ("queue/settings.js", "numeric"), ("page-tasks.js", "search with its own bookmarks")}, outs)
 
     def test_reject_reasons_and_search_queries_never_share_a_kind(self):
         kinds = {(row["file"], row["name"]): row["kind"] for row in inventory(templates({}))}
@@ -150,7 +150,7 @@ class TestInventory(unittest.TestCase):
         self.assertEqual(problems(inventory(templates({"page-reject.js": ("", declared)}))), [])
 
     def test_negative_control_an_empty_reason_or_a_bad_kind_is_caught(self):
-        self.assertTrue(problems(inventory(templates({"page-queue.js": ('"data-no-history": "numeric"', '"data-no-history": " "')}))))
+        self.assertTrue(problems(inventory(templates({"queue/settings.js": ('"data-no-history": "numeric"', '"data-no-history": " "')}))))
         self.assertTrue(problems(inventory(templates({"page-stream.js": ('"data-history": "stream-search"', '"data-history": "Stream Search"')}))))
         self.assertTrue(problems(inventory(templates({"index.html.j2": ("", '\n<input type="text" aria-label="Static">\n')}))))
 

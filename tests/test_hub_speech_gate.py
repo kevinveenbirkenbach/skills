@@ -12,7 +12,14 @@ from unittest import mock
 from hub_case import HubCase
 from hub_engines import OPERATOR_VOICE, VOICES, log_rows, write_engines
 from hub_support import STREAMS, key
-from kvb_orchestrator import engines, errors, phrasing, settings, speechgate
+from kvb_orchestrator import (
+    engines,
+    errors,
+    livestate,
+    phrasing,
+    settings,
+    speechgate,
+)
 
 LINE = "all stations, this is Docs, disk at ninety percent, out"
 VOICE = "en_US-test-high:2"
@@ -33,7 +40,7 @@ def scratch() -> Path:
 def gate_over(rows: list[dict], threshold: int, now: float) -> speechgate.CpuGate:
     path = scratch() / "samples.jsonl"
     path.write_text("".join(json.dumps(row) + "\n" for row in rows), encoding="utf-8")
-    return speechgate.CpuGate(samples=path, threshold=lambda: threshold, clock=lambda: now)
+    return speechgate.CpuGate(samples=path, threshold=lambda: threshold, clock=lambda: now, late=lambda: False)
 
 
 class TestLatestCpu(unittest.TestCase):
@@ -114,6 +121,19 @@ class TestCpuGate(unittest.TestCase):
                     self.assertIsNone(gate.admit(line))
             with self.assertRaises(errors.Held):
                 gate.admit(f"{WORDS['mayday']}, this is Docs Docs Docs, over")
+
+
+class TestMemoryRoom(unittest.TestCase):
+    def group(self, limit: str) -> Path:
+        folder = scratch()
+        for name, text in {"memory.max": limit, "memory.current": "3000", "memory.stat": "anon 1000\ninactive_file 500\n"}.items():
+            (folder / name).write_text(text, encoding="ascii")
+        return folder
+
+    def test_the_room_counts_pages_the_kernel_drops_and_is_unknown_without_a_limit(self):
+        self.assertEqual(speechgate.memory_room(self.group("4000")), 1500)
+        self.assertIsNone(speechgate.memory_room(self.group("max")))
+        self.assertIsNone(speechgate.memory_room(scratch()))
 
 
 class TestProcedureWords(unittest.TestCase):
@@ -236,6 +256,37 @@ class TestSpeechGateHttp(HubCase):
         status, headers, _ = self.tts(LINE)
         self.assertEqual((status, headers["content-type"]), (200, "audio/wav"))
         self.assertEqual([row["text"] for row in self.piper_calls()], [f"{LINE}\n"])
+
+    def test_while_readers_wait_for_the_hub_no_new_line_is_rendered(self):
+        self.host_cpu(12.0, 5)
+        kept = self.tts(LINE)
+        self.httpd.hub.live_state.late = time.monotonic()
+        for text in (f"{LINE} again", WORDS["mayday"]):
+            status, _, body = self.tts(text)
+            self.assertEqual((status, json.loads(body)), (503, {"reason": "busy"}))
+        self.assertEqual(self.tts(LINE)[::2], (200, kept[2]))
+        self.assertEqual(len(self.piper_calls()), 1)
+        self.httpd.hub.live_state.late = time.monotonic() - livestate.LATE_FOR
+        self.assertEqual(self.tts(f"{LINE} again")[0], 200)
+
+    def test_short_memory_holds_back_every_line_not_rendered_before(self):
+        self.host_cpu(12.0, 5)
+        kept = self.tts(LINE)
+        with mock.patch.object(engines, "memory_room", return_value=engines.TTS_ROOM - 1):
+            for text in (f"{LINE} again", WORDS["mayday"]):
+                status, headers, body = self.tts(text)
+                self.assertEqual((status, headers["content-type"], json.loads(body)), (503, "application/json", {"reason": "memory"}))
+            self.assertEqual(self.tts(LINE)[::2], (200, kept[2]))
+        self.assertEqual(len(self.piper_calls()), 1)
+        with mock.patch.object(engines, "memory_room", return_value=engines.TTS_ROOM):
+            self.assertEqual(self.tts(f"{LINE} again")[0], 200)
+
+    def test_a_line_that_waited_too_long_for_the_one_before_is_dropped(self):
+        self.host_cpu(12.0, 5)
+        with mock.patch.object(engines, "TTS_WAIT", 0.05), self.httpd.hub.speech.speaking:
+            status, _, body = self.tts(LINE)
+        self.assertEqual((status, json.loads(body), self.piper_calls()), (503, {"reason": "late"}, []))
+        self.assertEqual(self.tts(LINE)[0], 200)
 
     def test_a_cached_line_answers_whatever_the_cpu(self):
         self.host_cpu(12.0, 5)

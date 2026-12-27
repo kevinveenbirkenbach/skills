@@ -34,6 +34,14 @@ worktrees, cleanups, releases) lives in
 a `pkgmgr` command with its tests, never as a script in a skill. A skill
 wrapping it holds only the agent discipline: claims, picks, handover.
 
+## Operator actions
+
+- **Install only after an approval card**: an install (`make install`, an
+  installer script, a hub or package install) never goes straight into the
+  operator queue. First a Match card (`decision_request`) names what is
+  installed, the repository, the exact commit and what it replaces; only
+  after its verified yes does the install become a CLI operator row.
+
 ## Code questions
 
 Ask the codebase-memory-mcp graph first (`search_graph`, `trace_path`,

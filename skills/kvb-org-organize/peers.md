@@ -1,6 +1,6 @@
 # Coordinating a failure or fix with peers
 
-`kvb-org-coordinate`, `kvb-ci-triage`, `kvb-code-tune`, `kvb-org-swarm`,
+`kvb-org-coordinate`, `kvb-ci-triage`, `kvb-code-tune`, `kvb-org-parallel`,
 `kvb-org-unify` and `kvb-cleanup` follow these steps.
 
 Every `call`: one batched message per peer per event, terse, no greeting, at

@@ -19,8 +19,9 @@ I see what is open across repositories or within one at a glance.
    columns; presets `Agents`, `PRs`, `Issues` and `All` set them in one
    click; kept in the hub settings.
 3. **Hidden columns**: a card whose column is hidden is not drawn; the
-   board head says `N in hidden columns`, and a click shows them. Rejected:
-   folding cards into a neighbour column.
+   hidden eye of [221](221-hidden-eye.md) in the header counts them, and a
+   click on the count shows them (221 replaced the former `N in hidden
+   columns` text). Rejected: folding cards into a neighbour column.
 4. **Switchable lanes**: `Lanes: Priority | Repository | Account | Type |
    None`, Priority as today by default, kept in the hub settings; the repo
    and account filters still narrow the board.
@@ -30,6 +31,15 @@ I see what is open across repositories or within one at a glance.
    `closes #n`, PR and issue links, agent task and PR on the same branch)
    and a new Repo × status matrix (repositories as rows, the columns above
    as columns, counts in cells; a click filters the board).
+6. **Lanes become pages** (decision 6a49bc23, operator pick "Page the
+   lanes" 2026-12-11): when the lanes outgrow the leaf (293), the board
+   pages its lanes, as many per page as the height holds (two or three on
+   a laptop), behind the leaf pager with one dot per page named by its
+   lanes; the fit shrinks the lane page before any cell, so a cell keeps
+   its full card count and pages its cards only when one lane alone
+   outgrows the leaf. Every lane mode pages the same way; the queue line
+   joins the cards of the shown page. Rejected: folding lanes, drawing
+   lanes on demand, keeping every lane and cutting the cells.
 
 ## Approach
 
@@ -62,22 +72,27 @@ flowchart TD
 
 ### Board
 
-- [ ] Fixture items land in their columns: a draft PR in Draft, a PR with
+- [x] Fixture items land in their columns: a draft PR in Draft, a PR with
       requested changes in Changes requested, a merged PR in Done, an issue
       with an open linked PR in Running, an agent task as today.
-- [ ] The preset `PRs` shows exactly Draft, Review, Changes requested,
+- [x] The preset `PRs` shows exactly Draft, Review, Changes requested,
       Waiting, Ready to merge and Done; a reload keeps the choice.
-- [ ] With Draft hidden, the head shows `1 in hidden columns` for one
-      draft PR and its click shows it.
-- [ ] `Lanes: Repository` draws one lane per repository; `None` draws one
+- [x] With Draft hidden, the hidden eye (221) shows the count 1 for one
+      draft PR and a click on the count shows it.
+- [x] `Lanes: Repository` draws one lane per repository; `None` draws one
       lane.
+- [ ] Decision 6 (6a49bc23): with more lanes than the leaf holds, the
+      board shows the lanes of one page, a dot per page names its lanes,
+      the cells keep their full card count, and no leaf scrolls at 1920,
+      1366 and 390 px (test_leaf_pages_e2e, test_board_running_e2e,
+      test_queue_overlay_e2e; unit scene `first` in test_hub_leaf_fit).
 
 ### Views
 
-- [ ] The List sorts GitHub items by age; the Timeline draws a bar per PR
+- [x] The List sorts GitHub items by age; the Timeline draws a bar per PR
       from its opening.
-- [ ] The graph draws an edge from a PR to the issue it closes.
-- [ ] The matrix cell for one repository and Review shows the fixture
+- [x] The graph draws an edge from a PR to the issue it closes.
+- [x] The matrix cell for one repository and Review shows the fixture
       count and its click filters the board.
 
 ### Tests
@@ -88,5 +103,5 @@ flowchart TD
 - Integration:
   - n/a: the views read the items of 124 through the existing API.
 - E2E:
-  - [ ] A Tasks spec with fixtures switches presets, lanes and views and
+  - [x] A Tasks spec with fixtures switches presets, lanes and views and
         checks columns, the hidden count, a graph edge and a matrix click.

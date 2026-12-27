@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import http.client
 import json
 import urllib.request
 
@@ -20,8 +21,11 @@ def base_url(port: int) -> str:
 
 
 def load(request: urllib.request.Request, timeout: float) -> object:
-    with OPENER.open(request, timeout=timeout) as response:
-        return json.loads(response.read())
+    try:
+        with OPENER.open(request, timeout=timeout) as response:
+            return json.loads(response.read())
+    except http.client.HTTPException as error:
+        raise ConnectionError("the hub stopped in the middle of its answer") from error
 
 
 def call(request: urllib.request.Request, timeout: float) -> dict:

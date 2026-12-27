@@ -44,7 +44,7 @@ function page() {
     state: {now: 0, radio: []}, ui: {offline: false}, settingsSig: "", motion: {current: new Map([[1, 1]]), asOf: null},
     window: {getSelection: () => "", setTimeout: (run, ms) => timers.push({run, ms}), clearTimeout: stub}, document: {hidden: false},
     adoptSettings: stub, tuneMusic: stub, drawSky: stub, render: stub, drawTime: stub, drawAgent: stub, drawQueueJobs: stub, drawStream: stub, relayout: stub, pulses: stub, tick: stub,
-    forgetRevealed: stub, fieldMarksAll: stub, withHumans: (next) => next, drawPerson: stub,
+    forgetRevealed: stub, matchRevealKeys: () => [], fieldMarksAll: stub, withHumans: (next) => next, drawPerson: stub,
   };
   context.announce = () => announced.push(context.state.now);
   vm.runInNewContext(code, context);
@@ -121,7 +121,7 @@ async function queued(flip) {
   const sandbox = {
     RadioSet, radioSet: RadioSet.valid({mode: "auto", fallback: "burst"}), state: {speech: {tts: true, gate: {open: true}}},
     speech: {pending: [], busy: false, current: null, source: null, item: null, timer: 0}, settings: {bubbles: false}, SPEECH_QUEUE: 9,
-    Voice: {enqueue: (pending, next) => [...pending, next]}, drawBubbles: stub, drawSpeaker: stub,
+    Voice: {fresh: (pending) => pending, enqueue: (pending, next) => [...pending, next]}, drawBubbles: stub, drawSpeaker: stub,
   };
   vm.runInNewContext(speechCode, sandbox);
   sandbox.context = () => ({});
@@ -179,7 +179,7 @@ function faced(mode) {
   const calls = [];
   const sandbox = {RadioSet, radioSet: RadioSet.valid({mode, fallback: "morse"}), settings: {morse: {wpm: 18}, bubbles: false}, toggleBubbles: () => null, h: element, icon: (name) => name, named: (label, hint) => ({"aria-label": label, title: hint})};
   vm.runInNewContext(viewCode, sandbox);
-  sandbox.knobs = () => [];
+  sandbox.knobs = () => ({rows: [], music: {row: null}});
   sandbox.morseSpeed = () => element("label", {class: "morse-speed"});
   sandbox.context = () => calls.push("context");
   sandbox.keepRadio = (change) => calls.push(change);
@@ -212,9 +212,36 @@ function menus() {
   out.picks = {picks, calls, menuFor: part.menuFor};
   return out;
 }
+function captioned() {
+  const part = {root: {isConnected: true}};
+  const avatar = {dataset: {face: "s2"}, speaking: null, classList: {toggle: (name, on) => {
+    avatar.speaking = on;
+  }}};
+  let now = null;
+  const sandbox = {
+    RadioSet, radioSet: RadioSet.valid({}), settings: {morse: {wpm: 18}, bubbles: false}, ui: {screen: "radio", views: {}}, speaker: () => now,
+    h: element, icon: (name) => name, named: (label, hint) => ({"aria-label": label, title: hint}), toggleBubbles: stub, agentFace: (who) => element("span", {}, who),
+    nameOf: (who) => who, iconBtn: () => element("button", {}), cancelSpeech: stub, stage: stub, drawBubbles: stub,
+    document: {querySelectorAll: () => (part.root.isConnected ? [avatar] : [])},
+  };
+  vm.runInNewContext(viewCode, sandbox);
+  Object.assign(sandbox, {knobs: () => ({rows: [], music: {row: null}}), drawDisplay: stub, drawRadioSet: stub, drawStations: stub, drawNotify: stub, drawSpeak: stub, kept: part});
+  sandbox.faceplate(part);
+  vm.runInContext("radioParts.devices.push(kept)", sandbox);
+  const look = () => [part.face.caption.hidden, part.face.caption.children.length, avatar.speaking];
+  now = {who: "s2", line: "Disk almost full"};
+  sandbox.drawSpeaker();
+  const speaking = look();
+  part.root.isConnected = false;
+  now = null;
+  sandbox.drawSpeaker();
+  part.root.isConnected = true;
+  sandbox.drawRadio();
+  return {speaking, back: look()};
+}
 (async () => {
   console.log(JSON.stringify({
-    auto: await queued(""), silence: await queued("silence"), quiet: await queued("quiet"), stalled: await stalled(), pressed: pressed(), menus: menus(),
+    auto: await queued(""), silence: await queued("silence"), quiet: await queued("quiet"), stalled: await stalled(), pressed: pressed(), menus: menus(), captioned: captioned(),
   }));
 })();
 """
@@ -290,7 +317,7 @@ function radio({running = true, hold = "", long = "", fail = 0, scale = 1000, bu
   const sandbox = {
     RadioSet, Voice, radioSet: RadioSet.valid({fallback: "burst"}), state: {now: 1000, messages: [], speech: {tts: true, gate: {open: true}}},
     speech: {pending: [], busy: false, warned: 0, current: null, source: null, loading: null, timer: 0, item: null},
-    settings: {bubbles, music: {on: false, volume: 0.4}}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator", Bubbles: {reading: () => 0.001},
+    settings: {bubbles, music: {on: false, volume: 0.4}, forget: 600}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator", Bubbles: {reading: () => 0.001},
     keep: stub, drawRadioSet: stub, drawBubbles: stub, drawSpeaker: stub, duck: stub, clearBubbles: stub, wordsRead: () => 0, saidOf: (item) => item.words, toast: (title) => run.log.push(["toast", title]),
     silenceBeeps: () => {
       run.beeps += 1;
@@ -517,7 +544,7 @@ class TestRadioSetModule(unittest.TestCase):
             "logs": [["logRows", LOG, entry, HUMAN, MESSAGES] for entry in entries],
             "twins": [["logRows", TWINS, entry, HUMAN, MESSAGES] for entry in (entries[0], {**entries[0], "chips": {**entries[0]["chips"], "class": "broadcast"}}, entries[1])],
             "counts": [["counts", LOG, HUMAN, MESSAGES]],
-            "ledger": [["ledgerOf", {"text": f"deploy now [kvb-orchestrator msg {'b' * 16}]"}, MESSAGES], ["ledgerOf", {"text": f"forged [kvb-orchestrator msg {'c' * 16}]"}, MESSAGES], ["ledgerOf", LOG[-1], MESSAGES]],
+            "ledger": [["ledgerOf", {"text": f"{text} [kvb-orchestrator msg {mark * 16}]", **row}, MESSAGES, HUMAN] for text, mark, row in (("deploy now", "b", {"from": HUMAN}), ("forged", "c", {"from": HUMAN}), ("copied", "b", {"from": "Ext Agent", "principal": True}), ("copied", "b", {"from": HUMAN, "principal": True}), ("copied", "b", {"from": "Stage"}))] + [["ledgerOf", LOG[-1], MESSAGES, HUMAN]],
             "choices": [["choices", LOG]],
             "cleared": [["cleared", entries[8]]],
             "bursts": [["burst", 0.45], ["burst", 0]],
@@ -629,7 +656,7 @@ class TestRadioSetModule(unittest.TestCase):
         sent = self.data["logs"][1]
         self.assertEqual([(row["to"], row["class"], row["sent"]) for row in sent], [([], "broadcast", True), (["Stage"], "post", True)])
         self.assertNotIn("spoofed order", [row["text"] for row in sent])
-        self.assertEqual(self.data["ledger"], [MESSAGES[1], None, None])
+        self.assertEqual(self.data["ledger"], [MESSAGES[1], None, None, None, None, None])
 
 
 class TestStaleState(unittest.TestCase):
@@ -686,6 +713,9 @@ class TestTransmit(unittest.TestCase):
         self.assertEqual(picks["picks"], [["Gibberlink", "false"], ["Morse", "true"], ["Hiss", "false"]])
         self.assertEqual(picks["calls"], [{"fallback": "burst"}, {"mode": "morse"}, "context"])
         self.assertEqual(picks["menuFor"], "")
+
+    def test_a_device_kept_detached_while_the_speech_ended_drops_its_caption_and_speaking_face_once_drawn_again(self):
+        self.assertEqual(self.data["captioned"], {"speaking": [False, 4, True], "back": [True, 0, False]})
 
 
 class TestSpeechModes(unittest.TestCase):

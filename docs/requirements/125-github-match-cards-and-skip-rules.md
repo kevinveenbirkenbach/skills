@@ -51,20 +51,20 @@ flowchart TD
 
 ### Cards
 
-- [ ] A fixture PR requesting my review shows as a Match card with
+- [x] A fixture PR requesting my review shows as a Match card with
       checks, reviews and files; Enter opens focus mode over its files.
 - [x] A fixture PR that waits on nobody shows no card.
 
 ### Rules
 
-- [ ] A dependabot PR with red checks has no card and shows `skipped by
+- [x] A dependabot PR with red checks has no card and shows `skipped by
       Bot PRs` in Tasks; once its checks turn green the card appears.
-- [ ] A title-regex rule added in Controls skips the matching PR at the
+- [x] A title-regex rule added in Controls skips the matching PR at the
       next refresh.
 
 ### Filter
 
-- [ ] The Match head panel unticks `GitHub PRs` and the deck shows only
+- [x] The Match head panel unticks `GitHub PRs` and the deck shows only
       agent cards; a reload keeps the choice.
 
 ### Tests
@@ -75,5 +75,5 @@ flowchart TD
 - Integration:
   - [x] Cards built from a fixture `github.json` through the hub API.
 - E2E:
-  - [ ] A Match spec with fixtures checks cards, a skip rule, its until
+  - [x] A Match spec with fixtures checks cards, a skip rule, its until
         and the Source filter.

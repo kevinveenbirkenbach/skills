@@ -1,11 +1,10 @@
-"""Exercise requirements 151 to 153 in Chromium: the task popup of a PR edits title and a label under one passkey, New creates an issue, a reply lands in the thread (1920 and 390); a PR and a work package dragged to Review, a drop on Done refused (1920); link and unlink in the popup (1920 and 390). The hub's queued jobs prove what the page signed; no runner writes anything here."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +18,7 @@ from kvb_orchestrator import github, openproject
 from openproject_support import Stub, client, keyring, write_config
 from test_openproject_board_e2e import SAMPLE
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-source-edit-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-source-edit-shots")))
 SAMPLED = 1_795_000_000
 REPO = "o/r"
 WIDTHS = [size for size in base.WIDTHS if size[0] in (1920, 390)]
@@ -34,7 +33,7 @@ MEMBERS = """
   await members();
 """
 EDIT = """(async () => {@HELPERS@@MEMBERS@
-  const card = await until(() => document.querySelector('#main .gh-board-card[data-github="o/r#4"]'), 15000);
+  const card = await untilPaged(() => document.querySelector('#main .gh-board-card[data-github="o/r#4"]'), 15000);
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }
@@ -72,21 +71,21 @@ DRAG = """(async () => {@HELPERS@@MEMBERS@
     cell(column).dispatchEvent(new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: data}));
     await sleep(300);
   };
-  const pr = await until(() => document.querySelector('#main .gh-board-card[data-github="o/r#4"]'), 15000);
-  const wp = await until(() => document.querySelector('#main .source-card[data-source-task="OP#123"]'), 15000);
-  if (!pr || !wp) {
+  const find = (selector) => untilPaged(() => document.querySelector(selector), 15000);
+  const [pr, wp] = ['#main .gh-board-card[data-github="o/r#4"]', '#main .source-card[data-source-task="OP#123"]'];
+  if (!(await find(pr)) || !(await find(wp))) {
     return {error: text(document.getElementById("main"))};
   }
-  await drag(pr, "done");
+  await drag(await find(pr), "done");
   const refused = await until(() => all("#toasts .toast").map(text).find((entry) => entry.includes("not moved")), 8000);
-  await drag(pr, "review");
+  await drag(await find(pr), "review");
   const moved = await until(() => all("#toasts .toast, [data-undo]").map(text).find((entry) => entry.includes("Move")), 20000);
-  await drag(document.querySelector('#main .source-card[data-source-task="OP#123"]'), "review");
+  await drag(await find(wp), "review");
   const wpMoved = await until(() => all("[data-undo]").length >= 2, 20000);
   return {refused, moved, wpMoved: Boolean(wpMoved)};
 })()"""
 LINK = """(async () => {@HELPERS@
-  const card = await until(() => document.querySelector('#main .gh-board-card[data-github="o/r#6"]'), 15000);
+  const card = await untilPaged(() => document.querySelector('#main .gh-board-card[data-github="o/r#6"]'), 15000);
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }

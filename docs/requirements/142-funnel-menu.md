@@ -49,27 +49,30 @@ flowchart TD
 
 ### Menu
 
-- [ ] The top bar and every widget head with filterable content show a
-      funnel button with the active filter count.
-- [ ] The Match page has no chip row in its body; its Source, Kind and
+- [ ] ~~The top bar and every widget head with filterable content show a
+      funnel button with the active filter count.~~ superseded by 298
+      (operator pick 2026-12-09)
+- [x] The Match page has no chip row in its body; its Source, Kind and
       State filters sit in the funnel's Show section, on the page and on
       the Home tile.
-- [ ] Chart widgets list their series in the Legend section; toggling one
+- [x] Chart widgets list their series in the Legend section; toggling one
       hides it in that widget only.
-- [ ] The Accounts widget lists its columns in the Columns section; a
+- [x] The Accounts widget lists its columns in the Columns section; a
       hidden column stays hidden after a reload.
 
 ### Hidden waits
 
 - [x] With Commit hidden and one commit card waiting, the funnel button is
       amber and shows 1.
-- [ ] With every waiting card hidden, the deck says "1 card hidden by your
-      filter" and its Show all button brings the card back.
+- [ ] ~~With every waiting card hidden, the deck says "1 card hidden by your
+      filter" and its Show all button brings the card back.~~ superseded by
+      298 (operator pick 2026-12-09)
 
 ### One spot
 
-- [ ] Every widget uses the same funnel component; the old per-widget
-      legend and view toggles are gone.
+- [ ] ~~Every widget uses the same funnel component; the old per-widget
+      legend and view toggles are gone.~~ superseded by 298 (operator pick
+      2026-12-09)
 
 ### Tests
 
@@ -79,5 +82,5 @@ flowchart TD
 - Integration:
   - [x] View store keeps per-widget funnel state across a reload.
 - E2E:
-  - [ ] Match filter, a chart legend and Accounts columns through the funnel
+  - [x] Match filter, a chart legend and Accounts columns through the funnel
         at 1920, 1366 and 390 without overflow.

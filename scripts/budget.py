@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Count every first-party skill description against the listing budget, and each SKILL.md against its cap.
+"""Count every first-party skill description against the listing budget, each SKILL.md against its cap, the commit chain against its budget.
 
 Args:
     --repo: skills repository root.
@@ -22,6 +22,8 @@ from pathlib import Path
 LISTING_WORDS = 1500
 DESCRIPTION_WORDS = 25
 SKILL_WORDS = 600
+COMMIT_CHAIN = ("kvb-code-clean", "kvb-check-legal", "kvb-check-score", "kvb-check-break-risk", "kvb-git-diff", "kvb-check-confidence", "kvb-code-scope-guard")
+COMMIT_CHAIN_WORDS = 1200
 MEMORY_WORDS = 400
 
 
@@ -77,11 +79,27 @@ def main() -> int:
         print(f"{n}\t{name}")
     for name in over:
         print(f"over {DESCRIPTION_WORDS}: {name}")
-    long = sorted(name for name, n in skill_sizes(repo).items() if n > SKILL_WORDS)
+    sizes = skill_sizes(repo)
+    long = sorted(name for name, n in sizes.items() if n > SKILL_WORDS)
     for name in long:
         print(f"SKILL.md over {SKILL_WORDS}: {name}")
+    chain_over = report_chain(sizes)
     memory_over = report_memories(args.memory)
-    return 1 if total > LISTING_WORDS or over or long or memory_over else 0
+    return 1 if total > LISTING_WORDS or over or long or chain_over or memory_over else 0
+
+
+def report_chain(sizes: dict[str, int]) -> bool:
+    """Args:
+        sizes: skill_sizes() of the repository.
+
+    Returns:
+        Whether the COMMIT_CHAIN skills it holds count more than
+        COMMIT_CHAIN_WORDS words together, after printing one line then.
+    """
+    words = sum(n for name, n in sizes.items() if name in COMMIT_CHAIN)
+    if words > COMMIT_CHAIN_WORDS:
+        print(f"commit chain over {COMMIT_CHAIN_WORDS}: {words} words")
+    return words > COMMIT_CHAIN_WORDS
 
 
 def report_memories(paths: list[str]) -> bool:

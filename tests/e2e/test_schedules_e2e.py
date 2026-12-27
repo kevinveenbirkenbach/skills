@@ -1,11 +1,10 @@
-"""Exercise requirement 068: one Schedules table of all four sources, source chips, inline edit on click and the passkey prompt for a foreign row."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +15,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import schedules
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-068-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-068-shots")))
 ROW = {"kind": "timer", "file": "", "task": "", "next": 1_900_000_000, "last": None, "on": True, "dropin": False, "error": "", "command": ""}
 SYSTEM = {**ROW, "name": "backup.timer", "source": "system", "unit": "backup.timer", "file": "/u/backup.timer", "schedule": "OnCalendar=daily", "dropin": True}
 HUB_UNIT = {**ROW, "name": "kvb-orchestrator-tree.timer", "source": "hub", "unit": "kvb-orchestrator-tree.timer", "schedule": "OnCalendar=*:0/5"}
@@ -83,7 +82,7 @@ class TestSchedulesEditor(HubCase):
 
     def test_chips_filter_a_click_edits_a_schedule_and_a_foreign_row_asks_the_passkey_at_three_widths(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#stream/schedules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-schedules.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules/schedules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-schedules.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-schedules.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

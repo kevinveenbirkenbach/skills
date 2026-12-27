@@ -1,0 +1,34 @@
+.harbour-stage { --harbour-legend-w: min(300px, 34%); }
+.harbour-captions { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.harbour-caption { position: absolute; top: 0; left: 0; max-width: 24em; margin: var(--sp-1) 0 0; padding: 1px var(--sp-2); border-radius: var(--radius-sm); background: var(--glass-panel); color: var(--text); font-size: var(--fs-xs); line-height: var(--lh-tight); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.harbour-caption[data-row="1"] { margin-top: calc(var(--sp-1) * 2 + 1.25em); }
+.harbour-caption[data-lit="false"] { opacity: 0.4; }
+.harbour-tour { position: absolute; top: var(--sp-2); left: 50%; display: grid; gap: var(--sp-1); width: min(640px, calc(100% - 2 * var(--sp-2))); min-width: 0; padding: var(--sp-2) var(--sp-3); border-radius: var(--radius); background: var(--glass-panel); color: var(--text); box-shadow: var(--shadow-lift); transform: translateX(-50%); cursor: auto; }
+.harbour-tour[hidden], .harbour-legend[hidden], .harbour-captions[hidden] { display: none; }
+.harbour-tour-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.harbour-tour-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.harbour-tour-marks { display: inline-flex; flex: none; gap: 3px; }
+.harbour-tour-mark { width: 7px; height: 7px; border-radius: 50%; background: var(--line-strong); }
+.harbour-tour-mark[data-state="done"] { background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.harbour-tour-mark[data-state="now"] { background: var(--accent); }
+.harbour-tour-count { flex: none; font-variant-numeric: tabular-nums; }
+.harbour-tour-caption { margin: 0; font-size: var(--fs-md); line-height: var(--lh); overflow-wrap: anywhere; }
+.harbour-tour-controls { display: flex; justify-content: flex-end; gap: var(--sp-1); }
+.harbour-spot[data-tour="on"] { box-shadow: 0 0 0 3px var(--accent); }
+.harbour-legend { position: absolute; top: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: grid; align-content: start; gap: var(--sp-2); width: var(--harbour-legend-w); min-width: 0; padding: var(--sp-2) var(--sp-3); overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); background: var(--glass-panel); color: var(--text); cursor: auto; }
+.harbour-legend-head { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; }
+.harbour-legend-name { flex: 1; min-width: 0; margin: 0; font-size: var(--fs-lg); }
+.harbour-legend-title { margin: 0 0 var(--sp-1); font-size: var(--fs-md); }
+.harbour-legend-rows { display: grid; grid-template-columns: minmax(0, auto) minmax(0, 1fr); gap: 2px var(--sp-2); margin: 0; }
+.harbour-legend-rows dt { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; color: var(--harbour-tone, var(--text)); font-weight: 600; white-space: nowrap; }
+.harbour-legend-rows dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+body:has(.harbour-screen[data-present="on"]) { overflow: hidden; }
+body:has(.harbour-screen[data-present="on"]) :is(#head, #dock) { display: none; }
+.harbour-screen[data-present="on"] { position: fixed; inset: 0; z-index: 7; background: var(--bg); }
+.harbour-screen[data-present="on"] .harbour-stage { border-radius: 0; }
+.harbour-screen[data-present="on"] :is(.harbour-stage, .harbour-layer) > :is([role="toolbar"], [role="group"], :has(button, input, select)):not(.harbour-layer, .harbour-spot, .harbour-motion, .harbour-faces, .harbour-captions, .harbour-tour, .harbour-legend, :has(.harbour-credit:not([hidden]))) { display: none; }
+.harbour-screen[data-present="on"] .harbour-stage :is(button, input, select, details):not(.harbour-spot, :is(.harbour-spot, .harbour-motion, .harbour-faces, .harbour-tour, .harbour-legend) *) { display: none; }
+.harbour-screen[data-present="on"] :is(.harbour-tag, .harbour-mail, .harbour-carrier, .harbour-caption) { max-width: 360px; font-size: var(--fs-xl); }
+.harbour-screen[data-present="on"] .harbour-tag .avatar { width: 26px; height: 26px; }
+.harbour-screen[data-present="on"] .harbour-tour { left: var(--sp-3); right: calc(var(--harbour-legend-w) + 2 * var(--sp-3)); width: auto; transform: none; }
+.harbour-screen[data-present="on"] .harbour-tour-caption { font-size: var(--fs-xl); }

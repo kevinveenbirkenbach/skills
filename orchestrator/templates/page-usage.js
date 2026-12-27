@@ -13,9 +13,9 @@
   const usageTime = (t, group) => (group === "day" ? usageDay : absolute).format(stampOf(t));
 
   function usagePanel() {
-    const group = h("select", {class: "field use-select", "aria-label": "Group by", title: "Group the tokens by one dimension", "data-usage-group": "", on: {change: () => usageGroup(group.value)}},
+    const group = h("select", {class: "field use-select", "aria-label": "Group by", title: "Group the tokens by one dimension", "data-usage-group": "", "data-view-choice": "", on: {change: () => usageGroup(group.value)}},
       USAGE_GROUPS.map(([value, label]) => h("option", {value}, label)));
-    const period = h("select", {class: "field use-select", "aria-label": "Period", title: "The period the tokens fall in", "data-usage-period": "", on: {change: () => usagePeriod(Number(period.value))}},
+    const period = h("select", {class: "field use-select", "aria-label": "Period", title: "The period the tokens fall in", "data-usage-period": "", "data-view-choice": "", on: {change: () => usagePeriod(Number(period.value))}},
       USAGE_PERIODS.map(([value, label]) => h("option", {value: String(value)}, label)));
     const body = h("div", {class: "use-body"});
     usageView.body = body;

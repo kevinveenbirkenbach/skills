@@ -1,0 +1,9 @@
+{
+  "steps": [
+    {"name": "sandbox settings", "modes": ["guarded", "free"], "kind": "sandbox"},
+    {"name": "TMPDIR root", "modes": ["guarded"], "kind": "path", "path": "{tmp}", "access": "write"},
+    {"name": "XDG and nix cache", "modes": ["guarded"], "kind": "env", "var": "XDG_CACHE_HOME", "value": "{tmp}/xdg-cache", "write": true},
+    {"name": "uv cache", "modes": ["guarded"], "kind": "env", "var": "UV_CACHE_DIR", "value": "{tmp}/uv-cache", "write": true},
+    {"name": "npm cache", "modes": ["guarded"], "kind": "env", "var": "npm_config_cache", "value": "{tmp}/npm-cache", "write": true}
+  ]
+}

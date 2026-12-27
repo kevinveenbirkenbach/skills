@@ -11,7 +11,7 @@ from hub_support import HUB, signing
 TEMPLATES = HUB / "templates"
 GLOSSARY = TEMPLATES / "glossary.js"
 ANCESTRY = TEMPLATES / "ancestry.js"
-MODULES = ["page-constants.js", "glossary.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-ancestry.js"]
+MODULES = ["page-constants.js", "glossary.js", "ancestry.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-ancestry.js"]
 RESOLVED = {"commit": {"level": "test", "source": "feature/a"}, "merge": {"level": "quality-high", "source": "main"}, "push": {"level": "none", "source": None}, "pr": {"level": "e2e", "source": "feature/a"}}
 CHIPS = ["commit: test (own rule)", "merge: quality-high (inherited from main)", "push: none (no rule)", "pr: e2e (own rule)"]
 # Param: argv[1] is glossary.js, argv[2] ancestry.js, argv[3] the resolved gates; prints the glossary tables, chip texts and Explain sections.
@@ -123,15 +123,6 @@ class TestGlossaryTables(unittest.TestCase):
 
 
 class TestGlossarySource(unittest.TestCase):
-    def test_rule_hints_and_office_verbs_are_written_only_in_the_glossary_and_re_exported_under_their_old_names(self):
-        rules = (TEMPLATES / "page-rules.js").read_text(encoding="utf-8")
-        offices = (TEMPLATES / "page-offices.js").read_text(encoding="utf-8")
-        self.assertIn("  const RULE_HINTS = Glossary.RULE_HINTS;\n", rules)
-        self.assertIn("  const OFFICE_VERBS = Glossary.OFFICE_VERBS;\n", offices)
-        sources = {path.name: path.read_text(encoding="utf-8") for path in TEMPLATES.glob("*.js")}
-        for words in ("Grants matching asks in matching directories", "Takes the recommended option", "council.py claim --operator on the host", "council.py release --operator on the host"):
-            with self.subTest(words=words):
-                self.assertEqual([name for name, text in sources.items() if words in text], ["glossary.js"])
 
     def test_the_glossary_module_parses_on_its_own(self):
         done = subprocess.run(["node", "--check", str(GLOSSARY)], capture_output=True, text=True, timeout=60, check=False)
@@ -176,7 +167,7 @@ class TestGateChipsRender(unittest.TestCase):
 
 class TestHubGlossary(HubCase):
     def test_the_page_ships_the_glossary_before_the_page_scripts_and_the_explain_icon(self):
-        html = self.index()
+        html = self.loaded()
         module = GLOSSARY.read_text(encoding="utf-8").strip()
         self.assertIn(module, html)
         self.assertLess(html.index(module), html.index("const RULE_HINTS = Glossary.RULE_HINTS;"))

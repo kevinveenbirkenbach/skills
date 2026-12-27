@@ -47,28 +47,28 @@ flowchart TD
 
 ### Button
 
-- [ ] A DOM scan of Home and every view finds the info button exactly on
+- [x] A DOM scan of Home and every view finds the info button exactly on
       the tiles and views whose content holds a `.legend`.
-- [ ] On a tile it is the head button left of Open; in a view it sits next
-      to the star.
-- [ ] A click hides the legend and the chart's height grows; a second click
+- [ ] ~~On a tile it is the head button left of Open; in a view it sits next
+      to the star.~~ superseded by 142 (operator pick 2026-12-09)
+- [x] A click hides the legend and the chart's height grows; a second click
       shows it again.
 
 ### State
 
-- [ ] The state survives a reload and shows in a second browser.
-- [ ] Hiding the legend on the Tokens tile leaves the Tokens view's legend
+- [x] The state survives a reload and shows in a second browser.
+- [x] Hiding the legend on the Tokens tile leaves the Tokens view's legend
       shown, and the reverse.
-- [ ] With the IAM series switched off and the Tokens legend hidden, the
+- [x] With the IAM series switched off and the Tokens legend hidden, the
       chart still leaves IAM out.
-- [ ] The view store refuses an unknown panel key and a non-boolean value
+- [x] The view store refuses an unknown panel key and a non-boolean value
       with a 400.
 
 ### Tests
 
-- [ ] Unit: view store validation and defaults of the legend keys.
-- [ ] Integration: the hub keeps the legend state across a restart from its
+- [x] Unit: view store validation and defaults of the legend keys.
+- [x] Integration: the hub keeps the legend state across a restart from its
       view file.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: the scan, hide and
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the scan, hide and
       show on a tile and in a view, persistence across a reload and a second
       browser; screenshots for the checkpoint.

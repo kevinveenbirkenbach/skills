@@ -49,15 +49,15 @@ flowchart TD
 
 ### Layers
 
-- [ ] With three or more waiting cards, two layers lie behind the top card,
+- [x] With three or more waiting cards, two layers lie behind the top card,
       each the top card's size (within 2 px) with a lower z-index.
-- [ ] Each layer's band starts above the top card's top edge.
-- [ ] The layers have `pointer-events: none` and `aria-hidden="true"`.
-- [ ] With two waiting cards one layer shows; with one card none.
+- [x] Each layer's band starts above the top card's top edge.
+- [x] The layers have `pointer-events: none` and `aria-hidden="true"`.
+- [x] With two waiting cards one layer shows; with one card none.
 
 ### Tests
 
-- [ ] Unit: n/a: layout only.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: layer count, size and band position for 3, 2 and 1 waiting
+- [x] Unit: n/a: layout only.
+- [x] Integration: n/a: no server change.
+- [x] E2E: layer count, size and band position for 3, 2 and 1 waiting
       cards at 1920, 1366 and 390; screenshots.

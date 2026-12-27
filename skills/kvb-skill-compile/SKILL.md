@@ -1,5 +1,7 @@
 ---
 name: kvb-skill-compile
+metadata:
+  cloud: true
 description: >
   Turn deterministic skill steps (fixed command sequences) into tested
   scripts in the skill's own repo.
@@ -10,6 +12,9 @@ sequences, output parsing and filtering, counting, thresholds and arithmetic,
 format checks, sorting and lookups, state bookkeeping. Such steps become
 scripts and their prose shrinks to the call; choosing, explaining and asking
 stay prose. Nothing changes before the operator confirms.
+
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) read
+`${CLAUDE_SKILL_DIR}/cloud.md` first.
 
 ## Step 1: scope and owner
 

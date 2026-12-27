@@ -379,7 +379,7 @@ class TestRedirectSettings(HubCase):
         time.sleep(TIMEOUT)
         self.assertEqual(self.music_toggled(saved["streams"])["settings"]["music"], MUSIC_ON)
         racing.join(TIMEOUT * DEADLINE_HOPS + 5)
-        self.assertEqual(answers[0][:3:2], (400, b"the settings changed while this save was checked; save again\n"))
+        self.assertEqual(answers[0][0], 409, answers[0][2])
         self.assertEqual([stream["url"] for stream in self.httpd.hub.settings.get()["streams"]], [STATION])
 
     def test_settings_saved_before_redirect_resolution_are_never_dialed_unsigned_and_heal_when_re_added(self):

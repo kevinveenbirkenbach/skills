@@ -39,22 +39,22 @@ flowchart TD
 
 ### Diff
 
-- [ ] A commit-tree ask with a resolvable parent and tree shows every changed
+- [x] A commit-tree ask with a resolvable parent and tree shows every changed
       file with its hunks.
-- [ ] The eye toggle hides and shows the diff; it starts open.
-- [ ] An unresolvable tree or parent shows its git error line instead of the
+- [x] The eye toggle hides and shows the diff; it starts open.
+- [x] An unresolvable tree or parent shows its git error line instead of the
       diff.
-- [ ] The preview runs no git command that writes (no `commit-tree`, no
+- [x] The preview runs no git command that writes (no `commit-tree`, no
       `update-ref`).
 
 ### Tests
 
 - Unit:
-  - [ ] Parsing a commit-tree argv yields tree and parent; an argv without
+  - [x] Parsing a commit-tree argv yields tree and parent; an argv without
         `-p` yields none.
 - Integration:
-  - [ ] The runner preview delivers the files of a commit-tree ask in a
+  - [x] The runner preview delivers the files of a commit-tree ask in a
         scratch repository.
 - E2E:
-  - [ ] `tests/e2e/test_commit_tree_diff_e2e.py`: diff shown, toggle, error
+  - [x] `tests/e2e/test_commit_tree_diff_e2e.py`: diff shown, toggle, error
         line, screenshots at 1920, 1366 and 390.

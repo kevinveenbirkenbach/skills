@@ -1,20 +1,31 @@
 #bubbles-toggle[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent); }
 .bubbles { position: fixed; inset: 0; z-index: 20; overflow: hidden; pointer-events: none; }
 .bubbles[hidden] { display: none; }
-.speech-bubble { --scale: 1; --tail: 0px; position: absolute; width: max-content; max-width: min(280px, 72vw); transform: translate(-50%, -100%) scale(var(--scale)); transform-origin: 50% 100%; transition: transform .3s var(--ease), opacity .4s var(--ease); }
+.bubble-orbit { position: absolute; left: 0; top: 0; width: 0; height: 0; }
+.bubble-orbit[hidden] { display: none; }
+.orbit-ring { position: absolute; inset: 0; animation: orbit-sway 8s ease-in-out infinite alternate; }
+.orbit-face { position: absolute; left: var(--x); top: var(--y); width: 26px; height: 26px; margin: -13px 0 0 -13px; padding: 0; border: 0; border-radius: 50%; background: var(--panel); box-shadow: 0 0 0 2px var(--panel); cursor: pointer; pointer-events: auto; transition: opacity .4s var(--ease); }
+.orbit-ring .orbit-face { animation: orbit-sway 8s ease-in-out infinite alternate-reverse; }
+.orbit-face > .avatar-rings, .orbit-face .avatar { width: 100%; height: 100%; }
+.orbit-face[data-front="true"] { box-shadow: 0 0 0 2px var(--accent); }
+.orbit-face:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.orbit-face.leaving { opacity: 0; pointer-events: none; }
+@keyframes orbit-sway { from { transform: rotate(-10deg); } to { transform: rotate(10deg); } }
+.speech-bubble { --tail: 0px; position: absolute; width: max-content; max-width: min(280px, calc(100vw - 16px)); transition: opacity .4s var(--ease); }
+.speech-bubble[data-anchored="false"] { visibility: hidden; }
 .bubbles > .speech-bubble { gap: 2px; padding: 8px 13px; border: 2px solid var(--text); border-radius: 18px; background: var(--panel); }
-.bubbles > .speech-bubble .notice-head { display: none; }
-.speech-bubble::before, .speech-bubble::after { content: ""; position: absolute; top: 100%; left: calc(50% + var(--tail)); border-style: solid; border-color: transparent; }
-.speech-bubble::before { margin-left: -9px; border-width: 12px 9px 0; border-top-color: var(--text); }
-.speech-bubble::after { margin-left: -6px; border-width: 8px 6px 0; border-top-color: var(--panel); }
+.bubbles > .speech-bubble .notice-head { position: absolute; top: 0; right: 0; display: block; }
+.bubbles > .speech-bubble .notice-head > :not(.notice-close) { display: none; }
+.bubbles > .speech-bubble .notice-close { margin: 0; font-size: 11px; }
+.bubbles > .speech-bubble { padding-right: 30px; }
+.speech-bubble::before, .speech-bubble::after { content: ""; position: absolute; bottom: 100%; left: calc(var(--tail) - 2px); border-style: solid; border-color: transparent; }
+.speech-bubble::before { margin-left: -9px; border-width: 0 9px 12px; border-bottom-color: var(--text); }
+.speech-bubble::after { margin-left: -6px; border-width: 0 6px 8px; border-bottom-color: var(--panel); }
 .speech-bubble.leaving { opacity: 0; }
 .speech-bubble[data-state="speaking"]:not(.leaving) { z-index: 1; }
 .bubble-words { display: block; max-height: calc(6 * 1.35em); overflow: hidden; overflow-wrap: anywhere; font: 400 var(--fs-md)/1.35 "Comic Neue", "Comic Sans MS", cursive; scroll-behavior: smooth; }
 .speech-bubble[data-state="waiting"] .bubble-words { letter-spacing: .12em; }
-.bubble-bar { position: absolute; right: 0; bottom: calc(var(--sp-4) + env(safe-area-inset-bottom, 0px)); left: 0; display: flex; flex-wrap: wrap-reverse; justify-content: center; align-items: flex-end; gap: var(--sp-3) var(--sp-4); padding: 0 var(--sp-3); }
-.bubble-bar .speech-bubble { position: relative; transform: scale(var(--scale)); }
-.bubble-bar .speech-bubble::before, .bubble-bar .speech-bubble::after { display: none; }
-@media (prefers-reduced-motion: reduce) {
-  .speech-bubble { transition: opacity .4s var(--ease); }
+:where(.calm) {
+  .orbit-ring, .orbit-ring .orbit-face { animation: none; }
   .bubble-words { scroll-behavior: auto; }
 }

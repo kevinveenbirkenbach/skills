@@ -19,6 +19,8 @@ Args:
         listed task stopped that is open, has no active queue job and no
         register change after <epoch>; print `stopped <task>` or
         `kept <task>: <why>` per task. A second run stops nothing more.
+    audit --since-boot [--worker <name>]: list the running or claimed tasks
+        that started before the host's last boot (requirement: reboot check).
 
 Exit codes:
     0 done, 2 usage error.
@@ -43,15 +45,14 @@ ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
 COUNCIL = ORGANIZE / "council.py"
 TASK = re.compile(r"^[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*$")
 LETTERS = re.compile(r"^(?!.*(.).*\1)[RASCI]+$")
-ORDER = "RASCI"
-WIDE = ("Prio", "WSJF", "Task", "OKR", "Status", "Worker", "Artifacts", "Start", "End", *ORDER)
+WIDE = ("Prio", "WSJF", "Task", "OKR", "Status", "Worker", "Artifacts", "Start", "End", "R", "A", "S", "C", "I")
 COMPACT = ("Prio", "WSJF", "Task", "Status", "Worker", "A")
 SHOWN = 30
 STATUSES = ("queued", "running", "blocked", "done", "stopped")
 ENDED = ("done", "stopped")
 FIELDS = (
     "title", "objective", "description", "prio", "status", "worker", "start", "end", "workdir",
-    "branch", "base",
+    "branch", "base", "kind", "repo",
 )
 TEXT_FIELDS = ("title", "objective", "description", "worker", "workdir", "branch", "base")
 LIST_FIELDS = {"tools": "tool", "after": "after", "refs": "ref"}
@@ -59,6 +60,12 @@ ARTIFACT = re.compile(r"^[a-z]+:\S")
 FIBONACCI = (1, 2, 3, 5, 8, 13, 21, 34, 55, 89)
 OPERATOR = "Operator"
 RECORDS = ("hotfix/", "operator/")
+UNASSIGNED = "Unassigned"
+SESSION = " session"
+NOTE = re.compile(r"(\S.*?)\s+\([^()]*\)")
+PARENT = re.compile(r"\bfor\s+(\S.*)$")
+SESSION_OF = re.compile(r"session\s+[0-9a-f]{6,}(?:\s*\((.+)\))?", re.IGNORECASE)
+SESSION_ID = re.compile(r"[A-Za-z0-9_-]{1,128}")
 
 
 def fail(message: str) -> None:
@@ -83,10 +90,6 @@ def stamp(value: str = "now") -> str:
     return parsed.astimezone(datetime.UTC).isoformat(timespec="seconds")
 
 
-def letters_of(*parts: str) -> str:
-    return "".join(letter for letter in ORDER if any(letter in part for part in parts))
-
-
 def script(name: str, path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(name, path)
     loaded = importlib.util.module_from_spec(spec)
@@ -95,6 +98,8 @@ def script(name: str, path: Path) -> ModuleType:
 
 
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
+CORE = Path(__file__).resolve().parent / "core"
+setoptions, registerfile, staffing = (script(f"kvb_rasci_{part}", CORE / f"{part}.py") for part in ("setoptions", "registerfile", "staffing"))
 ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
 DB = ROOT / "rasci.json"
 ARCHIVE = ROOT / "rasci-archive.json"
@@ -102,6 +107,8 @@ ARCHIVE_AFTER = datetime.timedelta(days=7)
 LOCK = ROOT / "rasci.lock"
 AGENT_ORDER = ROOT / "agent-order.json"
 QUEUE = ROOT / "queue.json"
+STAT = Path("/proc/stat")
+AUDITED = ("running", "claimed", "stale")
 
 
 def load(path: Path = DB) -> dict[str, dict]:
@@ -144,37 +151,43 @@ def database(revive: str | None = None) -> Iterator[dict[str, dict]]:
             held.enter_context(nofollow.locked(ROOT, LOCK, FILE_MODE, None))
         except OSError as error:
             fail(f"cannot lock {LOCK}: {error.strerror}")
-        tasks = load()
-        archive = load(ARCHIVE)
+        tasks, archive = load(), load(ARCHIVE)
+        stored = set(tasks) if DB.exists() else None
         if revive in archive and revive not in tasks:
             tasks[revive] = archive[revive]
         before = {task: json.dumps(row, sort_keys=True) for task, row in tasks.items()}
         yield tasks
         now = stamp()
-        for task, row in tasks.items():
-            if before.get(task) != json.dumps(row, sort_keys=True):
-                row["updated"] = now
-        store(tasks, archive, revive if revive in archive and revive not in tasks else None, now)
+        changed = registerfile.stamped(tasks, before, now) or set(tasks) != stored
+        store(tasks, archive, revive if revive in archive and revive not in tasks else None, now, changed)
 
 
-def store(tasks: dict[str, dict], archive: dict[str, dict], removed: str | None, now: str) -> None:
+def store(tasks: dict[str, dict], archive: dict[str, dict], removed: str | None, now: str, changed: bool) -> None:
     """Args:
         tasks: the register after the command.
         archive: the archive as loaded.
         removed: an archived task the command removed, None when none.
         now: the stamp of the write.
+        changed: False keeps the register file unless a row aged out.
     """
     moment = datetime.datetime.fromisoformat(now)
     old = {task: row for task, row in tasks.items() if aged(row, moment)}
     if old or removed:
-        kept = {task: row for task, row in archive.items() if task != removed}
-        nofollow.replace(ROOT, ARCHIVE, json.dumps({**kept, **old}, indent=1, sort_keys=True), FILE_MODE)
-    live = {task: row for task, row in tasks.items() if task not in old}
-    nofollow.replace(ROOT, DB, json.dumps(live, indent=1, sort_keys=True), FILE_MODE)
+        nofollow.replace(ROOT, ARCHIVE, json.dumps({**registerfile.without(archive, (removed,)), **old}, indent=1, sort_keys=True), FILE_MODE)
+    if old or changed:
+        nofollow.replace(ROOT, DB, json.dumps(registerfile.without(tasks, old), indent=1, sort_keys=True), FILE_MODE)
 
 
 def open_results(entry: dict) -> int:
     return sum(not kr["met"] for kr in entry.get("key_results", []))
+
+
+def fresh_row() -> dict:
+    """Returns:
+        The row of a task new to the register: no roles, and created, the
+        entering time of its flow record (requirement 333).
+    """
+    return {"roles": {}, "created": stamp()}
 
 
 def apply_status(entry: dict, status: str) -> None:
@@ -203,7 +216,7 @@ def track(task: str, holder: str, status: str, *, description: str | None = None
       branch: the checked-out branch there, kept unless one is recorded.
     """
     with database(task) as tasks:
-        entry = tasks.setdefault(task, {"roles": {}})
+        entry = tasks.setdefault(task, fresh_row())
         roles = entry.setdefault("roles", {})
         if previous and previous != holder:
             left = roles.pop(previous, "").replace("R", "").replace("A", "")
@@ -220,8 +233,9 @@ def track(task: str, holder: str, status: str, *, description: str | None = None
         if status in ENDED or entry.get("status") in (None, "queued", *ENDED):
             apply_status(entry, status)
         if status not in ENDED:
+            unpin(entry, holder)
             accountable = any("A" in v for p, v in roles.items() if p != holder)
-            roles[holder] = letters_of(roles.get(holder, ""), "R" if accountable else "RA")
+            roles[holder] = staffing.letters_of(roles.get(holder, ""), "R" if accountable else "RA")
 
 
 def council_module() -> ModuleType | None:
@@ -324,25 +338,93 @@ def check_after(tasks: dict[str, dict], task: str, after: list[str]) -> None:
             fail(f"{task}: --after {other} is no task of the register")
 
 
-def agent_order() -> list[str]:
+def order_file() -> dict:
     try:
         data = json.loads(nofollow.read_text(ROOT, AGENT_ORDER))
     except (OSError, ValueError, RecursionError):
-        return []
-    names = data.get("agents") if isinstance(data, dict) else None
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def agent_order() -> list[str]:
+    names = order_file().get("agents")
     if not isinstance(names, list) or not all(isinstance(name, str) for name in names):
         return []
     return names
 
 
+def order_sessions() -> dict[str, str]:
+    """Returns:
+        The session id agent-order.json keeps beside each name (379).
+    """
+    sessions = order_file().get("sessions")
+    return {name: sid for name, sid in sessions.items() if isinstance(name, str) and isinstance(sid, str) and SESSION_ID.fullmatch(sid)} if isinstance(sessions, dict) else {}
+
+
+def subagent(name: str) -> bool:
+    return name.lower().startswith("subagent")
+
+
+def plain_agent(text: str) -> str:
+    noted = NOTE.fullmatch(text)
+    if noted and not subagent(text):
+        text = noted.group(1)
+    return text[: -len(SESSION)].strip() if text.lower().endswith(SESSION) else text
+
+
+def canonical_agent(worker: object, known: set[str]) -> str:
+    """Exception: a copy of the orchestrator's council.canonical_agent();
+    tests/test_rasci.py keeps both in step.
+
+    Args:
+        worker: a register worker, free text such as "Main (session af1817ec)".
+        known: the agent names known for sure: office holders, the stored
+            agent order.
+
+    Returns:
+        The one agent the text stands for; UNASSIGNED when it names none.
+    """
+    text = worker.split(";", 1)[0].strip() if isinstance(worker, str) else ""
+    parts = [part.strip() for part in text.split(" + ")]
+    text = next((part for part in parts if not subagent(part)), parts[0])
+    session = SESSION_OF.fullmatch(text)
+    if subagent(text) or session:
+        parent = session.group(1) if session else next(iter(PARENT.findall(text)), None)
+        named = canonical_agent(parent, known) if parent else UNASSIGNED
+        return named if named in known else UNASSIGNED
+    noted = NOTE.fullmatch(text)
+    candidates = [text, noted.group(1) if noted else text, plain_agent(text)]
+    found = next((name for name in candidates if name in known), candidates[-1])
+    return found if found and found != "-" else UNASSIGNED
+
+
+def canonical_agents(workers: list[str], known: list[str]) -> dict[str, str]:
+    """Returns:
+        canonical_agent() of each worker, its subagents and sessions resolved
+        against known and the agents the other workers name directly.
+    """
+    listed = list(dict.fromkeys(workers))
+    sure = set(known)
+    first = {worker: canonical_agent(worker, sure) for worker in listed}
+    names = {*sure, *(name for name in first.values() if name != UNASSIGNED)}
+    return {worker: canonical_agent(worker, names) for worker in listed}
+
+
+def worker_agents(rows: dict[str, dict], known: list[str]) -> dict[str, str]:
+    return canonical_agents([row["worker"] for row in rows.values() if isinstance(row.get("worker"), str)], known)
+
+
 def ranked(rows: dict[str, dict]) -> list[str]:
-    order = {name: index for index, name in enumerate(agent_order())}
+    stored = agent_order()
+    order = {name: index for index, name in enumerate(name for name in stored if name != UNASSIGNED)}
+    agents = worker_agents(rows, stored)
 
     def key(task: str) -> tuple:
         row = rows[task]
         score = wsjf(row)
         pinned = row.get("prio")
-        agent = order.get(row.get("worker"), len(order))
+        worker = row.get("worker")
+        agent = order.get(agents[worker], len(order)) if isinstance(worker, str) else len(order)
         return (agent, pinned is None, pinned or 0, score is None, -(score[2] if score else 0), task)
 
     placed: list[str] = []
@@ -360,40 +442,146 @@ def ranked(rows: dict[str, dict]) -> list[str]:
     return placed
 
 
-def by_agent(rows: dict[str, dict]) -> dict[str, list[str]]:
+def by_agent(rows: dict[str, dict], known: list[str]) -> dict[str, list[str]]:
+    canonical = worker_agents(rows, known)
     agents: dict[str, list[str]] = {}
     for task in ranked(rows):
-        agents.setdefault(rows[task].get("worker") or "-", []).append(task)
+        worker = rows[task].get("worker")
+        agents.setdefault(canonical[worker] if isinstance(worker, str) else UNASSIGNED, []).append(task)
     return agents
 
 
 def agents_ranked(rows: dict[str, dict]) -> dict[str, list[str]]:
-    tasks = by_agent(rows)
-    for holder in office_holders():
+    """Returns:
+        The tasks of each agent, one entry per canonical_agent(): the stored
+        agent order first, then by register rank, then the office holders
+        without a task, UNASSIGNED last whatever the stored order says.
+    """
+    stored, holders = agent_order(), office_holders()
+    tasks = by_agent(rows, [*stored, *holders])
+    for holder in holders:
         tasks.setdefault(holder, [])
-    listed = [name for name in agent_order() if name in tasks]
-    return {name: tasks[name] for name in [*listed, *(name for name in tasks if name not in listed)]}
+    listed = [name for name in stored if name in tasks and name != UNASSIGNED]
+    rest = [name for name in tasks if name not in listed and name != UNASSIGNED]
+    return {name: tasks[name] for name in [*listed, *rest, *([UNASSIGNED] if UNASSIGNED in tasks else [])]}
 
 
-def store_order(text: str) -> int:
+def kept_order(names: list[str], stored: list[str]) -> list[str]:
+    """Returns:
+        names with every stored agent they leave out kept: each right behind
+        the nearest agent it followed in stored, or first when none, so an
+        agent without a task or an office today gets its place back when it
+        returns.
+    """
+    order = list(names)
+    for index, name in enumerate(stored):
+        if name not in order:
+            before = next((other for other in reversed(stored[:index]) if other in order), None)
+            order.insert(0 if before is None else order.index(before) + 1, name)
+    return order
+
+
+def store_order(text: str, pins_text: str | None = None) -> int:
+    """Args:
+        text: the agents in their new order, comma separated.
+        pins_text: the hub's JSON object of the given names to the session
+            each now stands for (379); a pinned name counts as known, and
+            its pin replaces the one stored, so a stored name another
+            session took gives its place to that session.
+    """
     names = [name.strip() for name in text.split(",") if name.strip()]
+    given_pins = parsed_pins(pins_text, "agents order --pins") if pins_text is not None else {}
+    stored = agent_order()
     known = agents_ranked(merged(include_done=False))
-    unknown = [name for name in names if name not in known]
+    unknown = [name for name in names if name not in known and name not in stored and name not in given_pins]
     if not names or unknown or len(set(names)) != len(names):
         fail(f"agents order needs distinct agents from `agents`; unknown: {', '.join(unknown) or '-'}")
     try:
         ROOT.mkdir(parents=True, exist_ok=True)
         with nofollow.locked(ROOT, LOCK, FILE_MODE, None):
-            nofollow.replace(ROOT, AGENT_ORDER, json.dumps({"agents": names, "set": stamp()}, indent=1), FILE_MODE)
+            sessions = {**order_sessions(), **{name: sid for name, sid in given_pins.items() if name in names}}
+            given = {sessions[name] for name in names if name in sessions}
+            kept = kept_order(names, [name for name in agent_order() if name in names or sessions.get(name) not in given])
+            pins = {name: sessions[name] for name in kept if name in sessions}
+            nofollow.replace(ROOT, AGENT_ORDER, json.dumps({"agents": kept, "set": stamp(), **({"sessions": pins} if pins else {})}, indent=1), FILE_MODE)
     except OSError as error:
         fail(f"agents order cannot write {AGENT_ORDER}: {error.strerror or error}")
     print(f"agent order: {', '.join(names)}; the others follow by register rank; task --prio pins unchanged")
     return 0
 
 
+def pinnable(name: str) -> bool:
+    return bool(name) and name not in (OPERATOR, UNASSIGNED, "-") and not subagent(name)
+
+
+def parsed_pins(text: str, usage: str) -> dict[str, str]:
+    """Returns:
+        text as a JSON object of agent names to session ids; fails on any
+        other value, the operator, UNASSIGNED, "-" and subagents included.
+    """
+    try:
+        pins = json.loads(text)
+    except (ValueError, RecursionError):
+        pins = None
+    if not isinstance(pins, dict) or not all(isinstance(name, str) and pinnable(name) and isinstance(sid, str) and SESSION_ID.fullmatch(sid) for name, sid in pins.items()):
+        fail(f"{usage} needs a JSON object of agent names to session ids")
+    return pins
+
+
+def unpin(entry: dict, name: str) -> None:
+    """Drops the session id kept beside name in a row (379): an assignment
+    that sets name means its holder now, whom the hub pins anew.
+    """
+    sessions = entry.get("sessions")
+    if isinstance(sessions, dict):
+        sessions.pop(name, None)
+        if not sessions:
+            entry.pop("sessions")
+
+
+def store_pins(text: str) -> int:
+    """Args:
+        text: a JSON object of names to the session ids the hub resolved
+            them to (379).
+
+    Writes each session id beside its name once: into the sessions of
+    agent-order.json and of every open register row whose worker or party
+    is that name; an ended row keeps the name of its holder then, a name
+    that has one keeps it, and no row's change time moves.
+    """
+    pins = parsed_pins(text, "agents pin")
+    pinned = 0
+    try:
+        ROOT.mkdir(parents=True, exist_ok=True)
+        with nofollow.locked(ROOT, LOCK, FILE_MODE, None):
+            tasks = load()
+            for row in tasks.values():
+                if row.get("status") in ENDED:
+                    continue
+                own = row.get("sessions") if isinstance(row.get("sessions"), dict) else {}
+                names = [row.get("worker"), *(row.get("roles") if isinstance(row.get("roles"), dict) else {})]
+                fresh = {name: pins[name] for name in names if isinstance(name, str) and name in pins and name not in own}
+                if fresh:
+                    row["sessions"] = {**own, **fresh}
+                    pinned += len(fresh)
+            if pinned:
+                nofollow.replace(ROOT, DB, json.dumps(tasks, indent=1, sort_keys=True), FILE_MODE)
+            data, sessions = order_file(), order_sessions()
+            fresh = {name: pins[name] for name in agent_order() if name in pins and name not in sessions}
+            if fresh:
+                nofollow.replace(ROOT, AGENT_ORDER, json.dumps({**data, "sessions": {**sessions, **fresh}}, indent=1), FILE_MODE)
+                pinned += len(fresh)
+    except OSError as error:
+        fail(f"agents pin cannot write: {error.strerror or error}")
+    print(f"pinned {pinned}")
+    return 0
+
+
 def cmd_agents(args: argparse.Namespace) -> int:
     if args.action == "order":
-        return store_order(args.agents)
+        return store_order(args.agents, args.pins)
+    if args.action == "pin":
+        return store_pins(args.pins)
     for rank, (agent, tasks) in enumerate(agents_ranked(merged(include_done=False)).items(), 1):
         print(f"{rank}\t{agent}\t{len(tasks)}\t{', '.join(tasks) or '-'}")
     return 0
@@ -431,30 +619,45 @@ def gaps(task: str, row: dict) -> list[str]:
     return found
 
 
+def staff(entry: dict) -> None:
+    """Args:
+        entry: a row being set; R and A go to the agent its worker stands
+            for where nobody holds the letter, so the register fills itself.
+    """
+    roles = entry.setdefault("roles", {})
+    if entry.get("worker") and staffing.vacant(roles):
+        agent = canonical_agent(entry["worker"], {*agent_order(), *office_holders()})
+        if agent != UNASSIGNED:
+            entry["roles"] = staffing.filled(roles, agent)
+
+
 def cmd_set(args: argparse.Namespace) -> int:
     check_task(args.task)
     if args.prio is not None and args.prio < 1:
         fail("--prio must be 1 or higher")
     if args.unpin and args.prio is not None:
         fail("--unpin removes the pin; it cannot go with --prio")
-    times = {f: stamp(getattr(args, f)) for f in ("start", "end") if getattr(args, f)}
     for ref in (*args.artifact, *args.drop_artifact):
         if not ARTIFACT.match(ref):
             fail(f"invalid artifact {ref!r}; use <kind>:<ref>, e.g. image:<name>:<tag>")
     with database(args.task) as tasks:
         check_after(tasks, args.task, args.after)
-        entry = tasks.setdefault(args.task, {"roles": {}})
+        entry = tasks.setdefault(args.task, fresh_row())
         if args.status == "done" and open_results(entry):
             fail(f"{args.task}: {open_results(entry)} key result(s) open; mark them met or set stopped")
-        for field in (*TEXT_FIELDS, "prio"):
+        if args.status == "stopped" and registerfile.running(entry):
+            fail(f"{args.task} {registerfile.running(entry)}; a status does not end it, stop it where it runs")
+        for field in (*TEXT_FIELDS, "prio", "kind", "repo"):
             value = getattr(args, field)
             if value is not None:
                 entry[field] = value
+        if args.worker is not None:
+            unpin(entry, args.worker)
         if args.unpin:
             entry.pop("prio", None)
         if args.status:
             apply_status(entry, args.status)
-        entry.update(times)
+        entry.update({f: stamp(getattr(args, f)) for f in ("start", "end") if getattr(args, f)})
         for field, flag in LIST_FIELDS.items():
             drop = getattr(args, f"drop_{flag}")
             items = [i for i in entry.get(field, []) if i not in drop]
@@ -465,18 +668,14 @@ def cmd_set(args: argparse.Namespace) -> int:
                 entry.pop(field, None)
         if args.after and follows(tasks, args.task, args.task):
             fail(f"{args.task}: --after {', '.join(args.after)} closes a cycle; drop one with --drop-after")
-        recorded = [a["ref"] for a in entry.get("artifacts", [])]
+        recorded = registerfile.refs(entry)
         absent = [ref for ref in dict.fromkeys(args.drop_artifact) if ref not in recorded]
         if absent:
             print(f"{args.task}: {', '.join(absent)} not recorded, nothing to drop; recorded: {', '.join(recorded) or 'none'}", file=sys.stderr)
-        kept = [a for a in entry.get("artifacts", []) if a["ref"] not in args.drop_artifact]
-        known = {a["ref"] for a in kept}
-        kept += [{"ref": r, "added": stamp()} for r in dict.fromkeys(args.artifact) if r not in known]
-        if kept:
-            entry["artifacts"] = kept
-        else:
-            entry.pop("artifacts", None)
+        registerfile.record(entry, args.artifact, args.drop_artifact, stamp())
+        staff(entry)
     print(f"set {args.task}")
+    sys.stderr.writelines(f"gap: {gap}\n" for gap in gaps(args.task, {"status": "queued", **entry}))
     return 0
 
 
@@ -486,11 +685,9 @@ def cmd_role(args: argparse.Namespace) -> int:
     if letters != "-" and not LETTERS.match(letters):
         fail("letters must be distinct ones of R, A, S, C, I, or - to clear")
     with database(args.task) as tasks:
-        roles = tasks.setdefault(args.task, {"roles": {}}).setdefault("roles", {})
-        if letters == "-":
-            roles.pop(args.party, None)
-        else:
-            roles[args.party] = letters_of(letters)
+        entry = tasks.setdefault(args.task, fresh_row())
+        unpin(entry, args.party)
+        entry["roles"] = staffing.moved(entry.setdefault("roles", {}), args.party, letters.strip("-"))
     print(f"{args.task}: {args.party} {letters}")
     return 0
 
@@ -498,7 +695,7 @@ def cmd_role(args: argparse.Namespace) -> int:
 def cmd_kr(args: argparse.Namespace) -> int:
     check_task(args.task)
     with database(args.task) as tasks:
-        entry = tasks.setdefault(args.task, {"roles": {}})
+        entry = tasks.setdefault(args.task, fresh_row())
         results = entry.setdefault("key_results", [])
         if args.action == "add":
             if all(kr["text"] != args.value for kr in results):
@@ -555,7 +752,7 @@ def cmd_estimate(args: argparse.Namespace) -> int:
             if getattr(args, name) not in FIBONACCI:
                 fail(f"--{name} must be one of {', '.join(map(str, FIBONACCI))}")
     with database(args.task) as tasks:
-        entry = tasks.setdefault(args.task, {"roles": {}})
+        entry = tasks.setdefault(args.task, fresh_row())
         estimates = entry.setdefault("estimates", {})
         if args.drop:
             estimates.pop(args.party, None)
@@ -604,6 +801,45 @@ def cmd_artifacts(args: argparse.Namespace) -> int:
         recorded = [(a["ref"], a["added"]) for a in row.get("artifacts", [])]
         for ref, added in (*places, *recorded):
             print(f"{row['status']}\t{task}\t{row.get('worker') or '-'}\t{ref}\t{when(added)}")
+    return 0
+
+
+def boot_time(stat: str) -> float | None:
+    found = re.search(r"^btime (\d+)$", stat, re.MULTILINE)
+    return float(found.group(1)) if found else None
+
+
+def started_before(row: dict, boot: float) -> bool:
+    try:
+        start = datetime.datetime.fromisoformat(row["start"])
+    except (KeyError, TypeError, ValueError):
+        return True
+    return start.tzinfo is None or start.timestamp() < boot
+
+
+def cmd_audit(args: argparse.Namespace) -> int:
+    """Returns:
+        0 once it printed `<status><TAB><task><TAB><worker><TAB>started <when>`
+        for every AUDITED register task or claim (worker containing
+        --worker) that started before the host's boot (/proc/stat btime), a
+        missing start counting as before, or `audit: nothing started before
+        the boot` for none.
+    """
+    try:
+        boot = boot_time(STAT.read_text(encoding="utf-8"))
+    except OSError as error:
+        fail(f"{STAT}: {error.strerror}")
+    if boot is None:
+        fail(f"{STAT} names no btime")
+    found = [
+        (task, row) for task, row in sorted(merged(False).items())
+        if not task.startswith(RECORDS) and row["status"] in AUDITED and started_before(row, boot)
+        and (not args.worker or args.worker in (row.get("worker") or ""))
+    ]
+    for task, row in found:
+        print(f"{row['status']}\t{task}\t{row.get('worker') or '-'}\tstarted {when(row.get('start'))}")
+    if not found:
+        print("audit: nothing started before the boot")
     return 0
 
 
@@ -705,18 +941,18 @@ def wide(task: str, row: dict) -> list[object]:
     return [
         cell(title, 50),
         okr(row),
-        row["status"],
+        registerfile.shown(row),
         cell(row.get("worker") or "-", 30),
         len(row.get("artifacts", [])) or "-",
         when(row.get("start")),
         when(row.get("end")),
-        *(holders(row, letter, 30) for letter in ORDER),
+        *(holders(row, letter, 30) for letter in staffing.ORDER),
     ]
 
 
 def compact(task: str, row: dict) -> list[object]:
     title = cell(f"{task}: {row['title']}", max(40, len(task) + 1)) if row.get("title") else task
-    return [title, row["status"], cell(row.get("worker") or "-", 24), holders(row, "A", 24)]
+    return [title, registerfile.shown(row), cell(row.get("worker") or "-", 24), holders(row, "A", 24)]
 
 
 def cmd_show(args: argparse.Namespace) -> int:
@@ -748,17 +984,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    p = sub.add_parser("set")
-    p.add_argument("task")
-    for field in (*TEXT_FIELDS, "start", "end"):
-        p.add_argument(f"--{field}")
-    p.add_argument("--prio", type=int)
-    p.add_argument("--unpin", action="store_true")
-    for flag in (*LIST_FIELDS.values(), "artifact"):
-        p.add_argument(f"--{flag}", action="append", default=[])
-        p.add_argument(f"--drop-{flag}", action="append", default=[])
-    p.add_argument("--status", choices=STATUSES)
-    p.set_defaults(func=cmd_set)
+    setoptions.set_parser(sub.add_parser("set"), TEXT_FIELDS, (*LIST_FIELDS.values(), "artifact"), STATUSES).set_defaults(func=cmd_set)
     p = sub.add_parser("estimate")
     p.add_argument("task")
     p.add_argument("party")
@@ -797,11 +1023,18 @@ def main() -> int:
     p.add_argument("--task")
     p.add_argument("--worker")
     p.set_defaults(func=cmd_artifacts)
+    p = sub.add_parser("audit")
+    p.add_argument("--since-boot", action="store_true", required=True)
+    p.add_argument("--worker")
+    p.set_defaults(func=cmd_audit)
     sub.add_parser("tools").set_defaults(func=cmd_tools)
     p = sub.add_parser("agents")
     p.set_defaults(func=cmd_agents)
-    order = p.add_subparsers(dest="action").add_parser("order")
-    order.add_argument("agents")
+    actions = p.add_subparsers(dest="action")
+    ordering = actions.add_parser("order")
+    ordering.add_argument("agents")
+    ordering.add_argument("--pins")
+    actions.add_parser("pin").add_argument("pins")
     p = sub.add_parser("order")
     p.add_argument("agents")
     p.set_defaults(func=cmd_order)

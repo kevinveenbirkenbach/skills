@@ -92,7 +92,7 @@ class Cleaning:
             if entry in locked and entry not in known:
                 raise ToolError(f"delete blocked: {scan.get('delete_reason') or 'delete_ready is false'}")
             if entry not in known:
-                raise ToolError(f"{entry.get('branch')!s:.200} in {entry.get('repository')!s:.200} is no merged-clean branch without skip reason that the --local dry run deletes at that tip")
+                raise ToolError(f"{entry.get('branch')!s:.200} in {entry.get('repository')!s:.200} is no merged-clean branch without skip reason that the --local dry run removes at that tip")
             if entry in chosen:
                 raise ToolError("items must be distinct")
             chosen.append(entry)
@@ -118,7 +118,7 @@ class Cleaning:
             when running it.
         """
         expect(decode(body), ())
-        done = self.scripts.run(OPERATOR_SCRIPT, ["add", TOKEN_ROW, "--dir", "/", "--command", TOKEN_COMMAND, "--reason", TOKEN_REASON, "--check", "manual", "--session", TOKEN_ADDER])
+        done = self.scripts.run(OPERATOR_SCRIPT, ["add", TOKEN_ROW, "--dir", "/", "--command", TOKEN_COMMAND, "--reason", TOKEN_REASON, "--check", "manual", "--session", TOKEN_ADDER, "--cli"])
         if done["code"] != 0:
             raise ToolError(f"operator.py add failed ({done['code']}): {done['stderr'].strip()[-500:]}")
         return {"task": f"{OPERATOR}{TOKEN_ROW}", "status": "queued"}

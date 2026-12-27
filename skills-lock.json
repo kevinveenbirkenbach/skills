@@ -171,6 +171,7 @@
     "motion-designer": {
       "commit": "fc490a433b8803ba27b4431db1e7a96eba023b4f",
       "computedHash": "784c6305af1da28bd58fbfc6bb7c1c77df7f5186b3940adb068621a623d2a51b",
+      "installMode": "copy",
       "skillPath": "skills/motion-designer/SKILL.md",
       "source": "infinito-nexus/motion-presenter",
       "sourceType": "github"
@@ -178,6 +179,7 @@
     "motion-presenter": {
       "commit": "fc490a433b8803ba27b4431db1e7a96eba023b4f",
       "computedHash": "60d626975b90b7fb55e9bd4630b3d222556589a1383ea6a98cac678c06107ebb",
+      "installMode": "copy",
       "skillPath": "skills/motion-presenter/SKILL.md",
       "source": "infinito-nexus/motion-presenter",
       "sourceType": "github"

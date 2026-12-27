@@ -46,6 +46,7 @@ BROKEN = {
     "missing metric": {metric: levels for metric, levels in BALANCED.items() if metric != "psi"},
     "extra metric": {**copy.deepcopy(BALANCED), "gpu": {"lower": 1, "upper": 2, "stop": 3, "mayday": 4}},
     "no object": [1, 2, 3],
+    "above 2^53": changed(BALANCED, "disk", "stop", {"value": 1e16, "unit": "GB"}),
 }
 PROBE = """
 const L = require(process.argv[1]);
@@ -281,11 +282,11 @@ class TestHubLimits(HubCase):
         return json.loads(body)
 
     def request(self, limits: object) -> tuple[int, bytes]:
-        status, _, body = self.post_json("/api/limits/sign", {"limits": limits}, self.guard(self.host))
+        status, _, body = self.post_json("/api/limits/sign", {"limits": limits, "base": self.view()["base"]}, self.guard(self.host))
         return status, body
 
     def save(self, limits: object, proof: object) -> tuple[int, bytes]:
-        status, _, body = self.post_json("/api/limits", {"limits": limits, "proof": proof}, self.guard(self.host))
+        status, _, body = self.post_json("/api/limits", {"limits": limits, "base": self.view()["base"], "proof": proof}, self.guard(self.host))
         return status, body
 
     def test_the_view_names_the_profiles_the_levels_and_no_limits_without_a_file(self):
@@ -477,9 +478,12 @@ class TestHubLimits(HubCase):
     def test_the_routes_take_only_their_fields_and_the_page_guard(self):
         self.assertEqual(self.post_json("/api/limits", {"limits": CALM, "proof": None}, {"Host": self.host})[0], 403)
         self.assertEqual(self.save(CALM, None)[0], 400)
-        status, _, body = self.post_json("/api/limits", {"limits": CALM}, self.guard(self.host))
+        status, _, body = self.post_json("/api/limits", {"limits": CALM, "base": None}, self.guard(self.host))
         self.assertEqual((status, body), (400, b"missing argument proof\n"))
-        status, _, body = self.post_json("/api/limits/sign", {"limits": CALM, "extra": 1}, self.guard(self.host))
+        self.write_council({"limits.json": CALM})
+        unbased = self.post_json("/api/limits", {"limits": CALM, "proof": None}, self.guard(self.host))[0]
+        self.assertEqual((unbased, self.save(CALM, None)[0]), (400, 200))
+        status, _, body = self.post_json("/api/limits/sign", {"limits": CALM, "base": None, "extra": 1}, self.guard(self.host))
         self.assertEqual((status, body), (400, b"unknown argument extra\n"))
 
 

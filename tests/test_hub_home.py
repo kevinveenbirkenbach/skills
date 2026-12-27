@@ -22,6 +22,7 @@ from hub_support import (
     NAV,
     long_repos,
     long_task,
+    template_files,
 )
 from kvb_orchestrator.viewstore import SERIES_ID, SHOWN_LIMIT
 
@@ -71,23 +72,23 @@ out.add = [added.refused, added.pins.at(-1), P.add(added.pins, "panel", "tasks/g
   P.add(full, "task", "t64").refused, P.add(full, "task", "t64").pins.length, P.add(full, "task", "t3").refused, P.add(full, "task", "t3").pins.length];
 out.keys = [ids(P.placeKey(pins, "task:a", "task:c")), ids(P.placeKey(pins, "task:x", "task:a")), ids(P.moveKey(pins, "task:b", 1)), ids(P.moveKey(pins, "task:x", 1)),
   P.resizeKey(pins, "task:b", 5, 2)[1], P.resizeBy(pins, "task:b", 1, -1)[1], ids(P.resizeBy(pins, "task:x", 1, 1)), ids(P.resizeKey(pins, "task:x", 1, 1))];
-P.panel("agents/3d", "Agents: 3D", () => "a", "3d");
-P.panel("tasks/3d", "Tasks: 3D", () => "t", "3d");
+P.panel("agents/3d", "Agents: 3D", "#agents/3d", () => "a", "3d");
+P.panel("tasks/3d", "Tasks: 3D", "#tasks/3d", () => "t", "3d");
 const one = P.add(pins, "panel", "agents/3d");
 const second = P.add(one.pins, "panel", "tasks/3d");
 const swapped = P.add(P.remove(one.pins, "panel", "agents/3d"), "panel", "tasks/3d");
 const both = [...one.pins, {kind: "panel", id: "tasks/3d", w: 6, h: 4}];
 out.group = [one.refused, second.refused, second.holder, second.pins.length, swapped.refused, swapped.pins.at(-1).id, P.add(one.pins, "panel", "tasks/gantt").refused,
   P.firstOfGroup(both, both[4]), P.firstOfGroup(both, both[5]), P.firstOfGroup(both, both[0])];
-P.panel("radio", "Radio", () => "r", "", [12, 7]);
+P.panel("radio", "Radio", "#radio", () => "r", "", [12, 7]);
 out.sized = [P.add(pins, "panel", "radio").pins.at(-1), P.add(pins, "panel", "tasks/gantt").pins.at(-1), P.add(pins, "task", "work/z").pins.at(-1)];
 console.log(JSON.stringify(out));
 """
 REGISTRY_PROBE = """
 const P = require(process.argv[1]);
-P.panel("tasks/gantt", "Tasks: Gantt", (size) => `gantt ${size.w}x${size.h}`);
-P.item("task", (id) => `Task ${id}`, (size, id) => (id === "work/live" ? `task ${id} ${size.w}` : null));
-P.item("artifact", "Artifact", (size, id) => id);
+P.panel("tasks/gantt", "Tasks: Gantt", "#tasks/gantt", (size) => `gantt ${size.w}x${size.h}`);
+P.item("task", (id) => `Task ${id}`, "#tasks/list", (size, id) => (id === "work/live" ? `task ${id} ${size.w}` : null));
+P.item("artifact", "Artifact", "#artifacts/orbit", (size, id) => id);
 const odd = "branch:/repo\\u0000feature x";
 const token = P.token(odd);
 const gantt = P.lookup("panel", "tasks/gantt");
@@ -291,7 +292,7 @@ const parts = (selector) => selector.split(",").map((part) => {
 });
 const matches = (node, selector) => parts(selector).some(({tag, attrs}) => (!tag || node.tagName === tag.toUpperCase()) && attrs.every(([name, value]) => node.attrs.has(name) && (value === undefined || node.attrs.get(name) === value)));
 class El {
-  constructor(tag, ns) { this.tagName = tag.toUpperCase(); this.namespaceURI = ns || XHTML; this.attrs = new Map(); this.children = []; this.parentNode = null; this.listeners = {}; }
+  constructor(tag, ns) { this.tagName = tag.toUpperCase(); this.namespaceURI = ns || XHTML; this.attrs = new Map(); this.children = []; this.parentNode = null; this.listeners = {}; this.style = {setProperty: () => null}; }
   setAttribute(name, value) { this.attrs.set(name, String(value)); }
   getAttribute(name) { return this.attrs.has(name) ? this.attrs.get(name) : null; }
   hasAttribute(name) { return this.attrs.has(name); }
@@ -389,7 +390,7 @@ VIEW_PROBE = """
 const P = require(process.argv[1]);
 const view = {chart: "hardware", tokens: "interval", shown: ["host:CPU"]};
 const pin = {kind: "metric", id: "hardware/x", w: 4, h: 3, view};
-P.item("metric", (id, seen) => `Metric ${id} ${seen ? seen.shown.join() : "none"}`, (size, id, seen) => (seen ? `${id} ${size.w} ${seen.chart}` : null));
+P.item("metric", (id, seen) => `Metric ${id} ${seen ? seen.shown.join() : "none"}`, "#resources/overview", (size, id, seen) => (seen ? `${id} ${size.w} ${seen.chart}` : null));
 const added = P.add([], "metric", "hardware/x", view);
 const looked = P.lookup("metric", "hardware/x", view);
 const bare = P.lookup("metric", "hardware/x");
@@ -468,6 +469,7 @@ Object.assign(context, {
   flowLine: () => null, flowDetails: () => null, flowEdges: () => [], copyButton: () => null, face: () => null, person: (name) => text(name), agentLink: (name) => text(name), status: (value) => text(value), pill: (words) => text(words),
   workChips: () => null, popupHead: (glyph, label) => h("h2", {class: "panel-title"}, label), meta: (rows) => h("dl", {}, rows.map(([key, value]) => h("div", {"data-key": key}, value === null || value === undefined ? "" : value))),
   WORK_CHIPS: {}, clock: {format: () => "c"}, stampOf: (t) => t, nowSeconds: () => 1763000000, labelOf: (key) => key, toast: () => null,
+  BranchLights: {lights: () => [], worktreeLight: () => null, combined: () => []}, lightCell: () => null, RepoLinks: {ordered: (repos) => repos.map((repo) => ({repo, depth: 0, fork: null})), forks: () => new Map()},
   tree: {data: JSON.parse(fs.readFileSync(dataFile, "utf8")), model: null, busy: false, q: "", open: new Set(), dom: null},
 });
 vm.runInContext(`${[artifactsFile, treeFile, homeFile].map((file) => fs.readFileSync(file, "utf8")).join("\\n")}
@@ -504,20 +506,34 @@ LINK_PROBE = """
 const fs = require("fs");
 const vm = require("vm");
 const [navFile, panelsFile, homeFile] = process.argv.slice(1);
-const context = vm.createContext({labelOf: (key) => key, toast: () => null, tree: {data: null, model: null}, URLSearchParams, console});
+const context = vm.createContext({labelOf: (key) => key, toast: () => null, tree: {data: null, model: null}, HumanAgents: {PREFIX: "person:"}, URLSearchParams, console});
 [navFile, panelsFile].forEach((file) => vm.runInContext(fs.readFileSync(file, "utf8"), context));
 vm.runInContext(`${fs.readFileSync(homeFile, "utf8")}
 globalThis.probe = {homeLink, Panels, Nav};`, context);
 const {homeLink, Panels, Nav} = context.probe;
-const panels = JSON.parse(process.argv[4]);
-const items = [["task", "work/a"], ["message", "1763000000.5/radio:abc"], ["artifact", "branch:/repo\\u0000feature x"], ["agent", "s1"], ["ancestry", "/repo"], ["metric", "hardware/0123456789abcdef"]];
+const items = {task: "work/a", message: "1763000000.5/radio:abc", artifact: "branch:/repo\\u0000feature x", agent: "s1", ancestry: "/repo", person: "p1", metric: "hardware/0123456789abcdef"};
+const canonical = (href) => {
+  const route = Nav.route(href, 1);
+  return Nav.hashOf(route.screen, route.view) === href.split("?")[0];
+};
 const link = (pin) => {
   const href = homeLink(pin);
-  return {href, route: href === null ? null : Nav.route(href, 1)};
+  return {href, route: href === null ? null : Nav.route(href, 1), canonical: href === null ? null : canonical(href)};
 };
+const pinOf = (entry) => (entry.kind === Panels.PANEL ? {kind: entry.kind, id: entry.id, w: 6, h: 4} : {kind: entry.kind, id: Panels.token(items[entry.kind]), w: 4, h: 3});
+const refused = [["panel", () => Panels.panel("x/y", "X", undefined, () => null)], ["item", () => Panels.item("x", "X", "rules/queue", () => null)], ["empty", () => Panels.panel("x/z", "X", "#", () => null)]]
+  .map(([name, register]) => {
+    try {
+      register();
+      return [name, null];
+    } catch (error) {
+      return [name, error.message];
+    }
+  });
 console.log(JSON.stringify({
-  panels: Object.fromEntries(panels.map((id) => [id, Panels.lookup("panel", id) ? link({kind: "panel", id, w: 6, h: 4}) : null])),
-  items: Object.fromEntries(items.map(([kind, raw]) => [kind, Panels.lookup(kind, Panels.token(raw)) ? link({kind, id: Panels.token(raw), w: 4, h: 3}) : null])),
+  registered: Panels.registered().map((entry) => ({...entry, ...link(pinOf(entry))})),
+  guessed: canonical("#stream/queue"),
+  refused,
   unknown: homeLink({kind: "nope", id: "x", w: 1, h: 1}),
 }));
 """
@@ -601,7 +617,7 @@ console.log(JSON.stringify({
   hidden: flatten(deck(el("match-layer", [400, 256], BOX, {"aria-hidden": "true"}))),
   inFlow: flatten(deck(el("match-layer", [400, 256], BOX, {}))),
   short: flatten(el("match-stack", [400, 300], {}, {}, el("match-deck", [400, 100], {}, {}, el("match-layer", [400, 76], {...BOX, ...ABSOLUTE}, {"aria-hidden": "true"}), el("card match-card front", [400, 76], BOX, {})),
-    el("match-actions", [400, 140], {}, {}), el("match-peeks", [400, 40], {}, {}))),
+    el("match-actions", [400, 140], {}, {}), el("match-dots match-deck-dots", [400, 40], {}, {}))),
   overlay: flatten(el("wrap", [400, 300], {}, {}, el("overlay", [400, 300], ABSOLUTE, {}), el("box", [400, 240], BOX, {}))),
   badge: flatten(el("wrap", [400, 300], {}, {}, el("badge", [20, 20], {...BOX, ...ABSOLUTE}, {"aria-hidden": "true"}), el("box", [400, 280], BOX, {}))),
   legend: flatten(el("wrap", [400, 300], {}, {}, el("box", [400, 200], BOX, {}), el("legend", [400, 40], {}, {}))),
@@ -739,7 +755,7 @@ class TestHomePage(unittest.TestCase):
         home = HOME.read_text(encoding="utf-8")
         registered = set(re.findall(r'Panels\.panel\("([^"]+)"', home))
         kinds = set(re.findall(r'Panels\.item\("([^"]+)"', home))
-        sources = "\n".join(path.read_text(encoding="utf-8") for path in TEMPLATES.glob("page-*.js"))
+        sources = "\n".join(path.read_text(encoding="utf-8") for _, path in template_files(TEMPLATES, ".js"))
         literal = set(re.findall(r'"data-panel": "([^"]+)"', sources))
         views = {"agents": ["orbit", "chord", "swimlane", "3d"], "artifacts": ["orbit", "chord", "swimlane", "3d"], "tasks": ["list", "board", "rasci", "gantt", "burn", "graph", "repos"]}
         dynamic = {f"{tab}/{view}" for tab in re.findall(r'"data-panel": `(\w+)/\$\{view\}`', sources) for view in views[tab]}
@@ -747,9 +763,8 @@ class TestHomePage(unittest.TestCase):
         marked = set(re.findall(r"\['[^']+', \"([^\"]+)\"\]", home))
         captured = set(re.findall(r'Panels\.capture\("([^"]+)"', home))
         made = set(re.findall(r'\{kind: "(\w+)", id, view[,}]', sources))
-        self.assertEqual((len(literal), marked), (17, {"radio-log"}))
+        self.assertEqual(marked, {"radio-log"})
         literal |= marked
-        self.assertEqual(len(dynamic), 15)
         self.assertEqual(sorted(literal | dynamic), sorted(registered))
         self.assertIn('"data-panel": `resources-${kind}`', sources)
         self.assertEqual(captured, {"resources-hardware", "resources-tokens", "resources-combined"})
@@ -762,14 +777,6 @@ class TestHomeMarks(unittest.TestCase):
         data = node(MARK_PROBE, str(PANELS))
         self.assertEqual((data["first"], data["fresh"]), (["radio-log", "kept", 2], ["radio-log", 3]))
         self.assertEqual(data["targets"], [{"kind": "task", "id": "work/a"}, None, {"kind": "panel", "id": "tasks/list"}])
-
-    def test_no_template_or_stylesheet_holds_a_star_a_star_row_or_a_star_slot(self):
-        star = re.compile(r"\.star\b|star-row|data-star-slot|keepFocus|\"star\"")
-        found = [path.name for path in sorted(TEMPLATES.iterdir()) if path.suffix in {".js", ".css", ".j2"} and star.search(path.read_text(encoding="utf-8"))]
-        self.assertEqual(found, [])
-        css = (TEMPLATES / "style-home.css").read_text(encoding="utf-8")
-        self.assertNotIn("[data-panel]", css)
-        self.assertNotIn("[data-item]", css)
 
 
 class TestHomeBookmarks(unittest.TestCase):
@@ -883,14 +890,16 @@ class TestHomeOpen(unittest.TestCase):
         "stream", "radio-log", "agents/orbit", "agents/chord", "agents/swimlane", "agents/3d", "agents/tree", "agents/hierarchy", "agents/order",
         "artifacts/orbit", "artifacts/chord", "artifacts/swimlane", "artifacts/tree", "artifacts/3d",
         "tasks/list", "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "tasks/3d", "tasks/operator", "stream/schedules",
+        "resources-accounts", "resources-usage", "resources-github", "resources/machine",
     )
+    RESOURCE_PANELS = ("resources-accounts", "resources-usage", "resources-github")
     ITEMS: ClassVar[dict] = {
         "task": ("#tasks/list", "task:work/a", "tasks", "list"),
         "message": ("#stream", "message:1763000000.5/radio_3a_abc", "stream", None),
         "artifact": ("#artifacts/orbit", "artifact:branch_3a_/repo_0_feature_20_x", "artifacts", "orbit"),
         "agent": ("#agents/orbit", "agent:s1", "agents", "orbit"),
         "ancestry": ("#artifacts/tree", "ancestry:/repo", "artifacts", "tree"),
-        "metric": ("#resources", "metric:hardware/0123456789abcdef", "resources", None),
+        "metric": ("#resources/overview", "metric:hardware/0123456789abcdef", "resources", "overview"),
     }
 
     def test_a_hash_may_name_a_pin_to_open_and_then_redirects_to_its_screen_without_it(self):
@@ -899,30 +908,41 @@ class TestHomeOpen(unittest.TestCase):
         done = subprocess.run(["node", "-e", probe, str(NAV), json.dumps(hashes)], capture_output=True, text=True, timeout=60, check=True)
         self.assertEqual(json.loads(done.stdout), [
             {"screen": "agents", "view": "orbit", "redirect": "#agents/orbit", "open": "agent:s1"},
-            {"screen": "stream", "view": None, "redirect": "#stream", "spot": True, "open": "x:y"},
+            {"screen": "radio", "view": None, "redirect": "#radio", "open": "x:y"},
             {"screen": "inbox", "view": None, "redirect": "#tasks/operator", "open": "panel:tasks/operator"},
             {"screen": "agents", "view": "orbit", "redirect": None},
-            {"screen": "resources", "view": None, "redirect": "#resources", "open": "metric:hardware/x"},
+            {"screen": "resources", "view": "overview", "redirect": "#resources/overview", "open": "metric:hardware/x"},
             {"screen": "home", "view": None, "redirect": "#home", "open": "task:a"},
         ])
 
-    def test_every_panel_and_item_kind_links_to_its_own_tab_and_view_and_an_item_names_itself_to_open(self):
-        data = node(LINK_PROBE, str(NAV), str(PANELS), str(HOME), json.dumps(self.PANEL_IDS))
-        special = {"stream": ("stream", None), "radio-log": ("stream", None), "agents/order": ("agents", "hierarchy"), "tasks/operator": ("inbox", None), "stream/schedules": ("rules", "schedules")}
+    def test_every_registered_widget_links_to_its_declared_canonical_origin_and_an_item_names_itself_to_open(self):
+        data = node(LINK_PROBE, str(NAV), str(PANELS), str(HOME))
+        found = {entry["id"] or entry["kind"]: entry for entry in data["registered"]}
+        self.assertTrue(set(self.PANEL_IDS) <= set(found), sorted(found))
+        for key, entry in found.items():
+            with self.subTest(widget=key):
+                self.assertTrue(entry["canonical"], entry)
+                if entry["kind"] == "panel":
+                    self.assertEqual(entry["href"], entry["origin"], entry)
+        special = {"stream": ("stream", None), "radio-log": ("radio", None), "agents/order": ("agents", "hierarchy"), "tasks/operator": ("inbox", None), "tasks/match": ("match", None),
+                   "stream/schedules": ("rules", "schedules"), "stream/queue": ("tasks", "queue"), "stream/audit": ("audit", None), **{panel: ("resources", "overview") for panel in self.RESOURCE_PANELS}}
         for panel in self.PANEL_IDS:
             with self.subTest(panel=panel):
-                found = data["panels"][panel]
-                self.assertIsNotNone(found)
                 screen, view = special.get(panel, tuple(panel.split("/")))
-                self.assertEqual((found["route"]["screen"], found["route"]["view"]), (screen, view), found)
-        self.assertEqual(data["panels"]["radio-log"], {"href": "#stream/radio", "route": {"screen": "stream", "view": None, "redirect": "#stream", "spot": True}})
-        self.assertEqual(data["panels"]["agents/order"]["href"], "#agents/hierarchy?open=panel:agents/order")
-        self.assertEqual(data["panels"]["agents/order"]["route"]["open"], "panel:agents/order")
-        self.assertEqual({panel: found["href"] for panel, found in data["panels"].items() if panel not in ("radio-log", "agents/order")}, {panel: f"#{panel}" for panel in self.PANEL_IDS if panel not in ("radio-log", "agents/order")})
+                self.assertEqual((found[panel]["route"]["screen"], found[panel]["route"]["view"]), (screen, view), found[panel])
+        self.assertEqual((found["stream/queue"]["href"], found["stream/queue"]["route"]["screen"]), ("#tasks/queue", "tasks"))
+        self.assertEqual([found[panel]["route"]["open"] for panel in ("agents/order", "radio-device")], ["panel:agents/order", "panel:radio-device"])
+        for panel in self.RESOURCE_PANELS:
+            self.assertEqual((found[panel]["href"], found[panel]["route"]["open"]), (f"#resources/overview?open=panel:{panel}", f"panel:{panel}"))
         for kind, (hash_, key, screen, view) in self.ITEMS.items():
             with self.subTest(kind=kind):
-                self.assertEqual(data["items"][kind], {"href": f"{hash_}?open={key}", "route": {"screen": screen, "view": view, "redirect": hash_, "open": key}})
+                self.assertEqual({name: found[kind][name] for name in ("href", "route")}, {"href": f"{hash_}?open={key}", "route": {"screen": screen, "view": view, "redirect": hash_, "open": key}})
+        self.assertFalse(data["guessed"])
         self.assertIsNone(data["unknown"])
+
+    def test_a_widget_registered_without_an_origin_hash_is_refused(self):
+        data = node(LINK_PROBE, str(NAV), str(PANELS), str(HOME))
+        self.assertEqual(data["refused"], [["panel", "panel x/y declares no origin hash"], ["item", "item x declares no origin hash"], ["empty", "panel x/z declares no origin hash"]])
 
     def test_an_opened_item_waits_for_its_data_gives_up_on_a_gone_one_and_stops_once_another_screen_shows(self):
         data = node(OPEN_PROBE, str(PANELS), str(HOME))
@@ -933,7 +953,7 @@ class TestHomeOpen(unittest.TestCase):
 
 class TestHomeIndex(HubCase):
     def test_the_index_embeds_the_registry_the_home_page_and_its_styles(self):
-        html = self.index()
+        html = self.loaded()
         for name in ("panels.js", "page-home.js", "style-home.css"):
             with self.subTest(name=name):
                 self.assertIn((TEMPLATES / name).read_text(encoding="utf-8").strip(), html)

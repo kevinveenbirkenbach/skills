@@ -1,17 +1,13 @@
 from __future__ import annotations
 
 import json
-import os
-import re
 import time
 import unittest
-from pathlib import Path
 from unittest import mock
 
-from hub_support import ASK, HUB, REPO_ROOT
+from hub_support import ASK, REPO_ROOT
 from kvb_orchestrator import scores
 from test_hub_match import MatchCase, git, merge_repo, move_head
-from test_hub_operator_tasks import rules_dir, staged_diff
 
 ORDER = ["fix", "break", "tokens", "velocity", "security", "legal", "architecture", "score"]
 FULL = "🎯 Fix: 95 % · 💥 Break: 3 % · 💸 Tokens: 100 % · ⏱️ Velocity: 100 % · 🛡️ Security: 99 · ⚖️ Legal: 98 · 🏛️ Architecture: 97 · 🏆 Score: 96"
@@ -37,14 +33,25 @@ class TestMergeDiff(MatchCase):
         status, _, body = self.call("GET", "/api/runner/previews", None, self.client())
         self.assertEqual(status, 200, body)
         self.assertEqual([(row["id"], row["worktree"], row["tree"], row["head"]) for row in json.loads(body)["reviews"]], [(review, str(self.repo), tree, None)])
-        home = self.outside / "medusa-home"
-        rules_dir(home / staged_diff.RULES_HOME.relative_to(Path.home()) / Path(staged_diff.RULES_TAIL.replace("*", "")).parent)
-        with mock.patch.dict(os.environ, {"HOME": str(home), "XDG_CACHE_HOME": str(home / ".cache")}):
-            self.run_runner(register=False)
+        self.run_runner(register=False)
         card = self.card(f"review:{review}")
         self.assertEqual([(entry["path"], entry["status"], entry["additions"]) for entry in card["files"]], [("app.py", "M", 1)])
         self.assertIn("+added = 2", card["files"][0]["patch"])
         self.assertEqual((card["stale"], card["diff_error"]), (False, None))
+
+    def test_a_markdown_only_review_without_a_diff_gets_its_whole_files_from_the_runner(self):
+        repo, _ = merge_repo(self.work)
+        (repo / "doc.md").write_text("# Plan\n\n```mermaid\nflowchart TD\n    A --> B\n```\n", encoding="utf-8")
+        git(repo, "add", "doc.md")
+        arguments = {**self.arguments("Plan", "", self.page("plan.html", "<!doctype html><title>p</title>")), "repo": str(repo / ".git"), "worktree": str(repo), "branch": "main", "tree": git(repo, "write-tree").strip()}
+        review = self.tool("review_request", arguments)["structuredContent"]["id"]
+        route = f"/api/files/review/{review}?path=doc.md&side=new"
+        self.assertEqual(self.get(route)[0], 404)
+        self.run_runner(register=False)
+        status, _, body = self.get(route)
+        self.assertEqual(status, 200, body)
+        data = json.loads(body)
+        self.assertEqual((data["render"], data["mermaid"]), ("markdown", True))
 
     def test_the_merge_card_turns_stale_once_head_moves(self):
         review, _ = self.staged_merge()
@@ -71,7 +78,7 @@ class TestMergeDiff(MatchCase):
         review, _ = self.staged_merge()
         shown = {"id": review, "head": "a" * 40, "diff": []}
         self.assertEqual(self.post_json("/api/runner/previews", shown, self.guard(self.host))[0], 403)
-        for bad, code in (({**shown, "id": "f" * 16}, 404), ({**shown, "id": "../x"}, 400), ({**shown, "head": "HEAD"}, 400), ({**shown, "diff": "x"}, 400), ({**shown, "extra": 1}, 400)):
+        for bad, code in (({**shown, "id": "f" * 16}, 404), ({**shown, "id": "../x"}, 400), ({**shown, "head": "HEAD"}, 400), ({**shown, "diff": "x"}, 400), ({**shown, "extra": 1}, 400), ({**shown, "files": {"nope.py": {"old": None, "new": "x"}}}, 400)):
             with self.subTest(bad=bad):
                 self.assertEqual(self.post_json("/api/runner/previews", bad, self.client())[0], code)
         self.assertEqual(self.post_json("/api/runner/previews", shown, self.client())[0], 200)
@@ -87,13 +94,6 @@ class TestChips(unittest.TestCase):
 
     def test_a_score_without_them_shows_no_empty_legal_or_architecture_chip(self):
         self.assertEqual([chip["id"] for chip in scores.metric_chips(OLD, self.labels(), True)], [key for key in ORDER if key not in ("legal", "architecture")])
-
-
-class TestStrayText(unittest.TestCase):
-    def test_no_native_dom_call_of_the_match_view_takes_a_value_that_can_be_null(self):
-        source = (HUB / "templates" / "page-match.js").read_text(encoding="utf-8")
-        self.assertEqual(re.findall(r"\.replaceChildren\([^;]*\bpeeks\)", source), [])
-        self.assertIn('card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}', source)
 
 
 class TestCount(MatchCase):

@@ -1,11 +1,10 @@
-"""Exercise requirement 137 in Chromium: every notice carries the same X; duplicates count up, Close all and Esc close."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -19,11 +18,12 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-137-notice-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-137-notice-shots")))
 CUE = "e2e-notice"
 SPEAKERS = ("Stage", "Docs")
 SAID = "the build host is almost full so rotate the logs and retry the gate"
 BOOKMARK = "Nothing to bookmark"
+TIMER_WINDOW = 86400.0
 AI_OFF = "AI command is off"
 SILENT = """() => {
   try {
@@ -111,7 +111,7 @@ CLOSING = """(async () => {@HELPERS@@KIT@
 BUBBLE = """(async () => {@HELPERS@@KIT@
   const layer = document.getElementById("bubbles");
   const toggle = document.getElementById("bubbles-toggle");
-  const docked = () => all(".bubble-bar > .speech-bubble:not(.leaving):not([data-vanishing])", layer);
+  const anchored = () => all('.speech-bubble[data-anchored="true"]:not(.leaving):not([data-vanishing])', layer);
   const poll = () => window.dispatchEvent(new Event("focus"));
   if (!(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000))) {
     return {error: "bubbles stay off"};
@@ -119,17 +119,33 @@ BUBBLE = """(async () => {@HELPERS@@KIT@
   await sleep(1500);
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@CUE@", voice: ""}), cache: "no-store"});
   poll();
-  const bubble = await until(() => docked()[0], 20000);
+  const bubble = await until(() => anchored()[0], 20000);
   if (!bubble) {
-    return {error: "no docked bubble"};
+    return {error: "no anchored bubble"};
   }
   await sleep(800);
   const who = bubble.dataset.who;
   const shown = {notice: bubble.classList.contains("notice"), face: Boolean(bubble.querySelector(".notice-head .avatar[data-face]")), look: look(bubble)};
   bubble.querySelector(".notice-close").click();
-  const gone = Boolean(await until(() => !docked().some((node) => node.dataset.who === who), 3000));
+  const gone = Boolean(await until(() => !anchored().some((node) => node.dataset.who === who), 3000));
   return {...shown, gone};
 })()""".replace("@CUE@", CUE)
+TIMER = """(async () => {@HELPERS@@KIT@
+  const timer = await until(() => open().find((node) => node.hasAttribute("data-undo")), 15000);
+  if (!timer || !(await until(() => document.getElementById("task-bookmark"), 8000))) {
+    return {error: "no undo notice or no bookmark button"};
+  }
+  const toasted = await bookmark(1);
+  await sleep(300);
+  const shown = {tone: timer.dataset.tone, look: look(timer), toast: toasted ? look(toasted) : null, all: Boolean(closeAll())};
+  if (@ALL@) {
+    closeAll().click();
+  } else {
+    timer.querySelector(".notice-close").click();
+  }
+  await settle();
+  return {...shown, left: open().map((node) => (node.hasAttribute("data-undo") ? "undo" : text(node.querySelector(".notice-title")))), allHidden: !closeAll()};
+})()"""
 
 
 def probe(template: str) -> str:
@@ -203,6 +219,31 @@ class TestNoticeClose(HubCase):
         self.assertEqual((first["label"], first["type"], first["icon"], first["borders"], first["radius"]), ("Close", "button", "#bi-x-lg", ["0px", "0px"], "50%"), first)
         self.assertTrue(all(side >= 32 for side in first["size"]), first)
         self.assertEqual([look for look in looks if look != first], [], looks)
+
+    def test_chromium_an_undo_timer_closes_alone_by_its_x_and_with_the_rest_by_close_all_at_every_width(self):
+        hub = self.httpd.hub
+        with mock.patch.object(hub.batches, "window", lambda: TIMER_WINDOW):
+            batch = hub.batches.add([{"kind": "ask", "id": "e2e-undo", "verb": "approve", "label": "", "title": "make e2e-undo"}], "operator", None, lambda applied: None)
+        self.addCleanup(hub.batches.undo, batch["id"])
+        steps = []
+        for width, height in base.WIDTHS:
+            shot = OUT / f"chromium-{width}"
+            for closer in ("x", "all"):
+                url = f"{self.base}?{width}-{closer}#tasks/list"
+                steps.append({"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(TIMER).replace("@ALL@", "true" if closer == "all" else "false"), "shot": f"{shot}-timer-{closer}.png", "gesture": True})
+        data = self.drive(steps, None, init=SILENT)
+        (OUT / "chromium-notice-timer.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        results = iter(data["results"])
+        for width, _ in base.WIDTHS:
+            by_x, by_all = next(results), next(results)
+            with self.subTest(width=width):
+                for found in (by_x, by_all):
+                    self.assertNotIn("error", found, found)
+                    self.assertEqual((found["tone"], found["all"]), ("wait", True), found)
+                    self.assertEqual(found["look"], found["toast"], found)
+                self.assertEqual((by_x["left"], by_x["allHidden"]), ([BOOKMARK], True), by_x)
+                self.assertEqual((by_all["left"], by_all["allHidden"]), ([], True), by_all)
 
 
 if __name__ == "__main__":

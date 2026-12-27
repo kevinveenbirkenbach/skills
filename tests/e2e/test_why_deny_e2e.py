@@ -49,6 +49,7 @@ class TestWhyDeny(base.OrchestratorE2ECase):
         result = self.tool("review_request", arguments)
         self.assertFalse(result["isError"], result)
         self.review = result["structuredContent"]["id"]
+        self.httpd.hub.reviews.change(self.review, {"agent": ""})
 
     def test_chromium_names_why_deny_is_off_on_hover_and_for_keyboard_users_until_a_recipient_is_picked(self):
         probe = WHY.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@REVIEW@", f"review:{self.review}")

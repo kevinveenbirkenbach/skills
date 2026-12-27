@@ -9,11 +9,14 @@ Environment:
 Args:
     show: print the newsletter's text, send nothing.
     request [--session <id>]: send that text as one newsletter through
-        radio.py post (no --to), or nothing while every open task outside
-        hotfix/ and operator/ carries a complexity.
+        radio.py post (no --to), in the numbered parts of the radio's
+        untrusted.parts() once it runs over the radio's limit, or nothing
+        while every open task outside hotfix/ and operator/ carries a
+        complexity.
 
 Exit codes:
-    0 done, 2 usage error or radio.py failed.
+    0 done, 2 usage error or radio.py failed on a part, which ends the
+    request with the radio's stderr.
 """
 
 from __future__ import annotations
@@ -83,11 +86,13 @@ def main() -> int:
         print(text)
         return 0
     session = ["--session", args.session] if args.session else []
-    done = subprocess.run([sys.executable, str(RADIO), "post", text, *session], check=False)
-    if done.returncode != 0:
-        print(f"estimate: radio.py post exited {done.returncode}; nothing was requested", file=sys.stderr)
-        return 2
-    print(f"requested estimates for {len(found)} tasks in one newsletter")
+    parts = script("kvb_estimate_untrusted", RADIO.with_name("untrusted.py")).parts(text)
+    for sent, part in enumerate(parts):
+        done = subprocess.run([sys.executable, str(RADIO), "post", part, *session], check=False)
+        if done.returncode != 0:
+            print(f"estimate: radio.py post exited {done.returncode}; {sent} of {len(parts)} parts went out", file=sys.stderr)
+            return 2
+    print(f"requested estimates for {len(found)} tasks in one newsletter" + (f" of {len(parts)} parts" if len(parts) > 1 else ""))
     return 0
 
 

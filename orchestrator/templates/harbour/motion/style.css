@@ -1,0 +1,13 @@
+.harbour-motion { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.harbour-mail, .harbour-carrier, .harbour-unknown { position: absolute; top: 0; left: 0; display: inline-flex; align-items: center; gap: 4px; max-width: 240px; margin: 0; padding: 1px 6px; border: 0; border-radius: 999px; background: var(--glass-panel); color: var(--text); font-size: var(--fs-xs); line-height: var(--lh-tight); white-space: nowrap; pointer-events: auto; }
+.harbour-mail { color: var(--harbour-tone, var(--text)); }
+.harbour-carrier { cursor: pointer; }
+.harbour-carrier:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.harbour-carrier-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.harbour-carrier[data-full="true"] { max-width: 320px; border-radius: var(--radius-sm); }
+.harbour-carrier[data-full="true"] .harbour-carrier-text { white-space: pre-line; }
+.harbour-motion[data-alarm="mayday"] { box-shadow: inset 0 0 0 3px var(--bad), inset 0 0 32px color-mix(in srgb, var(--bad) 45%, transparent); }
+.harbour-carrier .avatar { flex: none; width: 18px; height: 18px; }
+.harbour-replay { pointer-events: auto; position: absolute; left: var(--sp-2); right: var(--sp-2); bottom: var(--sp-2); display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding: 2px var(--sp-2); border-radius: 999px; background: var(--glass-panel); color: var(--text); cursor: auto; }
+.harbour-replay-time { flex: 1; min-width: 80px; }
+.harbour-replay-clock { min-width: 4.5em; font-variant-numeric: tabular-nums; white-space: nowrap; }

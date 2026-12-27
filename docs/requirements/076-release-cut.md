@@ -105,6 +105,15 @@ flowchart TD
 - [x] The row carries `--dir <checkout>`, `pkgmgr release <bump> -m
       <message>` with the message from `kvb-release-changelog`, and the
       attested tree hash.
+- [x] The row runs in the hub, asks nothing on a terminal and ends with 0
+      only when `git ls-remote` shows the release it was signed for; on
+      2026-12-22 one ended with 0 and no tag. That is exactly the newest
+      `vX.Y.Z` tag before the attested commit plus the bump, with the row's
+      message, on the one commit after it, which changes release files only
+      and in them, a changelog aside, nothing but the version.
+- [x] Another version, message or commit on the attested tree ends the row
+      with 1 and is named, never taken for this release; a release tag the
+      history of the attested commit lacks stops the row before pkgmgr.
 - [x] The run prints its tokens and minutes.
 
 ### Tests

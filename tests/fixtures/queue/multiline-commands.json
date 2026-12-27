@@ -1,0 +1,29 @@
+{
+  "blocked": [
+    "bash <<'EOF'\npytest tests/\nEOF",
+    "cat <<EOF\n`make install`\nEOF",
+    "sudo bash <<'EOF'\npytest tests/\nEOF",
+    "bash -s <<'END-MSG'\nmake install\nEND-MSG",
+    "out=$(bash <<'EOF'\nmake install\nEOF\n)",
+    "bash -c 'bash <<EOF\nmake install\nEOF\n'",
+    "bash <<'A'\nbash <<'B'\nmake install\nB\nA",
+    "bash -euo pipefail <<'EOF'\nmake test\nmake install\nEOF",
+    "bash -o pipefail <<'EOF'\npytest tests/\nEOF",
+    "bash -s -- one <<'EOF'\nmake install\nEOF",
+    "bash --rcfile x <<'EOF'\nmake install\nEOF",
+    "bash <<'EOF'\nmake install \ud800\nEOF"
+  ],
+  "allowed": [
+    "cat <<'EOF'\npytest tests/\nEOF",
+    "git commit -m \"$(cat <<'EOF'\nfix: run `make install` once\nEOF\n)\"",
+    "gh pr create --body-file - <<'EOF'\nruns `make verify-test`\nEOF",
+    "cat > /tmp/run.sh <<'EOF'\npytest tests/\nEOF",
+    "gh pr create --title \"fix(bash): quoting\" --body \"$(cat <<'EOF'\nruns `make install`\nEOF\n)\"",
+    "python3 /x/queue.py hold --kind test --task work/a -- bash <<'EOF'\nmake install\nEOF",
+    "python3 /x/queue.py hold --kind test --task work/a -- bash -c \"$(cat <<'EOF'\nmake install\nEOF\n)\"",
+    "cat <<'END-MSG'\nmake install\nEND-MSG",
+    "cat <<\\EOF\n$(make install)\nEOF",
+    "bash script.sh <<'EOF'\nmake install\nEOF",
+    "out=$(cat <<'EOF'\nmake install\nEOF\n)"
+  ]
+}

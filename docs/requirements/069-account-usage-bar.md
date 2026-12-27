@@ -54,32 +54,34 @@ flowchart TD
 
 ### Server
 
-- [ ] `POST /api/accounts/<id>/calibrate {share}` with 0 to 100 stores
+- [x] `POST /api/accounts/<id>/calibrate {share}` with 0 to 100 stores
       `{share, at}` and answers it; an unknown id answers 404, a share outside
       0 to 100 answers 400.
-- [ ] `GET /api/accounts` carries each account's calibration; after the reset
+- [x] `GET /api/accounts` carries each account's calibration; after the reset
       moment it is gone.
-- [ ] `account-calibration.json` has mode 0600.
+- [x] `account-calibration.json` has mode 0600.
 
 ### Bar
 
-- [ ] An account with a limit shows a bar whose width matches the share
-      (±1 %); one without a limit shows none.
-- [ ] The fill colour at 0, 50, 75 and 100 % equals green, yellow, orange and
-      red; at 60 % it lies between yellow and orange.
-- [ ] Dragging to 40 % and reloading shows 40 % plus the tokens counted
+- [ ] ~~An account with a limit shows a bar whose width matches the share
+      (±1 %); one without a limit shows none.~~ superseded by 110 (operator
+      pick 2026-12-09)
+- [ ] ~~The fill colour at 0, 50, 75 and 100 % equals green, yellow, orange and
+      red; at 60 % it lies between yellow and orange.~~ superseded by 110
+      (operator pick 2026-12-09)
+- [x] Dragging to 40 % and reloading shows 40 % plus the tokens counted
       since.
-- [ ] ArrowRight moves the handle by 1 %, PageUp by 10 %.
-- [ ] With the forecast on, the marker shows; off, it is absent; the toggle
+- [x] ArrowRight moves the handle by 1 %, PageUp by 10 %.
+- [x] With the forecast on, the marker shows; off, it is absent; the toggle
       survives a reload.
 
 ### Tests
 
 - Unit:
-  - [ ] Calibration validation and reset drop in `tests/test_hub_accounts.py`.
-  - [ ] The colour function at the stops (node).
+  - [x] Calibration validation and reset drop in `tests/test_hub_accounts.py`.
+  - [x] The colour function at the stops (node).
 - Integration:
-  - [ ] The calibrate route and the payload through the handler.
+  - [x] The calibrate route and the payload through the handler.
 - E2E:
-  - [ ] `tests/e2e/test_resources_accounts_e2e.py`: drag, keys, forecast
+  - [x] `tests/e2e/test_resources_accounts_e2e.py`: drag, keys, forecast
         toggle, screenshots at 1920, 1366 and 390.

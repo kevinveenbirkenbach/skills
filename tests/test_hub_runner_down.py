@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import time
 import unittest
 
@@ -28,9 +29,19 @@ class TestRunnerDownRule(unittest.TestCase):
 
 
 class TestRunnerDownState(HubCase):
-    def queue(self) -> None:
-        fields = {"task": "operator/push", "command": "true", "directory": "/", "sha256": "", "status": "queued", "proof": None}
-        self.httpd.hub.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None})
+    def queue(self, task: str = "operator/push", status: str = "queued") -> dict:
+        fields = {"task": task, "command": "true", "directory": "/", "sha256": "", "status": status, "proof": None}
+        return self.httpd.hub.jobs.add({**fields, "code": None, "output": "", "created_ts": time.time(), "started": None, "finished": None})
+
+    def test_a_runner_busy_with_a_long_job_is_not_down_while_its_beats_arrive(self):
+        busy = self.queue("operator/long", "running")
+        self.queue()
+        self.httpd.hub.runner_seen.at = time.time() - running.RUNNER_STALE - 5
+        self.assertTrue(self.snapshot()["runner_down"])
+        beat = json.dumps({"output": "still running\n", "code": None, "refused": False}).encode()
+        status, _, _ = self.call("POST", f"/api/runner/{busy['id']}/report", beat, {**self.client(), "Content-Type": "application/json"})
+        self.assertEqual(status, 200)
+        self.assertFalse(self.snapshot()["runner_down"])
 
     def test_the_state_says_down_until_the_runner_polls_again(self):
         self.assertFalse(self.snapshot()["runner_down"])

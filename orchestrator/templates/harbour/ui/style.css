@@ -1,0 +1,25 @@
+main:has(> .harbour-screen) { display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.harbour-screen { display: flex; flex: 1; flex-direction: column; min-height: 0; }
+.harbour-stage { position: relative; flex: 1; min-height: 0; overflow: clip; border-radius: var(--radius-sm); background: var(--bg); touch-action: none; cursor: grab; }
+.harbour-stage:active { cursor: grabbing; }
+.harbour-stage:fullscreen { border-radius: 0; }
+.harbour-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.harbour-layer { position: absolute; inset: 0; pointer-events: none; }
+.harbour-spot { position: absolute; top: 0; left: 0; margin: 0; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--text); pointer-events: none; cursor: pointer; }
+.harbour-spot[data-shown="true"] { pointer-events: auto; }
+.harbour-spot:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; z-index: 2; }
+.harbour-spot:hover { box-shadow: inset 0 0 0 2px color-mix(in srgb, var(--accent) 60%, transparent); }
+.harbour-tag { position: absolute; left: 50%; bottom: 100%; display: none; align-items: center; gap: 4px; max-width: 220px; margin-bottom: 4px; padding: 2px 8px; border-radius: 999px; transform: translate(clamp(calc(-1 * var(--tag-left, 100vw)), -50%, calc(var(--tag-right, 100vw) - 100%)), max(0px, calc(100% + 4px - var(--tag-top, 100vh)))); background: var(--glass-panel); color: var(--text); font-size: var(--fs-xs); line-height: var(--lh-tight); white-space: nowrap; pointer-events: none; }
+.harbour-tag-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.harbour-tag .avatar { flex: none; width: 18px; height: 18px; }
+.harbour-spot[data-tagged="true"] .harbour-tag, .harbour-spot:hover .harbour-tag, .harbour-spot:focus-visible .harbour-tag { display: inline-flex; }
+.harbour-spot[data-problem="true"][data-tagged="true"] .harbour-tag { box-shadow: inset 0 0 0 1px var(--bad); }
+.harbour-spot[data-lit="false"] .harbour-tag { opacity: 0.4; }
+.harbour-tools { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.harbour-tools select, .harbour-tools input { max-width: 180px; min-width: 0; }
+.harbour-tools .harbour-level { min-width: 2.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.harbour-tools [aria-pressed="true"] { color: var(--bad); }
+.harbour-faces { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.harbour-face { position: absolute; top: 0; left: 0; display: grid; place-items: center; }
+.harbour-face[hidden] { display: none; }
+.harbour-face > * { width: 100%; height: 100%; }

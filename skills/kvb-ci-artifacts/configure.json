@@ -1,0 +1,6 @@
+{
+  "steps": [
+    {"name": "GH_CONFIG_DIR", "modes": ["guarded"], "kind": "env", "var": "GH_CONFIG_DIR", "value": "{home}/.config/gh-agents"},
+    {"name": "gh-agents login", "modes": ["guarded"], "kind": "script", "setup": ["scripts/gh_agents.py", "setup"], "check": ["scripts/gh_agents.py", "check", "--repos", "{repo}"]}
+  ]
+}

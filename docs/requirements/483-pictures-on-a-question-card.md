@@ -1,0 +1,85 @@
+# 483 - Pictures on a Question Card
+
+## User Story
+
+As the operator, I want to see the pictures a question is about on its card, so that I can
+choose between designs without opening another page.
+
+Evidence: on 26 December 2026 three design questions carried links to pages with the
+pictures, because a card shows text and Markdown only and turns a picture into its text.
+
+## Decisions (asked for by the operator on 2026-12-26 in the chat with Design, passed on by Design)
+
+1. **Rendered pictures show directly on the Match card.**
+
+## Decisions of the agent (operator-confirmed 2026-12-26, answer `a82d638a9dda6a29`; do not re-litigate)
+
+1. **Where**: `decision_request` takes an optional list of pictures per option and per card.
+   Each has a local path and a text that says what it shows; without the text the call is
+   refused.
+2. **Formats**: PNG, JPEG and WebP, recognized by content and not by name. No SVG, because it
+   can carry a program. Changed files in a commit card stay with
+   [336](336-image-diffs.md).
+3. **The hub copies the picture when the card is sent.** A file that changes later changes no
+   card. What the operator signs holds the digest of each picture.
+4. **Limits**: 2 MB per picture, 12 per card. A picture above a limit refuses the call with
+   the limit and the size.
+5. **How they look**: small beside their option, one key or click shows one large, the arrow
+   keys go to the next. Two options can stand side by side.
+6. **Pictures leave with their card**, at the time [477](477-card-pages-leave-after-a-while.md)
+   sets.
+7. **Only what the sender may read.** The path is resolved, a link out of the allowed folders
+   is refused, and data about place and camera is removed from the copy.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Requirement"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🖼️ A · Send"]
+        A1["📨 Card with pictures"] --> A2["🔎 Format, size, path"]
+        A2 --> A3["🗃️ Copy and digest"]
+        A3 --> A4{"🧪 Bad files refused?"}
+        A4 -- "🔴 no: fix" --> A2
+    end
+    A4 -- "🟢 yes" --> B1
+    subgraph B["👀 B · Show"]
+        B1["🃏 Small beside the option"] --> B2["🔍 Large on one key"]
+        B2 --> B3{"💬 Operator feedback?"}
+        B3 -- "✏️ changes" --> B1
+    end
+    B3 -- "👍 fits" --> D1["🏁 Commit with the operator's OK"]
+```
+
+## Acceptance Criteria
+
+### Send
+
+- [ ] A card with one picture per option shows each beside its option.
+- [ ] A file with a wrong format, above a limit, without a text or behind a link out of the
+      allowed folders is refused with the reason, and no card appears.
+- [ ] A file replaced after sending leaves the card unchanged.
+- [ ] The signed answer holds the digest of every picture shown.
+
+### Show
+
+- [ ] A picture opens large and closes again with the keyboard alone, and the choice made so
+      far stays.
+- [ ] The card loads nothing from outside the hub.
+- [ ] A screen reader reads the text of each picture.
+- [ ] A card without pictures looks as before.
+
+### Tests
+
+- Unit:
+  - [ ] Each format by content; a renamed SVG; each limit at and above its value; a link out
+        of the folder; the copy without data about the place.
+- Integration:
+  - [ ] Send, replace the file, answer, compare the digest.
+- E2E:
+  - [ ] Three options with pictures at three widths, light and dark, with keyboard and with
+        gamepad.

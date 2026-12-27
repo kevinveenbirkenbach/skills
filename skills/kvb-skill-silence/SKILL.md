@@ -46,7 +46,7 @@ not installed copies) and the skills repository. Measure before changing:
    admit themselves.
 4. **Subagents**: their number follows the stakes, the brief names exact
    files and claims and caps the answer, a cheaper model only by the
-   `kvb-org-perform` table.
+   `kvb-org-route` matrix.
 5. **Exploration**: code questions go to the code graph first (the
    `kvb-agent-optimize` skill), grep and reading after.
 6. **Hooks**: a hook prints nothing when nothing changed; a reminder fires

@@ -23,7 +23,16 @@ sheet streams after a passkey; the queue cleanup removes it.
 - `<register task>`: your open `kvb-org-rasci` task; its rank places you.
 - `--hotfix <slug>`: the job proves the register row `hotfix/<slug>`
   (`kvb-git-hotfix`) and goes first.
-- `--need-gb <N>` overrides learned disk need.
+- `--need-gb <N>` overrides learned disk need; `--cpus <N>` overrides the
+  learned CPU share with N cores and caps the core span at N.
+- `--max-gb <N>` caps the job tree's RAM: past it hold ends the tree, exits
+  137 and logs `capped`; the peak is learned. `--seed-gb <N>` books N GiB
+  until then (`learning.md`).
+- A job starts once its kind's min cores are free, runs pinned to up to
+  its max, widens while it runs and gives surplus back to a floor first in
+  line; read `cores.md` before changing spans, pins or worker counts. Its
+  worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
+  poll appends its load line to `<council>/load-history.jsonl`.
 - The Bash call's description becomes the job's hub title; describe it well.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
@@ -31,12 +40,15 @@ sheet streams after a passkey; the queue cleanup removes it.
   `queue.py hold ... -- python3 <gate.py> run ...`.
 
 Light runs (`kvb-org-organize` Capacity) self-admit; anything else goes
-through hold with kind `test`, and a light kind refuses it.
+through hold with kind `test`, and a light kind refuses it. The `gate` hook
+(`lightgate.py`) holds light runs and Agent spawns to the band: denied at the
+upper edge, at nice `load_limits.light_nice` (default 19) above the lower.
 
 ## Order and grant
 
 Every 20 s each waiting hold evaluates the queue, locked: hotfixes first,
-then the register rank. Read `order.md` before explaining a position or wait
+then absolute and flexible priority jobs (`controls.md` Priority), then the
+register rank. Read `order.md` before explaining a position or wait
 reason, or changing an order rule.
 
 ## History and learning
@@ -52,7 +64,9 @@ queue.py history
 queue.py cancel <id>
 ```
 
-`list`: position, ETA, reason (`--json`: trace); `history`: learned values;
+`list`: position, ETA, reason (`--json`: trace); its head line's `outside
+<n> %` is host CPU over the load window less the running jobs' trees,
+load the queue does not control; `history`: learned values;
 `cancel`: drops your job. Operator commands: `controls.md`.
 
 ## Rules
@@ -60,7 +74,7 @@ queue.py cancel <id>
 - Never ask the chair for a slot or announce a grant; it handles only a
   stuck queue or hung job (`capacity.md`, `kvb-org-organize`).
 - Only the operator, a `kvb-git-hotfix` gate void, or hold after 60 minutes
-  of tree standstill (exit 124) cut a job short. `kvb-org-queue-cleanup`
+  of tree standstill (exit 124) or past `--max-gb` (exit 137) cut a job short. `kvb-org-queue-cleanup`
   deletes only entries whose lock no living process holds.
 - With `queue_enforce: true`, the `block` hook (PreToolUse on Bash) refuses
   `heavy_commands`, image builds, `make install|test*|quality*|verify-*`,

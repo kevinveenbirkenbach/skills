@@ -1,16 +1,20 @@
 ---
 name: kvb-git-commit-next
 description: >
-  Search every branch for the staged fix, commit it with --no-verify, then
+  Search every branch for the staged fix, commit it --no-verify, then
   stage and brief the next bundle.
 ---
 
 1. Describe the staged bundle in one line, so a wrong search intent is
-   visible. Then `git fetch --all --prune --tags` and hunt the staged fix
-   across every ref with the kvb-git-merge-fix skill's `find_fix.py` (by
-   `--grep`, by `-S`, by `--path`). Only the search runs here: never
-   cherry-pick or merge, never touch the staging index or the tree.
-2. A similar fix on another branch is a stop: run the kvb-think-dialectic
+   visible. Then `git fetch --all --prune --tags`, run the kvb-git-merge-fix
+   skill's `aware.py score --subject '<planned subject>'` (🌿 Branch over
+   every ref, sibling worktree and open pull request; 📜 History over
+   reverts, re-adds and churn) and hunt the staged fix with its
+   `find_fix.py` (by `--grep`, by `-S`, by `--path`). Only the search runs
+   here: never cherry-pick or merge, never touch the staging index or the
+   tree.
+2. 🌿 Branch or 📜 History below 80, or a similar fix on another branch, is
+   a stop: run the kvb-think-dialectic
    skill on the two candidates (staged version as thesis, foreign commit as
    antithesis) until one survives, then present sha, branch, both diff stats, the
    verdict and the recommended move (keep staged / take theirs / combine).
@@ -39,7 +43,7 @@ description: >
    flow --json` the branch flows into, and wait for the operator's commit
    decision; never auto-commit the newly staged bundle. Ask through the
    kvb-git-diff skill: a hub approval is the operator's commit decision for
-   that one bundle only once its `approval.py verify` step exits 0 on the
+   that one bundle only once its `approval.py commit` step exits 0 on the
    exact staged tree; else ask in chat. A gate exit 4 says
    up front that the bundle cannot be committed until its critical finding
    is fixed.

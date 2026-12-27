@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>OpenProject authorization</title>
+</head>
+<body data-seal="{{ seal }}" data-fingerprint="{{ fingerprint }}" data-route="{{ route }}" data-purpose="{{ purpose }}">
+<h1>OpenProject authorization</h1>
+<p id="callback-message" role="status">{{ message }}</p>
+<script nonce="{{ nonce }}" src="/static/{{ bundles.callback.name }}"></script>
+</body>
+</html>

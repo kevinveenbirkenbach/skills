@@ -1,0 +1,84 @@
+# 379 - One Agent, One Row
+
+## User Story
+
+As the operator, I want every agent to appear exactly once in the hub, under
+its current name, whatever it was called before, so that a rename never
+splits an agent's order, claims or tasks across two rows.
+
+## Decisions (operator-confirmed 2026-12-15; do not re-litigate)
+
+1. **Session id is the identity** (card 57e1809b): every name the hub reads
+   (session title, claim, radio sender, register worker and party) resolves
+   on the server to exactly one session id. Rejected: a stable agent record
+   that sessions attach to (a new table and bind step for a restart case
+   nobody asked for); merging rows only in the overview (the orphaned order
+   and claims would stay).
+2. **Old names are aliases**: when a session's title changes, its previous
+   name stays an alias of that session until another session takes that
+   name; the newest holder wins, as `Directory.find` does today.
+3. **Stores keep the session id**: agent order, register workers and
+   parties, and claims store the session id beside the name; existing
+   name-only entries are migrated once by resolving them through the
+   aliases.
+4. **No row from a bare name**: the page never builds an agent entry from a
+   raw name; a name that resolves to no session shows as unknown text, not
+   as an agent row.
+
+## Approach
+
+```mermaid
+flowchart TD
+    subgraph P["🧭 0 · Preparation"]
+        P1["📋 Write requirement"] --> P2{"✅ Operator approves?"}
+        P2 -- "✏️ corrections" --> P1
+    end
+    P2 -- "🤖 yes" --> A1
+    subgraph A["🪪 A · Identity"]
+        A1["🔗 Aliases: old names to session id"] --> A2["💾 Stores keep the session id, one migration"]
+        A2 --> A3{"🧪 Unit and integration green?"}
+        A3 -- "🔴 no: fix" --> A1
+    end
+    A3 -- "🟢 yes" --> B1
+    subgraph B["🖥️ B · Page"]
+        B1["🚫 No row from a bare name"] --> B2{"🧪 E2E green?"}
+        B2 -- "🔴 no: fix" --> B1
+        B2 -- "🟢 yes" --> BF{"💬 Operator feedback on screenshots?"}
+        BF -- "✏️ changes" --> B1
+    end
+    BF -- "👍 fits" --> D1["🏁 Review, commit with operator OK, hand-over"]
+```
+
+## Acceptance Criteria
+
+### Identity
+
+- [x] After a session's title changes from `A` to `B`, `Directory.key("A")`
+      and `Directory.key("B")` return the same session id.
+- [x] When another session later takes the name `A`, `A` resolves to that
+      session and `B` still to the first.
+- [x] No graph node has a `name:` pseudo key for a name that any session
+      ever held.
+
+### Stores
+
+- [ ] `agent-order.json` entries carry the session id; a renamed agent keeps
+      its place.
+- [ ] Register workers and parties and claim files carry the session id;
+      the renamed agent's tasks and claims show under its new name.
+- [ ] The one-time migration resolves every name-only entry it can and
+      leaves the rest unchanged, listing them.
+
+### Page
+
+- [ ] The agent overview shows one row for a renamed session, with its new
+      name, its order place and its rings.
+- [ ] The tasks filter lists each agent once.
+
+### Tests
+
+- Unit: alias resolution over a rename, a later takeover of the old name,
+  and an unknown name; the store migration.
+- Integration: a running hub renames a session and serves one node for it.
+- E2E: the overview and the tasks filter after a rename show one entry;
+  Chromium and Firefox.

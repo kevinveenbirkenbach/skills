@@ -1,0 +1,13 @@
+[Unit]
+Description=CPU reserve: move the quota of the agents so that the machine stays below the upper cpu level of the Controls
+
+[Service]
+Environment=PATH=/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-org-organize/cpu/cpureserve.py run
+ExecStopPost=/usr/bin/python3 -I %h/.claude/skills/kvb-org-organize/cpu/cpureserve.py lift
+Restart=always
+RestartSec=10
+MemoryMax=64M
+
+[Install]
+WantedBy=default.target

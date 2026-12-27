@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +17,7 @@ import test_match_review_e2e as matched
 from hub_case import HubCase
 from hub_support import HOST_STATE
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-082-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-082-shots")))
 MARK = "📎 "
 INIT = """() => {
   window.e2eUploads = 0;
@@ -114,7 +115,7 @@ REJECT = """(async () => {@HELPERS@@CARD@@STEPS@@FIELD@
   return exercise(field);
 })()"""
 COMPOSER = """(async () => {@HELPERS@@FIELD@
-  const field = await until(() => document.querySelector("#radio-spot form.composer textarea"), 15000);
+  const field = await until(() => document.querySelector("#main .radio-page form.composer textarea"), 15000);
   if (!field) {
     return {error: "no composer"};
   }
@@ -165,7 +166,7 @@ class TestFieldAttachments(HubCase):
             shot = OUT / f"chromium-{width}"
             steps += [
                 {"width": width, "height": height, "url": f"{self.base}?{width}-reject#tasks/match", "wait": 1500, "probe": probe(REJECT), "shot": f"{shot}-reject.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-radio#stream/radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-radio#radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
             ]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-field-attachments.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -1,19 +1,22 @@
   const REVIEW_FILE = ".review-file";
 
-  function fileList(id) {
-    if (!files.has(id)) {
-      files.set(id, "loading");
-      fetch(`/reviews/${encodeURIComponent(id)}/files`, {cache: "no-store"})
-        .then((response) => (response.ok ? response.json() : {files: null}))
-        .then((data) => files.set(id, Array.isArray(data.files) ? data.files : null))
-        .catch(() => files.set(id, null))
-        .then(() => {
-          if (ui.review === id) {
-            drawReviewSheet();
-          }
-        });
+  const BOUND_STATUS = {A: "added", D: "deleted", M: "modified", R: "renamed"};
+  const AGENT_PAGE = "Agent page (not signed)";
+
+  /**
+   * @param {Array|string|null} found diffOf() of the review's inbox item: the diff its grant signs.
+   * @param {string} key the diffKey() of that item, whose hunks this browser signed before fold (seenOf()) unless the
+   * file is risky, whose hub verdicts name when and where (verdictsOf()), and under which an opened file counts and
+   * reaches the hub's seen memory (recordOpened()).
+   * @returns {Array|string|null} that diff as the file list the tree and diff panes draw, "loading" while it loads,
+   * null without one; the panes show nothing but the diff the signature binds.
+   */
+  function boundList(found, key) {
+    if (!Array.isArray(found)) {
+      return found === "loading" ? found : null;
     }
-    return files.get(id);
+    return found.map((file) => ({path: file.path, old: file.from || null, status: BOUND_STATUS[file.status] || "", section: "", tags: [file.note, turnsExecutable(file) ? `mode ${file.mode}` : ""].filter(Boolean), added: file.additions, removed: file.deletions, detail: "", seen: DiffModes.risky(file) ? undefined : seenOf(key, file.path), verdicts: verdictsOf(key, file.path), key,
+      lines: file.patch ? Diffs.rows(file.patch).map((row) => ({kind: row.kind, old: row.old, new: row.new, text: revealed(row.text)})) : []}));
   }
 
   function reviewOf(id) {
@@ -40,18 +43,23 @@
     }
     const item = state.inbox.find((entry) => entry.kind === "review" && entry.id === review.id);
     const ref = item ? keyOf(item) : null;
-    const list = fileList(review.id);
+    const signed = item || review;
+    const list = boundList(item ? diffOf(item) : null, item ? diffKey(item) : "");
     const treeNav = h("nav", {class: "card tree", "aria-label": "Changed files"}, treePane(list));
-    const diff = h("section", {class: "card diff-pane", "aria-label": "Diff"}, diffPane(list, ref, review.worktree));
+    const diff = h("section", {class: "card diff-pane", "aria-label": "Diff"}, diffPane(list, ref, signed.worktree));
     const notes = h("div", {class: "review-notes"}, ref ? feedbackList(ref) : null);
     const id = ui.review;
-    const head = h("article", {class: "card"},
-      h("div", {class: "card-head"}, h("div", {}, h("p", {class: "muted"}, "submitted ", when(review.created_ts))), h("div", {class: "who"}, status(review.status || "pending"), review.gate ? pill(review.gate === "pass" ? "Gate green" : "Gate red", review.gate === "pass" ? "ok" : "bad") : null)),
-      meta([["Repo", review.worktree], ["Branch", review.branch], ["Tree", (review.tree || "").slice(0, 12), review.tree], ["Score", review.score]]),
+    const agentPage = h("section", {class: "agent-page", "aria-label": AGENT_PAGE}, h("p", {class: "muted"}, AGENT_PAGE),
+      review.gate ? pill(review.gate === "pass" ? "Gate green" : "Gate red", review.gate === "pass" ? "ok" : "bad") : null,
+      review.score ? h("span", {class: "muted"}, revealed(review.score)) : null,
       review.notes ? h("pre", {class: "notes"}, revealedLines(review.notes)) : null,
+      h("a", {class: "btn ghost small", href: `/reviews/${encodeURIComponent(review.id)}/page`, target: "_blank", rel: "noopener noreferrer", ...named("Open the agent page", `${AGENT_PAGE}: open it in a new tab`)}, icon("bi-box-arrow-up-right"), "Open"));
+    const head = h("article", {class: "card"},
+      h("div", {class: "card-head"}, h("div", {}, h("p", {class: "muted"}, "submitted ", when(review.created_ts))), h("div", {class: "who"}, status(review.status || "pending"))),
+      meta([["Repo", signed.worktree], ["Branch", signed.branch], ["Tree", (signed.tree || "").slice(0, 12), signed.tree]]),
       notes,
+      agentPage,
       h("div", {class: "actions"},
-        h("a", {class: "btn ghost icon-only", href: `/reviews/${encodeURIComponent(review.id)}/page`, target: "_blank", rel: "noopener noreferrer", ...named("Open full page", "Open full page (new tab)")}, icon("bi-box-arrow-up-right")),
         h("span", {class: "spacer"}),
         item ? actionsFor(item).map((node) => {
           node.addEventListener("click", closeSheet);
@@ -68,13 +76,19 @@
     }
     openSheet(review.title, [head, split], true);
     ui.review = id;
-    reviewDom = {tree: treeNav, diff, notes, ref, root: review.worktree};
+    reviewDom = {tree: treeNav, diff, notes, ref, root: signed.worktree, item};
   }
 
   function repaintReview() {
     const stack = reviewDom && reviewDom.ref ? reviewDom.diff.querySelector(".review-stack") : null;
-    const list = stack ? files.get(ui.review) : null;
+    const list = reviewDom && reviewDom.item ? boundList(diffOf(reviewDom.item), diffKey(reviewDom.item)) : null;
     if (!Array.isArray(list)) {
+      return;
+    }
+    if (!stack) {
+      if (ui.review === reviewDom.item.id) {
+        drawReviewSheet();
+      }
       return;
     }
     const top = stack.scrollTop;
@@ -199,7 +213,7 @@
    */
   function reviewFile(file, index, ref, root) {
     const [letter, tone] = FILE_STATUS[file.status] || ["?", "neutral"];
-    return h("details", {class: "review-file", "data-index": index, "data-path": ref ? file.path : null, open: index === ui.file},
+    const details = h("details", {class: "review-file", "data-index": index, "data-path": ref ? file.path : null, "data-open-key": file.key || null, "data-open-path": file.key ? file.path : null, open: index === ui.file},
       h("summary", {class: "diff-head"},
         h("span", {class: "letter", "data-tone": tone}, letter),
         pathCode(root, file.path, file.old ? `${file.old} → ${file.path}` : file.path),
@@ -207,5 +221,16 @@
         h("span", {class: "spacer"}),
         stat(file)),
       file.detail ? h("p", {class: "muted pad"}, file.detail) : null,
-      file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? withLineMarks(ref, file.path, file.lines.map(diffRow), true) : file.lines.map(diffRow)))) : null);
+      file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? foldSeen(ref, file.path, withLineMarks(ref, file.path, file.lines.map(diffRow), true), file.seen, file.verdicts, 4) : file.lines.map(diffRow)))) : null);
+    if (file.key) {
+      details.addEventListener("toggle", () => {
+        if (details.open) {
+          recordOpened(file.key, file.path);
+        }
+      });
+      if (index === ui.file) {
+        recordOpened(file.key, file.path);
+      }
+    }
+    return details;
   }

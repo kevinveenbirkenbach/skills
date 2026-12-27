@@ -42,20 +42,20 @@ flowchart TD
 
 ### Clickable
 
-- [ ] In Stream, Waits on Operator, Match, Tasks and the radio log, every
+- [x] In Stream, Waits on Operator, Match, Tasks and the radio log, every
       `.avatar[data-face]` and every agent name sits in a button that opens
       the agent popover; dragging a Match card by its head still works.
 
 ### Settings
 
-- [ ] The agent popover holds `.agent-settings` with three switches.
-- [ ] Sound off: no tone for that agent's radio; read aloud off: its
+- [x] The agent popover holds `.agent-settings` with three switches.
+- [x] Sound off: no tone for that agent's radio; read aloud off: its
       messages are not spoken; bubbles off: no bubble for it. Other agents
       stay as they were.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: the settings schema accepts the per-agent map and refuses
+- [x] Unit: n/a: page JS.
+- [x] Integration: the settings schema accepts the per-agent map and refuses
       unknown keys.
-- [ ] E2E: the Clickable and Settings checks in Chromium; screenshots.
+- [x] E2E: the Clickable and Settings checks in Chromium; screenshots.

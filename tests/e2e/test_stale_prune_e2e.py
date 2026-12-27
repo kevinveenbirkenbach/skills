@@ -1,5 +1,3 @@
-"""Exercise requirements 075 and 088: the prune dialog lists the stale tasks for N days grouped by prefix with a filter, a stepper and a sticky footer, sets the deadline on the shared dial, signs 258 tasks once and the board counts down."""
-
 from __future__ import annotations
 
 import datetime
@@ -7,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-075-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-075-shots")))
 OPEN = """(async () => {@HELPERS@
   await screenShown(8000);
   const open = await until(() => document.getElementById("kanban-prune-open"), 8000);
@@ -92,6 +91,7 @@ WAIT = """(async () => {@HELPERS@
   await openTaskMenu("task-actions");
   document.getElementById("kanban-prune-open").click();
   const waiting = await until(() => document.querySelector('.sheet-box .prune-dial[aria-readonly="true"]'), 4000);
+  chip.scrollIntoView({block: "nearest", inline: "nearest"});
   const box = chip.getBoundingClientRect();
   return {chip: box.width > 0 && box.right <= innerWidth + 1, waiting: Boolean(waiting), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""

@@ -6,8 +6,8 @@ import signal
 import stat
 import tempfile
 import time
-import unittest
 from pathlib import Path
+from unittest import TestCase, main, mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 NOFOLLOW = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "nofollow.py"
@@ -20,7 +20,7 @@ def _load():
     return module
 
 
-class TestNofollow(unittest.TestCase):
+class TestNofollow(TestCase):
     @classmethod
     def setUpClass(cls):
         cls.nofollow = _load()
@@ -111,6 +111,25 @@ class TestNofollow(unittest.TestCase):
                 self.assertEqual(self.victim.read_text(encoding="utf-8"), "keep")
                 link.unlink()
 
+    def test_a_file_replaced_while_it_is_opened_is_read_whole_and_never_written(self):
+        target = self.root / "f"
+        opened = os.open
+
+        def replaced(name, flags, *args, **where):
+            fd = opened(name, flags, *args, **where)
+            if name == target.name:
+                fresh = self.root / "fresh"
+                fresh.write_text("new", encoding="utf-8")
+                fresh.replace(target)
+            return fd
+
+        target.write_text("old", encoding="utf-8")
+        with mock.patch.object(self.nofollow.os, "open", replaced):
+            self.assertEqual(self.nofollow.read_text(self.root, target), "old")
+            with self.assertRaises(OSError):
+                self.nofollow.append(self.root, target, "+", 0o600)
+        self.assertEqual(target.read_text(encoding="utf-8"), "new")
+
     def test_a_symlinked_directory_is_refused_and_nothing_lands_in_its_target(self):
         (self.root / "d").symlink_to(self.victims)
         (self.victims / "f").write_text("keep", encoding="utf-8")
@@ -184,4 +203,4 @@ class TestNofollow(unittest.TestCase):
 
 
 if __name__ == "__main__":
-    unittest.main()
+    main()

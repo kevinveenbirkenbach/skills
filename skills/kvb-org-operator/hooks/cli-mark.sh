@@ -5,9 +5,11 @@ _kvb_cli_flag="${XDG_RUNTIME_DIR:-/tmp}/kvb-cli-mark-${UID}-$$"
 _kvb_cli_line='^[[:space:]]*([0-9]+)[*]?[[:space:]]+(.*)$'
 
 _kvb_cli_mark() {
-	if printf '%s' "$1" | python3 -I -S "$_kvb_cli_script" mark --directory "$PWD" --pid "$$" >/dev/null 2>&1; then
+	local warned
+	if warned=$(printf '%s' "$1" | python3 -I -S "$_kvb_cli_script" mark --directory "$PWD" --pid "$$" 2>/dev/null); then
 		mkdir -- "$_kvb_cli_flag" 2>/dev/null
 	fi
+	[[ -z $warned ]] || printf '%s\n' "$warned" >&2
 	return 0
 }
 

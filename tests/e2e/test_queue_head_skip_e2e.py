@@ -1,5 +1,3 @@
-"""Exercise requirement 115: the queue head popup of the Resources chart names each job's agent and task, opens both, and offers Skip queue only on a job that still waits."""
-
 from __future__ import annotations
 
 import os
@@ -12,11 +10,13 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import queue_kit
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-115-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-115-shots")))
 ACTIVE = "q-1"
 PAGE = """(async () => {@HELPERS@
   const mark = await until(() => document.querySelector("#main rect.res-mark.blocked"), 15000);

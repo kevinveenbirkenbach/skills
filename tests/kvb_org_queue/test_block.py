@@ -9,7 +9,13 @@ import unittest
 from collections.abc import Callable
 from pathlib import Path
 
-from kvb_org_queue.support import OPEN_MEMORY, QUEUE, Commands, _load, stored
+from kvb_org_queue.support import (
+    MULTILINE_COMMANDS,
+    OPEN_MEMORY,
+    QUEUE,
+    Commands,
+    stored,
+)
 
 ENFORCED_HEAVY = (
     "python3 -m unittest discover -s tree -p test_main.py",
@@ -49,10 +55,8 @@ ENFORCED_HEAVY = (
     "if pytest tests/; then echo ok; fi",
     "echo `pytest tests/`",
     "bash -c -- 'pytest tests/'",
-    "bash <<'EOF'\npytest tests/\nEOF",
     'OUT="$(pytest tests/ 2>&1)"',
     'echo "r: $(make install)"',
-    "cat <<EOF\n`make install`\nEOF",
     "uv run --extra dev pytest tests/",
     "uv run --with pytest-xdist pytest -n 8 tests/",
     "coverage run --source pkg -m pytest tests/",
@@ -82,18 +86,9 @@ ENFORCED_HEAVY = (
     "sudo -u $(id -un) -- pytest tests/",
     "timeout --signal=$(echo KILL) 900 pytest tests/",
     "sudo --chdir /x pytest tests/",
-    "sudo bash <<'EOF'\npytest tests/\nEOF",
-    "bash -s <<'END-MSG'\nmake install\nEND-MSG",
-    "out=$(bash <<'EOF'\nmake install\nEOF\n)",
-    "bash -c 'bash <<EOF\nmake install\nEOF\n'",
-    "bash <<'A'\nbash <<'B'\nmake install\nB\nA",
-    "bash -euo pipefail <<'EOF'\nmake test\nmake install\nEOF",
-    "bash -o pipefail <<'EOF'\npytest tests/\nEOF",
-    "bash -s -- one <<'EOF'\nmake install\nEOF",
-    "bash --rcfile x <<'EOF'\nmake install\nEOF",
     "make -Cinfinito install",
     "make -Oline install",
-    "bash <<'EOF'\nmake install \ud800\nEOF",
+    *MULTILINE_COMMANDS["blocked"],
 )
 ENFORCED_LIGHT = (
     "docker compose up -d",
@@ -114,10 +109,7 @@ ENFORCED_LIGHT = (
     "pytest tests/unit/test_x.py -p no:cacheprovider 2>&1 | tee /tmp/log",
     "command -v pytest",
     "make -n install",
-    "cat <<'EOF'\npytest tests/\nEOF",
     "pytest >/tmp/out.log tests/test_watch.py",
-    "git commit -m \"$(cat <<'EOF'\nfix: run `make install` once\nEOF\n)\"",
-    "gh pr create --body-file - <<'EOF'\nruns `make verify-test`\nEOF",
     "echo '$(make install)'",
     "uv pip install pytest",
     "command -V pytest",
@@ -127,35 +119,18 @@ ENFORCED_LIGHT = (
     'echo "see \\`make install\\` and \\$(make install) docs"',
     "pytest -n auto --dist loadscope tests/x.py",
     "pytest --cov src --timeout 30 tests/x.py",
-    "cat > /tmp/run.sh <<'EOF'\npytest tests/\nEOF",
-    "gh pr create --title \"fix(bash): quoting\" --body \"$(cat <<'EOF'\nruns `make install`\nEOF\n)\"",
     "ls # it's $(make install)",
     "make -nC core install",
     "make -kn install",
-    "python3 /x/queue.py hold --kind test --task work/a -- bash <<'EOF'\nmake install\nEOF",
-    "python3 /x/queue.py hold --kind test --task work/a -- bash -c \"$(cat <<'EOF'\nmake install\nEOF\n)\"",
-    "cat <<'END-MSG'\nmake install\nEND-MSG",
-    "cat <<\\EOF\n$(make install)\nEOF",
     "pytest --numprocesses 4 tests/x.py",
     "pytest tests/lint --collect-only",
-    "bash script.sh <<'EOF'\nmake install\nEOF",
-    "out=$(cat <<'EOF'\nmake install\nEOF\n)",
     "echo kvbheredoc1 kvbheredoczz",
     "cd sub && python3 -m unittest discover -s . -p test_queue.py",
+    *MULTILINE_COMMANDS["allowed"],
 )
 
 
 class TestBlockHook(Commands, unittest.TestCase):
-    def test_cancel_removes_only_the_callers_waiting_entry(self):
-        queue = _load(QUEUE)
-        me, mine = os.getpid(), queue.identity(os.getpid())
-        self.write_store([stored(1, "waiting", (me, mine), (None, None)), stored(2, "active", (me, mine), (me, mine))])
-        self.assertEqual(self.run_queue("cancel", "test-1", "--session", "s2").returncode, 2)
-        self.assertEqual(self.run_queue("cancel", "test-2", "--session", "s1").returncode, 2)
-        result = self.run_queue("cancel", "test-1", "--session", "s1")
-        self.assertEqual((result.returncode, result.stdout), (0, "cancelled test-1\n"))
-        self.assertEqual([e["id"] for e in self.entries()], ["test-2"])
-
     def test_block_allows_everything_without_queue_enforce(self):
         self.assertEqual(self.bash("make compose-deploy"), 0)
         self.cfg["queue_enforce"] = False
@@ -398,6 +373,21 @@ class TestBlockHook(Commands, unittest.TestCase):
                 self.assertIn("cannot check the held command", result.stderr)
         self.assertEqual(self.bash("ls"), 0)
         self.assertEqual(self.bash("echo it's"), 0)
+
+    def test_block_lets_a_hold_print_its_help_and_still_checks_every_other_hold(self):
+        user = Path(self.env["HOME"]) / ".claude"
+        user.mkdir()
+        (user / "settings.json").write_text(json.dumps({"permissions": {"deny": ["Bash(git push *)"]}}), encoding="utf-8")
+        hold = "python3 /x/queue.py hold "
+        push = hold + "--kind deploy --task work/a -- git push origin main"
+        bare = hold + "--kind deploy --task work/a git push origin main"
+        dropped = (bare + " ${x:+ --help }", bare + " ${x:+ -h }", bare + " # --help", hold + "--help ${x:+ -- }")
+        for command, code in (
+            (hold + "--help", 0), (hold + "-h", 0), (hold + "--kind deploy --task work/a", 2), (push + " --help", 2), (hold + "--help; " + push, 2),
+            *((command, 2) for command in dropped),
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(self.bash(command), code)
 
     def test_hold_creates_no_lock_in_a_planted_holds_directory(self):
         victims = self.base / "victims"

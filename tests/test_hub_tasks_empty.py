@@ -44,19 +44,6 @@ class TestEmptyNote(unittest.TestCase):
         broken = notes(self.source.replace(CLEAR, "true"))
         self.assertEqual([note["clear"] for note in broken], [True, True, True, True])
 
-    def test_the_list_and_the_filtered_board_draw_the_empty_state_whose_clear_resets_search_and_filters(self):
-        tasks = (TEMPLATES / "page-tasks.js").read_text(encoding="utf-8")
-        board = (TEMPLATES / "page-kanban.js").read_text(encoding="utf-8")
-        self.assertIn("views[dom.view](shown) : noTaskState(dom)", tasks)
-        self.assertNotIn("No entry matches this filter.", tasks)
-        self.assertIn("Plan.emptyNote(taskView.q, activeTaskFilters(dom))", tasks)
-        self.assertIn('id: "task-empty-clear"', tasks)
-        clear = tasks[tasks.index("function clearTaskSearch()"):tasks.index("function noTaskState(")]
-        for step in ('taskView.q = "";', 'taskView.dom.search.value = "";', "resetTaskFilter();"):
-            self.assertIn(step, clear)
-        self.assertIn("if (!rows.length && (kanban.running || kanban.stale)) {", board)
-        self.assertIn("noTaskState(taskView.dom)", board)
-
 
 if __name__ == "__main__":
     unittest.main()

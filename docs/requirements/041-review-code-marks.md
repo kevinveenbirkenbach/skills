@@ -45,15 +45,15 @@ flowchart TD
 
 ### Marks
 
-- [ ] In the review modal, marking a diff line and adding the comment "c"
+- [x] In the review modal, marking a diff line and adding the comment "c"
       shows the mark in the modal.
-- [ ] Deny opens with a reason containing `<path>:<line>` and "c".
-- [ ] Approve sends one radio post to the agent containing `<path>:<line>`
+- [x] Deny opens with a reason containing `<path>:<line>` and "c".
+- [x] Approve sends one radio post to the agent containing `<path>:<line>`
       and "c".
-- [ ] Closing and reopening the modal for the same review keeps the mark.
+- [x] Closing and reopening the modal for the same review keeps the mark.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the four checks above; screenshot.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the four checks above; screenshot.

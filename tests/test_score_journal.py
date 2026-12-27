@@ -207,8 +207,8 @@ class TestScoreJournal(ScoreCase):
         rows = self.rows()
         self.assertEqual(len(rows), 2)
         for row, done in zip(rows, (first, second)):
-            self.assertEqual(list(row), ["time", "remote", "path", "branch", "sha", "values", "digest"])
-            self.assertEqual((row["remote"], row["path"], row["branch"], row["sha"]), ("github.com/example/fixture", str(repo.resolve()), "feature/journal", None))
+            self.assertEqual(list(row), ["time", "remote", "path", "branch", "sha", "values", "digest", "author"])
+            self.assertEqual((row["remote"], row["path"], row["branch"], row["sha"], row["author"]), ("github.com/example/fixture", str(repo.resolve()), "feature/journal", None, None))
             self.assertEqual(row["digest"], hashlib.sha256(done.stdout.rstrip("\n").encode("utf-8")).hexdigest())
             self.assertLessEqual(before, row["time"])
             self.assertLessEqual(row["time"], int(time.time()))
@@ -217,6 +217,25 @@ class TestScoreJournal(ScoreCase):
         self.score(SCORE, *flags({}), cwd=repo)
         self.score(SCORE, *flags({}), "--table", cwd=repo)
         self.assertEqual(len(self.rows()), 2)
+
+    def test_a_render_names_its_sessions_register_name_as_author_and_a_backfilled_row_names_none(self):
+        repo = self.repo()
+        home = self.tmp / "home"
+        (home / ".claude" / "sessions").mkdir(parents=True)
+        (home / ".claude" / "sessions" / "one.json").write_text(json.dumps({"sessionId": "sid-1", "name": "Skills"}), encoding="utf-8")
+        self.env["HOME"] = str(home)
+        for session in ("sid-1", "sid-2", ""):
+            self.env["CLAUDE_CODE_SESSION_ID"] = session
+            done = self.score(SCORE, *flags({}), "--message-block", cwd=repo)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual([row["author"] for row in self.rows()], ["Skills", "sid-2", None])
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", f"scored\n\n{done.stdout}"], cwd=repo, env=git_env(self.tmp), capture_output=True, check=True)
+        council = self.tmp / "backfilled"
+        env = {**self.env, "AGENTS_COUNCIL_ROOT": str(council), "CLAUDE_CODE_SESSION_ID": "sid-1"}
+        filled = subprocess.run([sys.executable, "-B", str(SKILL / "scripts" / "backfill.py"), "--repo", str(repo)], env=env, capture_output=True, text=True, check=False, timeout=HANG)
+        self.assertEqual(filled.returncode, 0, filled.stderr)
+        rows = [json.loads(line) for line in (council / JOURNAL_NAME).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual([row.get("author") for row in rows], [None])
 
     def test_the_commit_table_of_a_commit_records_its_sha_and_commit_time_once_per_remote_and_sha(self):
         repo = self.repo()

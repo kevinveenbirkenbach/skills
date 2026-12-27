@@ -77,32 +77,34 @@ flowchart TD
 
 ### Data
 
-- [ ] Each period counts the events inside its window; total counts every
-      event, also those without a time.
-- [ ] A token row counts in a window by the share of its hour inside it.
-- [ ] Gauges average every window across raw rows, 15-minute means and daily
+- [ ] ~~Each period counts the events inside its window; total counts every
+      event, also those without a time.~~ superseded by 015 (operator pick
+      2026-12-09)
+- [x] A token row counts in a window by the share of its hour inside it.
+- [x] Gauges average every window across raw rows, 15-minute means and daily
       means, each weighted by its span.
-- [ ] An empty minute takes the hour, an empty hour the day, marked approx
-      with the source; a gauge without a sample is null.
-- [ ] Retention folds days older than 90 days into one row each, idempotent,
+- [ ] ~~An empty minute takes the hour, an empty hour the day, marked approx
+      with the source; a gauge without a sample is null.~~ superseded by 015
+      (operator pick 2026-12-09)
+- [x] Retention folds days older than 90 days into one row each, idempotent,
       and keeps them forever.
-- [ ] `met_at` is set when a key result turns met, kept on a second met,
+- [x] `met_at` is set when a key result turns met, kept on a second met,
       never added to one met before it existed, and dropped on open.
 
 ### Chip
 
 - [ ] The chip sits right of the Live chip, shows the chosen period and
       metrics and never widens the header at 1920, 1366 or 390.
-- [ ] A period change and a metric swap persist over a reload.
-- [ ] The popover opens on click and closes on Escape, a second click and a
+- [x] A period change and a metric swap persist over a reload.
+- [x] The popover opens on click and closes on Escape, a second click and a
       click outside.
 
 ### Tests
 
-- [ ] Unit: window sums and averages per period and row tier,
+- [x] Unit: window sums and averages per period and row tier,
       extrapolation, daily folding, `met_at`, the settings round trip.
-- [ ] Integration: the hub serves `/api/rates` from fixture files.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: chip, persisted
+- [x] Integration: the hub serves `/api/rates` from fixture files.
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: chip, persisted
       period, popover open and close; screenshots for the checkpoint.
 
 ## Known Limits

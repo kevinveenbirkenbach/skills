@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator master cleanup: wake on a signed apply the Orchestrator wrote
+
+[Path]
+DirectoryNotEmpty=%h/.local/state/kvb-orchestrator/master/jobs
+MakeDirectory=true
+DirectoryMode=0700
+
+[Install]
+WantedBy=default.target

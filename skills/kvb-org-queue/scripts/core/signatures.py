@@ -1,31 +1,40 @@
 from __future__ import annotations
 
 import functools
+import itertools
 import os
 import re
 import shlex
+import shutil
 import subprocess
 from pathlib import Path
 
 from kvbq_common import (
-    ADDOPTS,
     ALIASES,
     CLAIMS,
     COMPOSE_FILES,
     COMPOSE_NAME,
+    IONICE,
+    NICE,
     PROJECT_CHARS,
     PROJECT_ENV,
-    PYTEST,
-    SETUP,
     SLOT,
     SLOT_ENV,
     SLOT_FILES,
     STACK,
-    XDIST,
-    XDIST_LONG,
+    STACK_COMMAND,
     history,
+    hubrows,
+    signing,
     watch,
 )
+
+DEPLOY_TARGET = "deploy_target"
+TARGET_HOST = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,252}")
+LIMIT_FLAGS = ("-l", "--limit")
+LIMIT_JOINED = re.compile(r"(?:--limit=|-l)(.+)")
+SHELLS = frozenset({"sh", "bash", "dash", "zsh"})
+SCRIPT_FLAG = re.compile(r"-[A-Za-z]*c[A-Za-z]*")
 
 
 @functools.cache
@@ -42,83 +51,35 @@ def repository(path: str) -> str:
     return os.path.basename(os.path.dirname(common.stdout.strip()))
 
 
-def command_words(argv: list[str]) -> list[str]:
+@functools.cache
+def origin(path: str) -> str:
     """Returns:
-        The command a wrapper runs: watch.program() unwrapped, the first simple
-        command of `sh -c` code that is no setup such as cd, set or source,
-        the tail after `--` of a Python script such as gate.py hold or
-        operator.py granted.
+        The name of the repository path was cloned from: the last component
+        of its remote.origin.url without a `.git` suffix, so every sidetree
+        of one repository shares it; repository() of path without an
+        origin (requirement 337, decision 4).
     """
-    run = watch.program(argv) or argv
-    code = watch.inline_code(run)
-    inner = first_command(code) if code is not None else script_tail(run)
-    return run if inner is None else command_words(inner)
-
-
-def first_command(code: str) -> list[str] | None:
     try:
-        parts = [part for part in map(watch.program, watch.segments(code)) if part and os.path.basename(part[0]) not in SETUP]
-    except ValueError:
-        return None
-    return parts[0] if parts else None
-
-
-def script_tail(run: list[str]) -> list[str] | None:
-    if len(run) > 2 and watch.PYTHON.fullmatch(os.path.basename(run[0])) and run[1].endswith(".py") and "--" in run[2:-1]:
-        return run[run.index("--", 2) + 1 :]
-    return None
+        url = subprocess.run(["git", "config", "--get", "remote.origin.url"], cwd=path, capture_output=True, text=True, check=False)
+    except OSError:
+        return repository(path)
+    name = os.path.basename(url.stdout.strip().rstrip("/").replace(":", "/")).removesuffix(".git")
+    return name if url.returncode == 0 and name else repository(path)
 
 
 def aliases(workdir: str, argv: list[str], cwd: str | None) -> tuple[str, ...]:
     """Args:
         workdir: the hold's workdir, which names the repository.
         argv: the command as held.
-        cwd: the directory the hold runs it in, None when unknown
-            (runner_signature()).
+        cwd: the directory the hold runs it in, None when unknown.
 
     Returns:
-        `<repository>: <runner_signature or else history.signature of
-        command_words>`, then `<repository>: <history.signature>`, the
-        signature history rows before the runner naming carry, when it
-        differs. The repository is the directory holding the main checkout's
-        .git, so every worktree of one repository shares it, else the
-        workdir's name; one make test of two repositories stays apart.
+        signing.aliases() under the repository (repository()): the
+        directory holding the main checkout's .git, so every worktree of one
+        repository shares it, else the workdir's name; one make test of two
+        repositories stays apart.
     """
-    words = command_words(argv)
-    repo = repository(workdir)
-    plain = f"{repo}: {history.signature(words)}"
-    runner = runner_signature(words, argv, cwd)
-    return (plain,) if runner is None else tuple(dict.fromkeys((f"{repo}: {runner}", plain)))
-
-
-def runner_signature(words: list[str], argv: list[str], cwd: str | None) -> str | None:
-    """Args:
-        words: the command, command_words() of argv.
-        argv: the command as held; a PYTEST_ADDOPTS= word in it adds its
-            options before the command's own.
-        cwd: the directory the hold runs it in, None when unknown; a
-            discover run then counts by its pattern alone
-            (watch.one_discovered()).
-
-    Returns:
-        `<runner> files=N` when each of the N tests a pytest or unittest run
-        names is one file or module, a discover pattern only when exactly
-        one file below its start directory matches it, else `<runner>
-        paths=N` (0 for the whole suite), then ` workers=W` for the last
-        pytest-xdist count; None for other commands. One test file and a
-        suite never share what they learn.
-    """
-    name, args = watch.tool(words)
-    named = tests_named(name, args)
-    if named is None:
-        return None
-    if name == "unittest" and args[:1] == ["discover"]:
-        files = discovered(words, argv, args, cwd)
-    else:
-        files = each_file(name, named)
-    shape = f"{'unittest' if name == 'unittest' else 'pytest'} {'files' if files else 'paths'}={len(named)}"
-    count = workers([*addopts(argv), *args]) if name in PYTEST else None
-    return shape if count is None else f"{shape} workers={count}"
+    return signing.aliases(repository(workdir), argv, cwd, watch, history)
 
 
 def discovered(words: list[str], argv: list[str], args: list[str], cwd: str | None) -> object:
@@ -128,33 +89,6 @@ def discovered(words: list[str], argv: list[str], args: list[str], cwd: str | No
 
 def each_file(name: str, named: list[str]) -> object:
     return bool(named) and all(name == "unittest" or watch.TEST_FILE.fullmatch(test) for test in named)
-
-
-def addopts(argv: list[str]) -> list[str]:
-    found = [word[len(ADDOPTS):] for word in argv if word.startswith(ADDOPTS)]
-    return found[-1].split() if found else []
-
-
-def tests_named(name: str, args: list[str]) -> list[str] | None:
-    if name in PYTEST:
-        return watch.operands(args, watch.PYTEST_VALUE_OPTIONS)
-    if name != "unittest":
-        return None
-    if args[:1] == ["discover"]:
-        return watch.discover_patterns(args[1:])
-    return watch.operands(args, watch.UNITTEST_VALUE_OPTIONS)
-
-
-def workers(args: list[str]) -> str | None:
-    found = None
-    for at, word in enumerate(args):
-        if word in XDIST and at + 1 < len(args):
-            found = args[at + 1]
-        elif word.startswith(XDIST_LONG):
-            found = word[len(XDIST_LONG):]
-        elif word.startswith("-n") and not word.startswith("--") and len(word) > 2:
-            found = word[2:].removeprefix("=")
-    return found
 
 
 def aliases_of(entry: dict) -> tuple[str, ...]:
@@ -193,6 +127,66 @@ def claims_of(path: str) -> list[str]:
     return [path, f"{STACK}{project.lstrip('_-')}", *slots]
 
 
+def claims_for(path: str, command: str) -> list[str]:
+    """Args:
+        path: the job's workdir.
+        command: the job's command line.
+
+    Returns:
+        claims_of(path) when the command can reach a compose stack or slot
+        (STACK_COMMAND: make, docker, compose, podman, act, swarm), else the
+        workdir alone, so a scan, pytest or lint run never waits behind
+        another worktree's stack.
+    """
+    return claims_of(path) if STACK_COMMAND.search(command) else [path]
+
+
+def inline_script(words: list[str]) -> str | None:
+    shell = next((at for at, word in enumerate(words) if os.path.basename(word) in SHELLS), None)
+    options = list(itertools.takewhile(lambda word: word.startswith("-"), words[shell + 1:])) if shell is not None else []
+    flag = next((at for at, word in enumerate(options) if SCRIPT_FLAG.fullmatch(word)), None)
+    script = None if flag is None else shell + flag + 2
+    return None if script is None else words[script] if script < len(words) else ""
+
+
+def deploy_target(argv: list[str]) -> str | None:
+    """Args:
+        argv: the job's command, its innermost inline shell script (bash
+            -lc '...') read in its place.
+
+    Returns:
+        The value of its first -l or --limit option, given as the next word
+        or joined, when that is one TARGET_HOST: the host the hub's galaxy
+        lights for the job once it is a history row (406 decision 9); None
+        for none, a pattern or a script that does not split. The hub's
+        galaxy/stations.py target_of() reads a running job's command alike.
+    """
+    words, script = argv, inline_script(argv)
+    while script is not None:
+        try:
+            words = shlex.split(script)
+        except ValueError:
+            return None
+        script = inline_script(words)
+    found = limit_value(words)
+    return found if found is not None and TARGET_HOST.fullmatch(found) else None
+
+
+def target_field(argv: list[str]) -> dict:
+    found = deploy_target(argv)
+    return {} if found is None else {DEPLOY_TARGET: found}
+
+
+def limit_value(words: list[str]) -> str | None:
+    for at, word in enumerate(words):
+        if word in LIMIT_FLAGS:
+            return words[at + 1] if at + 1 < len(words) else None
+        joined = LIMIT_JOINED.fullmatch(word)
+        if joined:
+            return joined.group(1)
+    return None
+
+
 def slot_of(path: str) -> list[str]:
     for name in SLOT_FILES:
         found = [value for value in pinned(path, SLOT_ENV, (name,)) if value]
@@ -218,9 +212,29 @@ def pinned(path: str, key: re.Pattern, names: tuple[str, ...]) -> list[str]:
 def claims(entry: dict) -> list[str]:
     """Returns:
         The claims stored at enqueue (claims_of(); the workdir alone for an
-        entry an older queue stored without them).
+        entry an older queue stored without them), the workdir dropped for
+        an entry of hubrows.OPERATOR_KIND: a hub row that waits on a human
+        neither holds nor waits in its workdir's line.
     """
-    return entry[CLAIMS] if CLAIMS in entry else [entry["workdir"]]
+    stored = entry[CLAIMS] if CLAIMS in entry else [entry["workdir"]]
+    return [c for c in stored if c != entry["workdir"]] if entry["kind"] == hubrows.OPERATOR_KIND else stored
+
+
+def niced(command: list[str], held_nice: int) -> list[str]:
+    """Args:
+        command: the held command's argv.
+        held_nice: load_limits.held_nice (heat()): 1 lets held jobs yield,
+            0 runs them plain ("Jobs nachrangig" off, requirement 308).
+
+    Returns:
+        With held_nice 1 the argv behind `nice -n 10` and, where it exists,
+        `ionice -c3`, so a held job yields CPU and disk to the operator's
+        live sessions; both exec, so the child keeps the pid the queue
+        records. With 0 the argv unchanged.
+    """
+    if not held_nice:
+        return list(command)
+    return [*NICE, *(IONICE if shutil.which(IONICE[0]) else ()), *command]
 
 
 def workdir() -> str:

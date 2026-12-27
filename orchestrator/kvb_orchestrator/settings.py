@@ -1,13 +1,13 @@
 from __future__ import annotations
 
 import copy
-import json
 import re
-import threading
 from pathlib import Path
 from urllib.parse import urlsplit
 
 from .batches import UNDO
+from .diffmodes import DEFAULTS as DIFF_DEFAULTS
+from .diffmodes import diffs_setting
 from .errors import ToolError
 from .fields import FIELDS, LINE, NAME_LIMIT, expect
 from .github import (
@@ -18,13 +18,24 @@ from .github import (
     skips_setting,
     sources,
 )
+from .handedits import SettingsFile
+from .modelmap import DEFAULTS as MODEL_DEFAULTS
+from .modelmap import model_setting
+from .oidc import DEFAULTS as SSO_DEFAULTS
+from .oidc import sso_setting
 from .openproject import DEFAULTS as OPENPROJECT_DEFAULTS
 from .openproject import openproject_setting
 from .rates import METRICS, PERIOD_NAMES
-from .records import read_json, write_atomic
+from .readonly import DEFAULTS as READONLY_DEFAULTS
+from .readonly import readonly_setting
+from .records import read_json
 from .reviewmodels import DEFAULTS as REVIEW_DEFAULTS
 from .reviewmodels import review_setting
+from .routing import DEFAULTS as ROUTING_DEFAULTS
+from .routing import purposes_dropped, routing_setting
 from .speechgate import ALWAYS
+from .wiplimit import DEFAULTS as WIP_DEFAULTS
+from .wiplimit import wip_setting
 
 THEMES = ("sky", "light", "dark", "custom")
 ESTIMATIONS = ("none", "points")
@@ -32,7 +43,7 @@ TRENDS = ("off", "regression", "velocity")
 TREND_DAYS = (1, 365)
 THRESHOLDS = tuple(range(0, ALWAYS + 1, 10))
 WPM = (5, 40)
-LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review")
+LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review", "forget", "feedback", "models", "diffs", "sso", "readonly", "routing", "wip")
 BOARD_COLUMNS = ("open", "draft", "review", "changes", "queued", "running", "ready", "done")
 BOARD_LANES = ("priority", "repo", "account", "type", "none")
 BOOKMARKS_LIMIT = 40
@@ -48,10 +59,16 @@ AGENT_SWITCHES = ("sound", "aloud", "bubbles")
 AGENTS_LIMIT = 200
 UNDO_RANGE = (0, 60)
 MATCH_REFRESH = (1, 60)
+FORGET = 600
+FORGET_RANGE = (60, 3600)
 HOOK_WAIT = (1, 60)
 POPUP_SOURCES = ("resources", "mayday", "dream")
 POPUP_UNTIL = 4102444800
 NOTIFY = "notify.json"
+FEEDBACK = "feedback.json"
+FEEDBACK_CHANNELS = ("call", "post", "off")
+FEEDBACK_CONTENTS = ("code", "note", "full")
+FEEDBACK_DEFAULTS = {"success": {"channel": "post", "content": "code"}, "failure": {"channel": "call", "content": "code"}, "cancel": {"channel": "call", "content": "code"}}
 RADIO_MOVED = ("sounds", "squelch")
 SPEECH_MOVED = ("on", "classes", "muted")
 COLOR = re.compile(r"#[0-9a-f]{6}")
@@ -82,6 +99,7 @@ SETTINGS = {
     "bubbles": False,
     "rates": {"period": "hour", "metrics": ["tasks", "tokens", "cpu"]},
     "undo": UNDO,
+    "forget": FORGET,
     "popups": {source: {"on": True, "until": 0} for source in POPUP_SOURCES},
     "agents": {},
     "forecast": False,
@@ -96,6 +114,13 @@ SETTINGS = {
     "board": {"columns": list(BOARD_COLUMNS), "lanes": "priority"},
     "openproject": OPENPROJECT_DEFAULTS,
     "review": REVIEW_DEFAULTS,
+    "feedback": FEEDBACK_DEFAULTS,
+    "models": MODEL_DEFAULTS,
+    "diffs": DIFF_DEFAULTS,
+    "sso": SSO_DEFAULTS,
+    "readonly": READONLY_DEFAULTS,
+    "routing": ROUTING_DEFAULTS,
+    "wip": WIP_DEFAULTS,
 }
 RATE_CHIP = (2, 9)
 SPACE_AXES = ("none", "time", "spawn")
@@ -242,6 +267,13 @@ def undo_setting(raw: object) -> int:
     return raw
 
 
+def forget_setting(raw: object) -> int:
+    low, high = FORGET_RANGE
+    if isinstance(raw, bool) or not isinstance(raw, int) or not low <= raw <= high:
+        raise ToolError(f"forget must be whole seconds from {low} to {high}")
+    return raw
+
+
 def match_setting(raw: object) -> dict:
     entry = section(raw, "match", tuple(SETTINGS["match"]))
     low, high = MATCH_REFRESH
@@ -336,6 +368,20 @@ def usage_setting(raw: object) -> dict:
     return {"chart": entry["chart"], "unit": entry["unit"]}
 
 
+def feedback_setting(raw: object) -> dict:
+    """Returns:
+        Per outcome of FEEDBACK_DEFAULTS its channel and content (205).
+    """
+    data = section(raw, "feedback", tuple(FEEDBACK_DEFAULTS))
+    chosen = {}
+    for outcome in FEEDBACK_DEFAULTS:
+        entry = section(data[outcome], f"feedback.{outcome}", ("channel", "content"))
+        if entry["channel"] not in FEEDBACK_CHANNELS or entry["content"] not in FEEDBACK_CONTENTS:
+            raise ToolError(f"feedback.{outcome} takes a channel of {', '.join(FEEDBACK_CHANNELS)} and a content of {', '.join(FEEDBACK_CONTENTS)}")
+        chosen[outcome] = {"channel": entry["channel"], "content": entry["content"]}
+    return chosen
+
+
 def popups_setting(raw: object) -> dict:
     data = section(raw, "popups", POPUP_SOURCES)
     popups = {}
@@ -403,6 +449,7 @@ def valid_settings(raw: object) -> dict:
         "bubbles": flag(data["bubbles"], "bubbles"),
         "rates": rates_setting(data["rates"]),
         "undo": undo_setting(data["undo"]),
+        "forget": forget_setting(data["forget"]),
         "popups": popups_setting(data["popups"]),
         "agents": agents_setting(data["agents"]),
         "forecast": flag(data["forecast"], "forecast"),
@@ -417,6 +464,13 @@ def valid_settings(raw: object) -> dict:
         "board": board_setting(data["board"]),
         "openproject": openproject_setting(data["openproject"], BOARD_COLUMNS),
         "review": review_setting(data["review"]),
+        "feedback": feedback_setting(data["feedback"]),
+        "models": model_setting(data["models"]),
+        "diffs": diffs_setting(data["diffs"]),
+        "sso": sso_setting(data["sso"]),
+        "readonly": readonly_setting(data["readonly"]),
+        "routing": routing_setting(data["routing"]),
+        "wip": wip_setting(data["wip"]),
     }
 
 
@@ -465,12 +519,12 @@ def notify_moved(stored: object) -> object:
 
 def migrated(stored: object) -> object:
     """Returns:
-        The stored settings in the current shape: the radio set moved to the
-        browser, and a stream saved before redirect resolution with via []:
-        it may have been saved without the passkey, so the hub never dials
-        it unsigned; re-adding it with the passkey resolves its redirects.
+        The stored settings in the current shape: the radio set moved to the browser, the models purposes
+        dropped (purposes_dropped()), a stream saved before redirect resolution with via []: it may have been
+        saved without the passkey, so the hub never dials it unsigned; re-adding it with the passkey resolves its
+        redirects.
     """
-    stored = notify_moved(radio_moved(stored))
+    stored = purposes_dropped(notify_moved(radio_moved(stored)))
     streams = stored.get("streams") if isinstance(stored, dict) else None
     if not isinstance(streams, list):
         return stored
@@ -485,10 +539,9 @@ def media_origins(settings: dict) -> list[str]:
     return sorted({*station_origins(settings), *(origin for stream in settings["streams"] for origin in stream["via"] or ())})
 
 
-class Settings:
+class Settings(SettingsFile):
     def __init__(self, file: Path) -> None:
-        self.file = file
-        self.lock = threading.Lock()
+        super().__init__(file)
         stored = migrated(read_json(file))
         try:
             self.current = valid_settings({**SETTINGS, **stored} if isinstance(stored, dict) else stored)
@@ -497,7 +550,7 @@ class Settings:
 
     def get(self) -> dict:
         with self.lock:
-            return copy.deepcopy(self.current)
+            return copy.deepcopy(self.reread())
 
     def undo(self) -> float:
         with self.lock:
@@ -506,13 +559,12 @@ class Settings:
     def put(self, raw: object, expected: dict) -> dict:
         """Args:
             raw: the settings to save.
-            expected: the settings the save was judged against; another save
-                that landed meanwhile refuses this one.
+            expected: the settings the save was judged against, as
+                unchanged() takes them.
         """
         settings = valid_settings(raw)
         with self.lock:
-            if self.current != expected:
-                raise ToolError("the settings changed while this save was checked; save again")
-            write_atomic(self.file, json.dumps(settings, indent=1, sort_keys=True).encode("utf-8"))
+            self.unchanged(expected)
+            self.write(settings)
             self.current = settings
             return copy.deepcopy(settings)

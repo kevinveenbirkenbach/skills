@@ -99,7 +99,7 @@ function radio(plays) {
     RadioSet, Morse, Voice, radioSet: RadioSet.valid({mode: "morse", classes: RadioSet.CLASSES}),
     state: {now: 1000, messages: [], speech: {tts: false, gate: {open: false}}},
     speech: {pending: [], busy: false, warned: 0, current: null, source: null, loading: null, timer: 0, item: null},
-    settings: {bubbles: false, music: {on: false, volume: 0.4}, morse: {wpm: 20}}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator",
+    settings: {bubbles: false, music: {on: false, volume: 0.4}, morse: {wpm: 20}, forget: 600}, SPEECH_QUEUE: 20, SPEECH_QUIET: 60000, SOUND_SLACK: 2, HUMAN: "Operator",
     Bubbles: {reading: () => 0.001}, wordsRead: () => 0, saidOf: (item) => item.words,
     keep: stub, drawRadioSet: stub, drawBubbles: stub, drawSpeaker: stub, duck: stub, clearBubbles: stub, silenceBeeps: stub, toast: stub,
     performance: {now: () => 0}, window: {setTimeout: () => 0, clearTimeout: stub}, context: () => audio,

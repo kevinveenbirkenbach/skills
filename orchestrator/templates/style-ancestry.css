@@ -24,4 +24,92 @@ svg .ancestry-node .label { fill: var(--text); font-size: var(--fs-2xs); }
 .glossary dt { font-weight: 650; overflow-wrap: anywhere; }
 .glossary dd { margin: 0; color: var(--muted); overflow-wrap: anywhere; }
 .gate-apply, .gate-staged { display: inline-flex; align-items: center; gap: 4px; }
-.dry-run.locked pre { opacity: .6; }
+.dry-run.locked { opacity: .6; }
+.dry-runs { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: var(--fs-sm); }
+.dry-runs th[data-light], .dry-runs td:nth-child(-n+4) { width: 2em; text-align: center; }
+.dry-runs td:last-child { width: 2.5em; }
+.dry-runs th[data-light] { cursor: help; }
+.dry-runs .dry-repo th { padding: 8px 4px 2px; text-align: left; color: var(--muted); font-weight: 650; }
+.dry-runs td { padding: 3px 4px; border-top: 1px solid var(--line, rgb(127 127 127 / 20%)); }
+.dry-branch { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dry-run[data-tone="bad"] .dry-branch code { text-decoration: line-through; }
+.light { display: inline-block; width: .85em; height: .85em; border-radius: 50%; cursor: help; background: var(--muted); opacity: .45; }
+.light[data-tone="ok"] { background: var(--ok); opacity: 1; }
+.light[data-tone="warn"] { background: var(--warn); opacity: 1; }
+.light[data-tone="bad"] { background: var(--bad); opacity: 1; }
+.dry-summary { gap: 6px; }
+.space-tools { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; flex: 1 1 auto; }
+.space-tools > .segmented, .space-tools > .btn, .space-hint { height: var(--control-h); }
+.space-hint { display: inline-flex; align-items: center; color: var(--muted); cursor: help; }
+.space-hint:hover, .space-hint:focus-visible { color: var(--ok); }
+.space-tools > .node-search { flex: 1 1 auto; min-width: 12em; }
+.space-tools > .node-search input { width: 100%; height: var(--control-h); }
+.card.repo[data-depth]:not([data-depth="0"]) { margin-inline-start: calc(var(--depth) * 24px); border-inline-start: 3px solid var(--info, var(--accent)); }
+.card.repo > summary > .lights { display: inline-flex; gap: 3px; }
+.art-kinds .kind-count { margin-inline-start: 4px; font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.flat-head { display: flex; align-items: center; gap: var(--sp-2); padding: 4px 0; }
+.card.repo.art-list { padding: var(--sp-2) var(--sp-4) var(--sp-3); --light-w: 1.2em; --ref-w: 12em; --counters-w: 9em; --commit-w: 6.5em; --owner-w: 9em; --actions-w: 11em; }
+.card.repo.art-branches { --light-w: 5em; --counters-w: 12em; --actions-w: 13em; }
+.art-group { display: grid; gap: 2px; min-width: 0; padding-block: var(--sp-2); border-top: 1px solid var(--line); }
+.art-group-label { display: flex; align-items: center; gap: var(--sp-2); min-width: 0; padding-inline: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: 650; }
+.art-group-label > span:is([title], [data-full-title]) { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-line { display: grid; grid-template-columns: var(--light-w) var(--ref-w) var(--counters-w) minmax(0, 1fr) var(--commit-w) var(--owner-w) var(--actions-w); align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; padding: 6px var(--sp-2); border-radius: 8px; font-size: var(--fs-sm); }
+.art-line:hover { background: var(--hover); }
+.art-line.open-work { box-shadow: inset 3px 0 0 var(--warn); }
+.art-cell { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.art-ref > strong, .art-path > .muted { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.art-actions { justify-content: flex-end; }
+.art-light > .lights { display: inline-flex; gap: 3px; }
+.art-sub { grid-column: 1 / -1; display: grid; gap: 4px; min-width: 0; padding-inline-start: var(--sp-5); }
+.art-sub > .leaves { padding: 0; }
+.art-sub .leaf { display: grid; grid-template-columns: 1.6em minmax(0, 18em) minmax(0, 1fr) auto; align-items: center; gap: var(--sp-2); }
+.art-sub .leaf > code { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 900px) {
+  .art-line { grid-template-columns: var(--light-w) minmax(0, 1fr) var(--commit-w); grid-template-areas: "light ref commit" ". counters counters" ". path path" ". owner owner" ". actions actions"; }
+  .art-light { grid-area: light; }
+  .art-ref { grid-area: ref; }
+  .art-counters { grid-area: counters; }
+  .art-path { grid-area: path; }
+  .art-commit { grid-area: commit; }
+  .art-owner { grid-area: owner; }
+  .art-actions { grid-area: actions; justify-content: flex-start; }
+}
+.branch-name > .lights { display: inline-flex; gap: 3px; margin-right: 4px; }
+.card.repo.flow-card, .flow-group { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); }
+.card.repo.flow-card { padding: var(--sp-2) var(--sp-4) var(--sp-3); }
+.flow-add { --control-h: 32px; display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); min-width: 0; }
+.flow-add > .field, .flow-add > .btn { height: var(--control-h); }
+.flow-add > .field { flex: 1 1 9em; min-width: 0; max-width: 20em; }
+.flow-add > .flow-arrow { display: inline-flex; color: var(--muted); }
+.flow-legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); color: var(--muted); font-size: var(--fs-xs); }
+.flow-key::before { content: ""; display: inline-block; width: 1.6em; height: 3px; margin-inline-end: 4px; vertical-align: middle; border-radius: 2px; background: var(--muted); }
+.flow-key[data-tone="ok"]::before { background: var(--ok); }
+.flow-key[data-tone="bad"]::before { background: var(--bad); }
+.flow-scroll { max-width: 100%; max-height: 70vh; overflow: auto; padding-block: var(--sp-1); }
+.flow-canvas { position: relative; }
+.flow-edges { position: absolute; inset: 0; overflow: visible; }
+.flow-edge { cursor: pointer; outline: none; }
+.flow-edge .flow-line { fill: none; stroke: var(--muted); stroke-width: 2; opacity: .75; }
+.flow-edge[data-tone="ok"] .flow-line { stroke: var(--ok); opacity: 1; }
+.flow-edge[data-tone="bad"] .flow-line { stroke: var(--bad); stroke-width: 2.5; opacity: 1; }
+.flow-edge .flow-hit { fill: none; stroke: transparent; stroke-width: 14; pointer-events: stroke; }
+.flow-edge:hover .flow-line, .flow-edge:focus-visible .flow-line { stroke-width: 4; }
+.flow-tip { fill: var(--muted); }
+.flow-tip[data-tone="ok"] { fill: var(--ok); }
+.flow-tip[data-tone="bad"] { fill: var(--bad); }
+.flow-ghost { stroke: var(--accent); stroke-width: 2; stroke-dasharray: 6 4; pointer-events: none; }
+.flow-node { position: absolute; display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); font-size: var(--fs-sm); cursor: grab; touch-action: none; user-select: none; }
+.flow-node:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.flow-node[data-tone="bad"] { border-inline-start: 3px solid var(--bad); }
+.flow-node[data-tone="warn"] { border-inline-start: 3px solid var(--warn); }
+.flow-node[data-missing] { border-style: dashed; color: var(--muted); }
+.flow-node[data-drag] { cursor: grabbing; opacity: .8; }
+.flow-node[data-drop="ok"] { box-shadow: 0 0 0 2px var(--ok); }
+.flow-node[data-drop="refused"] { box-shadow: 0 0 0 2px var(--bad); cursor: not-allowed; }
+.flow-node-top { display: flex; align-items: center; gap: 4px; min-width: 0; }
+.flow-node-top > .lights { display: inline-flex; gap: 3px; }
+.flow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.flow-files { position: absolute; display: inline-flex; align-items: center; gap: 3px; height: 22px; padding: 0 7px; border: 1px solid var(--bad); border-radius: 11px; background: var(--panel); color: var(--bad); font-size: var(--fs-xs); cursor: pointer; transform: translate(-50%, -50%); }
+.flow-file-list { display: grid; gap: 4px; margin: 0; padding-inline-start: 1.2em; }
+.flow-actions { display: flex; gap: var(--sp-2); }
+.branch-row:not(:hover):not(:focus-within) .gate-mark[data-level="none"]:not(.pending), .art-line:not(:hover):not(:focus-within) .gate-mark[data-level="none"]:not(.pending) { display: none; }

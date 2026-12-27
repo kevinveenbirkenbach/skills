@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -10,42 +11,17 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DREAM = REPO_ROOT / "skills" / "kvb-dream"
 SKILL = DREAM / "SKILL.md"
 HOOK = DREAM / "hooks" / "reminder.sh"
 NOTIFY = DREAM / "hooks" / "notify.sh"
-TIMER = DREAM / "systemd" / "kvb-dream-notify.timer"
-SERVICE = DREAM / "systemd" / "kvb-dream-notify.service"
 PATCHER = REPO_ROOT / "scripts" / "enable-plugins.js"
 COUNCIL_DENY = REPO_ROOT / "scripts" / "council-deny.js"
 DENIED = ["Edit(~/.claude/agents-council/**)", "Edit(~/.local/state/agents-council/**)"]
-
-
-class TestDreamSkill(unittest.TestCase):
-    def test_skill_runs_optimize_and_the_cleanups(self):
-        text = SKILL.read_text(encoding="utf-8")
-        self.assertIn("name: kvb-dream", text)
-        self.assertIn("multiSelect: false", text)
-        for skill in ("`kvb-optimize`", "`kvb-cleanup`", "`kvb-git-gc`"):
-            self.assertIn(skill, text)
-
-    def test_optimize_covers_every_optimization_skill(self):
-        text = (REPO_ROOT / "skills" / "kvb-optimize" / "SKILL.md").read_text(encoding="utf-8")
-        for skill in (
-            "kvb-skill-cleanup",
-            "kvb-transcend",
-            "kvb-skill-auto",
-            "kvb-skill-tune",
-            "kvb-skill-compile",
-            "kvb-skill-essence",
-            "kvb-skill-silence",
-            "kvb-code-refactor",
-            "kvb-code-tune",
-            "kvb-agent-optimize",
-            "kvb-think-gaps",
-        ):
-            self.assertIn(f"`{skill}`", text)
+PRE_BASH = 'kvb-org-organize/scripts/hooks.py" pre-bash'
 
 
 def council_with(root: Path, rows: dict | None) -> dict:
@@ -147,14 +123,9 @@ class TestDreamHook(unittest.TestCase):
 
     def test_a_binary_planted_on_the_inherited_path_never_runs(self):
         planted = Path(self.tmp.name) / "planted"
-        planted.mkdir()
-        marker = Path(self.tmp.name) / "ran"
-        for name in ("python3", "date", "mkdir", "cat"):
-            fake = planted / name
-            fake.write_text(f"#!/bin/sh\n/usr/bin/touch '{marker}'\n", encoding="utf-8")
-            fake.chmod(0o755)
+        fakes = [stub("touch-ran.sh", planted / name) for name in ("python3", "date", "mkdir", "cat")]
         self._run(self._session("a1"), path=f"{planted}:/usr/bin:/bin")
-        self.assertFalse(marker.exists())
+        self.assertEqual([fake.name for fake in fakes if fake.with_name(f"{fake.name}.ran").exists()], [])
 
 
 class TestDreamNotification(unittest.TestCase):
@@ -162,11 +133,7 @@ class TestDreamNotification(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.bin = Path(self.tmp.name) / "bin"
-        self.bin.mkdir()
-        self.calls = Path(self.tmp.name) / "calls"
-        fake = self.bin / "notify-send"
-        fake.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@" >> "{self.calls}"\n', encoding="utf-8")
-        fake.chmod(0o755)
+        self.calls = stub("skills/dream/notify-send.sh", self.bin / "notify-send").with_name("notify-send.calls")
         self.council = Path(self.tmp.name) / "council"
 
     def _run(self, desktop: str, row: dict | None = None) -> None:
@@ -198,12 +165,6 @@ class TestDreamNotification(unittest.TestCase):
         )
         self.assertFalse(self.calls.exists())
 
-    def test_timer_fires_daily_at_five_pm_and_catches_up(self):
-        timer = TIMER.read_text(encoding="utf-8")
-        self.assertIn("OnCalendar=*-*-* 17:00:00", timer)
-        self.assertIn("Persistent=true", timer)
-        self.assertIn("kvb-dream/hooks/notify.sh", SERVICE.read_text(encoding="utf-8"))
-
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")
 class TestSettingsRegistration(unittest.TestCase):
@@ -214,7 +175,8 @@ class TestSettingsRegistration(unittest.TestCase):
 
     def _patch(self) -> dict:
         subprocess.run(
-            ["node", str(PATCHER), str(self.settings)], check=True, capture_output=True
+            ["node", str(PATCHER), str(self.settings)], check=True, capture_output=True,
+            env={**os.environ, "KVB_MANAGED_SETTINGS": str(Path(self.tmp.name) / "no-managed-settings.json")},
         )
         return json.loads(self.settings.read_text(encoding="utf-8"))
 
@@ -245,9 +207,10 @@ class TestSettingsRegistration(unittest.TestCase):
             ("PreToolUse", "kvb-org-queue/scripts/queue.py"): 0,
             ("PreToolUse", "kvb-org-perform/scripts/log.py"): 1,
             ("PreToolUse", "kvb-agent-optimize/scripts/graph.py"): 1,
-            ("PreToolUse", "kvb-org-organize/scripts/hooks.py"): 1,
+            ("PreToolUse", PRE_BASH): 1,
+            ("PreToolUse", 'kvb-org-organize/scripts/hooks.py" pre-agent'): 1,
             ("PostToolUse", "kvb-org-organize/scripts/watch.py"): 0,
-            ("PostToolUse", "kvb-org-perform/scripts/log.py"): 0,
+            ("PostToolUse", "kvb-org-perform/scripts/log.py"): 1,
             ("PostToolUse", "kvb-org-organize/scripts/hooks.py"): 1,
         }
         for (event, script), count in expected.items():
@@ -268,12 +231,12 @@ class TestSettingsRegistration(unittest.TestCase):
             if any(hook["command"].endswith("radio.py\" block") for hook in entry["hooks"])
         ]
         self.assertEqual(block["matcher"], "Edit|Write|MultiEdit|NotebookEdit")
-        (gate,) = self._hooks(data, "PreToolUse", "kvb-org-organize/scripts/hooks.py")
+        (gate,) = self._hooks(data, "PreToolUse", PRE_BASH)
         result = subprocess.run(["sh", "-c", gate["command"]], capture_output=True, check=False)
         self.assertEqual(result.returncode, 1)
 
     def test_a_hook_runs_its_script_as_main_from_cached_bytecode_and_keeps_its_exit_code(self):
-        (gate,) = self._hooks(self._patch(), "PreToolUse", "kvb-org-organize/scripts/hooks.py")
+        (gate,) = self._hooks(self._patch(), "PreToolUse", PRE_BASH)
         script = Path(self.tmp.name) / "skills" / "kvb-org-organize" / "scripts" / "hooks.py"
         script.parent.mkdir(parents=True)
         script.write_text("import sys\nprint(__name__, sys.argv[1:], sys.argv[0] == __file__)\nsys.exit(3)\n", encoding="utf-8")
@@ -283,10 +246,10 @@ class TestSettingsRegistration(unittest.TestCase):
 
     def test_a_hook_registered_with_the_site_import_moves_to_the_start_without_it(self):
         data = self._patch()
-        (gate,) = self._hooks(data, "PreToolUse", "kvb-org-organize/scripts/hooks.py")
+        (gate,) = self._hooks(data, "PreToolUse", PRE_BASH)
         gate["command"] = gate["command"].replace("/usr/bin/python3 -I -S ", "/usr/bin/python3 -I ")
         self.settings.write_text(json.dumps(data), encoding="utf-8")
-        (moved,) = self._hooks(self._patch(), "PreToolUse", "kvb-org-organize/scripts/hooks.py")
+        (moved,) = self._hooks(self._patch(), "PreToolUse", PRE_BASH)
         self.assertIn("/usr/bin/python3 -I -S -c ", moved["command"])
 
     def bash_entries(self, data: dict, event: str) -> list[dict]:
@@ -304,7 +267,10 @@ class TestSettingsRegistration(unittest.TestCase):
         skills = Path(self.tmp.name) / "skills"
         skills.symlink_to(REPO_ROOT / "skills")
         handlers = {
-            ("PreToolUse", "pre-bash"): [("kvb-org-radio/scripts/radio.py", "block"), ("kvb-org-organize/scripts/watch.py", "block"), ("kvb-org-queue/scripts/queue.py", "block"), ("kvb-agent-optimize/scripts/graph.py", "hook")],
+            ("PreToolUse", "pre-bash"): [
+                ("kvb-org-radio/scripts/radio.py", "block"), ("kvb-org-organize/scripts/watch.py", "block"), ("kvb-org-queue/scripts/queue.py", "block"),
+                ("kvb-org-queue/scripts/queue.py", "gate"), ("kvb-agent-optimize/scripts/graph.py", "hook"),
+            ],
             ("PostToolUse", "post-bash"): [("kvb-org-organize/scripts/watch.py", "watch"), ("kvb-org-perform/scripts/log.py", "persist")],
         }
         for (event, sub), scripts in handlers.items():
@@ -315,13 +281,30 @@ class TestSettingsRegistration(unittest.TestCase):
                 self.assertEqual([code for code, _, _ in direct], [0] * len(scripts), direct)
                 self.assertEqual(self.answer(gate["command"], Path(self.tmp.name) / f"dispatched-{sub}", event), (0, "".join(out for _, out, _ in direct), "".join(err for _, _, err in direct)))
 
+    def test_the_installed_hooks_send_light_bash_runs_and_agent_spawns_through_the_band_gate(self):
+        data = self._patch()
+        (Path(self.tmp.name) / "skills").symlink_to(REPO_ROOT / "skills")
+        config = json.loads((REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json").read_text(encoding="utf-8"))
+        config["load_limits"] = {**config["load_limits"], "band_low": 0.0001, "band_high": 0.0002}
+        path = Path(self.tmp.name) / "config.json"
+        path.write_text(json.dumps(config), encoding="utf-8")
+        home = Path(self.tmp.name) / "gate-home"
+        home.mkdir()
+        env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(home / "council"), "XDG_STATE_HOME": str(home / "state"), "AGENTS_COUNCIL_CONFIG": str(path)}
+        for tool, given in {"Bash": {"command": "ruff check app.py"}, "Agent": {"description": "d", "prompt": "p"}}.items():
+            with self.subTest(tool=tool):
+                payload = json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given, "cwd": self.tmp.name})
+                commands = [hook["command"] for entry in data["hooks"]["PreToolUse"] if (not entry.get("matcher") or re.fullmatch(entry["matcher"], tool)) for hook in entry["hooks"]]
+                outs = [subprocess.run(["sh", "-c", command], input=payload, cwd="/", env=env, capture_output=True, text=True, timeout=60, check=False).stdout for command in commands]
+                denied = [json.loads(out)["hookSpecificOutput"] for out in outs if '"deny"' in out]
+                self.assertEqual([answer["permissionDecision"] for answer in denied], ["deny"], outs)
+                self.assertIn("retry once below 0.0002 %", denied[0]["permissionDecisionReason"])
+
     def test_one_bash_call_starts_one_python_per_hook_event(self):
         data = self._patch()
         (Path(self.tmp.name) / "skills").symlink_to(REPO_ROOT / "skills")
-        counter = Path(self.tmp.name) / "started"
-        fake = Path(self.tmp.name) / "python3"
-        fake.write_text(f'#!/bin/sh\necho started >> "{counter}"\nexec /usr/bin/python3 "$@"\n', encoding="utf-8")
-        fake.chmod(0o755)
+        fake = stub("skills/dream/count-python.sh", Path(self.tmp.name) / "python3")
+        counter = fake.with_name("python3.started")
         for event in ("PreToolUse", "PostToolUse"):
             with self.subTest(event=event):
                 counter.unlink(missing_ok=True)
@@ -403,7 +386,7 @@ class TestSettingsRegistration(unittest.TestCase):
                 self.assertIn("/usr/bin/python3 -I ", command)
                 self.assertNotRegex(command, r"(^|&& )python3 ")
         self.assertEqual(self._hooks(data, "PreToolUse", "kvb-org-queue/scripts/queue.py"), [])
-        (gate,) = self._hooks(data, "PreToolUse", "kvb-org-organize/scripts/hooks.py")
+        (gate,) = self._hooks(data, "PreToolUse", PRE_BASH)
         self.assertIn("spec_from_file_location", gate["command"])
 
     def test_reminders_run_the_system_bash_and_old_entries_move_to_it(self):

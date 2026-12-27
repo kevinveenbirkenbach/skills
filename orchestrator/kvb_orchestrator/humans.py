@@ -1,19 +1,30 @@
 from __future__ import annotations
 
 import contextlib
-import errno
+import functools
 import hashlib
 import json
-import os
 import re
-import stat
 import time
 from pathlib import Path
 
+from .accounts import EMAIL
+from .clientfacts import (
+    AVATAR_KEY,
+    BOTS,
+    HUMANS_WANTED,
+    LOGIN,
+    OP_USER,
+    OPERATOR_KEY,
+    PARTICIPANTS_LIMIT,
+    RECORD_ID,
+)
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
-from .github import GITHUB, served
-from .records import READ_FLAGS, epoch, read_json, write_atomic
+from .github import GITHUB, GITHUB_FILE, served
+from .oidc import sso_identity
+from .people import IDENTITY_KINDS, NEW_PRINCIPAL, folded, identity_key, roles_problem
+from .records import epoch, read_json, write_atomic
 from .signed import client_module, signing
 from .transcripts import STREAM_CUT
 
@@ -24,15 +35,8 @@ PERSON_KEYS = ("kind", "action", "id", "name", "github", "openproject", "matrix"
 PERSON_FIELDS = ("name", "github", "openproject", "matrix")
 PERSON_IDS = ("github", "openproject", "matrix")
 PERSON_ACTIONS = ("add", "remove")
-RECORD_ID = re.compile(r"[0-9a-f]{16}")
-LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
-OP_USER = re.compile(r"[1-9][0-9]{0,11}")
 NAME = re.compile(r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{1,120}")
-BOTS = frozenset({"dependabot", "renovate", "github-actions", "copilot", "ghost"})
 NODE = "person:"
-PEOPLE = "people"
-AVATAR_LIMIT = 256 << 10
-MAGIC = ((b"\x89PNG\r\n\x1a\n", "image/png"), (b"\xff\xd8\xff", "image/jpeg"), (b"GIF87a", "image/gif"), (b"GIF89a", "image/gif"))
 OPENPROJECT = "openproject"
 OPENPROJECT_FILE = "openproject.json"
 SUGGESTIONS_LIMIT = 200
@@ -48,13 +52,35 @@ ROOM = re.compile(r"![^\x00-\x20\x7f]{1,254}")
 EVENT = re.compile(r"\$[^\x00-\x20\x7f]{1,254}")
 HUMANS_ROUTE = "/api/humans"
 HUMANS_SIGN = "/api/humans/sign"
-HUMANS_WANTED = "/api/humans/wanted"
-AVATAR_ROUTE = re.compile(r"/api/humans/([0-9a-f]{16})/avatar")
+AVATAR_ROUTE = re.compile(rf"/api/humans/({AVATAR_KEY})/avatar")
+GRAVATAR_KEY = "gravatar_email"
+GRAVATAR_KIND = "gravatar"
+GRAVATAR_SIGN = "/api/humans/operator/sign"
+GRAVATAR_ROUTE = "/api/humans/operator"
+IDENTITIES_ROUTE = "/api/humans/identities"
+IDENTITIES_SIGN = "/api/humans/identities/sign"
+PRINCIPAL_ROUTE = "/api/humans/principal"
+PRINCIPAL_SIGN = "/api/humans/principal/sign"
 MATRIX_ROUTE = "/api/matrix"
 MATRIX_SIGN = "/api/matrix/sign"
 MATRIX_JOBS = "/api/matrix/jobs"
 MATRIX_CLIENT = re.compile(r"/api/matrix/(?:(?P<job>[0-9a-f]{16})/(?P<verb>claim|report)|(?P<name>replies|status))")
-HUMAN_ACTIONS = {HUMANS_SIGN: "sign_person", HUMANS_ROUTE: "confirm_person", MATRIX_SIGN: "sign_matrix", MATRIX_ROUTE: "send_matrix"}
+BELT_SIGN = "/api/humans/belt/sign"
+BELT_ROUTE = "/api/humans/belt"
+HUMAN_ACTIONS = {
+    HUMANS_SIGN: "sign_person", HUMANS_ROUTE: "confirm_person", IDENTITIES_SIGN: "sign_identity", IDENTITIES_ROUTE: "confirm_identity",
+    GRAVATAR_SIGN: "sign_gravatar", GRAVATAR_ROUTE: "confirm_gravatar", MATRIX_SIGN: "sign_matrix", MATRIX_ROUTE: "send_matrix",
+    PRINCIPAL_SIGN: "sign_principal", PRINCIPAL_ROUTE: "confirm_principal", BELT_SIGN: "sign_belt", BELT_ROUTE: "confirm_belt",
+}
+PRINCIPAL_KIND = "principal"
+PRINCIPAL_KEYS = ("kind", "id", "scope", "roles")
+PRINCIPAL_FIELDS = ("id", "scope", "roles")
+ROLES_JOIN = ","
+IDENTITY_KIND = "identity"
+IDENTITY_KEYS = ("kind", "action", "identity", "value", "person")
+IDENTITY_FIELDS = ("action", "identity", "value", "person")
+IDENTITY_ACTIONS = ("assign", "release")
+SAMPLES_CACHED = 8
 CLIENT_READS = (HUMANS_WANTED, MATRIX_JOBS)
 
 
@@ -98,6 +124,118 @@ def person_problem(item: object) -> str | None:
     return signing.encoding_problem(item, PERSON_KIND) or signing.hidden_problem(item, PERSON_KIND)
 
 
+def identity_problem(kind: object, value: object) -> str | None:
+    """Returns:
+        Why value is no identity of kind, or None: a git author e-mail or a
+        Claude account's e-mail, a GitHub login, a Matrix user id, the
+        digits of an OpenProject user or an SSO identity, issuer|subject
+        (228).
+    """
+    if kind not in IDENTITY_KINDS:
+        return f"identity must be one of {', '.join(IDENTITY_KINDS)}"
+    if not isinstance(value, str):
+        return "value must be text"
+    shapes_of = {"git_email": EMAIL.fullmatch, "claude": EMAIL.fullmatch, "github": LOGIN.fullmatch, "openproject": OP_USER.fullmatch, "matrix": shapes.matrix_user, "sso": sso_identity}
+    shaped = shapes_of[kind](value)
+    return None if shaped else f"value is no {kind} identity"
+
+
+def identity_item(action: str, identity: str, value: str, person: str) -> dict:
+    """Args:
+        action: assign moves the identity to person, release drops it from
+            whichever person holds it.
+        identity: one of IDENTITY_KINDS.
+        value: the e-mail, login, Matrix id or OpenProject user id.
+        person: the 16-hex id of the person for assign, "" for release.
+
+    Returns:
+        The item the operator's passkey signs before the hub changes the
+        mapping.
+    """
+    return {"kind": IDENTITY_KIND, "action": action, "identity": identity, "value": value, "person": person}
+
+
+def identity_item_problem(item: object) -> str | None:
+    if not isinstance(item, dict) or set(item) != set(IDENTITY_KEYS) or item.get("kind") != IDENTITY_KIND or not all(isinstance(item[key], str) for key in IDENTITY_KEYS):
+        return f"an identity change holds exactly {', '.join(IDENTITY_KEYS)} as text with kind {IDENTITY_KIND}"
+    if item["action"] not in IDENTITY_ACTIONS:
+        return f"action must be one of {', '.join(IDENTITY_ACTIONS)}"
+    if (item["action"] == "assign") != bool(RECORD_ID.fullmatch(item["person"])) or (item["action"] == "release" and item["person"]):
+        return "assign names the 16-hex id of a person, release names none"
+    return identity_problem(item["identity"], item["value"]) or signing.encoding_problem(item, IDENTITY_KIND) or signing.hidden_problem(item, IDENTITY_KIND)
+
+
+def principal_item(record_id: str, scope: str, roles: list[str]) -> dict:
+    """Args:
+        record_id: the 16-hex id of a person record.
+        scope: internal or external.
+        roles: the roles it holds, as people.roles_problem() accepts them.
+
+    Returns:
+        The item the operator's passkey signs before the hub changes the
+        principal's scope or roles; the roles join to one text.
+    """
+    return {"kind": PRINCIPAL_KIND, "id": record_id, "scope": scope, "roles": ROLES_JOIN.join(roles)}
+
+
+def principal_problem(record_id: object, scope: object, roles: object) -> str | None:
+    if not isinstance(record_id, str) or not RECORD_ID.fullmatch(record_id):
+        return "id must be the 16-hex id of a person record"
+    return roles_problem(scope, roles)
+
+
+def participants(records: list[dict], authors: dict[str, int], users: list[dict], accounts: list[str]) -> list[dict]:
+    """Args:
+        records: the stored people with their identities, scope and roles.
+        authors: github_authors() of the GitHub sample.
+        users: openproject_users() of the OpenProject sample.
+        accounts: the e-mails of the Claude accounts.
+
+    Returns:
+        Every identity a person holds or a sample names, once per kind and
+        value: {kind, value, label, person (its id, "" while unmapped),
+        sources, items, scope, roles}, sorted by kind in IDENTITY_KINDS
+        order, then label; a mapped identity takes its person's scope and
+        roles, an unmapped outside account is NEW_PRINCIPAL (external).
+    """
+    rows: dict[tuple[str, str], dict] = {}
+    for record in records:
+        for identity in record["identities"]:
+            rows[(identity["kind"], identity_key(identity["kind"], identity["value"]))] = {**identity, "label": identity["value"], "person": record["id"], "sources": ["mapping"], "items": 0,
+                                                                   "scope": record["scope"], "roles": record["roles"]}
+
+    def seen(kind: str, value: str, label: str, source: str, items: int) -> None:
+        row = rows.setdefault((kind, identity_key(kind, value)), {"kind": kind, "value": value, "label": label, "person": "", "sources": [], "items": 0, "scope": NEW_PRINCIPAL["scope"], "roles": [*NEW_PRINCIPAL["roles"]]})
+        row.update({"label": label if row["label"] == row["value"] else row["label"], "items": row["items"] + items})
+        row["sources"] = [*row["sources"], source] if source not in row["sources"] else row["sources"]
+
+    for login, count in authors.items():
+        seen("github", login, login, "github", count)
+    for user in users:
+        seen("openproject", user["id"], user["name"], OPENPROJECT, 0)
+    for email in accounts:
+        seen("claude", email, email, "accounts", 0)
+    return sorted(rows.values(), key=lambda row: (IDENTITY_KINDS.index(row["kind"]), row["label"].lower(), row["value"]))[:PARTICIPANTS_LIMIT]
+
+
+@functools.lru_cache(maxsize=SAMPLES_CACHED)
+def cached_sample(path: str, mtime_ns: int, size: int) -> object:
+    return read_json(Path(path))
+
+
+def sample(path: Path) -> object:
+    """Returns:
+        The host sample at path, parsed once per change of its mtime and
+        size, so every state poll reads the participants without parsing
+        the file again; None while it is missing.
+    """
+    try:
+        info = path.stat()
+    except OSError:
+        return None
+    return cached_sample(str(path), info.st_mtime_ns, info.st_size)
+
+
 def bot(login: str) -> bool:
     return login.lower() in BOTS
 
@@ -110,10 +248,11 @@ def github_authors(view: dict) -> dict[str, int]:
         Per GitHub login the number of sampled PRs and issues it opened,
         without bots and without the operator's own login (the viewer).
     """
-    viewer = view.get("viewer", "").lower()
+    viewer = str(view.get("viewer") or "").lower()
     counts: dict[str, int] = {}
-    for row in [*view.get("prs", []), *view.get("issues", [])]:
-        login = row.get("author")
+    rows = [row for name in ("prs", "issues") if isinstance(view.get(name), list) for row in view[name]]
+    for row in rows:
+        login = row.get("author") if isinstance(row, dict) else None
         if isinstance(login, str) and LOGIN.fullmatch(login) and not bot(login) and login.lower() != viewer:
             counts[login] = counts.get(login, 0) + 1
     return counts
@@ -140,6 +279,15 @@ def openproject_users(raw: object) -> list[dict]:
     return users
 
 
+def held(records: list[dict], kind: str) -> set[str]:
+    """Returns:
+        The folded values of kind every record holds, its identities and its
+        first value of kind alike.
+    """
+    found = {folded(identity["value"]) for record in records for identity in record.get("identities", []) if identity["kind"] == kind}
+    return found | {folded(record[kind]) for record in records if record.get(kind)}
+
+
 def suggestions(authors: dict[str, int], users: list[dict], records: list[dict]) -> list[dict]:
     """Args:
         authors: github_authors().
@@ -151,8 +299,8 @@ def suggestions(authors: dict[str, int], users: list[dict], records: list[dict])
         names yet, an OpenProject user whose login equals a GitHub login
         merged into that author's suggestion; most items first.
     """
-    taken_logins = {record["github"].lower() for record in records if record["github"]}
-    taken_users = {record["openproject"] for record in records if record["openproject"]}
+    taken_logins = held(records, "github")
+    taken_users = held(records, "openproject")
     found: dict[str, dict] = {}
     for login, count in authors.items():
         if login.lower() not in taken_logins:
@@ -168,45 +316,44 @@ def suggestions(authors: dict[str, int], users: list[dict], records: list[dict])
     return sorted(found.values(), key=lambda row: (-row["items"], row["name"].lower()))[:SUGGESTIONS_LIMIT]
 
 
-def image_type(data: bytes) -> str | None:
-    found = next((kind for magic, kind in MAGIC if data.startswith(magic)), None)
-    return "image/webp" if found is None and data[:4] == b"RIFF" and data[8:12] == b"WEBP" else found
+def gravatar_item(email: str) -> dict:
+    """Args:
+        email: the operator's Gravatar e-mail, "" to forget it.
 
-
-def avatar_name(login: str) -> str:
-    return f"github-{login.lower()}"
-
-
-def read_bytes(path: Path) -> bytes:
-    """Returns:
-        The regular file's bytes, at most AVATAR_LIMIT; a link, FIFO or
-        larger file raises OSError.
+    Returns:
+        The item the operator's passkey signs before the hub keeps it.
     """
-    fd = os.open(path, READ_FLAGS)
-    try:
-        if not stat.S_ISREG(os.fstat(fd).st_mode):
-            raise OSError(errno.EINVAL, "not a regular file", str(path))
-        with open(fd, "rb", closefd=False) as handle:
-            data = handle.read(AVATAR_LIMIT + 1)
-    finally:
-        os.close(fd)
-    if len(data) > AVATAR_LIMIT:
-        raise OSError(errno.EFBIG, f"larger than {AVATAR_LIMIT} bytes", str(path))
-    return data
+    return {"kind": GRAVATAR_KIND, "email": email}
 
 
-def node_of(record: dict, avatar: bool, rows: list[dict]) -> dict:
-    """Returns:
-        The person as a node of the Agents graph, the shape of an artificial
-        agent's node plus human, person (its ids and whether an avatar is
-        kept) and matrix (its last MATRIX_SHOWN messages, oldest first).
+def gravatar_problem(item: object) -> str | None:
+    if not isinstance(item, dict) or set(item) != {"kind", "email"} or item.get("kind") != GRAVATAR_KIND or not isinstance(item.get("email"), str):
+        return f"the item holds exactly kind {GRAVATAR_KIND} and email as text"
+    if item["email"] and not EMAIL.fullmatch(item["email"]):
+        return "email must be an address like name@example.org, or empty"
+    return signing.hidden_problem(item, GRAVATAR_KIND)
+
+
+def node_of(record: dict, avatar: bool, rows: list[dict], belt: dict) -> dict:
+    """Args:
+        record: a person record.
+        avatar: whether a picture of the person is kept.
+        rows: its Matrix messages, oldest first.
+        belt: {key, after, signed}: beltsigning.belt_key(), the audit slot its next signed belt names and the belt the operator
+            signed for it, "" for none.
+
+    Returns:
+        The person as a principal of the Agents graph, the shape of a
+        session's node (scope and roles included) plus person (its ids,
+        every identity it holds, whether an avatar is kept and belt) and
+        matrix (its last MATRIX_SHOWN messages, oldest first).
     """
     names = list(dict.fromkeys(name for name in (record["name"], record["github"], record["matrix"]) if name))
-    person = {key: record[key] for key in ("id", *PERSON_IDS)}
+    person = {**{key: record[key] for key in ("id", *PERSON_IDS)}, "identities": record.get("identities", [])}
     return {
         "id": f"{NODE}{record['id']}", "kind": PERSON_KIND, "parent": None, "label": record["name"], "names": names,
-        "timeline": [{"name": record["name"], "since": record["created_ts"]}], "tasks": [], "claims": [], "human": True,
-        "person": {**person, "avatar": avatar}, "matrix": rows[-MATRIX_SHOWN:],
+        "timeline": [{"name": record["name"], "since": record["created_ts"]}], "tasks": [], "claims": [], "scope": record["scope"], "roles": record["roles"],
+        "person": {**person, "avatar": avatar, "belt": belt}, "matrix": rows[-MATRIX_SHOWN:],
     }
 
 
@@ -237,25 +384,30 @@ class Humans:
     def person_records(self) -> list[dict]:
         return self.humans.listed()
 
-    def kept_avatar(self, record: dict) -> bytes | None:
-        if not record["github"]:
-            return None
-        try:
-            data = read_bytes(self.kept / PEOPLE / avatar_name(record["github"]))
-        except OSError:
-            return None
-        return data if image_type(data) else None
-
     def human_view(self) -> dict:
         """Returns:
-            {people, matrix}: every confirmed person as node_of(), and the
-            Matrix status the host client reported last.
+            {people, participants, operator, matrix, belt}: every confirmed
+            person as node_of(), every participant() with the person it maps
+            to and, unmapped, the key of its cached picture ("" for none),
+            operator {avatar}: whether a picture of the operator is cached,
+            the Matrix status the host client reported last, and belt
+            {names, kind}: the belts the principal sheet offers and the kind
+            of the item the passkey signs for one.
         """
         by_person: dict[str, list[dict]] = {}
         for record in self.matrix.listed():
             by_person.setdefault(record["person"], []).append(matrix_row(record))
-        people = [node_of(record, self.kept_avatar(record) is not None, sorted(by_person.get(record["id"], []), key=lambda row: row["created_ts"])) for record in self.person_records()]
-        return {"people": people, "matrix": self.matrix_status()}
+        records = self.person_records()
+        signed = self.signed_belts()
+        people = [node_of(record, self.kept_avatar(record) is not None, sorted(by_person.get(record["id"], []), key=lambda row: row["created_ts"]), self.belt_view(record, signed)) for record in records]
+        operator = {"avatar": self.kept_picture(self.operator_avatar(), "") is not None}
+        return {"people": people, "participants": self.participant_rows(records), "operator": operator, "matrix": self.matrix_status(), "belt": self.belt_choices()}
+
+    def sampled_participants(self, records: list[dict]) -> list[dict]:
+        github = sample(self.kept / GITHUB / GITHUB_FILE)
+        accounts = [account["email"] for account in self.accounts.ledger.listed() if isinstance(account.get("email"), str)]
+        users = openproject_users(sample(self.kept / OPENPROJECT / OPENPROJECT_FILE))
+        return participants(records, github_authors(github if isinstance(github, dict) else {}), users, accounts)
 
     def humans_page(self) -> dict:
         """Returns:
@@ -266,15 +418,34 @@ class Humans:
         users = openproject_users(read_json(self.kept / OPENPROJECT / OPENPROJECT_FILE))
         return {**self.human_view(), "suggestions": suggestions(github_authors(view), users, self.person_records())}
 
-    def human_avatar(self, record_id: str) -> tuple[str, bytes]:
-        record = self.humans.get(record_id)
-        data = None if record is None else self.kept_avatar(record)
-        if data is None:
-            raise Missing(record_id)
-        return image_type(data), data
+    def gravatar_change(self, payload: dict) -> dict:
+        email = payload["email"].strip() if isinstance(payload["email"], str) else payload["email"]
+        item = gravatar_item(email)
+        problem = gravatar_problem(item)
+        if problem:
+            raise ToolError(f"gravatar: {problem}")
+        return item
 
-    def human_wanted(self) -> dict:
-        return {"github": sorted({record["github"] for record in self.person_records() if record["github"]})}
+    def sign_gravatar(self, body: bytes) -> dict:
+        payload = decode(body)
+        expect(payload, ("email",))
+        return self.challenge_for([self.gravatar_change(payload)])
+
+    def confirm_gravatar(self, body: bytes) -> dict:
+        """Args:
+            body: {"email", "proof"}: the operator's Gravatar e-mail, "" to
+                forget it, and the proof over gravatar_item().
+
+        Returns:
+            {"email"}: the e-mail kept, once a pinned key signed it.
+        """
+        payload = decode(body)
+        expect(payload, ("email", "proof"))
+        item = self.gravatar_change(payload)
+        proof = self.operator_proven(payload["proof"], item)
+        self.humans.keep_profile(GRAVATAR_KEY, item["email"], proof, time.time())
+        self.log.add({"kind": "approval", "title": "Gravatar e-mail set" if item["email"] else "Gravatar e-mail removed", "text": "", "ref": {"person": OPERATOR_KEY}})
+        return {"email": item["email"]}
 
     def person_change(self, payload: dict) -> dict:
         item = person_item(*(payload.get(key) for key in ("action", "id", *PERSON_FIELDS)))
@@ -291,9 +462,83 @@ class Humans:
 
     def unique_person(self, item: dict, records: list[dict]) -> None:
         for key in PERSON_IDS:
-            clash = next((record for record in records if item[key] and record[key].lower() == item[key].lower()), None)
+            clash = next((record for record in records if item[key] and folded(item[key]) in held([record], key)), None)
             if clash is not None:
                 raise Conflict({"reason": f"{clash['name']} already holds {key} {item[key]}", "id": clash["id"]})
+
+    def identity_change(self, payload: dict) -> dict:
+        item = identity_item(*(payload.get(key) for key in IDENTITY_FIELDS))
+        problem = identity_item_problem(item)
+        if problem:
+            raise ToolError(f"identity: {problem}")
+        if item["action"] == "assign" and self.humans.get(item["person"]) is None:
+            raise ToolError("person must name a confirmed person record")
+        if item["action"] == "release" and self.humans.holder(item["identity"], item["value"]) is None:
+            raise ToolError(f"no person holds {item['identity']} {item['value']}")
+        return item
+
+    def sign_identity(self, body: bytes) -> dict:
+        payload = decode(body)
+        expect(payload, IDENTITY_FIELDS)
+        return self.challenge_for([self.identity_change(payload)])
+
+    def confirm_identity(self, body: bytes) -> dict:
+        """Args:
+            body: the identity_item() fields and the proof over that item.
+
+        Returns:
+            {identity, value, person, before}: the mapping after the change
+            and the person that held the identity before ("" for none), only
+            once a pinned key signed exactly this item, used here for the
+            first time.
+        """
+        payload = decode(body)
+        expect(payload, (*IDENTITY_FIELDS, "proof"))
+        item = self.identity_change(payload)
+        proof = self.operator_proven(payload["proof"], item)
+        try:
+            before = self.humans.assign(item["identity"], item["value"], item["person"], proof) if item["action"] == "assign" else self.humans.release(item["identity"], item["value"])
+        except KeyError:
+            raise Missing(item["person"]) from None
+        target = self.humans.get(item["person"]) if item["person"] else None
+        title = f"Identity mapped to {target['name']}" if target else "Identity released"
+        self.log.add({"kind": "approval", "title": title, "text": f"{item['identity']} {item['value']}", "ref": {"person": item["person"] or before or ""}})
+        return {"identity": item["identity"], "value": item["value"], "person": item["person"], "before": before or ""}
+
+    def principal_change(self, payload: dict) -> dict:
+        problem = principal_problem(payload["id"], payload["scope"], payload["roles"])
+        if problem:
+            raise ToolError(f"principal: {problem}")
+        if self.humans.get(payload["id"]) is None:
+            raise ToolError("id must name a confirmed person record")
+        return principal_item(payload["id"], payload["scope"], payload["roles"])
+
+    def sign_principal(self, body: bytes) -> dict:
+        payload = decode(body)
+        expect(payload, PRINCIPAL_FIELDS)
+        return self.challenge_for([self.principal_change(payload)])
+
+    def confirm_principal(self, body: bytes) -> dict:
+        """Args:
+            body: {"id", "scope", "roles", "proof"}: the person record, its
+                new scope and roles (a list in ROLES order) and the proof
+                over principal_item().
+
+        Returns:
+            {id, scope, roles, before}: the principal after the change and
+            its scope and roles before, only once a pinned key signed
+            exactly this item, used here for the first time.
+        """
+        payload = decode(body)
+        expect(payload, (*PRINCIPAL_FIELDS, "proof"))
+        item = self.principal_change(payload)
+        self.operator_proven(payload["proof"], item)
+        record = self.humans.get(item["id"])
+        if record is None or not self.humans.keep_principal(item["id"], payload["scope"], payload["roles"]):
+            raise Missing(item["id"])
+        self.sync_radio_acl()
+        self.log.add({"kind": "approval", "title": f"Principal changed: {record['name']}", "text": f"{item['scope']} · {item['roles']}", "ref": {"person": item["id"]}})
+        return {"id": item["id"], "scope": item["scope"], "roles": payload["roles"], "before": {"scope": record["scope"], "roles": record["roles"]}}
 
     def sign_person(self, body: bytes) -> dict:
         payload = decode(body)
@@ -315,6 +560,7 @@ class Humans:
         proof = self.operator_proven(payload["proof"], item)
         if item["action"] == "remove":
             self.humans.remove(item["id"])
+            self.sync_radio_acl()
             self.log.add({"kind": "approval", "title": f"Person removed: {item['name']}", "text": "", "ref": {"person": item["id"]}})
             return {"id": item["id"], "action": "remove"}
         fields = {key: item[key] for key in PERSON_FIELDS}
@@ -337,6 +583,8 @@ class Humans:
             raise ToolError("person must name a confirmed person record")
         if not record["matrix"]:
             raise ToolError(f"{record['name']} has no Matrix id")
+        if payload["user"] != record["matrix"]:
+            raise ToolError(f"{record['name']}'s Matrix id changed since the page showed it: reload the page")
         status = self.matrix_status()
         if not status["ready"]:
             raise ToolError(status["reason"] or NOT_SET_UP)
@@ -348,12 +596,14 @@ class Humans:
 
     def sign_matrix(self, body: bytes) -> dict:
         payload = decode(body)
-        expect(payload, ("person", "text"))
+        expect(payload, ("person", "user", "text"))
         return self.challenge_for([self.matrix_target(payload)])
 
     def send_matrix(self, body: bytes) -> dict:
         """Args:
-            body: {"person", "text", "proof"}.
+            body: {"person", "user", "text", "proof"}: user the Matrix id
+                the page showed for the person, which must still be its
+                record's.
 
         Returns:
             {"id", "status": "queued"}: the job the host client picks up; the
@@ -361,7 +611,7 @@ class Humans:
             signature again before it sends.
         """
         payload = decode(body)
-        expect(payload, ("person", "text", "proof"))
+        expect(payload, ("person", "user", "text", "proof"))
         item = self.matrix_target(payload)
         proof = self.proven(payload["proof"], [item])
         record = self.humans.get(item["person"])

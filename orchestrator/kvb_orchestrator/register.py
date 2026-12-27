@@ -1,22 +1,39 @@
 from __future__ import annotations
 
+import json
 import os
 import threading
 from pathlib import Path
+from typing import TYPE_CHECKING
 
-from .council import HUMAN, agent, ordered
+from . import clientfacts
+from .council import (
+    HUMAN,
+    PSEUDO,
+    SESSION_ID,
+    UNASSIGNED,
+    agent,
+    canonical_agents,
+    ordered,
+    subagent,
+)
 from .fields import DESCRIPTION_LIMIT, OPTION_LIMIT, ORDER_NAME
 from .records import read_json, shown
+from .signed import opscripts
 
+if TYPE_CHECKING:
+    from .names import Directory
+
+REGISTER = clientfacts.REGISTER
 LABEL_LIMIT = 80
 
-REGISTER = "rasci.json"
 AGENT_ORDER = "agent-order.json"
 OPERATOR = "operator/"
 ENDED = ("done", "stopped")
 PARSED_KEPT = 8
 parsed: dict[Path, tuple[tuple[int, int, int], dict[str, dict]]] = {}
 parsed_lock = threading.Lock()
+installed_cache: dict = {}
 
 
 def read_register(path: Path) -> dict[str, dict]:
@@ -78,6 +95,20 @@ def is_open(task: str, row: dict, operator: bool) -> bool:
     return task.startswith(OPERATOR) == operator and status_of(row) not in ENDED
 
 
+def failed_row(task: str, row: dict) -> bool:
+    """Returns:
+        Whether an operator row stopped on a failed run and stays listed as
+        failed until it is added again, done or dismissed (172).
+    """
+    return task.startswith(OPERATOR) and status_of(row) == "stopped" and isinstance(row.get("failed"), dict)
+
+
+def failure_words(row: dict) -> str:
+    failed = row["failed"]
+    why, where = shown(failed.get("why")), shown(failed.get("where"))
+    return f"{why}; output: {where}" if where else why
+
+
 def row_options(row: dict) -> list[dict]:
     """Args:
         row: an operator row of the register, which agents write.
@@ -103,7 +134,7 @@ def row_options(row: dict) -> list[dict]:
 def operator_rows(tasks: dict[str, dict]) -> list[dict]:
     rows = []
     for task, row in sorted(tasks.items()):
-        if not is_open(task, row, True):
+        if not is_open(task, row, True) and not failed_row(task, row):
             continue
         options = row_options(row)
         recommended = row.get("recommended")
@@ -116,12 +147,74 @@ def operator_rows(tasks: dict[str, dict]) -> list[dict]:
             "status": status_of(row),
             "options": options,
             "recommended": recommended if recommended in [option["label"] for option in options] else "",
+            "terminal": row.get("terminal") is True,
+            "cli_why": shown(row.get("cli_why")) if row.get("terminal") is True and row.get("cli_why") else "",
+            "waits": shown(row.get("waits")) if row.get("waits") else "",
+            "missed": row.get("missed") is True,
+            "failed": failure_words(row) if failed_row(task, row) else "",
+            "not_before": gate.get("not_before") if isinstance(gate := row.get("gate"), dict) and isinstance(gate.get("not_before"), int) else None,
+            **script_fields(row),
         })
     return rows
 
 
+def installed_scripts() -> dict:
+    """Returns:
+        The installed operator scripts manifest (opscripts.installed_copy()),
+        parsed again only when its inode, size or mtime changed; {} while
+        none is installed or it does not load.
+    """
+    path = opscripts.installed_copy() / opscripts.MANIFEST
+    try:
+        info = os.stat(path)
+    except OSError:
+        return {}
+    stamp = (str(path), info.st_ino, info.st_size, info.st_mtime_ns)
+    with parsed_lock:
+        if installed_cache.get("stamp") == stamp:
+            return installed_cache["scripts"]
+    try:
+        scripts = opscripts.load(opscripts.read_regular(path))
+    except opscripts.Refused:
+        scripts = {}
+    with parsed_lock:
+        installed_cache.update(stamp=stamp, scripts=scripts)
+    return scripts
+
+
+def script_fields(row: dict) -> dict:
+    """Returns:
+        For a row operator.py add --script wrote (requirement 307): script,
+        its name; params, its text values by key; script_installed, whether
+        the installed manifest holds the script now with the sha256 and
+        schema of the row's command (opscripts.is_installed()), judged at
+        every read, so an install releases the row without adding it again.
+        Empty texts and False for any other row.
+    """
+    params = row.get("params")
+    named = isinstance(row.get("script"), str) and bool(row["script"])
+    return {
+        "script": shown(row["script"]) if named else "",
+        "params": {str(key): shown(value) for key, value in params.items() if isinstance(value, str)} if named and isinstance(params, dict) else {},
+        "script_installed": named and isinstance(row.get("title"), str) and opscripts.is_installed(row["title"], row["script"], installed_scripts()),
+    }
+
+
+def not_installed(row: dict) -> bool:
+    return bool(row.get("script")) and not row.get("script_installed")
+
+
 def runnable(row: dict) -> bool:
-    return row["command"] != "-" and row["directory"].startswith("/") and row["check"] != "decision"
+    """Returns:
+        Whether the hub runner may run the operator row: a command in an
+        absolute directory, no decision, no terminal row, whose password
+        prompt only `operator.py run` in the operator's shell can answer,
+        no row whose gate still waits or whose window was missed (170), no
+        row that failed and waits to be added again or dismissed (172), and
+        no operator script row whose script is not installed yet (307); an
+        installed script row runs although its command holds sudo.
+    """
+    return row["command"] != "-" and row["directory"].startswith("/") and row["check"] != "decision" and not row.get("terminal") and not row.get("waits") and not row.get("failed") and not not_installed(row)
 
 
 def pinned(item: tuple[str, dict]) -> tuple[bool, int, str]:
@@ -144,6 +237,7 @@ def register_row(task: str, row: dict) -> dict:
         "responsible": holders(row, "R"),
         "accountable": holders(row, "A"),
         "objective": shown(row.get("objective")),
+        "why": shown(row.get("description")),
         "branch": shown(row.get("branch")),
         "workdir": shown(row.get("workdir")),
         "met": sum(1 for kr in results if isinstance(kr, dict) and kr.get("met") is True),
@@ -159,6 +253,150 @@ def stored_order(path: Path) -> list[str]:
     return names
 
 
+def pins_of(value: object) -> dict[str, str]:
+    """Returns:
+        The session id a store keeps beside each name (379), from its
+        sessions object; {} for any other value.
+    """
+    return {name: sid for name, sid in value.items() if isinstance(name, str) and isinstance(sid, str) and SESSION_ID.fullmatch(sid)} if isinstance(value, dict) else {}
+
+
+def stored_pins(path: Path) -> dict[str, str]:
+    data = read_json(path)
+    return pins_of(data.get("sessions") if isinstance(data, dict) else None)
+
+
+def shown_name(name: str, directory: Directory, ts: float, pinned: str = "") -> str:
+    """Args:
+        name: a stored name, free text such as "Skills session".
+        directory: the session names with their aliases.
+        ts: the moment the name is read at.
+        pinned: the session id stored beside it.
+
+    Returns:
+        The current name of the session the name resolves to once that
+        session was renamed; else the name as stored, so "Skills session"
+        stays itself while its session still goes by "Skills".
+    """
+    plain = agent(name)
+    if not plain or subagent(plain):
+        return name
+    current = directory.current(plain, ts, pinned)
+    return current if current and current != plain else name
+
+
+def renamed(tasks: dict[str, dict], directory: Directory, ts: float) -> dict[str, dict]:
+    """Returns:
+        tasks with every worker and party that resolves to a renamed
+        session, through the row's own sessions first, then the aliases,
+        under that session's current name (shown_name()). The rows are
+        copies; the register's stay untouched.
+    """
+    found = {}
+    for task, row in tasks.items():
+        pins = pins_of(row.get("sessions"))
+
+        def now(name: str, pins: dict[str, str] = pins) -> str:
+            return shown_name(name, directory, ts, pins.get(name, ""))
+
+        roles: dict[str, str] = {}
+        if isinstance(row.get("roles"), dict):
+            for party, letters in row["roles"].items():
+                if isinstance(letters, str):
+                    key = now(party)
+                    roles[key] = "".join(dict.fromkeys(roles.get(key, "") + letters))
+        worker = row.get("worker")
+        found[task] = {**row, **({"roles": roles} if "roles" in row else {}), **({"worker": now(worker)} if isinstance(worker, str) else {})}
+    return found
+
+
+def migration(tasks: dict[str, dict], council: Path, directory: Directory, ts: float) -> tuple[dict[str, str], list[str]]:
+    """Args:
+        tasks: the register as stored.
+        council: the directory of agent-order.json.
+        directory: the session names with their aliases.
+        ts: the moment the names are resolved at.
+
+    Returns:
+        (pins, unresolved): the session id of each stored agent and of each
+        worker and party of an open row that keeps none beside it yet and
+        resolves through the aliases, by its stored text, for `rasci.py
+        agents pin`; and the names that resolve to no session, which stay
+        unchanged.
+    """
+    kept = stored_pins(council / AGENT_ORDER)
+    texts = [name for name in stored_order(council / AGENT_ORDER) if name not in kept]
+    for row in tasks.values():
+        if status_of(row) in ENDED:
+            continue
+        own = pins_of(row.get("sessions"))
+        roles = row.get("roles") if isinstance(row.get("roles"), dict) else {}
+        texts += [text for text in (row.get("worker"), *roles) if isinstance(text, str) and text not in own]
+    pins, unresolved = {}, []
+    for text in dict.fromkeys(texts):
+        plain = agent(text)
+        if not plain or plain in (HUMAN, UNASSIGNED, "-") or subagent(plain):
+            continue
+        session = directory.find(plain, ts)
+        if session and not session.startswith(PSEUDO):
+            pins[text] = session
+        else:
+            unresolved.append(text)
+    return pins, sorted(unresolved)
+
+
+def current_order(tasks: dict[str, dict], claims: list[dict], council: Path, directory: Directory, ts: float) -> list[str]:
+    """Args:
+        tasks: renamed() of the register.
+        claims: every office claim.
+        council: the directory of agent-order.json.
+        directory: the session names.
+        ts: the moment the names are read at.
+
+    Returns:
+        agent_order() with every stored name and office holder under the
+        current name of its session, its pinned one first: a renamed agent
+        keeps the place of its old name and stays one entry.
+    """
+    held = [{**claim, "address": shown_name(claim["address"], directory, ts, "" if claim["session"] == "-" else claim["session"])} for claim in claims]
+    return agent_order(tasks, held, current_stored(council, directory, ts))
+
+
+def order_pins(names: list[str], tasks: dict[str, dict], claims: list[dict], council: Path, directory: Directory, ts: float) -> list[str]:
+    """Args:
+        names: the agents of a new order, as the page shows them.
+        tasks: the register as stored.
+        claims: every office claim.
+        council: the directory of agent-order.json.
+        directory: the session names with their aliases.
+        ts: the moment the names are read at.
+
+    Returns:
+        `--pins <json>` for `rasci.py agents order`: the session each name
+        now stands for where the stores do not know the name (a renamed
+        agent's new name) or keep another session beside it (an old name
+        another session took), so the order lands on the agent shown; []
+        when every name means what the stores keep.
+    """
+    raw = agent_order(tasks, claims, stored_order(council / AGENT_ORDER))
+    stored = stored_pins(council / AGENT_ORDER)
+    pins = {}
+    for name in names:
+        session = directory.find(agent(name), ts)
+        if name != UNASSIGNED and session and not session.startswith(PSEUDO) and (name not in raw or stored.get(name, session) != session):
+            pins[name] = session
+    return ["--pins", json.dumps(pins, sort_keys=True)] if pins else []
+
+
+def current_stored(council: Path, directory: Directory, ts: float) -> list[str]:
+    """Returns:
+        The stored agent order, each name under the current name of its
+        session, its pinned one first, each agent once at its first place.
+    """
+    pins = stored_pins(council / AGENT_ORDER)
+    return list(dict.fromkeys(shown_name(name, directory, ts, pins.get(name, "")) for name in stored_order(council / AGENT_ORDER)))
+
+
 def agent_order(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -> list[str]:
     """Args:
         tasks: the register.
@@ -166,16 +404,16 @@ def agent_order(tasks: dict[str, dict], claims: list[dict], stored: list[str]) -
         stored: the operator's agent order, as `rasci.py agents order` wrote it.
 
     Returns:
-        The agents `rasci.py agents order` accepts: the stored ones it still
-        knows first, in their order, then the workers of open tasks by pin,
-        then the remaining office holders by name.
+        The agents `rasci.py agents order` accepts, one per agent
+        (canonical_agents() of the workers): the stored ones it still knows
+        first, in their order, then the workers of open tasks by pin, then
+        the remaining office holders by name, UNASSIGNED last whatever the
+        stored order says.
     """
-    names: list[str] = []
-    for _, row in sorted(tasks.items(), key=pinned):
-        worker = row.get("worker")
-        if status_of(row) not in ENDED and isinstance(worker, str) and worker not in names:
-            names.append(worker)
-    names += [name for name in ordered({claim["address"] or claim["session"] for claim in claims}) if name not in names]
-    known = [name for name in names if ORDER_NAME.fullmatch(name)]
+    office = ordered({claim["address"] or claim["session"] for claim in claims})
+    workers = [row["worker"] for _, row in sorted(tasks.items(), key=pinned) if status_of(row) not in ENDED and isinstance(row.get("worker"), str)]
+    canonical = canonical_agents(workers, [*stored, *office])
+    names = list(dict.fromkeys([*(canonical[worker] for worker in workers), *office]))
+    known = [name for name in names if ORDER_NAME.fullmatch(name) and name != UNASSIGNED]
     listed = [name for name in dict.fromkeys(stored) if name in known]
-    return [*listed, *(name for name in known if name not in listed)]
+    return [*listed, *(name for name in known if name not in listed), *([UNASSIGNED] if UNASSIGNED in names else [])]

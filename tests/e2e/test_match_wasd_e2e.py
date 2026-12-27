@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -14,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import test_match_release_card_e2e as deck
 from kvb_orchestrator import batches
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-055-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-055-shots")))
 WASD = """(async () => {@HELPERS@@CARD@@STEPS@
   await screenShown(8000);
   if (!(await until(card, 8000))) {
@@ -22,23 +23,30 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
   }
   await sleep(300);
   const front = () => (card() ? card().dataset.card : null);
-  const tally = () => text(document.querySelector("#main .match-tally"));
+  const tally = () => text(document.querySelector("#page-tools .match-tally"));
   const press = async (name) => {
     const was = front();
+    if (name === "d") {
+      await seeFiles();
+    }
     key(name);
-    await until(() => front() !== was, 3000);
+    if (!(await until(() => front() !== was, 3000)) && name === "d" && card().dataset.focus === "true") {
+      await seeFiles();
+      key(name);
+      await until(() => front() !== was, 3000);
+    }
     await sleep(250);
     return front();
   };
   const seen = [front()];
   seen.push(await press("d"));
-  seen.push(await press("w"));
+  seen.push(await press("q"));
   seen.push(await press("d"));
   const decided = tally();
-  const undone = [await press("s"), await press("s"), await press("s")];
+  const undone = [await press("Backspace"), await press("Backspace"), await press("Backspace")];
   const cleared = tally();
   for (let tries = 0; tries < 4 && !card().querySelector(".match-file tr[data-line]"); tries += 1) {
-    await press("w");
+    await press("q");
   }
   const row = card().querySelector(".match-file tr[data-line]");
   let typed = null;
@@ -51,31 +59,40 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
     field.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
     await sleep(500);
     typed = {front: front() === was, tally: tally()};
-    card().querySelector(".match-comment .btn.ghost").click();
+    card().querySelector('.match-comment button[aria-label="Cancel"]').click();
+    await until(() => !card().querySelector(".match-comment"), 2000);
+  }
+  if (card().dataset.focus === "true") {
+    key("Escape");
+    await until(() => card() && card().dataset.focus !== "true", 3000);
+    await sleep(250);
   }
   key("a");
   const sheet = Boolean(await until(() => document.querySelector(".sheet-box .match-feedback"), 3000));
-  document.querySelector(".sheet-box .btn.ghost").click();
+  if (!sheet) {
+    return {error: "no reject sheet", front: front(), toasts: all("#toasts .toast").map(text), active: document.activeElement ? document.activeElement.outerHTML.slice(0, 120) : null};
+  }
+  document.querySelector('.sheet-box button[aria-label="Cancel"], .sheet-box .actions .btn.ghost').click();
   await sleep(300);
   for (let tries = 0; tries < 4 && (front() === "@RED@" || card().dataset.stale === "true"); tries += 1) {
-    await press("w");
+    await press("q");
   }
   await press("d");
   const lap = [front()];
   for (let step = 0; step < 8; step += 1) {
-    lap.push(await press("w"));
+    lap.push(await press("q"));
   }
   for (let tries = 0; tries < 12 && front() !== "release"; tries += 1) {
-    await press("w");
+    await press("q");
   }
   if (front() !== "release") {
-    return {error: "W never brought the release card", seen, lap};
+    return {error: "Q never brought the release card", seen, lap};
   }
   const onRelease = {a: await press("a")};
-  document.querySelector("#main .match-open-overview").click();
+  document.querySelector("#page-tools .match-open-overview").click();
   await until(releasing, 3000);
-  onRelease.w = await press("w");
-  onRelease.s = await press("s");
+  onRelease.w = await press("q");
+  onRelease.s = await press("Backspace");
   window.e2eSubmits.length = 0;
   key("d");
   await until(() => window.e2eSubmits.length, 20000);

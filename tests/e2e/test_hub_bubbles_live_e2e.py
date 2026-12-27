@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -17,9 +18,10 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-bubbles-live-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-bubbles-live-shots")))
 SENDERS = ["Stage", "Docs", "Build", "Team", "Cosmos", "Store"]
-CAP = 3
+CAP = 1
+AGENTS = 3
 LATE_MS = 5000
 SLACK_MS = 2000
 GUARD = """() => {
@@ -233,11 +235,10 @@ class TestLiveBubbles(HubCase):
             found["classes"], {"Stage": True, "Docs": True, "Build": True}, found
         )
         self.assertTrue(
-            found["burst"]["most"] <= CAP and found["burst"]["agents"] >= CAP, found
+            found["burst"]["most"] <= CAP and found["burst"]["agents"] >= AGENTS, found
         )
         speech, alone = found["speech"], found["alone"]
-        self.assertGreaterEqual(speech["quietBefore"], CAP, found)
-        self.assertEqual(alone["quietBefore"], 0, found)
+        self.assertEqual((speech["quietBefore"], alone["quietBefore"]), (0, 0), found)
         self.assertLess(speech["delay"], LATE_MS, found)
         self.assertLess(alone["delay"], LATE_MS, found)
         self.assertLess(speech["delay"] - alone["delay"], SLACK_MS, found)
@@ -253,9 +254,6 @@ class TestLiveBubbles(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data)
 
-    @unittest.skipUnless(
-        shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox"
-    )
     def test_firefox_bubbles_every_live_row_but_no_backlog_caps_a_burst_and_never_delays_speech(
         self,
     ):

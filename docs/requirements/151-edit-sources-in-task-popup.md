@@ -63,7 +63,7 @@ flowchart TD
 
 ### Create and comment
 
-- [ ] "New" creates an issue in a picked repository and a work package in
+- [x] "New" creates an issue in a picked repository and a work package in
       a picked project; both appear after one sampler run.
 - [x] A reply in the popup lands in the item's comment thread.
 
@@ -76,4 +76,4 @@ flowchart TD
   - [x] Stubbed gh and OpenProject API: edit, create and comment through
         the host client.
 - E2E:
-  - [ ] Edit, create and reply in the popup at 1920 and 390.
+  - [x] Edit, create and reply in the popup at 1920 and 390.

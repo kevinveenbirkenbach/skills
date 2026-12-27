@@ -1,10 +1,9 @@
-"""Exercise requirement 119: p steps the statistics window of the rates chip 24 h, 7 d, 30 d, all and Shift+P steps it back."""
-
 from __future__ import annotations
 
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,14 +13,14 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-119-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-119-shots")))
 PROBE = """(async () => {@HELPERS@
   await screenShown(8000);
-  const chip = await until(() => document.querySelector("#rates .rates-chip .rate-window"), 8000);
-  if (!chip) {
+  const field = await until(() => document.getElementById("rates").dataset.window && document.querySelector("#rates summary.strip-field"), 8000);
+  if (!field) {
     return {error: text(document.getElementById("rates")).slice(0, 300)};
   }
-  const shown = () => text(document.querySelector("#rates .rates-chip .rate-window")).split(" · ")[0];
+  const shown = () => document.getElementById("rates").dataset.window.split(" · ")[0];
   const press = async (key, shiftKey) => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key, shiftKey, bubbles: true, cancelable: true}));
     await sleep(400);
@@ -31,8 +30,14 @@ PROBE = """(async () => {@HELPERS@
   const forward = [await press("p", false), await press("p", false), await press("p", false), await press("p", false)];
   const back = await press("P", true);
   const again = await press("p", false);
-  const presets = all('#rates [aria-label="Time range"] button').map(text);
-  const title = document.querySelector("#rates .rates-chip").title;
+  const title = document.querySelector("#rates summary.strip-field").title;
+  location.hash = "#resources";
+  const open = await until(() => document.querySelector("#main .res-metric-open"), 8000);
+  if (open && open.getAttribute("aria-pressed") !== "true") {
+    open.click();
+  }
+  await until(() => all('#main .res-metric:not([hidden]) [aria-label="Time range"] button').length, 8000);
+  const presets = all('#main .res-metric [aria-label="Time range"] button').map(text);
   return {start, forward, back, again, presets, title, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 

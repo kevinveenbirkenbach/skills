@@ -56,7 +56,7 @@
       drawGrid();
     });
     harness.addEventListener("change", drawGrid);
-    const add = btn("Add harness", "btn small", () => {
+    const add = h("button", {type: "button", class: "btn small icon-only review-add-harness", "aria-label": "Add harness", "data-tip": "Add harness: the name typed beside it", on: {click: () => {
       const name = added.value.trim();
       if (!HARNESS_NAME.test(name) || table.harnesses[name]) {
         note.textContent = table.harnesses[name] ? `${name} is listed already` : "A harness name is lower case letters, digits and dashes";
@@ -67,12 +67,12 @@
       note.textContent = "";
       fillHarnesses(name);
       drawGrid();
-    });
+    }}}, icon("bi-plus-lg"));
     fillHarnesses(Object.keys(table.harnesses)[0]);
     drawGrid();
     const root = h("section", {class: "review-models"}, h("h3", {}, "Code review"),
       h("p", {class: "muted"}, "kvb-code-review picks SMALL for a push of few lines, MEDIUM for more lines or a risky path, FULL for a merge into the default branch or a release; here you set which model each lens runs on, per harness. A lens left on the harness default runs on that harness's own default model. The table holds model names only."),
-      h("div", {class: "grid"}, h("label", {}, "MEDIUM above this many changed lines", lines), h("label", {}, "Harness", harness), h("label", {}, "Models of this harness", models)),
+      h("div", {class: "grid"}, h("label", {}, "MEDIUM above lines", lines), h("label", {}, "Harness", harness), h("label", {}, "Models of this harness", models)),
       grid,
       h("div", {class: "review-add"}, added, add),
       note);

@@ -19,7 +19,7 @@ Returns:
     --local --json --branch <name>...` dry run over its signed branches and
     one `pkgmgr branch cleanup --apply --local --json --branch <name>...`
     over those the plan names exactly at the signed tip and worktree and
-    deletes exactly the local branch of (signing.local_keeps, the predicate
+    deletes exactly the local branch of (pruning.local_keeps, the predicate
     the hub offers by); pkgmgr deletes only a local branch whose planned tip
     is an ancestor of the default branch, by update-ref with that tip. While
     the tree file says pkgmgr has no GitHub token (delete_ready false), only
@@ -49,6 +49,7 @@ import subprocess
 import time
 from pathlib import Path
 
+import pruning
 import signing
 import verifier
 
@@ -184,7 +185,7 @@ def mismatch(entry: dict, item: dict) -> str | None:
         return changed
     if (entry.get("worktree") or "") != item["worktree"]:
         return f"worktree changed: signed {item['worktree'] or 'none'}, now {entry.get('worktree') or 'none'}"
-    kept = signing.local_keeps(entry)
+    kept = pruning.local_keeps(entry)
     return f"pkgmgr branch cleanup --local keeps it: {kept}" if kept else None
 
 
@@ -247,7 +248,7 @@ def screened(items: list[dict], plan: list[dict], default: str, ready: bool) -> 
     for item in items:
         mine = [entry for entry in plan if entry.get("branch") == item["branch"]]
         reason = mismatch(mine[0], item) if len(mine) == 1 else f"the dry run names {len(mine)} items for {item['branch']}"
-        if reason is None and not ready and not signing.token_free(mine[0], default):
+        if reason is None and not ready and not pruning.token_free(mine[0], default):
             reason = TOKEN_NEEDED
         if reason is not None:
             refusals[item["branch"]] = refused(item, reason)
@@ -310,7 +311,7 @@ class Cleanup:
             items: admitted items of one repository, each branch once.
             default: the repository's default branch.
             ready: whether pkgmgr holds the GitHub token; without it only a
-                branch signing.token_free() accepts in the dry run is deleted.
+                branch pruning.token_free() accepts in the dry run is deleted.
 
         Returns:
             Each item with status done, gone, refused or failed and the

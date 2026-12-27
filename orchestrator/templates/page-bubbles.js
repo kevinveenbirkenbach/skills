@@ -1,7 +1,10 @@
   const BUBBLE_FONT = "/vendor/comic-neue.woff2";
   const BUBBLE_FADE = 400;
-  const BUBBLE_EDGE = 8;
-  const bubbles = {shown: new Map(), frame: 0, font: null, quiet: [], waiting: [], warned: 0};
+  const ORBIT_REACH = 34;
+  const ORBIT_FACE = 26;
+  const ORBIT_FRONT = ORBIT_REACH + ORBIT_FACE;
+  const ORBIT_GAP = ORBIT_FACE + 6;
+  const bubbles = {shown: new Map(), faces: new Map(), frame: 0, font: null, quiet: [], waiting: [], picked: null, pickTimer: 0, warned: 0};
 
   function bubbleLayer() {
     return document.getElementById("bubbles");
@@ -19,55 +22,27 @@
     return bubbles.font;
   }
 
-  function inView(box) {
-    return box.width > 0 && box.height > 0 && box.left + box.width > 0 && box.top + box.height > 0 && box.left < window.innerWidth && box.top < window.innerHeight;
-  }
-
-  function clipped(box, frame) {
-    const left = Math.max(box.left, frame.left);
-    const top = Math.max(box.top, frame.top);
-    return {left, top, width: Math.min(box.left + box.width, frame.left + frame.width) - left, height: Math.min(box.top + box.height, frame.top + frame.height) - top};
-  }
-
-  function clipsOf(node) {
-    const frames = [];
-    for (let at = node; at.parentElement && at.parentElement !== document.body && getComputedStyle(at).position !== "fixed"; at = at.parentElement) {
-      const style = getComputedStyle(at.parentElement);
-      if (style.display !== "contents" && style.display !== "inline" && (style.overflowX !== "visible" || style.overflowY !== "visible")) {
-        frames.push(at.parentElement.getBoundingClientRect());
-      }
-    }
-    return frames;
-  }
-
-  function anchorOf(key) {
-    const projected = g3.tab === "agents" ? anchor3d(key)() : null;
-    if (projected && inView(projected)) {
-      return projected;
-    }
-    for (const node of document.querySelectorAll(`[data-face="${CSS.escape(key)}"]:not(#bubbles *)`)) {
-      const box = node.getBoundingClientRect();
-      const shown = inView(box) ? clipsOf(node).reduce(clipped, box) : null;
-      if (shown && inView(shown)) {
-        return shown;
-      }
-    }
-    return null;
-  }
-
   function bubbleNode(item) {
     const words = h("span", {class: "bubble-words", "aria-hidden": "true"});
     const name = nameOf(item.who);
-    const node = notice({title: name, lead: face(item.who), body: [words], loose: true, timer: 0, cls: "speech-bubble", attrs: {role: null, "data-who": item.who}, hint: `Close: skip this message from ${name} and go on with the next`, onClose: () => skipBubble(item)});
+    const node = notice({title: name, lead: ringedFace(item.who), body: [words], loose: true, timer: 0, cls: "speech-bubble", attrs: {role: null, "data-who": item.who}, hint: `Close: skip this message from ${name} and go on with the next`, onClose: () => skipBubble(item)});
     return {node, words};
   }
 
+  function unpick() {
+    window.clearTimeout(bubbles.pickTimer);
+    Object.assign(bubbles, {picked: null, pickTimer: 0});
+  }
+
   /**
-   * @param {object} item the read-aloud, silent, queued or quiet item whose docked bubble the operator closes; its
-   * notice X has already started the bubble's vanish.
+   * @param {object} item the read-aloud, silent, queued or quiet item whose bubble the operator closes; its notice X
+   * has already started the bubble's vanish.
    */
   function skipBubble(item) {
     bubbles.shown.delete(item);
+    if (bubbles.picked === item) {
+      unpick();
+    }
     if (bubbles.quiet.includes(item)) {
       window.clearTimeout(item.timer);
       bubbles.quiet = bubbles.quiet.filter((other) => other !== item);
@@ -88,26 +63,111 @@
     drawBubbles();
   }
 
-  function placeBubble(view, box, scale) {
-    const layer = bubbleLayer();
-    const bar = layer.querySelector(".bubble-bar");
-    if (!box) {
-      if (view.node.parentElement !== bar) {
-        view.node.style.removeProperty("left");
-        view.node.style.removeProperty("top");
-        bar.append(view.node);
-      }
+  function speakingHead() {
+    return speech.current || speech.loading || speech.item;
+  }
+
+  function waitingEntries() {
+    return Bubbles.plan(speakingHead(), speech.pending, [...bubbles.quiet, ...bubbles.waiting]).filter((entry) => entry.item.bubble !== false);
+  }
+
+  function startOne(item) {
+    Object.assign(item, {started: performance.now(), duration: Bubbles.reading(saidOf(item).length)});
+    item.timer = window.setTimeout(() => {
+      bubbles.quiet = bubbles.quiet.filter((other) => other !== item);
+      drawBubbles();
+    }, item.duration * 1000);
+    bubbles.quiet = [...bubbles.quiet, item];
+  }
+
+  /**
+   * @param {string} who the agent whose ring avatar the operator clicked: its message shows in full at once, a queued
+   * row keeps its place in the speech queue and sounds nothing now, a waiting silent bubble starts its reading.
+   */
+  function pickBubble(who) {
+    const entry = waitingEntries().find((candidate) => candidate.who === who);
+    if (!entry) {
       return;
     }
-    if (view.node.parentElement !== layer) {
-      layer.append(view.node);
+    unpick();
+    if (bubbles.waiting.includes(entry.item)) {
+      bubbles.waiting = bubbles.waiting.filter((other) => other !== entry.item);
+      startOne(entry.item);
     }
-    const [width, height] = [view.node.offsetWidth * scale, view.node.offsetHeight * scale];
-    const middle = box.left + box.width / 2;
-    const left = Math.min(Math.max(middle, BUBBLE_EDGE + width / 2), window.innerWidth - BUBBLE_EDGE - width / 2);
-    view.node.style.left = `${fixed(left)}px`;
-    view.node.style.top = `${fixed(Math.max(box.top - 4, BUBBLE_EDGE + height))}px`;
-    view.node.style.setProperty("--tail", `${fixed((middle - left) / scale)}px`);
+    bubbles.picked = entry.item;
+    bubbles.pickTimer = window.setTimeout(() => {
+      unpick();
+      drawBubbles();
+    }, Bubbles.reading(saidOf(entry.item).length) * 1000);
+    drawBubbles();
+  }
+
+  function frontOf(head) {
+    if (bubbles.picked && ![head, ...speech.pending, ...bubbles.quiet].includes(bubbles.picked)) {
+      unpick();
+    }
+    const front = bubbles.picked || head || bubbles.quiet[0] || null;
+    return front && front.bubble !== false ? front : null;
+  }
+
+  function orbitFace(who) {
+    const name = nameOf(who);
+    return h("button", {type: "button", class: "orbit-face", "data-who": who, "aria-label": `${name}: show the message`, title: `${name} has a message: show it now`, on: {click: () => pickBubble(who)}}, ringedFace(who));
+  }
+
+  function fadeOut(node) {
+    node.classList.add("leaving");
+    window.setTimeout(() => node.remove(), BUBBLE_FADE);
+  }
+
+  function spotFace(node, home, spot) {
+    if (node.parentElement !== home) {
+      home.append(node);
+    }
+    node.style.setProperty("--x", `${fixed(spot.x)}px`);
+    node.style.setProperty("--y", `${fixed(spot.y)}px`);
+  }
+
+  /**
+   * @param {Array<object>} entries one per agent with a message waiting, from Bubbles.plan().
+   * @param {object|null} front the item whose bubble shows.
+   * @returns {object|null} the front avatar the bubble points at, null while the icon or the avatar is not drawn.
+   */
+  function drawOrbit(entries, front) {
+    const orbit = bubbleLayer().querySelector(".bubble-orbit");
+    const ring = orbit.querySelector(".orbit-ring");
+    const middle = Bubbles.orbit(document.getElementById("bubbles-toggle").getBoundingClientRect(), ORBIT_REACH + ORBIT_FACE / 2, {width: window.innerWidth, height: window.innerHeight});
+    const circling = entries.filter((entry) => !front || entry.who !== front.who).map((entry) => entry.who);
+    const present = new Set(front ? [front.who, ...circling] : circling);
+    for (const [who, node] of bubbles.faces) {
+      if (!present.has(who)) {
+        bubbles.faces.delete(who);
+        fadeOut(node);
+      }
+    }
+    orbit.hidden = !middle;
+    if (!middle) {
+      return null;
+    }
+    orbit.style.left = `${fixed(middle.x)}px`;
+    orbit.style.top = `${fixed(middle.y)}px`;
+    for (const who of present) {
+      if (!bubbles.faces.has(who)) {
+        bubbles.faces.set(who, orbitFace(who));
+      }
+    }
+    const spots = calm.matches ? Bubbles.row(circling.length, ORBIT_GAP, ORBIT_FRONT) : Bubbles.ring(circling.length, ORBIT_REACH);
+    circling.forEach((who, index) => {
+      bubbles.faces.get(who).dataset.front = "false";
+      spotFace(bubbles.faces.get(who), ring, spots[index]);
+    });
+    if (!front) {
+      return null;
+    }
+    const lead = bubbles.faces.get(front.who);
+    lead.dataset.front = "true";
+    spotFace(lead, orbit, {x: 0, y: ORBIT_FRONT});
+    return lead;
   }
 
   function saidOf(item) {
@@ -122,38 +182,57 @@
     return Math.min(said, floor + Bubbles.shown(item.span ?? said - floor, item.duration, (performance.now() - item.started) / 1000));
   }
 
-  function drawBubble(entry, view) {
-    const {item} = entry;
+  /**
+   * @param {object|null} item the front item, whose one bubble shows.
+   * @param {object|null} avatar its front avatar in the ring: without it, no bubble shows.
+   */
+  function drawFront(item, avatar) {
+    for (const [shown, view] of bubbles.shown) {
+      if (shown !== item) {
+        bubbles.shown.delete(shown);
+        view.node.dataset.read = String(wordsRead(shown));
+        fadeOut(view.node);
+      }
+    }
+    if (!item) {
+      return;
+    }
+    if (!bubbles.shown.has(item)) {
+      bubbles.shown.set(item, bubbleNode(item));
+    }
+    const view = bubbles.shown.get(item);
     const said = saidOf(item);
-    const count = wordsRead(item);
+    const count = bubbles.picked === item ? said.length : wordsRead(item);
     const text = said.slice(0, count).join(" ") || "…";
     if (view.words.textContent !== text) {
-      view.words.textContent = text;
+      showText(view.words, text);
       view.words.scrollTop = view.words.scrollHeight;
     }
-    Object.assign(view.node.dataset, {scale: String(entry.scale), state: item.quiet ? "quiet" : item.started ? "speaking" : "waiting", words: String(count)});
-    view.node.style.setProperty("--scale", String(entry.scale));
-    placeBubble(view, anchorOf(entry.who), entry.scale);
+    Object.assign(view.node.dataset, {state: item.quiet ? "quiet" : item.started ? "speaking" : bubbles.picked === item ? "picked" : "waiting", words: String(count)});
+    if (view.node.parentElement !== bubbleLayer()) {
+      bubbleLayer().append(view.node);
+    }
+    const spot = Bubbles.place(avatar ? avatar.getBoundingClientRect() : null, {width: view.node.offsetWidth, height: view.node.offsetHeight}, {width: window.innerWidth, height: window.innerHeight});
+    view.node.dataset.anchored = String(Boolean(spot));
+    if (spot) {
+      view.node.style.left = `${fixed(spot.left)}px`;
+      view.node.style.top = `${fixed(spot.top)}px`;
+      view.node.style.setProperty("--tail", `${fixed(spot.tail)}px`);
+    }
   }
 
   function startQuiet(spoken) {
     const {start, waiting} = Bubbles.admit(bubbles.quiet, bubbles.waiting, new Set(spoken.map((entry) => entry.who)));
     bubbles.waiting = waiting;
-    for (const item of start) {
-      Object.assign(item, {started: performance.now(), duration: Bubbles.reading(saidOf(item).length)});
-      item.timer = window.setTimeout(() => {
-        bubbles.quiet = bubbles.quiet.filter((other) => other !== item);
-        drawBubbles();
-      }, item.duration * 1000);
-    }
-    bubbles.quiet = [...bubbles.quiet, ...start];
+    start.forEach(startOne);
   }
 
   /**
    * @param {Array<object>} items the silent bubbles of the rows one poll brought live, oldest first.
+   * @param {number} now the poll's time, epoch seconds: waiting bubbles older than settings.forget leave unshown.
    */
-  function quietBubbles(items) {
-    bubbles.waiting = items.reduce(Bubbles.queued, bubbles.waiting);
+  function quietBubbles(items, now) {
+    bubbles.waiting = Voice.fresh(items.reduce(Bubbles.queued, bubbles.waiting), now, settings.forget);
   }
 
   function drawBubbles() {
@@ -171,25 +250,11 @@
     if (!settings.bubbles) {
       return;
     }
-    const head = speech.current || speech.loading || speech.item;
+    const head = speakingHead();
     startQuiet(Bubbles.plan(head, speech.pending));
-    const planned = Bubbles.plan(head, speech.pending, bubbles.quiet).filter((entry) => entry.item.bubble !== false);
-    const kept = new Set(planned.map((entry) => entry.item));
-    for (const [item, view] of bubbles.shown) {
-      if (!kept.has(item)) {
-        bubbles.shown.delete(item);
-        view.node.dataset.read = String(wordsRead(item));
-        view.node.classList.add("leaving");
-        window.setTimeout(() => view.node.remove(), BUBBLE_FADE);
-      }
-    }
-    for (const entry of planned) {
-      if (!bubbles.shown.has(entry.item)) {
-        bubbles.shown.set(entry.item, bubbleNode(entry.item));
-      }
-      drawBubble(entry, bubbles.shown.get(entry.item));
-    }
-    if (bubbles.shown.size && !bubbles.frame) {
+    const front = frontOf(head);
+    drawFront(front, drawOrbit(waitingEntries(), front));
+    if ((bubbles.shown.size || bubbles.faces.size) && !bubbles.frame) {
       bubbles.frame = window.requestAnimationFrame(() => {
         bubbles.frame = 0;
         drawBubbles();
@@ -200,12 +265,14 @@
   function clearBubbles() {
     window.cancelAnimationFrame(bubbles.frame);
     bubbles.frame = 0;
+    unpick();
     bubbles.shown.clear();
     bubbles.quiet.forEach((item) => window.clearTimeout(item.timer));
     Object.assign(bubbles, {quiet: [], waiting: []});
-    for (const node of bubbleLayer().querySelectorAll(".speech-bubble")) {
+    for (const node of [...bubbleLayer().querySelectorAll(".speech-bubble"), ...bubbles.faces.values()]) {
       node.remove();
     }
+    bubbles.faces.clear();
   }
 
   function syncBubbles() {

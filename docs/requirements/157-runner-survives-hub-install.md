@@ -65,4 +65,4 @@ flowchart TD
 - Integration:
   - [x] A stubbed systemctl records the transient start before the stop.
 - E2E:
-  - [ ] The banner with seeded queued jobs and a stale heartbeat.
+  - [x] The banner with seeded queued jobs and a stale heartbeat.

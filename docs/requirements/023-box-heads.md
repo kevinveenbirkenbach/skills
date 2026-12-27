@@ -57,30 +57,31 @@ flowchart TD
 
 ### Band
 
-- [ ] A DOM scan of Match, Tasks, Resources, Agents, Artifacts, Kanban and
+- [ ] ~~A DOM scan of Match, Tasks, Resources, Agents, Artifacts, Kanban and
       Controls finds one `.box-head` per view as the first child of its box
-      and no `.card.controls`.
-- [ ] Per view the band's top, left and right edges equal the box's inner
-      edges (0 px apart) at 1920, 1366 and 390.
-- [ ] At 1920 a one-row band's height and its button size equal
+      and no `.card.controls`.~~ superseded by 219 (operator pick 2026-12-09)
+- [ ] ~~Per view the band's top, left and right edges equal the box's inner
+      edges (0 px apart) at 1920, 1366 and 390.~~ superseded by 219
+      (operator pick 2026-12-09)
+- [x] At 1920 a one-row band's height and its button size equal
       `.home-head`'s within 1 px; at narrower widths the band wraps into
       rows of that height.
 
 ### Widget mode
 
-- [ ] Each of these views pinned to Home has no `.box-head` inside
+- [x] Each of these views pinned to Home has no `.box-head` inside
       `.home-body`; its controls sit in `.home-head` or its context menu.
 
 ### Card edge
 
-- [ ] A computed-style probe of the front Match card finds, for all five
+- [ ] ~~A computed-style probe of the front Match card finds, for all five
       patterns, a 0 px top border, the 6 px bar as the card's own first
       background layer, the head flush with the card top and the hatch
-      mask starting at 6 px.
+      mask starting at 6 px.~~ superseded by 294 (operator pick 2026-12-09)
 
 ### Tests
 
-- [ ] Unit: the band helper renders title, count and controls in order.
-- [ ] Integration: n/a: client layout only, no server change.
-- [ ] E2E: Chromium and Firefox at 1920, 1366 and 390: the scans and the
+- [x] Unit: the band helper renders title, count and controls in order.
+- [x] Integration: n/a: client layout only, no server change.
+- [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the scans and the
       probe; screenshots per view and tile.

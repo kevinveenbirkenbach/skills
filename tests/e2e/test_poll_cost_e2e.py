@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ import hub_e2e_kit as base
 import test_home_bookmarks_e2e as bm
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-059-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-059-shots")))
 INIT = """() => {
   window.e2eViolations = [];
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
@@ -38,7 +39,8 @@ POLLS = """(async () => {@HELPERS@
   let replaced = 0;
   new MutationObserver((records) => { replaced += records.length; }).observe(list, {childList: true});
   await sleep(11500);
-  const kept = {connected: first.isConnected, replaced, rows: list.querySelectorAll("li.entry").length};
+  const kept = {connected: first.isConnected, replaced};
+  kept.rows = (await pagedAll(() => all('#main [data-panel="stream"] li.entry').map((node) => node.dataset.item || text(node)))).length;
   const note = document.getElementById("sky-note");
   let sky = 0;
   new MutationObserver((records) => { sky += records.length; }).observe(note, {childList: true, characterData: true, subtree: true});
@@ -53,17 +55,28 @@ POLLS = """(async () => {@HELPERS@
 })()"""
 MUSIC = """(async () => {@HELPERS@
   const audio = () => ({...window.e2eAudio});
+  const toggle = () => document.querySelector(".radio-music .music-on");
+  const knob = () => document.querySelector('.radio-music input[aria-label="Overall volume"]');
+  const shown = () => text(knob().parentElement.querySelector(".knob-value"));
   const save = async (on, volume) => {
-    document.getElementById("settings-open").click();
-    const form = await until(() => document.querySelector("#sheet form.settings"), 5000);
-    if (!form) {
+    if (!toggle()) {
+      await radioDevice();
+    }
+    if (!(await until(() => toggle() && knob(), 5000))) {
       return false;
     }
-    const box = [...form.querySelectorAll("label.check")].find((label) => label.textContent.includes("Music on")).querySelector("input");
-    box.checked = on;
-    form.querySelector('input[aria-label="Overall volume"]').value = String(volume);
-    form.requestSubmit();
-    return Boolean(await until(() => !document.querySelector("#sheet form.settings"), 8000));
+    if (toggle().getAttribute("aria-pressed") !== String(on)) {
+      toggle().click();
+      if (!(await until(() => toggle().getAttribute("aria-pressed") === String(on), 8000))) {
+        return false;
+      }
+    }
+    if (shown() !== volume.toFixed(2)) {
+      knob().value = String(volume);
+      knob().dispatchEvent(new Event("change", {bubbles: true}));
+      return Boolean(await until(() => shown() === volume.toFixed(2), 8000));
+    }
+    return true;
   };
   const before = audio();
   const on = await save(true, 0.5);

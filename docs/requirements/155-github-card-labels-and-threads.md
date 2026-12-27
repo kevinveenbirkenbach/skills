@@ -60,4 +60,4 @@ flowchart TD
 - Integration:
   - [x] Stubbed gh: labels and thread counts reach the card data.
 - E2E:
-  - [ ] Chips and both Merge warnings at 1920 and 390.
+  - [x] Chips and both Merge warnings at 1920 and 390.

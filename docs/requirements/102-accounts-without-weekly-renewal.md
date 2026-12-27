@@ -56,7 +56,7 @@ flowchart TD
 
 ### Panel
 
-- [ ] The Accounts panel shows no Renewal column and its form no Renewal
+- [x] The Accounts panel shows no Renewal column and its form no Renewal
       input.
 
 ### Tests
@@ -68,4 +68,4 @@ flowchart TD
   - [x] Export and import round trip of an old file in the accounts
         import tests.
 - E2E:
-  - [ ] The accounts E2E spec finds no Renewal column or input.
+  - [x] The accounts E2E spec finds no Renewal column or input.

@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
@@ -9,9 +8,6 @@ from hub_case import HubCase
 from hub_support import HUB, signing
 
 ANCESTRY = HUB / "templates" / "ancestry.js"
-PAGE = HUB / "templates" / "page-ancestry.js"
-STYLE = HUB / "templates" / "style-ancestry.css"
-REPO = "/home/op/Repositories/demo"
 # Param: argv[1] is ancestry.js; prints the layouts, gate marks and argv the page builds.
 PROBE = """
 const A = require(process.argv[1]);
@@ -117,24 +113,14 @@ class TestGateMarks(unittest.TestCase):
 
 
 class TestAncestryAssets(unittest.TestCase):
-    def test_the_layout_module_parses_on_its_own_and_derived_edges_are_dashed(self):
+    def test_the_layout_module_parses_on_its_own(self):
         done = subprocess.run(["node", "--check", str(ANCESTRY)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("svg .ancestry-edge.derived { stroke-dasharray: 5 5; }", STYLE.read_text(encoding="utf-8"))
-        self.assertIn(".gate-mark.inherited { border-style: dashed; background: transparent; color: var(--muted); }", STYLE.read_text(encoding="utf-8"))
-
-    def test_every_new_control_is_an_icon_with_title_and_aria_label(self):
-        page = PAGE.read_text(encoding="utf-8")
-        for control in re.findall(r'iconBtn\("(bi-[a-z0-9-]+)", "([^"]+)"', page):
-            with self.subTest(control=control):
-                self.assertTrue(control[1])
-        self.assertIn("...named(revealed(chip.text), revealedLines(chip.hint))", page)
-        self.assertIn('role: "button", "aria-label": node.label', page)
 
 
 class TestHubAncestry(HubCase):
     def test_the_page_ships_the_layout_module_and_the_gate_level_icons(self):
-        html = self.index()
+        html = self.loaded()
         self.assertIn(ANCESTRY.read_text(encoding="utf-8").strip(), html)
         for name in ("bi-circle", "bi-lightning-charge", "bi-check2-circle", "bi-shield-check", "bi-browser-chrome", "bi-key", "bi-key-fill", "bi-check2-all"):
             with self.subTest(name=name):

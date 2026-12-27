@@ -1,0 +1,26 @@
+{
+  "thermal": {
+    "polls": 3,
+    "hold": {"upper": {"median": 90, "max": 99}, "lower": {"median": 85, "max": 94}},
+    "light": {"upper": {"median": 82, "max": 96}, "lower": {"median": 77, "max": 91}}
+  },
+  "held_nice": 1,
+  "legacy": {"temp_cap_c": 90, "light_span_c": 10, "hysteresis_c": 5},
+  "bounds": {
+    "temp_c": [40, 105],
+    "polls": [1, 10],
+    "held_nice": [0, 1],
+    "temp_cap_c": [60, 100],
+    "light_span_c": [0, 30]
+  },
+  "presets": {
+    "cool": {
+      "thermal": {
+        "polls": 3,
+        "hold": {"upper": {"median": 80, "max": 89}, "lower": {"median": 75, "max": 84}},
+        "light": {"upper": {"median": 72, "max": 86}, "lower": {"median": 67, "max": 81}}
+      },
+      "legacy": {"temp_cap_c": 80}
+    }
+  }
+}

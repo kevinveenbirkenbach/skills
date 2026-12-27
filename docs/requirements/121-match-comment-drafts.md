@@ -40,16 +40,16 @@ flowchart TD
 
 ### Drafts
 
-- [ ] With a comment field open and text typed, a new card arriving keeps
+- [x] With a comment field open and text typed, a new card arriving keeps
       the field open with the same text, caret position and focus.
-- [ ] Saving another comment on the same card keeps an open draft on a
+- [x] Saving another comment on the same card keeps an open draft on a
       different line.
 
 ### Edit and delete
 
-- [ ] A saved comment shows ✎ and 🗑; ✎ reopens it with its text, saving
+- [x] A saved comment shows ✎ and 🗑; ✎ reopens it with its text, saving
       replaces it; 🗑 removes it and the file head's mark count drops.
-- [ ] The text sent with the card is exactly the comments left after edits
+- [x] The text sent with the card is exactly the comments left after edits
       and deletes.
 
 ### Tests
@@ -59,5 +59,5 @@ flowchart TD
 - Integration:
   - n/a: comments stay client side until the card is sent.
 - E2E:
-  - [ ] A Match spec types a comment, injects a new card, checks the field,
+  - [x] A Match spec types a comment, injects a new card, checks the field,
         then edits and deletes a saved comment and checks the sent text.

@@ -1,5 +1,3 @@
-"""Exercise requirement 111 in a browser: inline cells, the Active icons, the grey inactive row and the order after reactivating it."""
-
 from __future__ import annotations
 
 import datetime

@@ -38,7 +38,7 @@ flowchart TD
 ### Motion
 
 - [x] An idle deck moves its front card to the back every 3 s (±0.2 s).
-- [ ] The move is a 1 s ease-in-out transition of the old and new front
+- [x] The move is a 1 s ease-in-out transition of the old and new front
       card; no frame shows the deck empty.
 - [x] With reduced motion the deck does not move.
 - [x] A card needing action is never shuffled away from the front.
@@ -51,5 +51,5 @@ flowchart TD
 - Integration:
   - n/a: page-only change.
 - E2E:
-  - [ ] An idle deck of 3 cards changes its front at least twice within
+  - [x] An idle deck of 3 cards changes its front at least twice within
         7 s; the computed transition duration of the moving card is 1 s.

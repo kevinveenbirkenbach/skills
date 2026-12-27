@@ -42,17 +42,17 @@ flowchart TD
 
 ### Readout
 
-- [ ] Every analog clock on every page holds a readout element inside the
+- [x] Every analog clock on every page holds a readout element inside the
       face below the pivot.
-- [ ] The prune dialog's clock reads m:ss and decreases by one each second.
-- [ ] The hand's angle changes between two frames 100 ms apart.
+- [x] The prune dialog's clock reads m:ss and decreases by one each second.
+- [x] The hand's angle changes between two frames 100 ms apart.
 
 ### Tests
 
 - Unit:
-  - [ ] The readout format for wall time and countdown (node).
+  - [x] The readout format for wall time and countdown (node).
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_clock_readout_e2e.py`: match clock, undo dial and
+  - [x] `tests/e2e/test_clock_readout_e2e.py`: match clock, undo dial and
         prune dial show and update their readout.

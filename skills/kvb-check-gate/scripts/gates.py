@@ -32,10 +32,11 @@ Args:
     receipt add --repo R --tree T --level L --log P: records a green gate.
     receipt check --repo R --tree T --level L: exit 0 when a receipt for T
         meets L, else 1.
-    hooks install --repo R: writes pre-commit, commit-msg, pre-merge-commit,
-        pre-push and post-checkout into R's hooks directory, each running
-        `gates.py hook <name>`, and changes no git config; refuses before
-        writing any while one of them exists that gates.py did not write.
+    hooks install --repo R: links pre-commit, commit-msg, pre-merge-commit,
+        pre-push and post-checkout in R's hooks directory to gates-hook.sh,
+        which runs `gates.py hook <name>`, and changes no git config; refuses
+        before linking any while one of them exists that gates.py did not
+        write.
     hook NAME [ARG...]: what the installed hook NAME runs, in the directory
         git runs it in. pre-commit: quick. commit-msg and pre-merge-commit:
         the index tree on the current branch, action commit (plus merge while
@@ -104,8 +105,8 @@ SKILLS = Path(__file__).resolve().parents[2]
 QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 RASCI = SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py"
 HOOKS = ("pre-commit", "commit-msg", "pre-merge-commit", "pre-push", "post-checkout")
-HOOK = '#!/bin/sh\nexec python3 {script} hook {name} "$@"\n'
-OURS = re.compile(r"^exec python3 \S*gates\.py'? hook ", re.MULTILINE)
+HOOK = Path(__file__).resolve().with_name("gates-hook.sh")
+OURS =re.compile(r"^exec python3 \S*gates\.py'? hook ", re.MULTILINE)
 KINDS = {"test": "test", "quality-high": "quality-high", "e2e": "quality-high"}
 ZERO = re.compile(r"0+")
 GPU_OFF = "false"
@@ -443,19 +444,25 @@ def quick(worktree: str) -> int:
     return 0
 
 
+def ours(hook: Path) -> bool:
+    """Returns:
+        Whether hook is absent, a link to a gates-hook.sh, or a hook file
+        an older gates.py wrote, which exec'd gates.py itself.
+    """
+    if hook.is_symlink():
+        return Path(os.readlink(hook)).name == HOOK.name
+    return not hook.exists() or OURS.search(hook.read_text(errors="replace")) is not None
+
+
 def install(path: str) -> list[Path]:
     hooks = Path(git(path, "rev-parse", "--path-format=absolute", "--git-path", "hooks"))
-    foreign = [
-        name for name in HOOKS
-        if (hooks / name).is_symlink() or ((hooks / name).exists() and not OURS.search((hooks / name).read_text(errors="replace")))
-    ]
+    foreign = [name for name in HOOKS if not ours(hooks / name)]
     if foreign:
         fail(f"{hooks} holds hooks gates.py did not write: {', '.join(foreign)}; move them aside first")
     hooks.mkdir(parents=True, exist_ok=True)
-    script = shlex.quote(str(Path(__file__).resolve()))
     for name in HOOKS:
-        (hooks / name).write_text(HOOK.format(script=script, name=name), encoding="utf-8")
-        (hooks / name).chmod(0o755)
+        (hooks / name).unlink(missing_ok=True)
+        (hooks / name).symlink_to(HOOK)
     return [hooks / name for name in HOOKS]
 
 

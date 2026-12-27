@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -13,13 +14,15 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from hub_e2e_views import LANDS
 from hub_support import ASK, iso
 from kvb_orchestrator import skill_scripts
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/orchestrator-001-gaps-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "orchestrator-001-gaps-shots")))
 BANNER = "MAYDAY · Docs: disk full"
 LOCKED = "kept for the audit"
-SCREENS = [*base.SCREENS, "tasks/graph", "tasks/repos"]
+VIEWED = ("agents", "artifacts", "tasks")
+SCREENS = list(dict.fromkeys([*base.SCREENS, *(f"tasks/{view}" for view, _ in base.NAV_TASK_VIEWS), "stream/audit", *(tab for tab, _ in base.NAV_TABS if tab not in VIEWED)]))
 INIT = """() => {
   window.consoleErrors = [];
   const original = console.error.bind(console);
@@ -127,40 +130,51 @@ SWEEP = """(async () => {@HELPERS@
   const banner = document.getElementById("mayday");
   const expected = [
     ...Nav.TABS.filter(([id]) => !["agents", "artifacts", "tasks"].includes(id)).map(([id]) => Nav.hashOf(id, null)),
-    ...Object.values(Nav.SUBS).flat().map(([sub]) => Nav.hashOf(sub, null)),
     ...Object.keys(Nav.PANES).map((pane) => Nav.hashOf(pane, null)),
     ...["agents", "artifacts", "tasks"].flatMap((screen) => Nav.viewsOf(screen).map(([id]) => Nav.hashOf(screen, id))),
   ];
   return {
-    hash: location.hash, banner: banner.hidden ? null : text(banner),
+    hash: location.hash, banner: banner.hidden ? null : text(banner.querySelector(".text")),
     layout: ["pane", "fit"].filter((cls) => document.body.classList.contains(cls)),
     tall: page.scrollHeight > innerHeight, wide: page.scrollWidth > innerWidth + 1,
     scrollers: lasts.size, unreached, moved,
     cut: [...new Set(cut.map(([where, why]) => `${where}: ${why}`))].slice(0, 12), count: cut.length,
     errors: window.consoleErrors || ["no console recorder"],
     expected, nav: all("#tabs button[id^='tab-']").map((button) => Nav.hashOf(button.id.slice(4), null)),
-    views: all('#main [aria-label="View"] button').map(name),
-    viewNames: [...new Set(["agents", "artifacts", "tasks"].flatMap((screen) => Nav.viewsOf(screen).map(([, label]) => label)))],
+    views: flyoutViews().map(name),
+    viewNames: [...new Set(Nav.TABS.flatMap(([tab]) => Nav.subViews(tab).map((entry) => entry.label)))],
   };
 })()"""
 FILTER = """(async () => {@HELPERS@
   await screenShown(8000);
-  const menu = await until(() => all("#main details.menu").find((details) => name(details.querySelector("summary")) === "Filter"), 8000);
+  await pickView("stream", "fuer-dich");
+  const menu = await until(() => document.querySelector("#dock-filter details#task-filter"), 8000);
   if (!menu) {
-    return {error: text(document.getElementById("main"))};
+    return {error: text(document.getElementById("dock"))};
   }
-  const box = menu.querySelector(".menu-box");
-  const groups = () => Object.fromEntries(all(".chips[aria-label]", box).map((group) => [group.getAttribute("aria-label"), all("button, .chip, .muted", group).filter((node) => node.parentElement === group).map(name)]));
-  const outside = ["Kinds", "Transcript parts", "Saved views"].filter((label) => all(`#main [aria-label="${label}"]`).some((node) => !menu.contains(node)));
+  const outside = ["Kinds", "Transcript parts", "Saved views"].filter((label) => all(`#main [aria-label="${label}"], #page-tools [aria-label="${label}"]`).some((node) => !menu.contains(node)));
   menu.querySelector("summary").click();
   await sleep(200);
   const opened = menu.open;
+  const cat = await until(() => menu.querySelector('.funnel-cat-group[data-group="page"] .funnel-cat[data-cat="view"]'), 4000);
+  if (cat) {
+    cat.click();
+  }
+  const box = () => menu.querySelector('.funnel-pane[data-cat="view"]:not([data-idle]) .stream-filters');
+  if (!(await until(box, 4000))) {
+    return {error: text(menu)};
+  }
+  const groups = () => Object.fromEntries(all(".chips[aria-label]", box()).map((group) => [group.getAttribute("aria-label"), all("button, .chip, .muted", group).filter((node) => node.parentElement === group).map(name)]));
+  await until(() => !all('.chips[aria-label="Transcript parts"] button', box()).length, 4000);
   const before = groups();
-  document.querySelector('#main [aria-label="Categories"] button[aria-label="Transcripts"]').click();
-  await until(() => all('.chips[aria-label="Transcript parts"] button', box).length, 4000);
+  await pickView("stream", "transkripte");
+  await until(() => box() && all('.chips[aria-label="Transcript parts"] button', box()).length, 4000);
+  if (!box()) {
+    return {error: text(menu), open: menu.open};
+  }
   return {
-    opened, headings: all("h3", box).map(text), before, after: groups(), outside,
-    range: all('input[type="datetime-local"]', box).map((input) => input.getAttribute("aria-label")),
+    opened, headings: all("h3", box()).map(text), before, after: groups(), outside,
+    range: all('input[type="datetime-local"]', box()).map((input) => input.getAttribute("aria-label")),
     tall: document.documentElement.scrollHeight > window.innerHeight, wide: document.documentElement.scrollWidth > window.innerWidth + 1,
   };
 })()"""
@@ -276,11 +290,11 @@ class TestOrchestratorGaps(HubCase):
             self.assertNotIn("error", sweep[0], sweep[0])
             self.assertEqual(sorted(sweep[0]["expected"]), sorted(f"#{screen}" for screen in SCREENS))
             self.assertEqual([target for target in sweep[0]["nav"] if not any(f"#{screen}" == target or f"#{screen}".startswith(f"{target}/") for screen in SCREENS)], [])
-            self.assertEqual(sorted({view for found in sweep for view in found["views"]}), sorted([*sweep[0]["viewNames"], "Match"]))
+            self.assertEqual(sorted({view for found in sweep for view in found["views"]}), sorted(sweep[0]["viewNames"]))
         for found, screen, width in zip(sweep, screens, widths, strict=True):
             with self.subTest(screen=screen, width=width):
                 self.assertNotIn("error", found, found)
-                self.assertEqual((found["hash"], found["banner"]), (f"#{screen}", BANNER))
+                self.assertEqual((found["hash"], found["banner"]), (f"#{LANDS.get(screen, screen)}", BANNER))
                 self.assertEqual(len(found["layout"]), 1, found["layout"])
                 self.assertEqual((found["tall"], found["wide"], found["moved"]), (False, False, False), "the page scrolls")
                 self.assertEqual(found["unreached"], [], "a scroller cannot show its last child")
@@ -320,7 +334,7 @@ class TestOrchestratorGaps(HubCase):
                 self.assertEqual((mayday["hidden"], mayday["children"]), (True, 0))
                 self.assertEqual(self.scripts.calls.count(clear), 1)
             else:
-                self.assertEqual((mayday["hidden"], mayday["children"]), (False, 2))
+                self.assertEqual((mayday["hidden"], mayday["children"]), (False, 3))
                 self.assertNotIn(clear, self.scripts.calls)
         with self.subTest(part="no mayday"):
             self.assertEqual(gone, [{"hidden": True, "display": "none", "children": 0, "alerts": 0}] * (len(base.WIDTHS) - 1 if signs else 0))
@@ -343,7 +357,6 @@ class TestOrchestratorGaps(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_fits_every_screen_fills_the_filter_menu_marks_locked_and_stale_and_keeps_the_mayday_without_a_signature(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), INIT)
         (OUT / "firefox-gaps.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

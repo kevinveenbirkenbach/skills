@@ -44,20 +44,22 @@ flowchart TD
 
 ### Band
 
-- [ ] The band is the first child of the stream box; its top edge equals the
-      box's inner top edge (within 1 px).
-- [ ] The band has a 1 px bottom border in `var(--line)` and the background
+- [ ] ~~The band is the first child of the stream box; its top edge equals the
+      box's inner top edge (within 1 px).~~ superseded by 219 and 255
+      (operator pick 2026-12-09)
+- [ ] ~~The band has a 1 px bottom border in `var(--line)` and the background
       of a Home widget, under which its title bar sits, so the list never
-      shows through it.
+      shows through it.~~ superseded by 219 and 255 (operator pick
+      2026-12-09)
 
 ### Sticky
 
-- [ ] After the list scrolls by 600 px the band's top edge is unchanged
+- [x] After the list scrolls by 600 px the band's top edge is unchanged
       (within 1 px).
 
 ### Tests
 
-- [ ] Unit: n/a: layout only.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: band geometry and the scroll probe at 1920, 1366 and 390;
+- [x] Unit: n/a: layout only.
+- [x] Integration: n/a: no server change.
+- [x] E2E: band geometry and the scroll probe at 1920, 1366 and 390;
       screenshots.

@@ -26,7 +26,8 @@ const rows = [
   row("f", {title: "mine", worker: "Docs", roles: {Operator: "A"}}),
 ];
 const context = {me: "Operator", stale: (one) => one.task === "d", running: (one) => one.status === "running"};
-const shown = (text) => rows.filter((one) => Q.matches(Q.parse(text), one, context)).map((one) => one.task);
+const shown = (text, on = context) => rows.filter((one) => Q.matches(Q.parse(text), one, on)).map((one) => one.task);
+const switched = {...context, subagents: true};
 const chips = (text) => Q.topLevel(text).map((item) => [item.kind, item.raw, item.error]);
 const errors = (text) => Q.parse(text).errors.map((item) => [item.raw, item.error]);
 let list = Q.saved([], "Main open", "agent:Main status:open");
@@ -44,11 +45,12 @@ console.log(JSON.stringify({
   plain: [Q.parse("make lint").plain, Q.parse("foo:bar").plain, Q.parse("agent:Main").plain, Q.parse("").plain],
   phrase: [shown("jellyfin upgrade"), shown("upgrade jellyfin"), shown("make jellyfin"), shown("")],
   accept: shown("agent:Main,Stage status:open -kind:queue jellyfin"),
-  group: shown("(agent:Store OR repo:gui) status:waiting"),
+  group: shown("(agent:Store OR repo:gui) status:awaiting"),
   ungrouped: shown("agent:Store OR repo:gui"),
   quoted: [shown('agent:"Main 2.0" "jellyfin upgrade"'), shown('title:"Gate wt1"'), shown("title:make")],
   keys: [shown("worker:Store"), shown("kind:queue"), shown("source:a"), shown("task:queue/"), shown("stale:true"), shown("running:yes"), shown("-running:true status:open kind:task")],
-  subagent: [shown("agent:Main status:open"), shown("worker:subagent"), Q.agentCounts(rows, ["Main 2.0", "Docs", "subagent Explore", "Idle"])],
+  subagent: [shown("agent:Main -status:ended"), shown("worker:subagent"), Q.agentCounts(rows, ["Main 2.0", "Docs", "subagent Explore", "Idle"])],
+  switched: [shown("agent:Main -status:ended", switched), shown('agent:"subagent Explore"', switched), shown('agent:"subagent Explore"'), Q.agentCounts(rows, ["Main 2.0", "Docs", "subagent Explore", "Idle"], true), Q.ownerOf(rows[5], true), Q.ownerOf(rows[5])],
   mine: shown("agent:me"),
   malformed: [shown("agent:Store wrong:x"), errors("agent:Store wrong:x agent: running:maybe"), chips("agent:Store wrong:x (repo:gui"), errors('agent:"Main status:open'), errors("agent:Main )")],
   menu: [
@@ -103,6 +105,19 @@ class TestTaskQuery(unittest.TestCase):
         self.assertEqual(by_agent, ["a", "queue/test-7", "e"])
         self.assertEqual(by_worker, ["e"])
         self.assertEqual(counts, [{"name": "Docs", "count": 1}, {"name": "Idle", "count": 0}, {"name": "Main 2.0", "count": 4}, {"name": "Stage 2.0", "count": 1}, {"name": "Store", "count": 1}])
+
+    def test_with_the_subagents_switch_on_a_subagent_is_its_own_agent_with_exactly_its_rows(self):
+        by_parent, by_subagent, folded, counts, owner, folded_owner = self.data["switched"]
+        self.assertEqual(by_parent, ["a", "queue/test-7"])
+        self.assertEqual(by_subagent, ["e"])
+        self.assertEqual(folded, [])
+        self.assertEqual(counts, [{"name": "Docs", "count": 1}, {"name": "Idle", "count": 0}, {"name": "Main 2.0", "count": 3}, {"name": "Stage 2.0", "count": 1}, {"name": "Store", "count": 1}, {"name": "subagent Explore", "count": 1}])
+        self.assertEqual((owner, folded_owner), ("subagent Explore", "Main 2.0"))
+
+    def test_the_subagents_switch_moves_rows_between_entries_and_no_total_changes(self):
+        on = sum(entry["count"] for entry in self.data["switched"][3])
+        off = sum(entry["count"] for entry in self.data["subagent"][2])
+        self.assertEqual(on, off)
 
     def test_only_mine_is_the_operator_s_own_rows(self):
         self.assertEqual(self.data["mine"], ["f"])

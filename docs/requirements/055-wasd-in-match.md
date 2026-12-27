@@ -51,22 +51,26 @@ flowchart TD
 
 ### Keys
 
-- [ ] D on the front card decides it as accept, A opens its reject feedback,
-      W puts it at the back; the arrows still do the same.
-- [ ] After D, W, D, three S bring back the cards in reverse order, the two
-      decisions undone and the skipped card in front again.
-- [ ] Typing W, A, S or D in a text field of the Match screen types the
+- [ ] ~~D on the front card decides it as accept, A opens its reject feedback,
+      W puts it at the back; the arrows still do the same.~~ superseded by
+      106 and 296 (operator pick 2026-12-09)
+- [ ] ~~After D, W, D, three S bring back the cards in reverse order, the two
+      decisions undone and the skipped card in front again.~~ superseded by
+      106 and 296 (operator pick 2026-12-09)
+- [x] Typing W, A, S or D in a text field of the Match screen types the
       letter and moves no card.
 
 ### Round
 
-- [ ] With one decision made and two open cards, pressing W cycles card,
-      card, release card, card, and so on.
-- [ ] On the release card D releases, A shows the stack, W shows the next
-      card, S brings back the last card.
+- [ ] ~~With one decision made and two open cards, pressing W cycles card,
+      card, release card, card, and so on.~~ superseded by 106 and 296
+      (operator pick 2026-12-09)
+- [ ] ~~On the release card D releases, A shows the stack, W shows the next
+      card, S brings back the last card.~~ superseded by 106 and 296
+      (operator pick 2026-12-09)
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the Keys and Round checks in Chromium; screenshots.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the Keys and Round checks in Chromium; screenshots.

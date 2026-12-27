@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -13,9 +14,10 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
+from firefox_kit import firefox_fault
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/legend-toggle-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "legend-toggle-shots")))
 TILE = "metric:tokens/interval/all"
 PINS = [
     {"kind": "metric", "id": "tokens/interval/all", "w": 6, "h": 4, "view": {"chart": "tokens", "tokens": "interval", "shown": None}},
@@ -34,8 +36,8 @@ READ = """
   const owners = () => [...all("#main [data-panel]").filter((host) => !host.closest(".home-tile")), ...all(".home-tile[data-pin]")];
   const keyOf = (owner) => owner.dataset.pin || owner.dataset.panel;
   const ownerOf = (key) => owners().find((node) => keyOf(node) === key) || null;
-  const funnelOf = (owner) => (owner ? owner.querySelector(`details.funnel[data-funnel="${keyOf(owner)}"]`) || (owner.classList.contains("tasks-body") ? document.querySelector(`#main .task-toolbar details.funnel[data-funnel="${keyOf(owner)}"]`) : null) : null);
-  const toggleOf = (owner) => (funnelOf(owner) && Funnel.open(keyOf(owner)) ? funnelOf(owner).querySelector('[data-funnel-item="legend"]') : null);
+  const funnelOf = (owner) => (owner ? document.querySelector("#dock-filter details#task-filter") : null);
+  const toggleOf = (owner) => (funnelOf(owner) && Funnel.open(Funnel.VIEW_CAT) ? funnelOf(owner).querySelector(`[data-funnel-widget="${keyOf(owner)}"][data-funnel-item="legend"]`) : null);
   const infoKeys = () => owners().filter((owner) => owner.getClientRects().length && funnelOf(owner) && Funnel.items(keyOf(owner), "legend").some((item) => item.id === "legend")).map(keyOf).sort();
   const shownParts = (owner) => all(PARTS, owner).filter((node) => node.getClientRects().length).length;
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json());
@@ -65,8 +67,7 @@ SCAN = """(async () => {@HELPERS@@READ@
     const path = ownerOf(key).dataset.pin ? "tiles" : "views";
     const button = () => toggleOf(ownerOf(key));
     const menu = funnelOf(ownerOf(key));
-    const rowEnd = (row) => [...row.children].filter((node) => !node.matches(".task-query")).pop();
-    const placed = path === "tiles" ? menu.nextElementSibling.classList.contains("home-open") : menu.parentElement.matches("[data-legend-slot], [data-funnel-slot], .legend-row, .task-toolbar") && rowEnd(menu.parentElement) === menu;
+    const placed = menu.parentElement.id === "dock-filter" && !ownerOf(key).querySelector("details.funnel");
     const before = shownParts(ownerOf(key));
     button().click();
     const hidden = Boolean(await until(() => ownerOf(key) && ownerOf(key).dataset.legend === "hidden" && shownParts(ownerOf(key)) === 0 && button().getAttribute("aria-pressed") === "false", 4000));
@@ -216,11 +217,10 @@ class TestLegendToggle(HubCase):
         (OUT / "chromium-legend.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
-        firefox = shutil.which(os.environ.get("FIREFOX", "firefox"))
-        if firefox:
+        firefox = os.environ.get("FIREFOX", "firefox")
+        if not firefox_fault(firefox):
             self.other("bidi.mjs", firefox)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_hides_and_shows_legends_per_tile_and_view_and_chromium_sees_the_state(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-legend.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

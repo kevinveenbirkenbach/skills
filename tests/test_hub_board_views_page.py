@@ -10,7 +10,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "boardviews.js", "page-tasks-views.js")
+MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "boardviews.js", "humanagents.js", "page-humans.js", "page-tasks-views.js")
 BOARD = {"columns": ["queued", "running", "done"], "lanes": "priority"}
 PROBE = r"""
 const vm = require("vm");
@@ -35,16 +35,17 @@ const context = {
   stateTint: (node) => node, KANBAN_STATES: [{key: "running"}, {key: "queued"}, {key: "blocked"}, {key: "ended"}],
   GANTT: {label: 240, right: 28, top: 34, lane: 30, width: 1180, bar: 16}, ganttAxis: () => null, cut: (text) => text, fixed: (value) => value.toFixed(1),
   absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => now, state: {task_edges: []},
-  settings: {board: input.board}, kanban: {reveal: false, only: ""}, taskView: {q: "status:open", sig: "x"},
+  settings: {board: input.board}, kanban: {reveal: false, hiddenOnly: false, eye: null, only: ""}, taskView: {q: "status:open", sig: "x"},
+  hiddenEye: (page, on, countAttrs) => ({page, on, countAttrs, root: make("span", {class: "hidden-eye"}, [])}),
   saveSettings: async (next) => { log.saved.push(next.board); return true; }, toast: () => null, drawTasks: () => { log.drawn += 1; },
   adoptTaskQuery: (text) => log.adopted.push(text), go: (screen, view) => log.went.push([screen, view]),
   githubSection: (rows) => make("section", {class: "gh-rows"}, rows.map((row) => make("li", {"data-github": row.task}, []))),
   needGithub: () => null, githubView: {data: {}}, shownGithub: () => [], taskSelect: () => null, document: {querySelectorAll: () => []},
   window: {open: (url) => log.opened.push(url)}, boardSwitch: () => null, openprojectMenu: () => null,
-  srcSelect: (row) => log.popups.push(row.task), srcDrag: () => () => null,
+  srcSelect: (row) => log.popups.push(row.task), srcDrag: () => () => null, faceArts: [],
 };
 vm.createContext(context);
-vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {Kanban, GitHubInbox, boardPick, boardViewBar, githubBoardCard, githubList, githubTimeline, taskGraph, repoMatrix, githubSort};", context);
+vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {Kanban, GitHubInbox, boardPick, boardViewBar, boardEye, githubBoardCard, githubList, githubTimeline, taskGraph, repoMatrix, githubSort};", context);
 const P = context.probe;
 const iso = (t) => new Date(t * 1000).toISOString();
 const url = (n) => `https://github.com/o/r/pull/${n}`;
@@ -56,15 +57,18 @@ const github = [
 const out = {};
 const pick = P.boardPick();
 out.pick = pick;
-const bar = P.boardViewBar(pick, 1);
-const hidden = walk(bar).find((node) => node.attrs.id === "kanban-hidden");
-out.hidden = [textOf(hidden), hidden.attrs["data-shortcut"], hidden.attrs["aria-pressed"]];
-hidden.listeners.click();
-out.reveal = [context.kanban.reveal, log.drawn];
-out.noHidden = walk(P.boardViewBar(pick, 0)).some((node) => node.attrs.id === "kanban-hidden");
+const bar = P.boardViewBar(pick, null);
+const eye = P.boardEye();
+out.eye = [eye.page, eye.countAttrs.id, eye.countAttrs["data-shortcut"], P.boardEye() === eye];
+eye.on.only(true);
+out.only = [context.kanban.hiddenOnly, log.drawn];
+eye.on.reveal(true);
+out.reveal = [context.kanban.reveal, context.kanban.hiddenOnly, log.drawn];
+out.placed = [walk(bar).some((node) => node.attrs.class === "hidden-eye"), walk(P.boardViewBar(pick, eye.root)).some((node) => node.attrs.class === "hidden-eye")];
 const presets = walk(bar).filter((node) => node.attrs["data-preset"]);
 out.presets = presets.map((node) => [node.attrs["data-preset"], node.attrs["aria-pressed"]]);
 presets.find((node) => node.attrs["data-preset"] === "prs").listeners.click();
+out.repicked = context.kanban.reveal;
 const lanes = walk(bar).find((node) => node.attrs.id === "kanban-lanes");
 lanes.listeners.change({target: {value: "repo"}});
 out.shortcuts = walk(bar).map((node) => node.attrs["data-shortcut"]).filter(Boolean);
@@ -126,11 +130,15 @@ class TestBoardViewsPage(unittest.TestCase):
     def setUpClass(cls):
         cls.data = probed(BOARD, {})
 
-    def test_the_head_counts_hidden_cards_and_its_click_shows_them(self):
-        self.assertEqual(self.data["hidden"], ["1 in hidden columns", "kanban-hidden", "false"])
-        self.assertEqual(self.data["reveal"], [True, 1])
-        self.assertFalse(self.data["noHidden"])
-        self.assertEqual(sorted(self.data["shortcuts"]), ["kanban-columns", "kanban-hidden", "kanban-lanes"])
+    def test_the_hidden_eye_shows_only_the_hidden_columns_or_unhides_them_until_the_next_columns_pick(self):
+        self.assertEqual(self.data["eye"], ["tasks", "kanban-hidden", "kanban-hidden", True])
+        self.assertEqual(self.data["only"], [True, 1])
+        self.assertEqual(self.data["reveal"], [True, False, 2])
+        self.assertFalse(self.data["repicked"])
+
+    def test_the_eye_sits_in_the_board_head_only_off_the_tasks_screen(self):
+        self.assertEqual(self.data["placed"], [False, True])
+        self.assertEqual(sorted(self.data["shortcuts"]), ["kanban-columns", "kanban-lanes"])
 
     def test_presets_and_lanes_save_to_the_hub_settings(self):
         self.assertEqual(self.data["pick"], {"columns": ["queued", "running", "done"], "lanes": "priority"})
@@ -158,7 +166,7 @@ class TestBoardViewsPage(unittest.TestCase):
 
     def test_a_broken_hidden_count_sort_flip_or_matrix_filter_fails_the_checks(self):
         cases = {
-            "hidden": ("const words = `${folded} in hidden columns`;", "const words = \"hidden\";", lambda data: data["hidden"][0] == "1 in hidden columns"),
+            "hidden": ("        kanban.reveal = true;", "        kanban.reveal = false;", lambda data: data["reveal"][0] is True),
             "flip": ("githubSort.descending = !githubSort.descending;", "githubSort.descending = false;", lambda data: data["flipped"] == ["o/r#9", "o/r#2", "o/r#1"]),
             "only": ("    kanban.only = column;", "    kanban.only = \"\";", lambda data: data["after"]["only"] == "review"),
             "lanes": ("saveBoard({columns: pick.columns, lanes: event.target.value}", "saveBoard({columns: pick.columns, lanes: pick.lanes}", lambda data: data["saved"][-1]["lanes"] == "repo"),

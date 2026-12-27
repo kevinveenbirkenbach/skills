@@ -12,7 +12,7 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import GIT_ENV, REPO_ROOT, RUNNER, runner, signing
+from hub_support import GIT_ENV, REPO_ROOT, RUNNER_ONCE, runner, signing
 
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
 GATES_SPEC = importlib.util.spec_from_file_location("kvb_gates_for_hub", GATES)
@@ -118,7 +118,7 @@ class TestRunnerGates(HubCase):
 
     def run_gates_runner(self, flags: list[str]) -> None:
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "runner.json"), "--state", str(self.state)]
-        command = [sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
+        command = [sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, *flags, "--once"]
         done = subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={**os.environ, "HOME": str(self.home)})
         self.assertEqual(done.returncode, 0, done.stderr)
 

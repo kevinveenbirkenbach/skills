@@ -1,0 +1,14 @@
+{
+  "file": "noble-post-quantum.js",
+  "sha256": "8141a843401ffa664a342cba13442947ed6b849683d8b2dba457686bd14a49d1",
+  "license": "MIT",
+  "licenses": {"LICENSE": "@noble/post-quantum", "LICENSE.noble-hashes-curves": "@noble/hashes, @noble/curves"},
+  "packages": {
+    "@noble/post-quantum": {"version": "0.6.1", "integrity": "sha512-+pormrDZwjRw05U8ADK4JpHejo87+gBd+muRBB/ozztH5yhDLMDF4jHQWN3NQQAsu1zBNPWTG0ZwVI0CR29H0A=="},
+    "@noble/hashes": {"version": "2.2.0", "integrity": "sha512-IYqDGiTXab6FniAgnSdZwgWbomxpy9FtYvLKs7wCUs2a8RkITG+DFGO1DM9cr+E3/RgADRpFjrKVaJ1z6sjtEg=="},
+    "@noble/curves": {"version": "2.2.0", "integrity": "sha512-T/BoHgFXirb0ENSPBquzX0rcjXeM6Lo892a2jlYJkqk83LqZx0l1Of7DzlKJ6jkpvMrkHSnAcgb5JegL8SeIkQ=="}
+  },
+  "tool": {"package": "@esbuild/linux-x64", "version": "0.28.2", "integrity": "sha512-4xTZr1FUmSoQW4XIWmit3tzQrUTZM+N3P0XV8xROKYF50XfI7xeO90+1bZvNwxIufQ9hDQVRJH5YhgPVF8A/HQ=="},
+  "entry": "export { ml_kem768 } from '@noble/post-quantum/ml-kem.js';",
+  "build": "the packages unpacked under node_modules/, the entry on stdin: esbuild --bundle --format=iife --global-name=noblePostQuantum --legal-comments=inline --outfile=noble-post-quantum.js"
+}

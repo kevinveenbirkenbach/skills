@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import time
+
 from .jobs import QUEUE_JOB, argv_items
 from .signed import signing
 
@@ -16,14 +18,15 @@ def shown_command(argv: list[str]) -> str:
 
 class Queueing:
     def queue_view(self) -> dict:
-        return self.queue_order.learned()
+        return self.queue_order.learned(time.time())
 
     def queue_changes(self, raw: object) -> list[dict]:
         """Args:
             raw: the page's items, each {"kind": "queue", "argv"} with the
-                queue.py arguments of one Start now (`override <id>`) or one
-                staged setting (`config set <key> <value>`); a batch goes
-                under one passkey assertion.
+                queue.py arguments of one Start now (`override <id> --mode
+                <mode>`), one priority rule (`priority set|rm`, requirement
+                285) or one staged setting (`config set <key> <value>`); a
+                batch goes under one passkey assertion.
 
         Returns:
             The signed items, each with an argv signing.queue_argv() accepts.

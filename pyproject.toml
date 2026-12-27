@@ -1,6 +1,7 @@
 [dependency-groups]
-test = ["PyYAML==6.0.4"]
+test = ["PyYAML==6.0.4", "cryptography==50.0.2", "pytest==9.0.3", "pytest-xdist==3.8.0"]
 lint = ["ruff==0.17.6"]
+atlas = ["pillow==12.3.0"]
 
 [tool.ruff]
 target-version = "py312"

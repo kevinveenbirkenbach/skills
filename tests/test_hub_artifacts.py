@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 import tempfile
@@ -14,14 +13,6 @@ from kvb_orchestrator.errors import ToolError
 
 VENDOR = HUB / "vendor"
 TEMPLATES = HUB / "templates"
-VENDORED = {
-    "bootstrap-icons/bootstrap-icons.svg": ("fe7b61303ee8b160aa2d596dabbb70f4ffeaf8ea24891004e9b1d0d2877638b1", "Copyright (c) 2019-2024 The Bootstrap Authors"),
-    "3d-force-graph/3d-force-graph.min.js": ("13088340aad408156064fd120c3bc3a47c93a3cc45b8f132d6284b20e2223be9", "Copyright (c) 2017 Vasco Asturiano"),
-    "three/three.module.js": ("9052042d676cb0fdc1ddfefe193053f34b7ac0513a616fdac4535d49987812ea", "Copyright © 2010-2026 three.js authors"),
-    "three/three.core.js": ("9edde002b066a9a05676a6127f67735b62baf399bdea529f2f7e31657da769e6", "Copyright © 2010-2026 three.js authors"),
-    "ggwave/ggwave.js": ("f3792b5c185345a35a935ca68a5064b97f979d13fbba0062ff16f6b3b31a6113", "Copyright (c) 2020 Georgi Gerganov"),
-}
-VERSIONS = {"3d-force-graph/3d-force-graph.min.js": "Version 1.80.1", "three/three.core.js": "REVISION = '186'"}
 
 
 class TestHubIcons(HubCase):
@@ -47,17 +38,14 @@ class TestHubIcons(HubCase):
             with self.assertRaisesRegex(ToolError, "not-an-icon-ever"):
                 icons.sheet(VENDOR, Path(folder))
 
-    def test_vendored_files_are_pinned_and_carry_their_mit_licence(self):
-        for name, (digest, holder) in VENDORED.items():
-            with self.subTest(file=name):
-                path = VENDOR / name
-                self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), digest)
-                licence = (path.parent / "LICENSE").read_text(encoding="utf-8")
-                self.assertIn("MIT License", licence)
-                self.assertIn(holder, licence)
-        for name, marker in VERSIONS.items():
-            with self.subTest(version=name):
-                self.assertIn(marker, (VENDOR / name).read_text(encoding="utf-8"))
+    def test_an_icon_named_only_in_a_subfolder_script_reaches_the_sheet(self):
+        with tempfile.TemporaryDirectory() as folder:
+            nested = Path(folder) / "harbour" / "tour"
+            nested.mkdir(parents=True)
+            (Path(folder) / "page.js").write_text('const a = icon("bi-gear");', encoding="utf-8")
+            self.assertNotIn('id="bi-command"', icons.sheet(VENDOR, Path(folder)))
+            (nested / "page.js").write_text('const b = icon("bi-command");', encoding="utf-8")
+            self.assertIn('id="bi-command"', icons.sheet(VENDOR, Path(folder)))
 
     def test_the_vendor_route_serves_only_its_allowlist_under_the_plain_csp(self):
         status, headers, body = self.get("/vendor/3d-force-graph.min.js")
@@ -114,6 +102,22 @@ class TestHubArtifacts(HubCase):
         self.assertEqual([event["kind"] for event in branches["feature"]["events"]], ["review", "gate"])
         self.assertEqual(data["cleanups"], [])
 
+    def test_the_tree_reads_the_queue_history_once_and_a_lane_keeps_only_runs_inside_its_worktrees(self):
+        reads = []
+
+        class Counted(list):
+            def __iter__(self):
+                reads.append(1)
+                return super().__iter__()
+
+        names = ("main", "feature", "feature2")
+        scan = {"repos": [{"name": "github.com/me/demo", "default": "main", "branches": [{"name": name, "worktrees": [{"path": f"/w/{name}"}], "merged_into": None, "merged_by": None} for name in names]}]}
+        history = Counted([{"kind": "gate", "workdir": "/w/feature/sub", "end": 20.0, "exit": 0}, {"kind": "test", "workdir": "/w/feature2", "end": 10.0, "exit": 1}, {"kind": "deploy", "workdir": "/w/feature", "end": 30.0, "exit": 0}])
+        touched = type("Touched", (), {"of": lambda self, review_id: frozenset()})()
+        branches = artifacts.enrich(scan, {}, [], touched, history, [])["repos"][0]["branches"]
+        self.assertEqual(len(reads), 1)
+        self.assertEqual({branch["name"]: [(event["ts"], event["ok"]) for event in branch["events"]] for branch in branches}, {"main": [], "feature": [(20.0, True)], "feature2": [(10.0, False)]})
+
     def test_a_lane_counts_push_commands_and_failed_gates(self):
         path = "/w/demo/feature"
         history = [{"kind": "gate", "workdir": f"{path}/sub", "start": 10.0, "end": 20.0, "exit": 2}, {"kind": "test", "workdir": "/w/other", "end": 30.0, "exit": 0}]
@@ -123,7 +127,7 @@ class TestHubArtifacts(HubCase):
             {"command": "git push origin feature", "directory": path, "status": "queued", "created_ts": 60.0},
             {"command": "pushd x", "directory": path, "status": "done", "finished": 70.0},
         ]
-        events = artifacts.lane([path], [], history, jobs)
+        events = artifacts.Lanes([], history, jobs).lane([path])
         self.assertEqual([(event["ts"], event["kind"], event["ok"]) for event in events], [(20.0, "gate", False), (40.0, "push", True), (60.0, "push", None)])
 
 

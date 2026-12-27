@@ -47,15 +47,15 @@ flowchart TD
 
 ### Table
 
-- [ ] Every keyboard handler of the page scripts takes its keys from the
+- [x] Every keyboard handler of the page scripts takes its keys from the
       shortcut table.
 - [x] The lint test fails on a handler key missing from the table and on
       two entries with one key on one page.
 
 ### Shown
 
-- [ ] A button with a shortcut carries it in its tooltip.
-- [ ] Menu entries with a shortcut show the key right-aligned.
+- [x] A button with a shortcut carries it in its tooltip.
+- [x] Menu entries with a shortcut show the key right-aligned.
 - [x] `?` opens the cheat sheet listing every table entry, grouped by
       page; typing filters it.
 
@@ -63,7 +63,7 @@ flowchart TD
 
 - [x] `g m` opens Match, `g t` Tasks, `g r` Resources.
 - [x] Typing `g m` in a text field only types it.
-- [ ] Esc closes the top open layer (menu, sheet, card zoom).
+- [x] Esc closes the top open layer (menu, sheet, card zoom).
 
 ### Tests
 
@@ -72,5 +72,5 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] A spec opens the cheat sheet, navigates with g keys and checks a
+  - [x] A spec opens the cheat sheet, navigates with g keys and checks a
         tooltip and a menu hint.

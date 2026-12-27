@@ -21,11 +21,15 @@ tool silently disappearing from an agent.
    MIT; the LICENSE file governs.
 3. **Install path**: the skills `make install` (TARGET = HOME) clones it to
    `~/Repositories/github.com/microsoft/TokenEconomizer` (pkgmgr layout) at
-   the pin, enables it for Claude Code in `~/.claude/settings.local.json`
-   (the caveman/ponytail mechanism of `scripts/enable-plugins.js`) and, when
+   the pin, enables it for Claude Code through the CLI when `claude` is on
+   PATH, `claude plugin install tokeneconomizer --marketplace <clone>
+   --scope user` (without `claude`, it skips Claude Code with one line)
+   (operator pick 2026-12-09: keep the CLI install, amend 021) and, when
    `codex` is on PATH, adds it to Codex (`codex plugin marketplace add`,
    `codex plugin add`). Rejected: one-off operator rows (not reproducible on
-   another machine).
+   another machine); `scripts/tokeneconomizer.sh` writing
+   `~/.claude/settings.local.json` itself (it edits a file under `.claude`
+   that is ask-gated for agents) (operator pick 2026-12-09).
 4. **Tool pruning: propose + protect**: `toolprune=propose` globally; deny
    lists are only proposed, the operator applies one per repository with
    `/tokeneconomizer:toolprune apply`. `toolprune_protect` names the tools
@@ -112,22 +116,23 @@ flowchart TD
 
 ### Install
 
-- [ ] `make install` with an empty clone path leaves
+- [x] `make install` with an empty clone path leaves
   `~/Repositories/github.com/microsoft/TokenEconomizer` with `HEAD` equal to
   the pin.
-- [ ] A clone at another commit is moved to the pin and patched; a clone
+- [x] A clone at another commit is moved to the pin and patched; a clone
   with changes beyond the patch is left as found, patch included, with a
   warning and a non-zero install status.
-- [ ] `~/.claude/settings.local.json` holds
-  `enabledPlugins["tokeneconomizer@tokeneconomizer"] = true` and the
-  `tokeneconomizer` marketplace pointing at the clone; a second install
-  changes nothing.
-- [ ] With `codex` on PATH, `codex plugin list` shows tokeneconomizer
+- [x] With `claude` on PATH, the install enables the plugin for Claude Code
+  through the CLI, `claude plugin install tokeneconomizer --marketplace
+  <clone> --scope user`; without `claude`, it skips Claude Code with one
+  line. The idempotence test targets this CLI call (operator pick
+  2026-12-09: keep the CLI install, amend 021).
+- [x] With `codex` on PATH, `codex plugin list` shows tokeneconomizer
   enabled; without `codex`, the install skips it with one line.
-- [ ] `te config show --global` (or its equivalent) reports
+- [x] `te config show --global` (or its equivalent) reports
   `toolprune=propose`, `microskills=envfacts` and the protect list of
   decision 4.
-- [ ] The install prints the Codex `/hooks` approval in one line.
+- [x] The install prints the Codex `/hooks` approval in one line.
 
 ### Live
 
@@ -138,10 +143,12 @@ flowchart TD
 
 ### Tests
 
-- Unit: `tests/test_install.py` covers the settings merge (marketplace,
-  enabled plugin, idempotence) and the pin logic (fresh, moved, dirty)
+- Unit: `tests/test_install.py` covers the CLI install (`claude plugin
+  install tokeneconomizer --marketplace <clone> --scope user` with `claude`
+  on PATH, one skip line without it, idempotence targeting this CLI call)
+  (operator pick 2026-12-09) and the pin logic (fresh, moved, dirty)
   against a local bare repository standing in for GitHub.
 - Integration: `make install` into a temporary HOME with a fake `codex` and
-  a local clone source asserts the settings file, the clone pin and the
-  global TokenEconomizer settings.
+  a local clone source asserts the `claude plugin install` call (operator
+  pick 2026-12-09), the clone pin and the global TokenEconomizer settings.
 - E2E: n/a: needs a signed-in agent; covered by the operator's live check.

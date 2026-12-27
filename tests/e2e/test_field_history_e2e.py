@@ -1,11 +1,10 @@
-"""Exercise requirement 141 in a browser: a sheet field and a one-line field recall their own history, the reject sheet shows the cloud."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import ledger
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-141-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-141-shots")))
 SHEET = """(async () => {@HELPERS@
   window.localStorage.removeItem("kvb-orchestrator.answers");
   window.localStorage.removeItem("kvb-orchestrator.answers.stream-search");
@@ -86,7 +85,7 @@ class TestFieldHistory(HubCase):
         self.write_council({"work/s1/claim.json": {"office": "work/s1", "session": "s1", "runtime": "claude", "name": "Skills session", "since": iso(now - 86400), "beat": now, "work": "match"}})
         for number in range(4):
             page = self.page(f"history{number}.html", "<!doctype html><title>p</title>")
-            arguments = {**self.arguments(f"feat: history {number}", "", page), "worktree": f"/repo/.worktrees/feature/history-{number}", "branch": f"feature/history-{number}", "agent": "Skills"}
+            arguments = {**self.arguments(f"feat: history {number}", "", page), "worktree": f"/repo/.worktrees/feature/history-{number}", "branch": f"feature/history-{number}", "agent": "Skills", "diff": base.SHIPPED}
             with mock.patch.object(ledger, "stamp", return_value=iso(now - 600 + number)):
                 result = self.tool("review_request", arguments)
             self.assertFalse(result["isError"], result)
@@ -104,7 +103,7 @@ class TestFieldHistory(HubCase):
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
                 sheet, line = data["results"]
                 self.assertNotIn("error", sheet, sheet)
-                self.assertEqual((sheet["cloud"], sheet["clock"], sheet["up"], sheet["wide"]), (["rebase onto main first"], True, "rebase onto main first", False), sheet)
+                self.assertEqual((sheet["cloud"], sheet["clock"], sheet["up"], sheet["wide"]), ([], True, "rebase onto main first", False), sheet)
                 self.assertNotIn("error", line, line)
                 self.assertEqual((line["clock"], line["cloud"], line["up"], line["list"], line["noReason"], line["wide"]), (True, False, "kind:radio", ["kind:radio"], True, False), line)
 

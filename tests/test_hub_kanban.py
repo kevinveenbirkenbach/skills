@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-import re
+import shutil
 import subprocess
 import time
 import unittest
@@ -11,7 +11,45 @@ from hub_support import HUB, PLAN, iso, runner, signing
 from kvb_orchestrator import skill_scripts, tasking
 
 KANBAN = HUB / "templates" / "kanban.js"
+PAGE_KANBAN = HUB / "templates" / "page-kanban.js"
 DAY = 86400
+BAR_PROBE = r"""
+const vm = require("vm");
+const source = process.argv[1];
+class El {
+  constructor(tag, attrs, kids) {
+    Object.assign(this, {tag, attrs, kids});
+  }
+  all() { return this.kids.filter((kid) => kid instanceof El).flatMap((kid) => [kid, ...kid.all()]); }
+}
+const h = (tag, attrs, ...kids) => new El(tag, attrs || {}, kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false));
+const named = (label, hint) => ({title: hint || label, "aria-label": label});
+const context = vm.createContext({
+  h, s: h, named, keyAttrs: (id, attrs) => ({...attrs, "data-shortcut": id}), icon: (name) => h("svg", {"data-icon": name}),
+  counter: (value) => h("span", {class: "count"}, String(value)), shownArgv: (argv) => argv.join(" "),
+  Kanban: {COLUMNS: [], QUEUE_LAYERS: [], wipBoard: () => null}, Plan: {STALE_DAYS: 14}, LegendChips: {render: () => null},
+  state: {queue_jobs: [], queue_line: [], claims: []}, pruneControls: () => ({chip: null, open: null}), runningToggle: () => null,
+  getJson: () => Promise.resolve({ok: false}), taskView: {sig: ""}, drawTasks: () => null, openPrune: () => null,
+});
+vm.runInContext(`${source}
+globalThis.probe = {kanbanBar, kanban};`, context);
+context.probe.kanban.staged = [{task: "work/a", argv: ["set", "work/a", "--status", "done"]}];
+const {bar} = context.probe.kanbanBar(2, 3, 1);
+console.log(JSON.stringify(bar.all().filter((node) => node.tag === "button").map((node) => ({id: node.attrs.id, label: node.attrs["aria-label"] || "", title: node.attrs.title || ""}))));
+"""
+
+
+def bar_buttons(source: str) -> list[dict]:
+    """Args:
+        source: the text of page-kanban.js, real or mutated.
+
+    Returns:
+        {id, label, title} of every button kanbanBar draws for one staged move, two hidden and three stale cards.
+    """
+    done = subprocess.run(["node", "-e", BAR_PROBE, source], capture_output=True, text=True, timeout=60, check=False)
+    if done.returncode != 0:
+        raise AssertionError(done.stderr[-2000:])
+    return json.loads(done.stdout)
 KANBAN_PROBE = """
 const K = require(process.argv[1]);
 const H = 3600, D = 86400, now = 100 * D;
@@ -364,18 +402,25 @@ class TestHubKanban(HubCase):
         self.assertEqual(self.scripts.calls, [])
 
     def test_the_page_ships_the_board_modules_and_every_board_control_is_a_labelled_icon(self):
-        html = self.index()
+        html = self.loaded()
         self.assertIn(KANBAN.read_text(encoding="utf-8").strip(), html)
         self.assertIn("function kanbanBoard(shown)", html)
         self.assertIn(".kanban-lines", html)
         self.assertIn("const TASK_COLUMNS = Kanban.COLUMNS;", html)
-        page = (HUB / "templates" / "page-kanban.js").read_text(encoding="utf-8")
-        controls = [line for line in page.splitlines() if re.search(r'h\("(?:button|summary|span)", (?:\{|named)', line) and "icon(" in line or 'h("button"' in line]
-        self.assertGreaterEqual(len(controls), 6)
-        for line in controls:
-            with self.subTest(line=line.strip()[:90]):
-                self.assertTrue("named(" in line or "title:" in line, line)
-        self.assertNotIn("innerHTML", page)
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestBoardControls(unittest.TestCase):
+    def test_every_button_of_the_board_bar_carries_a_label_and_a_tooltip(self):
+        found = bar_buttons(PAGE_KANBAN.read_text(encoding="utf-8"))
+        self.assertGreaterEqual(len(found), 5, found)
+        self.assertEqual([button for button in found if not (button["label"] and button["title"])], [])
+
+    def test_negative_control_a_button_without_named_attributes_is_found(self):
+        page = PAGE_KANBAN.read_text(encoding="utf-8")
+        bare = page.replace('...keyAttrs("kanban-discard", named("Discard", "Discard the staged moves")), ', "", 1)
+        self.assertNotEqual(bare, page)
+        self.assertEqual([button["id"] for button in bar_buttons(bare) if not (button["label"] and button["title"])], ["kanban-discard"])
 
 
 if __name__ == "__main__":

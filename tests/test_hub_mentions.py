@@ -20,7 +20,7 @@ SEND_SITES = {
     "page-reject.js": "text: mentionWire(words).trim(), title: card.title",
     "page-dialog.js": "how.pick(mentionWire(input).trim(), true)",
     "page-deny.js": "denyNow(item, channel, mentionWire(reason), recipient.value)",
-    "page-inbox.js": "denialOf(item, mentionWire(reason))",
+    "page-grant.js": "denialOf(item, mentionWire(reason))",
     "page-diff.js": "const comment = mentionWire(words).trim();",
 }
 PEOPLE = {
@@ -227,7 +227,7 @@ class TestPicker(unittest.TestCase):
         for name, call in SEND_SITES.items():
             with self.subTest(file=name):
                 self.assertIn(call, (TEMPLATES / name).read_text(encoding="utf-8"))
-        page = (TEMPLATES / "index.html.j2").read_text(encoding="utf-8")
+        page = (TEMPLATES / "app.js.j2").read_text(encoding="utf-8")
         self.assertLess(page.index('{% include "mentions.js" %}'), page.index('{% include "page-constants.js" %}'))
         self.assertEqual(re.findall(r'\{% include "page-(?:slash|mention)\.js" %\}', page), ['{% include "page-slash.js" %}', '{% include "page-mention.js" %}'])
 

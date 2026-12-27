@@ -42,20 +42,20 @@ flowchart TD
 
 ### Stars
 
-- [ ] Every view of `test_box_heads_e2e.py` and Home hold no `.star` and no
+- [x] Every view of `test_box_heads_e2e.py` and Home hold no `.star` and no
       `.star-row` element.
 
 ### Menu
 
-- [ ] Right-clicking a box head that a star used to pin shows "Pin to Home";
+- [x] Right-clicking a box head that a star used to pin shows "Pin to Home";
       running it adds the box to Home, and the same menu then shows "Unpin
       from Home".
-- [ ] A pin made before the change is still on Home.
+- [x] A pin made before the change is still on Home.
 
 ### Tests
 
-- [ ] Unit: the panels tests drop the star button and keep `targetOf` and
+- [x] Unit: the panels tests drop the star button and keep `targetOf` and
       `add`.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the bookmark tests pin through the context menu; the Stars and
+- [x] Integration: n/a: no server change.
+- [x] E2E: the bookmark tests pin through the context menu; the Stars and
       Menu checks in Chromium.

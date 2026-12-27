@@ -46,26 +46,26 @@ flowchart TD
 
 ### PTT
 
-- [ ] A 200 ms press on PTT with text in the field sends the text and
+- [x] A 200 ms press on PTT with text in the field sends the text and
       records nothing.
-- [ ] A 1.5 s press records for the held time and sends one voice message
+- [x] A 1.5 s press records for the held time and sends one voice message
       with its transcript on release.
-- [ ] Sliding off before release, or Esc, sends nothing and drops the
+- [x] Sliding off before release, or Esc, sends nothing and drops the
       recording.
-- [ ] While held, the button shows red with a running timer.
+- [x] While held, the button shows red with a running timer.
 
 ### Buttons
 
-- [ ] The composer foot has no `Record` button; 🎙 dictates into the
+- [x] The composer foot has no `Record` button; 🎙 dictates into the
       field and 📎 attaches as before.
 
 ### Tests
 
 - Unit:
-  - [ ] Press timing, cancel and the send payload with a stubbed recorder
+  - [x] Press timing, cancel and the send payload with a stubbed recorder
         (node).
 - Integration:
   - n/a: the voice message endpoint stays as it is.
 - E2E:
-  - [ ] A radio spec with a fake media stream clicks, holds, cancels and
+  - [x] A radio spec with a fake media stream clicks, holds, cancels and
         checks the sent messages.

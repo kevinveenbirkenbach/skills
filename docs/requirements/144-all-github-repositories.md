@@ -49,12 +49,12 @@ flowchart TD
 - [x] A repository the user is a member of, without own issues or PRs,
       is read.
 - [x] The switch "owned and administered only" drops both.
-- [ ] Hiding an owner in the funnel removes its items from every view.
+- [x] Hiding an owner in the funnel removes its items from every view.
 
 ### Stream and actions
 
 - [x] A newly sampled review, merge or issue shows as a Stream event.
-- [ ] An action on a sampled third-party repository is sent; GitHub's
+- [x] An action on a sampled third-party repository is sent; GitHub's
       refusal shows on the card.
 
 ### Tests
@@ -67,4 +67,4 @@ flowchart TD
   - [x] Stubbed gh: sampled items from three owners reach the hub and the
         Stream.
 - E2E:
-  - [ ] The funnel hides an owner; Stream shows seeded GitHub events.
+  - [x] The funnel hides an owner; Stream shows seeded GitHub events.

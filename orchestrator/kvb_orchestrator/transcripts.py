@@ -17,6 +17,9 @@ STREAM_CUT = 2000
 STREAM_FIRST = 512 << 10
 STREAM_AGE = 7 * 86400
 STREAM_SCAN = 1.0
+STREAM_SWEEP = 30.0
+HOT_SECONDS = 600.0
+RACY_SECONDS = 2.0
 STREAM_KINDS = ("user", "assistant", "tool_call", "tool_result", "system")
 SCHEDULED = re.compile(r"Scheduled (?:recurring job|one-shot task) ([0-9a-f]{6,32})")
 CRON_LIFETIME = 7 * 86400
@@ -60,6 +63,24 @@ def transcript_parts(row: dict) -> list[tuple[str, str]]:
     return [(name, text) for name, text in found if text]
 
 
+def listing(folder: str) -> tuple[list[str], list[str]]:
+    """Returns:
+        The subfolders and the *.jsonl files directly in folder, links left
+        out; both empty when it cannot be listed.
+    """
+    folders, files = [], []
+    try:
+        with os.scandir(folder) as entries:
+            for entry in entries:
+                if entry.is_dir(follow_symlinks=False):
+                    folders.append(entry.path)
+                elif entry.name.endswith(".jsonl") and entry.is_file(follow_symlinks=False):
+                    files.append(entry.path)
+    except OSError:
+        return [], []
+    return folders, files
+
+
 def matches(entry: dict, name: str, filters: dict) -> bool:
     begin, end = filters["begin"], filters["end"]
     return all(
@@ -83,11 +104,14 @@ class Transcripts:
         self.root = root
         self.lock = threading.Lock()
         self.scanning = threading.Lock()
-        self.offsets: dict[Path, int] = {}
+        self.offsets: dict[str, int] = {}
         self.entries: deque[dict] = deque(maxlen=STREAM_KEEP)
         self.crons: dict[str, dict] = {}
         self.count = 0
         self.scanned = -math.inf
+        self.swept = -math.inf
+        self.folders: dict[str, tuple[int, list[str], list[str]]] = {}
+        self.changed: dict[str, float] = {}
 
     def refresh(self) -> None:
         # Trip-wire: a first scan reads hundreds of MiB; only the per-file add takes self.lock, which /api/state also needs.
@@ -95,18 +119,55 @@ class Transcripts:
             if time.monotonic() - self.scanned < STREAM_SCAN:
                 return
             self.scanned = time.monotonic()
-            try:
-                paths = sorted(self.root.rglob("*.jsonl"))
-            except OSError:
-                paths = []
-            for path in paths:
+            sweep = self.scanned - self.swept >= STREAM_SWEEP
+            if sweep:
+                self.swept = self.scanned
+            for path in self.due(self.listed(sweep, time.time()), sweep, time.time()):
                 rows = self.read(path)
                 with self.lock:
                     for row in rows:
                         self.add(path, row)
 
+    def listed(self, sweep: bool, now: float) -> list[Path]:
+        """Args:
+            sweep: list every folder again; otherwise only a folder whose
+                mtime moved since its last listing, or lies within
+                RACY_SECONDS of now, which a same-tick change can hide.
+            now: epoch seconds.
+
+        Returns:
+            Every *.jsonl under the root; a folder that is gone leaves the
+            listing.
+        """
+        stack, seen, found = [str(self.root)], set(), []
+        while stack:
+            folder = stack.pop()
+            try:
+                moved = os.stat(folder).st_mtime_ns
+            except OSError:
+                continue
+            seen.add(folder)
+            known = self.folders.get(folder)
+            if sweep or known is None or known[0] != moved or moved >= (now - RACY_SECONDS) * 1e9:
+                known = (moved, *listing(folder))
+                self.folders[folder] = known
+            stack.extend(known[1])
+            found.extend(known[2])
+        self.folders = {folder: known for folder, known in self.folders.items() if folder in seen}
+        return found
+
+    def due(self, paths: list[str], sweep: bool, now: float) -> list[Path]:
+        """Returns:
+            The paths a refresh reads, in path order: on a sweep all,
+            otherwise those new to it or changed within HOT_SECONDS; a file
+            quiet for longer is read again on the next sweep, STREAM_SWEEP
+            seconds at most.
+        """
+        self.changed = {path: self.changed.get(path, now) for path in paths}
+        return sorted(Path(path) for path in paths if sweep or path not in self.offsets or self.changed[path] >= now - HOT_SECONDS)
+
     def start(self, path: Path, info: os.stat_result) -> int:
-        offset = self.offsets.get(path)
+        offset = self.offsets.get(str(path))
         if offset is None:
             recent = info.st_mtime >= time.time() - STREAM_AGE
             return max(info.st_size - STREAM_FIRST, 0) if recent else info.st_size
@@ -115,14 +176,18 @@ class Transcripts:
     def read(self, path: Path) -> list[dict]:
         try:
             info = path.stat()
+            self.changed[str(path)] = info.st_mtime
             begin = self.start(path, info)
+            if begin == info.st_size:
+                self.offsets[str(path)] = begin
+                return []
             with path.open("rb") as handle:
                 handle.seek(begin)
                 data = handle.read(max(info.st_size - begin, 0))
         except OSError:
             return []
         end = data.rfind(b"\n") + 1
-        self.offsets[path] = begin + end
+        self.offsets[str(path)] = begin + end
         rows = (parse_line(raw.decode("utf-8", errors="replace")) for raw in data[:end].splitlines())
         return [row for row in rows if row is not None]
 

@@ -57,28 +57,28 @@ flowchart TD
 
 ### Views
 
-- [ ] A Stream request with a 40-line command shows every line by scrolling
+- [x] A Stream request with a 40-line command shows every line by scrolling
       inside its box; no element of the request is hidden.
-- [ ] A failed operator row appears once inline in the Stream; expired and
+- [x] A failed operator row appears once inline in the Stream; expired and
       stale requests appear only behind the footer line, which names the
       count per kind.
-- [ ] Tasks → Operator shows the five chips with counts; each chip lists
+- [x] Tasks → Operator shows the five chips with counts; each chip lists
       exactly its kind.
 
 ### Bulk delete
 
-- [ ] Select all plus "Delete N" on the Expired chip dismisses every expired
+- [x] Select all plus "Delete N" on the Expired chip dismisses every expired
       request after one passkey signature; they are gone in a second browser.
-- [ ] Undo within the window brings them back.
-- [ ] An open request is never deleted by a chip other than Open or All.
+- [x] Undo within the window brings them back.
+- [x] An open request is never deleted by a chip other than Open or All.
 
 ### Tests
 
 - Unit:
-  - [ ] Kind classification of a request (open, expired, stale, failed).
+  - [x] Kind classification of a request (open, expired, stale, failed).
 - Integration:
-  - [ ] The signed dismiss endpoint takes a list of requests, refuses an
+  - [x] The signed dismiss endpoint takes a list of requests, refuses an
         unsigned call, and the undo restores them.
 - E2E:
-  - [ ] `tests/e2e/test_stale_requests_e2e.py`: footer line, chips and
+  - [x] `tests/e2e/test_stale_requests_e2e.py`: footer line, chips and
         counts, select all, delete, undo, unclipped long command.

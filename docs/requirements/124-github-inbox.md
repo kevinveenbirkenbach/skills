@@ -69,7 +69,7 @@ flowchart TD
 
 - [x] The Tasks filter chip `GitHub PRs` shows only PRs; each row links to
       GitHub, core and fork PRs also to MIG.
-- [ ] The Home tile shows open PRs, issues, waiting on me and the oldest
+- [x] The Home tile shows open PRs, issues, waiting on me and the oldest
       age; Resources draws the counts over the chosen window.
 
 ### Tests
@@ -80,5 +80,5 @@ flowchart TD
 - Integration:
   - [x] The hub serves the sampled file through its API with no network.
 - E2E:
-  - [ ] A Tasks spec with a fixture file filters by source and opens an
+  - [x] A Tasks spec with a fixture file filters by source and opens an
         item's links.

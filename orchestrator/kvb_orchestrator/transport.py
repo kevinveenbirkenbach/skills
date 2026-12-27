@@ -162,6 +162,21 @@ def post(url: str, body: bytes, headers: dict[str, str], limit: int, seconds: fl
         Failure for every other outcome, naming a status, a limit or an
         exception type only.
     """
+    return exchange("POST", url, body, headers, limit, seconds)
+
+
+def get(url: str, headers: dict[str, str], limit: int, seconds: float) -> bytes:
+    """Args:
+        url: the http or https URL to GET; no proxy and no redirect.
+        headers, limit, seconds: as for post().
+
+    Returns:
+        The body of a 200 answer; Failure for every other outcome.
+    """
+    return exchange("GET", url, None, headers, limit, seconds)
+
+
+def exchange(method: str, url: str, body: bytes | None, headers: dict[str, str], limit: int, seconds: float) -> bytes:
     call = Call(seconds)
     watchdog = threading.Timer(seconds, call.cut)
     watchdog.daemon = True
@@ -171,7 +186,7 @@ def post(url: str, body: bytes, headers: dict[str, str], limit: int, seconds: fl
         parts = urlsplit(url)
         kind, port = CONNECTIONS[parts.scheme]
         connection = kind(parts.hostname or "", parts.port or port, call)
-        connection.request("POST", (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body, headers=headers)
+        connection.request(method, (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body, headers=headers)
         call.remaining()
         with connection.getresponse() as response:
             if response.status != 200:

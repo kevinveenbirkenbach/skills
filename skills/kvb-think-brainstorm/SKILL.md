@@ -1,8 +1,10 @@
 ---
 name: kvb-think-brainstorm
+metadata:
+  cloud: true
 description: >
-  Generate options through fixed lenses, then score and narrow them. Trigger
-  on "brainstorm" or when a skill needs alternatives.
+  Generate options through fixed lenses, then score and narrow. Trigger on
+  "brainstorm" or a skill needing alternatives.
 ---
 
 Generate first, judge second: no option is scored before all are on the

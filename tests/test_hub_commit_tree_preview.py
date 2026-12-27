@@ -1,14 +1,11 @@
 from __future__ import annotations
 
 import json
-import os
 import unittest
-from pathlib import Path
-from unittest import mock
 
 from hub_support import ASK
 from test_hub_match import MatchCase, git, merge_repo
-from test_hub_operator_tasks import rules_dir, staged_diff
+from test_hub_operator_tasks import staged_diff
 
 TREE = "a" * 40
 PARENT = "b" * 40
@@ -39,12 +36,9 @@ class TestCommitTreePreview(MatchCase):
         self.repo, target = merge_repo(self.work)
         self.tree = git(self.repo, "rev-parse", f"{target}^{{tree}}").strip()
         self.parent = git(self.repo, "rev-parse", "main").strip()
-        self.home = self.outside / "medusa-home"
-        rules_dir(self.home / staged_diff.RULES_HOME.relative_to(Path.home()) / Path(staged_diff.RULES_TAIL.replace("*", "")).parent)
 
     def previewed(self) -> None:
-        with mock.patch.dict(os.environ, {"HOME": str(self.home), "XDG_CACHE_HOME": str(self.home / ".cache")}):
-            self.run_runner(register=False)
+        self.run_runner(register=False)
 
     def rows(self, commands: dict[str, str]) -> None:
         self.write_council({"rasci.json": {task: {**ROW, "title": command, "workdir": str(self.repo)} for task, command in commands.items()}})
@@ -65,7 +59,7 @@ class TestCommitTreePreview(MatchCase):
         self.assertEqual(self.written(), before)
         self.assertEqual(git(self.repo, "rev-parse", "HEAD").strip(), self.parent)
         status, _, body = self.call("GET", "/api/runner/previews", None, self.client())
-        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/commit", "command": command, "directory": str(self.repo), "head": self.parent}]))
+        self.assertEqual((status, json.loads(body)["rows"]), (200, [{"task": "operator/commit", "command": command, "directory": str(self.repo), "head": self.parent, "files": None}]))
         taken = self.httpd.hub.merge_previews.get("operator:operator/commit")["taken"]
         self.previewed()
         self.assertEqual(self.httpd.hub.merge_previews.get("operator:operator/commit")["taken"], taken)

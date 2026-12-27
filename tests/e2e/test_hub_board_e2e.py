@@ -83,7 +83,6 @@ class TestHubBoard(base.OrchestratorE2ECase):
     def test_chromium_runs_drain_suspend_and_resume_only_after_the_passkey_signs(self):
         self.check_night_menu("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_asks_the_passkey_for_drain_suspend_and_resume_and_runs_nothing_unsigned(self):
         self.check_night_menu("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
 
@@ -116,7 +115,6 @@ class TestHubBoard(base.OrchestratorE2ECase):
     def test_chromium_drains_and_suspends_chosen_agents_from_the_menu_and_the_agent_panel_at_three_widths(self):
         self.check_night_picks("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_asks_the_passkey_for_chosen_agents_and_runs_nothing_unsigned_at_three_widths(self):
         self.check_night_picks("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
 
@@ -196,17 +194,18 @@ class TestHubBoard(base.OrchestratorE2ECase):
         shown, popup = data["results"]
         self.assertNotIn("error", shown, shown)
         self.assertNotIn("error", popup, popup)
-        kept_line = "pkgmgr branch cleanup --local keeps it: merged by pr#7, tip is no ancestor of refs/remotes/origin/main; use branch gc (kvb-git-gc, pkgmgr gc)"
+        kept_line = "pkgmgr branch cleanup --local keeps it: merged by pr#7, tip is no ancestor of refs/remotes/origin/main; use branch gc (kvb-pkgmgr-gc, pkgmgr gc)"
         plan = f"feature/squashed @ {squashed_tip[:12]}: merged-clean, merged by pr#7\n{kept_line}\nbranch gc would delete the local branch feature/squashed\nbranch gc would delete remote-branch:origin"
         self.assertEqual((shown["kept"], shown["rowDeletes"], shown["deletes"]), ([kept_line, kept_line], 0, ["feature/kept", "feature/cherry"]))
         self.assertIn("1 kept by the --local dry run: see each dry run", shown["header"])
-        self.assertEqual([row[:3] for row in shown["rows"]], [["feature/kept", None, 0], ["feature/cherry", None, 0], ["feature/done", "held", 0], ["feature/squashed", "kept", 0]])
-        self.assertEqual(shown["rows"][1][3], f"feature/cherry @ {cherry_tip[:12]}: merged-clean, merged by patch\ndeletes the local branch feature/cherry\nstays: remote-branch:origin (local only; the host refuses a plan that deletes it)")
-        self.assertEqual(shown["rows"][3][3], plan)
+        rows = {row[0]: row for row in shown["rows"]}
+        self.assertEqual(sorted(row[:3] for row in shown["rows"]), [["feature/cherry", None, 0], ["feature/done", "held", 0], ["feature/kept", None, 0], ["feature/squashed", "kept", 0]])
+        self.assertEqual(rows["feature/cherry"][3], f"feature/cherry @ {cherry_tip[:12]}: merged-clean, merged by patch\ndeletes the local branch feature/cherry\nstays: remote-branch:origin (local only; the host refuses a plan that deletes it)")
+        self.assertEqual(rows["feature/squashed"][3], plan)
         self.assertEqual((shown["confirms"], shown["title"]), (1, "Delete 2 merged branches"))
         self.assertEqual((popup["title"], popup["heading"], popup["dry"], popup["deletes"], popup["kept"]), ("feature/squashed", "Dry run", plan, 0, kept_line))
         status, _, body = self.post_json("/api/sign", {"items": [{"kind": "cleanup", "repository": demo, "branch": "feature/squashed", "worktree": "", "tip": squashed_tip}]}, self.guard(self.host))
-        self.assertEqual((status, body.decode()), (400, f"feature/squashed in {demo} is no merged-clean branch without skip reason that the --local dry run deletes at that tip\n"))
+        self.assertEqual((status, body.decode()), (400, f"feature/squashed in {demo} is no merged-clean branch without skip reason that the --local dry run removes at that tip\n"))
         self.assertEqual(list((self.cleanup / "jobs").glob("*.json")), [])
 
     def test_chromium_folds_the_hierarchy_by_keyboard_reorders_agents_and_hands_an_office_over_with_a_signature(self):
@@ -215,13 +214,14 @@ class TestHubBoard(base.OrchestratorE2ECase):
         runner = office_host.Offices(trust, self.council, COUNCIL_SCRIPT, self.outside / "home")
         jobs, results = self.offices / "jobs", self.offices / "results"
         self.beside(lambda: any(jobs.iterdir()) and office_host.cycle(jobs, results, runner))
+        base.land_orders(self)
         private = "".join(line for line in signer.pem.read_text(encoding="utf-8").splitlines() if not line.startswith("-----"))
         authenticator = {"credentialId": base64.b64encode(signer.raw_id).decode(), "privateKey": private, "rpId": "localhost"}
         local = f"http://localhost:{self.port}/"
         steps = [
             {"width": 1366, "height": 768, "url": f"{local}#agents/hierarchy", "wait": 1200, "probe": ORG_OPEN, "shot": self.shot("1366-hierarchy-open")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "keys": ["Enter"], "probe": ORG_FOLDED, "shot": None},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "keys": ["Enter"], "probe": ORDER_MOVED, "shot": self.shot("1366-hierarchy-order")},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": ORDER_MOVED, "shot": self.shot("1366-hierarchy-order")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": OPEN_TAKEOVER, "shot": self.shot("1366-hierarchy-takeover")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": CONFIRM_TAKEOVER, "shot": self.shot("1366-hierarchy-takeover-result")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": AFTER_TAKEOVER, "shot": self.shot("1366-hierarchy-after")},
@@ -236,7 +236,7 @@ class TestHubBoard(base.OrchestratorE2ECase):
         self.assertNotIn("identity/oidc", folded["seen"])
         before = folded["before"]
         self.assertEqual(moved["after"], [before[1], before[0], *before[2:]])
-        self.assertEqual((moved["focused"], moved["disabled"]), (f"down:{before[1]}", False))
+        self.assertEqual((moved["saveBefore"], moved["focused"], moved["save"], moved["saved"]), (False, f"name:{before[1]}", True, True))
         self.assertTrue(moved["toast"].startswith("Priority"), moved)
         self.assertIn(("rasci.py", ["agents", "order", ",".join(moved["after"])]), [(Path(script).name, args) for script, args in self.scripts.calls])
         self.assertEqual((sheet["title"], sheet["options"], sheet["work"], sheet["focused"]), ("identity/oidc: Hand over", ["s1"], "oidc line", "SELECT"))

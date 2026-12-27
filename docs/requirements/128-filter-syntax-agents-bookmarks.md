@@ -62,20 +62,20 @@ flowchart TD
       the open tasks of Main or Stage that are not queue jobs and contain
       `jellyfin`.
 - [x] `(agent:Store OR repo:gui) status:waiting` evaluates the group.
-- [ ] A query without tokens behaves as today's text search; a malformed
+- [x] A query without tokens behaves as today's text search; a malformed
       token is shown as an error chip and the rest still applies.
 
 ### Menu
 
-- [ ] Ticking two agents under `Agents ▸` writes `agent:A,B` into the
+- [x] Ticking two agents under `Agents ▸` writes `agent:A,B` into the
       field; deleting the token unticks them.
-- [ ] Subagents appear under their parent session, not as own rows.
+- [x] Subagents appear under their parent session, not as own rows.
 
 ### Bookmarks
 
-- [ ] ★ saves a query by name; it is listed in another browser and
+- [x] ★ saves a query by name; it is listed in another browser and
       applies on click; rename and delete work.
-- [ ] Opening `#tasks/board?q=agent:Main` shows the board filtered, and
+- [x] Opening `#tasks/board?q=agent:Main` shows the board filtered, and
       changing the filter updates `?q=`.
 
 ### Tests
@@ -85,5 +85,5 @@ flowchart TD
 - Integration:
   - [x] Bookmarks saved and read through the hub settings API.
 - E2E:
-  - [ ] A Tasks spec types a complex query, ticks agents, saves and
+  - [x] A Tasks spec types a complex query, ticks agents, saves and
         reopens a bookmark and loads a `?q=` link.

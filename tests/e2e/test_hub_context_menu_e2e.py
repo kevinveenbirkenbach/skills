@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -12,29 +13,48 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-context-menu-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-context-menu-shots")))
 GAP = 8
-TASK = ["element", "Task work/feature", ["Open task", "Copy task id", "Pin to Home"]]
-TASKS_TAB = ["tasks", "Tasks", ["Tasks: List", "Tasks: Board", "Tasks: RASCI", "Tasks: Gantt", "Tasks: Burndown and burnup", "Tasks: Dependency graph", "Tasks: Repo × status", "Tasks: 3D"]]
-GENERAL_HEAD = [f"View: {tab}" for tab in base.TABS] + ["Radio …", "Cancel mayday", "Drain", "Suspend", "Resume", "Settings …"]
-GENERAL_TAIL = ["Look at the sky", "Toggle control room", "Enable notifications", "Keyboard shortcuts"]
-MOVES = ["Copy task id", "Pin to Home", "Copy task id", "Keyboard shortcuts", "Open task", "Keyboard shortcuts"]
+ORDER = ["recent", "object", "navigate", "view", "share", "danger"]
+TITLES = {"recent": "Recent", "object": "Actions", "navigate": "Go to", "view": "View and filter", "share": "Share and copy", "danger": "Dangerous"}
+TASK_LIST = ["Open task", "Pin to Home › Task work/feature", "Pin to Home › Tasks: list", "Copy task id"]
+TASK_BOARD = ["Open task", "Pin to Home › Task work/feature", "Pin to Home › Tasks: kanban", "Copy task id"]
 MENU = base.UNLABELLED + """
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
-  const itemLabel = (node) => (node && node.closest('[role="menuitem"]') ? text(node.closest('[role="menuitem"]').querySelector(".ctx-label")) : null);
+  const labelOf = (node) => (node ? text(node.querySelector(".ctx-label")) : null);
   const key = (word, extra) => (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: word, bubbles: true, cancelable: true, ...extra}));
+  const bad = () => {
+    const probe = document.createElement("span");
+    probe.style.color = "var(--bad)";
+    document.body.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  };
   const menuState = () => {
     const menu = shownMenu();
     if (!menu) {
       return {open: false};
     }
     const box = menu.getBoundingClientRect();
+    const rows = all(".ctx-item", menu);
+    const danger = menu.querySelector('.ctx-group[data-group="danger"] .ctx-item');
+    const help = rows.find((node) => labelOf(node) === "Keyboard shortcuts");
     return {
-      open: true, role: menu.getAttribute("role"), roles: [...new Set(all("button", menu).map((node) => node.getAttribute("role")))],
-      groups: all('[role="group"]', menu).map((group) => [group.dataset.scope, group.getAttribute("aria-label"), all('[role="menuitem"]', group).map(itemLabel)]),
-      box: [box.left, box.top, box.right, box.bottom].map(Math.round), focused: itemLabel(document.activeElement),
+      open: true, role: menu.getAttribute("role"),
+      groups: all(".ctx-group", menu).map((group) => [group.dataset.group, group.getAttribute("aria-label"), group.classList.contains("ctx-danger"), all(".ctx-item", group).map(labelOf)]),
+      element: all('.ctx-item[data-scope="element"]', menu).map(labelOf), show: all('.ctx-item[data-scope="match-show"]', menu).map((node) => node.closest(".ctx-group").dataset.group),
+      bare: rows.filter((node) => !node.querySelector(".ctx-icon, .ctx-check, [data-face], .face")).map(labelOf),
+      red: danger ? getComputedStyle(danger).color === bad() : null, help: help && help.lastElementChild.matches("kbd.ctx-key") ? text(help.lastElementChild) : null,
+      box: [box.left, box.top, box.right, box.bottom].map(Math.round), focused: labelOf(document.activeElement && document.activeElement.closest(".ctx-item")),
       wide: document.documentElement.scrollWidth > innerWidth + 1, unlabelled: unlabelled(menu),
     };
+  };
+  const rightClick = (node) => {
+    const box = node.getBoundingClientRect();
+    const at = {clientX: Math.round(box.left + box.width / 2), clientY: Math.round(box.top + box.height / 2)};
+    const prevented = !node.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, ...at}));
+    return {prevented, at: [at.clientX, at.clientY]};
   };
   const rowOf = () => document.querySelector('#main li.task-row[data-task="work/feature"]');
   const cardOf = () => document.querySelector('#main .kanban-card[data-task="work/feature"]');
@@ -47,33 +67,26 @@ MOUSE = """(async () => {@HELPERS@@MENU@
   }
   row.scrollIntoView({block: "center"});
   await sleep(300);
-  const spot = row.querySelector("code.task-id");
-  const box = spot.getBoundingClientRect();
-  const at = {clientX: Math.round(box.left + box.width / 2), clientY: Math.round(box.top + box.height / 2)};
-  const prevented = !spot.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, ...at}));
+  const clicked = rightClick(row.querySelector("code.task-id"));
   await sleep(200);
-  return {prevented, at: [at.clientX, at.clientY], ...menuState()};
+  return {...clicked, ...menuState()};
 })()"""
-STEER = """(async () => {@HELPERS@@MENU@
-  const moves = [];
-  for (const word of ["ArrowDown", "ArrowDown", "ArrowUp", "End", "Home", "ArrowUp"]) {
+FILTER = """(async () => {@HELPERS@@MENU@
+  const before = menuState().groups.length;
+  for (const word of ["c", "o", "p"]) {
     key(word);
-    moves.push(itemLabel(document.activeElement));
   }
+  await sleep(100);
+  const menu = shownMenu();
+  const filtered = {rows: all(".ctx-item", menu).map(labelOf), line: text(menu.querySelector(".ctx-filter")), focused: labelOf(document.activeElement.closest(".ctx-item"))};
+  for (const word of ["Backspace", "Backspace", "Backspace"]) {
+    key(word);
+  }
+  await sleep(100);
+  const restored = menuState().groups.length === before && !shownMenu().querySelector(".ctx-filter");
   key("Escape");
   await sleep(100);
-  const closed = !shownMenu();
-  const spot = rowOf().querySelector("code.task-id");
-  const box = spot.getBoundingClientRect();
-  const passed = spot.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, shiftKey: true, clientX: box.left + 2, clientY: box.top + 2}));
-  await sleep(100);
-  const shift = {passed, open: Boolean(shownMenu())};
-  key("k", {ctrlKey: true});
-  await sleep(200);
-  const palette = all("#palette:not([hidden]) .palette-list li").map((li) => text(li.querySelector("span")));
-  key("Escape");
-  await sleep(100);
-  return {moves, closed, shift, palette, paletteClosed: document.getElementById("palette").hidden};
+  return {filtered, restored, closed: !shownMenu()};
 })()"""
 KEYED = """(async () => {@HELPERS@@MENU@
   await screenShown(8000);
@@ -87,27 +100,46 @@ KEYED = """(async () => {@HELPERS@@MENU@
   const anchor = card.getBoundingClientRect();
   const prevented = !key("ContextMenu");
   await sleep(200);
-  return {prevented, at: [Math.round(anchor.left), Math.round(anchor.bottom)], ...menuState()};
-})()"""
-RUN = """(async () => {@HELPERS@@MENU@
-  const first = itemLabel(document.activeElement);
+  const opened = menuState();
   key("Enter");
   const sheet = await until(() => all('#sheet:not([hidden]) [role="dialog"]').find((node) => node.getAttribute("aria-label") === "work/feature"), 4000);
   await sleep(200);
-  return {first, closed: !shownMenu(), sheet: Boolean(sheet)};
+  return {prevented, at: [Math.round(anchor.left), Math.round(anchor.bottom)], ...opened, ran: {closed: !shownMenu(), sheet: Boolean(sheet)}};
 })()"""
-SHIFT_F10 = """(async () => {@HELPERS@@MENU@
+RECENT = """(async () => {@HELPERS@@MENU@
   document.querySelector('#sheet:not([hidden]) .sheet-head button[aria-label="Close"]').click();
   await sleep(150);
-  const card = cardOf();
-  card.focus();
+  cardOf().focus();
   const prevented = !key("F10", {shiftKey: true});
   await sleep(150);
   const opened = menuState();
-  key("?");
+  key("Escape");
   await sleep(100);
-  const help = Boolean(document.querySelector("#sheet:not([hidden])"));
-  return {prevented, element: opened.groups ? opened.groups[0] : null, closed: !shownMenu(), back: document.activeElement === cardOf(), help};
+  return {prevented, groups: opened.groups, focused: opened.focused, back: document.activeElement === cardOf()};
+})()"""
+MATCH = """(async () => {@HELPERS@@MENU@
+  await screenShown(8000);
+  const card = await until(() => document.querySelector("#main .match-stack [data-card] .match-title"), 10000);
+  if (!card) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const clicked = rightClick(card);
+  await sleep(200);
+  const opened = menuState();
+  key("Escape");
+  return {...clicked, ...opened};
+})()"""
+AGENT = """(async () => {@HELPERS@@MENU@
+  await screenShown(8000);
+  const face = await until(() => document.querySelector('#main [data-face="s2"]'), 10000);
+  if (!face) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  const clicked = rightClick(face);
+  await sleep(200);
+  const opened = menuState();
+  key("Escape");
+  return {...clicked, ...opened};
 })()"""
 
 
@@ -128,10 +160,11 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
             shot = str(OUT / f"{browser}-{width}-context")
             steps += [
                 {"width": width, "height": height, "url": f"{local}?{width}-mouse#tasks/list", "wait": 1500, "probe": probe(MOUSE), "shot": f"{shot}-mouse.png"},
-                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(STEER), "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-keyed#tasks/board", "wait": 1500, "probe": probe(KEYED), "shot": f"{shot}-key.png"},
-                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RUN), "shot": f"{shot}-task-sheet.png"},
-                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SHIFT_F10), "shot": None},
+                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FILTER), "shot": None},
+                {"width": width, "height": height, "url": f"{local}?{width}-keyed#tasks/board", "wait": 1500, "probe": probe(KEYED), "shot": f"{shot}-task-sheet.png"},
+                {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RECENT), "shot": None},
+                {"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "wait": 1500, "probe": probe(MATCH), "shot": f"{shot}-match.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-agent#agents", "wait": 1500, "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
             ]
         return steps
 
@@ -154,34 +187,45 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
             self.assertTrue(bottom <= at[1] + 1 or top <= GAP + 1, (menu["box"], at))
 
     def grouped(self, menu: dict) -> None:
-        self.assertEqual((menu["open"], menu["role"], menu["roles"], menu["unlabelled"], menu["wide"]), (True, "menu", ["menuitem"], [], False), menu)
-        self.assertEqual(menu["groups"][:2], [TASK, TASKS_TAB])
-        scope, title, general = menu["groups"][2]
-        self.assertEqual((scope, title, len(menu["groups"])), ("general", "General", 3))
-        self.assertEqual(general[: len(GENERAL_HEAD)], GENERAL_HEAD)
-        self.assertEqual(general[-len(GENERAL_TAIL) :], GENERAL_TAIL)
-        self.assertIn(general[len(GENERAL_HEAD)], ("Music on", "Music off"))
-        self.assertEqual(menu["focused"], "Open task")
+        """Args:
+            menu: the menuState of an open menu, which must show the fixed groups in order, the dangerous one last and
+                red, an icon on every plain row and no unlabelled control.
+        """
+        self.assertEqual((menu["open"], menu["role"], menu["unlabelled"], menu["wide"], menu["bare"]), (True, "menu", [], False, []), menu)
+        ids = [group[0] for group in menu["groups"]]
+        self.assertEqual(ids, [group for group in ORDER if group in ids], menu["groups"])
+        self.assertEqual([group[1] for group in menu["groups"]], [TITLES[group] for group in ids], menu["groups"])
+        self.assertEqual([group[2] for group in menu["groups"]], [group == "danger" for group in ids], menu["groups"])
+        if "danger" in ids:
+            self.assertEqual((ids[-1], menu["red"]), ("danger", True), menu)
 
     def check(self, data: dict) -> None:
-        per = 5
+        per = 6
         for index, (width, height) in enumerate(base.WIDTHS):
-            mouse, steer, keyed, ran, shifted = data["results"][per * index : per * (index + 1)]
+            mouse, filtered, keyed, recent, match, agent = data["results"][per * index : per * (index + 1)]
             with self.subTest(width=width):
-                for result in (mouse, steer, keyed, ran, shifted):
+                for result in (mouse, filtered, keyed, recent, match, agent):
                     self.assertNotIn("error", result, result)
                 self.assertTrue(mouse["prevented"], mouse)
                 self.grouped(mouse)
+                self.assertEqual((mouse["element"], mouse["focused"], mouse["help"]), (TASK_LIST, "Open task", "?"), mouse)
                 self.placed(mouse, mouse["at"], (width, height))
-                self.assertEqual((steer["moves"], steer["closed"]), (MOVES, True), steer)
-                self.assertEqual(steer["shift"], {"passed": True, "open": False})
-                self.assertLessEqual({"View: Home", "Tasks: List", "Stage", "Priority …", "Keyboard shortcuts"}, set(steer["palette"]), steer["palette"])
-                self.assertTrue(steer["paletteClosed"])
+                self.assertEqual(filtered["filtered"], {"rows": ["Copy task id"], "line": "cop", "focused": "Copy task id"}, filtered)
+                self.assertEqual((filtered["restored"], filtered["closed"]), (True, True), filtered)
                 self.assertTrue(keyed["prevented"], keyed)
                 self.grouped(keyed)
+                self.assertEqual((keyed["element"], keyed["focused"]), (TASK_BOARD, "Open task"), keyed)
                 self.placed(keyed, keyed["at"], (width, height))
-                self.assertEqual(ran, {"first": "Open task", "closed": True, "sheet": True})
-                self.assertEqual(shifted, {"prevented": True, "element": TASK, "closed": True, "back": True, "help": False})
+                self.assertEqual(keyed["ran"], {"closed": True, "sheet": True})
+                self.assertTrue(recent["prevented"], recent)
+                self.assertEqual(recent["groups"][0], ["recent", "Recent", False, ["Open task"]], recent)
+                self.assertEqual((recent["focused"], recent["back"]), ("Open task", True), recent)
+                for opened in (match, agent):
+                    self.assertTrue(opened["prevented"], opened)
+                    self.grouped(opened)
+                self.assertTrue(match["show"], match)
+                self.assertEqual(set(match["show"]), {"view"}, match)
+                self.assertLessEqual({"Copy name", "Priority"}, set(agent["element"]), agent)
 
     def run_browser(self, browser: str, driver: str, binary: str) -> None:
         data = self.drive(self.steps(browser), None, driver, binary)
@@ -189,11 +233,10 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.check(data)
 
-    def test_chromium_right_click_and_menu_key_open_the_grouped_context_menu_and_run_an_item_at_three_widths(self):
+    def test_chromium_right_click_on_a_task_a_match_card_and_an_agent_shows_the_grouped_menu_that_filters_and_remembers(self):
         self.run_browser("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_right_click_and_menu_key_open_the_grouped_context_menu_and_run_an_item_at_three_widths(self):
+    def test_firefox_right_click_on_a_task_a_match_card_and_an_agent_shows_the_grouped_menu_that_filters_and_remembers(self):
         self.run_browser("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
 

@@ -4,6 +4,7 @@ client/github_diffs.py against a stubbed gh."""
 from __future__ import annotations
 
 import hashlib
+import http.server
 import json
 import os
 import shutil
@@ -11,6 +12,8 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -82,6 +85,8 @@ class FakeGh:
         if path in self.failures:
             return None, self.failures[path]
         parts = path.split("/")
+        if parts[3] == "issues":
+            return {"number": int(parts[4])}, ""
         if parts[3] == "pulls":
             return {"number": int(parts[4]), "base": {"ref": "main"}, "head": {"sha": self.heads[f"{parts[1]}/{parts[2]}#{parts[4]}"]}}, ""
         return compare_answer(gh_file("src/app.py", "modified", "@@ -1,2 +1,2 @@\n-old\n+new\n ctx"), gh_file("logo.png", "added", None), gh_file("big.txt", "added", "\n".join(f"+{n}" for n in range(500)))), ""
@@ -183,14 +188,29 @@ class TestSync(SyncCase):
         self.assertEqual(len(gh.calls), 3)
 
     def test_an_unreadable_repo_stores_the_gh_error_and_waits_ten_minutes_before_it_retries(self):
-        gh = FakeGh({}, {"repos/a/private/pulls/3": "gh: Not Found (HTTP 404)"})
+        gh = FakeGh({}, {"repos/a/private/pulls/3": "gh: Not Found (HTTP 404)", "repos/a/private/issues/3": "gh: Not Found (HTTP 404)"})
         raw = [{"repo": "a/private", "number": 3, "sha": ""}]
         written = self.sync(raw, gh, NOW)
-        self.assertEqual(written["errors"], {"a/private#3": {"error": "gh: Not Found (HTTP 404)", "t": NOW}})
+        self.assertEqual((written["errors"], written["issues"]), ({"a/private#3": {"error": "gh: Not Found (HTTP 404)", "t": NOW}}, {}))
         self.sync(raw, gh, NOW + pr_refs.RETRY_SECONDS - 1)
-        self.assertEqual(len(gh.calls), 1)
+        self.assertEqual(len(gh.calls), 2)
         again = self.sync(raw, gh, NOW + pr_refs.RETRY_SECONDS)
-        self.assertEqual((len(gh.calls), again["errors"]["a/private#3"]["t"]), (2, NOW + pr_refs.RETRY_SECONDS))
+        self.assertEqual((len(gh.calls), again["errors"]["a/private#3"]["t"]), (4, NOW + pr_refs.RETRY_SECONDS))
+
+    def test_a_shorthand_naming_a_plain_issue_is_kept_as_an_issue_never_as_an_error_and_never_fetched_again(self):
+        gh = FakeGh({}, {"repos/a/b/pulls/7": "gh: Not Found (HTTP 404)"})
+        raw = [{"repo": "a/b", "number": 7, "sha": ""}]
+        written = self.sync(raw, gh, NOW)
+        self.assertEqual(gh.calls, [["api", "repos/a/b/pulls/7"], ["api", "repos/a/b/issues/7"]])
+        self.assertEqual((written["errors"], written["issues"]), ({}, {"a/b#7": {"t": NOW}}))
+        self.sync(raw, gh, NOW + 2 * pr_refs.RETRY_SECONDS)
+        self.assertEqual(len(gh.calls), 2)
+
+    def test_negative_control_a_404_on_a_pull_request_listed_as_one_by_issues_stays_an_error(self):
+        gh = FakeGh({}, {"repos/a/b/pulls/7": "gh: Not Found (HTTP 404)"})
+        with mock.patch.object(FakeGh, "__call__", lambda self, argv: (self.calls.append(argv), (None, self.failures[argv[1]]) if argv[1] in self.failures else ({"number": 7, "pull_request": {}}, ""))[1]):
+            written = self.sync([{"repo": "a/b", "number": 7, "sha": ""}], gh, NOW)
+        self.assertEqual((written["errors"]["a/b#7"]["error"], written["issues"]), ("gh: Not Found (HTTP 404)", {}))
 
     def test_negative_control_a_malformed_ref_is_never_fetched_and_an_unwanted_one_is_dropped(self):
         gh = FakeGh({"a/b#44": HEAD}, {})
@@ -238,6 +258,30 @@ class TestGhRest(SyncCase):
         with mock.patch.object(sampler, "gh_rest", side_effect=AssertionError("gh must not run")), mock.patch("sys.stderr"):
             sampler.pr_diffs(self.out, port)
         self.assertFalse((self.out / github_diffs.OUTPUT).exists())
+
+
+class BusyHub(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        time.sleep(0.5)
+        body = json.dumps({"refs": [{"repo": "a/b", "number": 44, "sha": ""}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        return None
+
+
+class TestWantedOfABusyHub(unittest.TestCase):
+    def test_the_client_waits_for_a_hub_that_builds_its_deck_longer_than_a_poll_may_take(self):
+        with http.server.HTTPServer(("127.0.0.1", 0), BusyHub) as hub:
+            served = threading.Thread(target=hub.handle_request)
+            served.start()
+            with mock.patch.object(github_diffs.hub_api, "SLACK", 0.1):
+                found = github_diffs.wanted(hub.server_address[1])
+            served.join(10)
+        self.assertEqual(found, [{"repo": "a/b", "number": 44, "sha": ""}])
 
 
 if __name__ == "__main__":

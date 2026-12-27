@@ -8,6 +8,11 @@ Prints one line per candidate: sha, up to three branches, subject, files
 touched. The filters are alternatives: a commit is a hit when it matches any
 one of them. -S also matches commits that removed the literal; read the diff.
 Run it inside the repository; it never checks anything out.
+
+Exit codes:
+    0 done, 2 usage error, or, in a cloud session (CLAUDE_CODE_REMOTE=true), a
+    clone that lacks commits of origin; stderr names the command that fetches
+    them.
 """
 
 from __future__ import annotations
@@ -18,6 +23,9 @@ import subprocess
 import sys
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import cloudside
 
 LIMIT = 30
 WORKERS = os.cpu_count() or 1
@@ -25,7 +33,7 @@ SLICES_PER_WORKER = 4
 
 
 def git(*args: str, stdin: str | None = None) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", *args], input=stdin, capture_output=True, text=True, check=False)
+    return subprocess.run(["git", *args], input=stdin, capture_output=True, text=True, errors="replace", check=False)
 
 
 def log_all(pool: ThreadPoolExecutor, *query: str) -> Callable[[], list[str]]:
@@ -71,11 +79,18 @@ def search(args: argparse.Namespace, pool: ThreadPoolExecutor) -> list[str]:
 
 
 def describe(sha: str) -> str:
-    subject = git("log", "-1", "--format=%h %s", sha).stdout.strip()
+    subject = cloudside.plain(git("log", "-1", "--format=%h %s", sha).stdout.strip())
     branches = git("branch", "-a", "--contains", sha, "--format=%(refname:short)").stdout.split()
     files = [f for f in git("show", "--name-only", "--format=", sha).stdout.split("\n") if f]
     shown = ",".join(branches[:3]) + (f",+{len(branches) - 3}" if len(branches) > 3 else "")
-    return f"{subject}\t{shown or '-'}\t{len(files)} files: {','.join(files[:5])}"
+    return f"{subject}\t{cloudside.plain(shown) or '-'}\t{len(files)} files: {','.join(files[:5])}"
+
+
+def lacking() -> str:
+    try:
+        return cloudside.shallow(Path.cwd()) or cloudside.unfetched(Path.cwd())
+    except cloudside.Unanswered as reason:
+        return str(reason)
 
 
 def main() -> int:
@@ -89,6 +104,7 @@ def main() -> int:
         parser.error("give at least one --grep, -S or --path")
     if args.fetch:
         git("fetch", "--all", "--prune", "--tags")
+    cloudside.refuse("find_fix", lacking())
     pool = ThreadPoolExecutor(max_workers=WORKERS)
     try:
         head = pool.submit(git, "rev-list", "HEAD")

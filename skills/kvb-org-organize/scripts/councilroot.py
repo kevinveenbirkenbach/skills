@@ -3,6 +3,7 @@
     councilroot.py root
     councilroot.py durable
     councilroot.py dir PART [PART ...]
+    councilroot.py logs [AGENT]
     councilroot.py release VERSION
     councilroot.py migrate [--legacy DIR] [--catch-up]
     councilroot.py preflight [--legacy DIR] [--settings FILE] [--managed DIR]
@@ -21,8 +22,13 @@ Args:
     dir: create <root>/PART/... with mode 700 where missing, refusing a
         level that is a link, not the current user's or writable by group or
         others, and print it:
-        pages holds the kvb-git-diff review pages the hub reads, approvals
-        the replay stores of approval.py verify, gates the gate logs.
+        pages holds the kvb-git-diff review pages the hub reads, gates the
+        gate logs; approvals prints ~/.local/state/kvb-orchestrator-approvals
+        of the account instead, the one trust-store home approval.py accepts
+        a --replay under (approval.REPLAY_ROOT).
+    logs: create <root>/logs/<AGENT> as logs_dir() does and print it: the
+        default home of the agent's command logs and card evidence files
+        instead of /tmp; AGENT defaults to this session's (session_agent()).
     release: create agents-release/VERSION beside the roots with mode 700
         and print it: the kvb-release drafts, which the release skills write
         with the Edit and Write tools.
@@ -91,6 +97,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import pwd
 import re
 import shutil
 import stat
@@ -104,6 +111,8 @@ from types import ModuleType
 NAME = "agents-council"
 SHARED = "agents-shared"
 RELEASES = "agents-release"
+APPROVALS = "approvals"
+TRUST_STORES = "kvb-orchestrator-approvals"
 QUEUE = "queue.json"
 LOCK_SUFFIX = ".lock"
 ARCHIVE = "archive"
@@ -113,6 +122,9 @@ DAY_SECONDS = 86400
 LEGACY = Path("/tmp/agents-council")
 DIRECTORY_MODE = 0o700
 PART = re.compile(r"[A-Za-z0-9][A-Za-z0-9._+-]*")
+LOGS = "logs"
+LOG_DAYS = 14
+LOG_UNSAFE = re.compile(r"[^A-Za-z0-9 ._-]")
 JOURNAL_SUFFIX = ".jsonl"
 FILE_BITS = 0o755
 MANAGED = Path("/etc/claude-code")
@@ -201,6 +213,43 @@ def directory(base: Path, *parts: str) -> Path:
         if problem is not None:
             raise ValueError(problem)
     return levels[-1]
+
+
+def logs_dir(base: Path, agent: str) -> Path:
+    """Args:
+        base: the council root.
+        agent: the agent's name; every character outside letters, digits,
+            space, dot, underscore and dash becomes _, leading and trailing
+            dots and spaces go, the folder name kvb-org-rasci's reboot check
+            keeps its mark in.
+
+    Returns:
+        <base>/logs/<agent>, each level created with mode 700 where missing:
+        the default home of an agent's command logs and card evidence;
+        ValueError for a level that refusal() names.
+    """
+    level = directory(base, LOGS) / (LOG_UNSAFE.sub("_", agent).strip(". ") or "unknown")
+    with contextlib.suppress(FileExistsError):
+        level.mkdir(mode=DIRECTORY_MODE)
+    problem = refusal(level)
+    if problem is not None:
+        raise ValueError(problem)
+    return level
+
+
+def session_agent() -> str:
+    """Returns:
+        The name ~/.claude/sessions gives the session CLAUDE_CODE_SESSION_ID
+        names, else that session id, else "unknown".
+    """
+    session = os.environ.get("CLAUDE_CODE_SESSION_ID", "")
+    with contextlib.suppress(OSError):
+        for path in (Path.home() / ".claude" / "sessions").glob("*.json"):
+            with contextlib.suppress(OSError, ValueError):
+                data = json.loads(path.read_text(encoding="utf-8"))
+                if session and isinstance(data, dict) and data.get("sessionId") == session and isinstance(data.get("name"), str) and data["name"]:
+                    return data["name"]
+    return session or "unknown"
 
 
 def nofollow() -> ModuleType:
@@ -825,6 +874,35 @@ def retire(base: Path, days: int, now: float) -> tuple[Path, int]:
     return archive, count
 
 
+def expire_logs(base: Path, days: int, now: float) -> int:
+    """Args:
+        base: the council root.
+        days: agent log files changed longer ago than this go.
+        now: the current epoch time.
+
+    Returns:
+        How many regular files below <base>/logs/<agent>/ were deleted; the
+        queue's own job logs directly in <base>/logs stay (kvb-org-queue
+        sweeps them), links are never followed and stay.
+    """
+    top = base / LOGS
+    if top.is_symlink() or not top.is_dir():
+        return 0
+    cutoff, count = now - days * DAY_SECONDS, 0
+    for agent in top.iterdir():
+        if agent.is_symlink() or not agent.is_dir():
+            continue
+        for folder, _, files in os.walk(agent):
+            for name in files:
+                path = Path(folder) / name
+                with contextlib.suppress(OSError):
+                    info = path.lstat()
+                    if stat.S_ISREG(info.st_mode) and info.st_mtime <= cutoff:
+                        path.unlink()
+                        count += 1
+    return count
+
+
 def legacy_default() -> Path:
     return Path(os.environ.get("AGENTS_COUNCIL_LEGACY") or LEGACY)
 
@@ -835,6 +913,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     commands.add_parser("root")
     commands.add_parser("durable")
     commands.add_parser("dir").add_argument("parts", nargs="+")
+    commands.add_parser("logs").add_argument("agent", nargs="?")
     commands.add_parser("release").add_argument("version")
     moving = commands.add_parser("migrate")
     moving.add_argument("--legacy", type=Path, default=legacy_default())
@@ -844,6 +923,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     check.add_argument("--settings", type=Path, default=Path.home() / ".claude" / "settings.json")
     check.add_argument("--managed", type=Path, default=MANAGED)
     commands.add_parser("retire").add_argument("--days", type=int, default=RETIRE_DAYS)
+    commands.add_parser("expire-logs").add_argument("--days", type=int, default=LOG_DAYS)
     args = parser.parse_args(argv)
     try:
         if args.command == "root":
@@ -851,7 +931,12 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "durable":
             print(durable())
         elif args.command == "dir":
-            print(directory(root(), *args.parts))
+            if args.parts[0] == APPROVALS:
+                print(directory(Path(pwd.getpwuid(os.getuid()).pw_dir) / ".local" / "state", TRUST_STORES, *args.parts[1:]))
+            else:
+                print(directory(root(), *args.parts))
+        elif args.command == "logs":
+            print(logs_dir(root(), args.agent or session_agent()))
         elif args.command == "release":
             print(directory(state_home() / RELEASES, args.version))
         elif args.command == "preflight":
@@ -864,6 +949,8 @@ def main(argv: Sequence[str] | None = None) -> int:
         elif args.command == "retire":
             archive, count = retire(root(), args.days, time.time())
             print(f"archived {count} files into {archive}")
+        elif args.command == "expire-logs":
+            print(f"deleted {expire_logs(root(), args.days, time.time())} agent log files older than {args.days} days")
         else:
             try:
                 report = migrate(args.legacy, root(), args.catch_up)

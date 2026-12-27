@@ -187,7 +187,7 @@ class TestRunMarks(MarkCase):
 
 class TestRunnerSweep(MarkCase):
     def host(self) -> runner.Host:
-        return runner.Host(shell="/bin/sh", operator=OPERATOR, council=self.root, marker=self.base / "runner-job.json")
+        return runner.Host("/bin/sh", operator=OPERATOR, council=self.root, markers=self.base / runner.MARKERS)
 
     def test_a_killed_shell_loses_its_mark_in_one_runner_cycle_and_an_unchanged_register_spawns_nothing(self):
         shell = subprocess.Popen(["sleep", "30"])

@@ -13,7 +13,9 @@ Returns:
     diffs maps pr_refs.diff_key() to {files, t}, what `gh api
     repos/<o>/<r>/compare/<base>...<sha>` gave, never fetched again; errors
     maps pr_refs.pr_key() to {error: "gh: <first line>", t}, retried no
-    sooner than pr_refs.RETRY_SECONDS after t. Only the wanted refs stay.
+    sooner than pr_refs.RETRY_SECONDS after t; issues maps pr_refs.pr_key()
+    to {t} for a ref that is a plain issue, never fetched again. Only the
+    wanted refs stay.
 """
 
 from __future__ import annotations
@@ -29,10 +31,12 @@ import pr_refs
 OUTPUT = "diffs.json"
 VERSION = 1
 WANTED_ROUTE = "/api/github/wanted"
+WANTED_SECONDS = 90.0
 HEAD_SECONDS = 900
 FILES_LIMIT = 300
 PATH_LIMIT = 1024
 ERROR_TEXT = 240
+NOT_FOUND = "HTTP 404"
 STATUSES = {"added": "A", "removed": "D", "modified": "M", "renamed": "R", "copied": "A", "changed": "M", "unchanged": "M"}
 Gh = Callable[[list[str]], tuple[object, str]]
 
@@ -40,12 +44,15 @@ Gh = Callable[[list[str]], tuple[object, str]]
 def wanted(port: int) -> list[object]:
     """Returns:
         The refs the hub on 127.0.0.1:port lists at WANTED_ROUTE, unchecked.
+        A busy hub builds its deck for longer than hub_api.SLACK, and
+        without the refs no card that names a pull request can be accepted,
+        so the call waits WANTED_SECONDS.
 
     Raises:
         OSError, ValueError or TypeError when the hub does not answer with
         a list of refs.
     """
-    data = hub_api.call(urllib.request.Request(f"{hub_api.base_url(port)}{WANTED_ROUTE}", headers=dict(hub_api.GUARD)), hub_api.SLACK)
+    data = hub_api.call(urllib.request.Request(f"{hub_api.base_url(port)}{WANTED_ROUTE}", headers=dict(hub_api.GUARD)), WANTED_SECONDS)
     found = data.get("refs")
     if not isinstance(found, list):
         raise TypeError("the hub listed no refs")
@@ -117,7 +124,17 @@ def failed(error: str, now: float) -> dict:
 def stored(out: Path, read: Callable[[Path], object]) -> dict:
     data = read(out / OUTPUT)
     data = data if isinstance(data, dict) and data.get("version") == VERSION else {}
-    return {name: data[name] if isinstance(data.get(name), dict) else {} for name in ("heads", "diffs", "errors")}
+    return {name: data[name] if isinstance(data.get(name), dict) else {} for name in ("heads", "diffs", "errors", "issues")}
+
+
+def plain_issue(run: Gh, ref: dict) -> bool:
+    """Returns:
+        Whether owner/repo#n is an issue and no pull request: the
+        owner/repo#n shorthand names both, and pulls/n answers 404 for an
+        issue.
+    """
+    answer, failure = run(["api", f"repos/{ref['owner']}/{ref['repo']}/issues/{ref['number']}"])
+    return not failure and isinstance(answer, dict) and answer.get("number") == ref["number"] and "pull_request" not in answer
 
 
 def sync(out: Path, raw: list[object], run: Gh, now: float, read: Callable[[Path], object], write: Callable[[Path, dict], None]) -> dict:
@@ -137,6 +154,7 @@ def sync(out: Path, raw: list[object], run: Gh, now: float, read: Callable[[Path
     heads: dict[str, dict] = {}
     diffs: dict[str, dict] = {}
     errors: dict[str, dict] = {}
+    issues: dict[str, dict] = {}
     refs = [ref for ref in map(pr_refs.wanted_ref, raw[: pr_refs.WANTED_LIMIT]) if ref is not None]
     for ref in refs:
         pr = pr_refs.pr_key(ref["owner"], ref["repo"], ref["number"])
@@ -147,9 +165,15 @@ def sync(out: Path, raw: list[object], run: Gh, now: float, read: Callable[[Path
             errors[pr] = error
             continue
         head = heads.get(pr) or before["heads"].get(pr)
+        if pr in issues or isinstance(before["issues"].get(pr), dict):
+            issues[pr] = issues.get(pr) or before["issues"][pr]
+            continue
         if pr not in heads and not fresh(head, now):
             answer, failure = run(["api", f"repos/{ref['owner']}/{ref['repo']}/pulls/{ref['number']}"])
             found = head_of(answer) if not failure else None
+            if found is None and NOT_FOUND in failure and plain_issue(run, ref):
+                issues[pr] = {"t": now}
+                continue
             if found is None:
                 errors[pr] = failed(failure or "unexpected answer to the pull request", now)
                 continue
@@ -166,6 +190,6 @@ def sync(out: Path, raw: list[object], run: Gh, now: float, read: Callable[[Path
             errors[pr] = failed(failure or "unexpected answer to the compare", now)
             continue
         diffs[key] = {"files": mapped(ref, answer), "t": now}
-    result = {"version": VERSION, "t": now, "heads": heads, "diffs": diffs, "errors": errors}
+    result = {"version": VERSION, "t": now, "heads": heads, "diffs": diffs, "errors": errors, "issues": issues}
     write(out / OUTPUT, result)
     return result

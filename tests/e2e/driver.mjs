@@ -1,11 +1,57 @@
-import {readFileSync} from "node:fs";
+import {once} from "node:events";
+import {readFileSync, rmSync} from "node:fs";
 
 const ANSWER_MS = 240000;
+const TERM_MS = 3000;
 
 // Returns {binary, plan}: the browser binary and the parsed plan.json named by the driver's two arguments.
 export function readPlan() {
   const [binary, planFile] = process.argv.slice(2);
   return {binary, plan: JSON.parse(readFileSync(planFile, "utf8"))};
+}
+
+/**
+ * @param browser the spawned process
+ * @param banner the pattern of the line it prints to stderr, its first group the address
+ * @param path appended to that address
+ * @param ms how long the line may take
+ * @returns an open WebSocket to the browser; it rejects when the browser cannot start, ends or stays silent
+ */
+export async function dial(browser, banner, path, ms) {
+  const address = await new Promise((resolve, reject) => {
+    let text = "";
+    const timer = setTimeout(() => reject(new Error(`no debugger address: ${text.slice(-500)}`)), ms);
+    browser.stderr.on("data", (chunk) => {
+      text += chunk;
+      const found = banner.exec(text);
+      if (found) {
+        clearTimeout(timer);
+        resolve(found[1]);
+      }
+    });
+    browser.on("error", reject);
+    browser.on("exit", (code) => reject(new Error(`browser exited with ${code}: ${text.slice(-500)}`)));
+  });
+  const socket = new WebSocket(`${address}${path}`);
+  await new Promise((resolve, reject) => {
+    socket.onopen = resolve;
+    socket.onerror = () => reject(new Error(`no debugger at ${address}`));
+  });
+  return socket;
+}
+
+/**
+ * @param browser the spawned process, killed after TERM_MS when it ignores SIGTERM
+ * @param profile its folder, which goes only after the process: a browser still writes to it while it shuts down
+ */
+export async function discard(browser, profile) {
+  const ended = once(browser, "exit");
+  if (browser.kill()) {
+    const timer = setTimeout(() => browser.kill("SIGKILL"), TERM_MS);
+    await ended;
+    clearTimeout(timer);
+  }
+  rmSync(profile, {recursive: true, force: true, maxRetries: 10, retryDelay: 200});
 }
 
 // Args: socket an open WebSocket to the browser; browser its spawned process; label names the protocol in errors;

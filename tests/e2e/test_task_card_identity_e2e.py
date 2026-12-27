@@ -1,11 +1,10 @@
-"""Exercise requirement 090 in Chromium: one card per state with its border colour, glow and owner avatar, the colour legend, light and dark, at three widths."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +16,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/task-card-identity-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "task-card-identity-shots")))
 DAY = 86400
 TONES = {"running": "ok", "operator": "warn", "queued": "info", "blocked": "bad", "stale": "faint", "ended": "line-strong"}
 STATES = {
@@ -67,25 +66,26 @@ READ = """
     return [...seen];
   };
   const read = async () => {
-    const toggle = document.querySelector("#main details#task-filter") ? Funnel.items("tasks/board", "legend").find((item) => item.id === "legend") : null;
+    const toggle = document.querySelector("#dock-filter details#task-filter") ? Funnel.items("tasks/board", "legend").find((item) => item.id === "legend") : null;
     return {
-      cards: Object.fromEntries(all("#main .kanban-card").map((node) => [node.dataset.task, cardRead(node)])),
+      cards: Object.fromEntries((await boardPages(() => all("#main .kanban-card").map((node) => [node.dataset.task, cardRead(node)]))).flat()),
       tones: Object.fromEntries(@TONES@.map((tone) => [tone, color(`--${tone}`)])),
       legend: all("#main .kanban-legend .kanban-key").map((key) => {
         const look = getComputedStyle(key.querySelector(".kanban-swatch"));
         return [key.dataset.cardState, text(key), look.borderTopStyle, look.borderTopColor];
       }),
       toggle: toggle ? [toggle.label, String(toggle.on)] : null,
-      beat: await sample(card("work/run")),
+      beat: await sample(await untilPaged(() => card("work/run"), 4000)),
       mode: document.documentElement.dataset.mode || "",
       wide: document.documentElement.scrollWidth > window.innerWidth + 1,
     };
   };
 """
 BOARD = """(async () => {@HELPERS@@READ@
-  const ready = () => @TASKS@.every((task) => card(task)) && document.querySelector("#main details#task-filter") && card("work/run").classList.contains("is-working");
-  if (!(await until(ready, 12000))) {
-    return {error: text(document.getElementById("main")).slice(0, 400), cards: all("#main .kanban-card").map((node) => node.dataset.task)};
+  const ready = () => card("work/run") && document.querySelector("#dock-filter details#task-filter") && card("work/run").classList.contains("is-working");
+  const listed = await untilPaged(ready, 12000) ? await boardTasks() : [];
+  if (!@TASKS@.every((task) => listed.includes(task))) {
+    return {error: text(document.getElementById("main")).slice(0, 400), cards: listed};
   }
   await sleep(400);
   document.querySelector("#main .kanban-legend").scrollIntoView({block: "start"});
@@ -161,7 +161,7 @@ class TestTaskCardIdentity(HubCase):
                 self.assertTrue(0 <= left <= 16 and 0 <= top <= 16 and size >= 20, found)
                 self.assertEqual(set(found["tones"]) & STATE_TONES, set(), found)
                 self.assertTrue(found["title"].startswith(f"{task}: "), found)
-                self.assertEqual((found["working"], found["animation"]), (True, "lub-dub") if task in WORKING else (False, "none"), found)
+                self.assertEqual((found["working"], found["animation"]), (True, "lub-dub-glow") if task in WORKING else (False, "none"), found)
 
     def check_colours(self, read: dict) -> None:
         cards = read["cards"]

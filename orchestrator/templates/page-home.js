@@ -1,5 +1,6 @@
   const HOME_PATH = "home.pins";
   const ZOOM_PATH = "home.zoom";
+  const BAR_PATH = "home.bar";
   const ZOOM_KEYS = {"+": 1, "=": 1, "-": -1, "0": 0};
   const HOME_FETCH = 3000;
   const HOME_MESSAGE = 30000;
@@ -19,7 +20,7 @@
 
   function homeStream(size) {
     homeFetch("events", fetchEvents);
-    const rows = [...stream.events, ...stream.entries].sort((a, b) => b.ts - a.ts).slice(0, Math.max(3, size.h * 2));
+    const rows = streamRows(staleRequests()).slice(0, Math.max(3, size.h * 2));
     return rows.length ? h("ol", {class: "feed"}, rows.map(eventRow)) : homeWait(stream.key ? "No entries" : "Loading …");
   }
 
@@ -101,10 +102,9 @@
   }
 
   function homeAncestry(path) {
-    return homeTree(() => {
-      const repo = tree.data.repos.find((entry) => entry.path === path);
-      return repo ? branchAncestry(repo) : null;
-    });
+    homeView.heads.set(Panels.token(path), gateApply());
+    const repo = () => tree.data.repos.find((entry) => entry.path === path);
+    return homeTree(() => (repo() ? branchAncestry(repo()) : null));
   }
 
   function homeOrbit() {
@@ -159,45 +159,48 @@
     return h("ol", {class: "task-list"}, Plan.sortRows(shownTasks(), taskView.sort, taskView.descending).map((row) => taskItem(row, etas.get(row.task))));
   }
 
-  Panels.panel("stream", "Stream", homeStream);
-  Panels.panel("radio-log", "Radio log", () => homeRadio("radio-log"), "", [6, 5]);
-  Panels.panel("radio", "Radio", () => homeRadio("radio"), "", [12, 7]);
-  Panels.panel("radio-device", "Radio: device", () => homeRadio("radio-device"), "", [6, 6]);
-  Panels.panel("radio-speak", "Radio: speak", () => homeRadio("radio-speak"), "", [6, 5]);
-  Panels.panel("agents/orbit", "Agents: Orbit", homeOrbit);
-  Panels.panel("agents/chord", "Agents: Chord", () => chord());
-  Panels.panel("agents/swimlane", "Agents: Swimlane", () => swimlane());
-  Panels.panel("agents/3d", "Agents: 3D", () => home3d("agents"), "3d");
-  Panels.panel("agents/tree", "Agents: spawn tree", () => h("ul", {class: "spawn-tree root"}, spawnItem(spawnTree())));
-  Panels.panel("agents/hierarchy", "Agents: organigram", () => organigram());
-  Panels.panel("artifacts/orbit", "Artifacts: Orbit", () => homeArt("orbit"));
-  Panels.panel("artifacts/chord", "Artifacts: Chord", () => homeArt("chord"));
-  Panels.panel("artifacts/swimlane", "Artifacts: Swimlane", () => homeArt("swimlane"));
-  Panels.panel("artifacts/3d", "Artifacts: 3D", () => homeTree(() => home3d("artifacts")), "3d");
-  Panels.panel("tasks/list", "Tasks: list", homeTaskList);
-  Panels.panel("tasks/board", "Tasks: kanban", homeBoard);
-  Panels.panel("tasks/rasci", "Tasks: RASCI", () => taskMatrix(shownTasks()));
-  Panels.panel("tasks/gantt", "Tasks: Gantt", () => ganttChart(shownTasks()));
-  Panels.panel("tasks/burn", "Tasks: burndown and burnup", () => burnChart(state.tasks, shownTasks()));
-  Panels.panel("tasks/graph", "Tasks: dependency graph", () => taskGraph(shownTasks(), boardGithub()));
-  Panels.panel("tasks/repos", "Tasks: repo × status", () => repoMatrix(shownTasks(), boardGithub()));
-  Panels.panel("tasks/3d", "Tasks: 3D", () => home3d("tasks"), "3d");
-  Panels.item("task", (id) => `Task ${id}`, (size, id) => homeTask(id));
-  Panels.item("message", "Message", (size, id) => homeMessage(id));
-  Panels.item("artifact", artifactTitle, (size, id) => homeArtifact(id));
-  Panels.item("agent", (id) => `Agent ${labelOf(id)}`, (size, id) => agentTile(id));
-  Panels.item("ancestry", (id) => `Ancestry ${id}`, (size, id) => homeAncestry(id));
-  Panels.item("person", (id) => `Person ${id}`, (size, id) => personTile(id));
-  Panels.panel("artifacts/tree", "Artifacts: tree", () => homeTree(() => h("div", {class: "repos"}, treeCards("", true).nodes)));
-  Panels.panel("agents/order", "Agents: priority", homeOrder);
-  Panels.panel("tasks/operator", "Tasks: Waits on Operator", homeInbox);
-  Panels.panel("tasks/match", "Tasks: Match", () => homeMatch(), "", [6, 8]);
-  Panels.panel("resources-accounts", "Resources: accounts", () => homeAccounts(), "", [12, 5]);
-  Panels.panel("stream/schedules", "Controls: schedules", () => schedulesContent(), "", [12, 6]);
-  Panels.panel("stream/queue", "Controls: queue", () => homeQueue(), "", [12, 6]);
-  Panels.panel("resources-usage", "Resources: usage", () => homeUsage(), "", [12, 6]);
-  Panels.panel("resources-github", "GitHub", () => homeGithub(), "", [6, 3]);
-  Panels.item("metric", (id, view) => metricTitle(view), (size, id, view) => homeMetric(id, view));
+  const overview = (id) => `#resources/overview?open=${Panels.PANEL}:${id}`;
+  Panels.panel("stream", "Stream", "#stream", homeStream, "", null, "li.entry[data-item]");
+  Panels.panel("radio-log", "Radio log", "#radio", () => homeRadio("radio-log"), "", [6, 5], "li.radio-row[data-key]");
+  Panels.panel("radio", "Radio", "#radio", () => homeRadio("radio"), "", [12, 7], "li.radio-row[data-key]");
+  Panels.panel("radio-device", "Radio: device", `#radio?open=${Panels.PANEL}:radio-device`, () => homeRadio("radio-device"), "", [6, 6], "li.station[data-station]");
+  Panels.panel("radio-speak", "Radio: speak", "#radio", () => homeRadio("radio-speak"), "", [6, 5], "option[value]");
+  Panels.panel("agents/orbit", "Agents: Orbit", "#agents/orbit", homeOrbit, "", null, "g.node[data-pick]");
+  Panels.panel("agents/chord", "Agents: Chord", "#agents/chord", () => chord(), "", null, "g.node[data-pick]");
+  Panels.panel("agents/swimlane", "Agents: Swimlane", "#agents/swimlane", () => swimlane(), "", null, "text.lane-label[data-pick]");
+  Panels.panel("agents/3d", "Agents: 3D", "#agents/3d", () => home3d("agents"), "3d", null, Panels.SCENE);
+  Panels.panel("agents/tree", "Agents: spawn tree", "#agents/tree", () => h("ul", {class: "spawn-tree root"}, spawnItem(spawnTree())), "", null, "ul.spawn-tree li[data-key]");
+  Panels.panel("agents/hierarchy", "Agents: organigram", "#agents/hierarchy", () => organigram(), "", null, ".org-box[data-office]");
+  Panels.panel("artifacts/orbit", "Artifacts: Orbit", "#artifacts/orbit", () => homeArt("orbit"), "", null, "g.node[data-pick]");
+  Panels.panel("artifacts/chord", "Artifacts: Chord", "#artifacts/chord", () => homeArt("chord"), "", null, "g.node[data-pick]");
+  Panels.panel("artifacts/swimlane", "Artifacts: Swimlane", "#artifacts/swimlane", () => homeArt("swimlane"), "", null, "text.lane-label[data-pick]");
+  Panels.panel("artifacts/3d", "Artifacts: 3D", "#artifacts/3d", () => homeTree(() => home3d("artifacts")), "3d", null, Panels.SCENE);
+  Panels.panel("tasks/list", "Tasks: list", "#tasks/list", homeTaskList, "", null, "li.task-row[data-task]");
+  Panels.panel("tasks/board", "Tasks: kanban", "#tasks/board", homeBoard, "", null, "li.kanban-card[data-task]");
+  Panels.panel("tasks/rasci", "Tasks: RASCI", "#tasks/rasci", () => taskMatrix(shownTasks()), "", null, "tr[data-task]");
+  Panels.panel("tasks/gantt", "Tasks: Gantt", "#tasks/gantt", () => ganttChart(shownTasks()), "", null, "rect.gantt-bar[data-task], circle.gantt-dot[data-task]");
+  Panels.panel("tasks/burn", "Tasks: burndown and burnup", "#tasks/burn", () => burnChart(state.tasks, shownTasks()), "", null, "circle.burn-point[data-series][data-step]");
+  Panels.panel("tasks/graph", "Tasks: dependency graph", "#tasks/graph", () => taskGraph(shownTasks(), boardGithub()), "", null, "g.dep-node[data-node]");
+  Panels.panel("tasks/repos", "Tasks: repo × status", "#tasks/repos", () => repoMatrix(shownTasks(), boardGithub()), "", null, "tr[data-repo]");
+  Panels.panel("tasks/3d", "Tasks: 3D", "#tasks/3d", () => home3d("tasks"), "3d", null, Panels.SCENE);
+  Panels.item("task", (id) => `Task ${id}`, "#tasks/list", (size, id) => homeTask(id));
+  Panels.item("message", "Message", "#stream", (size, id) => homeMessage(id));
+  Panels.item("artifact", artifactTitle, "#artifacts/orbit", (size, id) => homeArtifact(id));
+  Panels.item("agent", (id) => `Agent ${labelOf(id)}`, "#agents/orbit", (size, id) => agentTile(id));
+  Panels.item("ancestry", (id) => `Ancestry ${id}`, "#artifacts/tree", (size, id) => homeAncestry(id));
+  Panels.item("person", (id) => `Principal ${labelOf(`${HumanAgents.PREFIX}${id}`)}`, "#agents/orbit", (size, id) => personTile(id));
+  Panels.panel("artifacts/tree", "Artifacts: tree", "#artifacts/tree", () => homeTree(() => h("div", {class: "repos"}, treeCards("", true).nodes)), "", null, "details.card.repo[data-item]");
+  Panels.panel("agents/order", "Agents: priority", "#agents/hierarchy?open=panel:agents/order", () => homeOrderBox(), "", null, "ol.order-list > li[data-name]");
+  Panels.panel("tasks/operator", "Tasks: Waits on Operator", "#tasks/operator", homeInbox, "", null, "ol.home-inbox > li[data-wait], li.item.entry[data-ref]");
+  Panels.panel("tasks/match", "Tasks: Match", "#tasks/match", () => homeMatch(), "", [6, 8], "article.match-card.front[data-card]");
+  Panels.panel("resources-accounts", "Resources: accounts", overview("resources-accounts"), () => homeAccounts(), "", [12, 5], "tr[data-account]");
+  Panels.panel("stream/schedules", "Controls: schedules", "#rules/schedules", () => schedulesContent(), "", [12, 6], "tr[data-schedule]");
+  Panels.panel("stream/queue", "Tasks: queue", "#tasks/queue", () => homeQueue(), "", [12, 3], "li.queue-card[data-job]:not(.is-leaving)");
+  Panels.panel("stream/audit", "Stream: audit", "#stream/audit", () => auditScreen(), "", [12, 6], "li.audit-row[data-seq]");
+  Panels.panel("resources-usage", "Resources: usage", overview("resources-usage"), () => homeUsage(), "", [12, 6], "tr.use-row[data-key]");
+  Panels.panel("resources-github", "GitHub", overview("resources-github"), () => homeGithub(), "", [6, 3], ".gh-stat[data-stat]");
+  Panels.panel("resources/machine", "Resources: machine", "#resources/machine", () => homeMachine(), "", [6, 2], "div.mach-gauge[data-gauge]");
+  Panels.item("metric", (id, view) => metricTitle(view), "#resources/overview", (size, id, view) => homeMetric(id, view));
   Panels.capture("resources-hardware", () => resourcePin("hardware"));
   Panels.capture("resources-tokens", () => resourcePin("tokens"));
   Panels.capture("resources-combined", () => resourcePin("combined"));
@@ -206,12 +209,6 @@
   const HOME_METRICS = {hardware: "Hardware", tokens: "Tokens", combined: "Combined"};
   const homeMetricView = (view) => Boolean(view) && Object.hasOwn(HOME_METRICS, view.chart) && (view.shown === null || Array.isArray(view.shown));
   const seriesName = (id) => Panels.raw(id).slice(Panels.raw(id).indexOf(":") + 1);
-
-  function homeOrder() {
-    const order = state.agent_order;
-    return order.length ? h("ol", {class: "order-list home-order"}, order.map((name, index) => h("li", {"data-name": name}, h("span", {class: "rank"}, `${index + 1}.`), agentLink(name))))
-      : h("p", {class: "muted"}, "No agent with an office or an open task.");
-  }
 
   /**
    * @returns {HTMLElement} the GitHub tile (124): the summary of githubSummary(), read again once the last read is
@@ -223,11 +220,11 @@
   }
 
   function homeInbox() {
-    const items = visibleInbox();
-    return items.length ? h("ol", {class: "home-inbox"}, items.map((item) => h("li", {class: `k-${item.kind}`, "data-wait": keyOf(item)},
-      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentLink(item.agent) : null),
+    const items = slowestFirst(visibleInbox());
+    return items.length ? h("div", {class: "home-waits"}, waitsHead(), h("ol", {class: "home-inbox"}, items.map((item) => h("li", {class: `k-${item.kind}`, "data-wait": keyOf(item)},
+      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.kind === "operator" ? cliPill(item) : null, item.agent ? agentLink(item.agent) : null),
       inboxHeadline(item),
-      h("div", {class: "item-actions line-actions"}, actionsFor(item))))) : emptyState("All done", "Nothing is waiting for you right now.");
+      h("div", {class: "item-actions line-actions"}, actionsFor(item)))))) : emptyState("All done", "Nothing is waiting for you right now.");
   }
 
   function metricTitle(view) {
@@ -265,24 +262,23 @@
 
   const HOME_RETRY = 150;
   const HOME_TRIES = 60;
-  const HOME_LINKS = {"radio-log": "#stream/radio", "agents/order": "#agents/hierarchy?open=panel:agents/order"};
-  const HOME_SCREENS = {task: "#tasks/list", message: "#stream", artifact: "#artifacts/orbit", agent: "#agents/orbit", ancestry: "#artifacts/tree", metric: "#resources"};
+  const RESOURCE_PANEL = "resources-";
   const homeItemOf = (item) => [...document.querySelectorAll("#main [data-item]")].find((node) => node.dataset.item === item) || null;
 
   /**
    * @param pin - a Home pin.
-   * @returns the hash of the full view of its panel or item: the panel's own tab and view, or the item's tab and view
-   * with ?open=<pin key>; null for a kind without a full view.
+   * @returns the origin its panel or item kind declared, an item's with ?open=<pin key>; null for an unknown kind.
    */
   function homeLink(pin) {
-    if (pin.kind === Panels.PANEL) {
-      return Object.hasOwn(HOME_LINKS, pin.id) ? HOME_LINKS[pin.id] : `#${pin.id}`;
-    }
-    return Object.hasOwn(HOME_SCREENS, pin.kind) ? `${HOME_SCREENS[pin.kind]}?open=${Panels.keyOf(pin)}` : null;
+    const entry = Panels.lookup(pin.kind, pin.id, pin.view);
+    return entry ? entry.origin : null;
   }
 
   function homeOpenPanel(id) {
-    const found = document.querySelector(`#main [data-panel="${id}"]`);
+    if (id.startsWith(RESOURCE_PANEL)) {
+      showResource(id.slice(RESOURCE_PANEL.length));
+    }
+    const found = Panels.reveal(document, id);
     if (found) {
       found.scrollIntoView({block: "start"});
       const title = found.querySelector('[tabindex="-1"]');
@@ -321,9 +317,9 @@
     }
     tree.open.add(path);
     drawArtifacts();
-    const frame = homeItemOf(`ancestry:${path}`);
-    if (frame) {
-      frame.scrollIntoView({block: "center"});
+    const card = [...document.querySelectorAll("#main [data-ancestry]")].find((node) => node.dataset.ancestry === path);
+    if (card) {
+      card.scrollIntoView({block: "center"});
     }
     return true;
   }
@@ -355,8 +351,12 @@
       openAgent(key, pickOf(key));
       return true;
     },
+    person: (id) => {
+      openPerson(`${HumanAgents.PREFIX}${id}`);
+      return true;
+    },
     ancestry: homeOpenAncestry,
-    metric: (raw, id) => homeOpenMetric(id),
+    metric: (raw, id) => homeOpenMetric(id), account: (place) => openAccountAt(place),
   };
 
   /**
@@ -508,6 +508,12 @@
 
   function homeZoomBy(key, step) {
     ViewStore.update(ZOOM_PATH, (zooms) => Panels.zoomBy(zooms, key, step));
+  }
+
+  const homeBar = (key) => ViewStore.get(BAR_PATH)[key] === true;
+
+  function homeBarToggle(key) {
+    ViewStore.update(BAR_PATH, (bars) => Panels.barToggle(bars, key));
   }
 
   function homeWheel(event, key) {
@@ -672,6 +678,14 @@
     tile.setAttribute("aria-label", `${name}, ${pin.w} by ${pin.h}, tile ${index + 1} of ${count}`);
     homeSpan(tile, pin);
     tile.querySelector(".home-title").textContent = name;
+    const bar = homeBar(key);
+    tile.classList.toggle("bar", bar);
+    const head = tile.querySelector(".home-head");
+    if (bar) {
+      head.removeAttribute("data-tip");
+    } else {
+      head.setAttribute("data-tip", name);
+    }
     homeOpenLink(tile.querySelector(".home-open"), content ? homeLink(pin) : null, name);
     homeHeadSlot(tile, content ? homeView.heads.get(pin.id) : null);
     const body = tile.querySelector(".home-body");
@@ -737,6 +751,7 @@
       homeView.mark();
     });
     ViewStore.on(ZOOM_PATH, () => drawHome());
+    ViewStore.on(BAR_PATH, () => drawHome());
     homeView.mark = Panels.decorate(document.body, HOME_MARKS);
     window.addEventListener("pointermove", homeDragMove);
     window.addEventListener("pointerup", homeDragEnd);

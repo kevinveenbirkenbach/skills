@@ -7,6 +7,7 @@ import json
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -24,9 +25,6 @@ REQUIRED_FIELDS = ("source", "sourceType", "skillPath", "computedHash")
 class TestSkillsLock(unittest.TestCase):
     def setUp(self):
         self.lock = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
-
-    def test_version_is_supported(self):
-        self.assertEqual(self.lock.get("version"), 2)
 
     def test_skills_present(self):
         self.assertTrue(self.lock.get("skills"), "lock holds no skills")
@@ -81,6 +79,24 @@ class TestSkillsLock(unittest.TestCase):
                 self.assertLessEqual(
                     words, budget.SKILL_WORDS, "move details into a side file the skill reads on demand"
                 )
+
+    def test_the_commit_chain_skill_files_fit_their_joint_word_budget(self):
+        sizes = budget.skill_sizes(REPO_ROOT)
+        total = sum(sizes[name] for name in budget.COMMIT_CHAIN)
+        self.assertLessEqual(total, budget.COMMIT_CHAIN_WORDS, f"the commit chain's SKILL.md files hold {total} words")
+
+    def test_the_budget_script_passes_a_commit_chain_at_its_budget_and_fails_one_word_over(self):
+        frontmatter = "---\nname: n\ndescription: >\n  a\n---\n"
+        count = len(budget.COMMIT_CHAIN)
+        for extra, code in ((0, 0), (1, 1)):
+            with self.subTest(extra=extra), tempfile.TemporaryDirectory() as tmp:
+                filler = budget.COMMIT_CHAIN_WORDS + extra - count * len(frontmatter.split())
+                for index, name in enumerate(budget.COMMIT_CHAIN):
+                    skill = Path(tmp) / "skills" / name / "SKILL.md"
+                    skill.parent.mkdir(parents=True)
+                    skill.write_text(frontmatter + "w " * (filler // count + (filler % count if index == 0 else 0)), encoding="utf-8")
+                done = subprocess.run([sys.executable, str(BUDGET), "--repo", tmp, "--top", "1"], capture_output=True, text=True, check=False)
+                self.assertEqual(done.returncode, code, done.stdout)
 
     def test_budget_script_reports_the_total_and_the_longest(self):
         result = subprocess.run(

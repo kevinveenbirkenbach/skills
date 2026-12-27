@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator channels: Matrix messages of mapped external identities to the radio as peer data, and radio posts to them back into their rooms, with the access token from the operator's keyring
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/channels.py --matrix-config %h/.config/kvb-orchestrator/matrix.json --channels %h/.config/kvb-orchestrator/channels.json --council ${KVB_ORCHESTRATOR_COUNCIL} --radio %h/.claude/skills/kvb-org-radio/scripts/radio.py --state %h/.local/state/kvb-orchestrator-channels/state.json --secret-tool /usr/bin/secret-tool
+Nice=10
+TimeoutStartSec=120

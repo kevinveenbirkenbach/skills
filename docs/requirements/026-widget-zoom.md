@@ -50,20 +50,20 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] Three `+` on a focused tile set its body zoom to 130 %; the head keeps
+- [x] Three `+` on a focused tile set its body zoom to 130 %; the head keeps
       its size.
-- [ ] `0` resets to 100 %; `-` stops at 50 %, `+` at 200 %.
-- [ ] Ctrl+wheel up zooms in one step per notch; the plain wheel scrolls.
-- [ ] The context menu lists Zoom in, Zoom out and "Reset zoom (130 %)",
+- [x] `0` resets to 100 %; `-` stops at 50 %, `+` at 200 %.
+- [x] Ctrl+wheel up zooms in one step per notch; the plain wheel scrolls.
+- [x] The context menu lists Zoom in, Zoom out and "Reset zoom (130 %)",
       each acting as its key.
-- [ ] The zoom survives a reload and shows in a second browser; the view
+- [x] The zoom survives a reload and shows in a second browser; the view
       store refuses values outside 50 to 200 or off the 10 % grid with 400.
-- [ ] A zoomed chart's SVG width equals the body width divided by the zoom.
-- [ ] The `?` help lists the zoom keys.
+- [x] A zoomed chart's SVG width equals the body width divided by the zoom.
+- [x] The `?` help lists the zoom keys.
 
 ### Tests
 
-- [ ] Unit: view store validation of the zoom key; key handling.
-- [ ] Integration: the zoom persists across a hub restart.
-- [ ] E2E: keys, wheel, menu and persistence at 1920, 1366 and 390;
+- [x] Unit: view store validation of the zoom key; key handling.
+- [x] Integration: the zoom persists across a hub restart.
+- [x] E2E: keys, wheel, menu and persistence at 1920, 1366 and 390;
       screenshots.

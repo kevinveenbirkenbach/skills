@@ -81,50 +81,54 @@ flowchart TD
 
 ### Setting and file
 
-- [ ] `schedules.ROWS` (hub) and `schedules.py` `ROWS` (host) hold the five
+- [x] `schedules.ROWS` (hub) and `schedules.py` `ROWS` (host) hold the five
       first-party rows with the defaults of decision 3; both `valid_row`
       refuse an unknown row, an hour count outside 1 to 24, a time that is
       not `HH:MM`, more than 6 cleanup times and a non-bool `on`.
-- [ ] `POST /api/schedules` writes `<council>/schedules.json` with the changed
+- [x] `POST /api/schedules` writes `<council>/schedules.json` with the changed
       row and every other row as stored, and needs no passkey;
       `schedules.py set` does the same on the host.
 
 ### Scripts
 
-- [ ] The coach and dream `reminder.sh` print nothing while their row is off
+- [x] The coach and dream `reminder.sh` print nothing while their row is off
       or the file is missing, and use the row's hour count while on.
-- [ ] `kvb-dream/hooks/notify.sh` sends no popup while the dream popup row is
+- [x] `kvb-dream/hooks/notify.sh` sends no popup while the dream popup row is
       off.
 
 ### Reconciler
 
-- [ ] `schedules.py view` turns a fixture of `list-timers` JSON and a
+- [x] `schedules.py view` turns a fixture of `list-timers` JSON and a
       settings file into rows: name, unit file, `OnCalendar`, next and last
       run, owner `skills`, `hub` or `other`, and for hooks the event and
       command.
-- [ ] `schedules.py apply` calls exactly `enable --now` or `disable --now`
+- [ ] ~~`schedules.py apply` calls exactly `enable --now` or `disable --now`
       per first-party timer and service and writes the drop-in for a retime;
-      it never names a foreign or `kvb-orchestrator-*` unit.
-- [ ] `scripts/install.sh` installs `kvb-schedules.path` and
+      it never names a foreign or `kvb-orchestrator-*` unit.~~ superseded by
+      068 (operator pick 2026-12-09)
+- [x] `scripts/install.sh` installs `kvb-schedules.path` and
       `kvb-schedules.timer` and no longer enables `kvb-dream-notify.timer`.
 
 ### Controls tab
 
-- [ ] Controls shows Tools, Rules, Groups, Schedules in that order;
-      `#stream/schedules` opens it.
-- [ ] Each first-party row switches on or off and retimes; the change reaches
+- [ ] ~~Controls shows Tools, Rules, Groups, Schedules in that order;
+      `#stream/schedules` opens it.~~ superseded by 067 and 189 (operator
+      pick 2026-12-09)
+- [x] Each first-party row switches on or off and retimes; the change reaches
       `schedules.json` after one click.
-- [ ] Foreign and hub rows show their schedule and next run, have no switch,
-      and a foreign row offers its off command to copy.
-- [ ] The Schedules panel pins on Home through the context menu (054).
+- [ ] ~~Foreign and hub rows show their schedule and next run, have no switch,
+      and a foreign row offers its off command to copy.~~ superseded by 068
+      (operator pick 2026-12-09)
+- [x] The Schedules panel pins on Home through the context menu (054).
 
 ### Tests
 
-- [ ] Unit: row validation on both sides; `schedules.py view` and `apply`
+- [x] Unit: row validation on both sides; `schedules.py view` and `apply`
       against fixtures and a fake runner; both reminders and `notify.sh` with
       the flag on, off and missing.
-- [ ] Integration: a `HubCase` `POST /api/schedules` writes `schedules.json`
+- [x] Integration: a `HubCase` `POST /api/schedules` writes `schedules.json`
       and the state carries the rows and the host view.
-- [ ] E2E: Chromium at three widths: the tab order, a coach switch on and
+- [ ] ~~E2E: Chromium at three widths: the tab order, a coach switch on and
       off reaching the file, a dream popup retime reaching the file, a
-      foreign row without a switch, the pin on Home.
+      foreign row without a switch, the pin on Home.~~ superseded by 068
+      (operator pick 2026-12-09)

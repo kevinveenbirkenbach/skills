@@ -19,8 +19,11 @@ Args:
 Runs:
     tokens.py and measure.py as given, security.py --repo --base of
     kvb-check-security and gate.py status --repo of kvb-check-gate, then
-    score.py of this skill with --commit-table and with --message-block.
-    Without --transcripts and a command, tokens and velocity are `-`.
+    the score with --commit-table and with --message-block: Quality's
+    kvb-quality-score score.py through kvb-quality-python, with ⚖️ legal and
+    🏛️ architecture from `quality check --json` over the same change, once
+    all three are installed; else score.py of this skill, naming the gap on
+    stderr. Without --transcripts and a command, tokens and velocity are `-`.
 
 Output:
     score.py's commit table, the verdict line of gate.py status and score.py's
@@ -36,8 +39,10 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import shlex
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -59,6 +64,9 @@ VALUE = re.compile(r"value (\d+(?:\.\d+)?:\d+(?:\.\d+)?|\?:\?)")
 SAFETY = re.compile(r"(\d+(?:\.\d+)?) % critical (\d+)")
 VERDICT = "gate: "
 UNPRICED = "?:?"
+QUALITY_PYTHON = "kvb-quality-python"
+QUALITY_CLI = "quality"
+UNSCORED = "legal and architecture unscored: install kvb-quality-score and the quality CLI (Quality repository)"
 
 
 def last_line(*texts: str) -> str:
@@ -147,8 +155,37 @@ def verdict(repo: str) -> str:
     return lines[-1]
 
 
-def score(values: list[str], *layout: str) -> int:
-    return subprocess.run([sys.executable, str(SCORE), *values, *layout], check=False).returncode
+def quality_score() -> Path:
+    return Path.home() / ".claude" / "skills" / "kvb-quality-score" / "scripts" / "score.py"
+
+
+def quality_values(repo: str, base: str) -> list[str]:
+    """Returns:
+        --legal, --legal-blockers and --architecture from `quality check
+        --json` over the staged change (base HEAD) or the change since base,
+        legal `~<n>` with unchecked dependencies; [] when Quality's score,
+        its interpreter or its CLI is missing or the report lacks a value.
+    """
+    if not quality_score().is_file() or not shutil.which(QUALITY_PYTHON) or not shutil.which(QUALITY_CLI):
+        return []
+    scope = ["--staged"] if base == "HEAD" else ["--base", base]
+    done = subprocess.run([QUALITY_CLI, "check", *scope, "--json"], cwd=repo, capture_output=True, text=True, check=False)
+    try:
+        report = json.loads(done.stdout)
+    except ValueError:
+        return []
+    legal, blockers, architecture = (report.get(key) if isinstance(report, dict) else None for key in ("legal", "legal_blockers", "architecture"))
+    if not all(isinstance(value, int | float) and not isinstance(value, bool) for value in (legal, blockers, architecture)):
+        return []
+    return ["--legal", f"{'~' if report.get('legal_unchecked') else ''}{legal:g}", "--legal-blockers", str(int(blockers)), "--architecture", f"{architecture:g}"]
+
+
+def scorer(quality: list[str]) -> list[str]:
+    return [QUALITY_PYTHON, str(quality_score())] if quality else [sys.executable, str(SCORE)]
+
+
+def score(command: list[str], values: list[str], *layout: str) -> int:
+    return subprocess.run([*command, *values, *layout], check=False).returncode
 
 
 def parse(argv: list[str]) -> argparse.Namespace:
@@ -176,11 +213,17 @@ def main() -> int:
     except LookupError as error:
         print(f"block: {error}", file=sys.stderr)
         return 2
-    if score(values, "--commit-table", args.repo) == 2:
+    quality = quality_values(args.repo, args.base)
+    if not quality:
+        print(f"block: {UNSCORED}", file=sys.stderr, flush=True)
+    values += quality
+    command = scorer(quality)
+    if score(command, values, "--commit-table", args.repo) == 2:
         return 2
     print(f"\n{gate}\n", flush=True)
-    code = score(values, "--message-block")
-    print(f"\nafter the commit: {shlex.join(['python3', str(SCORE), *values, '--commit-table', args.repo])} --commit <hash>")
+    code = score(command, values, "--message-block")
+    shown = ["python3", *command[1:]] if not quality else command
+    print(f"\nafter the commit: {shlex.join([*shown, *values, '--commit-table', args.repo])} --commit <hash>")
     return code
 
 

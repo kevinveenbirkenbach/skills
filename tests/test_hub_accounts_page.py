@@ -153,6 +153,7 @@ const server = {
   usage: {"late@example.org": {total: 10, hours: [[hour, 10]]}, "full@example.org": {total: 995, hours: [[hour, 995]]}, "cur@example.org": {total: 100, hours: [[hour, 100]]}, "soon@example.org": {total: 10, hours: [[hour, 10]]}},
 };
 const posts = [];
+const sections = [];
 let refuse = null;
 const settle = async () => {
   for (let round = 0; round < 8; round += 1) {
@@ -161,7 +162,7 @@ const settle = async () => {
 };
 const context = {
   Resources: load("resources.js"), UsageBar: load("usagebar.js"), AccountState: load("accountstate.js"), AccountCalendar: load("accountcalendar.js"), Shortcuts: load("shortcuts.js"),
-  Funnel: {section: () => () => null, flipped: () => new Set(), hideColumns: () => null}, drawHome: () => null,
+  Funnel: {section: (widget, spec) => sections.push([widget, spec]) && (() => null), flipped: () => new Set(), hideColumns: () => null}, drawHome: () => null,
   h, s: h, icon, document: doc, ui: {offline: false}, Intl, Date, JSON, Math, Number, String, Boolean, Object, Array, Map, Set, Promise,
   settings: {forecast: false, accounts: {show: "used", chip: false, view: "table", span: "month"}},
   absolute: {format: (date) => `at ${date.getTime()}`},
@@ -280,16 +281,20 @@ const cellOf = (body, id, field) => body.querySelector(`tr[data-account="${id.re
   panel.querySelector('[data-acc-view="calendar"]').listeners.click[0]();
   await settle();
   out.viewSaved = posts.filter(([url]) => url === "settings").map(([, accounts]) => accounts.view);
+  const spanSpec = () => sections.find(([, spec]) => spec.id === "span")[1];
   const calendar = () => ({
     rows: body.querySelectorAll(".cal-row[data-cal-account]").map((row) => [row.getAttribute("data-cal-account"), row.getAttribute("class")]),
-    spans: body.querySelectorAll("[data-cal-span]").map((node) => [node.getAttribute("data-cal-span"), node.getAttribute("aria-pressed")]),
+    spans: spanSpec().items().map((item) => [item.id.replace("span-", ""), String(item.on)]),
+    badge: spanSpec().items().filter((item) => !item.switch && item.on !== item.fallback).length,
+    head: body.querySelectorAll("[data-cal-span], .cal-head, .cal-range").length,
     segments: body.querySelectorAll(".cal-seg").map((node) => [node.getAttribute("data-kind"), Boolean(node.styles["--x"]), Boolean(node.styles["--w"]), node.styles["--seg"] || null, node.getAttribute("title")]),
     marks: [...new Set(body.querySelectorAll(".cal-mark").map((node) => node.getAttribute("data-mark")))],
     today: body.querySelectorAll(".cal-today").length,
     views: panel.querySelectorAll("[data-acc-view]").map((node) => [node.getAttribute("data-acc-view"), node.getAttribute("aria-pressed")]),
   });
   out.calendar = calendar();
-  body.querySelector('[data-cal-span="year"]').listeners.click[0]();
+  out.widgets = sections.filter(([, spec]) => spec.id === "span").map(([widget]) => widget);
+  spanSpec().onChange("span-year", true);
   await settle();
   out.year = calendar();
   out.style = attributes.has("style");
@@ -385,7 +390,7 @@ class TestAccountsPage(unittest.TestCase):
         self.assertEqual([row[1] for row in calendar["rows"]], ["cal-row cal-current"] + ["cal-row"] * 3)
         self.assertEqual(calendar["views"], [["table", "false"], ["calendar", "true"]])
         self.assertEqual(self.found["viewSaved"], ["calendar"])
-        self.assertEqual(calendar["spans"], [["month", "true"], ["quarter", "false"], ["year", "false"]])
+        self.assertEqual((calendar["spans"], calendar["badge"], calendar["head"]), ([["month", "true"], ["quarter", "false"], ["year", "false"]], 0, 0))
         self.assertTrue(all(x and w for _, x, w, _, _ in calendar["segments"]), calendar["segments"])
         current = [segment for segment in calendar["segments"] if segment[0] == "current"]
         self.assertTrue(current and all(segment[3] and segment[3].startswith("oklch(") for segment in current), current)
@@ -394,8 +399,9 @@ class TestAccountsPage(unittest.TestCase):
         self.assertIn("reset", calendar["marks"])
         self.assertEqual(calendar["today"], len(calendar["rows"]))
 
-    def test_the_span_switch_is_kept_in_the_hub_settings_and_widens_the_calendar(self):
-        self.assertEqual(self.found["year"]["spans"], [["month", "false"], ["quarter", "false"], ["year", "true"]])
+    def test_the_span_pick_in_the_funnel_is_kept_in_the_hub_settings_counts_one_and_widens_the_calendar(self):
+        self.assertEqual(self.found["widgets"], ["resources-accounts"])
+        self.assertEqual((self.found["year"]["spans"], self.found["year"]["badge"], self.found["year"]["head"]), ([["month", "false"], ["quarter", "false"], ["year", "true"]], 1, 0))
         self.assertGreater(len(self.found["year"]["segments"]), len(self.found["calendar"]["segments"]))
 
     def test_no_element_gets_an_inline_style_attribute(self):

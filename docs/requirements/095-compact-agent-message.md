@@ -44,16 +44,16 @@ flowchart TD
 
 ### Layout
 
-- [ ] The agent message dialog holds no `input[type=file]` and no
+- [x] The agent message dialog holds no `input[type=file]` and no
       explanation paragraph.
-- [ ] Post/Call, paperclip, mic and Send lie inside the field's frame in
+- [x] Post/Call, paperclip, mic and Send lie inside the field's frame in
       one footer row at 1366 and 390 px.
-- [ ] Send's tooltip names the passkey signature and `operator_message`;
+- [x] Send's tooltip names the passkey signature and `operator_message`;
       Post and Call each explain their delivery in their tooltip.
 
 ### Function
 
-- [ ] A message with a pasted screenshot arrives with its `📎` path line;
+- [x] A message with a pasted screenshot arrives with its `📎` path line;
       Post and Call still choose the class.
 
 ### Tests
@@ -63,6 +63,6 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_agent_message_box_e2e.py`: no file input, footer
+  - [x] `tests/e2e/test_agent_message_box_e2e.py`: no file input, footer
         controls inside the frame, send as post and as call, screenshots
         at 1366 and 390.

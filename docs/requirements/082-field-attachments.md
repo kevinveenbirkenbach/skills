@@ -49,31 +49,31 @@ flowchart TD
 
 ### Attach
 
-- [ ] Ctrl+V of an image in the reject feedback inserts
+- [x] Ctrl+V of an image in the reject feedback inserts
       `📎 <host path>/paste-<timestamp>.png`, and the file exists below
       `uploads/<id>/`.
-- [ ] Dropping a file on the composer, the accept notes or a decision's
+- [x] Dropping a file on the composer, the accept notes or a decision's
       Other field inserts its path line.
-- [ ] The 📎 button opens the file picker; the chosen file's line lands at
+- [x] The 📎 button opens the file picker; the chosen file's line lands at
       the cursor.
-- [ ] Ctrl+V of plain text uploads nothing.
+- [x] Ctrl+V of plain text uploads nothing.
 
 ### Chips and errors
 
-- [ ] Every attachment of a textarea shows a chip: a thumbnail for an image,
+- [x] Every attachment of a textarea shows a chip: a thumbnail for an image,
       a file icon otherwise.
-- [ ] ✕ on a chip removes the chip and its line from the text.
-- [ ] A failed upload replaces the placeholder with the error text and
+- [x] ✕ on a chip removes the chip and its line from the text.
+- [x] A failed upload replaces the placeholder with the error text and
       inserts no path.
 
 ### Tests
 
 - Unit:
-  - [ ] Path line, name of a pasted image and placeholder swap (node).
+  - [x] Path line, name of a pasted image and placeholder swap (node).
 - Integration:
-  - [ ] `/api/uploads` stores a PNG body and returns the host path the line
+  - [x] `/api/uploads` stores a PNG body and returns the host path the line
         names.
 - E2E:
-  - [ ] `tests/e2e/test_field_attachments_e2e.py`: synthetic paste, drop and
+  - [x] `tests/e2e/test_field_attachments_e2e.py`: synthetic paste, drop and
         picker in the reject feedback and the composer, chip ✕, an upload
         over the limit, screenshots at 1920, 1366 and 390.

@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
 """
 Args:
-    request --repo DIR --budget N --profile NAME [--range A..B]:
+    request --repo DIR --budget N --profile NAME [--range A..B | --first]:
         derives the release on its own: the HEAD tree of a clean checkout,
         the range from the commit of the newest vX.Y.Z tag on the
         first-parent line of HEAD (or of --range's start, whose end must be
-        HEAD) to HEAD, profile, budget and the upstream commit of pin.json;
-        a range that changes no file is refused.
+        HEAD; or, with --first and no such tag, the empty tree) to HEAD,
+        profile, budget and the upstream commit of pin.json; a range that
+        changes no file or a root no pkgmgr repository holds is refused.
     pinned --quality DIR:
         checks the installed kvb-quality-audit and kvb-quality-security in
         the skills directory DIR, the quality package, the interpreter and
         node against pin.json.
-    prepare --repo DIR --budget N --profile NAME [--range A..B] --out DIR --medusa FILE --quality DIR:
+    prepare --repo DIR --budget N --profile NAME [--range A..B] --out DIR --quality DIR:
         runs a private copy of the pinned audit.py prepare and judges the
         document it printed.
     attest <prepare options> --invocations N --tokens N --minutes N:
@@ -22,27 +23,36 @@ Args:
         run, and once it is green and that pkgmgr carries the release-cwd
         fix prints the operator.py add line of the release row: the sha256
         check of the installed cut.py, its `verify` of the attested tree,
-        then `pkgmgr release` with the message inline, each program by
-        absolute path.
+        then `pkgmgr release` with the message inline and no terminal on
+        its stdin, each program by absolute path, and `released` as the
+        row's exit code.
     verify --repo DIR --tree ID:
         asks the branch's upstream for its tip and is green only while
         HEAD's tree is ID, the checkout is clean and that tip is HEAD or an
         ancestor of it, so pkgmgr's pull adds nothing; the release row runs
         it right before pkgmgr. Every command refuses a repository whose
         local config or attributes make git run a program.
+    released --repo DIR --tree ID --bump KIND --message TEXT:
+        is green only once the release of exactly this row is out: HEAD
+        follows tree ID and changes release files only, and the remote
+        pkgmgr pushes to, asked again for PROOF_SECONDS while it does not
+        answer, lists on it the newest vX.Y.Z tag before it plus KIND, with
+        TEXT. It is due while HEAD's tree is still ID; the release row asks
+        it before its verify and after pkgmgr.
 
 Output:
-    One JSON document: `state` (green, plan, partial, blocked or refused),
-    `reason`, the derived `request`, and from an attestation its verdict,
-    accepted MEDUSA rows, tokens and minutes; row adds `row`.
+    One JSON document: `state` (green, plan, due, partial, blocked or
+    refused), `reason`, the derived `request`, and from an attestation its
+    verdict, accepted MEDUSA rows, tokens and minutes; row adds `row`.
 
 Exit codes:
     0 green; 1 partial, blocked or refused; 2 usage error; 3 plan written,
-    the audit is still to run.
+    the audit is still to run, or due, the release is still to cut.
 """
 
 import argparse
 import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -51,6 +61,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 SCRIPT = Path(__file__).resolve()
@@ -58,12 +69,21 @@ SKILL = SCRIPT.parents[1]
 PIN = SKILL / "pin.json"
 OPERATOR = SKILL.parent / "kvb-org-operator" / "scripts" / "operator.py"
 INSTALLED = Path(".agents") / "skills" / SKILL.name / "scripts" / SCRIPT.name
+ROW_SCRIPT = "release-row.sh"
 TAGS = "v[0-9]*.[0-9]*.[0-9]*"
+RELEASE_TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+")
+RELEASE_FILE = re.compile(
+    r"pyproject\.toml|CHANGELOG\.md|flake\.nix|Cargo\.(?:toml|lock)|(?:packaging/arch/)?PKGBUILD"
+    r"|(?:packaging/)?debian/changelog|(?:packaging/fedora/)?[^/]+\.spec|.+/__init__\.py"
+)
+CHANGELOGS = ("CHANGELOG.md", "debian/changelog")
+VERSIONED = re.compile(r"""(version(?:__)?\s*=\s*|^pkg(?:ver|rel)\s*=\s*|^(?:Version|Release):\s*)(["']?[^"'\n]+["']?)""", re.MULTILINE)
+SIGNATURE = "-----BEGIN "
 PROFILES = ("quick", "standard", "deep")
 BUMPS = ("major", "minor", "patch")
 BOUND = ("tree", "range", "profile", "budget", "upstream")
-ATTESTED = frozenset({*BOUND, "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
-PLANNED = frozenset({*BOUND, "out", "files", "seeds", "skill"})
+ATTESTED = frozenset({*BOUND, "medusa", "sha256", "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
+PLANNED = frozenset({*BOUND, "medusa", "out", "files", "deleted", "seeds", "skill"})
 VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 FINISHED_UNITS = frozenset({"covered", "candidate", "not_applicable", "out_of_scope"})
@@ -77,13 +97,15 @@ GREEN = "green"
 PLAN = "plan"
 PARTIAL = "partial"
 REFUSED = "refused"
-EXITS = {GREEN: 0, PARTIAL: 1, BLOCKED: 1, REFUSED: 1, PLAN: 3}
+DUE = "due"
+EXITS = {GREEN: 0, PARTIAL: 1, BLOCKED: 1, REFUSED: 1, PLAN: 3, DUE: 3}
 REPORTED = ("verdict", "accepted", "tokens", "minutes")
 REASON_CHARS = 200
 PKGMGR_SECONDS = 60
+PROOF_SECONDS = 300
+ASK_SECONDS = 15
 SHARED_WRITE = 0o022
 PRIVATE = 0o700
-VERSION = re.compile(r"^(?:Installed \((?:Python env|Nix profile)\):\s+)?(\d+)\.(\d+)\.(\d+)\b", re.MULTILINE)
 SLUG = re.compile(r"[^a-z0-9._-]+")
 TREE = re.compile(r"^(?:[0-9a-f]{40}|[0-9a-f]{64})$")
 ANSI_C = str.maketrans({"\\": "\\\\", "'": "\\x27", "!": "\\x21", "\n": "\\n", "\t": "\\t"})
@@ -252,26 +274,39 @@ def commit_of(root: Path, ref: str) -> str:
     return git(root, "rev-parse", "--verify", "--quiet", "--end-of-options", f"{ref}^{{commit}}").strip()
 
 
-def release_start(root: Path) -> str:
+def newest_tag(root: Path) -> str | None:
     line = set(git(root, "rev-list", "--first-parent", "HEAD").split())
     for tag in git(root, "tag", "--merged", "HEAD", "--list", TAGS, "--sort=-v:refname").split():
         if commit_of(root, tag) in line:
             return tag
-    raise Refused("no vX.Y.Z tag lies on the first-parent line of HEAD: pass --range <tag>..HEAD")
+    return None
 
 
-def ranged(root: Path, option: str | None) -> tuple[str, str]:
+def ranged(root: Path, option: str | None, first: bool = False) -> tuple[str, str]:
     """
     Args:
         root: The checkout to release.
         option: The --range value, None for the newest release tag to HEAD.
+        first: --first: a first release, its range starting at the empty
+            tree so every file of HEAD enters the audit; refused once a
+            vX.Y.Z tag lies on the first-parent line of HEAD.
 
     Returns:
-        The range's start ref and its commit; an end other than HEAD's
-        commit is refused, since the release cuts HEAD.
+        The range's start ref and its commit, or the empty tree for a first
+        release; an end other than HEAD's commit is refused, since the
+        release cuts HEAD.
     """
+    if first:
+        if option is not None:
+            raise Refused("--first and --range exclude each other")
+        tag = newest_tag(root)
+        if tag is not None:
+            raise Refused(f"{tag} lies on the first-parent line of HEAD: --first is for a first release only")
+        return "first release", git(root, "hash-object", "-t", "tree", "/dev/null").strip()
     if option is None:
-        start = release_start(root)
+        start = newest_tag(root)
+        if start is None:
+            raise Refused("no vX.Y.Z tag lies on the first-parent line of HEAD: pass --range <tag>..HEAD, or --first for a first release")
         return start, commit_of(root, start)
     start, separator, end = option.partition("..")
     if not separator or not start or not end:
@@ -296,7 +331,7 @@ def requested(args: argparse.Namespace, pin: dict) -> dict:
     """
     root = toplevel(args.repo)
     clean(root)
-    start, commit = ranged(root, args.range)
+    start, commit = ranged(root, args.range, args.first)
     listed = git(root, "diff", "--name-only", "--diff-filter=d", "-z", "--end-of-options", commit, commit_of(root, "HEAD"))
     if not [name for name in listed.split("\0") if name]:
         raise Refused(f"{start}..HEAD changes no file: nothing to release")
@@ -343,6 +378,143 @@ def verified(repo: str, tree: str) -> dict:
     if head != tree:
         raise Refused(f"HEAD's tree is {head}, the attested tree {tree}: audit the new commits first")
     return {"state": GREEN, "reason": f"HEAD's tree is the attested {tree}; {synced(root)}"}
+
+
+def push_remote(root: Path) -> str:
+    """
+    Returns:
+        The remote pkgmgr pushes a release to, by the keys it reads in its
+        order.
+    """
+    branch = git_unset(root, "symbolic-ref", "--quiet", "--short", "HEAD")
+    named = (git_unset(root, "config", "--get", key) for key in (f"branch.{branch}.pushRemote", "remote.pushDefault", f"branch.{branch}.remote"))
+    return next(filter(None, named), "origin")
+
+
+def remote_tags(root: Path, remote: str, seconds: int) -> dict[str, str]:
+    """
+    Args:
+        root: The checkout.
+        remote: push_remote().
+        seconds: How long a remote that does not answer is asked again.
+
+    Returns:
+        The object each version tag of the remote names, and under the
+        tag's name with ^{} the commit an annotated one stands on.
+    """
+    deadline = time.monotonic() + seconds
+    while (listed := git_run(root, "ls-remote", "--end-of-options", remote, f"refs/tags/{TAGS}")).returncode != 0:
+        if time.monotonic() >= deadline:
+            raise Refused(f"{remote} does not answer, so no release is proven: {listed.stderr.strip()[:REASON_CHARS]}")
+        time.sleep(ASK_SECONDS)
+    return {name.removeprefix("refs/tags/"): sha for sha, _, name in (line.partition("\t") for line in listed.stdout.splitlines())}
+
+
+def numbers(tag: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in tag.removeprefix("v").split("."))
+
+
+def follows(tag: str, last: str | None, bump: str) -> bool:
+    """
+    Args:
+        tag: A vX.Y.Z tag.
+        last: The newest one in the history of the attested commit, None for
+            a first release.
+        bump: major, minor or patch.
+
+    Returns:
+        Whether tag is exactly last plus the bump; for a first release,
+        whose version pkgmgr takes from the version files, whether that bump
+        ends in such a version.
+    """
+    at, new = BUMPS.index(bump), numbers(tag)
+    kept, raised = (new[:at], new[at]) if last is None else (numbers(last)[:at], numbers(last)[at] + 1)
+    return raised > 0 and new == (*kept, raised, *(0,) * (len(BUMPS) - 1 - at))
+
+
+def said(text: str) -> list[str]:
+    """
+    Returns:
+        The words of a release message that reach its tag: pkgmgr marks code
+        and headings anew, and git drops every line that starts with #.
+    """
+    return re.findall(r"\w+", "\n".join(line for line in text.splitlines() if not line.lstrip().startswith("#")))
+
+
+def stamped(root: Path, commits: tuple[str, str], name: str, version: str) -> bool:
+    """
+    Args:
+        root: The checkout.
+        commits: The attested commit and the one after it.
+        name: A RELEASE_FILE the second one changes.
+        version: The released version without its v.
+
+    Returns:
+        Whether a release of version changes the file like this: a changelog
+        freely, any other one only in values of VERSIONED, each now the
+        version or, of a package release, 1, and in a spec after %changelog.
+    """
+    if name.endswith(CHANGELOGS):
+        return True
+    old, new = (VERSIONED.split(git_run(root, "cat-file", "blob", f"{commit}:{name}").stdout.partition("\n%changelog")[0].rstrip()) for commit in commits)
+    pairs = enumerate(zip(old, new, strict=False))
+    return len(old) == len(new) and all(was == now or (at % 3 == 2 and now.strip("\"'") == (version if "ver" in new[at - 1].lower() else re.sub(r"^\d*", "1", was))) for at, (was, now) in pairs)
+
+
+def released(repo: str, tree: str, bump: str, message: str) -> dict:
+    """
+    Args:
+        repo: The --repo value.
+        tree: The attested tree.
+        bump: The row's bump.
+        message: The row's release message.
+
+    Returns:
+        Green once this very release is out: HEAD has the attested commit as
+        its only parent and changes only files a release writes, each but a
+        changelog stamped(), and push_remote() lists on it the tag that
+        follows() the newest one before, with the row's message. Due while
+        HEAD's tree is still the attested one and the remote lists no
+        release its history lacks, from which pkgmgr would count on.
+        Everything else is refused, another version by its name. pkgmgr's
+        exit code proves nothing: 0 also follows a declined question, 1 a
+        branch that takes only pull requests while its tag went out.
+    """
+    root = toplevel(repo)
+    head = commit_of(root, "HEAD")
+    parents = git(root, "rev-parse", "HEAD^@").split()
+    due = git(root, "rev-parse", "HEAD^{tree}").strip() == tree
+    if not due and [git(root, "rev-parse", f"{parent}^{{tree}}").strip() for parent in parents] != [tree]:
+        raise Refused(f"HEAD {head} is neither the attested tree {tree} nor the one commit after it: no release of it is here")
+    attested = head if due else parents[0]
+    merged = git(root, "tag", "--merged", attested, "--list", TAGS, "--sort=-v:refname").split()
+    last = next(filter(RELEASE_TAG.fullmatch, merged), None)
+    named = "no other" if last is None else last
+    remote = push_remote(root)
+    listed = remote_tags(root, remote, 0 if due else PROOF_SECONDS)
+    tags = [tag for tag in listed if RELEASE_TAG.fullmatch(tag)]
+    if due:
+        ahead = [tag for tag in tags if last is None or numbers(tag) > numbers(last)]
+        if ahead:
+            raise Refused(f"{remote} lists {max(ahead, key=numbers)}, which the history of the attested tree {tree} lacks: pkgmgr would count on from it, so nothing is cut")
+        return {"state": DUE, "reason": f"the {bump} release after {named} is still to cut from the attested tree {tree}"}
+    changed = git(root, "diff-tree", "-r", "-z", "--no-renames", "--name-only", attested, head).split("\0")[:-1]
+    foreign = [name for name in changed if not RELEASE_FILE.fullmatch(name)]
+    if foreign:
+        raise Refused(f"HEAD {head} changes {foreign[0]}, which no release writes: it is no release of the attested tree {tree}")
+    here = [tag for tag in tags if listed.get(f"{tag}^{{}}") == head]
+    if not here:
+        raise Refused(f"{remote} lists no annotated vX.Y.Z tag on {head}: the release is not out")
+    wanted = [tag for tag in here if follows(tag, last, bump)]
+    if not wanted:
+        raise Refused(f"{remote} lists {here[0]} on {head}, not the {bump} release after {named}: another version is out, this row's is not")
+    mixed = [name for name in changed if not stamped(root, (attested, head), name, wanted[0].removeprefix("v"))]
+    if mixed:
+        raise Refused(f"HEAD {head} changes more than the version in {mixed[0]}: it is no release of the attested tree {tree}")
+    text = git(root, "cat-file", "tag", listed[wanted[0]]).partition("\n\n")[2].partition(SIGNATURE)[0]
+    if said(text) != said(message):
+        raise Refused(f"{remote} lists {wanted[0]} on {head} with another message than this row's: this row's release is not out")
+    return {"state": GREEN, "reason": f"{remote} lists {wanted[0]} on {head}, the {bump} release of the attested tree {tree} with this row's message"}
 
 
 def owners() -> set[int]:
@@ -402,10 +574,32 @@ def copied(root: Path, name: str, expected: str, target: Path) -> None:
     target.write_bytes(data)
 
 
-def launcher(path: Path, text: str) -> None:
+def launcher(into: Path, name: str, program: Path) -> Path:
+    """
+    Args:
+        into: The private copy.
+        name: python or node.
+        program: The pinned program the launcher runs.
+
+    Returns:
+        into/bin/name, a copy of this skill's <name>-launcher.sh, which
+        reads program from into/pinned/name.
+    """
+    if "\n" in str(program):
+        raise Refused(f"the pinned {name} path {str(program)!r} holds a newline")
+    pinned = into / "pinned" / name
+    pinned.parent.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
+    pinned.write_text(f"{program}\n", encoding="utf-8")
+    source = SCRIPT.with_name(f"{name}-launcher.sh")
+    try:
+        text = source.read_bytes()
+    except OSError:
+        raise Refused(f"{source} is missing") from None
+    path = into / "bin" / name
     path.parent.mkdir(mode=PRIVATE, parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
+    path.write_bytes(text)
     path.chmod(PRIVATE)
+    return path
 
 
 def snapshot(quality: Path, pin: dict, into: Path) -> Path:
@@ -443,19 +637,37 @@ def snapshot(quality: Path, pin: dict, into: Path) -> Path:
         if "/" in name or name.startswith("."):
             raise Refused(f"{root / pin['lock']} names {name!r}, no upstream file name")
         copied(root, f"{pin['upstream_dir']}/{name}", expected, into / pin["upstream_dir"] / name)
-    wrapper = into / "bin" / "python"
-    boot = into / "boot.py"
-    boot.write_text(BOOT.format(lib=json.dumps(str(into / "lib")), wrapper=json.dumps(str(wrapper))), encoding="utf-8")
-    launcher(wrapper, f"#!/bin/sh\nexec {shlex.quote(str(python))} -E -s -S {shlex.quote(str(boot))} \"$@\"\n")
-    launcher(into / "bin" / "node", f"#!/bin/sh\nexec {shlex.quote(str(node))} \"$@\"\n")
+    wrapper = launcher(into, "python", python)
+    launcher(into, "node", node)
+    (into / "boot.py").write_text(BOOT.format(lib=json.dumps(str(into / "lib")), wrapper=json.dumps(str(wrapper))), encoding="utf-8")
     return wrapper
 
 
-def audit_env(into: Path) -> dict:
+def foreign_folders(root: Path) -> list[str]:
     """
     Returns:
-        The allow-listed environment of the audit: PATH holds only the
-        copy's launchers and git's directory, LC_ALL is C.UTF-8, and only
+        The absolute entries of the caller's PATH outside root, outside the
+        checkout root is a linked worktree of and outside every checkout
+        around it: the audit scans a copy, so it cannot tell
+        that a program lies in the repository it judges.
+    """
+    barred = [root, git_dirs(root)[2].parent, *(parent for parent in root.parents if (parent / ".git").exists())]
+    entries = [entry for entry in os.environ["PATH"].split(os.pathsep) if os.path.isabs(entry)]
+    return [entry for entry in entries if not any(Path(entry).resolve().is_relative_to(folder) for folder in barred)]
+
+
+def audit_env(into: Path, medusa: str, root: Path) -> dict:
+    """
+    Args:
+        into: The private copy snapshot() filled.
+        medusa: The folder pin.json names for the medusa the audit runs; without one there the audit is refused.
+        root: The audited checkout.
+
+    Returns:
+        The allow-listed environment of the audit: PATH holds the
+        copy's launchers, git's directory, medusa's and then
+        foreign_folders(), where medusa finds its linters: the audit takes
+        medusa only at the digest its lock names. LC_ALL is C.UTF-8, and only
         HOME, TMPDIR and the council-root variables pass, so no PYTHON*,
         NODE_OPTIONS or NODE_PATH reach it.
     """
@@ -463,15 +675,20 @@ def audit_env(into: Path) -> dict:
     if found is None:
         raise Refused("missing git")
     kept = {name: os.environ[name] for name in AUDIT_ENV if name in os.environ}
-    return {**kept, "PATH": f"{into / 'bin'}:{Path(found).resolve().parent}", "LC_ALL": "C.UTF-8"}
+    scanner = Path(medusa).expanduser() / "medusa"
+    if not (scanner.is_file() and os.access(scanner, os.X_OK)):
+        raise Refused(f"{scanner} is no program: install the quality {PIN.name} names")
+    folders = (str(into / "bin"), str(Path(found).resolve().parent), str(scanner.parent), *foreign_folders(root.resolve()))
+    return {**kept, "PATH": os.pathsep.join(folders), "LC_ALL": "C.UTF-8"}
 
 
-def audited(quality: Path, pin: dict, argv: list[str]) -> dict:
+def audited(quality: Path, pin: dict, argv: list[str], root: Path) -> dict:
     """
     Args:
         quality: The installed skills directory.
         pin: pin.json.
         argv: The audit.py command and options.
+        root: The audited checkout.
 
     Returns:
         The JSON object the private copy of audit.py printed. Its exit code
@@ -480,7 +697,7 @@ def audited(quality: Path, pin: dict, argv: list[str]) -> dict:
     with tempfile.TemporaryDirectory(prefix="release-cut-") as folder:
         into = Path(folder)
         python = snapshot(quality, pin, into)
-        result = subprocess.run([str(python), str(into / pin["audit"]), *argv], cwd=folder, env=audit_env(into), capture_output=True, text=True, check=False)
+        result = subprocess.run([str(python), str(into / pin["audit"]), *argv], cwd=folder, env=audit_env(into, pin["medusa"], root), capture_output=True, text=True, check=False)
     try:
         document = json.loads(result.stdout)
     except ValueError:
@@ -527,7 +744,7 @@ def judged(document: dict, request: dict) -> dict:
     Returns:
         The state: plan for a plan, green for a pass over finished units or
         a documentation-only skip with every count 0, partial for deferred
-        units, blocked for a blocked verdict or a pass its counts
+        units or MEDUSA findings the operator has to accept, blocked for a blocked verdict or a pass its counts
         contradict; any other key, type or verdict is refused.
     """
     bound(document, request)
@@ -540,15 +757,15 @@ def judged(document: dict, request: dict) -> dict:
     coverage = tally(document, "coverage", UNITS)
     if set(verdicts) != set(VERDICTS) or set(severities) != set(SEVERITIES):
         raise Refused("the attestation lacks a verdict or severity count")
-    if not all(whole(document[key]) for key in RUN_COUNTS) or type(document["accepted"]) is not list:
-        raise Refused("the attestation's invocations, tokens, minutes or accepted rows are malformed")
+    if not all(whole(document[key]) for key in RUN_COUNTS) or type(document["accepted"]) is not list or not all(type(document[key]) is dict for key in ("medusa", "sha256")):
+        raise Refused("the attestation's invocations, tokens, minutes, accepted rows, medusa or digests are malformed")
     verdict = document["verdict"]
     reported = {key: document[key] for key in REPORTED}
     if verdict == SKIPPED:
         if any(verdicts.values()) or any(severities.values()) or coverage or any(document[key] for key in RUN_COUNTS) or document["accepted"]:
             raise Refused("a documentation-only skip carries audit counts")
         return {"state": GREEN, "reason": "documentation-only range: the audit is skipped", **reported}
-    if verdict not in (PASS, BLOCKED):
+    if verdict not in (PASS, PARTIAL, BLOCKED):
         raise Refused(f"verdict {verdict!r} is no release verdict")
     blocking = sum(severities[name] for name in BLOCKING)
     stuck = sum(units for status, units in coverage.items() if status == BLOCKED)
@@ -558,14 +775,15 @@ def judged(document: dict, request: dict) -> dict:
     if not sum(coverage.values()):
         raise Refused("a pass whose coverage ledger holds no unit")
     deferred = sum(units for status, units in coverage.items() if status == "deferred")
-    if deferred:
-        return {"state": PARTIAL, "reason": f"{deferred} ledger units deferred: a partial audit never passes", **reported}
+    if verdict == PARTIAL or deferred or document["accepted"]:
+        reason = f"{deferred} ledger units deferred, {len(document['accepted'])} MEDUSA findings the operator has to accept: a partial audit never passes"
+        return {"state": PARTIAL, "reason": reason, **reported}
     return {"state": GREEN, "reason": "the audit passed for the HEAD tree", **reported}
 
 
 def audit_argv(command: str, args: argparse.Namespace, request: dict) -> list[str]:
     argv = [command, "--repo", request["root"], "--out", args.out, "--budget", str(request["budget"])]
-    argv += ["--medusa", args.medusa, "--profile", request["profile"], "--range", request["range"]]
+    argv += ["--profile", request["profile"], "--range", request["range"]]
     if command == "attest":
         argv += ["--invocations", str(args.invocations), "--tokens", str(args.tokens), "--minutes", str(args.minutes)]
     return argv
@@ -578,23 +796,21 @@ def absolute_program(name: str) -> Path:
     return Path(found).resolve()
 
 
-def pkgmgr_version(program: Path) -> tuple[int, ...] | None:
-    """
-    Returns:
-        The lowest version `pkgmgr version` reports outside a repository,
-        None when it reports none: the runner may start either install.
-    """
-    try:
-        result = subprocess.run([str(program), "version"], cwd="/", capture_output=True, text=True, check=False, timeout=PKGMGR_SECONDS)
-    except (OSError, subprocess.TimeoutExpired):
-        return None
-    found = [tuple(int(part) for part in match) for match in VERSION.findall(result.stdout)]
-    return min(found) if found else None
+def probe():
+    spec = importlib.util.spec_from_file_location("kvb_release_cut_probe", SCRIPT.with_name("probe.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def configured(root: str, pkgmgr: Path) -> None:
+    if reason := probe().unconfigured(Path(root), pkgmgr, PKGMGR_SECONDS):
+        raise Refused(reason)
 
 
 def guarded(program: Path, pin: dict) -> None:
     needed = tuple(int(part) for part in pin["pkgmgr"]["minimum"].split("."))
-    found = pkgmgr_version(program)
+    found = probe().version(program, PKGMGR_SECONDS)
     if found is None or found < needed:
         shown = "no version" if found is None else ".".join(str(part) for part in found)
         raise Refused(f"{program} reports {shown}; the release needs {pin['pkgmgr']['minimum']} or later, with {pin['pkgmgr']['fix']}")
@@ -615,18 +831,22 @@ def ansi_c(text: str) -> str:
     return f"$'{escaped}'"
 
 
-def installed_script() -> tuple[Path, str]:
+def installed_script(name: str = SCRIPT.name) -> tuple[Path, str]:
     """
+    Args:
+        name: cut.py or another file of this skill's scripts/.
+
     Returns:
-        The installed cut.py under ~/.agents/skills and its sha256, once its
-        bytes are the ones running now: the row never names a worktree copy.
+        The installed file under ~/.agents/skills and its sha256, once its
+        bytes are the ones beside the running cut.py: the row never names a
+        worktree copy.
     """
-    path = Path.home() / INSTALLED
+    path = (Path.home() / INSTALLED).with_name(name)
     if path.resolve() != path or not path.is_file():
         raise Refused(f"{path} is missing or a symlink: install the skills first")
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
-    if digest != hashlib.sha256(SCRIPT.read_bytes()).hexdigest():
-        raise Refused(f"{path} differs from the running {SCRIPT}: install the skills first")
+    if digest != hashlib.sha256(SCRIPT.with_name(name).read_bytes()).hexdigest():
+        raise Refused(f"{path} differs from the running {SCRIPT.with_name(name)}: install the skills first")
     return path, digest
 
 
@@ -640,24 +860,30 @@ def release_row(request: dict, result: dict, bump: str, message: str, pkgmgr: Pa
         pkgmgr: The absolute pkgmgr the version check ran.
 
     Returns:
-        The operator.py add line. Its command checks the installed cut.py
-        against the sha256 shown in it, runs that file's verify of the
-        attested tree, so a commit, a change or an upstream commit after
-        the audit stops it, then `pkgmgr release` with the message inline,
-        which the operator's card shows.
+        The operator.py add line. Its command is one bash call of the
+        installed release-row.sh, which checks the installed cut.py against
+        the sha256 shown in the row, runs that file's verify of the attested
+        tree, so a commit, a change or an upstream commit after the audit
+        stops it, then `pkgmgr release` with the message inline, which the
+        operator's card shows, and ends with that file's released(); the
+        reason names release-row.sh's sha256, and --pin of both files makes
+        the row run only their checked bytes.
     """
     script, digest = installed_script()
-    python, checker = absolute_program("python3"), absolute_program("sha256sum")
-    check = f"printf '%s  %s\\n' {digest} {shlex.quote(str(script))} | {shlex.quote(str(checker))} --check --strict --status"
-    guard = shlex.join([str(python), "-I", str(script), "verify", "--repo", request["root"], "--tree", request["tree"]])
-    command = f"{check} && {guard} && {shlex.quote(str(pkgmgr))} release {bump} -m {ansi_c(message)}"
+    row, row_digest = installed_script(ROW_SCRIPT)
+    python, checker, shell = absolute_program("python3"), absolute_program("sha256sum"), absolute_program("bash")
+    command = shlex.join([
+        str(shell), str(row), digest, str(script), str(checker), str(python), request["root"], request["tree"], str(pkgmgr), bump,
+    ]) + f" {ansi_c(message)}"
     slug = SLUG.sub("-", f"release-{Path(request['root']).name.lower()}-{request['tree'][:12]}").strip("-")
     reason = (
         f"release {bump} of tree {request['tree']}: attestation {result['verdict']} for {request['range']},"
         f" profile {request['profile']}, budget {request['budget']}; message sha256"
-        f" {hashlib.sha256(message.encode('utf-8')).hexdigest()}; only the operator's passkey signs"
+        f" {hashlib.sha256(message.encode('utf-8')).hexdigest()}; {ROW_SCRIPT} sha256 {row_digest};"
+        " only the operator's passkey signs"
     )
-    return shlex.join([str(python), str(OPERATOR), "add", slug, "--dir", request["root"], "--command", command, "--reason", reason, "--check", "manual"])
+    pins = ["--pin", f"{row}={row_digest}", "--pin", f"{script}={digest}"]
+    return shlex.join([str(python), str(OPERATOR), "add", slug, "--dir", request["root"], "--command", command, "--reason", reason, "--check", "manual", "--kind", "operator", *pins])
 
 
 def message_of(path: str) -> str:
@@ -673,14 +899,16 @@ def message_of(path: str) -> str:
 def run(args: argparse.Namespace, pin: dict) -> dict:
     request = requested(args, pin)
     if args.command == "request":
+        configured(request["root"], absolute_program("pkgmgr"))
         return {"state": GREEN, "reason": "request derived", "request": request}
     command = "attest" if args.command == "attest" else "prepare"
-    result = {**judged(audited(Path(args.quality), pin, audit_argv(command, args, request)), request), "request": request}
+    result = {**judged(audited(Path(args.quality), pin, audit_argv(command, args, request), Path(request["root"])), request), "request": request}
     if args.command != "row" or result["state"] != GREEN:
         return result
     message = message_of(args.message)
     pkgmgr = absolute_program(args.pkgmgr)
     guarded(pkgmgr, pin)
+    configured(request["root"], pkgmgr)
     return {**result, "row": release_row(request, result, args.bump, message, pkgmgr)}
 
 
@@ -700,18 +928,22 @@ def options(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(prog="cut.py")
     commands = parser.add_subparsers(dest="command", required=True)
     commands.add_parser("pinned").add_argument("--quality", required=True)
-    verify = commands.add_parser("verify")
-    for flag in ("--repo", "--tree"):
-        verify.add_argument(flag, required=True)
+    for name in ("verify", "released"):
+        command = commands.add_parser(name)
+        for flag in ("--repo", "--tree"):
+            command.add_argument(flag, required=True)
+    command.add_argument("--bump", choices=BUMPS, required=True)
+    command.add_argument("--message", required=True)
     for name in ("request", "prepare", "attest", "row"):
         command = commands.add_parser(name)
         command.add_argument("--repo", required=True)
         command.add_argument("--budget", type=count, required=True)
         command.add_argument("--profile", choices=PROFILES, required=True)
         command.add_argument("--range")
+        command.add_argument("--first", action="store_true")
         if name == "request":
             continue
-        for flag in ("--out", "--medusa", "--quality"):
+        for flag in ("--out", "--quality"):
             command.add_argument(flag, required=True)
         if name == "attest":
             for flag in ("--invocations", "--tokens", "--minutes"):
@@ -726,6 +958,8 @@ def options(argv: list[str]) -> argparse.Namespace:
 def dispatched(args: argparse.Namespace) -> dict:
     if args.command == "verify":
         return verified(args.repo, args.tree)
+    if args.command == "released":
+        return released(args.repo, args.tree, args.bump, args.message)
     pin = json.loads(PIN.read_text(encoding="utf-8"))
     return pinned(Path(args.quality), pin) if args.command == "pinned" else run(args, pin)
 

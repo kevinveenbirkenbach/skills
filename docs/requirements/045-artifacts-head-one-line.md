@@ -43,16 +43,16 @@ flowchart TD
 
 ### Head
 
-- [ ] At 1920 and 1366 the Artifacts head is one line: its height equals a
+- [x] At 1920 and 1366 the Artifacts head is one line: its height equals a
       single control row (±2 px).
-- [ ] The count element has `text-overflow: ellipsis` and a `title` with
+- [x] The count element has `text-overflow: ellipsis` and a `title` with
       the full text.
-- [ ] Without a GitHub token a warning chip beside the delete button names
+- [x] Without a GitHub token a warning chip beside the delete button names
       the reason and the count text holds no "Delete blocked".
-- [ ] At 390 the head takes at most two lines.
+- [x] At 390 the head takes at most two lines.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS and CSS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the four checks above; screenshots at 1920, 1366 and 390.
+- [x] Unit: n/a: page JS and CSS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the four checks above; screenshots at 1920, 1366 and 390.

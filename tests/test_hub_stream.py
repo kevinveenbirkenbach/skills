@@ -7,7 +7,7 @@ import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import ASK, iso
+from hub_support import ASK, PAGE, iso
 from kvb_orchestrator import events, transcripts
 
 
@@ -108,6 +108,40 @@ class TestHubStream(HubCase):
         self.assertTrue(events.wanted(sample, filters))
         self.assertFalse(events.wanted({**sample, "kind": "radio"}, filters))
         self.assertFalse(events.wanted({**sample, "waiting": False}, events.event_filters({"view": ["fuer-dich"]})))
+
+    def test_a_radio_message_keeps_its_id_while_the_window_moves_and_the_ones_beside_it_go(self):
+        now = float(int(time.time()))
+        old, first, second = ({"ts": now - 90, "from": "Docs", "to": [], "text": "old"}, {"ts": now - 30, "from": "Docs", "to": ["Skills"], "text": "one"}, {"ts": now - 30, "from": "Docs", "to": ["Skills"], "text": "two"})
+
+        def ids(rows: list[dict], begin: float) -> dict[str, str]:
+            self.write_council({"news.jsonl": self.jsonl(rows)})
+            found = self.events(f"kinds=radio&from={begin}")["events"]
+            self.assertEqual(len({row["id"] for row in found}), len(found))
+            return {row["text"]: row["id"] for row in found}
+
+        whole = ids([old, first, second], now - 100)
+        self.assertEqual(len(whole), 3)
+        self.assertEqual(ids([old, first, second], now - 60), {text: whole[text] for text in ("one", "two")})
+        self.assertEqual(ids([second], now - 60), {"two": whole["two"]})
+        self.assertEqual(len(self.twice(first, now - 60)), 2)
+
+    def twice(self, row: dict, begin: float) -> set[str]:
+        self.write_council({"news.jsonl": self.jsonl([row, row])})
+        return {found["id"] for found in self.events(f"kinds=radio&from={begin}")["events"]}
+
+    def test_every_entry_names_the_session_of_its_agent_also_a_review_a_command_and_a_changed_task(self):
+        now = time.time()
+        self.claim("s1", "Skills session")
+        self.claim("s2", "Docs")
+        register = {"operator/push": {"title": "make push", "workdir": "/repo", "status": "queued", "check": "manual", "roles": {"Docs": "A", "Operator": "R"}}, "work/a": {"title": "A", "status": "queued", "worker": "Docs", "roles": {}}}
+        self.write_council({"rasci.json": register, "queue.json": {"seq": 1, "entries": [{"id": "gate-1", "kind": "gate", "status": "waiting", "enqueued": now, "cmd": "make test", "name": "Docs"}]}})
+        result = self.tool("review_request", {**self.arguments("feat: whose", "", self.page("bundle.html", PAGE)), "agent": "Skills"})
+        self.assertFalse(result["isError"], result)
+        self.events("")
+        self.write_council({"rasci.json": {**register, "work/a": {**register["work/a"], "status": "running"}}})
+        found = {row["kind"]: (row["agent"], row["now"], row["session"]) for row in self.events("kinds=review,operator,register,cron")["events"]}
+        self.assertEqual(found, {"review": ("Skills", "Skills", "s1"), "operator": ("Docs", "Docs", "s2"), "register": ("Docs", "Docs", "s2"), "cron": ("Docs", "Docs", "s2")})
+        self.assertEqual([row["kind"] for row in self.events("kinds=review,operator&agent=Docs")["events"]], ["operator"])
 
     def test_crons_come_from_transcripts_timers_and_the_queue(self):
         now = time.time()

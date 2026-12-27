@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 UPDATE = REPO_ROOT / "scripts" / "update.sh"
 
@@ -20,9 +22,7 @@ class TestUpdate(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.bin = Path(self.tmp.name)
         self.log = self.bin / "calls.log"
-        npx = self.bin / "npx"
-        npx.write_text(f'#!/bin/sh\ncat >/dev/null\necho "$@" >> "{self.log}"\n', encoding="utf-8")
-        npx.chmod(0o755)
+        stub("install/update-npx.sh", self.bin / "npx")
         for tool in ("jq", "sort"):
             (self.bin / tool).symlink_to(shutil.which(tool))
 

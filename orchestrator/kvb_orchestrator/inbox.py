@@ -9,19 +9,34 @@ from .council import read_claims
 from .denying import requester_of
 from .errors import ToolError
 from .fields import decode, expect
-from .jobs import console_of, row_blocked
+from .handover import handed_row, shown_options
+from .jobs import cli_fields, cli_marks, console_of, row_blocked
 from .names import Directory
-from .records import digest, iso_epoch
+from .records import digest, iso_epoch, linked_status
 from .register import adder, operator_rows, runnable
 from .signed import signing
 from .skill_scripts import task_pattern
 
 SNOOZE_LIMIT = 8 * 86400
 LAPSE_WINDOW = 86400
+WAIVER_QUESTION = "Waive the review for the push of tree "
 
 
 def item_base() -> dict:
-    return {"agent": "", "to": "", "detail": "", "green": False, "gate": "", "score": "", "warnings": [], "options": [], "recommended": "", "multi": False, "check": "", "command": "", "directory": "", "sha256": "", "runnable": False, "deniable": False, "job": None, "rule": None, "dry_run": None, "diff": None, "settled": False, "answered": "", "reviews": [], "blocked": "", "stale": False, "claude": False}
+    return {"agent": "", "to": "", "detail": "", "green": False, "gate": "", "score": "", "warnings": [], "options": [], "recommended": "", "multi": False, "waiver": False, "check": "", "command": "", "directory": "", "sha256": "", "runnable": False, "deniable": False, "job": None, "rule": None, "dry_run": None, "diff": None, "settled": False, "answered": "", "reviews": [], "blocked": "", "stale": False, "claude": False, "failed": "", "documents": []}
+
+
+def review_fields(review: dict) -> dict:
+    """Returns:
+        What the page shows of a review to compute the items its approval
+        signs (239): repo, worktree, branch, tree, the diff digest of
+        review_signed() with the part digests the page recomputes it from
+        the diff it rendered (signing.bound_digest()), the file count of
+        that diff, the commit message, parent, view and upstream the digest binds,
+        and the handed_row() it hands over, None for none.
+    """
+    digests = {name: review.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "message", "parent", "view", "upstream")}
+    return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": review.get("diff_files"), "handover": handed_row(review["row"], review["id"]) if review.get("row") else None}
 
 
 def lapsed_item(item: dict, record: dict) -> dict:
@@ -55,13 +70,25 @@ def lapsed_of(records: list[dict], now: float, called: bool) -> list[dict]:
 
 
 def decision_item(base: dict, decision: dict) -> dict:
+    """Args:
+        base: item_base().
+        decision: a pending decision.
+
+    Returns:
+        Its inbox item; a review waiver (the question of kvb-code-review's
+        review_stamp.question()) carries waiver true and is never green, so
+        neither Grant all green nor a selection grants it with other items.
+    """
     recommended = decision.get("recommended", "")
-    fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "", "options": decision["options"], "recommended": recommended, "multi": bool(decision.get("multi"))}
+    waiver = decision["question"].startswith(WAIVER_QUESTION)
+    fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "" and not waiver and not any(option.get("row") for option in decision["options"]), "options": shown_options(decision["id"], decision["options"]), "recommended": recommended, "multi": bool(decision.get("multi")), "waiver": waiver,
+              "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", "")}
     return {**base, "kind": "decision", "id": decision["id"], "ts": decision["created_ts"], **fields}
 
 
 class Inbox:
     def inbox(self, now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
+        self.ask_lanes()
         claims = read_claims(self.council)
         base = item_base()
         items = []
@@ -70,11 +97,13 @@ class Inbox:
             gate = review.get("gate", "")
             agent = review.get("agent", "")
             fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass", "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": review.get("diff_files"), "stale": self.review_moved(review)}
-            items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields})
-        items += [self.inbox_ask(base, ask, claims, directory) for ask in self.asks.pending() if ask["expires"] > now]
+            items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
+        bound = self.bound_sessions(now)
+        items += [self.inbox_ask(ask, claims, directory, bound) for ask in self.asks.pending() if ask["expires"] > now]
         items += [decision_item(base, decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending"]
         held = self.open_jobs()
         reasons = self.blocked_rows(now)
+        marks, hub = cli_marks(tasks), self.hub_jobs()
         consoles = self.consoles()
         pattern = task_pattern(self.scripts.skills)
         rows = [row for row in operator_rows(tasks) if pattern is not None and pattern.fullmatch(row["task"])]
@@ -82,7 +111,7 @@ class Inbox:
             busy = row["task"] in held
             answer = self.answers.get(row["task"])
             fields = {"answered": answer["label"] if answered(answer, row) else "", "title": row["command"], "detail": row["why"], "agent": adder(tasks[row["task"]]), "to": requester_of(claims, adder(tasks[row["task"]]))[0], "command": row["command"], "directory": row["directory"], "sha256": digest(row["command"]), "check": row["check"], "options": row["options"], "recommended": row["recommended"]}
-            state = {"runnable": runnable(row) and not busy, "deniable": not busy, "job": console_of(consoles.get(row["task"])), "reviews": self.linked(row["command"]), "blocked": row_blocked(row, reasons), "stale": self.row_moved(row)}
+            state = {"runnable": runnable(row) and not busy, "deniable": not busy, "job": console_of(consoles.get(row["task"])), "reviews": self.linked(row["command"]), "blocked": row_blocked(row, reasons), "stale": self.row_moved(row), "failed": row["failed"], **cli_fields(row["task"], marks, hub)}
             items.append({**base, "kind": "operator", "id": row["task"], "ts": self.watch.first(row["task"], now), **fields, **state})
         listed = {row["task"] for row in rows}
         for task, job in consoles.items():
@@ -98,10 +127,13 @@ class Inbox:
             item.update(pinned=mark["pinned"], until=mark["until"] if mark["until"] > now else 0.0, held=self.batches.holds(item["kind"], item["id"]))
         return sorted(items, key=lambda item: (not item["pinned"], -item["ts"], item["id"]))
 
-    def inbox_ask(self, base: dict, ask: dict, claims: list[dict], directory: Directory) -> dict:
+    def inbox_ask(self, ask: dict, claims: list[dict], directory: Directory, bound: dict[str, str]) -> dict:
         warnings = signing.warnings(ask["command"])
-        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": directory.now(ask["session"]), "to": requester_of(claims, ask["session"])[0], "green": not warnings, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
-        return {**base, "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"]}
+        raw = bool(ask.get("raw"))
+        name = bound.get(ask["session"], "")
+        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.now(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
+        return {**item_base(), "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
+                **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}}
 
     def lapsed_items(self, now: float, directory: Directory) -> list[dict]:
         """Returns:
@@ -113,17 +145,23 @@ class Inbox:
         """
         claims = read_claims(self.council)
         base = item_base()
-        asks = [lapsed_item(self.inbox_ask(base, ask, claims, directory), ask) for ask in lapsed_of(self.asks.pending(), now, True)]
+        bound = self.bound_sessions(now)
+        asks = [lapsed_item(self.inbox_ask(ask, claims, directory, bound), ask) for ask in lapsed_of(self.asks.pending(), now, True)]
         decisions = [lapsed_item({**decision_item(base, decision), "to": requester_of(claims, decision["agent"])[0]}, decision) for decision in lapsed_of(self.decisions.pending(), now, False)]
         return self.marked_items(self.triaged(asks + decisions), now)
 
     def linked(self, command: str) -> list[dict]:
         """Returns:
             {"id", "status", "gate"} of each review the approval.py verify
-            steps of command check; status unknown for one the hub lacks.
+            steps of command check; status unknown for one the hub lacks,
+            expired for an approved one whose proof has expired, which also
+            carries the repo, worktree, branch, tree and handover its
+            re-approval signs (239).
         """
         records = {review_id: self.reviews.get(review_id) for review_id in signing.verified_reviews(command)}
-        return [{"id": review_id, "status": record["status"] if record else "unknown", "gate": record.get("gate", "") if record else ""} for review_id, record in records.items()]
+        now = time.time()
+        rows = [(review_id, record, linked_status(record, now)) for review_id, record in records.items()]
+        return [{"id": review_id, "status": status, "gate": record.get("gate", "") if record else "", **(review_fields(record) if status == "expired" else {})} for review_id, record, status in rows]
 
     def mark(self, body: bytes) -> dict:
         payload = decode(body)

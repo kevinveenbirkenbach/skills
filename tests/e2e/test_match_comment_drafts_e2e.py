@@ -1,11 +1,10 @@
-"""Exercise requirement 121 in a browser: a comment draft outlives a new card, saved comments take edit and delete, the sent text is what is left."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,14 +18,14 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import ledger
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-121-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-121-shots")))
 FIRST = "src/app.py"
 INIT = """() => {
   const real = window.fetch.bind(window);
   window.e2eMatch = null;
   window.fetch = (input, options) => {
     const url = String(input && input.url ? input.url : input);
-    if (url.startsWith("/api/match") && window.e2eMatch) {
+    if (url === "/api/match" && window.e2eMatch) {
       return Promise.resolve(new Response(JSON.stringify({cards: window.e2eMatch}), {headers: {"Content-Type": "application/json"}}));
     }
     return real(input, options);

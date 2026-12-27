@@ -9,34 +9,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL, runner
+from hub_support import LOGIN_SHELL_STUB, runner
+from stubs import stub
 
 desktop = runner.desktop
-SECRET = "fixed-stub-secret-138"
-SUDO_STUB = f"""#!/bin/sh
-[ "$1" = -A ] || exit 90
-shift
-answer=$("$SUDO_ASKPASS" "[sudo] password:") || exit 1
-[ "$answer" = "{SECRET}" ] || {{ echo "sudo: wrong password" >&2; exit 1; }}
-exec "$@"
-"""
-ANSIBLE_STUB = f"""#!/bin/sh
-for arg in "$@"; do
-  case "$arg" in
-  --ask-become-pass) echo "ansible: no terminal for --ask-become-pass" >&2; exit 2 ;;
-  --become-password-file=*) answer=$("${{arg#--become-password-file=}}") || exit 3 ;;
-  esac
-done
-[ "$answer" = "{SECRET}" ] || {{ echo "ansible: become failed" >&2; exit 4; }}
-echo "ansible: became root"
-"""
-GPG_STUB = '#!/bin/sh\necho "GPG_TTY=${GPG_TTY-unset} WAYLAND_DISPLAY=${WAYLAND_DISPLAY-unset}"\n'
-
-
-def executable(path: Path, text: str) -> Path:
-    path.write_text(text, encoding="utf-8")
-    path.chmod(0o700)
-    return path
+SECRET = "fixed-" + "y" * 15
 
 
 class DesktopCase(unittest.TestCase):
@@ -49,9 +26,9 @@ class DesktopCase(unittest.TestCase):
         (self.runtime / "wayland-test").touch()
         self.bin = self.base / "bin"
         self.bin.mkdir()
-        self.good = executable(self.base / "askpass-good", f"#!/bin/sh\nprintf '%s\\n' '{SECRET}'\n")
-        self.cancel = executable(self.base / "askpass-cancel", "#!/bin/sh\nexit 1\n")
-        self.wrong = executable(self.base / "askpass-wrong", "#!/bin/sh\necho not-the-secret\n")
+        self.good = stub("hub/desktop/askpass/good.sh", self.base / "askpass-good")
+        self.cancel = stub("exit/1.sh", self.base / "askpass-cancel")
+        self.wrong = stub("hub/desktop/askpass/wrong.sh", self.base / "askpass-wrong")
         self.session = {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": "wayland-test"}
         no_candidates = mock.patch.object(desktop, "CANDIDATES", ())
         no_candidates.start()
@@ -149,16 +126,16 @@ class TestPrepare(DesktopCase):
 class TestRunnerIntegration(DesktopCase):
     def setUp(self):
         super().setUp()
-        self.shell = executable(self.base / "login-shell", LOGIN_SHELL)
-        executable(self.bin / "sudo", SUDO_STUB)
-        executable(self.bin / "ansible-playbook", ANSIBLE_STUB)
-        executable(self.bin / "gpg", GPG_STUB)
+        self.shell = stub(LOGIN_SHELL_STUB, self.base / "login-shell")
+        stub("hub/desktop/sudo.sh", self.bin / "sudo")
+        stub("hub/desktop/ansible-playbook.sh", self.bin / "ansible-playbook")
+        stub("hub/desktop/gpg.sh", self.bin / "gpg")
 
     def run_row(self, command: str, askpass: Path | None, session: dict[str, str]) -> tuple[int, list[dict]]:
-        own = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.base), "GPG_TTY": "/dev/pts/9"}
+        own = {"PATH": f"{self.bin}:/usr/bin:/bin", "HOME": str(self.base), "GPG_TTY": "/dev/pts/9", "DESKTOP_STUB_SECRET": SECRET}
         if askpass is not None:
             own["SUDO_ASKPASS"] = str(askpass)
-        host = runner.Host(shell=str(self.shell), operator=None, council=None, marker=self.base / runner.MARKER, session=lambda: dict(session))
+        host = runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.base / runner.MARKERS, session=lambda: dict(session))
         reports: list[dict] = []
         with mock.patch.dict(os.environ, own, clear=True):
             code = runner.execute({"command": command, "directory": str(self.base)}, host, reports.append)

@@ -72,7 +72,7 @@ class TestParsing(SamplerCase):
             "kind": "pr", "repo": "infinito-nexus/core", "number": 101, "title": "Pin the Mastodon image", "author": "alice", "labels": ["dependencies"], "label_colors": {},
             "created": "2026-11-20T08:00:00Z", "updated": "2026-11-29T09:00:00Z", "url": CORE_PR, "infinito": True, "node": "core_review", "state": "", "permission": "ADMIN", "reviews": [],
             "draft": False, "review_decision": "REVIEW_REQUIRED",
-            "reviewers": ["kevinveenbirkenbach", "maintainers"], "checks": "SUCCESS", "open_threads": 0, "base": "main", "head": "update/mastodon-pin", "files": 3,
+            "reviewers": ["kevinveenbirkenbach", "maintainers"], "checks": "SUCCESS", "runs": {"first": [], "counts": {}}, "open_threads": 0, "base": "main", "head": "update/mastodon-pin", "files": 3,
             "paths": [
                 {"path": "roles/web-app-mastodon/vars/main.yml", "status": "M", "additions": 2, "deletions": 2}, {"path": "roles/web-app-mastodon/README.md", "status": "A", "additions": 5, "deletions": 0},
                 {"path": "roles/web-app-mastodon/old.yml", "status": "D", "additions": 0, "deletions": 9},
@@ -359,7 +359,7 @@ class TestStubGh(SamplerCase):
         self.assertEqual({(tuple(call["token"]), call["prompt"]) for call in calls}, {((), "1")})
         written = json.loads((self.out / sampler.OUTPUT).read_text(encoding="utf-8"))
         self.assertEqual(len(written["prs"] + written["issues"]), 6)
-        self.assertEqual(sorted(path.name for path in self.out.iterdir()), [sampler.OUTPUT, sampler.STATE])
+        self.assertEqual(sorted(path.name for path in self.out.iterdir()), sorted([sampler.OUTPUT, sampler.STATE, sampler.github_belts.OUTPUT]))
 
     def test_the_sampler_never_reads_or_passes_a_token(self):
         source = SAMPLER.read_text(encoding="utf-8")

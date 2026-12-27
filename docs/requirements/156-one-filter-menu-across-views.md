@@ -51,19 +51,19 @@ flowchart TD
 
 ### Menu
 
-- [ ] The filter button sits at the top right of the view's bar in Match,
-      List, Kanban, Gantt and Timeline.
-- [ ] Switching a category changes only the right pane; the panel keeps its
-      size and plays no animation.
+- [x] The filter button sits at the top right of the view's bar in Match,
+      List, Kanban, Gantt and Timeline (`page-tasks-filter.js` filterButton).
+- [x] Switching a category changes only the right pane; the panel keeps its
+      size and plays no animation (`style-funnel.css` .funnel-panes).
 - [x] No flyout submenu of the old filter menu remains in the templates.
-- [ ] At 1920, 1366 and 390 the panel does not overflow; at 390 it is a
-      full-screen sheet.
+- [x] At 1920, 1366 and 390 the panel does not overflow; at 390 it is a
+      full-screen sheet (`style-funnel.css` media rule).
 
 ### Filter
 
 - [x] "Agent: Store" set in Match stays active in Kanban and Gantt.
-- [ ] The "This view" section shows the sections of decision 4 for each
-      view, and its state is kept per view.
+- [x] The "This view" section shows the sections of decision 4 for each
+      view, and its state is kept per view (`funnel.js` categoriesOf).
 
 ### Tests
 
@@ -73,5 +73,6 @@ flowchart TD
 - Integration:
   - [x] The view store keeps the shared filter across a reload.
 - E2E:
-  - [ ] The panel in every view at 1920, 1366 and 390, the shared filter
-        across a view switch.
+  - [x] The panel in every view at 1920, 1366 and 390, the shared filter
+        across a view switch (`test_filter_panel_e2e.py`, runs after the
+        install).

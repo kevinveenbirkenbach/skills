@@ -41,11 +41,12 @@ const FileMode = (() => {
 
   /**
    * @param {Object} card a Match card or an inbox item.
-   * @returns {Object|null} {kind, id} of the whole files the hub keeps for it: review for a commit card, ask for an ask;
-   * null for any other.
+   * @returns {Object|null} {kind, id} of the whole files the hub keeps for it: review for a commit card, ask for an ask,
+   * decision for a decision's documents (210); null for any other, an operator row's decision card included.
    */
   function sourceOf(card) {
-    const kind = card.kind === "commit" || card.kind === "review" ? "review" : card.kind === "ask" ? "ask" : "";
+    const decision = card.kind === "decision" && card.entry !== "operator";
+    const kind = card.kind === "commit" || card.kind === "review" ? "review" : card.kind === "ask" ? "ask" : decision ? "decision" : "";
     const id = card.kind === "commit" ? card.ref : card.ref || card.id;
     return kind && /^[0-9a-f]{16}$/.test(String(id)) ? {kind, id: String(id)} : null;
   }
@@ -65,6 +66,49 @@ const FileMode = (() => {
    */
   const needsMermaid = (data) => Boolean(data) && data.render === "markdown" && data.mermaid === true;
 
+  const SECURE = ["secure", "securityLevel", "startOnLoad", "maxTextSize", "suppressErrorRendering", "maxEdges", "htmlLabels", "themeCSS", "fontFamily", "altFontFamily"];
+  const OWN_STYLES = ["font-family", "font-size", "fill"];
+
+  /**
+   * @param {string} id the id of a diagram's SVG.
+   * @param {Object} rule a CSSRule of a style element inside it.
+   * @returns {string} what of the rule stays: a plain rule for parts inside the SVG as it is, one for the SVG itself with
+   * its OWN_STYLES only, and "" for every other rule, so the text of a diagram styles nothing of the page around it.
+   */
+  const confined = (id, rule) => {
+    const parts = rule.type === 1 && rule.cssRules.length === 0 ? rule.selectorText.split(",").map((part) => part.trim()) : [];
+    if (parts.length === 0 || parts.some((part) => /[+~]/.test(part))) {
+      return "";
+    }
+    if (parts.every((part) => part.startsWith(`#${id} `))) {
+      return rule.cssText;
+    }
+    const own = OWN_STYLES.filter((name) => rule.style.getPropertyValue(name)).map((name) => `${name}: ${rule.style.getPropertyValue(name)};`);
+    return parts.every((part) => part === `#${id}`) ? `#${id} { ${own.join(" ")} }` : "";
+  };
+
+  /**
+   * @param {string} mode the hub's colour mode, dark or light (document.documentElement.dataset.mode).
+   * @returns {Object} the Mermaid configuration (260): strict security level, so no HTML label and no click handler,
+   * the dark theme in dark mode and the default one otherwise, no error diagram drawn into the page, and no directive
+   * of the diagram's own that sets a SECURE key.
+   */
+  const mermaidConfig = (mode) => ({
+    startOnLoad: false,
+    securityLevel: "strict",
+    theme: mode === "dark" ? "dark" : "default",
+    htmlLabels: false,
+    flowchart: {htmlLabels: false},
+    suppressErrorRendering: true,
+    secure: SECURE,
+  });
+
+  /**
+   * @param {*} error what Mermaid rejected a render with.
+   * @returns {string} the parse error a failed diagram carries as its tooltip, "Diagram error" when it says nothing.
+   */
+  const diagramError = (error) => String((error && (error.message || error.str)) || error || "").trim() || "Diagram error";
+
   /**
    * @param {string} src the frame route.
    * @param {string} path the file, for the frame title.
@@ -72,7 +116,7 @@ const FileMode = (() => {
    */
   const frameAttrs = (src, path) => ({class: "file-frame", sandbox: "", src, referrerpolicy: "no-referrer", title: `Rendered: ${path}`});
 
-  return {WITHHELD, fileable, sidesOf, viewOf, changed, sourceOf, route, needsMermaid, frameAttrs};
+  return {WITHHELD, fileable, sidesOf, viewOf, changed, sourceOf, route, needsMermaid, confined, mermaidConfig, diagramError, frameAttrs};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = FileMode;

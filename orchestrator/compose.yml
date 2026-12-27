@@ -13,21 +13,27 @@ services:
     read_only: true
     environment:
       TMPDIR: /scratch
+      MALLOC_ARENA_MAX: "2"
+      MALLOC_TRIM_THRESHOLD_: "131072"
       AGENTS_COUNCIL_ROOT: "${KVB_ORCHESTRATOR_COUNCIL:?written into .env by scripts/install.sh}"
       AGENTS_COUNCIL_CONFIG: "/queue-config/${KVB_ORCHESTRATOR_QUEUE_CONFIG_NAME:?written into .env by scripts/orchestrator.sh}"
+      KVB_OPERATOR_SCRIPTS_REPO: /operator-scripts
+      KVB_OPERATOR_SCRIPTS: /host-lib/kvb-operator-scripts
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
-    mem_limit: 2g
-    cpus: 4
+    mem_limit: 4g
+    memswap_limit: 4g
+    cpus: "${KVB_ORCHESTRATOR_CPUS:?written into .env by scripts/orchestrator.sh}"
     pids_limit: 256
     healthcheck:
       interval: 30s
-      timeout: 5s
+      timeout: 20s
       retries: 3
     ports:
       - "127.0.0.1:${KVB_ORCHESTRATOR_PORT:?set in .env}:8080"
+      - "127.0.0.1:${KVB_ORCHESTRATOR_PRINCIPAL_PORT:?set in .env}:8081"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     command:
@@ -37,6 +43,8 @@ services:
       - "8080"
       - --public-port
       - "${KVB_ORCHESTRATOR_PORT:?set in .env}"
+      - --principal-port
+      - "8081"
       - --council
       - "${KVB_ORCHESTRATOR_COUNCIL:?written into .env by scripts/install.sh}"
       - --pages
@@ -135,6 +143,19 @@ services:
         # the directory, not the file: queue.py config set replaces the file, and a file mount keeps showing the old inode
         source: "${KVB_ORCHESTRATOR_QUEUE_CONFIG:?written into .env by scripts/orchestrator.sh}"
         target: /queue-config
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: "${KVB_ORCHESTRATOR_OPERATOR_SCRIPTS:?written into .env by scripts/orchestrator.sh}"
+        target: /operator-scripts
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        # the parent, not the folder: it exists before the first install, and the install swaps the folder by rename, which a folder mount would not follow
+        source: /usr/local/lib
+        target: /host-lib
         read_only: true
         bind:
           create_host_path: false

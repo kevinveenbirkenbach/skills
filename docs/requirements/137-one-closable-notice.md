@@ -42,25 +42,25 @@ flowchart TD
 
 ### Notice
 
-- [ ] Every toast shows an X; clicking it closes only that notice; Esc
+- [x] Every toast shows an X; clicking it closes only that notice; Esc
       closes the newest.
-- [ ] Two identical "Release: 10 decisions: not signed" errors show one
+- [x] Two identical "Release: 10 decisions: not signed" errors show one
       notice with `×2`.
-- [ ] An error notice is still visible after 60 s; an info notice is gone
+- [x] An error notice is still visible after 60 s; an info notice is gone
       after 9 s.
-- [ ] With 2 or more notices, "Close all" closes every one.
+- [x] With 2 or more notices, "Close all" closes every one.
 
 ### One spot
 
-- [ ] Undo and timer toasts and docked speech bubbles render through
+- [x] Undo and timer toasts and docked speech bubbles render through
       `notice()`; no other close control remains for them.
-- [ ] One CSS block styles every notice; the old per-kind close styles are
+- [x] One CSS block styles every notice; the old per-kind close styles are
       gone.
 
 ### Tests
 
 - Unit:
-  - [ ] Duplicate merge, timeout by tone, close all, Esc.
+  - [x] Duplicate merge, timeout by tone, close all, Esc.
 - Integration:
   - n/a: page-only change, no server change.
 - E2E:

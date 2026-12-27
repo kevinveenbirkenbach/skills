@@ -60,7 +60,7 @@ flowchart TD
 ### Accept all
 
 - [x] Shift+D outside the release card does nothing.
-- [ ] Shift+D on the release card turns every listed decision that needs
+- [x] Shift+D on the release card turns every listed decision that needs
       approval to accept and sends no release request; the Release button
       stays enabled for the manual release.
 
@@ -71,5 +71,5 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [ ] A Match spec covers the arrows, the file switch, Tab and Shift+D
+  - [x] A Match spec covers the arrows, the file switch, Tab and Shift+D
         on the release card.

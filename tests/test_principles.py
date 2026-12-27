@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -297,6 +298,13 @@ class TestPrinciples(unittest.TestCase):
         outside.mkdir()
         self.assertEqual(self._run("--repo", str(outside), *LIMITS).returncode, 2)
         self.assertEqual(self._run("--repo", str(self.repo), *LIMITS, "--file", "missing.py").returncode, 2)
+
+
+class TestCalmed(unittest.TestCase):
+    def test_every_tool_runs_niced_on_the_queues_share_of_the_cpus(self):
+        done = principles.run([sys.executable, "-c", "import os; print(os.nice(0), len(os.sched_getaffinity(0)))"], REPO_ROOT)
+        total = len(os.sched_getaffinity(0))
+        self.assertEqual(done.stdout.split(), [str(min(19, os.nice(0) + principles.TOOL_NICE)), str(max(1, int(total * principles.CORE_SHARE)))])
 
 
 if __name__ == "__main__":

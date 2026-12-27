@@ -9,6 +9,7 @@ from pathlib import Path
 
 from .errors import Conflict, ToolError
 from .fields import decode
+from .keybindings import key_bindings, key_templates
 from .records import read_json, write_atomic
 from .settings import flag, section
 
@@ -17,12 +18,15 @@ CHANGE_LIMIT = 2 * VIEW_LIMIT + (1 << 10)
 VIEW = {
     "resources": {"hidden": [], "tokens": "interval", "panels": ["hardware", "tokens", "accounts"], "combinedHidden": [], "overview": True, "current": "hardware"},
     "burn": {"overlays": []},
-    "home": {"pins": [], "zoom": {}},
+    "home": {"pins": [], "zoom": {}, "bar": {}},
     "kanban": {"hidden": [], "board": "merged"},
     "legend": {"views": {}, "tiles": {}},
     "approval": {"mode": "direct"},
     "funnel": {"widgets": {}},
     "filter": {"query": ""},
+    "keys": {"bindings": {}, "templates": {}},
+    "harbour": {"sound": False},
+    "rows": {"views": {}},
 }
 APPROVAL_MODES = ("direct", "select")
 FUNNEL_SECTIONS = ("show", "legend", "columns")
@@ -30,7 +34,7 @@ FUNNEL_WIDGETS = 128
 FILTER_QUERY = 2000
 LEGEND_PANELS = (
     "agents/orbit", "agents/chord", "agents/swimlane", "artifacts/orbit", "artifacts/chord", "artifacts/swimlane",
-    "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined",
+    "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "resources-hardware", "resources-tokens", "resources-combined", "resources-thermal",
 )
 PIN_KEY = re.compile(r"[A-Za-z0-9:_./-]{1,32}:[A-Za-z0-9:_./-]{1,200}")
 VIEW_PATH = re.compile(r"[A-Za-z]{1,32}(?:\.[A-Za-z]{1,32})?")
@@ -40,12 +44,15 @@ IDS_LIMIT = 500
 TOKEN_MODES = ("interval", "accumulated")
 OVERLAYS = ("fix", "break", "tokens", "velocity", "security", "score")
 KANBAN_LAYERS = ("line", "jobs")
+ROW_VIEWS = ("lines", "split", "cards", "grouped", "columns", "timeline")
+ROW_BOX = re.compile(r"[a-z][a-z0-9-]{0,31}")
+ROW_BOXES = 64
 PINS_LIMIT = 64
 SPAN = (1, 12)
 ZOOM = (50, 200, 10)
 METRIC = "metric"
 CHARTS = ("hardware", "tokens", "combined")
-PANELS = (*CHARTS, "accounts", "usage", "github")
+PANELS = (*CHARTS, "thermal", "accounts", "usage", "github")
 SHOWN_LIMIT = 100
 FNV_PRIME = 0x01000193
 FNV_SEEDS = (0x811C9DC5, 0x01000193)
@@ -233,6 +240,19 @@ def board_choice(value: object) -> str:
     return value
 
 
+def row_views(value: object) -> dict[str, str]:
+    """Returns:
+        rows.views: the view each box of rows shows, keyed by the box, such
+        as the Stream sub-view all or audit. A view outside ROW_VIEWS, as a
+        newer or older hub may have stored one, reads as the first of them,
+        Lines; more than ROW_BOXES boxes, a malformed box name or a view
+        that is no text raises ToolError.
+    """
+    if not isinstance(value, dict) or len(value) > ROW_BOXES or not all(isinstance(key, str) and ROW_BOX.fullmatch(key) and isinstance(view, str) for key, view in value.items()):
+        raise ToolError(f"rows.views must map at most {ROW_BOXES} boxes, named by 1 to 32 characters from a-z, 0-9 and -, to one of {', '.join(ROW_VIEWS)}")
+    return {key: view if view in ROW_VIEWS else ROW_VIEWS[0] for key, view in value.items()}
+
+
 def valid_view(raw: object) -> dict:
     """Args:
         raw: the whole view document as the page sent it.
@@ -240,8 +260,8 @@ def valid_view(raw: object) -> dict:
     Returns:
         The document with every key of VIEW and nothing else; any other
         key, a missing one or a malformed value raises ToolError. The
-        legend state, funnel state and zoom of a tile whose pin left Home are
-        dropped.
+        legend state, funnel state, zoom and title bar of a tile whose pin
+        left Home are dropped.
     """
     data = section(raw, "view", tuple(VIEW))
     resources = section(data["resources"], "resources", tuple(VIEW["resources"]))
@@ -252,6 +272,9 @@ def valid_view(raw: object) -> dict:
     approval = section(data["approval"], "approval", tuple(VIEW["approval"]))
     funnel = section(data["funnel"], "funnel", tuple(VIEW["funnel"]))
     shared = section(data["filter"], "filter", tuple(VIEW["filter"]))
+    bound = section(data["keys"], "keys", tuple(VIEW["keys"]))
+    harbour = section(data["harbour"], "harbour", tuple(VIEW["harbour"]))
+    rows = section(data["rows"], "rows", tuple(VIEW["rows"]))
     if not isinstance(resources["tokens"], str) or resources["tokens"] not in TOKEN_MODES:
         raise ToolError(f"resources.tokens must be one of {', '.join(TOKEN_MODES)}")
     if not isinstance(resources["current"], str) or resources["current"] not in PANELS:
@@ -261,6 +284,7 @@ def valid_view(raw: object) -> dict:
     pinned = pins(home["pins"])
     keys = {f"{pin['kind']}:{pin['id']}" for pin in pinned}
     tiles = legend_flags(legend["tiles"], "legend.tiles", PIN_KEY.fullmatch, "pin keys kind:id")
+    bars = legend_flags(home["bar"], "home.bar", PIN_KEY.fullmatch, "pin keys kind:id")
     return {
         "resources": {
             "hidden": series_ids(resources["hidden"], "resources.hidden"),
@@ -271,7 +295,7 @@ def valid_view(raw: object) -> dict:
             "current": resources["current"],
         },
         "burn": {"overlays": members(burn["overlays"], "burn.overlays", "metrics", OVERLAYS)},
-        "home": {"pins": pinned, "zoom": {key: zoom for key, zoom in zooms(home["zoom"]).items() if key in keys}},
+        "home": {"pins": pinned, "zoom": {key: zoom for key, zoom in zooms(home["zoom"]).items() if key in keys}, "bar": {key: True for key, shown in bars.items() if shown and key in keys}},
         "kanban": {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS), "board": board_choice(kanban["board"])},
         "legend": {
             "views": legend_flags(legend["views"], "legend.views", LEGEND_PANELS.__contains__, f"panels of {', '.join(LEGEND_PANELS)}"),
@@ -280,6 +304,9 @@ def valid_view(raw: object) -> dict:
         "approval": {"mode": approval["mode"]},
         "funnel": {"widgets": {key: sections for key, sections in funnel_widgets(funnel["widgets"]).items() if ":" not in key or key in keys}},
         "filter": {"query": filter_query(shared["query"])},
+        "keys": {"bindings": key_bindings(bound["bindings"]), "templates": key_templates(bound["templates"])},
+        "harbour": {"sound": flag(harbour["sound"], "harbour.sound")},
+        "rows": {"views": row_views(rows["views"])},
     }
 
 

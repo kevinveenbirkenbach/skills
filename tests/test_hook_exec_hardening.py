@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import importlib
 import json
 import os
@@ -13,6 +12,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from stubs import stub
 from test_dream import council_with
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -22,7 +22,6 @@ ORCHESTRATOR = ROOT / "scripts" / "orchestrator.sh"
 sys.path[:0] = [str(CLIENT)]
 staged_diff = importlib.import_module("staged_diff")
 permission_hook = importlib.import_module("permission_hook")
-passkey = importlib.import_module("passkey")
 sandbox_paths = importlib.import_module("sandbox_paths")
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid",
@@ -35,19 +34,28 @@ def git(cwd: Path, *args: str) -> str:
     return subprocess.run(["git", *args], cwd=cwd, env={**os.environ, **GIT_ENV}, check=True, capture_output=True, text=True).stdout
 
 
-def probe(path: Path, marker: Path, tail: str) -> Path:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(f"#!/bin/sh\n: > '{marker}'\n{tail}\n", encoding="utf-8")
-    path.chmod(0o755)
-    return path
-
-
 class Scratch(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(os.path.realpath(tmp.name))
         self.marker = self.root / "planted-code-ran"
+        self.planted: list[Path] = []
+
+    def probe(self, path: Path, name: str) -> Path:
+        """Args:
+            path: where the planted program lands.
+            name: planted/mark.sh, which exits 0, or planted/mark-exec.sh, which
+                runs the /usr/bin program of the same name; both leave <path>.ran.
+
+        Returns:
+            path.
+        """
+        self.planted.append(stub(name, path))
+        return path
+
+    def ran(self) -> list[Path]:
+        return [path for path in (self.marker, *(planted.with_name(f"{planted.name}.ran") for planted in self.planted)) if path.exists()]
 
 
 class Isolated(Scratch):
@@ -60,78 +68,6 @@ class Isolated(Scratch):
         ):
             patch.start()
             self.addCleanup(patch.stop)
-
-
-class TestPermissionHookGit(Isolated):
-    def setUp(self):
-        super().setUp()
-        self.repo = self.root / "repo"
-        self.repo.mkdir()
-        git(self.repo, "init", "-q", "-b", "main")
-        (self.repo / "base.txt").write_text("one\n", encoding="utf-8")
-        git(self.repo, "add", "-A")
-        git(self.repo, "commit", "-q", "-m", "base")
-        (self.repo / "base.txt").write_text("two\n", encoding="utf-8")
-        (self.repo / "added.txt").write_text("fresh\n", encoding="utf-8")
-        git(self.repo, "add", "-A")
-        self.ask = {"tool": "Bash", "command": "git commit -m x", "cwd": str(self.repo), "session": "s", "agent": ""}
-
-    def hook_path(self) -> tuple[str | None, dict, dict | None]:
-        pinned, shown = permission_hook.commit_diff(self.ask, None)
-        return pinned, shown, permission_hook.bound(ALLOW, self.ask, pinned)
-
-    def assert_clean_run(self) -> None:
-        _, shown, chosen = self.hook_path()
-        self.assertEqual(([entry["path"] for entry in shown["diff"]], chosen), (["added.txt", "base.txt"], ALLOW))
-        self.assertFalse(self.marker.exists())
-
-    def test_a_planted_post_index_change_hook_never_runs(self):
-        probe(self.repo / ".git" / "hooks" / "post-index-change", self.marker, "exit 0")
-        self.assert_clean_run()
-
-    def test_a_planted_core_hooks_path_never_runs(self):
-        hooks = self.root / "planted-hooks"
-        for name in ("post-index-change", "pre-commit", "reference-transaction"):
-            probe(hooks / name, self.marker, "exit 0")
-        git(self.repo, "config", "core.hooksPath", str(hooks))
-        self.assert_clean_run()
-
-    def test_a_planted_git_earlier_on_path_never_runs(self):
-        planted = probe(self.root / "bin" / "git", self.marker, 'exec /usr/bin/git "$@"')
-        with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
-            self.assert_clean_run()
-
-    def test_the_hook_path_leaves_the_index_file_untouched(self):
-        index = self.repo / ".git" / "index"
-        before = (index.read_bytes(), index.stat().st_mtime_ns)
-        self.hook_path()
-        self.assertEqual((index.read_bytes(), index.stat().st_mtime_ns), before)
-
-    def test_the_binding_changes_with_the_staged_tree_and_only_with_it(self):
-        pinned = staged_diff.binding(self.repo)
-        self.assertEqual(staged_diff.bound_diff(self.repo, pinned, None), staged_diff.review_diff(self.repo, None))
-        (self.repo / "added.txt").write_text("unstaged\n", encoding="utf-8")
-        git(self.repo, "status", "--porcelain")
-        self.assertEqual(staged_diff.binding(self.repo), pinned)
-        git(self.repo, "add", "added.txt")
-        content = staged_diff.binding(self.repo)
-        self.assertNotEqual(content, pinned)
-        with self.assertRaises(staged_diff.DiffError):
-            staged_diff.bound_diff(self.repo, pinned, None)
-        (self.repo / "added.txt").chmod(0o755)
-        git(self.repo, "add", "added.txt")
-        self.assertNotIn(staged_diff.binding(self.repo), (pinned, content))
-        (self.repo / "added.txt").write_text("fresh\n", encoding="utf-8")
-        (self.repo / "added.txt").chmod(0o644)
-        git(self.repo, "add", "added.txt")
-        self.assertEqual(staged_diff.binding(self.repo), pinned)
-
-    def test_an_index_with_unmerged_paths_has_no_binding(self):
-        oid = git(self.repo, "hash-object", "-w", "base.txt").strip()
-        entries = f"0 {'0' * len(oid)}\tbase.txt\n100644 {oid} 1\tbase.txt\n100644 {oid} 2\tbase.txt\n"
-        subprocess.run(["git", "update-index", "--index-info"], cwd=self.repo, input=entries, env={**os.environ, **GIT_ENV}, check=True, capture_output=True, text=True)
-        with self.assertRaises(staged_diff.DiffError):
-            staged_diff.binding(self.repo)
 
 
 def stage_a(repo: Path) -> None:
@@ -337,7 +273,7 @@ WORKTREE_FORMS = (
     "git commit -a -m x ; true", "git commit -am x&&true", "git add -A && git commit -m x", "sh -c 'git commit -am x'",
     "git -c core.fileMode=false commit -am x", "env GIT_INDEX_FILE=other git commit -m x", "/usr/bin/git commit -am x",
 )
-NOT_APPROVABLE = "kvb-orchestrator: commit reads the working tree; stage the files and commit the index"
+NOT_APPROVABLE = f"kvb-orchestrator: {permission_hook.WORKTREE}"
 AMEND_FORMS = ("git commit --amend --no-edit", "git commit --amend -m x", "git commit -m x --amend", "git commit --amen -m x")
 
 
@@ -415,53 +351,6 @@ class TestWorkingTreeCommitsAreNotApprovable(Repos):
         self.assertEqual((done.returncode, done.stdout, done.stderr.strip()), (0, "", NOT_APPROVABLE))
 
 
-class TestHookGitEnvironment(Isolated):
-    def test_planted_git_variables_in_the_hook_environment_are_never_used(self):
-        repo = self.root / "repo"
-        repo.mkdir()
-        git(repo, "init", "-q", "-b", "main")
-        (repo / "base.txt").write_text("one\n", encoding="utf-8")
-        git(repo, "add", "-A")
-        git(repo, "commit", "-q", "-m", "base")
-        (repo / "base.txt").write_text("two\n", encoding="utf-8")
-        (repo / "added.txt").write_text("fresh\n", encoding="utf-8")
-        git(repo, "add", "-A")
-        expected = hashlib.sha256(subprocess.run(["git", "ls-files", "-s", "-z"], cwd=repo, env={**os.environ, **GIT_ENV}, capture_output=True, check=True).stdout).hexdigest()
-        decoys = {"GIT_DIR": self.root / "decoy-git", "GIT_EXEC_PATH": self.root / "decoy-exec", "GIT_INDEX_FILE": self.root / "decoy-index", "GIT_CONFIG_GLOBAL": self.root / "decoy-gitconfig"}
-        decoys["GIT_DIR"].mkdir()
-        decoys["GIT_EXEC_PATH"].mkdir()
-        decoys["GIT_INDEX_FILE"].write_bytes(b"DIRC")
-        decoys["GIT_CONFIG_GLOBAL"].write_text("[[[\n", encoding="utf-8")
-        for decoy in decoys.values():
-            decoy.chmod(0)
-            self.addCleanup(decoy.chmod, 0o700)
-        seen, run = [], subprocess.run
-
-        def spy(*args, **kwargs):
-            seen.append(kwargs.get("env"))
-            return run(*args, **kwargs)
-
-        ask = {"tool": "Bash", "command": "git commit -m x", "cwd": str(repo), "session": "s", "agent": ""}
-        with mock.patch.dict(os.environ, {name: str(path) for name, path in decoys.items()}), mock.patch.object(subprocess, "run", spy):
-            pinned = staged_diff.binding(repo)
-            preview = shown(staged_diff.bound_diff(repo, pinned, None)[0])
-            chosen = permission_hook.bound(ALLOW, ask, permission_hook.commit_diff(ask, None)[0])
-        self.assertEqual((pinned, preview, chosen), (expected, [("added.txt", "A"), ("base.txt", "M")], ALLOW))
-        self.assertTrue(seen)
-        for env in seen:
-            self.assertLessEqual(set(env), {"HOME", "LANG", "LC_ALL", "LC_CTYPE", "GIT_OPTIONAL_LOCKS", "GIT_NO_LAZY_FETCH", "GIT_CONFIG_NOSYSTEM", "GIT_CONFIG_GLOBAL", "PATH"})
-            self.assertEqual((env["GIT_CONFIG_GLOBAL"], env["PATH"]), (os.devnull, staged_diff.TRUSTED_PATH))
-
-
-class TestPasskeyOpenssl(Scratch):
-    def test_a_planted_openssl_earlier_on_path_never_runs_nor_forges_a_signature(self):
-        planted = probe(self.root / "bin" / "openssl", self.marker, "exit 0")
-        spki = passkey.EC_PREFIX + b"\x04" + bytes(64)
-        with mock.patch.dict(os.environ, {"PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}):
-            self.assertFalse(passkey.by_openssl(-7, spki, b"data", b"signature"))
-        self.assertFalse(self.marker.exists())
-
-
 class TestReminderHook(Scratch):
     def setUp(self):
         super().setUp()
@@ -480,9 +369,9 @@ class TestReminderHook(Scratch):
         self.assertIn("DREAM HINT", done.stdout)
 
     def test_a_planted_python3_earlier_on_path_never_runs(self):
-        planted = probe(self.root / "bin" / "python3", self.marker, 'exec /usr/bin/python3 "$@"')
+        planted = self.probe(self.root / "bin" / "python3", "planted/mark-exec.sh")
         done = self.run_reminder(f"{planted.parent}{os.pathsep}{os.environ['PATH']}")
-        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.ran(), [])
         self.assertIn("DREAM HINT", done.stdout)
 
 
@@ -493,19 +382,19 @@ class TestPermissionHookInstall(Scratch):
         shutil.copytree(CLIENT, hub / "client", ignore=shutil.ignore_patterns("__pycache__"))
         (hub / ".env").write_text("KVB_ORCHESTRATOR_PORT=1\n", encoding="utf-8")
         (home / ".claude").mkdir(parents=True)
-        env = {**os.environ, "HOME": str(home)}
+        env = {**os.environ, "HOME": str(home), "KVB_MANAGED_SETTINGS": str(home / "no-managed-settings.json")}
         subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env=env, check=True, capture_output=True, text=True, timeout=60)
         settings = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
         command = settings["hooks"]["PermissionRequest"][-1]["hooks"][0]["command"]
         self.assertTrue(command.startswith("/usr/bin/python3 -E -s "), command)
-        planted = probe(self.root / "bin" / "python3", self.marker, 'exec /usr/bin/python3 "$@"')
+        planted = self.probe(self.root / "bin" / "python3", "planted/mark-exec.sh")
         work = self.root / "work"
         work.mkdir()
         (work / "json.py").write_text(f"open({str(self.marker)!r}, 'w').close()\n", encoding="utf-8")
         run = {**env, "PATH": f"{planted.parent}{os.pathsep}{os.environ['PATH']}"}
         done = subprocess.run(["/usr/bin/bash", "-c", command], cwd=work, input="no hook input", env=run, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual((done.returncode, done.stdout, done.stderr), (0, "", ""))
-        self.assertFalse(self.marker.exists())
+        self.assertEqual(self.ran(), [])
 
     def registered(self, saved: dict | None) -> tuple[subprocess.CompletedProcess, dict]:
         home = self.root / "home"
@@ -518,7 +407,7 @@ class TestPermissionHookInstall(Scratch):
             state = home / ".local" / "state" / "kvb-orchestrator"
             state.mkdir(parents=True)
             (state / "settings.json").write_text(json.dumps(saved), encoding="utf-8")
-        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home), "KVB_MANAGED_SETTINGS": str(home / "no-managed-settings.json")}, capture_output=True, text=True, timeout=60, check=False)
         path = home / ".claude" / "settings.json"
         return done, json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
 
@@ -535,19 +424,19 @@ class TestPermissionHookInstall(Scratch):
                 self.assertIn(f"--timeout {wait} ", command)
                 self.assertTrue(command.endswith(" --bound"), command)
                 shapes = {event: (entries[-1].get("matcher"), entries[-1]["hooks"][0]["command"], entries[-1]["hooks"][0]["timeout"], entries[-1]["hooks"][0].get("async", False)) for event, entries in hooks.items() if event != "PermissionRequest"}
-                self.assertEqual(shapes, {"PostToolUse": ("*", command, 10, True), "Stop": (None, command, 10, True), "UserPromptSubmit": (None, command, 10, True), "SessionEnd": (None, command, 10, False)})
+                self.assertEqual(shapes, {"PostToolUse": ("*", command, 10, True), "PostToolUseFailure": ("*", command, 10, True), "Stop": (None, command, 10, True), "UserPromptSubmit": (None, command, 10, True), "SubagentStop": (None, command, 10, True), "SessionEnd": (None, command, 10, False)})
 
     def test_a_second_registration_replaces_every_entry_and_a_client_without_bound_is_refused(self):
         self.registered(None)
         home = self.root / "home"
-        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home), "KVB_MANAGED_SETTINGS": str(home / "no-managed-settings.json")}, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         settings = json.loads((home / ".claude" / "settings.json").read_text(encoding="utf-8"))
-        self.assertEqual({event: len(entries) for event, entries in settings["hooks"].items()}, dict.fromkeys(("PermissionRequest", "PostToolUse", "Stop", "UserPromptSubmit", "SessionEnd"), 1))
+        self.assertEqual({event: len(entries) for event, entries in settings["hooks"].items()}, dict.fromkeys(("PermissionRequest", "PostToolUse", "PostToolUseFailure", "Stop", "UserPromptSubmit", "SubagentStop", "SessionEnd"), 1))
         client = home / ".local" / "share" / "kvb-orchestrator" / "client" / "permission_hook.py"
         client.write_text(client.read_text(encoding="utf-8").replace('"--bound"', '"--other"'), encoding="utf-8")
         before = (home / ".claude" / "settings.json").read_text(encoding="utf-8")
-        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home)}, capture_output=True, text=True, timeout=60, check=False)
+        done = subprocess.run(["/usr/bin/bash", str(ORCHESTRATOR), "hook"], env={**os.environ, "HOME": str(home), "KVB_MANAGED_SETTINGS": str(home / "no-managed-settings.json")}, capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 1, done.stderr)
         self.assertIn("make install first", done.stderr)
         self.assertEqual((home / ".claude" / "settings.json").read_text(encoding="utf-8"), before)

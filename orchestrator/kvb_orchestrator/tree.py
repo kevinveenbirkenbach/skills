@@ -9,7 +9,7 @@ from pathlib import Path
 from .council import agent
 from .records import iso_epoch
 from .register import ENDED, status_of
-from .signed import signing
+from .signed import pruning, signing
 
 LABEL_PARTS = 3
 FLOW_LIMIT = 16
@@ -18,8 +18,9 @@ FLOW_SOURCE = re.compile(r"[a-z][a-z0-9-]{0,31}")
 INVALID = "invalid"
 # renaming it silently stops the tree timer: kvb-orchestrator-tree.service tests this file's age
 TREE_HEARTBEAT = "tree-heartbeat"
-GC_SKILL = "kvb-git-gc"
+GC_SKILL = "kvb-pkgmgr-gc"
 GC_COMPOSE_DOWN = ("docker", "compose", "-p", "{project}", "down", "-v", "--remove-orphans")
+GC_VOLUMES = "volumes:"
 LOCAL_PLAN = "local-plan.json"
 
 
@@ -85,7 +86,7 @@ def kept_by(planned: dict | None, tip: str, upstream_of: str, stale: str) -> str
 
     Returns:
         Why the hub offers no delete: a stale dry run, or from that dry run
-        what keeps the branch (signing.local_keeps, the predicate the host
+        what keeps the branch (pruning.local_keeps, the predicate the host
         runner refuses by, then the local upstream), or that it has not
         planned this tip yet; "" when it deletes exactly the local branch at
         this tip.
@@ -94,7 +95,7 @@ def kept_by(planned: dict | None, tip: str, upstream_of: str, stale: str) -> str
         return f"pkgmgr branch cleanup --local plan stale: {stale}; use branch gc ({GC_SKILL}, pkgmgr gc)"
     if planned is None or planned.get("local_sha") != tip:
         return f"no pkgmgr branch cleanup --local dry run of {tip[:12]} yet: the tree timer writes {LOCAL_PLAN} within a minute"
-    keeps = signing.local_keeps(planned) or (f"kept: local upstream of {upstream_of}" if upstream_of else "")
+    keeps = pruning.local_keeps(planned) or (f"kept: local upstream of {upstream_of}" if upstream_of else "")
     return f"pkgmgr branch cleanup --local keeps it: {keeps}; use branch gc ({GC_SKILL}, pkgmgr gc)" if keeps else ""
 
 
@@ -117,6 +118,27 @@ def local_upstreams(items: list[dict]) -> dict[str, str]:
     return found
 
 
+def gc_lines(item: dict) -> list[str]:
+    """Returns:
+        What branch gc would do instead of the cleanup for an item with a
+        worktree.
+    """
+    lines = [held_by(item["worktree"]), f"branch gc would remove the worktree {item['worktree']} and the local branch {item['branch']}"]
+    for name in item["compose_projects"]:
+        emptied = f"{GC_VOLUMES}{name}" in item["actions"]
+        down = " ".join(part for part in GC_COMPOSE_DOWN if emptied or part != "-v").format(project=name)
+        lines.append(f"branch gc would run {down}, which {'deletes' if emptied else 'keeps'} the volumes of {name}")
+    return lines + [f"branch gc would remove the image {name}" for name in item["images"]]
+
+
+def action_line(item: dict, action: str) -> str:
+    if action == "local-branch":
+        return f"deletes the local branch {item['branch']}"
+    if action.startswith("remote"):
+        return f"stays: {action} (local only; the host refuses a plan that deletes it)"
+    return action
+
+
 def dry_run(item: dict, kept: str) -> list[str]:
     """Args:
         item: one tree item.
@@ -129,30 +151,18 @@ def dry_run(item: dict, kept: str) -> list[str]:
         remote branch stays, the runner refuses a plan that deletes one. A
         branch held by a worktree it skips, and one the `--local` dry run
         keeps or has not planned it does not delete; their lines name what
-        branch gc would do instead, its `docker compose down -v` deleting
-        the stack's volumes.
+        branch gc would do instead, and whether its `docker compose down`
+        deletes the stack's volumes: only when the plan names them with
+        GC_VOLUMES.
     """
     tip = (item["local_sha"] or item["head"] or "")[:12]
     merged = f", merged by {item['merged_by']}" if item["merged_by"] else ""
     lines = [f"{item['branch']} @ {tip}: {item['state']}{merged}"]
     if item["worktree"]:
-        lines.append(held_by(item["worktree"]))
-        lines.append(f"branch gc would remove the worktree {item['worktree']} and the local branch {item['branch']}")
-        lines += [f"branch gc would run {' '.join(GC_COMPOSE_DOWN).format(project=name)}, which deletes the volumes of {name}" for name in item["compose_projects"]]
-        lines += [f"branch gc would remove the image {name}" for name in item["images"]]
-        return lines
+        return lines + gc_lines(item)
     if kept:
-        lines.append(kept)
-        lines += [f"branch gc would delete the local branch {item['branch']}" if action == "local-branch" else f"branch gc would delete {action}" for action in item["actions"]]
-        return lines
-    for action in item["actions"]:
-        if action == "local-branch":
-            lines.append(f"deletes the local branch {item['branch']}")
-        elif action.startswith("remote"):
-            lines.append(f"stays: {action} (local only; the host refuses a plan that deletes it)")
-        else:
-            lines.append(action)
-    return lines
+        return [*lines, kept, *(f"branch gc would delete the local branch {item['branch']}" if action == "local-branch" else f"branch gc would delete {action}" for action in item["actions"])]
+    return lines + [action_line(item, action) for action in item["actions"]]
 
 
 def branch(item: dict, path: str, default: object, planned: dict | None, upstream_of: str, stale: str) -> dict:
@@ -173,7 +183,7 @@ def branch(item: dict, path: str, default: object, planned: dict | None, upstrea
     return {
         "held": held,
         "kept": kept,
-        "token_free": signing.token_free(planned, default) if candidate and planned is not None else False,
+        "token_free": pruning.token_free(planned, default) if candidate and planned is not None else False,
         "name": item["branch"],
         "head": head,
         "upstream": item["upstream"] or "",
@@ -183,6 +193,7 @@ def branch(item: dict, path: str, default: object, planned: dict | None, upstrea
         "state": item["state"],
         "merged_by": item["merged_by"],
         "merged_into": item["merged_into"],
+        "upstream_merged": item.get("upstream_merged") if isinstance(item.get("upstream_merged"), bool) else None,
         "skip": item["skip"],
         "reason": item["reason"],
         "plan": dry_run(item, kept),
@@ -252,6 +263,15 @@ def read_tree(path: Path) -> dict:
 
 def inside(path: str, folder: str) -> bool:
     return path == folder or path.startswith(f"{folder.rstrip('/')}/")
+
+
+def prefixes(path: str) -> set[str]:
+    """Returns:
+        path and every folder above it, without a trailing slash: path lies
+        inside() a folder when the folder, stripped of trailing slashes, is
+        one of them.
+    """
+    return {path, *(path[:at] for at, char in enumerate(path) if char == "/")}
 
 
 def owns(row: dict, path: str, name: str) -> bool:

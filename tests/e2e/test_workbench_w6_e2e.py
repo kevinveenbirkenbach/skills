@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from collections.abc import Callable
@@ -17,7 +18,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import iso
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/workbench-w6-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "workbench-w6-shots")))
 CUE = "e2e-bubbles"
 FIRST = "Disk almost full on the build host, the gate waits for space now"
 SECOND = "Gate green for the merge"
@@ -28,9 +29,8 @@ LONG = (
 READING = max(1.5, len(FIRST.split()) * 60 / 180)
 EARLY = 0.1
 LATE = 2.0
-VIEWS = {1920: "agents/orbit", 1366: "stream/radio", 390: "agents/hierarchy"}
+VIEWS = {1920: "agents/orbit", 1366: "radio", 390: "agents/hierarchy"}
 SECOND_FROM = {1920: "Skills", 1366: "Skills", 390: "Docs"}
-SECOND_ANCHORED = {1920: True, 1366: True, 390: False}
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 FADE_MS = 400
 FADE_SLACK = 50
@@ -49,30 +49,26 @@ READ = """
   const layer = document.getElementById("bubbles");
   const live = () => all(".speech-bubble:not(.leaving)", layer);
   const speaking = () => live().find((node) => node.dataset.state === "speaking") || null;
-  const waiting = () => live().find((node) => node.dataset.state === "waiting") || null;
-  const visible = (box) => box.width > 0 && box.height > 0 && box.right > 0 && box.bottom > 0 && box.left < innerWidth && box.top < innerHeight;
-  const face = (who) => [...document.querySelectorAll(`[data-face="${CSS.escape(who)}"]:not(#bubbles *)`)].map((node) => node.getBoundingClientRect()).find(visible) || null;
+  const faces = () => all(".orbit-face:not(.leaving)", layer);
+  const ringed = () => faces().filter((node) => node.dataset.front !== "true").map((node) => node.dataset.who);
   const read = (node) => {
     if (!node) {
       return null;
     }
     const style = getComputedStyle(node);
     const box = node.getBoundingClientRect();
-    const scale = new DOMMatrix(style.transform).a;
-    const anchor = face(node.dataset.who);
+    const lead = faces().find((face) => face.dataset.front === "true" && face.dataset.who === node.dataset.who);
+    const anchor = lead ? lead.getBoundingClientRect() : null;
     return {
-      who: node.dataset.who, scale: Number(node.dataset.scale), state: node.dataset.state, words: Number(node.dataset.words), text: text(node.querySelector(".bubble-words")),
-      anchored: node.parentElement === layer, rendered: Math.round(scale * 100) / 100, transition: style.transitionProperty, font: getComputedStyle(node.querySelector(".bubble-words") || node).fontFamily,
-      box: {left: box.left, top: box.top, right: box.right, bottom: box.bottom},
-      aim: {tip: (box.left + box.right) / 2 + (parseFloat(node.style.getPropertyValue("--tail")) || 0) * scale, bottom: box.bottom, height: box.bottom - box.top,
-        mid: anchor ? anchor.left + anchor.width / 2 : null, top: anchor ? anchor.top : null},
-      bar: node.parentElement.classList.contains("bubble-bar"),
+      who: node.dataset.who, state: node.dataset.state, words: Number(node.dataset.words), text: text(node.querySelector(".bubble-words")),
+      anchored: node.dataset.anchored === "true", transition: style.transitionProperty, font: getComputedStyle(node.querySelector(".bubble-words") || node).fontFamily,
+      box: {left: box.left, top: box.top, right: box.right, bottom: box.bottom}, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+      aim: {tip: box.left + (parseFloat(node.style.getPropertyValue("--tail")) || 0), top: box.top - 10, mid: anchor ? anchor.left + anchor.width / 2 : null, bottom: anchor ? anchor.bottom : null},
     };
   };
   const frame = () => {
     const css = getComputedStyle(layer);
-    const bar = layer.querySelector(".bubble-bar").getBoundingClientRect();
-    return {position: css.position, events: css.pointerEvents, bar: Math.round(innerHeight - bar.bottom)};
+    return {position: css.position, events: css.pointerEvents, bar: Boolean(layer.querySelector(".bubble-bar"))};
   };
   const cue = (word) => fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: word, voice: ""}), cache: "no-store"});
 """
@@ -108,18 +104,14 @@ BUBBLES_ON = """(async () => {@HELPERS@@READ@
       });
     }
   }).observe(layer, {subtree: true, childList: true, attributes: true, attributeFilter: ["class", "data-state", "data-words", "data-read"]});
-  const speaker = [...document.querySelectorAll('[data-face="@FACE@"]')].find((node) => node.getClientRects().length > 0);
-  if (speaker && !visible(speaker.getBoundingClientRect())) {
-    speaker.scrollIntoView({block: "center", inline: "center"});
-  }
   toggle.click();
   const on = Boolean(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000));
   await cue("@CUE@");
-  if (!(await until(() => speaking() && waiting(), 25000))) {
-    return {before, on, error: "no pair of bubbles", bubbles: live().map(read), toasts: all("#toasts .toast").map(text)};
+  if (!(await until(() => speaking() && ringed().length, 25000))) {
+    return {before, on, error: "no speaker with a waiting agent in the ring", bubbles: live().map(read), ring: ringed(), toasts: all("#toasts .toast").map(text)};
   }
   await sleep(400);
-  return {before, on, first: read(speaking()), second: read(waiting()), layer: frame()};
+  return {before, on, first: read(speaking()), bubbles: live().length, ring: ringed(), layer: frame()};
 })()"""
 BUBBLES_GROW = """(async () => {@HELPERS@@READ@
   const log = window.e2eBubbleLog || [];
@@ -146,8 +138,8 @@ BUBBLES_GROW = """(async () => {@HELPERS@@READ@
 })()"""
 BUBBLES_DONE = """(async () => {@HELPERS@@READ@
   const cleared = Boolean(await until(() => !layer.querySelector(".speech-bubble"), 10000));
-  const faces = [...document.fonts].filter((face) => face.family.replace(/["']/g, "") === "Comic Neue").map((face) => face.status);
-  return {cleared, faces, hidden: layer.hidden, violations: window.e2eViolations || null};
+  const fonts = [...document.fonts].filter((face) => face.family.replace(/["']/g, "") === "Comic Neue").map((face) => face.status);
+  return {cleared, faces: fonts, hidden: layer.hidden, violations: window.e2eViolations || null};
 })()"""
 BUBBLES_LONG = """(async () => {@HELPERS@@READ@
   await cue("@CUE@-long");
@@ -189,20 +181,14 @@ BUBBLES_3D = """(async () => {@HELPERS@@READ@
   const scene = (window.e2eGraphs || []).at(-1);
   const track = async () => {
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-    const node = speaking();
-    const found = read(node);
-    const entry = scene.graphData().nodes.find((item) => item.id === node.dataset.who);
-    const box = document.querySelector("#main .graph3d").getBoundingClientRect();
-    const at = entry ? scene.graph2ScreenCoords(entry.x, entry.y, entry.z) : null;
-    return {...found, projected: at ? {x: box.left + at.x, y: box.top + at.y} : null};
+    return read(speaking());
   };
   const first = await track();
   const camera = scene.cameraPosition();
   scene.cameraPosition({x: camera.z, y: camera.y, z: -camera.x});
   await sleep(300);
   const later = await track();
-  const graph = document.querySelector("#main .graph3d").getBoundingClientRect();
-  return {canvas, first, later, graph: {left: graph.left, top: graph.top, right: graph.right, bottom: graph.bottom}, mode: text(document.querySelector("#main .space-note"))};
+  return {canvas, first, later, mode: text(document.querySelector("#main .space-note"))};
 })()"""
 BUBBLES_KEPT = """(async () => {@HELPERS@@READ@@UNLABELLED@
   await sleep(300);
@@ -219,10 +205,6 @@ SWITCHED = {"kept": ["true", False, "Speech bubbles · B", "Speech bubbles"], "c
 
 def probe(template: str, cue: str = CUE) -> str:
     return template.replace("@HELPERS@", base.HELPERS).replace("@READ@", READ).replace("@UNLABELLED@", base.UNLABELLED).replace("@CUE@", cue).replace("@FADE@", str(FADE_MS))
-
-
-def spoken(cue: str, face: str) -> str:
-    return probe(BUBBLES_ON, cue).replace("@FACE@", face)
 
 
 def quiet(found: dict) -> dict:
@@ -279,7 +261,7 @@ class TestWorkbenchBubbles(HubCase):
             cue = f"{CUE}-docs" if SECOND_FROM[width] == "Docs" else CUE
             shot = str(OUT / f"{browser}-{width}-bubbles")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "wait": 1200, "probe": spoken(cue, self.keys["Stage"]), "shot": f"{shot}-pair.png", "media": media},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "wait": 1200, "probe": probe(BUBBLES_ON, cue), "shot": f"{shot}-pair.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_GROW), "shot": f"{shot}-grown.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
             ]
@@ -290,18 +272,18 @@ class TestWorkbenchBubbles(HubCase):
             steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#{view}", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": f"{shot}-off.png", "media": media})
             if width == 1366:
                 steps += [
-                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "wait": 1200, "probe": spoken(CUE, ""), "shot": f"{shot}-stream.png", "media": media},
+                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "wait": 1200, "probe": probe(BUBBLES_ON), "shot": f"{shot}-stream.png", "media": media},
                     {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
                     {"width": width, "height": height, "url": f"{self.base}?{width}-stream-reloaded#stream", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": None, "media": media},
                 ]
         return steps
 
-    def aimed(self, found: dict, anchor: tuple[float, float] | None = None) -> None:
+    def aimed(self, found: dict) -> None:
         aim = found["aim"]
-        mid, top = anchor or (aim["mid"], aim["top"])
-        self.assertIsNotNone(mid, found)
-        self.assertAlmostEqual(aim["tip"], mid, delta=4, msg=found)
-        self.assertAlmostEqual(aim["bottom"], max(top - 4, 8 + aim["height"]), delta=4, msg=found)
+        self.assertEqual((found["anchored"], found["inside"]), (True, True), found)
+        self.assertIsNotNone(aim["mid"], found)
+        self.assertAlmostEqual(aim["tip"], aim["mid"], delta=2, msg=found)
+        self.assertAlmostEqual(aim["top"], aim["bottom"], delta=2, msg=found)
 
     def check(self, data: dict, browser: str, calm: bool, three: bool) -> None:
         results = iter(data["results"])
@@ -319,12 +301,10 @@ class TestWorkbenchBubbles(HubCase):
                 self.assertNotIn("error", on, on)
                 self.assertEqual(on["layer"]["position"], "fixed")
                 self.assertEqual(on["layer"]["events"], "none")
-                self.assertTrue(0 <= on["layer"]["bar"] <= 48, on["layer"])
+                self.assertFalse(on["layer"]["bar"], on["layer"])
                 self.aimed(on["first"])
-                if SECOND_ANCHORED[width]:
-                    self.aimed(on["second"])
-                else:
-                    self.assertEqual((on["second"]["bar"], on["second"]["aim"]["mid"]), (True, None), on["second"])
+                self.assertEqual(on["bubbles"], 1, on)
+                self.assertIn(second_key, on["ring"], on)
             with self.subTest(browser=browser, width=width, part="fade"):
                 fading = grow["fading"]
                 self.assertIsNotNone(fading, grow)
@@ -337,27 +317,20 @@ class TestWorkbenchBubbles(HubCase):
                     shown, cleared, switched = stream
                     self.assertNotIn("error", shown, shown)
                     self.assertEqual((shown["before"], shown["on"]), (["false", True], True))
-                    self.assertEqual((shown["first"]["who"], shown["first"]["scale"], shown["first"]["state"]), (first_key, 1, "speaking"), shown)
-                    self.assertEqual((shown["second"]["scale"], shown["second"]["state"]), (0.8, "waiting"), shown)
-                    for found in (shown["first"], shown["second"]):
-                        if found["aim"]["mid"] is None:
-                            self.assertEqual((found["anchored"], found["bar"]), (False, True), found)
-                        else:
-                            self.aimed(found)
+                    self.assertEqual((shown["first"]["who"], shown["first"]["state"], shown["bubbles"]), (first_key, "speaking", 1), shown)
+                    self.assertIn(self.keys["Skills"], shown["ring"], shown)
+                    self.aimed(shown["first"])
                     self.assertTrue(quiet(cleared)["cleared"], cleared)
                     self.assertEqual(quiet(switched), SWITCHED)
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", on, on)
                 self.assertEqual((on["before"], on["on"]), (["false", True], True))
-                first, second = on["first"], on["second"]
-                self.assertEqual((first["who"], first["scale"], first["rendered"], first["state"], first["anchored"]), (first_key, 1, 1, "speaking", True), first)
+                first = on["first"]
+                self.assertEqual((first["who"], first["state"], first["anchored"]), (first_key, "speaking", True), first)
                 self.assertTrue(0 < first["words"] < len(FIRST.split()), first)
                 self.assertEqual(first["text"], " ".join(FIRST.split()[: first["words"]]))
                 self.assertEqual(first["font"].replace('"', "").split(",")[0], "Comic Neue", first["font"])
-                self.assertEqual((second["who"], second["scale"], second["rendered"], second["state"], second["text"], second["words"]), (second_key, 0.8, 0.8, "waiting", "…", 0), second)
-                self.assertEqual(second["anchored"], SECOND_ANCHORED[width], second)
-                motion = "opacity" if calm and width == 390 else "transform, opacity"
-                self.assertEqual((first["transition"], second["transition"]), (motion, motion))
+                self.assertEqual(first["transition"], "opacity", first)
                 self.assertEqual(grow["who"], first_key)
                 self.assertGreaterEqual(len(grow["words"]), 2, grow)
                 self.assertEqual(grow["words"], sorted(grow["words"]), grow)
@@ -365,7 +338,7 @@ class TestWorkbenchBubbles(HubCase):
                 self.assertEqual((grow["faded"], grow["gone"]), (True, True), grow)
                 self.assertTrue(READING - EARLY <= grow["seconds"] <= READING + LATE, grow)
                 grown = grow["grown"]
-                self.assertEqual((grown["who"], grown["scale"], grown["rendered"], grown["state"]), (second_key, 1, 1, "speaking"), grown)
+                self.assertEqual((grown["who"], grown["state"], grown["anchored"]), (second_key, "speaking", True), grown)
                 self.assertEqual(grown["text"], " ".join(SECOND.split()[: grown["words"]]))
                 self.assertEqual(quiet(done), {"cleared": True, "faces": ["loaded"], "hidden": False, "violations": []})
                 self.assertEqual(quiet(kept), SWITCHED)
@@ -378,15 +351,11 @@ class TestWorkbenchBubbles(HubCase):
             if solid is not None:
                 with self.subTest(browser=browser, view="3d"):
                     self.assertNotIn("error", solid, solid)
-                    graph = solid["graph"]
                     for read in (solid["first"], solid["later"]):
-                        self.assertEqual((read["who"], read["anchored"]), (first_key, True), solid)
-                        middle = (read["box"]["left"] + read["box"]["right"]) / 2
-                        self.assertTrue(graph["left"] <= middle <= graph["right"] and graph["top"] - 16 <= read["box"]["bottom"] <= graph["bottom"], solid)
-                        self.assertIsNotNone(read["projected"], solid)
-                        self.aimed(read, (read["projected"]["x"], read["projected"]["y"] - 8))
-                    moved = solid["later"]["projected"], solid["first"]["projected"]
-                    self.assertGreater(abs(moved[0]["x"] - moved[1]["x"]) + abs(moved[0]["y"] - moved[1]["y"]), 20, solid)
+                        self.assertEqual(read["who"], first_key, solid)
+                        self.aimed(read)
+                    later, first = solid["later"], solid["first"]
+                    self.assertLessEqual(abs(later["aim"]["tip"] - first["aim"]["tip"]) + abs(later["box"]["top"] - first["box"]["top"]), 2, solid)
         self.assertFalse(self.httpd.hub.settings.get()["bubbles"])
 
     def test_chromium_reads_two_rows_without_tts_as_growing_bubbles_keeps_the_switch_and_hides_the_layer_at_three_widths(self):
@@ -395,7 +364,6 @@ class TestWorkbenchBubbles(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium", True, True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_reads_two_rows_without_tts_as_growing_bubbles_keeps_the_switch_and_hides_the_layer_at_three_widths(self):
         data = self.drive(self.steps("firefox", False, False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=GUARD)
         (OUT / "firefox-bubbles.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

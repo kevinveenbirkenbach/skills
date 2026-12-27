@@ -51,18 +51,18 @@ flowchart TD
 
 ### Widgets
 
-- [ ] For every widget kind on Home, the first box element inside
+- [x] For every widget kind on Home, the first box element inside
       `.home-tile` below the title bar has a computed `border-width` of 0
       and a transparent background.
-- [ ] Its bottom edge lies within 2 px of the widget body's content
+- [x] Its bottom edge lies within 2 px of the widget body's content
       bottom.
-- [ ] Radio log and Radio device show no visible inner title repeating the
+- [x] Radio log and Radio device show no visible inner title repeating the
       widget title.
-- [ ] Outside widget mode the same panels keep a 1px border.
+- [x] Outside widget mode the same panels keep a 1px border.
 
 ### Tests
 
-- [ ] Unit: n/a: CSS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the checks above for all widget kinds at 1920 and 390;
+- [x] Unit: n/a: CSS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the checks above for all widget kinds at 1920 and 390;
       screenshots of Radio log, Radio device, Radio speak and Gantt.

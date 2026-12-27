@@ -1,0 +1,14 @@
+[Unit]
+Description=Orchestrator belts: the daily belt of every human (public GitHub figures) and agent (commits GitHub reports, done tasks, lifetime), into the state the orchestrator reads
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+Environment=PYTHONPATH=%h/.local/share/kvb-orchestrator
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/belts.py --port ${KVB_ORCHESTRATOR_PORT} --book ${KVB_ORCHESTRATOR_STATE}/belts.json --council ${KVB_ORCHESTRATOR_COUNCIL} --commits ${KVB_ORCHESTRATOR_KEPT}/github/belts-commits.json --transcripts ${KVB_ORCHESTRATOR_PROJECTS} --overrides ${KVB_ORCHESTRATOR_APPROVERS}/belts.yml
+MemoryMax=256M
+NoNewPrivileges=yes
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1800

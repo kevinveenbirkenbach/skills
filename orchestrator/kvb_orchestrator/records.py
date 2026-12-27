@@ -9,12 +9,31 @@ import stat
 import tempfile
 from pathlib import Path
 
+from .clientload import limits
+
 READ_FLAGS = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 JSON_LIMIT = 1 << 24
 
 
 def stamp() -> str:
     return datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+
+
+def proof_expired(record: dict, now: float) -> bool:
+    proof = record.get("proof")
+    payload = proof.get("payload") if isinstance(proof, dict) else None
+    expires = payload.get("expires") if isinstance(payload, dict) else None
+    return isinstance(expires, int) and not isinstance(expires, bool) and expires <= now
+
+
+def linked_status(record: dict | None, now: float) -> str:
+    """Returns:
+        A review's status as a commit row sees it: unknown for no record,
+        expired for an approved one whose passkey proof has expired.
+    """
+    if record is None:
+        return "unknown"
+    return "expired" if record["status"] == "approved" and proof_expired(record, now) else record["status"]
 
 
 def write_atomic(path: Path, data: bytes) -> None:
@@ -71,7 +90,7 @@ def read_jsonl(path: Path) -> list[dict]:
 
 
 def epoch(value: object) -> float | None:
-    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value < 1e11:
+    if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value < limits.EPOCH_LIMIT:
         return None
     return float(value)
 

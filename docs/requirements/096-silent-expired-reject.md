@@ -45,26 +45,28 @@ flowchart TD
 
 ### Reject
 
-- [ ] Reject, A, ← and a left swipe on an expired card open no sheet and
-      the card leaves the deck within 300 ms.
-- [ ] The release card lists it as "Drop (expired)" without feedback text.
-- [ ] S right after the swipe brings the card back to the front.
+- [ ] ~~Reject, A, ← and a left swipe on an expired card open no sheet and
+      the card leaves the deck within 300 ms.~~ superseded by 106 (operator
+      pick 2026-12-09)
+- [x] The release card lists it as "Drop (expired)" without feedback text.
+- [ ] ~~S right after the swipe brings the card back to the front.~~
+      superseded by 244 (operator pick 2026-12-09)
 
 ### Release
 
-- [ ] The release signs the dismissal together with the other decisions;
+- [x] The release signs the dismissal together with the other decisions;
       afterwards the card is gone in a second browser.
-- [ ] No radio message reaches the card's agent.
-- [ ] Undo within the window brings the card back.
+- [x] No radio message reaches the card's agent.
+- [x] Undo within the window brings the card back.
 
 ### Tests
 
 - Unit:
-  - [ ] The release plan puts a dropped expired card into the dismissals,
+  - [x] The release plan puts a dropped expired card into the dismissals,
         not into the radio rejects.
 - Integration:
-  - [ ] A release with a dismissal through the HTTP handler dismisses the
+  - [x] A release with a dismissal through the HTTP handler dismisses the
         card and sends no radio call.
 - E2E:
-  - [ ] `tests/e2e/test_match_expired_e2e.py`: swipe left on an expired
+  - [x] `tests/e2e/test_match_expired_e2e.py`: swipe left on an expired
         card, no sheet, release, gone in a second page, no radio call.

@@ -56,5 +56,5 @@ flowchart TD
 - Integration:
   - n/a: the override endpoint of 073 stays as it is.
 - E2E:
-  - [ ] A Resources spec opens the queue head popup, opens the agent menu
+  - [x] A Resources spec opens the queue head popup, opens the agent menu
         and the task popup, and sees Skip queue only on a waiting job.

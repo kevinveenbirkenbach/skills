@@ -277,7 +277,7 @@
   async function pinAccount(account, on) {
     const id = on ? account.id : "";
     const label = on ? `Pin ${account.email}` : `Unpin ${account.email}`;
-    const signed = await signedProof("/api/accounts/pin/sign", {id}, label);
+    const signed = await signedProof("/api/accounts/pin/sign", {id}, label, undefined, [SignItems.items.accountPin(id)]);
     if (!signed) {
       return;
     }

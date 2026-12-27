@@ -9,6 +9,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .audit import Audit
 from .council import agent
 from .errors import ToolError
 from .fields import single
@@ -23,6 +24,7 @@ KINDS = (
 EVENT_KINDS = tuple(name for name, _ in KINDS)
 WORK = [name for name in EVENT_KINDS if name not in ("radio", "transcript")]
 VIEWS = {
+    "all": {"label": "All", "kinds": list(EVENT_KINDS), "waiting": False},
     "fuer-dich": {"label": "For you", "kinds": ["radio", *WORK], "waiting": True},
     "funk": {"label": "Radio", "kinds": ["radio"], "waiting": False},
     "arbeit": {"label": "Work", "kinds": WORK, "waiting": False},
@@ -165,8 +167,9 @@ class Watch:
 
 
 class Log:
-    def __init__(self, file: Path) -> None:
+    def __init__(self, file: Path, audit: Audit) -> None:
         self.file = file
+        self.audit = audit
         self.lock = threading.Lock()
         self.rows: deque[dict] = deque(read_jsonl(file)[-LOG_KEEP:], maxlen=LOG_KEEP)
 
@@ -176,6 +179,7 @@ class Log:
             self.rows.append(entry)
             with self.file.open("a", encoding="utf-8") as handle:
                 handle.write(json.dumps(entry) + "\n")
+        self.audit.append(entry["kind"], entry["agent"] or "operator", json.dumps(entry["ref"], sort_keys=True), {"title": entry.get("title", ""), "text": entry["text"], "ref": entry["ref"]})
         return entry
 
     def listed(self) -> list[dict]:

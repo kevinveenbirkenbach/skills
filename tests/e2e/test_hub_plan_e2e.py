@@ -116,7 +116,7 @@ class TestHubPlan(base.OrchestratorE2ECase):
             with self.subTest(browser=browser, width=width):
                 for probe in (gantt, burn, points_on, request, gantt_points, bulk):
                     self.assertNotIn("error", probe)
-                    self.assertEqual((probe["tall"], probe["wide"], probe["layout"]), (False, False, ["toolbar", "body"]), probe)
+                    self.assertEqual((probe["tall"], probe["wide"], probe["layout"]), (False, False, ["body"]), probe)
                     self.assertIn(probe["rows"], (1, 2) if width == 390 else (1,), probe)
                 self.planned(gantt, points=False)
                 self.planned(gantt_points, points=True)
@@ -157,7 +157,6 @@ class TestHubPlan(base.OrchestratorE2ECase):
     def test_chromium_draws_the_gantt_and_burn_switches_the_estimation_requests_estimates_and_signs_a_bulk_business_value_at_three_widths(self):
         self.check_plan("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_the_gantt_and_burn_and_asks_the_passkey_for_a_bulk_business_value_storing_nothing_unsigned(self):
         self.check_plan("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
 
@@ -276,7 +275,7 @@ class TestHubPlan(base.OrchestratorE2ECase):
             with self.subTest(browser=browser, width=width):
                 for probe in (eta, regression, reloaded, velocity, again, tips, shown):
                     self.assertNotIn("error", probe)
-                    self.assertEqual((probe["tall"], probe["wide"], probe["layout"]), (False, False, ["toolbar", "body"]), probe)
+                    self.assertEqual((probe["tall"], probe["wide"], probe["layout"]), (False, False, ["body"]), probe)
                     self.assertIn(probe["rows"], (1, 2) if width == 390 else (1,), probe["rows"])
                 for mode in ("none", "points", "back"):
                     self.eta_checked(eta[mode], "points" if mode == "points" else "none", rows, edges, (begun - 1, ended + 1))
@@ -330,7 +329,6 @@ class TestHubPlan(base.OrchestratorE2ECase):
     def test_chromium_draws_the_trend_forecast_point_tips_eta_and_tasks_3d_at_three_widths(self):
         self.check_trend_eta_3d("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_the_trend_forecast_point_tips_eta_and_tasks_3d_at_three_widths(self):
         self.check_trend_eta_3d("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 

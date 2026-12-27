@@ -21,20 +21,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from stubs import STUBS, stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HOTFIX = REPO_ROOT / "skills" / "kvb-git-hotfix" / "scripts" / "hotfix.py"
 RASCI = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
 GATE = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gate.py"
-PROBE = (
-    "import fcntl, sys\n"
-    "with open(sys.argv[1], 'a', encoding='utf-8') as lock:\n"
-    "    try:\n"
-    "        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
-    "    except BlockingIOError:\n"
-    "        print('held', sys.argv[2])\n"
-    "    else:\n"
-    "        print('free', sys.argv[2])\n"
-)
 SIGNATURE = r"connection refused .* port 5432"
 RUN_LOCK = "kvb-gate-run.lock"
 SYNC_LOCK = "kvb-gate-sync.lock"
@@ -144,13 +136,8 @@ class TestBoundedChildren(unittest.TestCase):
                 self.assertIn("signature search worker", err.getvalue())
 
     def test_a_fetch_never_prompts_and_stops_after_fetch_seconds(self):
-        marker = self.base / "prompt"
-        wrapper = self.base / "bin" / "git"
-        wrapper.parent.mkdir()
-        wrapper.write_text(
-            f"#!/bin/sh\nprintf '%s' \"$GIT_TERMINAL_PROMPT\" > {marker}\nexec sleep 30\n", encoding="utf-8"
-        )
-        wrapper.chmod(0o755)
+        wrapper = stub("skills/hotfix/git/record-prompt.sh", self.base / "bin" / "git")
+        marker = self.base / "bin" / "git.prompt"
         began = time.monotonic()
         with (
             mock.patch.object(self.hotfix, "FETCH_SECONDS", 1),
@@ -555,8 +542,7 @@ class TestHotfix(unittest.TestCase):
     def test_sync_merges_main_then_the_base_chain_and_skips_contained_refs(self):
         hooks = self.work / ".git" / "hooks"
         for hook in ("pre-merge-commit", "commit-msg"):
-            (hooks / hook).write_text("#!/bin/sh\nexit 1\n", encoding="utf-8")
-            (hooks / hook).chmod(0o755)
+            stub("exit/1.sh", hooks / hook)
         result = self.sync(self.work, "work/side")
         self.assertEqual(self.merges(result), [["merged", "origin/main"], ["merged", "line"]])
         self.assertEqual(result.stdout.splitlines()[1].split("\t")[2], self.head(self.work))
@@ -572,22 +558,17 @@ class TestHotfix(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (0, f"merged\torigin/main\t{self.fix}\n"), result.stderr)
 
     def fake_flow(self, flow: dict) -> None:
-        fake = self.base / "bin" / "pkgmgr"
-        fake.parent.mkdir(exist_ok=True)
-        fake.write_text(f"#!/bin/sh\nprintf '%s' '{json.dumps(flow)}'\n", encoding="utf-8")
-        fake.chmod(0o755)
+        fake = stub("skills/hotfix/pkgmgr/print-flow.sh", self.base / "bin" / "pkgmgr")
+        fake.with_name("pkgmgr.json").write_text(json.dumps(flow), encoding="utf-8")
         self.env["PATH"] = f"{fake.parent}:/usr/bin:/bin"
         (self.work / ".git" / "pkgmgr").mkdir()
         (self.work / ".git" / "pkgmgr" / "flow.yml").write_text("read by pkgmgr only\n", encoding="utf-8")
 
     def test_sync_starts_no_pkgmgr_without_a_flow_file(self):
-        fake = self.base / "bin" / "pkgmgr"
-        fake.parent.mkdir()
-        fake.write_text(f"#!/bin/sh\ntouch {self.base / 'pkgmgr-ran'}\nexit 2\n", encoding="utf-8")
-        fake.chmod(0o755)
+        fake = stub("skills/hotfix/pkgmgr/mark-ran.sh", self.base / "bin" / "pkgmgr")
         self.env["PATH"] = f"{fake.parent}:/usr/bin:/bin"
         self.assertEqual(self.merges(self.sync(self.work, "work/side")), [["merged", "origin/main"], ["merged", "line"]])
-        self.assertFalse((self.base / "pkgmgr-ran").exists())
+        self.assertFalse(fake.with_name("pkgmgr.ran").exists())
 
     def test_sync_merges_the_pull_list_of_the_merge_flow_after_the_base_chain(self):
         self.commit(self.feature, "feat.txt", "feat\n", "feature work")
@@ -863,10 +844,10 @@ class TestHotfix(unittest.TestCase):
 
     def test_sync_refuses_while_an_orphan_of_gate_py_hold_runs_where_no_process_check_sees_it(self):
         before = self.head(self.work)
-        pid_file, cwd_file = self.base / "deploy.pid", self.base / "deploy.cwd"
+        pid_file, cwd_file = self.base / "deploy.pid", self.base / "deploy.pid.cwd"
         holder = subprocess.Popen(
             [sys.executable, str(GATE), "hold", "--repo", str(self.work), "--",
-             "sh", "-c", f"pwd > {cwd_file}; echo $$ > {pid_file}.tmp; mv {pid_file}.tmp {pid_file}; exec sleep 60"],
+             "sh", str(STUBS / "skills" / "gate-hold-record-pid.sh"), str(pid_file)],
             env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
         )
         self.addCleanup(holder.stderr.close)
@@ -897,20 +878,13 @@ class TestHotfix(unittest.TestCase):
         self.commit(line, "side.txt", "other\n", "clashing line work")
         lock = gate_lock(self.work, RUN_LOCK)
         git_lock = self.work / ".git" / RUN_LOCK
-        probe, calls, git_calls = self.base / "probe.py", self.base / "lock-states.log", self.base / "git-dir-states.log"
-        probe.write_text(PROBE, encoding="utf-8")
-        wrapper = self.base / "bin" / "git"
-        wrapper.parent.mkdir()
-        real = shutil.which("git", path=self.env["PATH"])
-        wrapper.write_text(
-            "#!/bin/sh\n"
-            f"case \" $* \" in *\" fetch \"*|*\" merge \"*) {sys.executable} {probe} {lock} \"$*\" >> {calls}\n"
-            f"  {sys.executable} {probe} {git_lock} \"$*\" >> {git_calls} ;; esac\n"
-            f"exec {real} \"$@\"\n",
-            encoding="utf-8",
-        )
-        wrapper.chmod(0o755)
-        traced = {**self.env, "PATH": f"{wrapper.parent}:{self.env['PATH']}"}
+        calls, git_calls = self.base / "lock-states.log", self.base / "git-dir-states.log"
+        wrapper = stub("skills/hotfix/git/lock-probe.py", self.base / "bin" / "git")
+        traced = {
+            **self.env, "PATH": f"{wrapper.parent}:{self.env['PATH']}",
+            "STUB_REAL_GIT": shutil.which("git", path=self.env["PATH"]),
+            "STUB_LOCKS": os.pathsep.join((f"{lock}={calls}", f"{git_lock}={git_calls}")),
+        }
         result = self.hotfix("sync", "--repo", str(self.work), "--task", "work/side", env=traced)
         self.assertEqual(result.returncode, 4, result.stderr)
         for log, path in ((calls, lock), (git_calls, git_lock)):
@@ -925,13 +899,12 @@ class TestHotfix(unittest.TestCase):
             self.assertIn(f"\thotfix.py sync --repo {self.work} --task work/side\n", path.read_text(encoding="utf-8"))
 
     def test_sync_and_update_keep_git_maintenance_off(self):
-        calls = self.base / "git-calls.log"
-        wrapper = self.base / "bin" / "git"
-        wrapper.parent.mkdir()
-        real = shutil.which("git", path=self.env["PATH"])
-        wrapper.write_text(f"#!/bin/sh\nprintf '%s\\n' \"$*\" >> {calls}\nexec {real} \"$@\"\n", encoding="utf-8")
-        wrapper.chmod(0o755)
-        traced = {**self.env, "PATH": f"{wrapper.parent}:{self.env['PATH']}"}
+        wrapper = stub("skills/hotfix/git/log-calls.sh", self.base / "bin" / "git")
+        calls = self.base / "bin" / "git.calls"
+        traced = {
+            **self.env, "PATH": f"{wrapper.parent}:{self.env['PATH']}",
+            "STUB_REAL_GIT": shutil.which("git", path=self.env["PATH"]),
+        }
         self.assertEqual(self.hotfix("sync", "--repo", str(self.work), "--task", "work/side", env=traced).returncode, 0)
         result = self.hotfix("update", "lint", "--status", "merged", "--sha", self.fix, env=traced)
         self.assertEqual(result.returncode, 0, result.stderr)

@@ -65,6 +65,7 @@ FREE = "GB"
 CORES = "cores"
 UNITS = {"cpu": (PERCENT, CORES), "ram": (PERCENT, FREE), "swap": (PERCENT, FREE), "disk": (PERCENT, FREE), "psi": (PERCENT,)}
 FIELDS = ("value", "unit")
+EXACT = 2**53
 GB = 1e9
 KIB = 1024
 MEMINFO = Path("/proc/meminfo")
@@ -100,7 +101,9 @@ def entry(level: object) -> tuple[float, str]:
 def level_fault(metric: str, level: object) -> str | None:
     """Returns:
         Why level is neither a percent from 0 to 100 nor {value, unit} with a
-        unit of UNITS[metric] and a value of that unit, None when it is one.
+        unit of UNITS[metric] and a value of that unit up to EXACT, the
+        largest whole number a browser holds exactly, so the hub never shows
+        a level other than the one in force; None when it is one.
     """
     if not isinstance(level, dict):
         return None if percent(level) else f"{metric} holds a value that is no percent from 0 to 100"
@@ -111,7 +114,9 @@ def level_fault(metric: str, level: object) -> str | None:
         return f"{metric} holds a level whose unit is not one of {', '.join(UNITS[metric])}"
     if unit == PERCENT:
         return None if percent(value) else f"{metric} holds a value that is no percent from 0 to 100"
-    return None if number(value) and value >= 0 else f"{metric} holds a value in {unit} that is no number from 0 up"
+    if not number(value) or value < 0:
+        return f"{metric} holds a value in {unit} that is no number from 0 up"
+    return None if value <= EXACT else f"{metric} holds {value} {unit}, above 2^53, which a browser cannot hold exactly"
 
 
 def share(metric: str, level: object, totals: dict | None) -> float | None:

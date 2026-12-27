@@ -1,11 +1,10 @@
-"""Exercise requirement 156 in a browser: one filter panel per task view at 1920, 1366 and 390, the filter shared across views."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -15,11 +14,12 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-156-filter-panel-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-156-filter-panel-shots")))
 WIDTHS = ((1920, 1080), (1366, 768), (390, 844))
-VIEWS = ("tasks/match", "tasks/list", "tasks/board", "tasks/gantt")
+VIEWS = ("tasks/match", "tasks/list", "tasks/board", "tasks/gantt", "home", "tasks/queue", "stream")
+PAGES = {"tasks/match": "Match", "tasks/list": "List", "tasks/board": "Board", "tasks/gantt": "Gantt", "home": "Home", "tasks/queue": "Queue", "stream": "Stream"}
 PROBE = """(async () => {@HELPERS@
-  const panelOf = () => document.querySelector("#main details#task-filter");
+  const panelOf = () => document.querySelector("#dock-filter details#task-filter");
   const open = async (hash) => {
     location.hash = hash;
     const panel = await until(() => {
@@ -50,9 +50,15 @@ PROBE = """(async () => {@HELPERS@
     if (!panel) {
       return {error: `no filter panel in ${view}`};
     }
+    await screenShown(8000);
     const box = panel.querySelector(".funnel-panes");
-    const bar = panel.closest(".task-toolbar");
+    const bar = panel.closest("#dock-filter");
     const before = rect(box);
+    const swatch = document.createElement("span");
+    swatch.style.setProperty("color", "var(--warn)");
+    document.body.append(swatch);
+    const orange = [getComputedStyle(panel.querySelector(":scope > summary")).color, getComputedStyle(panel.querySelector(":scope > summary .funnel-count")).backgroundColor, getComputedStyle(swatch).color];
+    swatch.remove();
     await pick(panel, "agent");
     const after = rect(box);
     if (!agent) {
@@ -65,11 +71,12 @@ PROBE = """(async () => {@HELPERS@
       await pick(panel, "agent");
     }
     const ticked = [...panel.querySelectorAll('.funnel-pane input[data-pick^="agent:"]')].filter((input) => input.checked).map((input) => input.dataset.pick);
-    const cats = [...panel.querySelectorAll(".funnel-cat")].map((tab) => tab.dataset.cat);
-    await pick(panel, "view");
-    const barBox = bar ? bar.getBoundingClientRect() : null;
-    const button = panel.querySelector("summary").getBoundingClientRect();
-    found[view] = {before, after, cats, ticked, inBar: Boolean(bar), right: barBox ? Math.round(barBox.right - button.right) : -1,
+    const catsOf = (group) => [...panel.querySelectorAll(`.funnel-cat-group[data-group="${group}"] .funnel-cat`)].map((tab) => tab.dataset.cat);
+    const cats = {everywhere: catsOf("everywhere"), page: catsOf("page"), titles: [...panel.querySelectorAll(".funnel-cat-group")].map((group) => group.getAttribute("aria-label"))};
+    if (cats.page.includes("view")) {
+      await pick(panel, "view");
+    }
+    found[view] = {before, after, orange, cats, ticked, inBar: Boolean(bar), badge: text(panel.querySelector(":scope > summary .funnel-count")), funnels: all("details.funnel").length, glyphs: all('svg use[href="#bi-funnel"]').filter((use) => !use.closest("#dock-filter")).length, top: Boolean(document.getElementById("funnel-top")),
       inside: before[0] >= 0 && before[1] >= 0 && before[0] + before[2] <= innerWidth + 1 && before[1] + before[3] <= innerHeight + 1,
       sheet: before[2] >= innerWidth - 1 && before[3] >= innerHeight - 1, flyouts: document.querySelectorAll("details.task-sub").length,
       motion: getComputedStyle(box).transitionDuration.split(",").every((part) => parseFloat(part) === 0) && getComputedStyle(box).animationName === "none"};
@@ -105,12 +112,13 @@ class TestFilterPanel(HubCase):
                 self.assertTrue(result["stored"].startswith("agent:"), result)
                 for view in VIEWS:
                     found = result["found"][view]
-                    self.assertEqual(found["cats"][:5], ["status", "from", "agent", "kind", "repo"], (view, found))
-                    self.assertEqual(found["cats"][-2:], ["bookmarks", "view"], (view, found))
+                    self.assertEqual(found["cats"]["everywhere"][:7], ["status", "waits", "from", "agent", "expired", "kind", "repo"], (view, found))
+                    self.assertEqual(found["cats"]["everywhere"][-1], "bookmarks", (view, found))
+                    self.assertEqual(found["cats"]["titles"], ["Everywhere", f"This page: {PAGES[view]}"] if found["cats"]["page"] else ["Everywhere"], (view, found))
+                    self.assertEqual(found["orange"][:2], [found["orange"][2]] * 2, (view, found))
                     self.assertEqual(found["before"], found["after"], (view, found))
                     self.assertEqual(found["ticked"], [result["agent"]], (view, found))
-                    self.assertTrue(found["inBar"], (view, found))
-                    self.assertLessEqual(found["right"], 24, (view, found))
+                    self.assertEqual((found["inBar"], found["badge"], found["funnels"], found["glyphs"], found["top"]), (True, "1", 1, 0, False), (view, found))
                     self.assertEqual(found["flyouts"], 0, (view, found))
                     self.assertTrue(found["motion"], (view, found))
                     self.assertTrue(found["inside"], (view, found))

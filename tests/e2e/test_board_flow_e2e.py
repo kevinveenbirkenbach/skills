@@ -1,11 +1,10 @@
-"""Exercise requirement 127 in Chromium: presets, a hidden column, lanes and the List, Timeline, graph and matrix views over tasks, PRs and issues."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,7 +15,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import github
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-board-flow-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-board-flow-shots")))
 NOW = "2026-11-29T10:00:00Z"
 ROWS = {"work/alpha": {"roles": {"Main": "RA"}, "status": "running", "title": "agent work", "worker": "Main"}}
 REPO = "o/r"
@@ -51,7 +50,7 @@ SAMPLE = {
 PROBE = """(async () => {@HELPERS@
   await unfiltered();
   const board = () => document.querySelector("#main .kanban");
-  if (!(await until(() => board() && all("#main .gh-board-card").length > 0, 8000))) {
+  if (!(await untilPaged(() => board() && all("#main .gh-board-card").length > 0, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   const columns = () => all("#main .kanban-head .task-column").map((node) => node.dataset.column);
@@ -67,32 +66,44 @@ PROBE = """(async () => {@HELPERS@
     pick.dispatchEvent(new Event("change", {bubbles: true}));
     return until(() => board() && board().dataset.lanes === mode, 15000);
   };
-  const every = "open,draft,review,changes,queued,running,ready,done";
+  const every = "waits,open,draft,review,changes,queued,running,ready,done";
   if (columns().join() !== every) {
     await preset("all", every);
   }
   if (board().dataset.lanes !== "priority") {
     await lanesTo("priority");
   }
-  const cardColumn = (id) => (document.querySelector(`#main .kanban-card[data-github="${id}"]`) || {dataset: {}}).dataset.column || "";
-  const placed = {draft: cardColumn("o/r#1"), changes: cardColumn("o/r#2"), merged: cardColumn("o/r#3"), issue: cardColumn("o/r#5"), task: (document.querySelector('#main .kanban-card[data-task="work/alpha"]') || {dataset: {}}).dataset.column};
-  await preset("prs", "draft,review,changes,queued,ready,done");
+  const seen = Object.assign({}, ...(await boardPages(() => Object.fromEntries([...all("#main .kanban-card[data-github]").map((node) => [node.dataset.github, node.dataset.column]),
+    ...all('#main .kanban-card[data-task="work/alpha"]').map((node) => ["work/alpha", node.dataset.column])]))));
+  const placed = {draft: seen["o/r#1"] || "", changes: seen["o/r#2"] || "", merged: seen["o/r#3"] || "", issue: seen["o/r#5"] || "", task: seen["work/alpha"]};
+  const lanesShown = async () => [...new Set((await boardPages(() => all("#main .kanban-lane").map((lane) => lane.dataset.lane))).flat())];
+  await preset("prs", "waits,draft,review,changes,queued,ready,done");
   const prs = columns();
   await preset("all", every);
   document.querySelector("#kanban-columns > summary").click();
   await sleep(150);
   document.querySelector('#kanban-columns input[data-pick="column:draft"]').click();
-  await until(() => document.getElementById("kanban-hidden"), 15000);
-  const hidden = text(document.getElementById("kanban-hidden"));
-  const drawnBefore = Boolean(document.querySelector('#main .kanban-card[data-github="o/r#1"]'));
-  document.getElementById("kanban-hidden").click();
-  await until(() => document.querySelector('#main .kanban-card[data-github="o/r#1"]'), 4000);
-  const drawnAfter = Boolean(document.querySelector('#main .kanban-card[data-github="o/r#1"]'));
+  const count = () => document.querySelector('#page-hidden .hidden-eye[data-page="tasks"] #kanban-hidden');
+  const drafted = () => Boolean(document.querySelector('#main .kanban-card[data-github="o/r#1"]'));
+  const draftedPaged = async () => (await boardPages(drafted)).some(Boolean);
+  await until(() => count() && !count().hidden, 15000);
+  const hidden = text(count());
+  const drawnBefore = await draftedPaged();
+  count().click();
+  await until(() => columns().join() === "draft", 4000);
+  const only = {columns: columns(), pressed: count().getAttribute("aria-pressed"), drawn: await draftedPaged()};
+  count().click();
+  await until(() => columns().join() !== "draft", 4000);
+  const back = {drawn: await draftedPaged(), pressed: count().getAttribute("aria-pressed")};
+  document.querySelector('#page-hidden .hidden-eye[data-page="tasks"] .hidden-eye-reset').click();
+  await untilAsync(draftedPaged, 4000);
+  const drawnAfter = await draftedPaged();
+  const eyeAfter = document.querySelector('#page-hidden .hidden-eye[data-page="tasks"]').dataset.state;
   await lanesTo("repo");
-  const repoLanes = all("#main .kanban-lane").map((lane) => lane.dataset.lane);
+  const repoLanes = await lanesShown();
   await lanesTo("none");
-  const oneLane = all("#main .kanban-lane").length;
-  return {placed, prs, hidden, drawnBefore, drawnAfter, repoLanes, oneLane, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const oneLane = (await lanesShown()).length;
+  return {placed, prs, hidden, drawnBefore, only, back, drawnAfter, eyeAfter, repoLanes, oneLane, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 RELOADED = """(async () => {@HELPERS@
   if (!(await until(() => document.querySelector("#main .kanban-head"), 8000))) {
@@ -116,7 +127,7 @@ VIEWS = """(async () => {@HELPERS@
   const count = text(cell);
   cell.click();
   await until(() => document.querySelector("#main .kanban-only"), 8000);
-  const filtered = {hash: decodeURIComponent(location.hash), columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), cards: all("#main .gh-board-card").map((card) => card.dataset.github)};
+  const filtered = {hash: decodeURIComponent(location.hash), columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), cards: (await boardPages(() => all("#main .gh-board-card").map((card) => card.dataset.github))).flat()};
   await unfiltered();
   return {ages, bars, edges, count, filtered, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -161,13 +172,15 @@ class TestBoardFlow(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", board, board)
                 self.assertEqual(board["placed"], {"draft": "draft", "changes": "changes", "merged": "done", "issue": "running", "task": "running"})
-                self.assertEqual(board["prs"], ["draft", "review", "changes", "queued", "ready", "done"])
-                self.assertEqual(board["hidden"], "1 in hidden columns")
-                self.assertEqual((board["drawnBefore"], board["drawnAfter"]), (False, True))
+                self.assertEqual(board["prs"], ["waits", "draft", "review", "changes", "queued", "ready", "done"])
+                self.assertEqual(board["hidden"], "1")
+                self.assertEqual(board["only"], {"columns": ["draft"], "pressed": "true", "drawn": True})
+                self.assertEqual(board["back"], {"drawn": False, "pressed": "false"})
+                self.assertEqual((board["drawnBefore"], board["drawnAfter"], board["eyeAfter"]), (False, True, "none"))
                 self.assertEqual(board["repoLanes"], [REPO, "-"])
                 self.assertEqual(board["oneLane"], 1)
                 self.assertFalse(board["wide"], board)
-                self.assertEqual(reloaded, {"columns": NO_DRAFT, "lanes": "none"})
+                self.assertEqual(reloaded, {"columns": ["waits", *NO_DRAFT], "lanes": "none"})
                 self.assertNotIn("error", views, views)
                 self.assertEqual(views["ages"], ["o/r#5", "o/r#4", "o/r#3", "o/r#2", "o/r#1"])
                 self.assertIn(["o/r#1", "draft"], views["bars"])

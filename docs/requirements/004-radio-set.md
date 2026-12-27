@@ -159,25 +159,27 @@ flowchart TD
 
 ### Layout and history rows (operator 2026-11-14)
 
-- [ ] The radio shows a Device card on the left (display line, Auto, Quiet
+- [ ] ~~The radio shows a Device card on the left (display line, Auto, Quiet
       and Silence, the six level sliders one per row with label, slider and
       value, a test button on the four tone rows and on Squelch, which plays
       the burst of a radio row, none on the speech threshold (operator
       2026-11-17), the internet stations folded in a details) and,
-      on the right, the Speak card above the History card.
-- [ ] Every knob label starts at the same x position (one label column).
-- [ ] At 1920, 1366, 960 and 390 px the document's `scrollWidth` is at most
+      on the right, the Speak card above the History card.~~ superseded by
+      252 (operator pick 2026-12-09)
+- [x] Every knob label starts at the same x position (one label column).
+- [x] At 1920, 1366, 960 and 390 px the document's `scrollWidth` is at most
       `innerWidth`, and no element of the radio reaches outside its card.
-- [ ] In the Stream view inside the radio only the history row list has
+- [x] In the Stream view inside the radio only the history row list has
       `scrollHeight` above `clientHeight`, with `overflow-y: auto`,
       `scrollbar-width: thin` and a `scrollbar-color` from the palette;
       `#main` carries a palette `scrollbar-color` as well, so Firefox draws
       no light scrollbar beside a squeezed view.
-- [ ] At 390 px the cards stack in the order Device, Speak, History and the
+- [ ] ~~At 390 px the cards stack in the order Device, Speak, History and the
       page scrolls; on the two-column side of decision 11, tablets included,
       the Device card sits left and the Speak card above the History card on
-      the right, with the radio bar above Speak.
-- [ ] On the two-column side the open radio takes at most 46vh. At
+      the right, with the radio bar above Speak.~~ superseded by 252
+      (operator pick 2026-12-09)
+- [ ] ~~On the two-column side the open radio takes at most 46vh. At
       1280 × 720, 1366 × 768, 1440 × 900, 1536 × 864, 1920 × 1080,
       1024 × 768, 1680 × 1050, 820 × 1180, 768 × 1024 and at the band
       edges 800 × 976, 960 × 976, 976 × 744, 1024 × 744 and 1366 × 720, in
@@ -194,8 +196,8 @@ flowchart TD
       show whole, the Orbit stage keeps at least 12 % of the viewport
       height, and the centre of every visible control, the RX/TX lamp, the
       CPU field and the Device title resolves by `elementFromPoint` to
-      itself.
-- [ ] The internet radio fold opens its stations as a popover anchored to
+      itself.~~ superseded by 252 (operator pick 2026-12-09)
+- [x] The internet radio fold opens its stations as a popover anchored to
       the fold toggle and off the layout flow, at most `min(12rem, 28vh)`
       high and scrolling inside itself beyond that. It opens upward over
       the level sliders when the room above holds it and downward
@@ -208,17 +210,18 @@ flowchart TD
       elsewhere never moves the focus, and a History tab or chip keeps the
       focus across the redraw its click causes. The controls the popover
       covers while open are the only ones exempt from the centre check.
-- [ ] An attached voice note sits in the composer row: beside the message
+- [x] An attached voice note sits in the composer row: beside the message
       field in the packed layout, beside Record and PTT otherwise; it never
       takes height from the history list. In the packed layout a Play/Pause
       button of at least 24 × 24 px plays it in place of the native player,
       and the Attach checkbox keeps the visible label "Attach".
-- [ ] The speaking caption covers no control and no lamp: in the packed
+- [ ] ~~The speaking caption covers no control and no lamp: in the packed
       layout it shows over the class and mode fields of the display, between
       the RX/TX lamp and the CPU field, names the speaker without the word
       "speaking", keeps the spoken line at least 4rem wide with an ellipsis,
-      and its Stop speaking button stays clickable at 24 × 24 px.
-- [ ] Under the MAYDAY banner the open radio keeps the `#main` floor and the
+      and its Stop speaking button stays clickable at 24 × 24 px.~~
+      superseded by 252 (operator pick 2026-12-09)
+- [x] Under the MAYDAY banner the open radio keeps the `#main` floor and the
       12 % Orbit stage: in the packed layout a fit view
       with the open radio pads `#main` by 12 px and the shell bottom by
       16 px instead of 24 px and 32 px. The banner keeps one line at any
@@ -228,7 +231,7 @@ flowchart TD
       unchanged MAYDAY causes no mutation in the alert region and keeps the
       focus on Cancel mayday, and a changed text replaces the banner
       content once, so it is announced once.
-- [ ] On the two-column side up to 66rem (1056 px) high, and below 56rem
+- [ ] ~~On the two-column side up to 66rem (1056 px) high, and below 56rem
       (896 px) wide at any height, the radio packs
       tighter instead of scrolling: the display sits in the Device head row,
       the six level sliders keep one 24 px row each, the Speak card holds
@@ -237,28 +240,30 @@ flowchart TD
       channel hint moves into the channel's title), and the History search
       sits in the History head row, each where its card is wide enough; a
       narrower card wraps them into the next rows. The History filter chips
-      wrap beside the Clear filters button, never above it.
-- [ ] Below 48rem wide and below the heights of decision 11 every view, fit
+      wrap beside the Clear filters button, never above it.~~ superseded by
+      252 (operator pick 2026-12-09)
+- [ ] ~~Below 48rem wide and below the heights of decision 11 every view, fit
       or not, gives the view below the stacked radio the full height under
       the header: the page scrolls, the Orbit stage keeps at least 24 % of
       the viewport height, the page never scrolls sideways, the History
       chips never overlap its tabs or search, and every radio control
       resolves to itself once page scroll brings it into view. At 800 × 600,
-      1024 × 600, 1280 × 600 and 1366 × 657 this holds in the six states.
-- [ ] A closed radio spot takes no box at any width, and closing it in a
+      1024 × 600, 1280 × 600 and 1366 × 657 this holds in the six states.~~
+      superseded by 252 (operator pick 2026-12-09)
+- [x] A closed radio spot takes no box at any width, and closing it in a
       fit view gives the Orbit stage its height back.
-- [ ] Every history row has the same height, below two text lines, with
+- [x] Every history row has the same height, below two text lines, with
       `white-space: nowrap`; a long text shows an ellipsis (`scrollWidth`
       above `clientWidth`) and every row keeps at least 30 px of text.
-- [ ] The reader and acknowledger avatars of a row sit after the text inside
+- [x] The reader and acknowledger avatars of a row sit after the text inside
       the row box and overlap each other with at least 10 px of each face in
       view; a History card wider than 34rem shows at most eight faces and
       `+N` for the rest, a narrower one at most three and `+N`.
-- [ ] A click on a row opens the hub popup with the full text, sender,
+- [x] A click on a row opens the hub popup with the full text, sender,
       recipient, class, time and every reader with name, read time ("read
       about" for a sighting, "read, time unknown" without one) and
       acknowledgement, without a stray text node.
-- [ ] A redraw of the History card patches it in place: rows keep their
+- [x] A redraw of the History card patches it in place: rows keep their
       node by a key unique in the log (the ledger id of a sent row, else
       time, sender and the occurrence index among rows of the same time and
       sender), and tabs and chips keep theirs, so a focused row button or
@@ -267,34 +272,34 @@ flowchart TD
       sender, and a redraw that changes no tab fires no `focusin`. When a
       filter, search or time range removes the focused row, the focus moves
       to the nearest remaining row, else to the list.
-- [ ] Copy in the popup writes the full message text through
+- [x] Copy in the popup writes the full message text through
       `navigator.clipboard.writeText`; the button's text and accessible name
       turn to "Copied" or "Not copied", and a polite status region inside the
       popup says the result in words.
-- [ ] Reply closes the popup and prefills the Speak card of the same radio:
+- [x] Reply closes the popup and prefills the Speak card of the same radio:
       channel Post, recipient the sender, focus in the message field. A row
       of a pinned Home tile fills the composer of that tile, else a pinned
       Home Speak or Radio tile, and opens the radio spot only when Home holds
       no composer.
-- [ ] Esc and a click outside the popup close it.
-- [ ] The whole radio, the Device card, the Speak card and the History card
+- [x] Esc and a click outside the popup close it.
+- [x] The whole radio, the Device card, the Speak card and the History card
       each carry a Home star (`radio`, `radio-device`, `radio-speak`,
       `radio-log`) that covers no control.
-- [ ] Each pinned part renders on Home as a live instance without ids or
+- [x] Each pinned part renders on Home as a live instance without ids or
       stars of its own: a new radio row appears in the pinned History and
       Radio tiles without a reload, and a mode pressed in the pinned Device
       tile shows in every radio display.
-- [ ] The pinned whole radio carries the Read aloud filters and Cancel
+- [x] The pinned whole radio carries the Read aloud filters and Cancel
       mayday of the spot; Cancel mayday lifts an active mayday from Home
       after the confirmation and the passkey.
-- [ ] A new pin gets its panel's own size: Radio 12 × 7, Device 6 × 6,
+- [x] A new pin gets its panel's own size: Radio 12 × 7, Device 6 × 6,
       Speak 6 × 5, History 6 × 5 cells. At that size and after a resize to
       12 × 9, 5 × 7, 7 × 6 and 8 × 4 cells, a pinned History or two column
       Radio tile at 1920, 1366, 960 and 390 px has the history list as its
       only scroller, inside the tile and at least two rows high, and a
       Device or Speak tile has none; a Radio tile at 390 px stacks its cards
       and scrolls its tile body as its only scroller, its list unscrolled.
-- [ ] Every composer keeps its own draft, recording, voice note and Attach
+- [x] Every composer keeps its own draft, recording, voice note and Attach
       box: a new composer starts empty, a send from one never clears
       another's recording, and Record in one composer stops a recording
       running in another, whose transcript and note stay in that other one.
@@ -378,40 +383,40 @@ flowchart TD
 
 ### Morse Acceptance Criteria
 
-- [ ] Auto, Quiet, Silence and Morse form the mode group (`aria-pressed`);
+- [x] Auto, Quiet, Silence and Morse form the mode group (`aria-pressed`);
       Morse survives a reload and the display line shows "Morse".
-- [ ] In Morse a row of every class plans exactly one Morse step with its
+- [x] In Morse a row of every class plans exactly one Morse step with its
       prosign of Morse decision 2, `DE <speaker> <text>` and the row's pitch,
       whether the hub speaks or not; the page sends no `/api/tts` request;
       the read-aloud filters hold and a MAYDAY always keys.
-- [ ] "PARIS" at 20 WPM lasts 50 dot units of 60 ms, 3000 ms with the
+- [x] "PARIS" at 20 WPM lasts 50 dot units of 60 ms, 3000 ms with the
       closing word gap; a dot lasts 240 ms at 5 WPM and 30 ms at 40 WPM.
-- [ ] SOS keyed as one sign lasts 30 dot units, keyed as letters 34.
-- [ ] A text of 1000 characters keys whole: one sine oscillator at the
+- [x] SOS keyed as one sign lasts 30 dot units, keyed as letters 34.
+- [x] A text of 1000 characters keys whole: one sine oscillator at the
       row's pitch, its scheduled stop at the end of the whole timeline.
-- [ ] Stop speaking stops the oscillator at once and puts the TX/RX lamp out;
+- [x] Stop speaking stops the oscillator at once and puts the TX/RX lamp out;
       a mode change while keying stops it and plays the new mode's plan.
-- [ ] A MAYDAY arriving while a post keys stops that oscillator at once,
+- [x] A MAYDAY arriving while a post keys stops that oscillator at once,
       keys next, and the post waits in the queue to key again whole; a
       PAN-PAN or a post arriving while a MAYDAY keys waits for its end.
-- [ ] `morse.wpm` accepts only whole numbers from 5 to 40, default 20;
+- [x] `morse.wpm` accepts only whole numbers from 5 to 40, default 20;
       a bool, a float, a string, an extra key or a missing value is refused
       with a ToolError (400); a save needs no passkey, survives a reload, and
       a settings sheet without `morse` keeps the saved speed.
-- [ ] The radio gear holds a Morse speed slider from 5 to 40 in steps of 1
+- [x] The radio gear holds a Morse speed slider from 5 to 40 in steps of 1
       whose label `<n> WPM (<n × 50> dots/min)` follows the drag and is
       saved on release.
-- [ ] Every radio row carries `pitch` from 550 to 850 Hz, the same for the
+- [x] Every radio row carries `pitch` from 550 to 850 Hz, the same for the
       same sender and equal to `engines.pitch_of(source)`, `speaker` with the
       clear name and `called`; 200 senders spread over at least 120 pitches
       from below 575 to above 825 Hz; voice and pitch both take
       `engines.slot`.
-- [ ] `speech.threshold` accepts 0 to 100 in steps of 10; at 100 the gate
+- [x] `speech.threshold` accepts 0 to 100 in steps of 10; at 100 the gate
       is open with any sample and without one; at 0 it is shut, busy with a
       sample and unknown without; stored values 30 to 90 load unchanged.
-- [ ] The threshold slider runs from 0 to 100 in steps of 10 and its label
+- [x] The threshold slider runs from 0 to 100 in steps of 10 and its label
       reads "speak while CPU < X %", "always" at 100 % and "never" at 0 %.
-- [ ] At 1920, 1366 and 390 px in Chromium and Firefox the Morse mode, the
+- [x] At 1920, 1366 and 390 px in Chromium and Firefox the Morse mode, the
       gear with the speed and the keying caption cause no horizontal scroll.
 
 ### Morse Tests

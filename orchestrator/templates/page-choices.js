@@ -1,4 +1,3 @@
-  const CHOICE_ICONS = {post: "bi-envelope", call: "bi-telephone", newsletter: "bi-newspaper", broadcast: "bi-broadcast", "pan-pan": "bi-exclamation-triangle", security: "bi-shield-exclamation", mayday: "bi-life-preserver"};
   const choiceAsk = {to: new Set(), dom: null, names: ""};
 
   async function requestChoices(cls) {
@@ -8,7 +7,7 @@
       return;
     }
     const label = `Choice request (${CLASSES[cls]}) to ${direct ? to.join(", ") : "all"}`;
-    const signed = await signedProof("/api/choices/sign", {class: cls, to}, label);
+    const signed = await signedProof("/api/choices/sign", {class: cls, to}, label, undefined, to.map((name) => SignItems.items.choiceRequest(name, cls)));
     if (!signed) {
       return;
     }
@@ -25,7 +24,7 @@
     const picks = h("div", {class: "choice-agents", role: "group", "aria-label": "Post or call to"});
     const count = counter(0);
     const button = ([id, label]) => h("button", {type: "button", class: "btn small", "data-channel": id, ...named(label, `${label}: ask for every open decision as a choice, signed with your passkey. ${CHANNEL_HINTS[id]}`), on: {click: () => requestChoices(id)}},
-      icon(CHOICE_ICONS[id]), label);
+      icon(RADIO_CLASSES[id].icon), label);
     const direct = TO_ONE.map(button);
     choiceAsk.dom = {picks, count, direct};
     choiceAsk.names = "";

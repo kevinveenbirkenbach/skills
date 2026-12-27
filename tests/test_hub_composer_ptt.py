@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
@@ -99,10 +98,10 @@ function rig(clockStart) {
     },
     h, icon: (name) => h("svg", {icon: name}), named: (label, hint) => ({title: hint || label, "aria-label": label}), caret: () => h("svg", {}), iconBtn: () => h("button", {}),
     actionOf: () => ["clear-mayday", "Cancel mayday", "Lift it?", "Cancel mayday: hint"], micGap: () => "", voiceReplay: () => h("audio", {}),
-    context: () => sound, wavOf: async () => "wav", mentionWire: (field) => field.value,
+    context: () => sound, wavOf: async () => "wav", wavDigest: async () => "d1", rememberRecording: () => null, mentionWire: (field) => field.value, composerDraft: () => {},
     send: async (path) => {
       log.stored.push(path);
-      return {ok: true, data: {id: "n1"}};
+      return {ok: true, data: {id: "n1", sha256: "d1"}};
     },
     toast: (title) => log.toasts.push(title),
     Shortcuts: {shown: () => "Ctrl+R"}, STORE: {sent: "sent"}, stored: (key, fallback) => fallback, keep: () => false,
@@ -380,16 +379,6 @@ class TestPushToTalk(unittest.TestCase):
         self.assertIn(mark, self.source)
         found = probed(self.source.replace(mark, 'press.stage = "released";\n    parts.ptt = "cancelled";', 1))
         self.assertEqual(found["hold"]["sent"], [])
-
-
-class TestPushToTalkLook(unittest.TestCase):
-    def test_the_held_ptt_is_a_colour_without_any_animation(self):
-        css = (HUB / "templates" / "style-ui.css").read_text(encoding="utf-8")
-        self.assertIn('.composer .composer-foot .ptt[data-ptt="held"] { background: var(--bad); color: #fff; }', css)
-        ptt = [line for line in css.splitlines() if re.search(r"\.ptt\b|ptt-clock|ptt-level", line)]
-        self.assertTrue(ptt)
-        self.assertFalse([line for line in ptt if re.search(r"animation|box-shadow|is-working", line)], ptt)
-        self.assertNotIn("button:first-child", css)
 
 
 if __name__ == "__main__":

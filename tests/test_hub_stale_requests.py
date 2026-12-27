@@ -160,6 +160,34 @@ class TestDismissRequests(MatchCase):
         self.assertNotIn(f"ask:{self.open}", self.kinds())
         self.assertEqual([args for script, args in self.scripts.calls if script == skill_scripts.RADIO], [])
 
+    def fail_greet(self) -> None:
+        greet = {"title": "echo greet", "workdir": str(self.outside), "description": "greets", "check": "manual", "status": "stopped", "failed": {"why": "exit 2", "where": ""}, "roles": {"Operator": "R", "Skills session": "A"}}
+        self.write_council({"rasci.json": {"operator/greet": greet}})
+
+    def dismiss_greet(self) -> list[dict]:
+        entries = [self.entry("operator", "operator/greet", "failed")]
+        with mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.dismiss(entries, self.signed(entries, self.pin()))[0], 202)
+            self.settle(lambda: self.httpd.hub.dismissals.listed() != [])
+        return self.httpd.hub.dismissals.listed()
+
+    def test_a_failed_row_dismissed_in_the_hub_leaves_the_register_and_its_console(self):
+        self.fail_greet()
+        self.assertEqual(self.kinds()["operator:operator/greet"], "failed")
+        dismissals = self.dismiss_greet()
+        self.assertIn((skill_scripts.OPERATOR_SCRIPT, ["dismiss", "greet"]), self.scripts.calls)
+        self.assertEqual([record["refs"] for record in dismissals], [{}])
+        self.assertEqual([job.get("dismissed") for job in self.httpd.hub.jobs.listed() if job["task"] == "operator/greet"], [True])
+        self.assertEqual([args for script, args in self.scripts.calls if script == skill_scripts.RADIO], [])
+
+    def test_a_failed_row_operator_py_refuses_stays_hidden_by_its_mark(self):
+        self.fail_greet()
+        self.scripts.code = 1
+        dismissals = self.dismiss_greet()
+        self.assertEqual(list(dismissals[0]["refs"]), ["operator:operator/greet"])
+        self.assertEqual([job.get("dismissed") for job in self.httpd.hub.jobs.listed() if job["task"] == "operator/greet"], [False])
+        self.assertNotIn("operator:operator/greet", self.kinds())
+
     def test_a_row_that_ran_again_shows_again_after_its_dismissal(self):
         entries = [self.entry("operator", "operator/greet", "failed")]
         with mock.patch.object(batches, "UNDO", 0.05):

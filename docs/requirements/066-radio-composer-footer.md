@@ -46,23 +46,23 @@ flowchart TD
 
 ### Footer
 
-- [ ] The five cells' bounding boxes share top and bottom (±1 px) and touch
+- [x] The five cells' bounding boxes share top and bottom (±1 px) and touch
       with gap 0, in panel and widget.
-- [ ] The Record cell's bottom-left and the MAYDAY cell's bottom-right radius
+- [x] The Record cell's bottom-left and the MAYDAY cell's bottom-right radius
       equal the composer's radius.
-- [ ] Between neighbouring cells exactly one 1 px divider shows; no cell has
+- [x] Between neighbouring cells exactly one 1 px divider shows; no cell has
       its own outer border.
-- [ ] Every cell's `transition` covers `background-color` and `color` at
+- [x] Every cell's `transition` covers `background-color` and `color` at
       150 ms, and no `border-width`, `padding` or `box-shadow` changes on
       hover or focus.
 
 ### Field and widget
 
-- [ ] Typing 3 lines grows the field without a scrollbar; 8 lines show a
+- [x] Typing 3 lines grows the field without a scrollbar; 8 lines show a
       scrollbar at 6 lines' height; `resize` is `none`.
-- [ ] In widget mode the composer's width equals the widget body's width
+- [x] In widget mode the composer's width equals the widget body's width
       (±1 px).
-- [ ] At 390 px the labels are hidden, the icons stay, and the footer is one
+- [x] At 390 px the labels are hidden, the icons stay, and the footer is one
       line.
 
 ### Tests
@@ -70,5 +70,5 @@ flowchart TD
 - Unit: n/a: layout only, no logic.
 - Integration: n/a: no server change.
 - E2E:
-  - [ ] `tests/e2e/test_radio_composer_e2e.py`: the geometry checks above in
+  - [x] `tests/e2e/test_radio_composer_e2e.py`: the geometry checks above in
         panel and widget, screenshots at 1920, 1366 and 390.

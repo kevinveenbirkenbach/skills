@@ -27,21 +27,26 @@ GERMAN = re.compile(r"[äöüÄÖÜß]|\b(?:" + "|".join(WORDS) + r")\b", re.IGN
 ALLOWED = (
     '"rechtlich prüfen"', '"lizenz prüfen"', '"aufräumen"', '"branches aufräumen"', '"worktrees aufräumen"',
     '"was soll ich tun"', '"was muss ich tun"', '"was fehlt noch"', '"welche skills gibt es"', '"skill übersicht"',
+    '"darf nicht schreiben"', '"Ordner hinzufügen"',
     '"übersicht"', '"zuständigkeiten"', '"verwaiste branches"', '"alte worktrees"', '"was kann weg"', '"ä"',
     "(Regeln → Firewall, Hierarchie → Hierarchy, Ressourcen → Resources,", "Steuerung → Controls, Ausführen → Run)",
 )
 SELF = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
+VENDORED = "orchestrator/vendor/"
+CARD_WORDS = "skills/kvb-git-pr-merge/card-words.json"
 
 
 def german_lines() -> list[str]:
     """Returns:
-        Every `path:line` of a tracked text file that carries German once the
-        allowed trigger phrases are removed from it.
+        Every `path:line` of a tracked text file outside the vendored
+        third-party code and CARD_WORDS, a card's words in the operator's
+        language, that carries German once the allowed trigger phrases are
+        removed from it.
     """
     files = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split()
     hits = []
     for name in files:
-        if name == SELF:
+        if name in (SELF, CARD_WORDS) or name.startswith(VENDORED):
             continue
         try:
             text = (REPO_ROOT / name).read_text(encoding="utf-8")

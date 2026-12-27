@@ -130,7 +130,7 @@ flowchart TD
       `security.py` digest, tree path, mode, a `MEDUSA_*` variable and an
       external tool's mtime changes the key.
 - [ ] `rg -n CACHE_SECONDS scripts/security.py` finds nothing.
-- [ ] The medusa command line still carries `--no-cache`.
+- [x] The medusa command line still carries `--no-cache`.
 
 ### Store
 

@@ -31,6 +31,8 @@ HOST_KEYS = ("url", "projects", "boards")
 HOST_DEFAULTS = {"url": "", "projects": [], "boards": []}
 KEYRING_SERVICE = "kvb-orchestrator-openproject"
 KEYRING_LABEL = "OpenProject API token for the Orchestrator"
+OAUTH_SERVICE = "kvb-orchestrator-openproject-oauth"
+OAUTH_LABEL = "OpenProject OAuth tokens for the Orchestrator"
 URL = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[A-Za-z0-9._~-]{1,100}){0,8}")
 IDS_LIMIT = 50
 ID_LIMIT = 10**9
@@ -69,12 +71,25 @@ def command(config: dict) -> str:
     """
     if not config.get("url"):
         return ""
-    picks = [*(["--projects", *map(str, config["projects"])] if config.get("projects") else []), *(["--boards", *map(str, config["boards"])] if config.get("boards") else [])]
-    return " ".join(["python3", SCRIPT_PATH, "pick", "--file", HOST_PATH, "--url", config["url"], *picks])
+    return " ".join(["python3", SCRIPT_PATH, "pick", "--file", HOST_PATH, "--url", config["url"], *picks(config)])
+
+
+def picks(config: dict) -> list[str]:
+    return [*(["--projects", *map(str, config["projects"])] if config.get("projects") else []), *(["--boards", *map(str, config["boards"])] if config.get("boards") else [])]
 
 
 def lookup_argv(url: str) -> list[str]:
     return ["secret-tool", "lookup", "service", KEYRING_SERVICE, "url", url]
+
+
+def oauth_attributes(url: str) -> list[str]:
+    """Returns:
+        The Secret Service attributes of the OAuth tokens of url
+        (requirement 191): a JSON object of access_token, refresh_token,
+        client_id and expires that client/connections.py stores and
+        refreshes.
+    """
+    return ["service", OAUTH_SERVICE, "url", url]
 
 
 def store_command(url: str) -> str:

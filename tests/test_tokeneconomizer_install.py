@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "tokeneconomizer.sh"
 TOOLS = ("git", "python3", "mkdir", "dirname", "cat")
@@ -21,18 +23,8 @@ PROTECT = (
     "AskUserQuestion,Artifact,Skill,Agent,ToolSearch,mcp__kvb-orchestrator__*,"
     "mcp__codebase-memory-mcp__*,mcp__plugin_codebase-memory_*"
 )
-TE = '#!/bin/sh\necho "$*" >> "$CALLS/te.log"\n'
 UNSAFE = 'env = {"PYTHONUTF8": "1"}\n'
 SAFE = 'env = {"PYTHONUTF8": "1", "PYTHONSAFEPATH": "1"}\n'
-CLAUDE = '#!/bin/sh\necho "$*" >> "$CALLS/claude.log"\n'
-CODEX = """#!/bin/sh
-echo "$*" >> "$CALLS/codex.log"
-case "$*" in
-  "plugin marketplace list") cat "$CALLS/codex.marketplaces" 2>/dev/null ;;
-  "plugin marketplace add "*) echo "$4" >> "$CALLS/codex.marketplaces" ;;
-esac
-exit 0
-"""
 
 
 def git(cwd: Path, *args: str) -> str:
@@ -52,9 +44,7 @@ class TestTokenEconomizerInstall(unittest.TestCase):
         upstream = self.root / "upstream"
         (upstream / "plugin" / "scripts").mkdir(parents=True)
         git(upstream, "init", "-q", "-b", "main")
-        te = upstream / "plugin" / "scripts" / "te"
-        te.write_text(TE, encoding="utf-8")
-        te.chmod(0o755)
+        stub("install/tokeneconomizer/te.sh", upstream / "plugin" / "scripts" / "te")
         (upstream / "context.py").write_text(UNSAFE, encoding="utf-8")
         (upstream / "notes.txt").write_text("notes\n", encoding="utf-8")
         git(upstream, "add", "-A")
@@ -83,10 +73,8 @@ class TestTokenEconomizerInstall(unittest.TestCase):
             stubs.mkdir()
             for tool in TOOLS:
                 (stubs / tool).symlink_to(shutil.which(tool))
-            for name, body in (("claude", CLAUDE), ("codex", CODEX)):
-                if name in agents:
-                    (stubs / name).write_text(body, encoding="utf-8")
-                    (stubs / name).chmod(0o755)
+            for name in agents:
+                stub(f"install/tokeneconomizer/{name}.sh", stubs / name)
         env = {"PATH": str(stubs), "HOME": str(self.root / "home"), "CALLS": str(self.calls), **GIT_ENV}
         return subprocess.run(["/bin/bash", str(SCRIPT), str(self.lock), str(self.clone)], env=env, capture_output=True, text=True, check=False)
 
@@ -150,6 +138,22 @@ class TestTokenEconomizerInstall(unittest.TestCase):
         self.assertEqual(lines(self.calls / "codex.log"), [])
         self.assertIn("codex not found; TokenEconomizer skipped for Codex.", done.stdout)
         self.assertEqual(len(lines(self.calls / "te.log")), 1)
+
+    def test_a_host_without_claude_skips_claude_code_with_one_line_and_still_installs_for_codex(self):
+        done = self.run_script(("codex",))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(lines(self.calls / "claude.log"), [])
+        self.assertEqual([line for line in done.stdout.splitlines() if "Claude Code" in line], ["skills: claude not found; TokenEconomizer skipped for Claude Code."])
+        self.assertIn(f"plugin marketplace add {self.clone}", lines(self.calls / "codex.log"))
+
+    def test_every_run_makes_the_same_claude_cli_install_and_the_second_changes_nothing_else(self):
+        call = f"plugin install tokeneconomizer --marketplace {self.clone} --scope user"
+        self.assertEqual(self.run_script(("claude",)).returncode, 0)
+        done = self.run_script(("claude",))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(lines(self.calls / "claude.log"), [call, call])
+        self.assertEqual((git(self.clone, "rev-parse", "HEAD"), self.context()), (self.pin, SAFE))
+        self.assertFalse((self.root / "home" / ".claude" / "settings.local.json").exists())
 
 
 if __name__ == "__main__":

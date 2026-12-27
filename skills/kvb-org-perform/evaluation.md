@@ -13,9 +13,10 @@ Fable 5.1 $10 / $50.
   operator confirms it (for example through the `kvb-skill-tune` skill).
 - A row whose rate falls below 90 % over 20 rated runs goes back to the
   default.
-- `sonnet` enters the table only this way, and a trial run on a setting the
-  table does not hold needs the operator's order. An ordered trial stands in
-  the table with `none yet: trial` as its evidence until its 20 rated runs
+- Any other model enters the table only this way, and a trial run on a setting
+  the table does not hold needs the operator's order. An ordered trial stands
+  in the table with `none yet: trial` as its evidence until its 20 rated runs
   decide it.
-- Trial running: `review-lens` on `sonnet` since 2026-12-07, ordered by the
-  operator; it stays only at >= 90 % over >= 20 rated runs, else the row goes.
+- Decided by the operator on 2026-12-22: `opus` for balanced and deep work,
+  `haiku` for fast work, `gpt-6.3-astra` in Codex, no spawn on `fable`. This
+  ended the trial of `review-lens` on `sonnet`.

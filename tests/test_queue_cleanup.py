@@ -469,7 +469,7 @@ class TestQueueCleanup(unittest.TestCase):
                  "window": WINDOW, "delete": ids}
         for text in (self.cleanup.ask(state), self.cleanup.warn(state)):
             with self.subTest(text=text[:40]):
-                self.assertLess(len(text), self.cleanup.watch.CLIP)
+                self.assertLess(len(text), self.cleanup.radio.untrusted.LIMIT)
                 self.assertIn(", +44 more", text)
 
     def test_each_window_lasts_its_length_on_both_clocks_from_its_own_alarm(self):
@@ -673,6 +673,14 @@ class TestQueueCleanup(unittest.TestCase):
         self.ends(out, ": not deleted, the chair gone is stale test-1; left the queue none")
         self.assertEqual(self.register()["status"], "stopped")
 
+    def test_a_long_peer_set_chair_name_is_cut_to_a_name_in_the_stale_reason(self):
+        job = self.dead("waiting")
+        self.queue(job)
+        self.actions[("warn", 0)] = lambda: self.chair("x" * 300)
+        _, out = self.round()
+        shown = out.split("the chair ", 1)[1].split(" is stale", 1)[0]
+        self.assertLessEqual(len(shown), self.cleanup.radio.untrusted.NAME)
+
     def test_a_second_round_refuses_while_one_runs(self):
         self.queue(self.dead("waiting"))
         inner = {}
@@ -729,11 +737,8 @@ class TestQueueCleanup(unittest.TestCase):
         self.write_state({"round": "12:00", "start": now - 4000, "beat": now - 1800, "phase": "done", "end": now - 1800})
         self.assertEqual(self.cli("request")[0], 0)
 
-    def test_the_units_run_at_midnight_and_noon_without_catch_up_and_outlast_both_windows(self):
-        timer = (SYSTEMD / "kvb-org-queue-cleanup.timer").read_text(encoding="utf-8")
+    def test_the_service_outlasts_both_windows_and_every_poll(self):
         service = (SYSTEMD / "kvb-org-queue-cleanup.service").read_text(encoding="utf-8")
-        self.assertIn("OnCalendar=*-*-* 00,12:00:00\nPersistent=false\n", timer)
-        self.assertIn("Type=oneshot\n", service)
         window = int(re.search(r"^ExecStart=/usr/bin/python3 -I \S+/cleanup\.py run --window (\d+)$", service, re.MULTILINE)[1])
         self.assertEqual(window, WINDOW)
         budget = 2 * window + 4 * self.cleanup.POLL_SECONDS

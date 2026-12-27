@@ -11,22 +11,26 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MATCH_NAMES = ("MATCH_KINDS", "prChips", "matchHead", "focusHead")
+MATCH_NAMES = ("MATCH_KINDS", "prChips", "matchScore", "matchLead", "matchFacts", "matchHead", "focusHead")
 HOME = "/home/x/Repositories/github.com/infinito-nexus/gui"
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {
   out: {},
-  revealed: (text) => text,
+  MatchRisk: {riskOf: () => ""},
+  revealed: (text) => text, revealedLines: (text) => text,
   icon: (name) => ({tag: "svg", attrs: {name}, children: []}),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),
-  widenToggle: () => null,
-  agentLink: () => null,
+  matchTools: () => null,
+  agentLink: () => null, AvatarBadge: {CHIP: 25},
+  matchAgent: () => null,
   ageWords: () => "now",
   placeRow: () => null,
   placeChip: () => null,
   iconBtn: () => null,
+  modeChip: () => null,
+  fullSize: () => false,
   Shortcuts: {hint: (id, text) => text},
   h: (tag, attrs, ...children) => ({tag, attrs: {...attrs}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)}),
 };
@@ -85,7 +89,15 @@ out.card = {
   focus: flat(focusHead({kind: "command", agent: "Main", command: "gh pr merge 108", directory: HOME, reason: "-"})).filter((node) => node.tag === "a").map((node) => node.attrs.href),
   focusGithub: flat(focusHead({kind: "pr", agent: "bob", github: true, command: "", reason: "a/b#7"})).filter((node) => node.tag === "a").length,
 };
-""".replace("@HOME@", HOME)
+const views = (card) => {
+  const nodes = flat(matchHead({kind: "commit", agent: "Main", born: 0, metrics: [], title: "t", parent: "@P1@ @P2@", view: "resolution", ...card}));
+  const title = nodes.findIndex((node) => node.tag === "h2");
+  return nodes.filter((node) => /commit-(upstream|parent)/.test((node.attrs || {}).class || "")).map((node) => ({
+    class: node.attrs.class, tone: node.attrs["data-tone"] || null, words: node.children.filter((child) => typeof child === "string").join(""), lead: nodes.indexOf(node) < title,
+  }));
+};
+out.views = {approved: views({}), counted: views({upstream: "https://github.com/o/r @HEAD@"}), branched: views({upstream: "https://github.com/o/r feature/iam @HEAD@"}), "named default": views({upstream: "https://github.com/o/r default @HEAD@"})};
+""".replace("@HOME@", HOME).replace("@P1@", "ab" * 20).replace("@P2@", "cd" * 20).replace("@HEAD@", "ef" * 20)
 
 
 def probed(changes: dict[str, tuple[str, str]]) -> dict:
@@ -105,7 +117,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    script = f"{read('prlinks.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}"
+    script = f"{read('signitems.js')}\n{read('prlinks.js')}\n{extracted(read('page-match.js') + chr(10) + read('matchlayout.js'), MATCH_NAMES)}"
     done = subprocess.run(["node", "-e", PROBE, script, CASES], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
@@ -173,11 +185,20 @@ class TestMatchPrLinks(unittest.TestCase):
         self.assertEqual((card["none"]["inHead"], len(card["decision"]["inStates"])), (0, 1))
         self.assertEqual((card["focus"], card["focusGithub"]), (["https://github.com/infinito-nexus/gui/pull/108"], 0))
 
-    def test_a_github_card_takes_its_own_card_and_never_the_chip(self):
-        source = (TEMPLATES / "page-match.js").read_text(encoding="utf-8")
-        card = re.search(r"^  function matchCard\(card\) \{.*?^  \}$", source, re.MULTILINE | re.DOTALL).group(0)
-        self.assertLess(card.index("return githubMatchCard(card);"), card.index("matchHead(card)"))
-        self.assertNotIn("match-pr-link", (TEMPLATES / "page-github.js").read_text(encoding="utf-8"))
+    def test_a_resolution_card_says_both_parents_approved_and_one_counting_an_upstream_leads_with_that_in_the_warning_tone(self):
+        merge = f"merge resolution only: both parents approved ({'ab' * 6}, {'cd' * 6})"
+        counted = f"merge resolution only · second side counted as reviewed: in https://github.com/o/r default branch {'ef' * 6}"
+        self.assertEqual(self.data["views"]["approved"], [{"class": "muted commit-parent", "tone": None, "words": merge, "lead": False}])
+        self.assertEqual(self.data["views"]["counted"], [{"class": "commit-upstream", "tone": "warn", "words": counted, "lead": True},
+                                                     {"class": "muted commit-parent", "tone": None, "words": f"merge of {'cd' * 6} into {'ab' * 6}", "lead": False}])
+
+    def test_a_card_whose_side_counted_through_an_upstream_branch_leads_with_its_url_branch_and_head(self):
+        branched = f"merge resolution only · second side counted as reviewed: in https://github.com/o/r refs/heads/feature/iam {'ef' * 6}"
+        self.assertEqual(self.data["views"]["branched"][0], {"class": "commit-upstream", "tone": "warn", "words": branched, "lead": True})
+
+    def test_a_branch_named_default_never_reads_like_the_default_branch(self):
+        named = f"merge resolution only · second side counted as reviewed: in https://github.com/o/r refs/heads/default {'ef' * 6}"
+        self.assertEqual(self.data["views"]["named default"][0]["words"], named)
 
     def test_negative_control_a_stubbed_parser_shows_no_chip(self):
         found = probed({"prlinks.js": ("    return found;\n  }\n\n  return {LIMIT, refs};", "    return [];\n  }\n\n  return {LIMIT, refs};")})

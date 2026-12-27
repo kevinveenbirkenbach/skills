@@ -65,7 +65,7 @@ changed and what it costs, and a gate means something again.
     an operator row. A branch the `pkgmgr branch cleanup --local` dry run
     keeps, such as a squash or patch merge whose local tip is no ancestor of
     the default branch, is never deleted here, token or not: its dry run says
-    why and names branch gc (`kvb-git-gc`, `pkgmgr gc`) (operator
+    why and names branch gc (`kvb-pkgmgr-gc`, `pkgmgr gc`) (operator
     2026-11-14). Rejected: wait for the token, ancestry for remotes.
 11. **Ancestry**: Artifacts and Agents get a family tree (generations top down)
     in the slot of today's Tree view. A branch may have several parents;
@@ -218,15 +218,15 @@ flowchart TD
       `git ls-files -s -z`, read without writing the index or running a hook;
       a different tree at approval
       turns it into a deny "staged tree changed since the preview".
-- [ ] Selecting lines in a diff or a command, or right-clicking a code row,
+- [x] Selecting lines in a diff or a command, or right-clicking a code row,
       and choosing Comment (right-click menu, key `f`, or the button at the
       selection) saves a comment on the card without sending it: the lines
       carry a mark, the comment shows under them and in the card's list,
       which can remove it.
-- [ ] Deny on a card with comments opens Deny via … with Call preselected
+- [x] Deny on a card with comments opens Deny via … with Call preselected
       and the comments as the reason; the signed denial carries them to the
       requester and clears them.
-- [ ] Grant on a card with comments sends them after the signed grant as one
+- [x] Grant on a card with comments sends them after the signed grant as one
       post `Granted: <title>. Notes:` to the requester and clears them; a
       failed signature keeps them.
 
@@ -235,25 +235,25 @@ flowchart TD
 - [x] Columns Waiting, Running and Done; no Blocked or Stopped column.
 - [x] A blocked task carries a red Blocked label, a stopped one a grey Stopped
       label in Done; `operator/*` rows are not on the board.
-- [ ] Swimlanes P1, P2, P3, P4+ and Unpinned, collapsible, Unpinned sorted by
+- [x] Swimlanes P1, P2, P3, P4+ and Unpinned, collapsible, Unpinned sorted by
       WSJF rank; Done cards older than 24 h hidden until shown.
-- [ ] Each `after` dependency is a solid arrow into the dependent card, several
+- [x] Each `after` dependency is a solid arrow into the dependent card, several
       per card allowed; the cards holding a live queue entry are joined by one
       dashed line in queue order.
-- [ ] Dragging a card to a column stages a status, to a lane a pin (P4+ the
+- [x] Dragging a card to a column stages a status, to a lane a pin (P4+ the
       lowest free pin from 4, Unpinned none), its handle onto a card an
       `after`; a click on an arrow stages its removal; every move is also in
       the card's keyboard menu.
-- [ ] Staged moves show at once as pending; "Apply n changes" signs them with
+- [x] Staged moves show at once as pending; "Apply n changes" signs them with
       one passkey; the host executor applies them through `rasci.py`, refuses
       a cycle or a `done` with an open key result, and the card shows why.
 - [x] Each affected agent receives one post listing the operator's changes to
       its rows that `rasci.py` applied, once the whole signed batch ended.
-- [ ] A click on a card opens its detail popup.
+- [x] A click on a card opens its detail popup.
 
 ### W2 Forecast
 
-- [ ] The burn chart draws, in distinct colours with a legend, the finish at
+- [x] The burn chart draws, in distinct colours with a legend, the finish at
       fixed scope and the finish at growing scope, each ending at its date; a
       line never reached shows ∞.
 - [x] Scope excludes `operator/*`; a task without a register change for 3 days
@@ -264,17 +264,22 @@ flowchart TD
 
 - [x] "Clean all merged" shows the gc dry run of every `merged-clean` item; one
       passkey runs the signed job.
-- [ ] Without a GitHub token, local branches merged by ancestry into the
+- [x] Without a GitHub token, local branches merged by ancestry into the
       default branch and without a remote branch can be deleted; the other
       branches the `--local` dry run deletes show "token needed", and an
       operator row stores the token. A branch that dry run keeps shows no
       delete and no "token needed", with or without the token.
-- [ ] Artifacts and Agents show Ancestry in the Tree slot: generations top
-      down, several parents per node; a derived parent edge is dashed.
-- [ ] Dragging a branch onto another stages a parent edge, applied with the
-      board's passkey batch.
-- [ ] Agents' Ancestry shows operator, chair, sessions and subagents.
-- [ ] Every Artifacts view shows each branch's effective gate level per action
+- [x] Pin entry in the Tree's menu: the Tree stays rows only (196); its
+      right-click menu gets one entry that pins the branch graph to Home; the
+      graph (generations top down, several parents per node; a derived parent
+      edge is dashed) and the drag of a gate between branches live in that
+      Home tile (operator pick 2026-12-09;
+      `tests/test_hub_tree_graph_pin.py`,
+      `tests/e2e/test_tree_graph_pin_e2e.py`).
+- [x] Dragging a branch onto another stages a parent edge, applied with the
+      board's passkey batch (`tests/e2e/test_workbench_w3_drag_e2e.py`).
+- [x] Agents' Ancestry shows operator, chair, sessions and subagents.
+- [x] Every Artifacts view shows each branch's effective gate level per action
       as an icon (inherited ones faint, source in the tooltip) and lets the
       operator set a rule, signed.
 
@@ -406,27 +411,27 @@ The work packages meet only through these interfaces:
 
 ### W6 Speech bubbles
 
-- [ ] A `bi-chat-quote` toolbar icon (`title` and `aria-label` "Speech
+- [x] A `bi-chat-quote` toolbar icon (`title` and `aria-label` "Speech
       bubbles") switches the bubbles on and off for every view that shows
       agents (Agents graph, 3D, Hierarchy, Radio, Stream); the choice is kept
       in the hub settings and survives a reload.
-- [ ] One overlay layer (fixed, `pointer-events: none`) draws all bubbles; a
+- [x] One overlay layer (fixed, `pointer-events: none`) draws all bubbles; a
       DOM view anchors a bubble at the visible `[data-face]` element of its
       agent, the 3D view projects the agent's node through the camera on every
       frame; an agent without an anchor in the active view speaks from a
       caption bar at the bottom.
-- [ ] The bubble of `speech.current` is the largest (scale 1) and shows its
+- [x] The bubble of `speech.current` is the largest (scale 1) and shows its
       line word by word: the spoken rest reveals the unread words over the
       speech audio, word i of n at i/n of `buffer.duration`, while the
       procedure word reveals none; a burst and the silent reading reveal the
       remaining words at reading pace; the words shown never go back;
       text beyond 6 lines scrolls up inside the bubble. On `ended` it fades
       out within 400 ms while the next item grows to scale 1 and starts.
-- [ ] Every item of `speech.pending` shows a `…` bubble at its agent, scaled
+- [x] Every item of `speech.pending` shows a `…` bubble at its agent, scaled
       by queue position: current 1, then 0.8, 0.65, at least 0.5, so the
       newest is the smallest; an agent with several waiting items shows one
       bubble at the size of its earliest.
-- [ ] With speech off, TTS unavailable or muted, the same rows run through the
+- [x] With speech off, TTS unavailable or muted, the same rows run through the
       same queue timed at 180 words per minute, at least 1.5 s each.
 - [x] Every radio row that arrives live and is not read aloud shows a silent
       bubble beside the speech queue (decision 18): first line up to 80
@@ -448,7 +453,7 @@ The work packages meet only through these interfaces:
 
 ### Simplicity
 
-- [ ] Every new control is a Bootstrap Icon with `title` and `aria-label`; no new
+- [x] Every new control is a Bootstrap Icon with `title` and `aria-label`; no new
       visible text beyond counts and names. A safety note on a destructive
       confirmation sheet (the cleanup sheet's dry-run note) is allowed visible
       text and not a control label.
@@ -483,20 +488,20 @@ The work packages meet only through these interfaces:
         token and refuses a remote one.
   - [x] The sampler writes rows in a scratch HOME.
 - E2E, headless Chromium and Firefox at 1920, 1366 and 390 px:
-  - [ ] Tasks badge, no Inbox entry, operator cards with bulk actions, review
+  - [x] Tasks badge, no Inbox entry, operator cards with bulk actions, review
         diff expanded, line comments by right-click and `f` reaching the
         requester in the Deny call and the Grant post, kept when signing
         fails.
-  - [ ] Kanban lanes, no Blocked or Stopped column, drags to column, lane and
+  - [x] Kanban lanes, no Blocked or Stopped column, drags to column, lane and
         dependency, Apply with a test passkey, arrows and the dashed queue
         line, card popup; forecast two lines and ∞.
   - [ ] Artifacts clean-all dry run, Ancestry in both tabs, a gate set;
         Resources charts; no page scrollbar.
-  - [ ] Bubbles on: two radio rows without TTS show the first agent's bubble
+  - [x] Bubbles on: two radio rows without TTS show the first agent's bubble
         largest with its words appearing, the second as a smaller `…`; after
         the first ends the second grows; the setting survives a reload; off
         hides the layer.
-  - [ ] Bubbles on, Auto with the CPU gate closed: a Post, a Broadcast and a
+  - [x] Bubbles on, Auto with the CPU gate closed: a Post, a Broadcast and a
         Newsletter arriving live each show a silent bubble; the backlog at
         load and after a reconnect shows none; a burst of 30 rows shows at
         most 3 at once; a Sécurité after 10 silent rows starts speaking

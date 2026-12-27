@@ -3,22 +3,21 @@ const Funnel = (() => {
   const PATH = "funnel.widgets";
   const KINDS = [["show", "Show"], ["legend", "Legend"], ["columns", "Columns"]];
   const SVG = "http://www.w3.org/2000/svg";
+  const VIEW_CAT = "view";
+  const HERE = "here:";
   const registry = new Map();
-  const buttons = new Set();
+  const pages = new Map();
+  const anchors = new Map();
   const spans = new WeakMap();
+  const shellOf = {entry: null};
 
   function el(tag, attrs, ...children) {
+    if (Object.hasOwn(attrs, "style")) {
+      throw new TypeError("el() refuses a style attribute, which the nonce CSP drops: pass a class a style sheet rule reads");
+    }
     const node = document.createElement(tag);
-    for (const [key, value] of Object.entries(attrs)) {
-      if (value !== null && value !== undefined && value !== false) {
-        node.setAttribute(key, value === true ? "" : String(value));
-      }
-    }
-    for (const child of children.flat()) {
-      if (child !== null && child !== undefined) {
-        node.append(child);
-      }
-    }
+    Object.entries(attrs).filter(([, value]) => value !== null && value !== undefined && value !== false).forEach(([key, value]) => node.setAttribute(key, value === true ? "" : String(value)));
+    children.flat().filter((child) => child !== null && child !== undefined).forEach((child) => node.append(child));
     return node;
   }
 
@@ -74,8 +73,8 @@ const Funnel = (() => {
   }
 
   /**
-   * Registers one section of a widget's funnel menu; a second call for the same widget, kind and id replaces the first.
-   * Buttons repaint on the next Funnel.paint(), which the page's mutation observer runs.
+   * Registers one section of a widget's filters; a second call for the same widget, kind and id replaces the first.
+   * The one filter lists it under "This page" while the widget is on the page drawn now.
    * @param widget - the widget key: its panel id on a page, the pin key kind:id on a Home tile; each widget keeps its
    * own state.
    * @param spec - {kind, items, onChange, name, id, warn}:
@@ -84,17 +83,18 @@ const Funnel = (() => {
    *     id - the item's id, A-Z, a-z, 0-9 and :_./- only when the funnel stores it;
    *     label - its text; group - an optional subtitle it is listed under; count - an optional number shown beside it;
    *     tone - optional classes colouring its swatch as a legend chip; hint - an optional tooltip;
+   *     swatch - an optional hue, drawn as the swatch of its card tint (266) before the label;
    *     on - true or false when the caller keeps the state itself; left out, the funnel keeps it per widget in the
    *     view store under funnel.widgets;
    *     fallback - its default state, true unless given as false;
    *     switch - true for a setting rather than a filter: it neither counts as an active filter nor resets on Show all.
    *   onChange - optional (id, on) => void, called after a click or Show all sets an item; a caller-kept item changes
    *     only through it, a stored one also redraws through ViewStore.on("funnel").
-   *   name - optional widget title, shown when the top bar funnel lists several widgets.
+   *   name - optional widget title, shown when the page lists several widgets.
    *   id - optional, tells apart several sections of one kind on a widget, such as the GitHub owners beside the Match
    *     kinds; they list as one section, in the order they were first registered.
-   *   warn - optional () => how many items waiting on the operator its filters hide now; above 0 the button turns
-   *     amber and shows that number instead of the filter count.
+   *   warn - optional () => how many items waiting on the operator its filters hide now; above 0 the filter turns
+   *     amber and its tooltip names them.
    * @returns a function that removes this section again.
    */
   function section(widget, spec) {
@@ -114,6 +114,32 @@ const Funnel = (() => {
       }
       if (!own.size && registry.get(widget) === own) {
         registry.delete(widget);
+      }
+    };
+  }
+
+  /**
+   * @param section - the page's id as the one filter's section() names it, such as match or tasks/queue.
+   * @param entries - {key, name, widgets, cats, extra, active, reset, sig}:
+   *   key - optional, tells apart several entries of one page;
+   *   name - optional, the page's name in the group title "This page: <name>";
+   *   widgets - optional () => widget keys whose Show, Legend and Columns sections list under the page;
+   *   cats - optional () => the page's own categories, each {id, label, glyph, count, search, draw, off, bare} as
+   *     the Everywhere ones;
+   *   extra - optional () => a node of view options listed first under the page's sections, or null;
+   *   active - optional () => how many of its own filters are set, added to the badge;
+   *   reset - optional () => void, clears them with Clear;
+   *   sig - optional () => a string that changes whenever its categories would draw differently.
+   * @returns a function that removes them again.
+   */
+  function page(section, entries) {
+    const own = pages.get(section) || new Map();
+    const key = entries.key || "";
+    own.set(key, entries);
+    pages.set(section, own);
+    return () => {
+      if (own.get(key) === entries) {
+        own.delete(key);
       }
     };
   }
@@ -195,10 +221,16 @@ const Funnel = (() => {
     return `${item.label}: ${item.on ? "shown, a click hides it" : "hidden, a click shows it"}`;
   }
 
+  function swatchOf(hue) {
+    const swatch = el("span", {class: "tint-swatch", "aria-hidden": "true"});
+    swatch.style.setProperty("--swatch-hue", String(hue));
+    return swatch;
+  }
+
   function itemNode(widget, kind, item) {
     const classes = ["funnel-item", item.switch ? "funnel-switch" : "", item.tone ? `legend-chip ${item.tone}` : "chip"].filter(Boolean).join(" ");
     const node = el("button", {type: "button", class: classes, "data-funnel-widget": widget, "data-section": kind, "data-funnel-item": item.id, "aria-pressed": String(item.on), title: hintOf(item)},
-      item.switch ? glyph(item.on ? "bi-toggle-on" : "bi-toggle-off") : null, el("span", {class: "funnel-word"}, item.label),
+      item.switch ? glyph(item.on ? "bi-toggle-on" : "bi-toggle-off") : null, Number.isFinite(item.swatch) ? swatchOf(item.swatch) : null, el("span", {class: "funnel-word"}, item.label),
       typeof item.count === "number" ? el("span", {class: "funnel-item-count"}, String(item.count)) : null);
     node.addEventListener("click", () => toggle(widget, kind, item));
     return node;
@@ -225,11 +257,67 @@ const Funnel = (() => {
 
   function viewNodes(widgets) {
     const many = widgets.length > 1;
-    const all = el("button", {type: "button", class: "btn small soft funnel-all", title: "Show all: every filter of this menu back to its default"}, glyph("bi-eye"), "Show all");
+    const all = el("button", {type: "button", class: "btn small soft funnel-all", title: "Show all: every filter of this page back to its default"}, glyph("bi-eye"), "Show all");
     all.disabled = !count(widgets);
     all.addEventListener("click", () => showAll(widgets));
     const parts = widgets.flatMap((widget) => [many ? el("p", {class: "funnel-widget"}, nameOf(widget)) : null, ...sectionsOf(widget).map((part) => sectionNode(widget, part))]);
     return widgets.length ? [...parts.filter(Boolean), all] : [];
+  }
+
+  /**
+   * @returns the entries the page drawn now adds: those page() registered for its section, then those of every
+   * button() anchor still in the page.
+   */
+  function partsHere() {
+    const entry = shellOf.entry;
+    const listed = entry ? [...(pages.get(entry.spec.section().id) || new Map()).values()] : [];
+    const anchored = [...anchors.values()].filter((one) => one.anchor.isConnected).map((one) => one.entries);
+    return [...listed, ...anchored];
+  }
+
+  /**
+   * @returns the widget keys of the page drawn now that hold a section: the shell's own widgets() and those its
+   * entries name, each once.
+   */
+  function widgetsHere() {
+    const entry = shellOf.entry;
+    const keys = [...(entry ? entry.spec.widgets() : []), ...partsHere().flatMap((part) => (part.widgets ? part.widgets() : []))];
+    return [...new Set(keys)].filter(has);
+  }
+
+  /**
+   * @returns the page's name in "This page: <name>": the first one an entry registered, else the shell's section().
+   */
+  function sectionName() {
+    const named = partsHere().find((part) => part.name);
+    return named ? named.name : shellOf.entry.spec.section().name;
+  }
+
+  /**
+   * @returns how many filters are active, everywhere and on the page drawn now: the badge of the one filter.
+   */
+  function activeNow() {
+    const entry = shellOf.entry;
+    if (!entry) {
+      return 0;
+    }
+    const own = partsHere().reduce((sum, part) => sum + (part.active ? Number(part.active()) : 0), 0);
+    return Number(entry.spec.active()) + own + count(widgetsHere());
+  }
+
+  /**
+   * @param entry - the one filter.
+   * @param widgets - the page's widget keys with a section.
+   * @returns {everywhere, here, extras}: the Everywhere categories of spec.general(), then those of the page drawn now
+   * (its sections as one category, its entries' own categories with their ids prefixed HERE) and the extras' nodes.
+   */
+  function categoriesOf(entry, widgets) {
+    const parts = partsHere();
+    const extras = parts.map((part) => (part.extra ? part.extra() : null)).filter(Boolean);
+    const titles = KINDS.filter(([kind]) => widgets.some((widget) => specsOf(widget, kind).length)).map(([, title]) => title).join(", ");
+    const view = widgets.length || extras.length ? [{id: VIEW_CAT, label: titles || "Options", glyph: "bi-sliders", count: count(widgets), draw: () => [...extras, ...viewNodes(widgets)]}] : [];
+    const own = parts.flatMap((part) => (part.cats ? part.cats() : [])).map((cat) => ({...cat, id: `${HERE}${cat.id}`}));
+    return {everywhere: entry.spec.general(), here: [...view, ...own], extras};
   }
 
   const FOCUS_KEYS = ["data-funnel-item", "data-pick", "data-cat", "data-find"];
@@ -247,36 +335,6 @@ const Funnel = (() => {
     }
   }
 
-  function fill(entry, widgets) {
-    if (entry.panes) {
-      fillPanes(entry, widgets);
-      return;
-    }
-    const sig = signature(widgets);
-    if (entry.sig === sig) {
-      return;
-    }
-    entry.sig = sig;
-    const again = focusKey(entry.box);
-    const nodes = viewNodes(widgets);
-    entry.box.replaceChildren(...(nodes.length ? nodes : [el("p", {class: "muted"}, "Nothing to filter here.")]));
-    refocus(entry.box, again);
-  }
-
-  const VIEW_CAT = "view";
-
-  /**
-   * @param entry - a button made with panes.
-   * @param widgets - its widget keys with a section.
-   * @returns the categories of its left pane: the general ones of panes.general(), then "This view" while the view
-   * holds sections or panes.extra() gives a node.
-   */
-  function categoriesOf(entry, widgets) {
-    const extra = entry.panes.extra ? entry.panes.extra() : null;
-    const view = widgets.length || extra ? [{id: VIEW_CAT, label: "This view", glyph: "bi-sliders", count: count(widgets), draw: () => [extra, ...viewNodes(widgets)].filter(Boolean)}] : [];
-    return [...entry.panes.general(), ...view];
-  }
-
   function findIn(pane, text) {
     const words = text.trim().toLowerCase();
     for (const row of pane.querySelectorAll("[data-find]")) {
@@ -284,31 +342,43 @@ const Funnel = (() => {
     }
   }
 
+  function tabOf(entry, widgets, cat, picked) {
+    const tip = cat.bare && cat.off ? `${cat.label}: ${cat.off}` : cat.off || cat.label;
+    const tab = el("button", {type: "button", role: "tab", class: "funnel-cat", "data-cat": cat.id, "data-off": Boolean(cat.off), "aria-selected": String(cat === picked), "data-tip": tip, "aria-label": cat.bare ? tip : null},
+      glyph(cat.glyph), cat.bare ? null : el("span", {class: "funnel-word"}, cat.label), cat.count ? el("span", {class: "funnel-item-count"}, String(cat.count)) : null);
+    tab.addEventListener("click", () => {
+      entry.cat = cat.id;
+      fillPanes(entry, widgets);
+    });
+    return tab;
+  }
+
+  function groupOf(entry, widgets, picked, [id, title, cats, none]) {
+    return el("div", {class: "funnel-cat-group", role: "group", "data-group": id, "aria-label": title},
+      el("p", {class: "funnel-cats-title"}, title), cats.length ? cats.map((cat) => tabOf(entry, widgets, cat, picked)) : el("p", {class: "muted funnel-cats-none"}, none));
+  }
+
   /**
-   * Draws the two-pane panel of requirement 156: the categories on the left, the picked one's options on the right;
-   * a pick changes only the right pane. Agents and Repository carry a search field, kept across redraws. It draws
-   * while shut too, and keeps the This view pane drawn but idle under another pick: pressKey() and the view code find
-   * the view's controls only in the page.
+   * Draws the two-pane panel of the one filter: on the left the Everywhere group, then "This page: <name>" only while
+   * the page drawn now gives entries; on the right the picked category's options; a pick changes only the right pane.
+   * A category with search carries a search field, kept across redraws. While the page gives view options it draws
+   * shut too, and keeps the page's options pane drawn but idle under another pick: pressKey() and the view code find
+   * the view's controls in the page.
    */
   function fillPanes(entry, widgets) {
-    const cats = categoriesOf(entry, widgets);
-    const sig = JSON.stringify([signature(widgets), entry.panes.sig(), entry.cat, cats.map((cat) => [cat.id, cat.count])]);
-    if (entry.sig === sig) {
+    const groups = categoriesOf(entry, widgets);
+    const cats = [...groups.everywhere, ...groups.here];
+    const name = sectionName();
+    const fresh = groups.extras.length !== entry.extras.length || groups.extras.some((node, index) => node !== entry.extras[index]);
+    const sig = JSON.stringify([signature(widgets), entry.spec.sig(), partsHere().map((part) => (part.sig ? part.sig() : "")), name, entry.cat, cats.map((cat) => [cat.id, cat.count, cat.off || ""])]);
+    if (!fresh && entry.sig === sig) {
       return;
     }
     entry.sig = sig;
+    entry.extras = groups.extras;
     const picked = cats.find((cat) => cat.id === entry.cat) || cats[0];
     entry.cat = picked ? picked.id : "";
     const again = focusKey(entry.box);
-    const tabs = cats.map((cat) => {
-      const tab = el("button", {type: "button", role: "tab", class: "funnel-cat", "data-cat": cat.id, "aria-selected": String(cat === picked), title: cat.label},
-        glyph(cat.glyph), el("span", {class: "funnel-word"}, cat.label), cat.count ? el("span", {class: "funnel-item-count"}, String(cat.count)) : null);
-      tab.addEventListener("click", () => {
-        entry.cat = cat.id;
-        fillPanes(entry, widgets);
-      });
-      return tab;
-    });
     const pane = el("div", {class: "funnel-pane", role: "tabpanel", "data-cat": entry.cat, "aria-label": picked ? picked.label : entry.label});
     if (picked && picked.search) {
       const find = el("input", {type: "search", class: "field funnel-find", "data-find-field": entry.cat, placeholder: `Search ${picked.label.toLowerCase()}`, "aria-label": `Search ${picked.label}`, "data-no-history": "a narrowing search of one filter list"});
@@ -329,9 +399,12 @@ const Funnel = (() => {
       entry.root.open = false;
       entry.summary.focus({preventScroll: true});
     });
-    const head = el("div", {class: "funnel-head"}, el("strong", {}, entry.label), el("span", {class: "spacer"}), entry.panes.reset ? resetButton(entry) : null, close);
+    const head = el("div", {class: "funnel-head"}, el("strong", {}, entry.label), el("span", {class: "spacer"}), resetButton(entry, widgets), close);
+    const tabs = el("div", {class: "funnel-cats", role: "tablist", "aria-orientation": "vertical", "aria-label": "Filter categories"},
+      groupOf(entry, widgets, picked, ["everywhere", "Everywhere", groups.everywhere, "Nothing to filter."]),
+      groups.here.length ? groupOf(entry, widgets, picked, ["page", `This page: ${name}`, groups.here, ""]) : null);
     const typing = document.activeElement && document.activeElement.hasAttribute && document.activeElement.hasAttribute("data-find-field") && entry.box.contains(document.activeElement);
-    entry.box.replaceChildren(head, el("div", {class: "funnel-cats", role: "tablist", "aria-orientation": "vertical", "aria-label": "Filter categories"}, tabs), pane, ...(idle ? [idle] : []));
+    entry.box.replaceChildren(head, tabs, pane, ...(idle ? [idle] : []));
     if (typing) {
       const field = pane.querySelector("[data-find-field]");
       field.focus({preventScroll: true});
@@ -341,10 +414,22 @@ const Funnel = (() => {
     }
   }
 
-  function resetButton(entry) {
-    const reset = el("button", {type: "button", class: "btn small soft funnel-reset", title: "Clear: the shared filter back to every task, in every view"}, glyph("bi-x-circle"), "Clear");
-    reset.disabled = !entry.panes.active();
-    reset.addEventListener("click", () => entry.panes.reset());
+  /**
+   * @param entry - the one filter.
+   * @param widgets - the page's widget keys with a section.
+   * Sets every filter back: the Everywhere ones through spec.reset(), each page entry's through its reset(), the
+   * page's sections through showAll().
+   */
+  function clearAll(entry, widgets) {
+    entry.spec.reset();
+    partsHere().filter((part) => part.reset).forEach((part) => part.reset());
+    showAll(widgets);
+  }
+
+  function resetButton(entry, widgets) {
+    const reset = el("button", {type: "button", class: "btn small soft funnel-reset", title: entry.spec.clearHint || "Clear: every filter back to its default, everywhere and on this page"}, glyph("bi-x-circle"), "Clear");
+    reset.disabled = !activeNow();
+    reset.addEventListener("click", () => clearAll(entry, widgets));
     return reset;
   }
 
@@ -361,92 +446,110 @@ const Funnel = (() => {
   }
 
   function paintOne(entry) {
-    const widgets = entry.widgets().filter(has);
-    const total = count(widgets) + (entry.panes ? entry.panes.active() : 0);
+    const widgets = widgetsHere();
+    const total = activeNow();
     const waits = warned(widgets);
-    const shown = waits || total;
-    const empty = !entry.panes && !widgets.length;
-    if (entry.root.hidden !== empty) {
-      entry.root.hidden = empty;
-    }
-    setText(entry.count, shown ? String(shown) : "");
-    if (entry.count.hidden !== !shown) {
-      entry.count.hidden = !shown;
+    setText(entry.count, total ? String(total) : "");
+    if (entry.count.hidden !== !total) {
+      entry.count.hidden = !total;
     }
     setAttr(entry.root, "data-active", String(total));
     setAttr(entry.root, "data-warn", String(waits));
     const filters = total ? `${total} ${total === 1 ? "filter" : "filters"} active` : "";
     const hidden = waits ? `${waits} waiting ${waits === 1 ? "card" : "cards"} hidden by your filter` : "";
-    setAttr(entry.summary, "title", `${entry.label}: ${[hidden, filters, entry.panes ? "the shared filter and the options of this view" : "Show, Legend and Columns"].filter(Boolean).join("; ")}`);
-    if (entry.root.open || entry.panes) {
-      fill(entry, widgets);
+    setAttr(entry.summary, "title", `${entry.label}: ${[hidden, filters, `everywhere and on this page: ${sectionName()}`].filter(Boolean).join("; ")}`);
+    if (entry.root.open || partsHere().some((part) => part.extra && part.extra())) {
+      fillPanes(entry, widgets);
     } else {
       entry.sig = "";
     }
   }
 
   /**
-   * Repaints every funnel button in the page: its count, its tooltip and, while open or a filter panel, its menu; a button that left
-   * the page is forgotten.
+   * Repaints the one filter while it is in the page: its badge, its tooltip and, while open or while the page gives
+   * view options that must stay in the page, its panel.
    */
   function paint() {
-    for (const entry of [...buttons]) {
-      if (entry.root.isConnected) {
-        entry.seen = true;
-        paintOne(entry);
-      } else if (entry.seen) {
-        buttons.delete(entry);
-      }
+    const entry = shellOf.entry;
+    if (entry && entry.root.isConnected) {
+      paintOne(entry);
     }
   }
 
   /**
-   * @param widgets - () => the widget keys the button filters: one for a widget head, those of the current page for
-   * the top bar.
-   * @param label - its accessible name, such as "Filter Match".
-   * @param key - its data-funnel value, the widget key of a widget head or "page" for the top bar.
-   * @param panes - optional, makes it the two-pane filter panel of a task view (requirement 156):
-   *   general - () => [{id, label, glyph, count, search, draw}], the shared filter's categories; draw() gives the right
-   *     pane's nodes, search adds a search field over its [data-find] rows;
-   *   extra - optional () => a node of view options listed first under "This view", or null;
-   *   sig - () => a string that changes whenever a general category would draw differently;
-   *   active - () => how many general filters are set, added to the button's count;
-   *   reset - optional () => void, clears the general filters behind the panel's Clear button.
-   * @returns a details.menu whose summary shows the funnel with the active filter count and whose box lists the
-   * Show, Legend and Columns sections of those widgets, then Show all; hidden while none of them has a section and
-   * no panes are given.
+   * @param spec - the one filter of the bottom bar (decision 14):
+   *   section - () => {id, name}: the page drawn now; page() entries of that id fill "This page: <name>";
+   *   widgets - () => the widget keys of the page's panels and tiles, whose sections list there too;
+   *   general - () => [{id, label, glyph, count, search, draw, off, bare}], the Everywhere categories; draw() gives
+   *     the right pane's nodes, search adds a search field over its [data-find] rows, off an optional reason the category
+   *     does not apply now: its tab greys out with the reason as its tooltip (data-tip, else the label); bare true
+   *     shows the glyph and count only, with "label: reason" (or the label alone) as tooltip and accessible name;
+   *   sig - () => a string that changes whenever an Everywhere category would draw differently;
+   *   active - () => how many Everywhere filters are set;
+   *   reset - () => void, clears the Everywhere filters behind Clear;
+   *   clearHint - optional tooltip of that Clear button.
+   * @param label - its accessible name, such as "Filter".
+   * @returns a details.menu whose summary shows the funnel with the count of every active filter as its badge and
+   * whose box holds the two-pane panel; a second call replaces the first.
    */
-  function button(widgets, label, key, panes = null) {
-    const count = el("span", {class: "funnel-count", "aria-hidden": "true"});
-    const summary = el("summary", {class: "btn small ghost funnel-btn", "aria-label": label, title: label}, glyph("bi-funnel"), count);
-    const box = el("div", {class: `menu-box end funnel-box${panes ? " funnel-panes" : ""}`, role: "group", "aria-label": label});
-    const root = el("details", {class: `menu funnel${panes ? " funnel-panel" : ""}`, "data-funnel": key}, summary, box);
-    const entry = {root, summary, count, box, widgets, label, panes, cat: "", finds: {}, sig: "", seen: false};
-    root.addEventListener("toggle", () => paintOne(entry));
+  function shell(spec, label) {
+    const badge = el("span", {class: "funnel-count", "aria-hidden": "true"});
+    const summary = el("summary", {class: "btn small ghost funnel-btn", "aria-label": label, title: label}, glyph("bi-funnel"), badge);
+    const box = el("div", {class: "menu-box end funnel-box funnel-panes", role: "group", "aria-label": label});
+    const root = el("details", {class: "menu funnel funnel-panel funnel-shell", "data-funnel": "page"}, summary, box);
+    const entry = {root, summary, count: badge, box, spec, label, cat: "", finds: {}, sig: "", extras: []};
+    root.addEventListener("toggle", () => {
+      paint();
+      sideOf(entry);
+    });
     root.addEventListener("pointerdown", (event) => event.stopPropagation());
-    buttons.add(entry);
-    paintOne(entry);
+    shellOf.entry = entry;
     return root;
   }
 
   /**
-   * @param key - the data-funnel value of a button in the page.
-   * @param cat - the category a two-pane panel opens on, VIEW_CAT with its widget's sections unless given.
-   * @returns whether such a button was found; the first one in the page opens and takes the focus.
+   * @param widgets - () => the widget keys a page part filters.
+   * @param label - its name, kept as the anchor's label.
+   * @param key - tells apart the page parts, such as the widget key of a view.
+   * @param panes - optional {general, extra, sig, active, reset}: general gives the part's own categories, the others
+   *   as page() takes them.
+   * @returns a hidden anchor instead of a funnel of its own (decision 14): while it stays in the page, the widgets and
+   * panes list under "This page" of the one filter.
    */
-  function open(key, cat = "") {
-    const entry = [...buttons].find((one) => one.root.isConnected && one.root.getAttribute("data-funnel") === key && !one.root.hidden);
-    if (!entry) {
+  function button(widgets, label, key, panes = null) {
+    const anchor = el("span", {class: "funnel-anchor", "data-funnel-anchor": key, "aria-label": label, hidden: true});
+    const own = panes || {};
+    anchors.set(key, {anchor, entries: {widgets, cats: own.general, extra: own.extra, active: own.active, reset: own.reset, sig: own.sig}});
+    return anchor;
+  }
+
+  /**
+   * @param cat - the category the panel opens on; the page's options, else the first category, unless given.
+   * @returns whether the one filter is in the page; it opens and takes the focus.
+   */
+  function open(cat = "") {
+    const entry = shellOf.entry;
+    if (!entry || !entry.root.isConnected) {
       return false;
     }
-    if (entry.panes) {
-      entry.cat = cat || VIEW_CAT;
-      entry.sig = "";
-    }
+    entry.cat = cat || VIEW_CAT;
+    entry.sig = "";
     entry.root.open = true;
     paintOne(entry);
+    sideOf(entry);
     entry.summary.focus({preventScroll: true});
     return true;
+  }
+
+  /**
+   * @param entry - the open filter: its box hangs from the button's right edge, and from its left edge instead when
+   * that would cut it off at the left of the window.
+   */
+  function sideOf(entry) {
+    delete entry.box.dataset.side;
+    if (entry.root.open && entry.box.getBoundingClientRect().left < 0) {
+      entry.box.dataset.side = "start";
+    }
   }
 
   /**
@@ -477,7 +580,7 @@ const Funnel = (() => {
     ViewStore.on("funnel", paint);
   }
 
-  return {PATH, KINDS, VIEW_CAT, section, flipped, flip, count, warned, showAll, has, items: itemsOf, button, open, paint, hideColumns, boot};
+  return {PATH, KINDS, VIEW_CAT, HERE, section, page, flipped, flip, count, warned, showAll, has, items: itemsOf, active: activeNow, shell, button, open, paint, hideColumns, boot};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Funnel;

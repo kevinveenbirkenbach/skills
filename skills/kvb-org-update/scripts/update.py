@@ -16,8 +16,10 @@ Args:
     --session <id>: the sending session for radio.py.
 
 Exit codes:
-    0 sent, recorded or nothing new; 1 radio.py failed; 2 usage error or a
-    council directory others can write.
+    0 sent, in the numbered parts of the radio's untrusted.parts() once the
+    newsletter runs over the radio's limit, recorded or nothing new; 1
+    radio.py failed on a part, its stderr shown, HEAD not recorded; 2 usage
+    error or a council directory others can write.
 """
 
 from __future__ import annotations
@@ -41,6 +43,14 @@ SUBJECTS = 3
 @functools.cache
 def organize(name: str) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"kvb_update_{name}", ORGANIZE / f"{name}.py")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+@functools.cache
+def untrusted() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("kvb_update_untrusted", RADIO.with_name("untrusted.py"))
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
     return module
@@ -120,8 +130,9 @@ def main() -> int:
     if args.dry_run:
         return 0
     session = ["--session", args.session] if args.session else []
-    if subprocess.run([sys.executable, str(RADIO), "post", text, *session], check=False).returncode != 0:
-        return 1
+    for part in untrusted().parts(text):
+        if subprocess.run([sys.executable, str(RADIO), "post", part, *session], check=False).returncode != 0:
+            return 1
     record(repo, head)
     return 0
 

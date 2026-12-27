@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,7 +17,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import skill_scripts, tasking
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/workbench-w2-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "workbench-w2-shots")))
 DAY = 86400
 WHY = "rasci: work/a: 1 key result(s) open; mark them met or set stopped"
 STAGED = [
@@ -27,7 +28,8 @@ STAGED = [
     ["work/d", "set work/d --prio 4"],
     ["work/stale", "set work/stale --status stopped"],
 ]
-COLUMNS = ["open", "draft", "review", "changes", "queued", "running", "ready", "done"]
+COLUMNS = ["waits", "open", "draft", "review", "changes", "queued", "running", "ready", "done"]
+WAITING = {"waits": ["operator/push"]}
 EMPTY = {column: [] for column in COLUMNS}
 BOARD_HELPERS = """
   let asked = 0;
@@ -48,75 +50,208 @@ BOARD_HELPERS = """
   const fits = () => ({tall: document.documentElement.scrollHeight > window.innerHeight, wide: document.documentElement.scrollWidth > window.innerWidth + 1});
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
   const cell = (lane, column) => document.querySelector(`#main .kanban-cell[data-lane="${lane}"][data-column="${column}"]`);
-  const drag = async (source, target) => {
+  const lanePage = () => Number((text(document.querySelector('#main .leaf-pager[data-pager^="board-lanes:"] .leaf-pager-at')) || "1/1").split("/")[0]);
+  const drawn = () => until(() => document.querySelector("#main svg.kanban-lines defs"), 3000);
+  const onLanePage = async (check) => {
+    for (let left = 30; left > 0 && laneTurn("Previous page"); left -= 1) {
+      laneTurn("Previous page").click();
+      await sleep(300);
+    }
+    await drawn();
+    for (let left = 30; left > 0 && !check() && laneTurn("Next page"); left -= 1) {
+      laneTurn("Next page").click();
+      await sleep(300);
+      await drawn();
+    }
+    return check();
+  };
+  const eachPage = async (read) => {
+    const rewind = async (prefix) => {
+      for (let left = 30; left > 0 && boardTurn(prefix, "Previous page"); left -= 1) {
+        boardTurn(prefix, "Previous page").click();
+        await sleep(80);
+      }
+    };
+    const cellKeys = () => all('#main .leaf-pager[data-pager^="board:"]').map((node) => node.dataset.pager);
+    const cells = async () => {
+      for (const key of cellKeys().filter((key) => boardTurn(key, "Previous page"))) {
+        await rewind(key);
+      }
+      await sleep(200);
+      await drawn();
+      const reads = [read()];
+      const walk = async (key, label) => {
+        for (let left = 30; left > 0 && boardTurn(key, label); left -= 1) {
+          boardTurn(key, label).click();
+          await sleep(300);
+          await drawn();
+          reads.push(read());
+        }
+      };
+      for (const key of cellKeys()) {
+        await walk(key, "Next page");
+        await walk(key, "Previous page");
+      }
+      return reads;
+    };
+    await rewind("board-lanes:");
+    const pages = await cells();
+    for (let left = 30; left > 0 && laneTurn("Next page"); left -= 1) {
+      laneTurn("Next page").click();
+      await sleep(300);
+      pages.push(...(await cells()));
+    }
+    await rewind("board-lanes:");
+    await sleep(200);
+    await drawn();
+    return pages;
+  };
+  const drag = async (source, target, label) => {
     const data = new DataTransfer();
     const fire = (node, type) => node.dispatchEvent(new DragEvent(type, {bubbles: true, cancelable: true, dataTransfer: data}));
+    const hover = (type) => laneTurn(label) && fire(laneTurn(label), type);
+    const hovers = [];
     fire(source, "dragstart");
-    fire(target, "dragenter");
-    fire(target, "dragover");
-    fire(target, "drop");
+    for (let left = 10; left > 0 && !target() && laneTurn(label); left -= 1) {
+      const from = lanePage();
+      hover("dragenter");
+      hover("dragover");
+      await sleep(150);
+      const turned = lanePage();
+      hover("dragenter");
+      hover("dragover");
+      await sleep(150);
+      hovers.push([from, turned, lanePage()]);
+      hover("dragleave");
+      await sleep(900);
+    }
+    const goal = target();
+    if (goal) {
+      fire(goal, "dragenter");
+      fire(goal, "dragover");
+      fire(goal, "drop");
+    }
     fire(source, "dragend");
     await sleep(400);
+    return {hovers, dropped: Boolean(goal)};
   };
-  const read = () => ({
-    columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column),
-    lanes: all("#main .kanban-lane").map((lane) => [lane.dataset.lane, lane.querySelector(".lane-toggle").getAttribute("aria-expanded"),
-      Object.fromEntries(all(".kanban-cell", lane).map((box) => [box.dataset.column, all(".kanban-card", box).map((node) => node.dataset.task)]))]),
-    labels: Object.fromEntries(all("#main .kanban-card").map((node) => [node.dataset.task, all(".pill[data-label]", node).map((pill) => pill.dataset.label)]).filter(([, found]) => found.length)),
-    arrows: all("#main svg.kanban-lines .kanban-arrow").map((node) => [node.dataset.from, node.dataset.to, node.classList.contains("pending")]),
-    solid: all("#main svg.kanban-lines .kanban-link").map((path) => getComputedStyle(path).strokeDasharray === "none"),
-    queue: (() => {
-      const line = document.querySelector("#main svg.kanban-lines .kanban-queue");
-      return line ? [line.dataset.tasks, getComputedStyle(line).strokeDasharray !== "none"] : null;
-    })(),
-    pending: Object.fromEntries(all("#main .kanban-card.pending").map((node) => [node.dataset.task, node.dataset.pending])),
-    apply: (() => {
-      const button = document.getElementById("kanban-apply");
-      return [button.disabled, button.getAttribute("aria-label"), text(button.querySelector(".count"))];
-    })(),
-    old: (() => {
-      const button = document.getElementById("kanban-old");
-      return [button.getAttribute("aria-pressed"), text(button.querySelector(".count"))];
-    })(),
-    stale: text(document.getElementById("kanban-stale")),
-    why: Object.fromEntries(all("#main .kanban-card .task-why").map((node) => [node.closest(".kanban-card").dataset.task, text(node)])),
-    partly: Object.fromEntries(all("#main .kanban-card .kanban-partly").map((node) => [node.closest(".kanban-card").dataset.task, node.dataset.partly])),
-    listed: all("#kanban-staged li").map((item) => [item.dataset.task, text(item)]),
-    unlabelled: all("#main .kanban-box svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length,
-    ...fits(),
-  });
+  const shownCard = (task) => untilPaged(() => card(task), 4000);
+  const edgeOf = (from, to) => all("#main .kanban-edge").find((node) => node.dataset.from === from && node.dataset.to === to) || null;
+  const followEdge = async (from, to) => {
+    const marker = edgeOf(from, to);
+    if (!marker) {
+      return null;
+    }
+    marker.focus();
+    const focused = document.activeElement === marker;
+    const labelled = Boolean(marker.getAttribute("aria-label") && marker.getAttribute("title"));
+    const page = lanePage();
+    marker.click();
+    const turned = Boolean(await until(() => card(to) && edgeOf(from, to), 3000));
+    const back = edgeOf(from, to);
+    const found = {focused, labelled, turned, cardFocused: document.activeElement === card(to), sides: [marker.dataset.side, back ? back.dataset.side : null], pages: [page, Number(marker.dataset.page), lanePage()], hidden: !card(from)};
+    if (back) {
+      back.click();
+      await until(() => card(from), 3000);
+    }
+    return found;
+  };
+  const read = async () => {
+    const pages = await eachPage(() => ({
+      cells: all("#main .kanban-cell").map((box) => [box.closest(".kanban-lane").dataset.lane, box.dataset.column, all(".kanban-card", box).map((node) => node.dataset.task)]),
+      cards: all("#main .kanban-card").map((node) => [node.dataset.task, {
+        labels: all(".pill[data-label]", node).map((pill) => pill.dataset.label), pending: node.classList.contains("pending") ? node.dataset.pending : null,
+        why: node.querySelector(".task-why") ? text(node.querySelector(".task-why")) : null, partly: node.querySelector(".kanban-partly") ? node.querySelector(".kanban-partly").dataset.partly : null,
+      }]),
+      arrows: all("#main svg.kanban-lines :is(.kanban-arrow, .kanban-edge-line)").map((node) => [node.dataset.from, node.dataset.to, node.classList.contains("pending"), getComputedStyle(node.querySelector(".kanban-link")).strokeDasharray === "none"]),
+      queues: all("#main svg.kanban-lines .kanban-queue").map((line) => [line.dataset.tasks, getComputedStyle(line).strokeDasharray !== "none"]),
+      lanes: all("#main .kanban-lane").map((lane) => [lane.dataset.lane, lane.querySelector(".lane-toggle").getAttribute("aria-expanded"), all(".kanban-cell", lane).map((box) => box.dataset.column)]),
+    }));
+    const union = (key) => [...new Map(pages.flatMap((page) => page[key]).map((item) => [JSON.stringify(item), item])).values()];
+    const cells = union("cells");
+    const cards = new Map(union("cards"));
+    const picked = (key) => Object.fromEntries([...cards].filter(([, found]) => found[key] !== null && found[key].length !== 0).map(([task, found]) => [task, found[key]]));
+    const arrows = union("arrows");
+    const queues = union("queues");
+    const together = pages.some((page) => ["work/b", "work/c"].every((task) => page.cards.some(([shown]) => shown === task)));
+    return {
+      together,
+      columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column),
+      lanes: [...new Map(union("lanes").map((lane) => [lane[0], lane])).values()].map(([id, open, columns]) => [id, open,
+        Object.fromEntries(columns.map((column) => [column, [...new Set(cells.filter(([at, where]) => at === id && where === column).flatMap(([, , tasks]) => tasks))]]))]),
+      labels: picked("labels"),
+      arrows: arrows.map((arrow) => arrow.slice(0, 3)),
+      solid: arrows.map((arrow) => arrow[3]),
+      queue: queues.sort((one, two) => two[0].split(" ").length - one[0].split(" ").length)[0] || null,
+      pending: picked("pending"),
+      apply: (() => {
+        const button = document.getElementById("kanban-apply");
+        return [button.disabled, button.getAttribute("aria-label"), text(button.querySelector(".count"))];
+      })(),
+      old: (() => {
+        const button = document.getElementById("kanban-old");
+        return [button.getAttribute("aria-pressed"), text(button.querySelector(".count"))];
+      })(),
+      stale: text(document.getElementById("kanban-stale")),
+      why: picked("why"),
+      partly: picked("partly"),
+      listed: all("#kanban-staged li").map((item) => [item.dataset.task, text(item)]),
+      unlabelled: all("#main .kanban-box svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length,
+      ...fits(),
+    };
+  };
 """
 BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
-  if (!(await until(() => card("work/a") && document.querySelector("#main svg.kanban-lines .kanban-arrow"), 8000))) {
+  if (!(await until(() => card("work/a") && document.querySelector("#main svg.kanban-lines :is(.kanban-arrow, .kanban-edge-line)"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const before = read();
-  await drag(card("work/c"), cell("p2", "running"));
-  await drag(card("work/a").querySelector(".kanban-handle"), card("work/c"));
-  const arrow = all("#main svg.kanban-lines .kanban-arrow").find((node) => node.dataset.from === "work/a" && node.dataset.to === "work/b");
-  arrow.dispatchEvent(new MouseEvent("click", {bubbles: true}));
+  const before = await read();
+  const edge = await followEdge("work/a", "work/p5");
+  const moved = [await drag(await shownCard("work/c"), () => cell("p2", "running"), "Previous page")];
+  await shownCard("work/c");
+  moved.push(await drag((await shownCard("work/a")).querySelector(".kanban-handle"), () => card("work/c"), "Next page"));
+  const accepts = () => {
+    const probe = new DragEvent("dragover", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()});
+    document.querySelector('#main .kanban-cell[data-column="running"]').dispatchEvent(probe);
+    return probe.defaultPrevented;
+  };
+  const leaving = await shownCard("work/d");
+  leaving.dispatchEvent(new DragEvent("dragstart", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
+  laneTurn("Previous page").dispatchEvent(new DragEvent("dragenter", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
+  await sleep(300);
+  const abandoned = [leaving.isConnected, accepts()];
+  document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true}));
+  abandoned.push(accepts());
+  const arrow = await onLanePage(() => all("#main svg.kanban-lines .kanban-arrow").find((node) => node.dataset.from === "work/a" && node.dataset.to === "work/b"));
+  if (arrow) {
+    arrow.dispatchEvent(new MouseEvent("click", {bubbles: true}));
+  } else {
+    const follows = (await shownCard("work/b")).querySelector("details.kanban-menu");
+    follows.querySelector("summary").click();
+    all('[aria-label="Follows"] button', follows).find((button) => text(button) === "work/a").click();
+  }
   await sleep(400);
-  const menu = card("work/d").querySelector("details.kanban-menu");
+  const menu = (await shownCard("work/d")).querySelector("details.kanban-menu");
   menu.querySelector("summary").click();
   all("button", menu).find((button) => text(button) === "P4+").click();
   await sleep(400);
-  card("work/stale").querySelector(".kanban-stop").click();
+  (await shownCard("work/stale")).querySelector(".kanban-stop").click();
   await sleep(400);
-  const staged = read();
+  const staged = await read();
   await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
-  const older = read().lanes.find(([lane]) => lane === "unpinned");
+  const older = (await read()).lanes.find(([lane]) => lane === "unpinned");
   await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
-  document.querySelector('#main .kanban-lane[data-lane="p4"] .lane-toggle').click();
+  (await onLanePage(() => document.querySelector('#main .kanban-lane[data-lane="p4"]'))).querySelector(".lane-toggle").click();
   await sleep(300);
   const lane = document.querySelector('#main .kanban-lane[data-lane="p4"]');
-  const folded = [lane.querySelector(".lane-toggle").getAttribute("aria-expanded"), lane.querySelector(".kanban-cells").hidden, read().listed];
+  const folded = [lane.querySelector(".lane-toggle").getAttribute("aria-expanded"), lane.querySelector(".kanban-cells").hidden, (await read()).listed];
   lane.querySelector(".lane-toggle").click();
   await sleep(300);
-  card("work/b").querySelector(".kanban-title").click();
+  (await shownCard("work/b")).querySelector(".kanban-title").click();
   await sleep(400);
   const popup = document.getElementById("popup");
   const popped = [popup.open, popup.getAttribute("aria-label")];
@@ -127,16 +262,16 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   document.getElementById("kanban-apply").click();
   const toast = await fresh(shown, "Apply 6 changes");
   await sleep(600);
-  return {before, staged, older, folded, popped, toast, asked, posted, after: read()};
+  return {before, edge, moved, abandoned, removed: arrow ? "arrow" : "menu", staged, older, folded, popped, toast, asked, posted, after: await read()};
 })()"""
 FORECAST = """(async () => {@HELPERS@
-  const ready = () => document.querySelector("#main svg.burn") && document.querySelector('#main select[aria-label="Trend"]');
+  const ready = () => document.querySelector("#main svg.burn") && document.querySelector('#task-filter select[aria-label="Trend"]');
   await openTaskMenu("task-filter", "view");
   if (!(await until(ready, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   const choose = async (label, value) => {
-    const select = document.querySelector(`#main select[aria-label="${label}"]`);
+    const select = document.querySelector(`#task-filter select[aria-label="${label}"]`);
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
     await sleep(600);
@@ -201,7 +336,7 @@ class TestWorkbenchKanban(HubCase):
                 "work/a": {"title": "Alpha", "status": "queued", "worker": "Stage", "prio": 1, "key_results": [{"text": "shipped", "met": False}], "updated": fresh},
                 "work/b": {"title": "Bravo", "status": "running", "worker": "Docs", "prio": 2, "start": iso(now - 3.9 * DAY), "after": ["work/a"], "updated": fresh},
                 "work/blocked": {"title": "Blocked one", "status": "blocked", "worker": "Stage", "prio": 3, "updated": fresh},
-                "work/p5": {"title": "Five", "status": "queued", "worker": "Stage", "prio": 5, "updated": fresh},
+                "work/p5": {"title": "Five", "status": "queued", "worker": "Stage", "prio": 5, "after": ["work/a"], "updated": fresh},
                 "work/c": {"title": "Charlie", "status": "queued", "worker": "Stage", "estimates": {"Stage": {"value": 3, "complexity": 2}}, "updated": fresh},
                 "work/d": {"title": "Delta", "status": "queued", "worker": "Skills", "estimates": {"Skills": {"value": 5, "complexity": 1}}, "updated": fresh},
                 "work/stale": {"title": "Stale one", "status": "running", "worker": "Stage", "start": iso(now - 5 * DAY), "updated": iso(now - 4 * DAY)},
@@ -242,10 +377,10 @@ class TestWorkbenchKanban(HubCase):
             ["p2", "true", {**EMPTY, "running": ["work/b"]}],
             ["p3", "true", {**EMPTY, "queued": ["work/blocked"]}],
             ["p4", "true", {**EMPTY, "queued": ["work/p5"]}],
-            ["unpinned", "true", {**EMPTY, "queued": ["work/d", "work/c", "queue/gate-2"], "running": ["queue/gate-1", "work/stale"], "done": ["work/done", "work/stopped"]}],
+            ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["work/d", "work/c", "queue/gate-2"], "running": ["queue/gate-1", "work/stale"], "done": ["work/done", "work/stopped"]}],
         ])
         self.assertEqual(before["labels"], {"work/blocked": ["blocked"], "work/stale": ["stale"], "work/stopped": ["stopped"]})
-        self.assertEqual((before["arrows"], before["solid"], before["queue"]), ([["work/a", "work/b", False]], [True], ["work/b work/c", True]))
+        self.assertEqual((sorted(before["arrows"]), before["solid"]), ([["work/a", "work/b", False], ["work/a", "work/p5", False]], [True, True]))
         self.assertEqual((before["old"], before["stale"], before["apply"], before["pending"]), (["false", "1"], "1", [True, "Apply 0 changes", "0"], {}))
         self.assertEqual((before["why"], before["partly"], before["listed"]), ({"work/a": WHY}, {"work/a": "1/2"}, []))
         self.assertEqual(staged["lanes"], [
@@ -253,9 +388,11 @@ class TestWorkbenchKanban(HubCase):
             ["p2", "true", {**EMPTY, "running": ["work/c", "work/b"]}],
             ["p3", "true", {**EMPTY, "queued": ["work/blocked"]}],
             ["p4", "true", {**EMPTY, "queued": ["work/d", "work/p5"]}],
-            ["unpinned", "true", {**EMPTY, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/stale", "work/stopped"]}],
+            ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/stale", "work/stopped"]}],
         ])
-        self.assertEqual(staged["arrows"], [["work/a", "work/c", True]])
+        self.assertEqual(sorted(staged["arrows"]), [["work/a", "work/c", True], ["work/a", "work/p5", False]])
+        self.assertEqual(staged["queue"], ["work/b work/c", True] if staged["together"] else None)
+        self.check_turns(result)
         self.assertEqual(staged["pending"], {
             "work/c": "set work/c --status running\nset work/c --prio 2\nset work/c --after work/a",
             "work/b": "set work/b --drop-after work/a",
@@ -263,7 +400,7 @@ class TestWorkbenchKanban(HubCase):
             "work/stale": "set work/stale --status stopped",
         })
         self.assertEqual((staged["apply"], staged["stale"], staged["labels"]["work/stale"]), ([False, "Apply 6 changes", "6"], None, ["stopped"]))
-        self.assertEqual(result["older"], ["unpinned", "true", {**EMPTY, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/old", "work/stale", "work/stopped"]}])
+        self.assertEqual(result["older"], ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/old", "work/stale", "work/stopped"]}])
         listed = [[task, f"rasci.py {argv}"] for task, argv in STAGED]
         self.assertEqual((staged["listed"], result["folded"], result["popped"]), (listed, ["false", True, listed], [True, "work/b"]))
         self.assertTrue(result["toast"].startswith(f"Apply 6 changes: {'handed to the runner' if signs else 'not signed'}"), result["toast"])
@@ -272,6 +409,25 @@ class TestWorkbenchKanban(HubCase):
         self.assertEqual(after["apply"], [True, "Apply 0 changes", "0"] if signs else [False, "Apply 6 changes", "6"])
         for read in (before, staged, after):
             self.assertEqual((read["unlabelled"], read["tall"], read["wide"]), (0, False, False), read)
+
+    def check_turns(self, result: dict) -> None:
+        """Args:
+            result: one width's BOARD probe: moved holds the two drags, each with the lane page before, right after
+                and after a second dragenter of one hover over the pager's turn; edge the work/a → work/p5 edge
+                marker, whose cards sit on different lane pages at every width.
+        """
+        for (drop, step), moved in zip((("c onto P2", -1), ("a onto c", 1)), result["moved"]):
+            with self.subTest(drag=drop):
+                self.assertTrue(moved["dropped"], moved)
+                for start, turned, again in moved["hovers"]:
+                    self.assertEqual((turned - start, again), (step, turned), moved)
+        self.assertTrue(result["moved"][0]["hovers"], result["moved"])
+        self.assertEqual(result["abandoned"], [False, True, False], "a drag whose card left with the page turn ends at the next pointer move")
+        edge = result["edge"]
+        self.assertIsNotNone(edge, "work/a and work/p5 share a lane page: no edge marker to follow")
+        start, page, landed = edge["pages"]
+        self.assertEqual((edge["focused"], edge["labelled"], edge["turned"], edge["hidden"], edge["sides"]), (True, True, True, True, ["bottom", "top"]), edge)
+        self.assertEqual((landed, page > start), (page, True), edge)
 
     def check_forecast(self, result: dict) -> None:
         self.assertNotIn("error", result, result)
@@ -299,11 +455,15 @@ class TestWorkbenchKanban(HubCase):
 
     def check(self, data: dict, browser: str, signs: bool) -> None:
         results = iter(data["results"])
+        boards = []
         for width, _ in base.WIDTHS:
             board, forecast = next(results), next(results)
+            boards.append(board)
             with self.subTest(browser=browser, width=width):
                 self.check_board(board, signs)
                 self.check_forecast(forecast)
+        self.assertIn("arrow", [board.get("removed") for board in boards])
+        self.assertTrue(any(board["staged"]["together"] for board in boards), "no width showed work/b and work/c on one page: the queue line went unread")
         self.assertEqual(self.scripts.calls[self.told:], [])
         if not signs:
             return
@@ -325,7 +485,6 @@ class TestWorkbenchKanban(HubCase):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.check(data, "chromium", True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_stages_drags_asks_the_passkey_and_draws_both_forecasts_storing_nothing_unsigned(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-kanban.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -460,6 +460,12 @@ class TestSettingsWriter(unittest.TestCase):
         self.assertEqual(own["settings"], {"permissions": ORIGINAL["permissions"], "sandbox": ORIGINAL["sandbox"]})
         self.assertEqual((project["exists"], project["sha256"], project["settings"]), (False, "", {}))
         self.assertNotIn("fixture-value-not-a-secret", json.dumps(view))
+        self.assertEqual((own["ask_hook"], project["ask_hook"]), (False, False))
+        hook = {"matcher": "*", "hooks": [{"type": "command", "command": f"python3 /h/.local/share/{signing.ASK_HOOK} --port 1"}]}
+        self.settings.write_text(json.dumps({**ORIGINAL, "hooks": {"PermissionRequest": [hook]}}), encoding="utf-8")
+        own = self.writer.view()["files"][0]
+        self.assertTrue(own["ask_hook"])
+        self.assertNotIn("hooks", own["settings"])
 
     def test_a_signed_tool_switch_changes_only_its_key_of_the_own_file_and_never_a_project_file(self):
         url = {"serverUrl": "https://mcp.example.org/fixture-token-not-a-secret"}

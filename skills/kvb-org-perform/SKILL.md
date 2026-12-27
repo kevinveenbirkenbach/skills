@@ -1,66 +1,29 @@
 ---
 name: kvb-org-perform
-description: >
-  Pick `model` and `effort` per subagent from a fixed table, cheaper only at
-  90% confidence of equal results. Apply AUTOMATICALLY before every Agent
-  call.
+metadata:
+  cloud: true
+description: Alias of kvb-org-route.
 ---
 
-A subagent runs on the main model and effort unless the spawn names others.
-Set `model` and `effort` only for a task that clearly matches a row below, at
-least 90 % sure the cheaper setting gives the default's result: no lost
-findings, no rework. Cost counts per finished task, retries included.
+Alias of `kvb-org-route` until every caller is migrated: spawn through
+`kvb-org-route`, whose `matrix.json` holds the task classes, and set what
+`route.py resolve <class> --harness <harness>` prints, and enter the spawn
+in the `kvb-org-rasci` register as R.
 
-## Table
+This skill keeps the spawn log (`scripts/log.py`, its PreToolUse hook logs
+every Agent spawn and refuses one at MemAvailable < 25 % or memory PSI
+avg10 >= 20) and the hub model lookup (`scripts/models.py`).
 
-| Task class | Subagent's task | `model` | `effort` | Evidence |
-| --- | --- | --- | --- | --- |
-| `lookup` | Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it | `haiku` | `low` | Haiku costs 1/40 of Opus per token; Anthropic's pick at low effort for simple reading-heavy workers; Explore runs on it |
-| `mechanical-edit` | An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files | `haiku` | `low` | nothing is left to decide, and the parent checks the diff |
-| `review-lens` | A skeptic or review lens with a fixed brief: the exact diff or files, the claims to refute, a capped answer format; no edits | `sonnet` | omit | none yet: trial on operator order 2026-12-07 (`evaluation.md`) |
-| `judgement` | Everything else: root cause, a skeptic or review without a fixed brief, security or legal checks, design, new or multi-file code, writing tests, performance work | omit | omit | no evidence at 90 % that a cheaper setting gives the same result |
-
-## Spawn
-
-1. Pick the class; a task that mixes classes, or whose class you hesitate
-   over, is `judgement`.
-2. Start the brief with `task-class: <class>`; the spawn hook logs it with
-   `model`, `effort` and the Agent `description`.
-3. Set `model` and `effort` from the row; for `judgement` set neither.
-4. Spawn one agent unless independent parts gain from running in parallel.
-   The brief names the exact files, lines and claims to check, what is ruled
-   out, and an answer cap ("at most 15 lines, file:line per finding").
-5. Enter the spawn in the `kvb-org-rasci` register: the subagent as R and as
-   `--worker "subagent <type> (<model>, <effort>)"` of the task it serves.
-
-- An agent type whose definition sets its own model (Explore, Plan, the
-  cavecrew agents) keeps it; never pass `model` or `effort` for it.
-- Never pass `fable` or `opus`: neither is cheaper than the default.
-- A Haiku agent that reports judgement is needed, or returns an incomplete
-  result, is continued by the default, never retried on Haiku.
-- Never change the default itself (settings, `CLAUDE_CODE_SUBAGENT_MODEL`,
-  agent definitions); this skill only chooses per call.
-- The spawn hook refuses spawns at MemAvailable < 25 % or memory PSI
-  avg10 >= 20.
+In a cloud session (`CLAUDE_CODE_REMOTE=true`) no hook runs and no hub
+answers: read `cloud.md` of `kvb-org-route`, let `route.py resolve --log
+"<description>"` log the spawn, and keep at most three subagents at once
+yourself.
 
 ## Feedback
 
-Once you have judged the result, rate it under the same Agent `description`:
-
-```bash
-${CLAUDE_SKILL_DIR}/scripts/log.py feedback --description "<description>" --completed yes|no --tests pass|fail|none --redo yes|no
-```
-
-`--redo yes` when the default had to redo or finish the work. When the
-operator later asks a follow-up about that result or corrects it:
-
-```bash
-${CLAUDE_SKILL_DIR}/scripts/log.py followup --description "<description>" --text "<question or correction>"
-```
-
-All sessions share `~/.local/state/agents-council/subagent-model.jsonl`; a
-sandbox that cannot write it gets the line printed as `pending:`, and the
-PostToolUse hook stores it.
+Once you have judged the result, and whenever the operator follows up on it
+or corrects it, read `feedback.md` next to this file and log the rating or the
+follow-up as it says.
 
 Read `evaluation.md` next to this file before reading `log.py report` or
 changing a row of the table.

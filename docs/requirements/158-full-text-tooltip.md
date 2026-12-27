@@ -44,11 +44,12 @@ flowchart TD
 
 ### Tooltip
 
-- [ ] A decision card with a 1200-character question shows all 1200
-      characters in the tooltip.
-- [ ] The pointer can move into the tooltip and select text; Copy copies
-      the whole text; Esc closes it.
-- [ ] At 1920 and 390 the tooltip stays inside the window.
+- [x] A decision card with a 1200-character question shows all 1200
+      characters in the tooltip (`fulltext.js`).
+- [x] The pointer can move into the tooltip and select text; Copy copies
+      the whole text; Esc closes it (`fulltext.js`).
+- [x] At 1920 and 390 the tooltip stays inside the window
+      (`test_hub_fulltext.py` placement).
 
 ### Coverage
 
@@ -63,5 +64,6 @@ flowchart TD
 - Integration:
   - n/a: page-only change.
 - E2E:
-  - [ ] Hover, select, Copy and Esc on a Match headline and a shortened
-        path at 1920 and 390.
+  - [x] Hover, select, Copy and Esc on a Match headline and a shortened
+        path at 1920 and 390 (`test_fulltext_e2e.py`, runs after the
+        install).

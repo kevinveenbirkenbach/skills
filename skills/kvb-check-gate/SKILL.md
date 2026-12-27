@@ -2,7 +2,7 @@
 name: kvb-check-gate
 description: >
   Prove 90/5: every `make test*` target green on the exact HEAD. Trigger
-  before declaring 90/5 or labelling a PR, or on "gate status".
+  before declaring 90/5 or on "gate status".
 ---
 
 The gate rule, stated here and nowhere else: nothing is declared 90/5 (fix
@@ -68,7 +68,7 @@ commit starts from zero.
   only while a host process under it lives; a `docker compose exec` deploy
   runs on in its container unguarded.
 - 90/5 is allowed only on `gate: green` for the exact head: in
-  `kvb-check-score`, the `🎯 90/5` label and the `kvb-org-swarm` bar.
+  `kvb-check-score`, the `🎯 90/5` label and the `kvb-org-parallel` bar.
 - Never edit `kvb-gate.json` by hand.
 - Receipts and git hooks: `scripts/gates.py`.
 

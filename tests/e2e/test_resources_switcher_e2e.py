@@ -1,10 +1,9 @@
-"""Exercise requirement 105: the Resources Overview toggle, the step buttons and arrow keys with wrap, the keys ignored while a field has the focus, the move after unpicking the shown panel and a reload keeping the mode and the panel."""
-
 from __future__ import annotations
 
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,17 +15,17 @@ import hub_e2e_kit as base
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-105-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-105-shots")))
 READ = """
-  const visible = () => all("#main .res-panel").filter((node) => !node.hidden && node.getBoundingClientRect().height > 0).map((node) => node.dataset.panel);
+  const visible = () => all("#main .res-panel[data-panel]").filter((node) => !node.hidden && node.getBoundingClientRect().height > 0).map((node) => node.dataset.panel);
   const label = () => {
-    const node = document.querySelector("#main .res-step-label");
+    const node = document.querySelector("#page-tools .res-step-label");
     return node.hidden ? null : text(node);
   };
-  const toggle = () => document.querySelector("#main .res-overview");
+  const toggle = () => document.querySelector("#page-tools .res-overview");
   const now = () => ({panels: visible(), label: label()});
   const press = async (name) => {
-    document.querySelector(`#main .res-step[data-step="${name}"]`).click();
+    document.querySelector(`#page-tools .res-step[data-step="${name}"]`).click();
     await sleep(200);
     return now();
   };
@@ -41,7 +40,7 @@ SWITCH = """(async () => {@HELPERS@@READ@
   if (!(await until(() => document.querySelector('#main svg.res-chart[data-chart="hardware"]') && toggle(), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const overview = {...now(), pressed: toggle().getAttribute("aria-pressed"), back: document.querySelector('#main .res-step[data-step="back"]').disabled};
+  const overview = {...now(), pressed: toggle().getAttribute("aria-pressed"), back: document.querySelector('#page-tools .res-step[data-step="back"]').disabled};
   toggle().click();
   await until(() => visible().length === 1, 4000);
   const single = {...now(), pressed: toggle().getAttribute("aria-pressed")};
@@ -54,7 +53,7 @@ SWITCH = """(async () => {@HELPERS@@READ@
   }
   const right = await arrow(document.body, "ArrowRight");
   const left = await arrow(document.body, "ArrowLeft");
-  const panels = document.querySelector("#main .res-panels-menu");
+  const panels = document.querySelector("#page-tools .res-panels-menu");
   panels.querySelector("summary").click();
   const field = panels.querySelector('input[data-pick="accounts"]');
   field.focus();

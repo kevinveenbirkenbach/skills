@@ -9,7 +9,7 @@
    planned it:
 
    ```bash
-   pkgmgr branch cleanup --apply --json --branch <name> --branch <name> | tee /tmp/branch-cleanup-apply-<N>.json
+   pkgmgr branch cleanup --apply --json --branch <name> --branch <name> | tee <logs>/branch-cleanup-apply-<N>.json
    ```
 
 3. Read every item's `result` there: `done`, `done; image kept: <img>` (still

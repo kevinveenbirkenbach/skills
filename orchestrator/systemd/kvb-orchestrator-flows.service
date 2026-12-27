@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator flows: merge new commits along the branch flows of kvb-git-flow, locally only, never pushing
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-git-flow/scripts/flow.py apply --state %h/.local/state/kvb-orchestrator --hub %h/.local/share/kvb-orchestrator --jobs %h/.local/state/kvb-orchestrator/flows/jobs --pkgmgr %h/.local/share/kvb-orchestrator/pkgmgr/bin/pkgmgr
+SuccessExitStatus=75
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=900

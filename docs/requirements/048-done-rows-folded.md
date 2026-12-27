@@ -45,21 +45,21 @@ flowchart TD
 
 ### Done
 
-- [ ] A held row and a row whose job ended lie in a closed
+- [x] A held row and a row whose job ended lie in a closed
       `details.inbox-done` at the end of `#tasks/operator`, each with
       `data-done`, a "done" pill and a computed opacity of at most 0.5.
-- [ ] Its summary reads "Done (n)" with n the number of such rows.
+- [x] Its summary reads "Done (n)" with n the number of such rows.
 
 ### Selection
 
-- [ ] `.inbox-list .item` holds no `input[type="checkbox"]`.
-- [ ] In Select mode the green check of a row sets `aria-selected="true"` on
+- [x] `.inbox-list .item` holds no `input[type="checkbox"]`.
+- [x] In Select mode the green check of a row sets `aria-selected="true"` on
       the row and `aria-pressed="true"` on the check; a second click clears
       both; `x` toggles the same.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: the checkbox test in `test_hub_operator_tasks` becomes the
+- [x] Unit: n/a: page JS.
+- [x] Integration: the checkbox test in `test_hub_operator_tasks` becomes the
       selection check; `test_hub_grant_mode` follows.
-- [ ] E2E: the Done and Selection checks at 1920 and 390; screenshots.
+- [x] E2E: the Done and Selection checks at 1920 and 390; screenshots.

@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""
+Args:
+    secret <owner/repo> <number> --fp <fingerprint>: one radio call to the
+        operator naming the secret type and the alert's link, never the
+        value: gh filters the alert to those two fields before this script
+        reads it. Then the fingerprint's ack.
+    fix <owner/repo> <kind> <number> --fp <fingerprint> --evidence <text>
+        --dir <clone> --base <ref> --path <absolute dir>: a real alert's
+        kvb-org-parallel sidetree: `pkgmgr worktree up` in the clone checks the
+        branch fix/security/<kind>-<number> out at --path, new from --base
+        unless the branch already exists; the register task
+        tend/<owner/repo>/<kind>-<number> records branch, the base pkgmgr
+        reports (none for an existing branch) and workdir, is set blocked
+        unless it already runs and the hook ran, gets the open key result
+        of the 90/5 bar and is set running last; then the ack. A failed
+        register step leaves the alert unacked and no task running that did
+        not run before. After a failed worktree-init hook the task is
+        blocked with a second open key result, to run the hook at the path,
+        and the alert stays unacked (exit 1); a rerun after the hook was
+        repaired and that worktree removed marks that key result met and
+        removes one left for another path. kind is dependabot or
+        code-scanning. Nothing reaches GitHub but pkgmgr's fetch; the fix
+        lands later through the push row of kvb-git-push.
+    dismiss-card <owner/repo> <kind> <number> --fp <fingerprint> --reason
+        <r> --evidence <text> --dir <dir> [--session <id>]: a decision row
+        whose first and recommended option keeps the alert open, the other
+        dismisses it with the reason by the row's command; kind is
+        dependabot, code-scanning or secret-scanning. Then the ack.
+
+Exit codes:
+    0 done; 1 a gh, pkgmgr, register, radio, operator or ack step failed,
+    none after it ran and no ack, or fix's worktree-init hook failed; 2 a
+    bad argument.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import json
+import os
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+SKILLS = Path(__file__).resolve().parents[2]
+OPERATOR = SKILLS / "kvb-org-operator" / "scripts" / "operator.py"
+spec = importlib.util.spec_from_file_location("kvb_tend_security_tend", SKILLS / "kvb-ci-tend" / "scripts" / "tend.py")
+TEND = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(TEND)
+TRACK = TEND.load("track", TEND.TRACK)
+REGISTER = TEND.load("rasci", TEND.RASCI)
+KINDS = {
+    "dependabot": ("dependabot/alerts", "dismissed", "dismissed_reason", ("inaccurate", "not_used", "tolerable_risk", "no_bandwidth")),
+    "code-scanning": ("code-scanning/alerts", "dismissed", "dismissed_reason", ("false positive", "won't fix", "used in tests")),
+    "secret-scanning": ("secret-scanning/alerts", "resolved", "resolution", ("false_positive", "wont_fix", "used_in_tests")),
+}
+KEEP = "Keep open: fix it"
+SECRET_FIELDS = "{type: .secret_type_display_name, url: .html_url}"
+FIXED = ("dependabot", "code-scanning")
+SIDETREE = "fix/security/{kind}-{number}"
+NEW_FROM = "new from "
+HOOK_FAILED = 1
+BAR = "kvb-check-score block meets the kvb-org-parallel bar (90/5)"
+INIT_HOOK = "worktree-init"
+
+
+class Failed(Exception):
+    pass
+
+
+def dismiss_command(repo: str, kind: str, number: int, reason: str) -> str:
+    path, state, field, reasons = KINDS[kind]
+    if reason not in reasons:
+        raise ValueError(f"{kind} dismisses with {', '.join(reasons)}, got {reason!r}")
+    return shlex.join(["gh", "api", "-X", "PATCH", f"repos/{repo}/{path}/{number}", "-f", f"state={state}", "-f", f"{field}={reason}"])
+
+
+def card_argv(repo: str, kind: str, number: int, reason: str, evidence: str, directory: str) -> list[str]:
+    if not evidence.strip():
+        raise ValueError("a dismiss card needs its evidence")
+    return [sys.executable, str(OPERATOR), "add", f"dismiss-{kind}-{repo.replace('/', '-')}-{number}", "--dir", directory,
+            "--command", dismiss_command(repo, kind, number, reason), "--check", "decision",
+            "--reason", f"{kind} alert {repo}#{number}: {evidence.strip()}",
+            "--option", KEEP, "--option", f"Dismiss as {reason}", "--recommended", KEEP]
+
+
+def secret_text(repo: str, number: int, alert: dict) -> str:
+    return f"SECURITY: secret scanning alert {repo}#{number}: a {alert.get('type') or 'secret'} leaked. Rotate it at its issuer now, then resolve the alert as revoked: {alert.get('url') or '-'}"
+
+
+def sidetree_branch(kind: str, number: int) -> str:
+    if kind not in FIXED:
+        raise ValueError(f"a real {kind} alert has no code fix: kind must be {' or '.join(FIXED)}; a leaked secret goes through `secret`")
+    return SIDETREE.format(kind=kind, number=number)
+
+
+def base_of(made: dict) -> str | None:
+    """Returns:
+        The start pkgmgr made the branch from; None when it checked out an
+        existing or tracked branch and ignored --base.
+    """
+    return made["origin"].removeprefix(NEW_FROM) if made["origin"].startswith(NEW_FROM) else None
+
+
+def register(repo: str, kind: str, number: int, made: dict, evidence: str, ready: bool) -> None:
+    """Args:
+        made: `pkgmgr worktree up --json`'s answer, with path, branch and
+            origin.
+        ready: whether pkgmgr's worktree-init hook ran.
+    """
+    task = f"{TEND.task_of(repo)}/{kind}-{number}"
+    base = base_of(made)
+    found = recorded(task)
+    kept = ready and found.get("status") == "running"
+    registered("record the task" if kept else "set the task blocked", "set", task, "--title", f"Fix {kind} alert {repo}#{number}", f"--description={evidence}",
+               f"--branch={made['branch']}", *([f"--base={base}"] if base else []), f"--workdir={made['path']}", "--artifact", f"worktree:{made['path']}",
+               *([] if kept else ["--status", "blocked"]))
+    registered("add the bar's key result", "kr", task, "add", BAR)
+    if not ready:
+        registered("add the hook's key result", "kr", task, "add", hook_result(made["path"]))
+        return
+    hooks = [(place, result["text"]) for place, result in enumerate(found.get("key_results", []), 1) if not result.get("met") and str(result.get("text")).startswith(hook_result(""))]
+    for place, text in reversed(hooks):
+        registered("close the hook's key result", "kr", task, "met" if text == hook_result(made["path"]) else "rm", str(place))
+    registered("set the task running", "set", task, "--status", "running")
+
+
+def hook_result(path: str) -> str:
+    return f"run {INIT_HOOK} at {path}"
+
+
+def recorded(task: str) -> dict:
+    """Returns:
+        The task's register row as rasci.py merges it, {} for a task the
+        register does not hold.
+    """
+    try:
+        return REGISTER.merged(True).get(task) or {}
+    except SystemExit:
+        raise Failed("the register step to read the task failed: rasci.py could not read the register") from None
+
+
+def registered(step: str, *argv: str) -> str:
+    """Args:
+        step: what the rasci.py call does, named when it fails.
+        argv: rasci.py's arguments.
+
+    Returns:
+        rasci.py's output.
+    """
+    try:
+        return run([sys.executable, str(TEND.RASCI), *argv], None)
+    except Failed as error:
+        raise Failed(f"the register step to {step} failed: {error}") from None
+
+
+def failure(argv: list[str], done: subprocess.CompletedProcess) -> Failed:
+    return Failed(f"{Path(argv[0]).name} {argv[1] if len(argv) > 1 else ''} failed with exit {done.returncode}: {TRACK.masked((done.stderr.strip().splitlines() or ['no output'])[0])}")
+
+
+def run(argv: list[str], cwd: str | None) -> str:
+    """Args:
+        cwd: the directory argv runs in; None for this process's.
+    """
+    done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, check=False)
+    if done.returncode:
+        raise failure(argv, done)
+    return done.stdout
+
+
+def acked(fp: str, verdict: str) -> None:
+    failed = TEND.ack(fp, verdict)
+    if failed:
+        raise Failed(f"the ack failed: {failed}")
+
+
+def cmd_secret(args: argparse.Namespace) -> str:
+    alert = json.loads(run(["gh", "api", f"repos/{args.repo}/secret-scanning/alerts/{args.number}", "--jq", SECRET_FIELDS], None) or "{}")
+    if not TEND.call("Operator", secret_text(args.repo, args.number, alert)):
+        raise Failed("the radio call to the operator failed")
+    acked(args.fp, "secret: operator called to rotate")
+    return f"called the operator on {args.repo}#{args.number}"
+
+
+def cmd_dismiss_card(args: argparse.Namespace) -> str:
+    out = run([*card_argv(args.repo, args.kind, args.number, args.reason, args.evidence, args.dir), *(["--session", args.session] if args.session else [])], None)
+    acked(args.fp, f"dismiss card: {args.reason}")
+    return out.strip()
+
+
+def sidetree(clone: str, branch: str, base: str, path: str) -> tuple[dict, bool]:
+    """Args:
+        clone: the local clone pkgmgr runs in.
+        branch: the sidetree branch, sidetree_branch() of the alert.
+        base: the ref a new branch starts from.
+        path: the absolute, normalized directory it is checked out at.
+
+    Returns:
+        (answer, ready): `pkgmgr worktree up --json`'s answer with path,
+        branch, origin, hook and warnings, and whether its worktree-init
+        hook ran (False after exit HOOK_FAILED with the answer). Failed when
+        pkgmgr refuses, fails otherwise, prints no such answer or names
+        another branch or path; then nothing is registered or acked.
+    """
+    argv = ["pkgmgr", "worktree", "up", branch, "--base", base, "--path", path, "--json"]
+    done = subprocess.run(argv, cwd=clone, capture_output=True, text=True, check=False)
+    if done.returncode not in (0, HOOK_FAILED):
+        raise failure(argv, done)
+    try:
+        made = json.loads(done.stdout)
+    except ValueError:
+        raise Failed(f"{failure(argv, done) if done.returncode else 'pkgmgr worktree up printed no JSON answer'}; a worktree may stay at {path}") from None
+    if not isinstance(made, dict) or not all(isinstance(made.get(key), str) and made[key] for key in ("path", "branch", "origin", "hook")) or not isinstance(made.get("warnings"), list):
+        raise Failed(f"pkgmgr worktree up named no path, branch, origin, hook and warnings; a worktree may stay at {path}")
+    if (made["path"], made["branch"]) != (path, branch):
+        raise Failed(f"pkgmgr worktree up checked {TRACK.masked(made['branch'])} out at {TRACK.masked(made['path'])}, not {branch} at {path}")
+    return made, done.returncode == 0
+
+
+def cmd_fix(args: argparse.Namespace) -> str:
+    if not args.evidence.strip():
+        raise ValueError("a real alert needs its evidence: the call chain from a shipped path")
+    if not os.path.isabs(args.path):
+        raise ValueError(f"--path must be an absolute directory, got {args.path!r}")
+    made, ready = sidetree(args.dir, sidetree_branch(args.kind, args.number), args.base, os.path.normpath(args.path))
+    try:
+        register(args.repo, args.kind, args.number, made, args.evidence.strip(), ready)
+    except Failed as error:
+        raise Failed(f"{error}; the sidetree stays at {made['path']} and the alert stays unacked; remove that worktree before you run fix again") from None
+    if not ready:
+        raise Failed(f"{TRACK.masked(made['hook'])} at {made['path']}: the task is registered blocked and the alert stays unacked; once {INIT_HOOK} is repaired, "
+                     f"remove that worktree and run fix again: it marks the hook's key result met, sets the task running and acks")
+    acked(args.fp, f"real: fixing in sidetree {made['branch']}")
+    warned = [f"warning: {TRACK.masked(str(item))}" for item in made["warnings"]]
+    return "\n".join([f"sidetree {made['branch']} at {made['path']} ({made['origin']}) for {args.repo}#{args.number}; fix it there to the bar: {BAR}", *warned])
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Route a security alert: a leaked secret to the operator at once, a real one to its sidetree, a dismiss to a decision card (requirement 209).")
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    p = sub.add_parser("secret")
+    p.add_argument("repo")
+    p.add_argument("number", type=int)
+    p.add_argument("--fp", required=True)
+    p = sub.add_parser("fix")
+    p.add_argument("repo")
+    p.add_argument("kind", choices=list(FIXED))
+    p.add_argument("number", type=int)
+    p.add_argument("--fp", required=True)
+    p.add_argument("--evidence", required=True)
+    p.add_argument("--dir", required=True)
+    p.add_argument("--base", required=True)
+    p.add_argument("--path", required=True)
+    p = sub.add_parser("dismiss-card")
+    p.add_argument("repo")
+    p.add_argument("kind", choices=list(KINDS))
+    p.add_argument("number", type=int)
+    p.add_argument("--fp", required=True)
+    p.add_argument("--reason", required=True)
+    p.add_argument("--evidence", required=True)
+    p.add_argument("--dir", required=True)
+    p.add_argument("--session")
+    args = parser.parse_args()
+    if not TEND.REPO.fullmatch(args.repo):
+        parser.error(f"{args.repo!r} is no owner/repo")
+    try:
+        print({"secret": cmd_secret, "fix": cmd_fix, "dismiss-card": cmd_dismiss_card}[args.cmd](args))
+    except ValueError as error:
+        parser.error(str(error))
+    except Failed as error:
+        print(f"tend-security: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

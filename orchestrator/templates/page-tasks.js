@@ -1,18 +1,14 @@
   const TASK_STATUS = {queued: ["waiting", "info"], running: ["running", "ok"], blocked: ["blocked", "bad"], done: ["done", "neutral"], stopped: ["stopped", "neutral"], awaiting: ["waiting for a grant", "warn"]};
   const TASK_COLUMNS = Kanban.COLUMNS;
   const TASK_KINDS = {command: ["Command", "bad"], hotfix: ["Hotfix", "warn"], queue: ["Queue job", "teal"]};
-  const TASK_FILTERS = [
-    ["all", "All", "bi-list-check", () => true],
-    ["open", "Open", "bi-play-circle", (row) => !row.ended],
-    ["work", "Open work", "bi-pencil-square", (row) => row.open_work.length > 0],
-    ["operator", "Waits on Operator", "bi-person-raised-hand", null],
-    ["grant", "Waiting for a grant", "bi-hourglass-split", (row) => row.kind === "queue" && row.status === "awaiting"],
-    ["ended", "Ended", "bi-check2-circle", (row) => row.ended],
-  ];
+  const TASK_FILTERS = {open: ["Open", "bi-play-circle"], work: ["Open work", "bi-pencil-square"], waits: ["Waits on you", "bi-person-raised-hand"], ended: ["Ended", "bi-check2-circle"],
+    running: ["Running", "bi-play-fill"], waiting: ["Waiting", "bi-hourglass-split"], held: ["Held", "bi-sign-stop"], failed: ["Failed", "bi-x-octagon"]};
+  const STATUS_GROUP_NAMES = {tasks: "Tasks", queue: "Queue jobs"};
+  const INBOX_FILTER = ["operator", "Waits on Operator", "bi-person-raised-hand"];
   const ROLE_TONES = {R: "ok", A: "violet", S: "info", C: "warn", I: "neutral"};
   const ROLE_WORDS = {R: "Responsible", A: "Accountable", S: "Supportive", C: "Consulted", I: "Informed"};
   const MATRIX_PARTIES = 40;
-  const taskView = {filter: "all", q: "", dom: null, sig: "", sort: "prio", descending: false, forecast: "always", scope: "all", picked: new Set(), plan: null, bulk: null};
+  const taskView = {q: "", dom: null, sig: "", sort: "prio", descending: false, forecast: "always", scope: "all", picked: new Set(), plan: null, bulk: null};
   const ETA_HINTS = {
     true: "ETA: its start, or for a task not yet started now or the latest ETA of its predecessors, plus the forecast length of the estimation mode",
     false: "ETA: the end of the ended task",
@@ -65,7 +61,7 @@
    */
   function jobCommand(row) {
     const command = Kanban.commandOf(row);
-    return command ? h("code", {class: "job-cmd", title: revealed(command)}, revealed(command)) : null;
+    return command ? commandChip(command, "job-cmd") : null;
   }
 
   const etaOf = () => Plan.etas(state.tasks, state.task_edges, {now: state.now, estimation: settings.estimation});
@@ -77,18 +73,26 @@
       icon("bi-flag"), "ETA ", known ? absolute.format(stampOf(found.eta)) : "–");
   }
 
-  function taskItem(row, eta) {
-    const classes = ["task-row", row.open_work.length ? "open-work" : "", row.ended ? "ended" : "", taskWorking(row, Kanban.marks(row, markSources())) ? "is-working" : ""].filter(Boolean).join(" ");
+  /**
+   * @param {Object} row a row of state.tasks.
+   * @param {Object} eta its entry of etaOf().
+   * @param {Object[]} [waiting] the operator rows that hang under it (234): its 🙋 badge opens them below.
+   * @returns {HTMLElement} its row of the list.
+   */
+  function taskItem(row, eta, waiting) {
+    const under = waitsUnder(row.task, waiting);
+    const classes = ["task-row", row.open_work.length ? "open-work" : "", under.badge ? "has-waits" : "", row.ended ? "ended" : "", taskWorking(row, Kanban.marks(row, markSources())) ? "is-working" : ""].filter(Boolean).join(" ");
     const pick = row.editable ? h("input", {type: "checkbox", class: "task-pick", "aria-label": `Select ${row.task}`, title: `Select ${row.task} for a bulk business value`, checked: taskView.picked.has(row.task), on: {change: (event) => pickTask(row.task, event.target.checked)}}) : null;
     return h("li", {class: classes, "data-task": row.task, "data-item": `task:${row.task}`, "data-kind": row.kind, "data-status": row.status},
-      h("div", {class: "head-row"}, pick, h("code", {class: "task-id"}, row.task), taskBadges(row, true), h("span", {class: "spacer"}), etaMark(eta),
+      h("div", {class: "head-row"}, pick, h("code", {class: "task-id"}, row.task), under.badge, taskBadges(row, true), h("span", {class: "spacer"}), etaMark(eta),
         row.editable ? iconBtn("bi-sort-numeric-down", "Priority", "btn small soft", () => taskSheet(row.task), `Priority and WSJF of ${row.task}: pin or estimate, signed with the passkey`) : null),
       row.kind === "command" ? codeBox(`task:${row.task}`, "closed", [h("div", {class: "command"}, opener(row))], titleOf(row), [], null) : opener(row),
       jobCommand(row),
       row.objective !== "-" ? h("div", {class: "muted"}, `Objective: ${row.objective}`) : null,
       h("div", {class: "task-meta"}, row.worker !== "-" ? h("span", {class: "who"}, agentLink(row.worker)) : null, roleSummary(row), taskPlace(row)),
       flowLine(row.flow, branchOf(row)),
-      workChips(row.open_work));
+      workChips(row.open_work),
+      under.list);
   }
 
   function roleLetters(letters) {
@@ -104,8 +108,12 @@
     const legend = h("div", {class: "legend"}, Object.entries(ROLE_WORDS).map(([letter, word]) => h("span", {}, roleLetters(letter), word)),
       parties.length > columns.length ? h("span", {class: "muted"}, `${parties.length - columns.length} more parties not shown`) : null);
     const head = h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Task"), columns.map((party) => h("th", {scope: "col", title: party}, h("span", {class: "party"}, party)))));
-    const line = (row) => h("tr", {"data-task": row.task, class: row.open_work.length ? "open-work" : null},
-      h("th", {scope: "row"}, h("div", {class: "matrix-task"}, h("code", {class: "task-id"}, row.task), opener(row))),
+    const found = waitsPlan();
+    const count = (task) => found.ids.filter((id) => found.parent[id] === task).length;
+    const mark = (row) => (found.ids.includes(row.task) ? [wavingHand(`${row.task} waits on you`), pill("Waits on you", "warn")]
+      : count(row.task) ? h("span", {class: "pill waits-badge", "data-tone": "warn", "data-waits": String(count(row.task))}, wavingHand(`${count(row.task)} waiting on you under ${row.task}`), String(count(row.task))) : null);
+    const line = (row) => h("tr", {"data-task": row.task, class: [row.open_work.length ? "open-work" : "", found.ids.includes(row.task) ? "waits-row" : ""].filter(Boolean).join(" ") || null},
+      h("th", {scope: "row"}, h("div", {class: "matrix-task"}, mark(row), h("code", {class: "task-id"}, row.task), opener(row))),
       columns.map((party) => {
         const letters = Object.hasOwn(row.roles, party) ? row.roles[party] : "";
         return h("td", {title: letters ? `${party}: ${letters}` : null}, roleLetters(letters));
@@ -120,7 +128,7 @@
     const starts = new Map(Plan.bars(rows, state.task_edges, {now: state.now, estimation: settings.estimation, forecast: "always"}).map((bar) => [bar.task, bar.start]));
     const toneOf = (row) => TONE_ROLES[Object.hasOwn(TASK_STATUS, row.status) ? TASK_STATUS[row.status][1] : "neutral"];
     return {
-      nodes: rows.map((row) => ({id: row.task, kind: "task", label: `${row.task} · ${titleOf(row)}`, tone: toneOf(row), depth: 0, ts: starts.get(row.task), parent: null})),
+      nodes: rows.map((row) => ({id: row.task, kind: "task", label: `${row.task} · ${titleOf(row)}`, tone: toneOf(row), glow: row.status === "running", depth: 0, ts: starts.get(row.task), parent: null})),
       links: state.task_edges.filter((edge) => ids.has(edge.from) && ids.has(edge.to) && edge.from !== edge.to).map((edge) => ({source: edge.from, target: edge.to, kind: edge.kind})),
     };
   }
@@ -140,50 +148,62 @@
       etaMark(etaOf().get(row.task)), h("div", {class: "actions"}, open))], anchor, closed);
   }
 
-  function chooseTaskFilter(id) {
-    if (id === "operator") {
-      go("inbox", null);
-      return;
-    }
-    adoptTaskQuery(TaskQuery.withValues(taskView.q, "status", id === "all" ? [] : [id]));
+  /**
+   * @param {string[]} ticks the Status boxes to tick, [] for every status.
+   * Writes them into the shared filter and draws every view again; from Waits on Operator it opens Tasks.
+   */
+  function writeStatus(ticks) {
+    adoptTaskQuery(TaskQuery.withValues(taskView.q, "status", ticks));
     mirrorTaskQuery();
     if (ui.screen === "inbox") {
       go("tasks", null);
     } else {
-      drawTasks();
+      redrawFiltered();
     }
   }
+
+  /**
+   * @param {string} id a TaskQuery.STATUS_IDS entry.
+   * @param {boolean} on whether its items show after the change: the Status box and the clock's switches (362) alike.
+   */
+  const tickStatus = (id, on) => writeStatus(TaskQuery.statusWith(TaskQuery.statusTicks(taskView.q), id, on));
 
   function resetTaskFilter() {
     kanban.running = false;
     kanban.stale = false;
     taskView.sig = "";
-    chooseTaskFilter("all");
+    writeStatus([]);
   }
 
   /**
-   * @param rows - every task of the register.
-   * @param inbox - whether Waits on Operator shows.
-   * @returns {HTMLElement[]} the status tabs as one radio group of the Filter menu, each with its count.
+   * @param {boolean} inbox whether Waits on Operator shows: its Waits on you box shows ticked there.
+   * @returns {HTMLElement[]} the Status boxes of the Filter menu (362): per group of TaskQuery.STATUS_GROUPS, Tasks and
+   * Queue jobs, its title and one checkbox per status with the count of TaskQuery.statusCounts(), Waits on you with the
+   * waiting operator rows; nothing ticked shows everything, several ticked their union.
    */
-  function taskChips(rows, inbox) {
-    return TASK_FILTERS.map(([id, label, name, test]) => {
-      const total = test ? rows.filter(test).length : waitingCount();
-      return h("label", {class: "check task-filter", "data-filter": id, title: `${label}: ${total}`},
-        h("input", {type: "radio", name: "task-filter", value: id, checked: inbox ? id === "operator" : id === taskView.filter, on: {change: () => chooseTaskFilter(id)}}),
-        icon(name), h("span", {class: "task-filter-word"}, label), counter(total));
-    });
+  function statusBoxes(inbox) {
+    const ticked = TaskQuery.statusTicks(taskView.q);
+    const counts = {...TaskQuery.statusCounts(state.tasks, state.queue_jobs || [], taskQueryContext(), QueueTab.held), waits: waitingCount()};
+    const box = (id) => {
+      const [label, name] = TASK_FILTERS[id];
+      const forced = inbox && id === "waits";
+      return h("label", {class: "check task-filter", "data-filter": id, title: `${label}: ${counts[id]}`},
+        h("input", {type: "checkbox", value: id, checked: forced || ticked.includes(id), on: {change: (event) => (forced ? writeStatus(ticked) : tickStatus(id, event.target.checked))}}),
+        icon(name), h("span", {class: "task-filter-word"}, label), counter(counts[id]));
+    };
+    return TaskQuery.STATUS_GROUPS.map(([group, ids]) => h("div", {class: "task-filter-group", role: "group", "data-group": group, "aria-label": STATUS_GROUP_NAMES[group]},
+      h("span", {class: "funnel-group-title"}, STATUS_GROUP_NAMES[group]), ids.map(box)));
   }
 
   /**
    * @param dom - taskView.dom.
-   * @returns {string[]} the names of the active filters: the status tab other than All, and on the board Running and
-   * Stale; [] while All shows everything.
+   * @returns {string[]} the names of the active filters: the ticked statuses, Waits on Operator on its own page, and on
+   * the board Running and Stale; [] while every status shows.
    */
   function activeTaskFilters(dom) {
-    const [id, label] = TASK_FILTERS.find(([key]) => key === (dom.inbox ? "operator" : taskView.filter));
     const board = !dom.inbox && dom.view === "board";
-    return [id === "all" ? "" : label, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : ""].filter(Boolean);
+    const ticked = dom.inbox ? [INBOX_FILTER[1]] : TaskQuery.statusTicks(taskView.q).map((id) => TASK_FILTERS[id][0]);
+    return [...ticked, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : ""].filter(Boolean);
   }
 
   function clearTaskSearch() {
@@ -211,19 +231,20 @@
 
   /**
    * @param dom - taskView.dom.
-   * @returns {HTMLElement[]} the one removable chip naming the active filter (the status tab, and on the board Running
-   * and Stale), whose x resets to All with every card shown; [] while All shows everything.
+   * @returns {HTMLElement[]} the one removable chip naming the active filters (the ticked statuses, and on the board
+   * Running and Stale), whose x resets to every status with every card shown; [] while everything shows.
    */
   function taskFilterChip(dom) {
-    const [id, , name] = TASK_FILTERS.find(([key]) => key === (dom.inbox ? "operator" : taskView.filter));
+    const ticked = TaskQuery.statusTicks(taskView.q);
+    const [id, name] = dom.inbox ? [INBOX_FILTER[0], INBOX_FILTER[2]] : ticked.length === 1 ? [ticked[0], TASK_FILTERS[ticked[0]][1]] : [ticked.length ? "status" : "all", "bi-funnel"];
     const board = !dom.inbox && dom.view === "board";
     const words = activeTaskFilters(dom).join(" · ");
     if (!words) {
       return [];
     }
     return [h("span", {class: "chip task-filter-chip", id: "task-filter-chip", "data-key": "task-filter-chip", "data-filter": id, role: "group", "aria-label": `Filter: ${words}`, title: `Filter: ${words}`},
-      icon(id === "all" ? "bi-funnel" : name), h("span", {class: "task-chip-word"}, words),
-      h("button", {type: "button", class: "x", ...named("Reset filter", `Reset filter: back to All${board ? ", every card shown" : ""}`), on: {click: resetTaskFilter}}, icon("bi-x-lg")))];
+      icon(name), h("span", {class: "task-chip-word"}, words),
+      h("button", {type: "button", class: "x", ...named("Reset filter", `Reset filter: back to every status${board ? ", every card shown" : ""}`), on: {click: resetTaskFilter}}, icon("bi-x-lg")))];
   }
 
   const TASK_MENU_KEYS = {"task-actions": (attrs) => keyAttrs("task-actions", attrs)};
@@ -235,12 +256,13 @@
    * @param name - the summary's icon.
    * @param parts - the box's sections.
    * @param keyed - whether the summary takes its key of TASK_MENU_KEYS; false on Waits on Operator, a page of its own.
-   * @returns {HTMLElement} a details.menu of the Tasks toolbar; its box opens to the left, because the search field
-   * pushes both menus to the right edge of the one-row toolbar.
+   * @returns {HTMLElement} a details.menu of the Tasks toolbar; above 640 px placeMenuBox() keeps its open box inside
+   * the window wherever the bottom bar puts the menu, below it the narrow dock's own rules place the box.
    */
   function taskMenu(id, label, hint, name, parts, keyed) {
-    return h("details", {class: "menu task-menu", id}, h("summary", keyed ? TASK_MENU_KEYS[id](named(label, hint)) : named(label, hint), icon(name), h("span", {class: "tool-word"}, label), caret()),
-      h("div", {class: "menu-box end"}, parts));
+    const box = h("div", {class: "menu-box end"}, parts);
+    return h("details", {class: "menu task-menu", id, on: {toggle: (event) => event.currentTarget.open && !stripNarrow.matches && placeMenuBox(event.currentTarget, box)}},
+      h("summary", keyed ? TASK_MENU_KEYS[id](named(label, hint)) : named(label, hint), icon(name), h("span", {class: "tool-word"}, label), caret()), box);
   }
 
   const taskSection = (title, ...nodes) => h("section", {class: "task-menu-section"}, h("h3", {}, title), ...nodes);
@@ -265,22 +287,28 @@
     }
   }
 
-  function taskViewSwitch(inbox) {
-    return h("div", {class: "segmented", role: "group", "aria-label": "View", title: inbox ? "View" : Shortcuts.hint("tasks-view", "View")}, Nav.TASK_VIEWS.map(([id, name]) => h("button", {
-      type: "button", class: "icon-only", ...named(name), "aria-pressed": String(!inbox && ui.views.tasks === id), on: {click: () => go("tasks", id)},
-    }, icon(Nav.ICONS[id]))), h("button", {type: "button", class: "icon-only", ...named("Match"), "aria-pressed": "false", on: {click: () => go("match", null)}}, icon(Nav.ICONS.match)));
+  /**
+   * @returns {HTMLElement} the Match button of every task bar (165), pressed on Match; the task views open from the
+   * flyout of the Tasks tab (253).
+   */
+  function matchButton() {
+    const match = ui.screen === "match";
+    return h("button", {type: "button", class: "btn small icon-only task-match", ...named("Match"), "aria-pressed": String(match), on: {click: () => go("match", null)}}, icon(Nav.ICONS.match));
   }
 
   function tasksScreen() {
     const inbox = ui.screen === "inbox";
     const view = ui.views.tasks;
+    if (!inbox && view === "queue") {
+      return queueScreen();
+    }
     const board = !inbox && view === "board";
     const count = h("span", {class: "muted task-count"});
     const search = inbox ? null : h("input", {"data-no-history": "search with its own bookmarks", type: "search", class: "field", placeholder: "Filter: text, or agent:Main status:open -kind:queue …", value: taskView.q, ...keyAttrs("tasks-search", named("Filter tasks", `Filter tasks: plain words search task, title, worker and branch; ${TaskQuery.KEYS.join(", ")} take key:value, a comma is OR, a minus NOT, ( … OR … ) groups`)), on: {input: (event) => setTaskQuery(event.target.value)}});
     const marker = inbox ? null : h("button", {type: "button", class: "btn icon-only task-mark", id: "task-bookmark", "aria-pressed": "false", ...named("Bookmark", "Bookmark: save this filter under a name in the hub settings, for every browser"), on: {click: saveBookmark}}, icon("bi-bookmark-star"));
     const query = h("span", {class: "task-query", role: "group", "aria-label": "Filter tokens"});
     const stage = !inbox && view === "3d" ? h("div", {class: "stage"}) : null;
-    const body = inbox ? inboxScreen() : stage ? h("div", {class: "card stage-card tasks-body", "data-panel": "tasks/3d"}, layoutTools("tasks"), stage) : h("div", {class: "tasks-body", "data-panel": `tasks/${view}`});
+    const body = inbox ? inboxScreen() : stage ? h("div", {class: "card stage-card tasks-body", "data-panel": "tasks/3d"}, stage) : h("div", {class: "tasks-body", "data-panel": `tasks/${view}`});
     const chip = h("span", {class: "task-chip"});
     const status = h("span", {class: "task-status", role: "group", "aria-label": "Board status"});
     const tools = () => h("div", {class: "task-menu-tools"});
@@ -294,28 +322,10 @@
     const filter = filterButton(inbox ? "inbox" : `tasks/${view}`, inbox, () => viewTools);
     const actions = taskMenu("task-actions", "Actions", "Actions: prune stale tasks, apply or discard staged moves, request estimates or choices, undo a signature", "bi-lightning", [
       board ? taskSection("Board", boardActions) : null, plan ? taskSection("Plan", h("div", {class: "task-menu-tools"}, plan.actions)) : null, taskSection("Undo", undo), choiceMenu()], !inbox);
-    const bar = boxHead("Tasks", "task-toolbar task-bar", taskViewSwitch(inbox), search, marker, chip, status, actions, inbox ? null : srcNewButton(), count, filter, inbox ? null : query);
+    const bar = boxHead("Tasks", "task-toolbar task-bar", matchButton(), stage ? layoutTools("tasks") : null, search, marker, chip, status, actions, inbox ? null : srcNewButton(), count, board ? PageBar.hidden("tasks", boardEye().root) : null, filter, inbox ? null : query);
     undoView.box = undo;
     drawUndo();
-    return h("div", {class: "graph tasks"}, bar, body);
-  }
-
-  const operatorItems = () => state.inbox.filter((item) => item.kind === "operator" && !item.settled);
-
-  /**
-   * @returns {HTMLElement|null} the open operator rows, greyed: the list and board only show them, Waits on Operator,
-   * Match and the Stream run, answer or deny them; null without any.
-   */
-  function operatorSection() {
-    const items = operatorItems();
-    if (!items.length) {
-      return null;
-    }
-    const why = (item) => `Only shown here: Waits on Operator, Match and the Stream act on it.${item.blocked ? ` ${item.blocked}` : ""}`;
-    return h("section", {class: "operator-rows", "aria-label": "Waits on Operator"},
-      h("h3", {class: "group-title"}, "Waits on Operator", counter(items.length), h("span", {class: "spacer"}), btn("Open", "btn small ghost", () => chooseTaskFilter("operator"))),
-      h("ol", {class: "operator-list"}, items.map((item) => h("li", {"data-operator": item.id, "data-blocked": "", "aria-disabled": "true", title: why(item)},
-        pill(item.check === "decision" ? "Decision" : ITEM_LABELS.operator, item.check === "decision" ? KIND_TONES.decision : KIND_TONES.operator), h("code", {}, revealed(item.title)), h("span", {class: "muted"}, revealed(item.id))))));
+    return h("div", {class: "graph tasks"}, PageBar.tools(inbox ? "inbox" : "tasks", bar), body);
   }
 
   /**
@@ -337,7 +347,7 @@
       stage3d("tasks", dom.stage);
     }
     const q = taskView.q;
-    const sig = JSON.stringify([state.tasks, operatorItems().map((item) => [item.id, item.title, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, Boolean(tree.data), taskView.filter, taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
+    const sig = JSON.stringify([state.tasks, Waits.open(state.inbox).map((item) => [item.id, item.title, item.command, item.check, item.agent, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, Boolean(tree.data), taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
     if (sig === taskView.sig) {
       return;
     }
@@ -369,7 +379,10 @@
     const views = {
       list: (found) => {
         const etas = etaOf();
-        return found.length ? h("ol", {class: "task-list"}, Plan.sortRows(found, taskView.sort, taskView.descending).map((row) => taskItem(row, etas.get(row.task)))) : null;
+        const laid = waitsLaid(found, found);
+        const entry = (row) => (Object.hasOwn(laid.loose, row.task) ? waitsEntry(laid.loose[row.task], false) : taskItem(row, etas.get(row.task), laid.under[row.task]));
+        const {shown: page, pager} = pagedRows("tasks/list", Plan.sortRows(laid.rows, taskView.sort, taskView.descending), redrawTasks);
+        return laid.rows.length ? [h("ol", {class: "task-list"}, page.map(entry)), pager] : null;
       },
       board: kanbanBoard,
       rasci: taskMatrix,
@@ -379,8 +392,9 @@
       repos: (found) => repoMatrix(found, github),
     };
     kanban.bar = null;
-    const tasks = shown.length || github.length || (dom.view === "board" && boardOthers().length) || dom.view === "burn" ? views[dom.view](shown) : noTaskState(dom);
-    const nodes = [tasks, ...(dom.view === "list" ? [githubList(github)] : []), ...(dom.view === "list" || dom.view === "board" ? [operatorSection()] : [])].flat().filter(Boolean);
+    const board = dom.view === "board" && (boardOthers().length || Waits.open(state.inbox).length);
+    const tasks = shown.length || github.length || board || dom.view === "burn" ? views[dom.view](shown) : noTaskState(dom);
+    const nodes = [tasks, ...(dom.view === "list" ? [githubList(github)] : [])].flat().filter(Boolean);
     if (dom.view === "board") {
       placeBoardTools(dom);
     }

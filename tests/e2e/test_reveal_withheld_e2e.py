@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -14,7 +15,7 @@ import hub_e2e_kit as base
 from hub_e2e_kit import WIDTHS
 from hub_support import PAGE
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/reveal-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "reveal-shots")))
 MASK = "••••"
 APP_CLEAR = '@@ -1 +1 @@\n-old\n+api_key = "plain-example-words"'
 CONF_CLEAR = '@@ -0,0 +1 @@\n+token = "plain-other-words"'
@@ -139,7 +140,6 @@ class TestRevealWithheld(base.OrchestratorE2ECase):
         self.assertEqual(len(rows), 2 * len(WIDTHS))
         self.assertFalse(any(word in json.dumps(rows) for word in WORDS))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_masked_files_stay_masked_without_a_signature_at_three_widths(self):
         data = self.drive(self.steps("firefox", False), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-reveal.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

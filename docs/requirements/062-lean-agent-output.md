@@ -76,23 +76,23 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] `rasci.py show` on 600 open rows without gaps prints at most 33
+- [x] `rasci.py show` on 600 open rows without gaps prints at most 33
       lines, the last `570 more (show --all)`.
-- [ ] `radio.py show --summary` prints one line per class and peer.
-- [ ] A batch of receipts alone exits 0 and prints nothing.
-- [ ] After the install the graph hooks match `Grep|Glob` only and no
+- [x] `radio.py show --summary` prints one line per class and peer.
+- [x] A batch of receipts alone exits 0 and prints nothing.
+- [x] After the install the graph hooks match `Grep|Glob` only and no
       `Read` entry is left.
-- [ ] `operator.py list` prints each command once; `add` twice keeps one
+- [x] `operator.py list` prints each command once; `add` twice keeps one
       row.
-- [ ] The default `security.py` output names the critical count in one
+- [x] The default `security.py` output names the critical count in one
       line.
-- [ ] `budget.py` exits 1 on a 401-word `MEMORY.md`; `kvb-check-speed` is
+- [x] `budget.py` exits 1 on a 401-word `MEMORY.md`; `kvb-check-speed` is
       gone and every reference points to `kvb-check-efficiency`.
 
 ### Tests
 
-- [ ] Unit: each script output above; the `budget.py` memory cap.
-- [ ] Integration: `graph-hooks.js` on a settings fixture with the graph
+- [x] Unit: each script output above; the `budget.py` memory cap.
+- [x] Integration: `graph-hooks.js` on a settings fixture with the graph
       hooks (`tests/test_lean_output.py`); the naming test without
       `kvb-check-speed`.
-- [ ] E2E: n/a: no page change.
+- [x] E2E: n/a: no page change.

@@ -95,19 +95,19 @@ flowchart TD
 
 ### Helper
 
-- [ ] Right-click on an Ask card shows "Allow similar commands…"; the
+- [x] Right-click on an Ask card shows "Allow similar commands…"; the
       tooltip offers the same action; the wizard opens pre-filled with the
       card's tool, command and directory.
-- [ ] Ticking a sha word as "any sha" puts `[0-9a-f]{7,40}` in its place;
+- [x] Ticking a sha word as "any sha" puts `[0-9a-f]{7,40}` in its place;
       the live count of the last 200 asks updates within 1 s.
 - [x] `rules.py suggest` prints the same regex as the wizard for the same
       picks.
 
 ### Overview
 
-- [ ] Rules shows the groups "Claude" and "Operator"; every Claude entry
+- [x] Rules shows the groups "Claude" and "Operator"; every Claude entry
       names its settings file.
-- [ ] A hub allow rule covering a command a Claude deny or ask entry names
+- [x] A hub allow rule covering a command a Claude deny or ask entry names
       shows the clash warning with that entry.
 
 ### Tests
@@ -120,5 +120,5 @@ flowchart TD
   - [x] Saving a signed regex rule makes a matching Ask card auto-accepted;
         a non-matching one stays.
 - E2E:
-  - [ ] Right-click, wizard, save, and a matching ask runs; the Rules
+  - [x] Right-click, wizard, save, and a matching ask runs; the Rules
         groups render at 1920, 1366 and 390 without horizontal overflow.

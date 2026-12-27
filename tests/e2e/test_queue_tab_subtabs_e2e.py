@@ -1,5 +1,3 @@
-"""Exercise requirement 114 in Chromium: the Queue tab of Controls opens on Now with job cards in grant order, Start now signs one override, Settings groups its fields with Advanced folded, Learned folds its tables behind summary lines, and a reload keeps the open sub-tab."""
-
 from __future__ import annotations
 
 import json
@@ -13,14 +11,16 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import tempfile
+
 import hub_e2e_kit as base
 import queue_kit
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-114-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-114-shots")))
 WALK = """(async () => {@HELPERS@
   await screenShown(8000);
-  (await until(() => document.getElementById("controls-tab-queue"), 8000)).click();
+  await queuePage();
   if (!(await until(() => document.querySelector('#main .queue-tab .queue-card [data-start="@JOB@"]'), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
@@ -34,31 +34,37 @@ WALK = """(async () => {@HELPERS@
   };
   const panel = () => document.getElementById("queue-sub-panel");
   const selected = () => all("#main .queue-subs [role=tab]").filter((tab) => tab.getAttribute("aria-selected") === "true").map((tab) => tab.dataset.sub);
-  const now = {selected: selected(), tables: all("table", panel()).length,
+  const now = {selected: selected(), tables: all("table", panel()).length, none: Boolean(panel().querySelector(".queue-none")),
     cards: all(".queue-card", panel()).map((card) => [card.dataset.job, card.dataset.status, text(card.querySelector(".queue-reason"))])};
   document.querySelector('#main .queue-card [data-start="@JOB@"]').click();
   await until(() => signs.length, 20000);
   document.getElementById("queue-sub-settings").click();
   await until(() => document.querySelector("#main .queue-group[data-group=band]"), 4000);
-  const settings = {selected: selected(), groups: all(".queue-group", panel()).filter((group) => !group.closest(".queue-advanced")).map((group) => group.dataset.group),
-    advanced: document.querySelector("#main .queue-advanced").open, meanings: all(".queue-group > p.muted", panel()).length};
-  const low = document.querySelector('#main [data-setting="load_limits.band_low"] input');
+  const pages = all('#main [data-pager="queue-controls"] .leaf-pager-dot').map(name);
+  const groups = await pagedAll(() => all(".queue-group[data-group]", panel()).filter((group) => !group.closest(".queue-advanced")).map((group) => group.dataset.group));
+  const meanings = (await pagedAll(() => all(".queue-group[data-group=band] > p.muted:first-of-type, .queue-group[data-group=priority] > p.muted:first-of-type", panel()).map((node) => node.parentElement.dataset.group))).length;
+  const fold = await untilPaged(() => document.querySelector("#main .queue-advanced"), 4000);
+  const settings = {selected: selected(), pages, groups, advanced: fold ? fold.open : null, meanings};
+  const low = await untilPaged(() => document.querySelector('#main [data-setting="load_limits.band_low"] input'), 4000);
   low.value = "61";
   low.dispatchEvent(new Event("change", {bubbles: true}));
   await sleep(300);
   const bar = document.querySelector("#main .queue-tab .apply-bar");
   settings.apply = [bar.hidden, text(bar.querySelector("[data-queue-apply]"))];
-  document.getElementById("queue-sub-learned").click();
-  await sleep(300);
-  const learned = {selected: selected(), folds: all(".queue-fold", panel()).map((fold) => [fold.dataset.fold, fold.open, text(fold.querySelector(".queue-summary"))])};
-  return {now, signs, settings, learned, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {now, signs, settings, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 RELOAD = """(async () => {@HELPERS@
   await screenShown(8000);
-  (await until(() => document.getElementById("controls-tab-queue"), 8000)).click();
+  await queuePage();
   await until(() => document.querySelector("#main .queue-subs"), 8000);
+  return {selected: all("#main .queue-subs [role=tab]").filter((tab) => tab.getAttribute("aria-selected") === "true").map((tab) => tab.dataset.sub)};
+})()"""
+EMPTY = """(async () => {@HELPERS@
+  await screenShown(8000);
+  await queuePage();
+  const none = await until(() => document.querySelector("#queue-sub-panel .queue-none"), 8000);
   return {selected: all("#main .queue-subs [role=tab]").filter((tab) => tab.getAttribute("aria-selected") === "true").map((tab) => tab.dataset.sub),
-    folds: all("#main .queue-fold").length};
+    cards: all("#main .queue-tab .queue-card").length, none: Boolean(none && none.checkVisibility())};
 })()"""
 
 
@@ -71,33 +77,41 @@ class TestQueueSubTabs(HubCase):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
         self.script = queue_kit.install(self, time.time())
+        self.local = f"http://localhost:{self.port}/"
 
-    def test_chromium_walks_now_settings_and_learned_starts_a_waiting_job_and_keeps_the_sub_tab_on_reload(self):
-        local = f"http://localhost:{self.port}/"
+    def test_chromium_walks_now_and_settings_starts_a_waiting_job_and_keeps_the_sub_tab_on_reload(self):
         width, height = base.WIDTHS[0]
         steps = [
-            {"width": width, "height": height, "url": f"{local}?{width}#stream/rules", "wait": 1500, "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING), "shot": str(OUT / "chromium-queue-subtabs.png")},
-            {"width": width, "height": height, "url": f"{local}?{width}-again#stream/rules", "wait": 1500, "probe": RELOAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-reload.png")},
+            {"width": width, "height": height, "url": f"{self.local}?{width}#rules", "wait": 1500, "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING), "shot": str(OUT / "chromium-queue-subtabs.png")},
+            {"width": width, "height": height, "url": f"{self.local}?{width}-again#rules", "wait": 1500, "probe": RELOAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-reload.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-queue-subtabs.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         walk, again = data["results"]
         self.assertNotIn("error", walk, walk)
-        self.assertEqual((walk["now"]["selected"], walk["now"]["tables"]), (["now"], 0))
+        self.assertEqual((walk["now"]["selected"], walk["now"]["tables"], walk["now"]["none"]), (["now"], 0, False))
         statuses = [status for _, status, _ in walk["now"]["cards"]]
         self.assertEqual(statuses, sorted(statuses, key=lambda status: status != "active"))
         self.assertTrue(all(reason for _, status, reason in walk["now"]["cards"] if status == "waiting"), walk["now"]["cards"])
-        self.assertEqual(walk["signs"], [[{"kind": "queue", "argv": ["override", queue_kit.WAITING]}]])
+        self.assertEqual(walk["signs"], [[{"kind": "queue", "argv": ["override", queue_kit.WAITING, "--mode", "flexible"]}]])
         self.assertEqual(walk["settings"]["selected"], ["settings"])
-        self.assertEqual((walk["settings"]["groups"], walk["settings"]["advanced"], walk["settings"]["meanings"]), (["band", "slots", "disk"], False, 3))
+        self.assertEqual(walk["settings"]["pages"], ["Admission", "Pause and swap", "Strategy", "Profiles", "Priority ladder", "Kinds and overrides", "Agent feedback", "Advanced"])
+        self.assertEqual((walk["settings"]["groups"], walk["settings"]["advanced"], walk["settings"]["meanings"]), (["band", "pause", "strategy", "order", "profiles", "priority", "ladder", "table", "overrides"], False, 2))
         self.assertEqual(walk["settings"]["apply"], [False, "Apply (1)"])
-        self.assertEqual(walk["learned"]["selected"], ["learned"])
-        self.assertEqual([(fold, opened) for fold, opened, _ in walk["learned"]["folds"]], [("kinds", False), ("signatures", False), ("history", False)])
-        self.assertTrue(all(line for _, _, line in walk["learned"]["folds"]))
         self.assertFalse(walk["wide"])
-        self.assertEqual(again, {"selected": ["learned"], "folds": 3})
-        self.assertEqual([(job["argv"], job["status"]) for job in queue_kit.queue_jobs(self)], [(["override", queue_kit.WAITING], "queued")])
+        self.assertEqual(again, {"selected": ["settings"]})
+        self.assertEqual([(job["argv"], job["status"]) for job in queue_kit.queue_jobs(self)], [(["override", queue_kit.WAITING, "--mode", "flexible"], "queued")])
+
+    def test_chromium_shows_the_empty_state_on_now_once_the_queue_holds_no_job(self):
+        self.write_council({"queue.json": {"seq": 0, "entries": []}})
+        (self.script.parent / "rows.json").write_text("[]", encoding="utf-8")
+        self.httpd.hub.queue_order.stale()
+        width, height = base.WIDTHS[0]
+        step = {"width": width, "height": height, "url": f"{self.local}?{width}-empty#tasks", "wait": 1500, "probe": EMPTY.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-empty.png")}
+        data = self.drive([step], None)
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        self.assertEqual(data["results"][0], {"selected": ["now"], "cards": 0, "none": True})
 
 
 if __name__ == "__main__":

@@ -23,6 +23,7 @@ const make = (tag, attrs, children) => {
   const node = {tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false), listeners: (attrs && attrs.on) || {}};
   node.append = (...more) => node.children.push(...more);
   node.replaceWith = () => null;
+  node.replaceChildren = (...kids) => { node.children = kids; };
   return node;
 };
 const walk = (node) => (node && typeof node === "object" ? [node, ...node.children.flatMap(walk)] : []);
@@ -34,7 +35,7 @@ const context = {
   require: (name) => require(require("path").join(input.dir, name)),
   h: (tag, attrs, ...children) => make(tag, attrs, children), s: (tag, attrs, ...children) => make(tag, attrs, children),
   icon: (name) => make("svg", {"data-icon": name}, []), named: (label, hint) => ({title: hint || label, "aria-label": label}), counter: (value) => make("span", {class: "count"}, [String(value)]),
-  caret: () => make("i", {}, []), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String, copyButton: (text) => make("button", {"data-copy": text}, []),
+  caret: () => make("i", {}, []), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String, copyButton: (text) => make("button", {"data-copy": text}, []), commandChip: (text) => make("code", {class: "cmd-chip"}, [text]),
   when: (ts) => make("time", {"data-ts": ts}, []), stateTint: (node) => node, KANBAN_STATES: [{key: "running"}, {key: "queued"}, {key: "blocked"}, {key: "ended"}], BOARD_TONES: {done: "ended", running: "running", changes: "blocked"},
   columnWord: (id) => id, GANTT: {label: 240, right: 28, top: 34, lane: 30, width: 1180, bar: 16}, ganttAxis: () => null, cut: (text) => text, fixed: (value) => value.toFixed(1),
   absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => input.now, ui: {offline: false},

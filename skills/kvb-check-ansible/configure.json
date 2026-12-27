@@ -1,0 +1,5 @@
+{
+  "steps": [
+    {"name": "ANSIBLE_LOCAL_TEMP", "modes": ["guarded"], "kind": "env", "var": "ANSIBLE_LOCAL_TEMP", "value": "{tmp}/ansible-local", "write": true}
+  ]
+}

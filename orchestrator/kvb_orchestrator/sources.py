@@ -42,6 +42,7 @@ class Sources:
                 radio.append((f"{PSEUDO}{name}", name, ts, "radio"))
                 known.add(name)
         self.names.observe(radio, now)
+        self.watch_names()
         return self.names.directory()
 
     def repositories(self) -> dict:

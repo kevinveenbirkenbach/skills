@@ -1,5 +1,3 @@
-"""Exercise requirement 139 in a browser: an idle deck glides its front card back every 3 s, over 1 s."""
-
 from __future__ import annotations
 
 import json
@@ -17,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-139-deck-motion-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-139-deck-motion-shots")))
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 TASKS = ("operator/runs", "operator/waits", "operator/queued")
 MOTION = """(async () => {@HELPERS@

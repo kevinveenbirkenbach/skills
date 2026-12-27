@@ -47,22 +47,23 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] The Speak card holds neither hint sentence.
-- [ ] The channel select has no mayday option; every option has a title.
-- [ ] MAYDAY is the next sibling of the PTT split button.
-- [ ] MAYDAY opens the in-page confirm; Confirm sends one mayday row with
+- [x] The Speak card holds neither hint sentence.
+- [x] The channel select has no mayday option; ~~every option has a
+      title~~ superseded by 033 decision 2 (no channel hint as a tooltip).
+- [x] MAYDAY is the next sibling of the PTT split button.
+- [x] MAYDAY opens the in-page confirm; Confirm sends one mayday row with
       the typed text, Cancel sends nothing.
-- [ ] With an active mayday the button has `aria-pressed="true"` and reads
+- [x] With an active mayday the button has `aria-pressed="true"` and reads
       "Cancel mayday"; confirming clears it and it reads MAYDAY again.
-- [ ] `grep -n 'window.confirm' orchestrator/templates/page-composer.js`
+- [x] `grep -n 'window.confirm' orchestrator/templates/page-composer.js`
       finds nothing.
-- [ ] The card has no descendant `.card`; its radius is 14 px, its fields'
+- [x] The card has no descendant `.card`; its radius is 14 px, its fields'
       10 px.
-- [ ] At 390 the footer fits the card width without horizontal scroll.
+- [x] At 390 the footer fits the card width without horizontal scroll.
 
 ### Tests
 
-- [ ] Unit: toggle state from `state.silence`; the select without mayday.
-- [ ] Integration: n/a: the server's mayday and clear paths are unchanged.
-- [ ] E2E: raise and cancel a mayday, the layout probes at 1920, 1366 and
+- [x] Unit: toggle state from `state.silence`; the select without mayday.
+- [x] Integration: n/a: the server's mayday and clear paths are unchanged.
+- [x] E2E: raise and cancel a mayday, the layout probes at 1920, 1366 and
       390; screenshots.

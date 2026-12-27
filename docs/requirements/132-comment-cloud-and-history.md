@@ -68,8 +68,9 @@ flowchart TD
 
 ### Cloud
 
-- [ ] The Reject dialog shows up to 30 chips in four sizes across its full
-      width, scrolling beyond about 40 % of its height, at 1366 and 390 px.
+- [ ] ~~The Reject dialog shows up to 30 chips in four sizes across its full
+      width, scrolling beyond about 40 % of its height, at 1366 and 390 px.~~
+      superseded by 236 (operator pick 2026-12-09)
 - [x] A click on a chip fills an empty field; a second chip appends on a
       new line; nothing is sent.
 - [x] A chip text over 60 characters ends in an ellipsis and its tooltip
@@ -90,6 +91,7 @@ flowchart TD
 - Integration:
   - n/a: no server change; the store lives in the browser.
 - E2E:
-  - [ ] A Match spec rejects three cards with repeated answers, checks the
+  - [ ] ~~A Match spec rejects three cards with repeated answers, checks the
         chip sizes, appends two chips, forgets one and recalls the newest
-        by `↑` and 🕘, at 1366 and 390 px.
+        by `↑` and 🕘, at 1366 and 390 px.~~ superseded by 236 (operator pick
+        2026-12-09)

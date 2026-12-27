@@ -67,33 +67,34 @@ flowchart TD
 
 ### Transcription
 
-- [ ] A POST of the German fixture WAV, a full German sentence starting
+- [x] A POST of the German fixture WAV, a full German sentence starting
       with "hallo welt" spoken by espeak-ng, to `/api/stt`
       returns language `de` and a transcript starting with "hallo welt"; the
       English fixture returns language `en` and "hello world".
-- [ ] The transcription's temp directory is empty after each request,
+- [x] The transcription's temp directory is empty after each request,
       including a failed one.
-- [ ] A request from another origin, without the CSRF token, over 60 s or
+- [x] A request from another origin, without the CSRF token, over 60 s or
       over 5 MB is refused with 4xx and is not transcribed.
-- [ ] Without an installed model, `/api/stt` answers with the operator row
+- [x] Without an installed model, `/api/stt` answers with the operator row
       that installs it, and the button is disabled with that row in its
       tooltip.
 
 ### Microphone
 
-- [ ] A DOM scan of every hub view finds no `textarea` or text input without
+- [x] A DOM scan of every hub view finds no `textarea` or text input without
       the microphone button.
-- [ ] Pressing the button records, a second press stops and the transcript
+- [ ] ~~Pressing the button records, a second press stops and the transcript
       appears at the cursor; Escape cancels without inserting text; an
-      indicator shows while it records.
-- [ ] At 390 px the button's touch target is at least 44 by 44 px.
+      indicator shows while it records.~~ superseded by 271 (operator pick
+      2026-12-09)
+- [x] At 390 px the button's touch target is at least 44 by 44 px.
 
 ### Tests
 
-- [ ] Unit: the endpoint caps, the origin and CSRF checks, the temp cleanup
+- [x] Unit: the endpoint caps, the origin and CSRF checks, the temp cleanup
       and the language selection.
-- [ ] Integration: the real model transcribes both fixture files, run
+- [x] Integration: the real model transcribes both fixture files, run
       through `queue.py hold`.
-- [ ] E2E: Chromium and Firefox with a fake microphone stream fed from a
+- [x] E2E: Chromium and Firefox with a fake microphone stream fed from a
       WAV file, at 1920 and 390 px; the transcript appears in the composer;
       negative control: with the model missing the button is disabled.

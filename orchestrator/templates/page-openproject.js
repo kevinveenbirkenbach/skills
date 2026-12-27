@@ -181,7 +181,7 @@
       }}},
     h("div", {class: "head-row"}, h("code", {class: "task-id"}, revealed(row.task)), pill(sourceName, SOURCE_TONES[source] || "neutral"), row.status && source !== "artifact" ? pill(revealed(row.status), "neutral") : null,
       row.collector ? pill(`${row.members.length} linked`, "violet") : null),
-    h("span", {class: "kanban-title"}, revealed(row.title)),
+    h("span", {class: "kanban-title", "data-full": revealed(row.title)}, revealed(row.title)),
     row.worker && row.worker !== "-" ? h("span", {class: "muted"}, revealed(row.worker)) : null, members), look);
   }
 
@@ -244,11 +244,11 @@
     const found = opView.data.discovered || {projects: [], boards: []};
     opView.picks = opView.picks || {projects: new Set(host.projects), boards: new Set(host.boards)};
     const written = () => OpenProjectInbox.pickCommand(host, opView.data.url, opView.picks);
-    const command = h("code", {class: "op-command", id: "op-pick-command"}, revealed(written()));
+    const command = h("div", {class: "op-command", id: "op-pick-command"}, commandChip(written()));
     let copy = copyButton(written());
     const tick = (kind, id) => (event) => {
       opView.picks[kind][event.target.checked ? "add" : "delete"](id);
-      command.textContent = revealed(written());
+      command.replaceChildren(commandChip(written()));
       const next = copyButton(written());
       copy.replaceWith(next);
       copy = next;
@@ -274,11 +274,29 @@
     const columns = data ? OpenProjectInbox.mapping(data.statuses, opOverrides()) : {};
     const table = data && data.statuses.length ? h("table", {class: "matrix op-mapping", "aria-label": "Status to board column"}, h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Status"), h("th", {scope: "col"}, "Column"), h("th", {scope: "col"}, "Mapping"))),
       h("tbody", {}, data.statuses.map((status) => mappingRow(status, columns)))) : null;
-    const store = host ? h("div", {class: "op-store"}, h("p", {class: "muted"}, "The API token lives in your keyring only; store it once on the host:"), h("code", {}, revealed(host.store)), copyButton(host.store)) : null;
+    const store = host ? h("div", {class: "op-store"}, h("p", {class: "muted"}, "The API token lives in your keyring only; store it once on the host:"), commandChip(host.store), copyButton(host.store)) : null;
     const head = data ? h("p", {class: "muted op-run"}, data.t ? h("span", {}, "Read ", when(data.t)) : "Not read yet", data.error ? pill(revealed(data.error), "bad") : null) : h("p", {class: "muted"}, "The host client has written no file yet.");
     const hint = `OpenProject: ${data && data.url ? revealed(data.url) : "no instance"}; ${errors} sources with an error; projects, boards, the token row and the status mapping`;
     return h("details", {class: "menu op-menu", id: "op-menu"}, h("summary", named("OpenProject", hint), icon("bi-kanban"), h("span", {class: "tool-word"}, "OpenProject"), errors ? counter(errors) : null, caret()),
-      h("div", {class: "menu-box"}, head, sources, host && data.url ? discoveryList(host) : null, store, table));
+      h("div", {class: "menu-box"}, connectForm("openproject", "OpenProject URL", data && data.url ? data.url : ""), head, sources, host && data.url ? discoveryList(host) : null, store, table));
+  }
+
+  /**
+   * @param {"openproject"|"matrix"} kind the connect.py subcommand.
+   * @param {string} label what the url field asks for.
+   * @param {string} url the url shown first, "" for none.
+   * @returns {HTMLElement} a url field and a Connect button that adds the CLI row (169); the token is typed in the terminal only.
+   */
+  function connectForm(kind, label, url) {
+    const field = h("input", {type: "url", required: true, placeholder: "https://", value: url, "aria-label": label, pattern: "https://.+", "data-history": `connect-${kind}`});
+    const submit = (event) => {
+      event.preventDefault();
+      if (field.reportValidity()) {
+        connectRow(kind, field.value.trim().replace(/\/+$/, ""));
+      }
+    };
+    return h("form", {class: "connect-form", "data-connect": kind, on: {submit}}, h("label", {}, label, field),
+      h("button", {type: "submit", class: "btn small", title: "Adds an operator row; run it in your terminal, it asks for the token there"}, icon("bi-plug"), "Connect"));
   }
 
   /**

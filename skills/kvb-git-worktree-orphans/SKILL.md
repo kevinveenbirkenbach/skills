@@ -51,7 +51,8 @@ Print each repository's summary, then:
   run, claims step and pick decide. A row its dry run does not list stays.
 - **merged-dirty**, **stale-open** (the `ask` rows): first one question
   through the `kvb-think-choice` skill: "review <N> abandoned items now?".
-  No ends here. Yes: rerun with `--json` into `/tmp/orphans-<repo>-<N>.json`,
+  No ends here. Yes: rerun with `--json` into `<logs>/orphans-<repo>-<N>.json`
+  (`<logs>`: `${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py logs`),
   then rounds of at most four rows in summary order, taken from that file,
   one question per row naming what a delete loses (dirty files, unpushed
   commits):

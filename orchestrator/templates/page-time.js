@@ -101,7 +101,7 @@
 
   /**
    * @param {number} step 1 for p, -1 for Shift+P.
-   * @returns {boolean} true: the hub-wide window, shared by the rates chip and Resources, goes live on the neighbour
+   * @returns {boolean} true: the hub-wide window, shared by the status strip and Resources, goes live on the neighbour
    * of RANGE_CYCLE.
    */
   function stepRange(step) {

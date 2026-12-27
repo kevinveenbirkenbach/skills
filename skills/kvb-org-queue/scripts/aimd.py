@@ -37,6 +37,21 @@ def target(state: dict, band: dict[str, dict[str, float]]) -> dict[str, float]:
     return {r: min(band["high"][r], max(band["low"][r], state[r])) if number(state.get(r)) else band["high"][r] for r in RESOURCES}
 
 
+def raised(state: dict, band: dict[str, dict[str, float]]) -> dict:
+    """Args:
+        state: the stored state, {} for none.
+        band: {low, high} per resource.
+
+    Returns:
+        state with each target() one STEP higher, at most high: the step of
+        a run that used less than its grant booked (requirement 267); the
+        samples and the last step's time stay, so the next pass decides
+        anew on the load.
+    """
+    aim = target(state, band)
+    return {**state, **{r: min(band["high"][r], aim[r] + STEP) for r in RESOURCES}}
+
+
 def kept(samples: object, now: float) -> list[list[float]]:
     rows = samples if isinstance(samples, list) else []
     return [
@@ -67,10 +82,12 @@ def stepped(state: dict, band: dict[str, dict[str, float]], load: dict[str, floa
         The new state: this sample added, those older than WINDOW_SECONDS
         dropped. Once every seconds passed since the last step, per
         resource the target falls at once to the middle of low and itself
-        when the load now passes high, PSI rises (at or above psi_calm and
-        above the last step's, or without one) or swap goes out; else it
-        rises by STEP, at most to high, while the WINDOW_SECONDS average
-        lies below low and PSI is calm.
+        when the load now passes high, for RAM also when PSI rises (at or
+        above psi_calm and above the last step's, or without one) or swap
+        goes out; else it rises by STEP, at most to high, for RAM while the
+        WINDOW_SECONDS average lies below low and PSI is calm, for CPU while
+        that average lies below high: memory signals never move the CPU
+        target (decision 334/8, card b34e2f70).
     """
     samples = [*kept(state.get("samples"), now), [now, load["cpu"], load["ram"]]]
     aim = target(state, band)
@@ -84,8 +101,9 @@ def stepped(state: dict, band: dict[str, dict[str, float]], load: dict[str, floa
     mean = average(samples)
     for r in RESOURCES:
         low, high = band["low"][r], band["high"][r]
-        if load[r] > high or rising or swapping:
+        memory = r == "ram"
+        if load[r] > high or memory and (rising or swapping):
             aim[r] = (low + aim[r]) / 2
-        elif mean[r] < low and calm:
+        elif mean[r] < (low if memory else high) and (calm or not memory):
             aim[r] = min(high, aim[r] + STEP)
     return {**state, **aim, "samples": samples, "psi": psi, "stepped": now}

@@ -40,14 +40,14 @@ flowchart TD
 
 ### Menu
 
-- [ ] After clicks on three kind chips of the Stream filter menu, the menu is
+- [x] After clicks on three kind chips of the Stream filter menu, the menu is
       open and all three chips show their new state.
-- [ ] After the pointer leaves, the menu is open at 2.5 s and closed at
+- [x] After the pointer leaves, the menu is open at 2.5 s and closed at
       3.5 s; a return at 2 s keeps it open.
-- [ ] A click outside or Esc closes it at once.
+- [x] A click outside or Esc closes it at once.
 
 ### Tests
 
-- [ ] Unit: n/a: page JS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the Menu checks in Chromium; screenshots.
+- [x] Unit: n/a: page JS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: the Menu checks in Chromium; screenshots.

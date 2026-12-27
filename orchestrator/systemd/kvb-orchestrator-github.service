@@ -1,11 +1,11 @@
 [Unit]
-Description=Orchestrator GitHub inbox: open PRs, issues and what waits on the operator, through the operator's gh login, into the file the orchestrator reads
+Description=Orchestrator GitHub inbox: open PRs, issues, cloud agents and what waits on the operator, through the operator's gh login, into the files the orchestrator reads
 
 [Service]
 Type=oneshot
 Environment=PATH=/usr/bin:/bin
 EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
-ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/github.py --out ${KVB_ORCHESTRATOR_KEPT}/github --sources %h/.config/kvb-orchestrator/github-sources.json --port ${KVB_ORCHESTRATOR_PORT}
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/github.py --out ${KVB_ORCHESTRATOR_KEPT}/github --sources %h/.config/kvb-orchestrator/github-sources.json --port ${KVB_ORCHESTRATOR_PORT} --council ${KVB_ORCHESTRATOR_COUNCIL} --cloudstat ${KVB_ORCHESTRATOR_SKILLS}/kvb-org-parallel/scripts/cloudstat.py
 Nice=10
 IOSchedulingClass=idle
-TimeoutStartSec=300
+TimeoutStartSec=600

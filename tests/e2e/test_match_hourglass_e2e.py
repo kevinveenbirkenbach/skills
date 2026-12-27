@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -13,7 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-081-hourglass-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-081-hourglass-shots")))
 REDUCED = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 SPY = """() => {
   const real = window.fetch.bind(window);
@@ -27,7 +28,7 @@ SPY = """() => {
   };
 }"""
 KIT = """@HELPERS@
-  const headed = () => all("#main .box-head .match-glass").length;
+  const headed = () => all("#main .box-head .match-glass, #page-tools .box-head .match-glass").length;
   const large = () => document.querySelector("#main .match-glass.large");
   const fetches = () => window.matchFetches.length;
   const gaps = (times) => times.slice(1).map((at, index) => Math.round(at - times[index]));
@@ -114,7 +115,8 @@ class TestMatchHourglass(HubCase):
             url = f"http://localhost:{self.port}/?{width}#tasks/match"
             steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": self.probe(FIRST), "shot": str(OUT / f"chromium-{width}-hourglass.png")})
             steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": self.probe(RELOADED)})
-            steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": self.probe(STILL), "media": REDUCED, "shot": str(OUT / f"chromium-{width}-hourglass-still.png")})
+            steps.append({"width": width, "height": height, "url": url.replace("#", "-always#"), "wait": 1500, "probe": self.probe(STILL), "media": REDUCED, "follow": False})
+            steps.append({"width": width, "height": height, "url": url.replace("#", "-still#"), "wait": 1500, "probe": self.probe(STILL), "media": REDUCED, "shot": str(OUT / f"chromium-{width}-hourglass-still.png")})
         return steps
 
     def test_chromium_fetches_on_the_hourglass_cycle_flips_it_and_keeps_the_dial_interval(self):
@@ -122,11 +124,11 @@ class TestMatchHourglass(HubCase):
         data = self.drive(self.steps(), None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), init=SPY)
         (OUT / "chromium-hourglass.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
-        self.assertEqual(len(data["results"]), 3 * len(base.WIDTHS), data)
+        self.assertEqual(len(data["results"]), 4 * len(base.WIDTHS), data)
         for index, (width, _) in enumerate(base.WIDTHS):
-            first, reloaded, still = data["results"][3 * index : 3 * index + 3]
+            first, reloaded, ignored, still = data["results"][4 * index : 4 * index + 4]
             with self.subTest(width=width):
-                for found in (first, reloaded, still):
+                for found in (first, reloaded, ignored, still):
                     self.assertNotIn("error", found, found)
                 self.assertEqual(len(first["rate"]), 3, first)
                 for gap in first["rate"]:
@@ -142,6 +144,8 @@ class TestMatchHourglass(HubCase):
                 self.assertEqual(reloaded["kept"]["sand"], "10s", reloaded)
                 self.assertIn("every 10 s", reloaded["kept"]["title"], reloaded)
                 self.assertEqual(reloaded["dial"], {"prevented": True, "from": 10, "to": 2, "closed": True}, reloaded)
+                self.assertEqual((ignored["turned"], ignored["face"]), (True, ["match-flip"]), ignored)
+                self.assertGreater(ignored["running"][0], 0, ignored)
                 self.assertEqual(still, {"turned": True, "running": [0], "face": ["none"]}, still)
 
 

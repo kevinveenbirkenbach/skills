@@ -8,6 +8,8 @@ Environment:
         runtimes pass --session.
     AGENTS_COUNCIL_CONFIG: read by watch.py of the kvb-org-organize skill for
         sync's busy check; without its config file there is none.
+    CLAUDE_CODE_REMOTE: `true` in a cloud session, which has no register;
+        every verb exits 2 there and names repairs.py.
 
 Args:
     add <slug> --repo <abs clone> --branch <branch> --sha <commit>
@@ -1030,6 +1032,8 @@ def main() -> int:
     p.add_argument("--default")
     p.set_defaults(func=cmd_sync)
     args = parser.parse_args()
+    if os.environ.get("CLAUDE_CODE_REMOTE") == "true":
+        fail("the hotfix table lives on the laptop; in a cloud session repairs.py names the newer commits of the base")
     return args.func(module("rasci", RASCI), args)
 
 

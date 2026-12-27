@@ -1,11 +1,10 @@
-"""Exercise requirement 120 in a browser: no Resources panel overlaps another, and the Usage charts switch type and unit."""
-
 from __future__ import annotations
 
 import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -19,7 +18,7 @@ import test_resources_view_e2e as res
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-120-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-120-shots")))
 SIZES = ((1366, 768), (390, 844))
 KIT = """
   const shownPanels = () => all("#main .res-panel:not([hidden])");
@@ -51,7 +50,7 @@ KIT = """
   const pressedOf = (key) => all(`#main .res-usage [data-use-${key}]`).filter((node) => node.getAttribute("aria-pressed") === "true").map((node) => node.getAttribute(`data-use-${key}`));
 """
 LAYOUT = """(async () => {@HELPERS@@READ@@USE@@KIT@
-  if (!(await until(() => document.querySelector("#main .res-panels-menu") && box(), 15000))) {
+  if (!(await until(() => document.querySelector("#page-tools .res-panels-menu") && box(), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
   for (const kind of ["hardware", "tokens", "combined", "accounts", "usage"]) {
@@ -66,14 +65,14 @@ LAYOUT = """(async () => {@HELPERS@@READ@@USE@@KIT@
   await sleep(300);
   const overview = {panels: shownPanels().length, overlaps: overlaps(), escapes: escapes(), scroll: document.getElementById("main").scrollHeight > document.getElementById("main").clientHeight};
   const single = [];
-  document.querySelector("#main .res-overview").click();
+  document.querySelector("#page-tools .res-overview").click();
   await sleep(300);
   for (let step = 0; step < 5; step += 1) {
     single.push({panel: shownPanels().map((panel) => panel.dataset.panel), overlaps: overlaps(), escapes: escapes()});
-    document.querySelector('#main .res-step[data-step="next"]').click();
+    document.querySelector('#page-tools .res-step[data-step="next"]').click();
     await sleep(300);
   }
-  document.querySelector("#main .res-overview").click();
+  document.querySelector("#page-tools .res-overview").click();
   await sleep(300);
   return {folded, overview, single, page: wide(), violations: window.e2eViolations || null};
 })()"""
@@ -198,7 +197,6 @@ class TestResourcesLayoutCharts(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_keeps_every_resources_panel_apart_and_switches_the_usage_charts_at_two_sizes(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-resources-layout-charts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -2,8 +2,15 @@ from __future__ import annotations
 
 from hub_e2e_kit import HELPERS, LABELS
 
+DOCK_BAR = """
+  const dockBarRows = () => {
+    const bar = document.querySelector('#page-tools [role="toolbar"][aria-label="Tasks"]');
+    const boxes = bar ? [...bar.children].filter((node) => node.getClientRects().length).map((node) => node.getBoundingClientRect()).sort((a, b) => a.top - b.top) : [];
+    return boxes.reduce(([rows, bottom], box) => (box.top >= bottom - 1 ? [rows + 1, box.bottom] : [rows, Math.max(bottom, box.bottom)]), [0, -Infinity])[0];
+  };
+"""
 RUN_START = """(async () => {@HELPERS@@LABELS@
-  const row = await until(() => rowOf("Row"), 8000);
+  const row = (await until(() => rowOf("Row"), 8000)) && (await untilPaged(() => (rowOf("Row") && rowOf("Row").getClientRects().length ? rowOf("Row") : null), 8000));
   if (!row) {
     return {error: text(document.getElementById("main"))};
   }
@@ -41,22 +48,19 @@ INBOX_PICK = """(async () => {@HELPERS@
   if (!list) {
     return {error: text(document.getElementById("main"))};
   }
-  let scroller = list;
-  while (scroller && !(scroller.scrollHeight > scroller.clientHeight + 4 && getComputedStyle(scroller).overflowY !== "visible")) {
-    scroller = scroller.parentElement;
-  }
-  scroller = scroller || document.scrollingElement;
+  const pageAt = () => {
+    const at = document.querySelector('#main .leaf-pager[data-pager="tasks/operator"] .leaf-pager-at');
+    return at ? Number(text(at).split("/")[0]) - 1 : 0;
+  };
   const last = all("#main .inbox-list > li").filter((li) => li.textContent.includes("echo row")).pop();
-  last.scrollIntoView({block: "center"});
-  await sleep(300);
   const title = text(last.querySelector(".command code"));
   const ref = last.dataset.ref;
   await cursorTo(ref);
   await sleep(300);
-  const before = scroller.scrollTop;
+  const before = pageAt();
   await pressKey("x");
   await sleep(300);
-  const after = scroller.scrollTop;
+  const after = pageAt();
   const focused = Boolean(document.querySelector(`#main .inbox-list > li.cursor[data-ref="${ref}"]`));
   await selectRow(all("#main .inbox-list > li").find((li) => li.textContent.includes("pick a name")).dataset.ref);
   const buttons = all("#grant-bar .grant-split button").map(name);
@@ -175,7 +179,7 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
   }
   const box = document.getElementById("choice-request");
   const panel = await openTaskMenu("task-filter", "status");
-  const chip = document.querySelector('#main [aria-label="Task filters"] [data-filter="operator"]');
+  const chip = document.querySelector('#task-filter [aria-label="Task filters"] [data-filter="waits"]');
   const filter = [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)];
   panel.open = false;
   const closed = all("button[data-channel]", box).filter((button) => button.checkVisibility()).length;
@@ -186,14 +190,14 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
     fields: all("textarea, input:not([type=checkbox])", box).length,
     agents: all('input[type="checkbox"]', box).map((input) => input.value),
     multi: [name(box.querySelector("summary")), box.open, closed, text(box.querySelector(".menu-box h3 .count")), all('input[type="checkbox"]', box).filter((input) => input.checked).length],
-    bar: [box.closest('[role="toolbar"]').getAttribute("aria-label"), toolbarRows(), taskLayout()],
+    bar: [box.closest('[role="toolbar"]').getAttribute("aria-label"), dockBarRows(), taskLayout()],
     cards: all("#main .inbox-list > li").filter((li) => li.querySelector(".options")).map((li) => [text(li.querySelector(".pill")), all(".option strong", li).map(text)]),
     choices: all("#main [data-column], #main .group-title, #main h2, #main h3").filter((node) => node.dataset.column === "choices" || text(node) === "Choices").length,
     unlabelled: unlabelled(document),
     tall: document.documentElement.scrollHeight > window.innerHeight,
     wide: wide(),
   };
-})()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
+})()""".replace("@HELPERS@", HELPERS + DOCK_BAR).replace("@LABELS@", LABELS)
 CHOICE_SEND = """(async () => {@HELPERS@@WATCH@
   await openTaskMenu("task-actions");
   const menu = bar();
@@ -236,13 +240,13 @@ TASKS_FIT = """(async () => {@HELPERS@
   return {
     hash: location.hash,
     bar: all("#choice-request button[data-channel]").map((button) => button.dataset.channel),
-    rows: toolbarRows(),
+    rows: dockBarRows(),
     layout: taskLayout(),
     columns: all("#main .task-column").map((column) => column.dataset.column),
     choices: all("#main [data-column], #main .group-title, #main h2, #main h3").filter((node) => node.dataset.column === "choices" || text(node) === "Choices").length,
     tall: document.documentElement.scrollHeight > window.innerHeight,
     wide: document.documentElement.scrollWidth > window.innerWidth + 1,
   };
-})()""".replace("@HELPERS@", HELPERS)
+})()""".replace("@HELPERS@", HELPERS + DOCK_BAR)
 CHOICE_REQUEST = "send me your open decisions as choices"
 SLOW ="seq -f 'Row %g' 1 60; sleep 4; seq -f 'Row %g' 61 80; sleep 4; echo finished"

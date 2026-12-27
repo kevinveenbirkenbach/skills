@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator.viewstore import OVERLAYS, VIEW
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-006-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-006-shots")))
 PICKED = ["fix", "score"]
 READ = """
   const chip = (key) => document.querySelector(`#main .legend-chip[data-path="burn.overlays"][data-chip="${key}"]`);
@@ -150,11 +151,9 @@ class TestScoreOverlays(HubCase):
     def test_chromium_switches_score_overlays_that_persist_across_a_reload_at_three_widths(self):
         self.run_browser("chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_switches_score_overlays_that_persist_across_a_reload_at_three_widths(self):
         self.run_browser("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_overlays_switched_in_chromium_show_in_firefox(self):
         width, height = 1366, 768
         url = f"{self.base}?{width}-second#tasks/burn"

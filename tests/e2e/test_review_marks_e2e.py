@@ -55,10 +55,11 @@ MARKS = """(async () => {@HELPERS@@UNLABELLED@
 class TestReviewMarks(base.OrchestratorE2ECase):
     def setUp(self):
         super().setUp()
-        arguments = {**self.arguments(comments.TITLE, "", self.page("marks.html", comments.review_page())), "worktree": "/repo/.worktrees/feature/marks", "branch": "feature/marks"}
+        arguments = {**self.arguments(comments.TITLE, "", self.page("marks.html", comments.review_page())), "worktree": "/repo/.worktrees/feature/marks", "branch": "feature/marks", "diff": comments.review_diff()}
         result = self.tool("review_request", arguments)
         self.assertFalse(result["isError"], result)
         self.review = result["structuredContent"]["id"]
+        self.httpd.hub.reviews.change(self.review, {"agent": ""})
 
     def test_chromium_marks_a_line_in_the_review_modal_of_a_card_without_requester_and_keeps_it_for_the_deny_reason(self):
         probe = MARKS.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@REVIEW@", f"review:{self.review}")
@@ -69,7 +70,7 @@ class TestReviewMarks(base.OrchestratorE2ECase):
         found = data["results"][0]
         self.assertNotIn("error", found, found)
         self.assertIsNone(found["to"], found)
-        self.assertEqual((found["shown"], found["kept"], found["via"], found["wide"]), (["c"], ["c"], True, False), found)
+        self.assertEqual((found["shown"], found["kept"], found["via"], found["wide"]), (["Blockerc"], ["Blockerc"], True, False), found)
         self.assertIn("src/app.py:3: c", found["reason"] or "", found)
 
 

@@ -1,0 +1,14 @@
+.tabs button.leak-alert, .tabs button.leak-alert[aria-current="page"] { color: var(--bad); }
+.leak-alert > .bi { animation: leak-pulse 2.5s ease-in-out infinite; }
+@keyframes leak-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
+.badge.leak-badge { background: var(--bad); color: var(--on-accent); }
+.leaks-screen { display: grid; gap: var(--sp-3); }
+.leaks-scroll { overflow-x: auto; }
+.leaks-table { width: 100%; }
+.leaks-table td { overflow-wrap: anywhere; vertical-align: top; }
+.leak-state { font-weight: 650; white-space: nowrap; }
+.leak-open { color: var(--bad); }
+.leak-rotated, .leak-not-needed { color: var(--muted); }
+.leak-close-sheet .segmented { display: flex; gap: var(--sp-3); }
+:where(.calm) { .leak-alert > .bi { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .leak-alert > .bi { animation: none; } }

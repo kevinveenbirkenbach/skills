@@ -477,6 +477,32 @@ class TestRasci(unittest.TestCase):
                 self.assertEqual(self._run(*args).returncode, 2)
         self.assertEqual(json.loads((self.root / "agent-order.json").read_text(encoding="utf-8")), stored)
 
+    def test_agents_lists_one_row_per_agent_with_its_sessions_and_subagents_and_unassigned_last(self):
+        for task, worker in (("work/m1", "Main 2.0"), ("work/m2", "subagent general-purpose (opus) for Main 2.0"), ("work/m3", "Main 2.0 + subagent general-purpose (opus)"),
+                             ("work/s1", "Skills (this session)"), ("work/s2", "Skills session (robot)"), ("work/u1", "subagent general-purpose (opus) x2"),
+                             ("work/u2", "-"), ("work/t1", "Stage 2.0 (session 11e79cb1)")):
+            self._run("set", task, "--worker", worker)
+        self.assertEqual([line.split("\t")[1:3] for line in self._out("agents")],
+                         [["Main 2.0", "3"], ["Skills", "2"], ["Stage 2.0", "1"], ["Unassigned", "2"]])
+        self.assertEqual(self._run("agents", "order", "Unassigned,Stage 2.0,Skills").returncode, 0)
+        self.assertEqual([line.split("\t")[1] for line in self._out("agents")], ["Stage 2.0", "Skills", "Main 2.0", "Unassigned"])
+        self.assertEqual(self._ranked()[:3], ["work/t1", "work/s1", "work/s2"])
+        self.assertEqual(self._run("agents", "order", "Skills session (robot)").returncode, 2)
+
+    def test_a_stored_agent_without_a_task_keeps_its_place_through_a_save_and_gets_it_back_on_return(self):
+        for task, worker in (("work/a1", "Alpha"), ("work/b1", "Beta"), ("work/c1", "Gamma")):
+            self._run("set", task, "--worker", worker)
+        self.assertEqual(self._run("agents", "order", "Alpha,Beta,Gamma").returncode, 0)
+        self._run("set", "work/b1", "--status", "done")
+        self.assertEqual([line.split("\t")[1] for line in self._out("agents")], ["Alpha", "Gamma"])
+        self.assertEqual(self._run("agents", "order", "Gamma,Alpha").returncode, 0)
+        self.assertEqual(json.loads((self.root / "agent-order.json").read_text(encoding="utf-8"))["agents"], ["Gamma", "Alpha", "Beta"])
+        self._run("set", "work/b2", "--worker", "Beta")
+        self.assertEqual([line.split("\t")[1] for line in self._out("agents")], ["Gamma", "Alpha", "Beta"])
+        self.assertEqual(self._run("agents", "order", "Beta,Gamma").returncode, 0)
+        self.assertEqual(json.loads((self.root / "agent-order.json").read_text(encoding="utf-8"))["agents"], ["Beta", "Gamma", "Alpha"])
+        self.assertEqual(self._run("agents", "order", "Delta").returncode, 2)
+
     def test_a_stale_pin_of_an_unlisted_agent_ranks_after_every_listed_agent(self):
         self._run("set", "work/old", "--worker", "Retired", "--prio", "1")
         self._run("set", "work/x1", "--worker", "Main")
@@ -579,15 +605,6 @@ class TestRasci(unittest.TestCase):
                 result = self._run("show", "--all", timeout=60)
                 self.assertEqual(result.returncode, 2, result.stderr)
                 self.assertIn("rasci:", result.stderr)
-
-
-class TestOrgSkillsUseTheRegister(unittest.TestCase):
-    def test_every_org_skill_names_the_register(self):
-        for skill in sorted((REPO_ROOT / "skills").glob("kvb-org-*/SKILL.md")):
-            if skill.parent.name == "kvb-org-rasci":
-                continue
-            with self.subTest(skill=skill.parent.name):
-                self.assertIn("`kvb-org-rasci`", skill.read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

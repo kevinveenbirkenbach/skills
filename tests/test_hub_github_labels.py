@@ -126,7 +126,7 @@ def page(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    return node(PAGE, {"dir": str(TEMPLATES), "blocking": github.BLOCKING, "head": HEAD, "sources": [read(name) for name in ("github.js", "githubactions.js", "page-github.js")]})
+    return node(PAGE, {"dir": str(TEMPLATES), "blocking": github.BLOCKING, "head": HEAD, "sources": [read(name) for name in ("signitems.js", "github.js", "githubactions.js", "page-github.js")]})
 
 
 class TestSampler(unittest.TestCase):

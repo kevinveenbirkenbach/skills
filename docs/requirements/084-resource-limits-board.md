@@ -48,25 +48,26 @@ flowchart TD
 
 ### Lines and dial
 
-- [ ] Every hardware chart shows its four limit lines and the target line,
+- [x] Every hardware chart shows its four limit lines and the target line,
       each with a label and a tooltip carrying its value.
-- [ ] A click on a line opens the dial; a tighter value is saved without a
-      signature and lands in the limits file of 083.
-- [ ] A value that breaks lower < upper < STOP < MAYDAY shows an error and
+- [ ] ~~A click on a line opens the dial; a tighter value is saved without a
+      signature and lands in the limits file of 083.~~ superseded by 091
+      (operator pick 2026-12-09)
+- [x] A value that breaks lower < upper < STOP < MAYDAY shows an error and
       is not saved.
 
 ### Profiles and passkey
 
-- [ ] A profile switch moves every line.
-- [ ] A looser value or profile asks for the passkey; a cancel keeps the old
+- [x] A profile switch moves every line.
+- [x] A looser value or profile asks for the passkey; a cancel keeps the old
       value.
 
 ### Tests
 
 - Unit:
-  - [ ] Order check and the tighter-or-looser classification (node).
+  - [x] Order check and the tighter-or-looser classification (node).
 - Integration:
-  - [ ] The hub endpoint refuses a looser value without a passkey proof and
+  - [x] The hub endpoint refuses a looser value without a passkey proof and
         accepts it with one.
 - E2E:
   - [ ] `tests/e2e/test_resource_limits_e2e.py`: lines, dial, profile switch,

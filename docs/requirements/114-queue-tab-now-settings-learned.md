@@ -47,22 +47,24 @@ flowchart TD
 
 ### Now
 
-- [ ] Now is the default sub-tab and shows no table.
-- [ ] Every running and waiting job shows as a card in grant order; every
+- [x] Now is the default sub-tab and shows no table.
+- [x] Every running and waiting job shows as a card in grant order; every
       waiting card names its reason.
-- [ ] Start now and Cancel act on the job; with no job the tab reads
-      `Nothing waits`.
+- [x] Start now and Cancel act on the job; with no job the tab reads
+      `Nothing waits` (`tests/e2e/test_queue_tab_subtabs_e2e.py`,
+      `tests/test_hub_queue_controls.py`).
 
 ### Settings and Learned
 
-- [ ] Settings shows the groups Load band, Slots and Disk with their
-      meanings and Advanced folded; Apply still signs once.
-- [ ] Learned shows Kinds, Signatures and Last runs folded, each with its
-      summary line.
+- [ ] ~~Settings shows the groups Load band, Slots and Disk with their
+      meanings and Advanced folded; Apply still signs once.~~ superseded by
+      270 (operator pick 2026-12-09)
+- [ ] ~~Learned shows Kinds, Signatures and Last runs folded, each with its
+      summary line.~~ superseded by 270 (operator pick 2026-12-09)
 
 ### Kept
 
-- [ ] A reload keeps the open sub-tab.
+- [x] A reload keeps the open sub-tab.
 
 ### Tests
 
@@ -71,5 +73,5 @@ flowchart TD
 - Integration:
   - n/a: the queue endpoints stay as they are.
 - E2E:
-  - [ ] A Controls spec walks the three sub-tabs, starts a waiting job
+  - [x] A Controls spec walks the three sub-tabs, starts a waiting job
         and reloads.

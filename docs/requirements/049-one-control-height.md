@@ -42,11 +42,11 @@ flowchart TD
 
 ### Height
 
-- [ ] `style-ui.css` defines `--control-h: 36px`, and every head-bar control
+- [x] `style-ui.css` defines `--control-h: 36px`, and every head-bar control
       rule uses it.
-- [ ] In every view of `test_box_heads_e2e.py`, every visible control in
+- [x] In every view of `test_box_heads_e2e.py`, every visible control in
       `.box-head` is 36 ± 1 px high at 1920 and 390.
-- [ ] Stream head: icon buttons, search field, filter button and count text
+- [x] Stream head: icon buttons, search field, filter button and count text
       share one vertical centre ± 1 px.
 
 ### Design pass
@@ -56,6 +56,6 @@ flowchart TD
 
 ### Tests
 
-- [ ] Unit: n/a: CSS.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: `test_box_heads_e2e.py` extended by the Height checks.
+- [x] Unit: n/a: CSS.
+- [x] Integration: n/a: no server change.
+- [x] E2E: `test_box_heads_e2e.py` extended by the Height checks.

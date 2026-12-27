@@ -1,4 +1,4 @@
-"""Exercise requirement 074: the board marks what runs now from queue.json, the presence beats and runner-job.json."""
+"""Exercise requirement 074: the board marks what runs now from queue.json, the presence beats and the runner-jobs markers (279)."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from pathlib import Path
 from hub_case import HubCase
 from hub_support import HUB, iso, runner
 from kvb_orchestrator.presence import beats
-from kvb_orchestrator.running import RUNNER_JOB, running_job
+from kvb_orchestrator.running import RUNNER_JOBS, running_job, running_jobs
 
 KANBAN = HUB / "templates" / "kanban.js"
 NOW = 1_000_000
@@ -35,7 +35,7 @@ const tasks = [
   queue("q-4", "work/agent", "awaiting", null, "test"),
 ];
 const beats = {Stage: now - 120, Main: now - 30, Docs: now - 120, Late: now - 600, Skills: now - 10};
-const runner = {job: "j-1", task: "work/all", started: now - 45, command: `${long}\\nsecond`};
+const runner = [{job: "j-1", task: "work/all", started: now - 45, command: `${long}\\nsecond`}, {job: "j-3", task: "work/queue", started: now - 15, command: "git push"}];
 const sources = {now, tasks, beats, runner};
 const shown = (task) => K.marks(tasks.find((entry) => entry.task === task), sources);
 const edge = (age) => K.marks(row("work/edge", {worker: "Edge"}), {...sources, beats: {Edge: now - age}}).map((mark) => mark.key);
@@ -44,7 +44,7 @@ console.log(JSON.stringify({
   marks: Object.fromEntries(["work/all", "work/queue", "queue/q-1", "work/agent", "work/stale", "work/consulted"].map((task) => [task, shown(task)])),
   edges: [edge(K.BEAT_S), edge(K.BEAT_S + 1), edge(-5), edge(-3600)],
   bare: K.marks(row("work/all", {worker: "Stage"}), {now, tasks: [], beats: {}, runner: null}),
-  headless: K.marks(row("work/x"), {now, tasks: [], beats: {}, runner: {job: "j-2", task: "work/x", started: now - 5, command: ""}}),
+  headless: K.marks(row("work/x"), {now, tasks: [], beats: {}, runner: [{job: "j-2", task: "work/x", started: now - 5, command: ""}]}),
   other: K.marks(row("work/x"), {now, tasks, beats, runner}),
   heads: [K.head("  git push\\n  next"), K.head("x".repeat(40)), K.head("y".repeat(32))],
 }));
@@ -71,7 +71,10 @@ class TestMarks(unittest.TestCase):
         ])
 
     def test_the_queue_mark_names_the_longest_running_job_and_counts_the_others(self):
-        self.assertEqual(self.data["marks"]["work/queue"], [mark("queue", "quality-high · 1 h 2 min", "work/queue: queue job queue/q-2 runs quality-high for 1 h 2 min, 1 more running", NOW - 3725)])
+        self.assertEqual(self.data["marks"]["work/queue"], [
+            mark("queue", "quality-high · 1 h 2 min", "work/queue: queue job queue/q-2 runs quality-high for 1 h 2 min, 1 more running", NOW - 3725),
+            mark("hub", "git push", "work/queue: the hub runs j-3 for 15 s: git push", NOW - 15),
+        ])
         self.assertEqual(self.data["marks"]["queue/q-1"], [
             mark("queue", "test · 2 min", "queue/q-1: queue job queue/q-1 runs test for 2 min", NOW - 125),
             mark("agent", "Docs · 2 min", "queue/q-1: Docs works on it, last beat 2 min ago", NOW - 120),
@@ -94,7 +97,9 @@ class TestSources(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
-        self.marker = self.base / RUNNER_JOB
+        self.markers = self.base / RUNNER_JOBS
+        self.markers.mkdir()
+        self.marker = self.markers / "j-1.json"
 
     def write(self, data: object) -> None:
         self.marker.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
@@ -111,8 +116,19 @@ class TestSources(unittest.TestCase):
         self.assertEqual(beats(sessions, claims), {"Stage": NOW - 120, "Docs": NOW - 30})
         self.assertEqual(beats({}, []), {})
 
+    def test_every_runner_marker_serves_its_job_earliest_start_first_and_a_linked_directory_none(self):
+        self.assertEqual(RUNNER_JOBS, runner.MARKERS)
+        jobs = [{"id": "j-1", "status": "running", "command": "make deploy"}, {"id": "j-2", "status": "running", "command": "git push"}]
+        self.assertEqual(running_jobs(self.base / "missing", jobs), [])
+        self.write({"pid": 7, "job": "j-1", "task": "work/a", "started": NOW})
+        (self.markers / "j-2.json").write_text(json.dumps({"pid": 7, "job": "j-2", "task": "operator/push", "started": NOW - 5}), encoding="utf-8")
+        (self.markers / "j-3.json").write_text("{broken", encoding="utf-8")
+        self.assertEqual([job["job"] for job in running_jobs(self.markers, jobs)], ["j-2", "j-1"])
+        linked = self.base / "linked"
+        linked.symlink_to(self.markers)
+        self.assertEqual(running_jobs(linked, jobs), [])
+
     def test_the_runner_marker_serves_its_job_with_the_command_and_nothing_once_it_ended_or_is_malformed(self):
-        self.assertEqual(RUNNER_JOB, runner.MARKER)
         jobs = [{"id": "j-1", "status": "running", "command": "make deploy"}, {"id": "j-2", "status": "done", "command": "make test"}]
         self.assertIsNone(running_job(self.marker, jobs))
         self.write({"pid": 7, "job": "j-1", "task": "work/a", "started": NOW})
@@ -144,25 +160,23 @@ class TestPayload(HubCase):
         sessions = {"s1": {"name": "Stage session", "status": "busy", "statusUpdatedAt": stamp, "running": True}, "s2": {"name": "Idle", "status": "idle", "statusUpdatedAt": stamp, "running": True}}
         self.httpd.hub.agent_sessions.write_text(json.dumps({"written": now, "sessions": sessions}), encoding="utf-8")
         state = self.snapshot()
-        self.assertEqual((state["beats"], state["runner"]), ({"Stage": stamp / 1000, "Docs": now - 30}, None))
+        self.assertEqual((state["beats"], state["runner"]), ({"Stage": stamp / 1000, "Docs": now - 30}, []))
         job = self.httpd.hub.jobs.add({"task": "work/alpha", "command": "make deploy", "directory": "/", "sha256": "", "status": "running", "proof": None, "head": "", "code": None, "output": "", "created_ts": now, "started": now - 45, "finished": None, "dismissed": False})
-        self.assertEqual(self.httpd.hub.runner_marker, self.state / RUNNER_JOB)
-        self.httpd.hub.runner_marker.write_text(json.dumps({"pid": 1, "job": job["id"], "task": "work/alpha", "started": now - 45}), encoding="utf-8")
-        self.assertEqual(self.snapshot()["runner"], {"job": job["id"], "task": "work/alpha", "started": now - 45, "command": "make deploy"})
+        self.assertEqual(self.httpd.hub.runner_markers, self.state / RUNNER_JOBS)
+        self.httpd.hub.runner_markers.mkdir(exist_ok=True)
+        marker = self.httpd.hub.runner_markers / f"{job['id']}.json"
+        marker.write_text(json.dumps({"pid": 1, "job": job["id"], "task": "work/alpha", "started": now - 45}), encoding="utf-8")
+        self.assertEqual(self.snapshot()["runner"], [{"job": job["id"], "task": "work/alpha", "started": now - 45, "command": "make deploy"}])
         self.httpd.hub.jobs.change(job["id"], {"status": "done"})
-        self.assertIsNone(self.snapshot()["runner"])
-        self.httpd.hub.runner_marker.write_text("{broken", encoding="utf-8")
-        self.assertIsNone(self.snapshot()["runner"])
+        self.assertEqual(self.snapshot()["runner"], [])
+        marker.write_text("{broken", encoding="utf-8")
+        self.assertEqual(self.snapshot()["runner"], [])
 
-    def test_the_page_ships_the_marks_module_before_the_board_and_draws_from_both_sources(self):
-        html = self.index()
+    def test_the_page_ships_the_marks_module_before_the_board(self):
+        html = self.loaded()
         marks = (HUB / "templates" / "kanban-marks.js").read_text(encoding="utf-8").strip()
         self.assertIn(marks, html)
         self.assertLess(html.index(marks), html.index((HUB / "templates" / "kanban.js").read_text(encoding="utf-8").strip()))
-        page = (HUB / "templates" / "page-running.js").read_text(encoding="utf-8")
-        self.assertIn("state.beats, runner: state.runner", page)
-        self.assertIn("state.beats, state.runner", (HUB / "templates" / "page-tasks.js").read_text(encoding="utf-8"))
-        self.assertIn("Kanban.marks(row, sources)", (HUB / "templates" / "page-kanban.js").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

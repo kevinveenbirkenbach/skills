@@ -40,13 +40,14 @@ flowchart TD
 
 ### People
 
-- [ ] A GitHub author of a sampled PR is suggested as a human agent; after
+- [x] A GitHub author of a sampled PR is suggested as a human agent; after
       confirmation it shows in the Agents view under Human with its GitHub
       avatar.
 - [x] A person record holds GitHub, OpenProject and Matrix ids; each is
       optional.
-- [ ] The toggle shows All, only humans or only artificial agents.
-- [ ] Cards and board rows authored by a confirmed person show that person.
+- [ ] ~~The toggle shows All, only humans or only artificial agents.~~
+      superseded by 226 (operator pick 2026-12-09)
+- [x] Cards and board rows authored by a confirmed person show that person.
 
 ### Tests
 
@@ -56,4 +57,4 @@ flowchart TD
 - Integration:
   - [x] A signed person record is stored and served with avatars.
 - E2E:
-  - [ ] Confirm a suggestion and toggle the view at 1920 and 390.
+  - [x] Confirm a suggestion and toggle the view at 1920 and 390.

@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,33 +18,36 @@ from hub_case import HubCase
 from kvb_orchestrator import github
 from test_github_all_repos import changed_world
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-github-all-repos-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-github-all-repos-shots")))
 NOW = 1_800_000_000
 STREAM = """(async () => {@HELPERS@
   await streamShowsAll();
-  const span = all('#rates [aria-label="Time range"] button').find((button) => text(button) === "all");
-  if (span) {
-    span.click();
+  await rowView("cards");
+  for (let step = 0; step < 4 && !(document.getElementById("rates").dataset.window || "").startsWith("all"); step += 1) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "p", bubbles: true, cancelable: true}));
     await sleep(600);
   }
   const events = () => all("#main .entry.k-github").map((row) => row.querySelector("a.gh-event-link").textContent);
-  const search = document.querySelector('#main input[type="search"]');
+  const search = document.querySelector('#page-tools input[type="search"]');
   search.value = "kind:github";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  if (!(await until(() => events().length === 4, 10000))) {
+  await until(() => events().length, 10000);
+  await sleep(600);
+  const before = (await pagedAll(events)).sort();
+  if (before.length !== 4) {
     return {error: text(document.getElementById("main"))};
   }
-  const before = events().sort();
-  const links = all("#main .entry.k-github a.gh-event-link").map((link) => [link.getAttribute("href"), link.target, link.rel]);
-  const owner = () => (Funnel.open("page") ? document.querySelector('#funnel-top details.funnel [data-funnel-item="owner:acme"]') : null);
+  const links = await pagedAll(() => all("#main .entry.k-github a.gh-event-link").map((link) => [link.getAttribute("href"), link.target, link.rel]));
+  const owner = () => (Funnel.open() ? document.querySelector('#dock-filter details.funnel [data-funnel-item="owner:acme"]') : null);
   if (!(await until(owner, 8000))) {
-    return {error: "no owner acme in the top bar funnel"};
+    return {error: "no owner acme in the bottom bar filter"};
   }
   owner().click();
-  await until(() => events().length === 2, 10000);
+  await until(() => events().length && !events().some((one) => one.startsWith("acme/")), 10000);
   const pressed = owner().getAttribute("aria-pressed");
-  document.querySelector("#funnel-top details.funnel").open = false;
-  const after = events().sort();
+  document.querySelector("#dock-filter details.funnel").open = false;
+  await sleep(600);
+  const after = (await pagedAll(events)).sort();
   location.hash = "#tasks/list";
   await until(() => all("#main .gh-row").length > 0, 8000);
   const rows = all("#main .gh-row").map((row) => row.dataset.github).sort();
@@ -51,7 +55,7 @@ STREAM = """(async () => {@HELPERS@
   owner().click();
   const restored = await until(() => all("#main .gh-row").some((row) => row.dataset.github.startsWith("acme/")), 8000);
   const back = {listed, pressed: owner() ? owner().getAttribute("aria-pressed") : null, hidden: GitHubInbox.hiddenNow(), rows: all("#main .gh-row").map((row) => row.dataset.github).sort()};
-  document.querySelector("#funnel-top details.funnel").open = false;
+  document.querySelector("#dock-filter details.funnel").open = false;
   const stored = async () => JSON.stringify((((await (await fetch("/api/view", {cache: "no-store"})).json()).funnel || {}).widgets || {}).github || null);
   for (const end = Date.now() + 8000; Date.now() < end && (await stored()).includes("owner:acme");) {
     await sleep(200);

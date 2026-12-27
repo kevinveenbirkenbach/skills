@@ -1,0 +1,1704 @@
+{
+ "unit": "metre",
+ "axes": [
+  "width x",
+  "height y",
+  "depth z"
+ ],
+ "models": [
+  {
+   "name": "building-break-room",
+   "class": "building",
+   "file": "building-break-room.glb",
+   "digest": "2dcffd4d1540",
+   "bytes": 316772,
+   "triangles": 2000,
+   "size": [
+    8.144,
+    7.286,
+    4.893
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "4ddd4c13-33c4-46b9-b279-baede136d36e"
+   ]
+  },
+  {
+   "name": "building-bunkhouse",
+   "class": "building",
+   "file": "building-bunkhouse.glb",
+   "digest": "beecf6b4a299",
+   "bytes": 313364,
+   "triangles": 2000,
+   "size": [
+    8.797,
+    7.286,
+    5.338
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "8293de5a-dc7b-4395-b38a-e5ff89f7ff78"
+   ]
+  },
+  {
+   "name": "building-customs-gate",
+   "class": "building",
+   "file": "building-customs-gate.glb",
+   "digest": "29fdde6f6bf7",
+   "bytes": 345436,
+   "triangles": 2000,
+   "size": [
+    10.54,
+    7.712,
+    4.598
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "b7068940-3ec7-465d-b310-05520602faea"
+   ]
+  },
+  {
+   "name": "building-design-office",
+   "class": "building",
+   "file": "building-design-office.glb",
+   "digest": "aee4e4e4314b",
+   "bytes": 342476,
+   "triangles": 2000,
+   "size": [
+    9.206,
+    8.5,
+    4.815
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "579e254d-9514-4c70-8f47-0c21dfe3cd21"
+   ]
+  },
+  {
+   "name": "building-forge",
+   "class": "building",
+   "file": "building-forge.glb",
+   "digest": "a654fca211d3",
+   "bytes": 315164,
+   "triangles": 2000,
+   "size": [
+    11.722,
+    7.93,
+    7.203
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "05b60a4e-82a1-4273-a721-3f8b654959f7"
+   ]
+  },
+  {
+   "name": "building-goods-entrance",
+   "class": "building",
+   "file": "building-goods-entrance.glb",
+   "digest": "6ad1a9dd53d4",
+   "bytes": 325796,
+   "triangles": 2000,
+   "size": [
+    9.605,
+    6.758,
+    5.671
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "c5b24070-d087-40f5-bc27-8ccdf2b55f5b"
+   ]
+  },
+  {
+   "name": "building-guest-pier",
+   "class": "building",
+   "file": "building-guest-pier.glb",
+   "digest": "a0c7e7f00a7c",
+   "bytes": 347128,
+   "triangles": 2000,
+   "size": [
+    2.86,
+    6.071,
+    10.715
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "e2bbf825-2ace-4a97-b981-2a2e85a6b3f1"
+   ]
+  },
+  {
+   "name": "building-harbour-office",
+   "class": "building",
+   "file": "building-harbour-office.glb",
+   "digest": "4fdaa6a2243a",
+   "bytes": 347056,
+   "triangles": 2000,
+   "size": [
+    16.335,
+    12.143,
+    7.745
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "cb423ee5-38f1-46d7-9ff3-d7ee1b875dfa"
+   ]
+  },
+  {
+   "name": "building-inspection-shed",
+   "class": "building",
+   "file": "building-inspection-shed.glb",
+   "digest": "dc44d3530962",
+   "bytes": 347868,
+   "triangles": 2000,
+   "size": [
+    10.836,
+    8.5,
+    6.327
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "52695774-187e-4805-98fc-73526fee3404"
+   ]
+  },
+  {
+   "name": "building-lighthouse",
+   "class": "building",
+   "file": "building-lighthouse.glb",
+   "digest": "01911641ac90",
+   "bytes": 316260,
+   "triangles": 2000,
+   "size": [
+    8.275,
+    14.571,
+    9.848
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "c8fb2bc8-6db1-4239-ad84-1b03cb640427"
+   ]
+  },
+  {
+   "name": "building-noticeboard",
+   "class": "building",
+   "file": "building-noticeboard.glb",
+   "digest": "cfc7cbae064d",
+   "bytes": 342620,
+   "triangles": 2000,
+   "size": [
+    3.643,
+    4.857,
+    1.234
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "766fac36-cac4-45c0-b77e-f4c6f3af3a7c"
+   ]
+  },
+  {
+   "name": "building-signal-mast",
+   "class": "building",
+   "file": "building-signal-mast.glb",
+   "digest": "3c06856bc2fd",
+   "bytes": 332348,
+   "triangles": 2000,
+   "size": [
+    4.067,
+    7.701,
+    1.448
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "975a8305-5bc3-47cb-9ac2-d60458735616"
+   ]
+  },
+  {
+   "name": "building-warehouse",
+   "class": "building",
+   "file": "building-warehouse.glb",
+   "digest": "e06752889c96",
+   "bytes": 332760,
+   "triangles": 2000,
+   "size": [
+    10.979,
+    8.5,
+    7.388
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "4f038688-a9f7-4893-9c30-6253b39a0b99"
+   ]
+  },
+  {
+   "name": "citadel-island-base",
+   "class": "building",
+   "file": "citadel-island-base.glb",
+   "digest": "0d981a36f6ad",
+   "bytes": 327580,
+   "triangles": 2000,
+   "size": [
+    76.211,
+    53.106,
+    80.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "7e8033a5-0328-4418-8878-26cbcb384a9c",
+    "8c8535f1-db2e-4be6-861d-8feb087fa365"
+   ]
+  },
+  {
+   "name": "citadel-key-stand",
+   "class": "building",
+   "file": "citadel-key-stand.glb",
+   "digest": "63f2b3b4ebc3",
+   "bytes": 341460,
+   "triangles": 2000,
+   "size": [
+    2.265,
+    2.2,
+    2.256
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "9a7c25b3-979c-4e20-8133-8d660881dcf7",
+    "a4fe0959-dcef-4470-add5-7f108293d8f9"
+   ]
+  },
+  {
+   "name": "citadel-slipways",
+   "class": "building",
+   "file": "citadel-slipways.glb",
+   "digest": "8289d5e515c8",
+   "bytes": 332280,
+   "triangles": 2000,
+   "size": [
+    13.307,
+    13.208,
+    24.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "0742e163-4998-42d5-ae78-58d122cc013e",
+    "95eb1284-64ad-40f2-a01b-b3e5c3de3516"
+   ]
+  },
+  {
+   "name": "citadel-stairwell",
+   "class": "building",
+   "file": "citadel-stairwell.glb",
+   "digest": "1968332c267f",
+   "bytes": 311252,
+   "triangles": 2000,
+   "size": [
+    5.018,
+    5.0,
+    4.348
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "03103fb9-79bf-4518-ba80-9e343ac07d66",
+    "0f47b65b-015b-4368-9faa-25bbad8f2db4"
+   ]
+  },
+  {
+   "name": "figure-apprentice",
+   "class": "figure",
+   "file": "figure-apprentice.glb",
+   "digest": "2b47e436c4e4",
+   "bytes": 902272,
+   "triangles": 2000,
+   "size": [
+    0.896,
+    1.55,
+    0.488
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "8d8d2e18-614c-45c3-a37f-7b28db53a454",
+    "bdfa4db7-3820-4033-80d8-921253703909",
+    "914e875f-c078-424d-83f5-f2f56ab77edf",
+    "9bc4ef68-3f90-4d13-a94a-4705bf64b3e0",
+    "848ee065-ffb4-4dbc-a57c-5f7448b2e4f3",
+    "22ceed8d-32fa-4f9f-94a3-501c45fb932a",
+    "9fab7888-891c-4f76-aff0-deac401ad5e8",
+    "2ea8c354-c86d-4f8d-9f0e-fd60723d1d56",
+    "9bf3353c-0ae2-47e3-b876-ecb058def495",
+    "bd81e218-639e-4c3b-89d2-50fad98d7093",
+    "ae83fee3-146b-4e35-a65d-97241152c70f",
+    "aa1b46a6-fcba-4280-bcec-559614b7450c"
+   ]
+  },
+  {
+   "name": "figure-architect",
+   "class": "figure",
+   "file": "figure-architect.glb",
+   "digest": "709e60bc0105",
+   "bytes": 882624,
+   "triangles": 2000,
+   "size": [
+    0.924,
+    1.7,
+    0.747
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "dab52a35-b3fb-4a9e-a299-6ba74432f8ab",
+    "7fbec9e5-505a-4a3e-88a0-1587e787c9c7",
+    "2631112f-3fc0-4974-b374-508e33da2f8d",
+    "428d7b44-e3d1-47e0-9fea-4036c3d279d7",
+    "3aa49768-ca98-42d7-abf4-a748fc7f400c",
+    "4a8aed5c-0323-4c32-9954-4c7a2df77e5f",
+    "e19a0c1e-bd43-4279-8210-c7aad923495c",
+    "9085dd69-d153-48fa-9056-71f61d1d73e9",
+    "ce1d1ac2-40d4-4e05-b2ff-4ac8e7ef7415",
+    "497714c7-a469-46f3-9710-eaefd1c129b9",
+    "a528b971-379b-482f-b4c8-8843a47360dd",
+    "c1bfab34-e596-4edf-b5d8-03cb9f99bf25"
+   ]
+  },
+  {
+   "name": "figure-guest",
+   "class": "figure",
+   "file": "figure-guest.glb",
+   "digest": "3fefc29ee226",
+   "bytes": 887324,
+   "triangles": 2000,
+   "size": [
+    0.93,
+    1.7,
+    0.644
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "f5e70adc-14c8-4395-b148-b234b8152c33",
+    "f4eb9508-5a6b-4397-a31e-cdd72c376615",
+    "26274bb7-d4d8-4207-81f9-4ac44ca1d91a",
+    "26b21659-2e6a-4d05-8300-7678c18bea60",
+    "88e14639-0f4a-49ba-ba8a-19da2cc556d5",
+    "4d373ff6-d94a-4202-877f-9d6e5926b5d5",
+    "13a348ea-8cf3-48a8-8096-bbfe56915c8c",
+    "20ea4736-9f3f-4c70-9372-e127120bfe74",
+    "a91afeba-ce83-4461-a064-00e677dcd98c",
+    "24ceb8b2-046e-4c6d-bb48-73431fddd5fd",
+    "90cbac65-961e-4cd5-b899-5116450e9f76",
+    "1e268e47-fc73-4ac0-82ca-3d62a76b62e9"
+   ]
+  },
+  {
+   "name": "figure-journeyman",
+   "class": "figure",
+   "file": "figure-journeyman.glb",
+   "digest": "7e68f1295e14",
+   "bytes": 886536,
+   "triangles": 2000,
+   "size": [
+    0.783,
+    1.7,
+    0.447
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "9d929dea-7b44-4a4f-9246-5010da36781d",
+    "547b8605-f6c0-47cf-acac-571ea7ce5f5b",
+    "c906e810-20cd-4ca0-9a8b-b99472802c94",
+    "795d468a-ab71-49b4-bf23-985dfbbee8fc",
+    "7a1b2338-4ac7-475e-9ee7-429bb51c81a6",
+    "cbe6d7b9-3e31-4aa0-bbb7-7796533c8a81",
+    "2929e484-5170-4d2d-8dcc-2bf544e0fd23",
+    "015d1ea8-dcf7-4994-86a3-b2a59beecb01",
+    "02d545af-799c-45e9-a2e4-b04a9b8b8699",
+    "a79b36a5-9e2b-4e13-acd0-82f7ab2df88a",
+    "9e85d01e-6643-4f4a-8fd6-50cc44c9d16f"
+   ]
+  },
+  {
+   "name": "figure-master",
+   "class": "figure",
+   "file": "figure-master.glb",
+   "digest": "6989882c84be",
+   "bytes": 952436,
+   "triangles": 2000,
+   "size": [
+    0.984,
+    1.7,
+    0.661
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "bfd4f8c8-b034-476d-b81f-be9e97d977c3",
+    "94dbbf2d-b953-4d7f-babb-54b9e80b3312",
+    "3f6a2f3f-2ad2-4032-8652-ec01ad84dcc8",
+    "3ad3a2da-7580-42d0-997d-a1f7b1ced755",
+    "3cb9bbae-daa3-4d74-86e4-3bee266b57a1",
+    "3aaa43ac-feff-40a7-8f8f-8bb62c5d0bbb",
+    "c59982ae-5042-4697-9ef0-f69b2daf9dbc",
+    "04fc99b0-231d-4a82-a836-50b2e7ba9042",
+    "8f430b2c-56fc-41cd-91ec-b2ab430643f3",
+    "1c7cd123-e7a7-43b4-8edd-bce8b511911a",
+    "49983a2a-2e7a-4da7-8e31-3d28f00b6e9a",
+    "b6d17aa0-263d-4b8d-a018-b1a1ac36f9cd"
+   ]
+  },
+  {
+   "name": "figure-operator",
+   "class": "figure",
+   "file": "figure-operator.glb",
+   "digest": "5c266513bc73",
+   "bytes": 868148,
+   "triangles": 2000,
+   "size": [
+    0.879,
+    1.7,
+    0.466
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "clips": [
+    "idle",
+    "walk",
+    "sit",
+    "work",
+    "wave",
+    "carry",
+    "hammer",
+    "talk",
+    "cheer",
+    "sleep"
+   ],
+   "jobs": [
+    "64762434-1af4-49af-a1f0-28e7217d92f2",
+    "8ff9104c-9b4f-42fa-8f2c-c0e516db8d8a",
+    "900c4ebe-bc93-4418-b965-5834f7087f45",
+    "0adcb304-22b9-4441-acc9-cdc7ad075544",
+    "4af5fc22-ba13-4af7-8a39-1d134d6925b5",
+    "df3421ee-3253-4787-9e54-fd2aae3b3e23",
+    "48bf12cf-ec3e-4e75-843d-8b513442a7d6",
+    "8c9c219b-725b-42e8-aa87-0ae98ae15879",
+    "a3832194-99d3-481f-81fa-0a31fe7b5a86",
+    "10ddc9ae-19b9-4404-9344-faae0d222015",
+    "b629aff8-b8a5-4c3c-893c-a410418125fb"
+   ]
+  },
+  {
+   "name": "interior-break-room",
+   "class": "interior",
+   "file": "interior-break-room.glb",
+   "digest": "f8764fff0dcc",
+   "bytes": 283836,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.471,
+    7.622
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "cbaec2a1-886e-4171-a682-09feddb678da",
+    "4d9b7daf-5b2c-4cb4-be40-db7bade75e9d"
+   ]
+  },
+  {
+   "name": "interior-bunkhouse",
+   "class": "interior",
+   "file": "interior-bunkhouse.glb",
+   "digest": "4a0aece304c1",
+   "bytes": 299008,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.751,
+    5.075
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "9e3bd951-8c97-4b57-b472-ed4e15fecfe2",
+    "cfe09aca-7197-454e-9b18-15778b57d538"
+   ]
+  },
+  {
+   "name": "interior-customs-gate",
+   "class": "interior",
+   "file": "interior-customs-gate.glb",
+   "digest": "6232bc44a96e",
+   "bytes": 271748,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.965,
+    5.14
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "b0774768-1566-4336-a735-8ef0c3beebfa",
+    "4a638c2d-8f4e-4daa-82df-ac8523d7b681"
+   ]
+  },
+  {
+   "name": "interior-design-office",
+   "class": "interior",
+   "file": "interior-design-office.glb",
+   "digest": "0e39074cc655",
+   "bytes": 312268,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.547,
+    5.144
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "16f3d0f9-c0f2-47fe-9552-ea6b2c563133",
+    "e82c3aeb-e94b-40d3-8ccf-ed07995b7b6e"
+   ]
+  },
+  {
+   "name": "interior-forge",
+   "class": "interior",
+   "file": "interior-forge.glb",
+   "digest": "383abd415c7f",
+   "bytes": 273116,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.569,
+    6.856
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "d290123e-b74a-44a1-8aea-4c48060b76c7",
+    "4a220188-3450-4332-b20a-10d0f86fd2a2"
+   ]
+  },
+  {
+   "name": "interior-goods-entrance",
+   "class": "interior",
+   "file": "interior-goods-entrance.glb",
+   "digest": "265e1e211346",
+   "bytes": 304480,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.94,
+    7.53
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "4868fbfa-8ea0-425e-93d7-cb4c31c00a6b",
+    "494e0d2b-3bb5-4249-82e4-a6f44969c6cd"
+   ]
+  },
+  {
+   "name": "interior-guest-pier",
+   "class": "interior",
+   "file": "interior-guest-pier.glb",
+   "digest": "78abd550c419",
+   "bytes": 323772,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.707,
+    6.096
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "83eaef67-6d86-459a-86ef-bcc829cb2a5b",
+    "69f6e2d4-bb07-45ac-8a87-c85a03b35d30"
+   ]
+  },
+  {
+   "name": "interior-harbour-office",
+   "class": "interior",
+   "file": "interior-harbour-office.glb",
+   "digest": "e6c62e233536",
+   "bytes": 319756,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.765,
+    5.339
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "1a75c8e0-afa5-44a5-8f96-fa0424140008",
+    "20302a7e-211a-422a-9f05-3669c743b0a7"
+   ]
+  },
+  {
+   "name": "interior-inspection-shed",
+   "class": "interior",
+   "file": "interior-inspection-shed.glb",
+   "digest": "22898acd828f",
+   "bytes": 308200,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.786,
+    6.974
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "ce8dd84f-1e10-4b06-b94c-5d9821c4ec5a",
+    "36364bd6-daf1-4130-80c6-6d746e7974aa"
+   ]
+  },
+  {
+   "name": "interior-lighthouse",
+   "class": "interior",
+   "file": "interior-lighthouse.glb",
+   "digest": "5e2f7777447d",
+   "bytes": 324444,
+   "triangles": 2000,
+   "size": [
+    7.886,
+    7.461,
+    8.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "f6d3a3de-acb4-4629-bf17-387fe5d99ac5",
+    "c78401d7-6904-442a-a92a-63e87e65b65d"
+   ]
+  },
+  {
+   "name": "interior-noticeboard",
+   "class": "interior",
+   "file": "interior-noticeboard.glb",
+   "digest": "0008d282bf1b",
+   "bytes": 312256,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.447,
+    4.672
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "fc20c344-5cd2-4c0f-b87a-2b0c18c582ef",
+    "68b5b96b-cc45-4c37-bd5e-a2f497099495"
+   ]
+  },
+  {
+   "name": "interior-signal-mast",
+   "class": "interior",
+   "file": "interior-signal-mast.glb",
+   "digest": "7919883d642a",
+   "bytes": 314740,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.374,
+    5.712
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "a9ce7ce4-0422-4653-972d-5ba013521033",
+    "58c5501e-efb8-48b9-9073-31cdfbc36275",
+    "d041152c-c168-4f06-afc3-82dea47f6f17"
+   ]
+  },
+  {
+   "name": "interior-warehouse",
+   "class": "interior",
+   "file": "interior-warehouse.glb",
+   "digest": "dc5f790dd3bf",
+   "bytes": 329376,
+   "triangles": 2000,
+   "size": [
+    8.0,
+    7.642,
+    6.608
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "b559d713-2391-4db9-b220-b2d5dd08dac9",
+    "e6ddf362-04d0-4138-be9d-f0e5af8af45d"
+   ]
+  },
+  {
+   "name": "kit-easel",
+   "class": "kit",
+   "file": "kit-easel.glb",
+   "digest": "344594211cd4",
+   "bytes": 325468,
+   "triangles": 2000,
+   "size": [
+    1.328,
+    1.8,
+    0.705
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "cfe3ded2-0f82-4716-b5d1-3718a90eb299",
+    "92ac7b43-5582-474b-aa71-566fd02da3f1"
+   ]
+  },
+  {
+   "name": "kit-part-blocks",
+   "class": "kit",
+   "file": "kit-part-blocks.glb",
+   "digest": "18db6b5289b7",
+   "bytes": 267128,
+   "triangles": 2000,
+   "size": [
+    2.174,
+    1.2,
+    2.042
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "92ed7df6-cf8a-4ec9-afe1-7816528fcd90",
+    "9588be27-f02a-4e27-a3d3-a360cedffa9c"
+   ]
+  },
+  {
+   "name": "kit-pegs-sign",
+   "class": "kit",
+   "file": "kit-pegs-sign.glb",
+   "digest": "0defc1a27586",
+   "bytes": 298012,
+   "triangles": 2000,
+   "size": [
+    1.478,
+    1.4,
+    1.281
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "485e1f7c-2f5b-4e46-8821-3243681c8db2",
+    "e25b2a41-5f16-4062-ba10-b7c977fe02a0"
+   ]
+  },
+  {
+   "name": "kit-scaffold",
+   "class": "kit",
+   "file": "kit-scaffold.glb",
+   "digest": "cb321601da9d",
+   "bytes": 348788,
+   "triangles": 2000,
+   "size": [
+    4.771,
+    5.0,
+    4.433
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "61c5c542-2fe3-4f1f-bd2c-e88f1a6d0102",
+    "8b0ce7cb-aa86-4c5d-93b6-888b9f53b5c0"
+   ]
+  },
+  {
+   "name": "machine-container-machine",
+   "class": "machine",
+   "file": "machine-container-machine.glb",
+   "digest": "f914b6bbb426",
+   "bytes": 314416,
+   "triangles": 2000,
+   "size": [
+    2.209,
+    3.5,
+    3.894
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "f1684698-b171-4621-b148-7ac4d12f2215",
+    "e648afbe-9a85-4e32-a457-963534ae411f"
+   ]
+  },
+  {
+   "name": "machine-dynamo",
+   "class": "machine",
+   "file": "machine-dynamo.glb",
+   "digest": "b9af2bb69728",
+   "bytes": 322856,
+   "triangles": 2000,
+   "size": [
+    1.522,
+    2.5,
+    3.128
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "0ab302fb-673d-4838-aa93-23d7de5d5fad",
+    "aa8c27c2-fdf9-470f-a7ae-8612500c80d6"
+   ]
+  },
+  {
+   "name": "machine-furnace",
+   "class": "machine",
+   "file": "machine-furnace.glb",
+   "digest": "66e3f7f668e5",
+   "bytes": 295972,
+   "triangles": 2000,
+   "size": [
+    2.579,
+    3.5,
+    2.035
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "f998f2a6-658a-4d77-9b11-735bf7aca4b2",
+    "e3e2c7c7-7fd3-46d8-91ea-9df6ac111972"
+   ]
+  },
+  {
+   "name": "machine-pressure-gauge",
+   "class": "machine",
+   "file": "machine-pressure-gauge.glb",
+   "digest": "cae911507748",
+   "bytes": 299256,
+   "triangles": 2000,
+   "size": [
+    1.037,
+    1.8,
+    0.624
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "58f269b1-2257-477b-850f-7582974ed46a",
+    "a47a74d2-c850-4144-a9a3-34fd4f0fbd52"
+   ]
+  },
+  {
+   "name": "machine-silo",
+   "class": "machine",
+   "file": "machine-silo.glb",
+   "digest": "783ef3546677",
+   "bytes": 335240,
+   "triangles": 2000,
+   "size": [
+    5.131,
+    8.0,
+    5.498
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "9617af05-469d-44b1-aeff-1ad1e2e8bcca",
+    "3496416d-75c8-4dc4-8b46-0e1a00b8de49"
+   ]
+  },
+  {
+   "name": "machine-thermometer",
+   "class": "machine",
+   "file": "machine-thermometer.glb",
+   "digest": "279a741f2221",
+   "bytes": 248876,
+   "triangles": 2000,
+   "size": [
+    1.353,
+    3.0,
+    1.323
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "b4a24cb1-2886-4456-b756-9f135747050c",
+    "d2f945a9-6023-4cd9-9a57-78923a0fe1a6"
+   ]
+  },
+  {
+   "name": "machine-water-tank",
+   "class": "machine",
+   "file": "machine-water-tank.glb",
+   "digest": "67d620a7da16",
+   "bytes": 374868,
+   "triangles": 2000,
+   "size": [
+    3.364,
+    4.0,
+    3.118
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "2dfa32d0-3fab-4fde-91d4-bf0c67e6e62e",
+    "87ea7539-83af-456e-9178-dff716ce5a2a"
+   ]
+  },
+  {
+   "name": "ship-deploy",
+   "class": "ship",
+   "file": "ship-deploy.glb",
+   "digest": "16a0412ac6ef",
+   "bytes": 273576,
+   "triangles": 2000,
+   "size": [
+    8.621,
+    13.849,
+    18.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "78cec4f2-eee9-4f8b-804c-494ba60214e4",
+    "48ef6a86-e6db-4c19-ba95-06881dd1c82d"
+   ]
+  },
+  {
+   "name": "ship-guest",
+   "class": "ship",
+   "file": "ship-guest.glb",
+   "digest": "94a5a5e224d0",
+   "bytes": 284912,
+   "triangles": 2000,
+   "size": [
+    9.942,
+    11.559,
+    14.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "f74eda8d-806a-4c68-b638-530bc187d456",
+    "6223ebc0-4b24-4296-a2e1-1a3a92d199cc"
+   ]
+  },
+  {
+   "name": "ship-hero-cutter",
+   "class": "ship",
+   "file": "ship-hero-cutter.glb",
+   "digest": "836f3440c0e2",
+   "bytes": 313392,
+   "triangles": 2000,
+   "size": [
+    3.163,
+    7.747,
+    9.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "c3bc5ae0-9a01-4628-880c-7a440bfe3db0",
+    "785e4cb0-d8db-4220-bb04-8993ca1ded2f"
+   ]
+  },
+  {
+   "name": "ship-queue-hull",
+   "class": "ship",
+   "file": "ship-queue-hull.glb",
+   "digest": "66687864885e",
+   "bytes": 339036,
+   "triangles": 2000,
+   "size": [
+    5.728,
+    6.487,
+    16.0
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "jobs": [
+    "2da30853-c3ed-494f-9628-c94ad6d94df4",
+    "b7cb3a06-ebd0-4c8f-909a-58c3a5e5cc40"
+   ]
+  },
+  {
+   "name": "ship-release-ship",
+   "class": "ship",
+   "file": "ship-release-ship.glb",
+   "digest": "f68281ba438b",
+   "bytes": 399356,
+   "triangles": 2000,
+   "size": [
+    9.313,
+    14.689,
+    22.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "87b5abfd-6d11-41d9-955c-0fd4ce794530",
+    "2e74de92-9203-447b-9b70-53006687442d"
+   ]
+  },
+  {
+   "name": "ship-sail-flag-kit",
+   "class": "ship",
+   "file": "ship-sail-flag-kit.glb",
+   "digest": "ae20eff3615f",
+   "bytes": 310712,
+   "triangles": 2000,
+   "size": [
+    8.066,
+    8.0,
+    5.804
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "00c70e42-2bab-469b-af2e-68e516d2ae64",
+    "18167eed-687f-433a-87dc-33b1419b972a"
+   ]
+  },
+  {
+   "name": "ship-solar-sailer",
+   "class": "ship",
+   "file": "ship-solar-sailer.glb",
+   "digest": "9d1363ad7f4b",
+   "bytes": 370292,
+   "triangles": 2000,
+   "size": [
+    15.318,
+    17.269,
+    20.0
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "5e5fb5a1-3937-433e-a7d6-848077eb4def",
+    "39d6e25d-5921-4393-84f9-85eb0bcb41c6"
+   ]
+  },
+  {
+   "name": "station-cluster",
+   "class": "station",
+   "file": "station-cluster.glb",
+   "digest": "c5569e97d51c",
+   "bytes": 373108,
+   "triangles": 2000,
+   "size": [
+    14.13,
+    12.0,
+    8.907
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "21c80503-38c2-43e3-a2e0-642faccc8eb4",
+    "e578f9d6-396a-4207-be09-9987c60fcac8"
+   ]
+  },
+  {
+   "name": "station-server",
+   "class": "station",
+   "file": "station-server.glb",
+   "digest": "15f6db33c163",
+   "bytes": 373412,
+   "triangles": 2000,
+   "size": [
+    9.109,
+    10.0,
+    10.659
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "5f2fa3b2-eca2-4530-a598-158a51262958",
+    "aaf78004-6618-4f63-9efb-898d899bcc8f"
+   ]
+  },
+  {
+   "name": "station-small-node",
+   "class": "station",
+   "file": "station-small-node.glb",
+   "digest": "7db591b89dc7",
+   "bytes": 353916,
+   "triangles": 2000,
+   "size": [
+    4.321,
+    6.0,
+    4.173
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "cddea4a1-348f-4919-bd99-7c8b8db5c7f0",
+    "7c4136d0-54b2-4aec-b486-1ae2fce235cd"
+   ]
+  },
+  {
+   "name": "station-storage",
+   "class": "station",
+   "file": "station-storage.glb",
+   "digest": "969ca27aaed8",
+   "bytes": 349760,
+   "triangles": 2000,
+   "size": [
+    9.195,
+    10.0,
+    10.911
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "768f089d-1f46-476b-a192-5d953b94a2a0",
+    "73ccaf80-cb08-4d82-8ceb-987671e644cf"
+   ]
+  },
+  {
+   "name": "town-branch-bridge",
+   "class": "building",
+   "file": "town-branch-bridge.glb",
+   "digest": "85358c35f672",
+   "bytes": 348772,
+   "triangles": 2000,
+   "size": [
+    20.0,
+    5.128,
+    11.113
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "96f5bfcd-5269-40c0-89e4-03efdaffc36d",
+    "e1669d8c-9571-45d5-8538-6a821b049d4b"
+   ]
+  },
+  {
+   "name": "town-ci-lighthouse-damaged",
+   "class": "building",
+   "file": "town-ci-lighthouse-damaged.glb",
+   "digest": "5c61997851d8",
+   "bytes": 348764,
+   "triangles": 2000,
+   "size": [
+    12.968,
+    15.856,
+    12.391
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "01a394ed-4c20-4754-8a80-113c6b0336c6",
+    "7adddc43-d88d-4721-9f0c-a24c62e0d6f0"
+   ]
+  },
+  {
+   "name": "town-ci-lighthouse-site",
+   "class": "building",
+   "file": "town-ci-lighthouse-site.glb",
+   "digest": "5432d6dc8e81",
+   "bytes": 325428,
+   "triangles": 2000,
+   "size": [
+    12.968,
+    11.106,
+    12.68
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "b9e3b395-4128-4aac-b2ff-da753cf63fa6",
+    "f95145af-af41-4a43-9367-644d33639f8e"
+   ]
+  },
+  {
+   "name": "town-ci-lighthouse",
+   "class": "building",
+   "file": "town-ci-lighthouse.glb",
+   "digest": "14310fba75ea",
+   "bytes": 327912,
+   "triangles": 2000,
+   "size": [
+    12.112,
+    16.0,
+    12.968
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "60d83086-23f6-46b7-bd1a-8379fcc79bcd",
+    "de07f69e-29b2-4c93-b366-66738d00fcdc"
+   ]
+  },
+  {
+   "name": "town-commit-house",
+   "class": "building",
+   "file": "town-commit-house.glb",
+   "digest": "d2d16fa6e1ea",
+   "bytes": 340560,
+   "triangles": 2000,
+   "size": [
+    4.304,
+    8.0,
+    3.691
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "78c71ecb-67c3-4671-8bc5-b3e3b8773e1d",
+    "874aea46-a0d6-4467-8592-643b78184ead"
+   ]
+  },
+  {
+   "name": "town-district-house-medium",
+   "class": "building",
+   "file": "town-district-house-medium.glb",
+   "digest": "e383249b0901",
+   "bytes": 305828,
+   "triangles": 2000,
+   "size": [
+    5.0,
+    8.0,
+    6.833
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "11430cf5-f704-4cef-985a-db9c3c448a3a",
+    "ff3c1cfb-7928-4600-82d5-157190322e8b"
+   ]
+  },
+  {
+   "name": "town-district-house-small",
+   "class": "building",
+   "file": "town-district-house-small.glb",
+   "digest": "c3aa6f558814",
+   "bytes": 317932,
+   "triangles": 2000,
+   "size": [
+    5.698,
+    6.0,
+    6.303
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "ab4ed3d3-ea4f-4876-949c-0bec5bc343e8",
+    "72068ae1-58d9-413b-8cb0-43a7c1dfbc9a"
+   ]
+  },
+  {
+   "name": "town-district-house-tall",
+   "class": "building",
+   "file": "town-district-house-tall.glb",
+   "digest": "7503a1042a9b",
+   "bytes": 310304,
+   "triangles": 2000,
+   "size": [
+    7.011,
+    12.0,
+    5.819
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "bb54de3b-6fef-4e28-87b3-49d32464d61b",
+    "897b66a7-803b-4fcf-aa5c-4ab6f2eeefc1"
+   ]
+  },
+  {
+   "name": "town-issue-market-damaged",
+   "class": "building",
+   "file": "town-issue-market-damaged.glb",
+   "digest": "19b4ad3bac0d",
+   "bytes": 326332,
+   "triangles": 2000,
+   "size": [
+    11.857,
+    7.669,
+    11.192
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "b594bdcd-0b26-4fe1-a5dc-08045bc93d13",
+    "31cfe1fa-20df-4e05-a9c2-eca2ca7de92b"
+   ]
+  },
+  {
+   "name": "town-issue-market-site",
+   "class": "building",
+   "file": "town-issue-market-site.glb",
+   "digest": "725aa4f2b166",
+   "bytes": 339448,
+   "triangles": 2000,
+   "size": [
+    10.888,
+    6.953,
+    11.857
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "075ac213-7844-49eb-b780-009aedb4ef9a",
+    "f2c5b1f9-e4ad-4030-bc1e-30775e55ee68"
+   ]
+  },
+  {
+   "name": "town-issue-market",
+   "class": "building",
+   "file": "town-issue-market.glb",
+   "digest": "b66035cb4cb1",
+   "bytes": 313300,
+   "triangles": 2000,
+   "size": [
+    11.259,
+    7.0,
+    11.857
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "473f2b0c-4766-4094-aa3a-bde06c8c000e",
+    "80138a3e-62ee-475b-97f8-9d44dbe34811"
+   ]
+  },
+  {
+   "name": "town-moon-workshop",
+   "class": "building",
+   "file": "town-moon-workshop.glb",
+   "digest": "2d2abeb9d853",
+   "bytes": 280884,
+   "triangles": 2000,
+   "size": [
+    10.98,
+    8.0,
+    11.106
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "jobs": [
+    "9acc400a-bc6b-4521-9ebd-944a00f954f5",
+    "3d3aa066-246a-491a-8a7c-b6067b743d35"
+   ]
+  },
+  {
+   "name": "town-readme-tower-damaged",
+   "class": "building",
+   "file": "town-readme-tower-damaged.glb",
+   "digest": "3c62136e0410",
+   "bytes": 365676,
+   "triangles": 2000,
+   "size": [
+    6.05,
+    12.499,
+    5.509
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "2aa28b5b-a138-4c17-ab4f-afb7f26ad6ac",
+    "69b9e3ac-1a1f-4af4-ad3e-ed00dc2ab0ec"
+   ]
+  },
+  {
+   "name": "town-readme-tower-site",
+   "class": "building",
+   "file": "town-readme-tower-site.glb",
+   "digest": "4e115678ce3a",
+   "bytes": 322968,
+   "triangles": 2000,
+   "size": [
+    5.545,
+    8.732,
+    6.05
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "2ab78650-f69d-4997-a5a2-f28709372cc4",
+    "4dad0758-15d0-45fb-97f0-38031ad49a38"
+   ]
+  },
+  {
+   "name": "town-readme-tower",
+   "class": "building",
+   "file": "town-readme-tower.glb",
+   "digest": "b445681f104b",
+   "bytes": 343760,
+   "triangles": 2000,
+   "size": [
+    6.05,
+    16.0,
+    5.684
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "80bf1e4f-34fc-403d-adb1-04f653b35ed1",
+    "72347c32-a61a-4cc1-aae1-e596200529aa"
+   ]
+  },
+  {
+   "name": "town-release-harbour-damaged",
+   "class": "building",
+   "file": "town-release-harbour-damaged.glb",
+   "digest": "d166b4f78121",
+   "bytes": 303460,
+   "triangles": 2000,
+   "size": [
+    7.167,
+    7.98,
+    12.16
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "fc5b251e-a109-48de-befe-94319acccac3",
+    "fdff09cd-d616-4677-8cca-3ba2506a5fba"
+   ]
+  },
+  {
+   "name": "town-release-harbour-site",
+   "class": "building",
+   "file": "town-release-harbour-site.glb",
+   "digest": "34524cb88371",
+   "bytes": 327864,
+   "triangles": 2000,
+   "size": [
+    5.885,
+    6.671,
+    12.16
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "c00a6cb5-d88e-44af-bee0-4eae667fda17",
+    "a6d1ed38-7f71-4032-8d5f-d5ae987e2da5"
+   ]
+  },
+  {
+   "name": "town-release-harbour",
+   "class": "building",
+   "file": "town-release-harbour.glb",
+   "digest": "91aa979116f4",
+   "bytes": 325072,
+   "triangles": 2000,
+   "size": [
+    7.632,
+    9.0,
+    12.16
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "76240266-235f-4ad3-91e9-445e9c2ff6cb",
+    "c31d7e41-68b9-43b1-ae70-108b1b4b01c3"
+   ]
+  },
+  {
+   "name": "town-requirement-library-damaged",
+   "class": "building",
+   "file": "town-requirement-library-damaged.glb",
+   "digest": "49b38838fbfd",
+   "bytes": 347376,
+   "triangles": 2000,
+   "size": [
+    9.704,
+    10.429,
+    9.631
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "6df505eb-cc3a-48b5-b6af-32f0799aa59c",
+    "4b1ad5de-bc35-47ca-83d7-a24dcf019462"
+   ]
+  },
+  {
+   "name": "town-requirement-library-site",
+   "class": "building",
+   "file": "town-requirement-library-site.glb",
+   "digest": "6683cade813e",
+   "bytes": 312972,
+   "triangles": 2000,
+   "size": [
+    9.704,
+    7.859,
+    9.238
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "f23feabc-3569-4674-bb67-c7ba8c41046b",
+    "c172c6af-ab78-453c-85eb-170883fa4b73"
+   ]
+  },
+  {
+   "name": "town-requirement-library",
+   "class": "building",
+   "file": "town-requirement-library.glb",
+   "digest": "f0a517093d73",
+   "bytes": 341124,
+   "triangles": 2000,
+   "size": [
+    9.101,
+    10.0,
+    9.704
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "d143d3c2-cfa8-44fe-99f7-b03cb5a610fb",
+    "c086e081-0950-4720-86c5-aab36cb13ba0"
+   ]
+  },
+  {
+   "name": "town-workshop-damaged",
+   "class": "building",
+   "file": "town-workshop-damaged.glb",
+   "digest": "94c95ed81790",
+   "bytes": 340420,
+   "triangles": 2000,
+   "size": [
+    7.045,
+    6.583,
+    5.839
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "damaged",
+   "jobs": [
+    "7e0c2e24-6d47-4f0d-baf5-e78c6a8ce4dc",
+    "9204de73-3336-465d-9418-25219543b87c"
+   ]
+  },
+  {
+   "name": "town-workshop-site",
+   "class": "building",
+   "file": "town-workshop-site.glb",
+   "digest": "ad6db7574383",
+   "bytes": 326876,
+   "triangles": 2000,
+   "size": [
+    7.045,
+    5.916,
+    5.327
+   ],
+   "lamps": 0,
+   "runtime": [],
+   "state": "site",
+   "jobs": [
+    "a74b70a2-39d8-41c6-a20b-2304f7da3986",
+    "7771c9d8-6615-43ca-9770-ca3f2997d29e"
+   ]
+  },
+  {
+   "name": "town-workshop",
+   "class": "building",
+   "file": "town-workshop.glb",
+   "digest": "11eba01720df",
+   "bytes": 307904,
+   "triangles": 2000,
+   "size": [
+    7.045,
+    7.0,
+    5.696
+   ],
+   "lamps": 1,
+   "runtime": [],
+   "state": "finished",
+   "jobs": [
+    "cd86ff54-ce7b-4a36-9ed4-d097deee286b",
+    "a844a6de-74be-4016-8263-886d77546bde"
+   ]
+  }
+ ]
+}

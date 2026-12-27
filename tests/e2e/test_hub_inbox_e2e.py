@@ -51,7 +51,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
         self.assertNotIn("error", probe)
         self.assertEqual((sorted(probe["kinds"]), probe["done"]), (["Ask", "Operator", "Operator", "Review", "Rule request"], 1))
         self.assertEqual(probe["splits"], [["Deny", "Deny via …"]] * 5)
-        self.assertEqual(probe["fields"], ["Kind", "Tool (glob)", "Pattern (glob)", "Directory (glob)", "Expires on"])
+        self.assertEqual(probe["fields"], ["Kind", "Tool (glob)", "Pattern (glob)", "Scope", "Where", "Applies to", "Expires on"])
         self.assertEqual(probe["dry"], "Dry run: the rule would have granted 1 of 1 asks from the last 7 days.")
         self.assertEqual(probe["accept"], 1)
         self.assertTrue(probe["fits"] and probe["followed"], probe)
@@ -120,7 +120,6 @@ class TestHubInbox(base.OrchestratorE2ECase):
         self.assertEqual([(rule["kind"], rule["pattern"], rule["proof"] is not None) for rule in self.httpd.hub.rules.listed()], [("ask", "make deploy", True)])
         self.assertEqual([(job["status"], job["code"]) for job in self.httpd.hub.jobs.listed()], [("done", 0)])
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_draws_the_inbox_console_and_the_rule_request_at_three_widths(self):
         self.inbox_work()
         now = time.time()
@@ -171,11 +170,10 @@ class TestHubInbox(base.OrchestratorE2ECase):
                 denied += [task, "operator/name"]
         self.assertEqual(sorted(stops), sorted([["set", task, "--status", "stopped"] for task in denied]) if signs else [])
 
-    def test_chromium_keeps_the_inbox_scroll_on_a_tick_and_denies_a_selection_with_one_signature_at_three_widths(self):
+    def test_chromium_keeps_the_inbox_page_on_a_tick_and_denies_a_selection_with_one_signature_at_three_widths(self):
         self.check_inbox_picks("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
-    def test_firefox_keeps_the_inbox_scroll_on_a_tick_and_denies_nothing_unsigned_at_three_widths(self):
+    def test_firefox_keeps_the_inbox_page_on_a_tick_and_denies_nothing_unsigned_at_three_widths(self):
         self.check_inbox_picks("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
 
     def choice_steps(self, browser: str, signs: bool, questions: dict[int, str]) -> list[dict]:
@@ -239,10 +237,10 @@ class TestHubInbox(base.OrchestratorE2ECase):
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", view)
                 self.assertEqual(view["kinds"], ["Ask", "Choice", "Operator", "Review", "Rule request"])
-                self.assertEqual(view["filter"], ["Waits on Operator", "true"])
+                self.assertEqual(view["filter"], ["Waits on you", "true"])
                 self.assertEqual(view["channels"], [[channel, label, channel in ("post", "call")] for channel, label in zip(CHOICE_CHANNELS, ["Post", "Call", "Newsletter", "Broadcast", "Pan-Pan", "Sécurité", "Mayday"], strict=True)])
                 self.assertEqual((view["fields"], view["choices"], view["multi"], view["unlabelled"], view["tall"], view["wide"]), (0, 0, ["Request choices", False, 0, "0", 0], [], False, False))
-                self.assertEqual(view["bar"], ["Tasks", view["bar"][1], ["toolbar", "body"]])
+                self.assertEqual(view["bar"], ["Tasks", view["bar"][1], ["body"]])
                 self.assertIn(view["bar"][1], (1, 2) if width == 390 else (1,), view["bar"])
                 self.assertGreaterEqual(len(view["agents"]), 2, view)
                 self.assertIn(["Choice", ["Merge now", "Wait"]], view["cards"])
@@ -251,9 +249,9 @@ class TestHubInbox(base.OrchestratorE2ECase):
                 for fit, name in zip(fitted, TASK_VIEWS, strict=True):
                     self.assertEqual((fit["hash"], fit["bar"], fit["choices"], fit["tall"], fit["wide"]), (f"#tasks/{name}", CHOICE_CHANNELS, 0, False, False), fit)
                     self.assertIn(fit["rows"], (1, 2) if width == 390 else (1,), fit)
-                    self.assertEqual(fit["layout"], ["toolbar", "body"], fit)
+                    self.assertEqual(fit["layout"], ["body"], fit)
                     if name == "board":
-                        self.assertEqual(fit["columns"], ["open", "draft", "review", "changes", "queued", "running", "ready", "done"])
+                        self.assertEqual(fit["columns"], ["waits", "open", "draft", "review", "changes", "queued", "running", "ready", "done"])
         hub = self.httpd.hub
         if not signs:
             self.assertEqual((self.scripts.calls, hub.messages.listed()), ([], []))
@@ -262,7 +260,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
         requests = [record for record in hub.messages.listed() if record["text"] == CHOICE_REQUEST]
         self.assertEqual((len(requests), sorted({record["class"] for record in requests})), (len(WIDTHS) * 9, sorted(CHOICE_CHANNELS)))
         for record in requests:
-            self.assertTrue(self.tool("operator_message", {"id": record["id"], "text": CHOICE_REQUEST, "to": record["to"]})["structuredContent"]["match"], record["id"])
+            self.assertTrue(self.tool("operator_message", {"id": record["id"], "text": CHOICE_REQUEST, "to": "Stage" if record["to"] == "*" else record["to"]})["structuredContent"]["match"], record["id"])
         radio = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
         self.assertEqual(len(radio), len(requests) + len(WIDTHS))
         for width, decision in decisions.items():
@@ -276,7 +274,6 @@ class TestHubInbox(base.OrchestratorE2ECase):
     def test_chromium_requests_choices_on_every_channel_and_signs_a_choice_at_three_widths(self):
         self.check_choices("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), signs=True)
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_asks_the_passkey_for_every_choice_request_and_answer_and_sends_nothing_unsigned(self):
         self.check_choices("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
 

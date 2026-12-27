@@ -5,6 +5,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -17,7 +18,7 @@ from hub_case import HubCase
 from hub_support import ASK
 from kvb_orchestrator import settings
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/notification-channels-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "notification-channels-shots")))
 TITLED = r"^\(\d+\) Orchestrator$"
 PLAIN = "Orchestrator"
 LABELS = [
@@ -28,14 +29,14 @@ LABELS = [
 ]
 SOURCES = [("resources", "Resource warnings"), ("mayday", "MAYDAY calls"), ("dream", "Dream reminder")]
 ON = {"browser": True, "sounds": True, "aloud": True, "title": True}
-SECTIONS = ["Ambience", "Location", "Appearance", "Music", "Undo window", "Claude dialogs", "Code review", "Passkey"]
+SECTIONS = ["Ambience", "Passkey", "Agent mode"]
 KIT = """
   const boxes = (group) => all("input[type=checkbox]", group).map((box) => [box.name, box.checked, words(box.closest("label"))]);
   const rows = (fold) => all(".notify-source", fold).map((row) => [row.dataset.source, row.dataset.state, words(row.querySelector("label")), text(row.querySelector(".notify-state")), all("button", row).map(text)]);
   const stored = async () => (await (await fetch("/api/state", {cache: "no-store"})).json()).settings;
   const fold = async () => {
-    location.hash = "#stream/radio";
-    const notify = await until(() => document.querySelector("#radio-spot details.radio-notify"), 8000);
+    const device = await radioDevice();
+    const notify = device ? await until(() => device.querySelector("details.radio-notify"), 8000) : null;
     if (notify && !notify.open) {
       notify.querySelector("summary").click();
       await sleep(400);
@@ -92,7 +93,7 @@ SWITCHED = """(async () => {@HELPERS@@OVERLAP@@KIT@
 })()"""
 SAVED_ON = """(async () => {@HELPERS@@OVERLAP@@KIT@
   const saved = await save(true);
-  document.querySelector("#radio-spot details.radio-notify").open = false;
+  document.querySelector(".radio-device-box details.radio-notify").open = false;
   await sleep(300);
   const again = await fold();
   return {...saved, reopened: again.group ? boxes(again.group) : null};

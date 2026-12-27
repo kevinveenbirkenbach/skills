@@ -223,6 +223,44 @@ class TestCouncil(unittest.TestCase):
     def test_invalid_office_is_a_usage_error(self):
         self.assertEqual(self._run("s1", "claim", "../x", "--work", "w").returncode, 2)
 
+    def _loaded(self) -> object:
+        spec = importlib.util.spec_from_file_location("council_index", COUNCIL)
+        council = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(council)
+        council.ROOT = self.root
+        return council
+
+    def _hand_claim(self, office: str) -> None:
+        (self.root / office).mkdir(parents=True)
+        (self.root / office / "claim.json").write_text(json.dumps({"session": "s9", "runtime": "other", "beat": 1.0}), encoding="utf-8")
+
+    def test_claims_list_every_depth_in_claim_path_order_and_read_no_other_folder_once_indexed(self):
+        for name in ("big/tree/a", "big/tree/b", "Upper/x", ".hidden/y"):
+            (self.root / name).mkdir(parents=True)
+        self._hand_claim("deep/one/two/three")
+        council = self._loaded()
+        walked = [office for office, _ in council.claims()]
+        self.assertEqual(self._run("s1", "claim", "work/a", "--work", "w").returncode, 0)
+        self._hand_claim("work/a/c")
+        self.assertEqual(self._run("s1", "claim", "work/a-b", "--work", "w").returncode, 0)
+        globbed = [path.parent.relative_to(self.root).as_posix() for path in sorted(self.root.glob("**/claim.json"))]
+        self.assertEqual(walked, ["deep/one/two/three"])
+        with mock.patch("os.scandir", side_effect=AssertionError("walked")), mock.patch("os.walk", side_effect=AssertionError("walked")):
+            self.assertEqual([office for office, _ in council.claims()], globbed)
+        self.assertEqual(globbed, ["deep/one/two/three", "work/a/c", "work/a", "work/a-b"])
+        (self.root / ".offices.json").unlink()
+        self.assertEqual([office for office, _ in council.claims()], globbed)
+
+    def test_a_claim_lists_the_claims_another_writer_left_and_a_broken_index_walks_again(self):
+        self._run("s1", "claim", "work/x", "--work", "w")
+        self._hand_claim("work/late")
+        council = self._loaded()
+        self._run("s1", "claim", "work/y", "--work", "w")
+        self.assertEqual([office for office, _ in council.claims()], ["work/late", "work/x", "work/y"])
+        (self.root / ".offices.json").write_text("{}", encoding="utf-8")
+        self._hand_claim("work/later")
+        self.assertEqual([office for office, _ in council.claims()], ["work/late", "work/later", "work/x", "work/y"])
+
 
 if __name__ == "__main__":
     unittest.main()

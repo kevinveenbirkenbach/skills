@@ -4,6 +4,9 @@
     --listen-port: port the server listens on.
     --public-port: port browsers and agents reach the hub on; the Host and
         Origin headers must name it.
+    --principal-port: port the principal door listens on beside the hub
+        port, on the same address; it answers POST /principal/* only and is
+        the one port ever forwarded to a remote agent.
     --council: directory holding rasci.json, news.jsonl, queue-history.jsonl,
         night.json, radio-silence.json and the claims under cluster/*/ and
         work/*/; a missing file leaves its part of the state empty. The board
@@ -51,7 +54,8 @@
     --whisper: the whisper.cpp command line executable; missing turns speech
         input off.
     --whisper-model: the ggml model whisper.cpp loads.
-    --scratch: writable directory the engines use as HOME and TMPDIR.
+    --scratch: writable directory the engines use as HOME and TMPDIR, and
+        health.py reads the hub's process and port from.
     --speech-url: base URL with /v1 of an OpenAI-compatible audio API such as
         the core role svc-ai-speech; /api/tts and /api/stt then render there
         instead of in Piper and whisper.cpp, behind the same CPU gate and
@@ -68,16 +72,17 @@
 from __future__ import annotations
 
 import argparse
+import signal
 import ssl
 import threading
 from pathlib import Path
 
-from kvb_orchestrator import NAME
+from kvb_orchestrator import NAME, lastrun, principaldoor
 from kvb_orchestrator.engines import Engines
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.exchange import HubServer
 from kvb_orchestrator.handler import Handler
-from kvb_orchestrator.hub import Places, open_hub, sighting, stations
+from kvb_orchestrator.hub import Places, open_hub, pinning, releases, sighting, stations
 from kvb_orchestrator.keys import key_from
 from kvb_orchestrator.language import Model
 from kvb_orchestrator.livestate import LIVE_TTL
@@ -89,7 +94,7 @@ from kvb_orchestrator.speechservice import Service
 def main() -> int:
     parser = argparse.ArgumentParser(prog=NAME)
     parser.add_argument("--bind", required=True)
-    for name in ("--listen-port", "--public-port"):
+    for name in ("--listen-port", "--public-port", "--principal-port"):
         parser.add_argument(name, type=int, required=True)
     paths = ("--council", "--pages", "--state", "--host-state", "--skills", "--transcripts", "--templates", "--tree-file", "--timers", "--kept", "--vendor", "--cleanup", "--offices", "--llm-key-file", "--approvers")
     for name in (*paths, "--piper", "--voices", "--whisper", "--whisper-model", "--scratch", "--speech-key-file"):
@@ -97,6 +102,8 @@ def main() -> int:
     for name in ("--llm-url", "--llm-model", "--operator-voice", "--speech-url"):
         parser.add_argument(name, required=True)
     args = parser.parse_args()
+    lastrun.watched(args.scratch, args.listen_port, f"127.0.0.1:{args.public_port}")
+    left = lastrun.left_behind(args.state)
     try:
         hub = open_hub(
             council=args.council,
@@ -124,11 +131,17 @@ def main() -> int:
         )
     except ToolError as error:
         parser.error(str(error))
+    lastrun.begun(hub, args.state, left)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lastrun.clean_stop(args.state))
     server = HubServer((args.bind, args.listen_port), Handler)
     server.hub = hub
     sighting(hub, threading.Event())
     stations(hub, threading.Event())
-    print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}", flush=True)
+    releases(hub, threading.Event())
+    pinning(hub, threading.Event())
+    principaldoor.opened(args.bind, args.principal_port, hub)
+    print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}, principal door {args.bind}:{args.principal_port}", flush=True)
     server.serve_forever()
     return 0
 

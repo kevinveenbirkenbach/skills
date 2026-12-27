@@ -421,6 +421,17 @@ class TestMeasure(GitRepo):
         self.assertEqual(len(err.splitlines()), 1, err)
         self.assertTrue(err.startswith(f"measure: labels {labels}: "), err)
 
+    def test_the_base_checkout_writes_nothing_into_a_read_only_git_dir(self):
+        self.write("pkg/work.py", CHEAP)
+        locked = self.repo / ".git" / "worktrees"
+        locked.mkdir(exist_ok=True)
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        code, _, err, samples = self.measured("--base", "HEAD", "--", sys.executable, "work.py")
+        self.assertEqual((code, samples), (0, 2), err)
+        self.assertEqual(list(locked.iterdir()), [])
+        self.assertCleanedUp()
+
     def test_cheaper_head_stops_after_one_run_each(self):
         self.write("pkg/work.py", CHEAP)
         code, out, err, samples = self.measured("--base", "HEAD", "--", sys.executable, "work.py")

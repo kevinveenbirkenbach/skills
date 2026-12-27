@@ -62,11 +62,11 @@ const context = {
   pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), counter: (value) => make("span", {class: "count"}, [String(value)]),
   tinted: (node, name, value) => Object.assign(node, value ? {tint: {[name]: value}} : {}),
   when: (ts) => make("time", {"data-ts": ts}, ["ago"]), emptyState: (title, text) => make("div", {class: "empty"}, [title, text]),
-  revealed: String, absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => input.now,
+  revealed: String, commandChip: (text) => make("code", {class: "cmd-chip"}, [text]), absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => input.now,
   taskView: {q: input.q}, taskQueryContext: () => ({me: "Operator", stale: () => true, running: () => true}),
   adoptTaskQuery: (text) => log.adopted.push(text), go: (screen, view) => log.went.push([screen, view]), ui: {offline: false},
   filterCat: (key, label, name, entries) => ({key, label, entries}),
-  settings: {skips: []}, STORE: {githubRead: "kvb-orchestrator.github-read"}, stored: (key, fallback) => fallback,
+  settings: {skips: []}, STORE: {githubRead: "kvb-orchestrator.github-read"}, stored: (key, fallback) => fallback, state: {}, faceArts: [],
 };
 vm.createContext(context);
 vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {githubView, shownGithub, githubItem, githubSection, githubSummary, sourceCat};", context);
@@ -116,7 +116,7 @@ def page_probed(query: str, changes: dict[str, tuple[str, str]]) -> dict:
 
     tasks_filter = read("page-tasks-filter.js")
     sub = tasks_filter[tasks_filter.index("  /**\n   * @param {Object[]} rows every agent task") : tasks_filter.index("  function repoCat(")]
-    payload = {"sources": [read("kanban.js"), read("github.js"), read("taskquery.js"), read("githubmatch.js"), read("page-github.js"), sub], "view": served_view(), "now": NOW, "dir": str(TEMPLATES), "q": query}
+    payload = {"sources": [read("kanban.js"), read("github.js"), read("taskquery.js"), read("githubmatch.js"), read("cardtint.js"), read("humanagents.js"), read("page-humans.js"), read("page-github.js"), sub], "view": served_view(), "now": NOW, "dir": str(TEMPLATES), "q": query}
     done = subprocess.run(["node", "-e", PAGE_PROBE], input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])

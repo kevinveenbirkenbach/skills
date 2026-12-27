@@ -74,7 +74,7 @@ flowchart TD
 - [x] The headline and command on Queue cards and in the Tasks board and
       list go through revealed(), so a bidi or zero-width character in a
       command shows as a marker next to the signed Start now (073).
-- [ ] Typing `stacked card` in the Tasks search finds the job by its
+- [x] Typing `stacked card` in the Tasks search finds the job by its
       title; `title:lint` matches it in the 128 syntax.
 
 ### Tests
@@ -86,5 +86,5 @@ flowchart TD
   - [x] A stub hook event followed by `queue.py hold` in an isolated root
         records the title.
 - E2E:
-  - [ ] A Queue spec with a titled fixture job checks headline and
+  - [x] A Queue spec with a titled fixture job checks headline and
         search.

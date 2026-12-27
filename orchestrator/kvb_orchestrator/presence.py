@@ -11,6 +11,7 @@ UNANSWERED = 10 * 60
 SNAPSHOT = "agent-sessions.json"
 SNAPSHOT_STALE = 5 * 60
 BUSY = "busy"
+IDLE = "idle"
 
 
 def fresh_snapshot(path: Path, now: float) -> dict[str, dict] | None:

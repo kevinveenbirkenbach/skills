@@ -6,7 +6,7 @@
     "code-graph": ["Code graph", "Keeps the codebase-memory-mcp daemon watching every graph; on or off only."],
   };
   const SCHEDULE_UNITS = {"dream-popup": "kvb-dream-notify.timer", "queue-cleanup": "kvb-org-queue-cleanup.timer", "code-graph": "kvb-code-graph.service"};
-  const SCHEDULE_SOURCES = [["skills", "Skills"], ["hub", "Hub"], ["claude", "Claude"], ["system", "System"]];
+  const SCHEDULE_SOURCES = [["skills", "Skills", "bi-puzzle"], ["hub", "Hub", "bi-house-door"], ["claude", "Claude", "bi-robot"], ["system", "System", "bi-cpu"]];
   const SCHEDULE_CLOCK = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
   const SCHEDULE_START = "systemctl --user start kvb-schedules.service";
   const SCHEDULE_HINTS = {
@@ -43,7 +43,7 @@
    */
   async function signSchedule(argv, label) {
     const items = [{kind: "schedule", argv}];
-    const signed = await proofFor(items, label);
+    const signed = await proofFor(items, label, undefined, [SignItems.items.schedule(argv)]);
     if (signed === null) {
       return;
     }
@@ -101,7 +101,7 @@
    */
   function claudeRow(host) {
     const sign = (rest, label) => signSchedule(["cron", host.file, host.task, ...rest], `${label} ${host.name}`);
-    return {key: `${host.file}#${host.task}`, source: "claude", name: host.name, hint: host.command || host.file, schedule: host.schedule, input: "cron", host, on: true, reset: null,
+    return {key: `${host.file}#${host.task}`, source: "claude", name: host.name, hint: host.file, command: host.command || "", schedule: host.schedule, input: "cron", host, on: true, reset: null,
       toggle: (on) => (on ? null : sign(["--remove"], "Remove")), edit: (text) => sign(["--cron", text.trim()], "Retime")};
   }
 
@@ -162,20 +162,20 @@
       on: {change: (event) => row.toggle(event.target.checked)}});
     const reset = row.reset ? h("button", {type: "button", class: "btn small ghost", "data-reset": "", ...named(`Reset ${row.name}`, "Reset: remove the schedule.conf drop-in, keep the unit file"), on: {click: row.reset}}, "Reset") : null;
     return h("tr", {class: row.on ? null : "off", "data-schedule": row.key, "data-source": row.source},
-      h("td", {}, pill(row.source, row.source === "skills" || row.source === "hub" ? "ok" : "warn")), h("th", {scope: "row", title: row.hint}, row.name, error),
+      h("td", {}, pill(row.source, row.source === "skills" || row.source === "hub" ? "ok" : "warn")), h("th", {scope: "row", title: row.hint}, row.name, error, row.command ? commandChip(row.command, "sched-command") : null),
       scheduleCell(row), h("td", {}, host && host.next !== null ? when(host.next) : "–"), h("td", {}, host && host.last !== null ? when(host.last) : "–"),
       h("td", {class: "sched-on"}, toggle, reset));
   }
 
   function scheduleChips(redraw) {
-    return h("div", {class: "chips", role: "group", "aria-label": "Show sources"}, SCHEDULE_SOURCES.map(([id, label]) => h("button", {type: "button", class: "chip", "data-source-chip": id, "aria-pressed": String(scheduleShown.has(id)), on: {click: () => {
+    return h("div", {class: "chips", role: "group", "aria-label": "Show sources"}, SCHEDULE_SOURCES.map(([id, label, glyph]) => h("button", {type: "button", class: "chip", "data-source-chip": id, "aria-pressed": String(scheduleShown.has(id)), "aria-label": label, "data-tip": `${label}: show or hide its schedules`, on: {click: () => {
       if (scheduleShown.has(id)) {
         scheduleShown.delete(id);
       } else {
         scheduleShown.add(id);
       }
       redraw();
-    }}}, label)));
+    }}}, icon(glyph))));
   }
 
   function scheduleTable() {
@@ -194,7 +194,7 @@
     const draw = () => {
       const at = state.schedules.host.at;
       const head = at === null
-        ? h("p", {class: "muted"}, "The host has not listed its timers and tasks yet: ", h("code", {}, SCHEDULE_START), copyButton(SCHEDULE_START))
+        ? h("p", {class: "muted"}, "The host has not listed its timers and tasks yet: ", commandChip(SCHEDULE_START), copyButton(SCHEDULE_START))
         : h("p", {class: "muted sched-head"}, "Reconciler ran ", when(at));
       box.replaceChildren(h("div", {class: "row sched-bar"}, scheduleChips(draw), head), scheduleTable());
     };

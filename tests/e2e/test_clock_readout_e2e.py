@@ -1,5 +1,3 @@
-"""Exercise requirement 087: the match clock, the undo dial and the prune dial print their time inside the face below the pivot, update it and keep the hand moving."""
-
 from __future__ import annotations
 
 import datetime
@@ -8,6 +6,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -17,7 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 from hub_case import HubCase
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-087-clock-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-087-clock-shots")))
 KIT = r"""@HELPERS@
   const frame = () => new Promise((resolve) => window.requestAnimationFrame(() => resolve()));
   const angle = (dial) => {
@@ -37,8 +36,13 @@ KIT = r"""@HELPERS@
   const sweep = async (dial) => {
     await frame();
     const first = angle(dial);
-    await sleep(100);
-    return [first, angle(dial)];
+    const end = performance.now() + 600;
+    let later = first;
+    while (later === first && performance.now() < end) {
+      await frame();
+      later = angle(dial);
+    }
+    return [first, later];
   };
   const turned = async (dial) => {
     const before = {now: dial.getAttribute("aria-valuenow"), readout: readout(dial)};
@@ -61,8 +65,8 @@ MATCH = """(async () => {@KIT@
 })()"""
 UNDO = """(async () => {@KIT@
   await screenShown(8000);
-  document.getElementById("settings-open").click();
-  const dial = await until(() => document.querySelector(".sheet-box form.settings .undo-dial"), 8000);
+  location.hash = "#rules/rules/dialogs";
+  const dial = await until(() => document.querySelector("#main form.hub-rules .undo-dial"), 8000);
   if (!dial) {
     return {error: "no undo dial"};
   }

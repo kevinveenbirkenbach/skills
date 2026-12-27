@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -15,7 +16,7 @@ import hub_e2e_kit as base
 from hub_case import HubCase
 from hub_support import ASK
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/hub-reason-chips-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-reason-chips-shots")))
 SAID = ("make the gate green first", "rebase on main", "", "rebase on main", "split the bundle")
 SHOWN = ["split the bundle", "rebase on main", "make the gate green first"]
 COMMON = """
@@ -23,6 +24,7 @@ COMMON = """
   const sheet = () => document.querySelector("#sheet:not([hidden]) .sheet-box");
   const chips = () => all(".reason-chips .chip", sheet());
   const cloud = () => all(".answer-cloud .chip", sheet());
+  const hints = () => all(".answer-hints:not([hidden]) .answer-hint", sheet());
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
   const key = (value) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: value, bubbles: true}));
   const pick = async (index, field, listed) => {
@@ -67,10 +69,17 @@ MATCH = """(async () => {@HELPERS@@COMMON@
     return {error: text(document.getElementById("main"))};
   }
   key("a");
-  if (!(await until(() => sheet() && sheet().querySelector(".match-feedback") && cloud().length, 4000))) {
+  const field = await until(() => sheet() && sheet().querySelector(".match-feedback"), 4000);
+  if (!field) {
     return {error: text(document.getElementById("sheet"))};
   }
-  return {reject: await pick(2, sheet().querySelector(".match-feedback"), cloud), stored: localStorage.getItem("kvb-orchestrator.answers")};
+  const clouded = cloud().length;
+  field.value = "e";
+  field.dispatchEvent(new Event("input", {bubbles: true}));
+  if (!(await until(() => hints().length, 4000))) {
+    return {error: text(document.getElementById("sheet"))};
+  }
+  return {clouded, reject: await pick(2, field, hints), stored: localStorage.getItem("kvb-orchestrator.answers")};
 })()"""
 
 
@@ -114,10 +123,15 @@ class TestReasonChips(HubCase):
                 self.assertNotIn("error", inbox, inbox)
                 self.assertNotIn("error", match, match)
                 self.assertIsNone(match["stored"], match)
-                for found, index in ((inbox["single"], 1), (inbox["bulk"], 0), (match["reject"], 2)):
+                self.assertEqual(match["clouded"], 0, match)
+                for found, index in ((inbox["single"], 1), (inbox["bulk"], 0)):
                     self.assertEqual(found["shown"], SHOWN, found)
                     self.assertEqual((found["filled"], found["focused"], found["edited"]), (SHOWN[index], True, f"{SHOWN[index]} now"), found)
                     self.assertEqual((found["inside"], found["wide"]), (True, False), found)
+                hinted = match["reject"]
+                self.assertEqual(sorted(hinted["shown"]), sorted(SHOWN), hinted)
+                self.assertEqual((hinted["filled"], hinted["focused"], hinted["edited"]), (hinted["shown"][2], True, f"{hinted['shown'][2]} now"), hinted)
+                self.assertEqual((hinted["inside"], hinted["wide"]), (True, False), hinted)
 
 
 if __name__ == "__main__":

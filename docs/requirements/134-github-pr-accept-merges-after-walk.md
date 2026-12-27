@@ -52,34 +52,34 @@ flowchart TD
 
 ### Accept
 
-- [ ] `GitHubActions.acceptItems(card, walked, marks)` returns
+- [x] `GitHubActions.acceptItems(card, walked, marks)` returns
       `[approve, merge]` for a walked PR without a merge problem, `[approve]`
       for an unwalked PR, and `[approve]` plus the problem for a walked draft
       or a PR with red checks.
-- [ ] Green on a walked PR asks the passkey once and POSTs one
+- [x] Green on a walked PR asks the passkey once and POSTs one
       `/api/github/actions` batch of two items in that order.
-- [ ] The runner runs approve, then merge, and the merge waits for the host
+- [x] The runner runs approve, then merge, and the merge waits for the host
       confirmation; a refused merge leaves the approve done.
-- [ ] Green's label and title read "Approve + merge" on a walked PR and
+- [x] Green's label and title read "Approve + merge" on a walked PR and
       "Approve" on an unwalked one.
-- [ ] A walked PR with one flagged file gets `[approve]` and the toast
+- [x] A walked PR with one flagged file gets `[approve]` and the toast
       "1 flagged file: the merge waits until no file is flagged.".
 
 ### Reject
 
-- [ ] Red on a PR opens the request-changes sheet prefilled with the flagged
+- [x] Red on a PR opens the request-changes sheet prefilled with the flagged
       files, unchanged from today.
 
 ### Tests
 
 - Unit:
-  - [ ] `acceptItems` cases above, run in node.
-  - [ ] The runner runs an approve + merge batch in order and stops at a
+  - [x] `acceptItems` cases above, run in node.
+  - [x] The runner runs an approve + merge batch in order and stops at a
         refused merge confirmation.
 - Integration:
-  - [ ] The hub accepts an approve + merge batch signed by one passkey and
+  - [x] The hub accepts an approve + merge batch signed by one passkey and
         refuses a batch whose merge names another head.
 - E2E:
-  - [ ] A Match spec walks every file of a fixture PR in focus mode, presses
+  - [x] A Match spec walks every file of a fixture PR in focus mode, presses
         green, signs once and finds jobs `approve` and `merge` for that PR;
         an unwalked PR gets `approve` alone (1366 and 390).

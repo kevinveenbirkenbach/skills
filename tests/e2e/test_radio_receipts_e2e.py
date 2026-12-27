@@ -4,6 +4,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -18,7 +19,7 @@ from kvb_orchestrator import receipts
 from kvb_orchestrator.presence import SNAPSHOT
 from kvb_orchestrator.view import RADIO_WINDOW
 
-OUT = Path(os.environ.get("E2E_OUT", "/tmp/radio-receipts-shots"))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "radio-receipts-shots")))
 ADVANCE = "e000000000000001"
 RESET = "e000000000000002"
 SESSIONS = {"s1": "Skills", "s2": "Stage", "s3": "Docs"}
@@ -28,8 +29,9 @@ PROBE = """(async () => {@HELPERS@
   const fits = () => document.documentElement.scrollWidth <= innerWidth + 1;
   const found = {};
   await fetch("/api/voice/@RESET@", {cache: "no-store"});
-  const radioChip = await until(() => document.querySelector('#main [aria-label="Categories"] button[aria-label="Radio"]'), 8000);
+  const radioChip = await until(() => document.getElementById("sub-stream-funk"), 8000);
   radioChip.click();
+  await wholeEntry(await untilPaged(() => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("gate red on main")), 12000));
   const call = await until(() => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("gate red on main") && entry.querySelector(".reader")), 12000);
   if (!call) {
     return {error: text(document.getElementById("main"))};
@@ -38,8 +40,7 @@ PROBE = """(async () => {@HELPERS@
   found.stream = {route, sender: route.split("Skills").length - 1, readers: readers(call), read: pills(document.getElementById("main")), entries: all("#main .entry.k-radio").length, fits: fits()};
   call.scrollIntoView({block: "center"});
   await sleep(200);
-  document.getElementById("radio-open").click();
-  const spot = await until(() => document.getElementById("radio-spot"), 4000);
+  const spot = await radioPage();
   spot.querySelector('.radio-tabs [data-tab="all"]').click();
   const row = await until(() => all(".radio-row[data-class=call]", spot).find((item) => item.textContent.includes("gate red on main")), 8000);
   found.log = {
@@ -50,15 +51,15 @@ PROBE = """(async () => {@HELPERS@
   const sentRow = await until(() => all('.radio-row[data-dir="sent"]', spot).find((item) => item.textContent.includes("ping")), 8000);
   found.sent = {readers: readers(sentRow), read: pills(spot), route: sentRow ? text(sentRow.querySelector(".radio-route")) : null};
   spot.querySelector('.radio-tabs [data-tab="all"]').click();
-  document.getElementById("radio-open").click();
-  await sleep(200);
-  all("#main button.linkish").find((button) => button.title === "Open Skills").click();
+  location.hash = "#stream";
+  (await until(() => all("#main button.linkish").find((button) => button.title === "Open Skills"), 8000)).click();
   const bubble = await until(() => all("#popup .bubble").find((item) => item.textContent.includes("gate red on main")), 8000);
   const mine = await until(() => all("#popup .bubble.mine").find((item) => item.textContent.includes("ping")), 8000);
   found.agent = {readers: readers(bubble), mine: readers(mine), read: pills(document.getElementById("popup")), bubbles: all("#popup .bubble").length};
   document.querySelector("#popup").close();
   await sleep(200);
   const later = () => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("which gate"));
+  await wholeEntry(await untilPaged(later, 8000));
   window.dispatchEvent(new Event("focus"));
   found.before = await until(() => (later() && !readers(later()).length ? [] : null), 20000);
   const loads = performance.getEntriesByType("navigation").length;
@@ -176,7 +177,6 @@ class TestRadioReceipts(HubCase):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_shows_readers_and_acks_on_messages_and_the_operators_own_call_with_no_read_entry_and_the_sender_once_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-radio-receipts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

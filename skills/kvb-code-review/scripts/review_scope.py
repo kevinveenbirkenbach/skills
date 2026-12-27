@@ -1,17 +1,36 @@
 from __future__ import annotations
 
+import glob
+import hashlib
 import json
+import os
+import re
 import shutil
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 DEFAULTS = ("main", "master")
+ORIGIN = "origin"
 STAGED = "staged"
 PULL = "pr"
 BRANCH = "branch"
 RANGE = "range"
+MERGE = "merge"
+ROOT = "root"
 GH_SECONDS = 30
+MAX_BYTES = 1024 * 1024
+BINARY = "binary"
+PLACES = re.compile(rb"^(?:index .*|@@ .*? @@)", re.MULTILINE)
+CATALOG = re.compile(r"^(?P<root>(?:.*/)?)locale/[^/]+/LC_MESSAGES/(?P<name>[^/]+)\.pot?$")
+ROOT_IDENTITY = {
+    "GIT_AUTHOR_NAME": "kvb-code-review",
+    "GIT_AUTHOR_EMAIL": "kvb-code-review@localhost",
+    "GIT_AUTHOR_DATE": "@0 +0000",
+    "GIT_COMMITTER_NAME": "kvb-code-review",
+    "GIT_COMMITTER_EMAIL": "kvb-code-review@localhost",
+    "GIT_COMMITTER_DATE": "@0 +0000",
+}
 
 
 class ScopeError(Exception):
@@ -21,8 +40,9 @@ class ScopeError(Exception):
 @dataclass(frozen=True)
 class Scope:
     """Args:
-        kind: STAGED, PULL, BRANCH or RANGE.
-        base: the commit the change starts from; HEAD for STAGED.
+        kind: STAGED, PULL, BRANCH, RANGE or MERGE.
+        base: the commit the change starts from; HEAD for STAGED, the
+            re-merge of the merge's parents for MERGE (remerge.py).
         head: the last commit of the change; None for STAGED, whose change
             is the index.
         spec: the target as the operator picked it.
@@ -56,9 +76,64 @@ def commit(repo: Path, ref: str) -> str:
     return git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}").strip()
 
 
+def root_base(repo: Path) -> str:
+    """Returns:
+        The empty commit a root range starts from: the empty tree under a
+        fixed identity and date, unsigned, so every run in a repository
+        writes the same object and a stamp's base matches the push's.
+    """
+    return fixed_commit(repo, git_bytes(repo, ["mktree"], b"").decode().strip(), [], "empty root")
+
+
+def fixed_commit(repo: Path, tree: str, parents: list[str], message: str) -> str:
+    """Returns:
+        The unsigned commit of tree on parents under ROOT_IDENTITY, the same
+        object on every run for the same arguments.
+    """
+    argv = ["git", "commit-tree", "--no-gpg-sign", *(item for parent in parents for item in ("-p", parent)), "-m", message, tree]
+    done = subprocess.run(argv, cwd=repo, capture_output=True, text=True, check=False, env={**os.environ, **ROOT_IDENTITY})
+    if done.returncode != 0:
+        raise ScopeError(f"git commit-tree: {done.stderr.strip() or done.returncode}")
+    return done.stdout.strip()
+
+
+def remote_refs(repo: Path) -> bool:
+    return bool(git(repo, "for-each-ref", "--count=1", "--format=%(refname)", "refs/remotes/").strip())
+
+
 def upstream(repo: Path) -> str | None:
     done = subprocess.run(["git", "rev-parse", "--verify", "--quiet", "@{u}^{commit}"], cwd=repo, capture_output=True, text=True, check=False)
     return done.stdout.strip() if done.returncode == 0 else None
+
+
+def remote(repo: Path) -> str:
+    """Returns:
+        The remote HEAD's branch is pushed to: the one its settings name,
+        else origin, else the only one; "" when none of them exists.
+    """
+    name = branch(repo)
+    told = git(repo, "for-each-ref", "--format=%(push:remotename)", f"refs/heads/{name}").strip() if name else ""
+    names = git(repo, "remote").split()
+    return told if told in names else ORIGIN if ORIGIN in names else names[0] if len(names) == 1 else ""
+
+
+def push_url(repo: Path, name: str | None) -> str:
+    """Args:
+        name: a remote, None for the one the branch pushes to by itself.
+
+    Returns:
+        Where a push there goes; the name itself for a remote the repository
+        does not know.
+    """
+    wanted = name if name else remote(repo)
+    return git(repo, "remote", "get-url", "--push", wanted).strip() if wanted in git(repo, "remote").split() else wanted
+
+
+def address(url: str) -> str:
+    """Returns:
+        host/path of the URL of a remote, the same for ssh and https.
+    """
+    return re.sub(r"^[^@/]*@", "", re.sub(r"^\w+://", "", url.strip())).replace(":", "/", 1).rstrip("/").removesuffix(".git").lower()
 
 
 def default_branch(repo: Path) -> str | None:
@@ -66,6 +141,17 @@ def default_branch(repo: Path) -> str | None:
     if done.returncode == 0 and done.stdout.strip():
         return done.stdout.strip().split("/", 1)[-1]
     return next((name for name in DEFAULTS if succeeds(repo, "rev-parse", "--verify", "--quiet", f"refs/heads/{name}")), None)
+
+
+def default_ref(repo: Path) -> str | None:
+    """Returns:
+        The remote-tracking ref of the default branch of remote(), None
+        without one.
+    """
+    where = f"refs/remotes/{remote(repo)}"
+    done = subprocess.run(["git", "symbolic-ref", "--quiet", f"{where}/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
+    refs = [done.stdout.strip()] if done.returncode == 0 else [f"{where}/{name}" for name in DEFAULTS]
+    return next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", ref)), None)
 
 
 def pull_request(repo: Path, number: str) -> dict | None:
@@ -94,15 +180,19 @@ def pull_request(repo: Path, number: str) -> dict | None:
 def detect(repo: Path) -> str:
     """Returns:
         The recommended target: STAGED with staged changes, else `pr <n>`
-        for an open pull request of the branch, else `branch <default>`
-        with commits ahead of the default branch, else `range <upstream>..HEAD`
-        with unpushed commits, else RANGE for the operator to name.
+        for an open pull request of the branch, else `range root..HEAD`
+        without any remote-tracking ref (a first push sends the whole
+        history), else `branch <default>` with commits ahead of the default
+        branch, else `range <upstream>..HEAD` with unpushed commits, else
+        RANGE for the operator to name.
     """
     if not succeeds(repo, "diff", "--cached", "--quiet"):
         return STAGED
     found = pull_request(repo, "")
     if found is not None and found.get("state") == "OPEN":
         return f"{PULL} {found['number']}"
+    if not remote_refs(repo):
+        return f"{RANGE} {ROOT}..HEAD"
     default = default_branch(repo)
     if default is not None and int(git(repo, "rev-list", "--count", f"{default}..HEAD").strip()) > 0:
         return f"{BRANCH} {default}"
@@ -113,7 +203,7 @@ def detect(repo: Path) -> str:
 
 
 def unknown(spec: str) -> ScopeError:
-    return ScopeError(f"target must be staged, pr <n>, branch <name> or range <a>..<b>, not {spec!r}")
+    return ScopeError(f"target must be staged, pr <n>, branch <name>, range <a>..<b>, range root..<b> or merge <sha>, not {spec!r}")
 
 
 def named(repo: Path, kind: str, value: str, spec: str) -> Scope:
@@ -122,7 +212,10 @@ def named(repo: Path, kind: str, value: str, spec: str) -> Scope:
         return Scope(BRANCH, git(repo, "merge-base", value, head).strip(), head, spec)
     if kind == RANGE and ".." in value:
         start, end = value.split("..", 1)
-        return Scope(RANGE, commit(repo, start), commit(repo, end or "HEAD"), spec)
+        last = commit(repo, end or "HEAD")
+        if start == ROOT:
+            return Scope(RANGE, root_base(repo), last, spec)
+        return Scope(RANGE, git(repo, "merge-base", commit(repo, start), last).strip(), last, spec)
     if kind == PULL and value.isdigit():
         return pull_scope(repo, value, spec)
     raise unknown(spec)
@@ -132,6 +225,11 @@ def resolve(repo: Path, spec: str) -> Scope:
     parts = spec.split()
     if parts == [STAGED]:
         return Scope(STAGED, commit(repo, "HEAD"), None, spec)
+    if len(parts) == 2 and parts[0] == MERGE:
+        # Exception: imported here, as remerge needs review_stamp, which imports this module.
+        import remerge
+
+        return remerge.scope(repo, parts[1], spec)
     if len(parts) == 2:
         return named(repo, parts[0], parts[1], spec)
     raise unknown(spec)
@@ -174,6 +272,60 @@ def changed(repo: Path, scope: Scope) -> dict[str, str]:
     return blobs
 
 
+def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
+    """Args:
+        files: changed() of the scope.
+
+    Returns:
+        Per changed file a lens taking a file list leaves out the reason:
+        BINARY where git's numstat counts no lines, or its size for a blob
+        over MAX_BYTES.
+    """
+    if not files:
+        return {}
+    out = {}
+    for row in git(repo, "diff", "--numstat", "-z", "--no-renames", *diff_args(scope)).split("\0"):
+        parts = row.split("\t", 2)
+        if parts[:2] == ["-", "-"] and parts[-1] in files:
+            out[parts[-1]] = BINARY
+    listing = git_bytes(repo, ["cat-file", "--batch-check"], "".join(f"{blob}\n" for blob in files.values()).encode()).decode()
+    sizes = {fields[0]: int(fields[2]) for fields in map(str.split, listing.splitlines()) if len(fields) == 3 and fields[1] == "blob"}
+    for path, blob in files.items():
+        if path not in out and sizes.get(blob, 0) > MAX_BYTES:
+            out[path] = f"{sizes[blob]} bytes, over {MAX_BYTES}"
+    return out
+
+
+def domain(path: str) -> str | None:
+    """Returns:
+        The gettext domain of a generated catalog,
+        <root>locale/<lang>/LC_MESSAGES/<name>.po or .pot, as <root><name>;
+        None for any other path.
+    """
+    match = CATALOG.match(path)
+    return None if match is None else f"{match.group('root')}{match.group('name')}"
+
+
+def catalogs(paths: list[str]) -> list[str]:
+    return sorted(path for path in paths if domain(path) is not None)
+
+
+def excludes(paths: list[str]) -> list[str]:
+    """Returns:
+        The --exclude arguments that keep these paths, glob-escaped, and no
+        other out of a lens scanning the whole range.
+    """
+    return [item for path in paths for item in ("--exclude", glob.escape(path))]
+
+
+def counted(paths: list[str]) -> int:
+    """Returns:
+        The size of a review run: its files, all catalogs together as one.
+    """
+    found = len(catalogs(paths))
+    return len(paths) - found + (1 if found else 0)
+
+
 def changed_lines(repo: Path, scope: Scope) -> int:
     """Returns:
         The added plus removed lines of the change; a binary file counts 0.
@@ -192,10 +344,47 @@ def branch(repo: Path) -> str | None:
 
 
 def patch_id(repo: Path, scope: Scope) -> str:
-    patch = git_bytes(repo, ["diff", *diff_args(scope)], None)
-    if not patch.strip():
+    """Returns:
+        A digest of the change without PLACES, so it stays the same when the
+        change moves onto another base; "" for no change.
+    """
+    patch = git_bytes(repo, ["diff", "--binary", *diff_args(scope)], None)
+    # Exception: git patch-id skips white space, so a line of Python moved into another block would keep its answers.
+    return hashlib.sha256(PLACES.sub(b"", patch)).hexdigest() if patch.strip() else ""
+
+
+def trees(repo: Path, base: str, head: str, published: list[str]) -> list[str]:
+    """Args:
+        published: refs whose commits do not count.
+
+    Returns:
+        The tree of every commit a push from base to head sends, once each;
+        a new signature keeps them, one more commit adds its own.
+    """
+    return sorted(set(git(repo, "log", "--no-show-signature", "--format=%T", f"{base}..{head}", "--not", *published).split()))
+
+
+def sent(repo: Path, scope: Scope) -> str:
+    """Returns:
+        What the change makes public, for the search for secrets: the tree
+        it starts from and the trees() of every commit it sends that the
+        default branch does not hold yet; of a merge only with files of its
+        own or with commits nobody pushed, as a stamp of its parent knows
+        the tree and not what came before; of a staged change and of a
+        single commit the files it puts there, so the answer for the one
+        holds for the other.
+    """
+    # Exception: imported here, as remerge imports this module.
+    import remerge
+
+    own = git(repo, "diff", "--raw", "--no-abbrev", "--no-renames", "--diff-filter=AMT", *diff_args(scope))
+    base = f"{scope.head}^1" if scope.kind == MERGE else scope.base
+    if scope.kind == MERGE and not own and git(repo, "rev-list", f"{base}..{scope.head}", "--not", *remerge.covering(repo)).split() in ([], [scope.head]):
         return ""
-    return git_bytes(repo, ["patch-id", "--stable"], patch).decode().split()[0]
+    found = [] if scope.head is None else trees(repo, base, scope.head, [] if scope.kind == MERGE else remerge.everybodys(repo))
+    if scope.head is None or (scope.kind != MERGE and len(found) == 1):
+        return own
+    return " ".join([git(repo, "rev-parse", f"{base}^{{tree}}").strip(), *found]) if found else ""
 
 
 def hunks(repo: Path, scope: Scope, paths: list[str]) -> str:
@@ -213,6 +402,10 @@ def tree(repo: Path) -> str:
     return git(repo, "rev-parse", "HEAD^{tree}").strip()
 
 
+def tree_of(repo: Path, name: str) -> str:
+    return git(repo, "rev-parse", "--verify", "--end-of-options", f"{name}^{{tree}}").strip()
+
+
 def dirty(repo: Path) -> bool:
     return bool(git(repo, "status", "--porcelain", "--untracked-files=no").strip())
 
@@ -223,16 +416,22 @@ def common_dir(repo: Path) -> Path:
 
 def push_base(repo: Path) -> str | None:
     """Returns:
-        The commit a push starts from: the upstream; without one the merge
-        base with origin/<branch>, a branch pushed by refspec, then with
-        origin/<default>, then with the local default branch, which may be
-        stale; None when none exists.
+        The commit a push starts from: the merge base with the upstream, else
+        with origin/<branch>, origin/<default> or the local default, so what
+        others pushed there meanwhile stays out; the later one with
+        origin/<default> for a branch built again on a newer default;
+        root_base() without any remote-tracking ref, as a first push sends
+        the whole history; None when none exists.
     """
-    pushed = upstream(repo)
-    if pushed is not None:
-        return pushed
-    named = branch(repo)
-    default = default_branch(repo)
-    refs = [f"refs/remotes/origin/{name}" for name in (named, default) if name] + ([f"refs/heads/{default}"] if default else [])
-    base = next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")), None)
-    return None if base is None else git(repo, "merge-base", base, "HEAD").strip()
+    pushed, default = upstream(repo), default_branch(repo)
+    if pushed is None and not remote_refs(repo):
+        return root_base(repo)
+    remotes = [f"refs/remotes/origin/{name}" for name in (branch(repo), default) if name]
+    refs = [ref for ref in (pushed, *remotes, f"refs/heads/{default}") if ref and succeeds(repo, "rev-parse", "--verify", "--quiet", f"{ref}^{{commit}}")]
+    if not refs:
+        return None
+    base = git(repo, "merge-base", refs[0], "HEAD").strip()
+    if f"refs/remotes/origin/{default}" not in refs or succeeds(repo, "merge-base", "--is-ancestor", refs[0], "HEAD"):
+        return base
+    later = git(repo, "merge-base", f"refs/remotes/origin/{default}", "HEAD").strip()
+    return later if succeeds(repo, "merge-base", "--is-ancestor", base, later) else base

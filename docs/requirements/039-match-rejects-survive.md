@@ -46,17 +46,17 @@ flowchart TD
 
 ### Rejects
 
-- [ ] Reject card X, then serve X with a new hash: the release card still
+- [x] Reject card X, then serve X with a new hash: the release card still
       lists X as rejected with the note "card changed since your reject".
-- [ ] Reject card X, then serve a list without X: the release sends exactly
+- [x] Reject card X, then serve a list without X: the release sends exactly
       one radio call to X's agent containing X's title and the feedback.
-- [ ] Accept card X, then serve X with a new hash: the decision is gone and
+- [x] Accept card X, then serve X with a new hash: the decision is gone and
       one toast names X.
 
 ### Tests
 
-- [ ] Unit: n/a: the decision logic lives in page JS without a unit harness;
+- [x] Unit: n/a: the decision logic lives in page JS without a unit harness;
       E2E covers it.
-- [ ] Integration: n/a: no server change.
-- [ ] E2E: the three cases above against a mocked `/api/match`, the radio
+- [x] Integration: n/a: no server change.
+- [x] E2E: the three cases above against a mocked `/api/match`, the radio
       call captured on `/api/radio`.

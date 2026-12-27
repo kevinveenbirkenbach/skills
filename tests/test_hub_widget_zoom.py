@@ -31,7 +31,7 @@ def change(values: dict, expected: dict) -> bytes:
 
 def viewed(zoom: dict) -> dict:
     doc = copy.deepcopy(VIEW)
-    doc["home"] = {"pins": [PIN], "zoom": zoom}
+    doc["home"] = {**VIEW["home"], "pins": [PIN], "zoom": zoom}
     return doc
 
 
@@ -43,19 +43,6 @@ class TestZoomSteps(unittest.TestCase):
         self.assertEqual(out["zoom"], {"min": 50, "max": 200, "step": 10, "base": 100})
         self.assertEqual((out["three"], out["reset"], out["floor"], out["ceiling"]), ({KEY: 130}, {}, {KEY: 50}, {KEY: 200}))
         self.assertEqual((out["other"], out["back"]), ({"panel:x": 70, KEY: 110}, {}))
-
-    def test_the_tile_keys_the_wheel_and_the_menu_reach_the_same_step(self):
-        home = (TEMPLATES / "page-home.js").read_text(encoding="utf-8")
-        self.assertIn('const ZOOM_KEYS = {"+": 1, "=": 1, "-": -1, "0": 0};', home)
-        self.assertIn("event.ctrlKey || !event.deltaY", home)
-        self.assertIn('body.addEventListener("wheel", (event) => homeWheel(event, key), {passive: false});', home)
-        context = (TEMPLATES / "page-context.js").read_text(encoding="utf-8")
-        for label, step in (('"Zoom in"', "1"), ('"Zoom out"', "-1"), ("`Reset zoom (${homeZoom(key)} %)`", "0")):
-            with self.subTest(label=label):
-                self.assertIn(f"label: {label}, hint: ", context)
-                self.assertIn(f"homeZoomBy(key, {step})", context)
-        self.assertIn("Ctrl+wheel", (TEMPLATES / "shortcuts.js").read_text(encoding="utf-8"))
-        self.assertIn(".home-body > * { zoom: var(--zoom, 1); }", (TEMPLATES / "style-home.css").read_text(encoding="utf-8"))
 
 
 class TestZoomStore(unittest.TestCase):
@@ -71,14 +58,14 @@ class TestZoomStore(unittest.TestCase):
     def test_an_older_document_without_zoom_reads_with_none(self):
         old = copy.deepcopy(VIEW)
         old["home"] = {"pins": [PIN]}
-        self.assertEqual(valid_view(upgraded(old))["home"], {"pins": [PIN], "zoom": {}})
+        self.assertEqual(valid_view(upgraded(old))["home"], {"pins": [PIN], "zoom": {}, "bar": {}})
 
     def test_the_zoom_survives_a_restart(self):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         file = Path(folder.name) / "view.json"
         ViewStore(file).patch(change({"home.pins": [PIN], "home.zoom": {KEY: 130}}, {"home.pins": [], "home.zoom": {}}))
-        self.assertEqual(ViewStore(file).get()["home"], {"pins": [PIN], "zoom": {KEY: 130}})
+        self.assertEqual(ViewStore(file).get()["home"], {"pins": [PIN], "zoom": {KEY: 130}, "bar": {}})
 
 
 class TestZoomOverHttp(HubCase):

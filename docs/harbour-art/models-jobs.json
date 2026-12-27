@@ -1,0 +1,1550 @@
+{
+ "source": "Higgsfield, requirement 407 galaxy asset plan, cap 800 credits (pick 55d9c70f), raised to 1000 (pick 78ee3375); item files lie under galaxy/ of the art working folder",
+ "batches": [
+  {
+   "date": "2026-12-18",
+   "row": 1,
+   "name": "probe sketches",
+   "settings": "gpt_image_2_6, medium, 1k, 16:9, image_references ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 6,
+   "review_card": "311023092e6dd2be",
+   "review_answer": "Stop row 1 at 6, go to probes of rows 2-13",
+   "items": {
+    "galaxy": {
+     "job": "4e87d5d4-ed91-423b-a989-6abf1ac3b54b",
+     "file": "sketches/hf_20261218_090722_4e87d5d4-ed91-423b-a989-6abf1ac3b54b.png",
+     "notes": "paper clouds around the ring"
+    },
+    "sun-island": {
+     "job": "ce90c2dd-4ab2-4d69-b62e-193ed0a1f947",
+     "file": "sketches/hf_20261218_090723_ce90c2dd-4ab2-4d69-b62e-193ed0a1f947.png",
+     "notes": "tool board shows glyph-like shapes"
+    },
+    "town": {
+     "job": "cf4d7ffe-6135-43ee-9b94-8117d5f35cfe",
+     "file": "sketches/hf_20261218_090723_cf4d7ffe-6135-43ee-9b94-8117d5f35cfe.png",
+     "notes": "clouds, glyph-like tool board"
+    },
+    "underground": {
+     "job": "d1ca87c2-288c-4fee-b5e6-ceb9353ba24d",
+     "file": "sketches/hf_20261218_090724_d1ca87c2-288c-4fee-b5e6-ceb9353ba24d.png",
+     "notes": "dusk sky and sun behind the town"
+    },
+    "interior": {
+     "job": "071c755d-a975-4cc5-a8db-c97b482c456f",
+     "file": "sketches/hf_20261218_090724_071c755d-a975-4cc5-a8db-c97b482c456f.png",
+     "notes": "sky and sun through the open side"
+    },
+    "station-deck": {
+     "job": "70a63253-6fa5-46fb-a031-18c1aa435c83",
+     "file": "sketches/hf_20261218_090724_70a63253-6fa5-46fb-a031-18c1aa435c83.png",
+     "notes": "smoke cloud only"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "3-8, 11-13",
+   "name": "probe source pictures",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, same style refs",
+   "credits": 9,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row3-island-base": {
+     "job": "7e8033a5-0328-4418-8878-26cbcb384a9c",
+     "file": "probes/hf_20261218_100957_7e8033a5-0328-4418-8878-26cbcb384a9c.png",
+     "model": "citadel-island-base"
+    },
+    "row4-forge-cutaway": {
+     "job": "d290123e-b74a-44a1-8aea-4c48060b76c7",
+     "file": "probes/hf_20261218_100958_d290123e-b74a-44a1-8aea-4c48060b76c7.png",
+     "model": "interior-forge"
+    },
+    "row5-furnace": {
+     "job": "f998f2a6-658a-4d77-9b11-735bf7aca4b2",
+     "file": "probes/hf_20261218_100959_f998f2a6-658a-4d77-9b11-735bf7aca4b2.png",
+     "model": "machine-furnace"
+    },
+    "row6-tower": {
+     "job": "80bf1e4f-34fc-403d-adb1-04f653b35ed1",
+     "file": "probes/hf_20261218_100955_80bf1e4f-34fc-403d-adb1-04f653b35ed1.png",
+     "model": "town-readme-tower"
+    },
+    "row7-tower-site": {
+     "job": "2ab78650-f69d-4997-a5a2-f28709372cc4",
+     "file": "probes/hf_20261218_100956_2ab78650-f69d-4997-a5a2-f28709372cc4.png",
+     "model": "town-readme-tower-site"
+    },
+    "row8-easel": {
+     "job": "cfe3ded2-0f82-4716-b5d1-3718a90eb299",
+     "file": "probes/hf_20261218_101000_cfe3ded2-0f82-4716-b5d1-3718a90eb299.png",
+     "model": "kit-easel"
+    },
+    "row11-solar-sailer": {
+     "job": "5e5fb5a1-3937-433e-a7d6-848077eb4def",
+     "file": "probes/hf_20261218_100956_5e5fb5a1-3937-433e-a7d6-848077eb4def.png",
+     "model": "ship-solar-sailer"
+    },
+    "row12-server-station": {
+     "job": "5f2fa3b2-eca2-4530-a598-158a51262958",
+     "file": "probes/hf_20261218_100951_5f2fa3b2-eca2-4530-a598-158a51262958.png",
+     "model": "station-server"
+    },
+    "row13-surface-plate": {
+     "job": "62210bb6-4683-43aa-b3d0-0922905ec432",
+     "file": "probes/hf_20261218_100956_62210bb6-4683-43aa-b3d0-0922905ec432.png",
+     "notes": "picture only, no model yet"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "2-9, 11-12",
+   "name": "probe models",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle",
+   "credits": 30,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row2-harbour-office": {
+     "job": "cb423ee5-38f1-46d7-9ff3-d7ee1b875dfa",
+     "file": "probes/hf_20261218_101116_cb423ee5-38f1-46d7-9ff3-d7ee1b875dfa.glb",
+     "source": "83cc94c2 + ddb4a308 + e21aa0cf",
+     "model": "building-harbour-office"
+    },
+    "row3-island-base": {
+     "job": "8c8535f1-db2e-4be6-861d-8feb087fa365",
+     "file": "probes/hf_20261218_101119_8c8535f1-db2e-4be6-861d-8feb087fa365.glb",
+     "model": "citadel-island-base"
+    },
+    "row4-forge-cutaway": {
+     "job": "4a220188-3450-4332-b20a-10d0f86fd2a2",
+     "file": "probes/hf_20261218_101120_4a220188-3450-4332-b20a-10d0f86fd2a2.glb",
+     "model": "interior-forge"
+    },
+    "row5-furnace": {
+     "job": "e3e2c7c7-7fd3-46d8-91ea-9df6ac111972",
+     "file": "probes/hf_20261218_101122_e3e2c7c7-7fd3-46d8-91ea-9df6ac111972.glb",
+     "model": "machine-furnace"
+    },
+    "row6-tower": {
+     "job": "72347c32-a61a-4cc1-aae1-e596200529aa",
+     "file": "probes/hf_20261218_101125_72347c32-a61a-4cc1-aae1-e596200529aa.glb",
+     "model": "town-readme-tower"
+    },
+    "row7-tower-site": {
+     "job": "4dad0758-15d0-45fb-97f0-38031ad49a38",
+     "file": "probes/hf_20261218_101127_4dad0758-15d0-45fb-97f0-38031ad49a38.glb",
+     "model": "town-readme-tower-site"
+    },
+    "row8-easel": {
+     "job": "92ac7b43-5582-474b-aa71-566fd02da3f1",
+     "file": "probes/hf_20261218_101129_92ac7b43-5582-474b-aa71-566fd02da3f1.glb",
+     "model": "kit-easel"
+    },
+    "row9-robot": {
+     "job": "9d929dea-7b44-4a4f-9246-5010da36781d",
+     "file": "probes/hf_20261218_101135_9d929dea-7b44-4a4f-9246-5010da36781d.glb",
+     "source": "e10c122e + d67c9349 + 4c35fd7b, A pose",
+     "model": "figure-journeyman"
+    },
+    "row11-solar-sailer": {
+     "job": "39d6e25d-5921-4393-84f9-85eb0bcb41c6",
+     "file": "probes/hf_20261218_101131_39d6e25d-5921-4393-84f9-85eb0bcb41c6.glb",
+     "model": "ship-solar-sailer"
+    },
+    "row12-server-station": {
+     "job": "aaf78004-6618-4f63-9efb-898d899bcc8f",
+     "file": "probes/hf_20261218_101134_aaf78004-6618-4f63-9efb-898d899bcc8f.glb",
+     "model": "station-server"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "9, 10",
+   "name": "probe rig",
+   "settings": "3d_rigging, height 1.7 m, animation action 0 (idle)",
+   "credits": 8,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row9-robot-rigged-idle": {
+     "job": "547b8605-f6c0-47cf-acac-571ea7ce5f5b",
+     "file": "probes/hf_20261218_101230_547b8605-f6c0-47cf-acac-571ea7ce5f5b.glb",
+     "model": "figure-journeyman"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 2,
+   "name": "buildings from the angle sets",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, three angle pictures (overview, close, side) of angles/jobs.json each",
+   "credits": 36,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "signal-mast": {
+     "job": "975a8305-5bc3-47cb-9ac2-d60458735616",
+     "file": "rows/row02/hf_20261218_102447_975a8305-5bc3-47cb-9ac2-d60458735616.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-signal-mast"
+    },
+    "break-room": {
+     "job": "4ddd4c13-33c4-46b9-b279-baede136d36e",
+     "file": "rows/row02/hf_20261218_102450_4ddd4c13-33c4-46b9-b279-baede136d36e.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-break-room"
+    },
+    "bunkhouse": {
+     "job": "8293de5a-dc7b-4395-b38a-e5ff89f7ff78",
+     "file": "rows/row02/hf_20261218_102451_8293de5a-dc7b-4395-b38a-e5ff89f7ff78.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-bunkhouse"
+    },
+    "warehouse": {
+     "job": "4f038688-a9f7-4893-9c30-6253b39a0b99",
+     "file": "rows/row02/hf_20261218_102454_4f038688-a9f7-4893-9c30-6253b39a0b99.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-warehouse"
+    },
+    "design-office": {
+     "job": "579e254d-9514-4c70-8f47-0c21dfe3cd21",
+     "file": "rows/row02/hf_20261218_102457_579e254d-9514-4c70-8f47-0c21dfe3cd21.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-design-office"
+    },
+    "inspection-shed": {
+     "job": "52695774-187e-4805-98fc-73526fee3404",
+     "file": "rows/row02/hf_20261218_102500_52695774-187e-4805-98fc-73526fee3404.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-inspection-shed"
+    },
+    "noticeboard": {
+     "job": "766fac36-cac4-45c0-b77e-f4c6f3af3a7c",
+     "file": "rows/row02/hf_20261218_102516_766fac36-cac4-45c0-b77e-f4c6f3af3a7c.glb",
+     "notes": "2000 tris, blank cards",
+     "model": "building-noticeboard"
+    },
+    "forge": {
+     "job": "05b60a4e-82a1-4273-a721-3f8b654959f7",
+     "file": "rows/row02/hf_20261218_102518_05b60a4e-82a1-4273-a721-3f8b654959f7.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-forge"
+    },
+    "goods-entrance": {
+     "job": "c5b24070-d087-40f5-bc27-8ccdf2b55f5b",
+     "file": "rows/row02/hf_20261218_102519_c5b24070-d087-40f5-bc27-8ccdf2b55f5b.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-goods-entrance"
+    },
+    "customs-gate": {
+     "job": "b7068940-3ec7-465d-b310-05520602faea",
+     "file": "rows/row02/hf_20261218_102523_b7068940-3ec7-465d-b310-05520602faea.glb",
+     "notes": "2000 tris; red-white barrier post and two small red pennants come from the 2026-12-16 angle pictures (decision 10, not regenerated)",
+     "model": "building-customs-gate"
+    },
+    "lighthouse": {
+     "job": "c8fb2bc8-6db1-4239-ad84-1b03cb640427",
+     "file": "rows/row02/hf_20261218_102525_c8fb2bc8-6db1-4239-ad84-1b03cb640427.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-lighthouse"
+    },
+    "guest-pier": {
+     "job": "e2bbf825-2ace-4a97-b981-2a2e85a6b3f1",
+     "file": "rows/row02/hf_20261218_102529_e2bbf825-2ace-4a97-b981-2a2e85a6b3f1.glb",
+     "notes": "2000 tris, render clean",
+     "model": "building-guest-pier"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "3, 5, 8",
+   "name": "source pictures of citadel pieces, machines, construction kit",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, image_references ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 12,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row3-slipways": {
+     "job": "0742e163-4998-42d5-ae78-58d122cc013e",
+     "file": "rows/row03/hf_20261218_102612_0742e163-4998-42d5-ae78-58d122cc013e.png",
+     "notes": "two ramps under a shed roof; no glyphs",
+     "model": "citadel-slipways"
+    },
+    "row3-key-stand": {
+     "job": "9a7c25b3-979c-4e20-8133-8d660881dcf7",
+     "file": "rows/row03/hf_20261218_102615_9a7c25b3-979c-4e20-8133-8d660881dcf7.png",
+     "notes": "no glyphs",
+     "model": "citadel-key-stand"
+    },
+    "row3-stairwell": {
+     "job": "03103fb9-79bf-4518-ba80-9e343ac07d66",
+     "file": "rows/row03/hf_20261218_102611_03103fb9-79bf-4518-ba80-9e343ac07d66.png",
+     "notes": "no glyphs",
+     "model": "citadel-stairwell"
+    },
+    "row5-water-tank": {
+     "job": "2dfa32d0-3fab-4fde-91d4-bf0c67e6e62e",
+     "file": "rows/row05/hf_20261218_102611_2dfa32d0-3fab-4fde-91d4-bf0c67e6e62e.png",
+     "notes": "no glyphs",
+     "model": "machine-water-tank"
+    },
+    "row5-pressure-gauge": {
+     "job": "58f269b1-2257-477b-850f-7582974ed46a",
+     "file": "rows/row05/hf_20261218_102611_58f269b1-2257-477b-850f-7582974ed46a.png",
+     "notes": "blank dial, one needle",
+     "model": "machine-pressure-gauge"
+    },
+    "row5-dynamo": {
+     "job": "0ab302fb-673d-4838-aa93-23d7de5d5fad",
+     "file": "rows/row05/hf_20261218_102610_0ab302fb-673d-4838-aa93-23d7de5d5fad.png",
+     "notes": "no glyphs",
+     "model": "machine-dynamo"
+    },
+    "row5-silo": {
+     "job": "9617af05-469d-44b1-aeff-1ad1e2e8bcca",
+     "file": "rows/row05/hf_20261218_102610_9617af05-469d-44b1-aeff-1ad1e2e8bcca.png",
+     "notes": "no glyphs",
+     "model": "machine-silo"
+    },
+    "row5-thermometer": {
+     "job": "b4a24cb1-2886-4456-b756-9f135747050c",
+     "file": "rows/row05/hf_20261218_102609_b4a24cb1-2886-4456-b756-9f135747050c.png",
+     "notes": "blank board, no scale",
+     "model": "machine-thermometer"
+    },
+    "row5-container-machine": {
+     "job": "f1684698-b171-4621-b148-7ac4d12f2215",
+     "file": "rows/row05/hf_20261218_102614_f1684698-b171-4621-b148-7ac4d12f2215.png",
+     "notes": "no glyphs",
+     "model": "machine-container-machine"
+    },
+    "row8-pegs-sign": {
+     "job": "485e1f7c-2f5b-4e46-8821-3243681c8db2",
+     "file": "rows/row08/hf_20261218_102610_485e1f7c-2f5b-4e46-8821-3243681c8db2.png",
+     "notes": "blank board",
+     "model": "kit-pegs-sign"
+    },
+    "row8-scaffold": {
+     "job": "61c5c542-2fe3-4f1f-bd2c-e88f1a6d0102",
+     "file": "rows/row08/hf_20261218_102615_61c5c542-2fe3-4f1f-bd2c-e88f1a6d0102.png",
+     "notes": "no glyphs",
+     "model": "kit-scaffold"
+    },
+    "row8-part-blocks": {
+     "job": "92ed7df6-cf8a-4ec9-afe1-7816528fcd90",
+     "file": "rows/row08/hf_20261218_102614_92ed7df6-cf8a-4ec9-afe1-7816528fcd90.png",
+     "notes": "no glyphs",
+     "model": "kit-part-blocks"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 4,
+   "name": "source pictures of the cutaway rooms",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, image_references ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 12,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "harbour-office": {
+     "job": "1a75c8e0-afa5-44a5-8f96-fa0424140008",
+     "file": "rows/row04/hf_20261218_102704_1a75c8e0-afa5-44a5-8f96-fa0424140008.png",
+     "notes": "open ledger checked at full size: blank pages",
+     "model": "interior-harbour-office"
+    },
+    "signal-mast": {
+     "job": "a9ce7ce4-0422-4653-972d-5ba013521033",
+     "file": "rows/row04/hf_20261218_102709_a9ce7ce4-0422-4653-972d-5ba013521033.png",
+     "notes": "no glyphs",
+     "model": "interior-signal-mast"
+    },
+    "break-room": {
+     "job": "cbaec2a1-886e-4171-a682-09feddb678da",
+     "file": "rows/row04/hf_20261218_102707_cbaec2a1-886e-4171-a682-09feddb678da.png",
+     "notes": "no glyphs",
+     "model": "interior-break-room"
+    },
+    "bunkhouse": {
+     "job": "9e3bd951-8c97-4b57-b472-ed4e15fecfe2",
+     "file": "rows/row04/hf_20261218_102708_9e3bd951-8c97-4b57-b472-ed4e15fecfe2.png",
+     "notes": "no glyphs",
+     "model": "interior-bunkhouse"
+    },
+    "warehouse": {
+     "job": "b559d713-2391-4db9-b220-b2d5dd08dac9",
+     "file": "rows/row04/hf_20261218_102707_b559d713-2391-4db9-b220-b2d5dd08dac9.png",
+     "notes": "no glyphs",
+     "model": "interior-warehouse"
+    },
+    "design-office": {
+     "job": "16f3d0f9-c0f2-47fe-9552-ea6b2c563133",
+     "file": "rows/row04/hf_20261218_102711_16f3d0f9-c0f2-47fe-9552-ea6b2c563133.png",
+     "notes": "blank drafting sheet",
+     "model": "interior-design-office"
+    },
+    "inspection-shed": {
+     "job": "ce8dd84f-1e10-4b06-b94c-5d9821c4ec5a",
+     "file": "rows/row04/hf_20261218_102708_ce8dd84f-1e10-4b06-b94c-5d9821c4ec5a.png",
+     "notes": "no glyphs",
+     "model": "interior-inspection-shed"
+    },
+    "noticeboard": {
+     "job": "fc20c344-5cd2-4c0f-b87a-2b0c18c582ef",
+     "file": "rows/row04/hf_20261218_102707_fc20c344-5cd2-4c0f-b87a-2b0c18c582ef.png",
+     "notes": "blank cards",
+     "model": "interior-noticeboard"
+    },
+    "goods-entrance": {
+     "job": "4868fbfa-8ea0-425e-93d7-cb4c31c00a6b",
+     "file": "rows/row04/hf_20261218_102706_4868fbfa-8ea0-425e-93d7-cb4c31c00a6b.png",
+     "notes": "no glyphs",
+     "model": "interior-goods-entrance"
+    },
+    "customs-gate-take1": {
+     "job": "7cdd07fc-ff0f-42f6-b86a-d34409b414ed",
+     "file": "rows/row04/hf_20261218_102704_7cdd07fc-ff0f-42f6-b86a-d34409b414ed.png",
+     "notes": "REJECTED: red-white striped barrier post is a signal colour; retaken in the row 6 picture batch"
+    },
+    "lighthouse": {
+     "job": "f6d3a3de-acb4-4629-bf17-387fe5d99ac5",
+     "file": "rows/row04/hf_20261218_102705_f6d3a3de-acb4-4629-bf17-387fe5d99ac5.png",
+     "notes": "no glyphs",
+     "model": "interior-lighthouse"
+    },
+    "guest-pier": {
+     "job": "83eaef67-6d86-459a-86ef-bcc829cb2a5b",
+     "file": "rows/row04/hf_20261218_102711_83eaef67-6d86-459a-86ef-bcc829cb2a5b.png",
+     "notes": "no glyphs",
+     "model": "interior-guest-pier"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "3, 5, 8",
+   "name": "models of citadel pieces, machines, construction kit",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, one source picture each",
+   "credits": 36,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row3-slipways": {
+     "job": "95eb1284-64ad-40f2-a01b-b3e5c3de3516",
+     "file": "rows/row03/hf_20261218_102838_95eb1284-64ad-40f2-a01b-b3e5c3de3516.glb",
+     "notes": "2000 tris, render clean",
+     "model": "citadel-slipways"
+    },
+    "row3-key-stand": {
+     "job": "a4fe0959-dcef-4470-add5-7f108293d8f9",
+     "file": "rows/row03/hf_20261218_102840_a4fe0959-dcef-4470-add5-7f108293d8f9.glb",
+     "notes": "2000 tris, render clean",
+     "model": "citadel-key-stand"
+    },
+    "row3-stairwell": {
+     "job": "0f47b65b-015b-4368-9faa-25bbad8f2db4",
+     "file": "rows/row03/hf_20261218_102842_0f47b65b-015b-4368-9faa-25bbad8f2db4.glb",
+     "notes": "2000 tris, render clean",
+     "model": "citadel-stairwell"
+    },
+    "row5-water-tank": {
+     "job": "87ea7539-83af-456e-9178-dff716ce5a2a",
+     "file": "rows/row05/hf_20261218_102844_87ea7539-83af-456e-9178-dff716ce5a2a.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-water-tank"
+    },
+    "row5-pressure-gauge": {
+     "job": "a47a74d2-c850-4144-a9a3-34fd4f0fbd52",
+     "file": "rows/row05/hf_20261218_102846_a47a74d2-c850-4144-a9a3-34fd4f0fbd52.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-pressure-gauge"
+    },
+    "row5-dynamo": {
+     "job": "aa8c27c2-fdf9-470f-a7ae-8612500c80d6",
+     "file": "rows/row05/hf_20261218_102849_aa8c27c2-fdf9-470f-a7ae-8612500c80d6.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-dynamo"
+    },
+    "row5-silo": {
+     "job": "3496416d-75c8-4dc4-8b46-0e1a00b8de49",
+     "file": "rows/row05/hf_20261218_102901_3496416d-75c8-4dc4-8b46-0e1a00b8de49.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-silo"
+    },
+    "row5-thermometer": {
+     "job": "d2f945a9-6023-4cd9-9a57-78923a0fe1a6",
+     "file": "rows/row05/hf_20261218_102904_d2f945a9-6023-4cd9-9a57-78923a0fe1a6.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-thermometer"
+    },
+    "row5-container-machine": {
+     "job": "e648afbe-9a85-4e32-a457-963534ae411f",
+     "file": "rows/row05/hf_20261218_102905_e648afbe-9a85-4e32-a457-963534ae411f.glb",
+     "notes": "2000 tris, render clean",
+     "model": "machine-container-machine"
+    },
+    "row8-pegs-sign": {
+     "job": "e25b2a41-5f16-4062-ba10-b7c977fe02a0",
+     "file": "rows/row08/hf_20261218_102907_e25b2a41-5f16-4062-ba10-b7c977fe02a0.glb",
+     "notes": "2000 tris, render clean",
+     "model": "kit-pegs-sign"
+    },
+    "row8-scaffold": {
+     "job": "8b0ce7cb-aa86-4c5d-93b6-888b9f53b5c0",
+     "file": "rows/row08/hf_20261218_102909_8b0ce7cb-aa86-4c5d-93b6-888b9f53b5c0.glb",
+     "notes": "2000 tris, render clean",
+     "model": "kit-scaffold"
+    },
+    "row8-part-blocks": {
+     "job": "9588be27-f02a-4e27-a3d3-a360cedffa9c",
+     "file": "rows/row08/hf_20261218_102910_9588be27-f02a-4e27-a3d3-a360cedffa9c.glb",
+     "notes": "2000 tris, render clean",
+     "model": "kit-part-blocks"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 4,
+   "name": "models of eleven cutaway rooms",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, one source picture each",
+   "credits": 33,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "harbour-office": {
+     "job": "20302a7e-211a-422a-9f05-3669c743b0a7",
+     "file": "rows/row04/hf_20261218_103048_20302a7e-211a-422a-9f05-3669c743b0a7.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-harbour-office"
+    },
+    "signal-mast-take1": {
+     "job": "363fa4ae-0181-4795-b7fb-b55ac88b6d15",
+     "file": "rows/row04/hf_20261218_103051_363fa4ae-0181-4795-b7fb-b55ac88b6d15.glb",
+     "notes": "REJECTED: floor and walls missing, only floating props"
+    },
+    "break-room": {
+     "job": "4d9b7daf-5b2c-4cb4-be40-db7bade75e9d",
+     "file": "rows/row04/hf_20261218_103053_4d9b7daf-5b2c-4cb4-be40-db7bade75e9d.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-break-room"
+    },
+    "bunkhouse": {
+     "job": "cfe09aca-7197-454e-9b18-15778b57d538",
+     "file": "rows/row04/hf_20261218_103055_cfe09aca-7197-454e-9b18-15778b57d538.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-bunkhouse"
+    },
+    "warehouse": {
+     "job": "e6ddf362-04d0-4138-be9d-f0e5af8af45d",
+     "file": "rows/row04/hf_20261218_103102_e6ddf362-04d0-4138-be9d-f0e5af8af45d.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-warehouse"
+    },
+    "design-office": {
+     "job": "e82c3aeb-e94b-40d3-8ccf-ed07995b7b6e",
+     "file": "rows/row04/hf_20261218_103105_e82c3aeb-e94b-40d3-8ccf-ed07995b7b6e.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-design-office"
+    },
+    "inspection-shed": {
+     "job": "36364bd6-daf1-4130-80c6-6d746e7974aa",
+     "file": "rows/row04/hf_20261218_103115_36364bd6-daf1-4130-80c6-6d746e7974aa.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-inspection-shed"
+    },
+    "noticeboard": {
+     "job": "68b5b96b-cc45-4c37-bd5e-a2f497099495",
+     "file": "rows/row04/hf_20261218_103117_68b5b96b-cc45-4c37-bd5e-a2f497099495.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-noticeboard"
+    },
+    "goods-entrance": {
+     "job": "494e0d2b-3bb5-4249-82e4-a6f44969c6cd",
+     "file": "rows/row04/hf_20261218_103119_494e0d2b-3bb5-4249-82e4-a6f44969c6cd.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-goods-entrance"
+    },
+    "lighthouse": {
+     "job": "c78401d7-6904-442a-a92a-63e87e65b65d",
+     "file": "rows/row04/hf_20261218_103120_c78401d7-6904-442a-a92a-63e87e65b65d.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-lighthouse"
+    },
+    "guest-pier": {
+     "job": "69f6e2d4-bb07-45ac-8a87-c85a03b35d30",
+     "file": "rows/row04/hf_20261218_103122_69f6e2d4-bb07-45ac-8a87-c85a03b35d30.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-guest-pier"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "6, 4",
+   "name": "source pictures of the planet town and the customs-gate room retake",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, image_references ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 12,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row6-ci-lighthouse": {
+     "job": "60d83086-23f6-46b7-bd1a-8379fcc79bcd",
+     "file": "rows/row06/hf_20261218_103207_60d83086-23f6-46b7-bd1a-8379fcc79bcd.png",
+     "notes": "paper-beige and slate bands; no glyphs",
+     "model": "town-ci-lighthouse"
+    },
+    "row6-requirement-library": {
+     "job": "d143d3c2-cfa8-44fe-99f7-b03cb5a610fb",
+     "file": "rows/row06/hf_20261218_103203_d143d3c2-cfa8-44fe-99f7-b03cb5a610fb.png",
+     "notes": "no glyphs",
+     "model": "town-requirement-library"
+    },
+    "row6-issue-market": {
+     "job": "473f2b0c-4766-4094-aa3a-bde06c8c000e",
+     "file": "rows/row06/hf_20261218_103205_473f2b0c-4766-4094-aa3a-bde06c8c000e.png",
+     "notes": "no glyphs",
+     "model": "town-issue-market"
+    },
+    "row6-release-harbour": {
+     "job": "76240266-235f-4ad3-91e9-445e9c2ff6cb",
+     "file": "rows/row06/hf_20261218_103206_76240266-235f-4ad3-91e9-445e9c2ff6cb.png",
+     "notes": "no glyphs",
+     "model": "town-release-harbour"
+    },
+    "row6-workshop": {
+     "job": "cd86ff54-ce7b-4a36-9ed4-d097deee286b",
+     "file": "rows/row06/hf_20261218_103204_cd86ff54-ce7b-4a36-9ed4-d097deee286b.png",
+     "notes": "tool silhouettes only, no glyphs",
+     "model": "town-workshop"
+    },
+    "row6-branch-bridge": {
+     "job": "96f5bfcd-5269-40c0-89e4-03efdaffc36d",
+     "file": "rows/row06/hf_20261218_103206_96f5bfcd-5269-40c0-89e4-03efdaffc36d.png",
+     "notes": "no glyphs",
+     "model": "town-branch-bridge"
+    },
+    "row6-moon-workshop-take1": {
+     "job": "cb14991a-cdf0-4ffe-8fe3-c990fe70a582",
+     "file": "rows/row06/hf_20261218_103205_cb14991a-cdf0-4ffe-8fe3-c990fe70a582.png",
+     "notes": "REJECTED: crescent-moon emblem over the door and a letter-like tool board"
+    },
+    "row6-commit-house": {
+     "job": "78c71ecb-67c3-4671-8bc5-b3e3b8773e1d",
+     "file": "rows/row06/hf_20261218_103204_78c71ecb-67c3-4671-8bc5-b3e3b8773e1d.png",
+     "notes": "no glyphs",
+     "model": "town-commit-house"
+    },
+    "row6-district-house-small": {
+     "job": "ab4ed3d3-ea4f-4876-949c-0bec5bc343e8",
+     "file": "rows/row06/hf_20261218_103208_ab4ed3d3-ea4f-4876-949c-0bec5bc343e8.png",
+     "notes": "no glyphs",
+     "model": "town-district-house-small"
+    },
+    "row6-district-house-medium": {
+     "job": "11430cf5-f704-4cef-985a-db9c3c448a3a",
+     "file": "rows/row06/hf_20261218_103207_11430cf5-f704-4cef-985a-db9c3c448a3a.png",
+     "notes": "no glyphs",
+     "model": "town-district-house-medium"
+    },
+    "row6-district-house-tall": {
+     "job": "bb54de3b-6fef-4e28-87b3-49d32464d61b",
+     "file": "rows/row06/hf_20261218_103205_bb54de3b-6fef-4e28-87b3-49d32464d61b.png",
+     "notes": "no glyphs",
+     "model": "town-district-house-tall"
+    },
+    "row4-customs-gate": {
+     "job": "b0774768-1566-4336-a735-8ef0c3beebfa",
+     "file": "rows/row04/hf_20261218_103206_b0774768-1566-4336-a735-8ef0c3beebfa.png",
+     "notes": "retake: plain dark barrier arm, no stripes",
+     "model": "interior-customs-gate"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "6, 4",
+   "name": "models of the planet town and the customs-gate room retake",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, one source picture each",
+   "credits": 33,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row6-ci-lighthouse": {
+     "job": "de07f69e-29b2-4c93-b366-66738d00fcdc",
+     "file": "rows/row06/hf_20261218_103528_de07f69e-29b2-4c93-b366-66738d00fcdc.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-ci-lighthouse"
+    },
+    "row6-requirement-library": {
+     "job": "c086e081-0950-4720-86c5-aab36cb13ba0",
+     "file": "rows/row06/hf_20261218_103530_c086e081-0950-4720-86c5-aab36cb13ba0.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-requirement-library"
+    },
+    "row6-issue-market": {
+     "job": "80138a3e-62ee-475b-97f8-9d44dbe34811",
+     "file": "rows/row06/hf_20261218_103532_80138a3e-62ee-475b-97f8-9d44dbe34811.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-issue-market"
+    },
+    "row6-release-harbour": {
+     "job": "c31d7e41-68b9-43b1-ae70-108b1b4b01c3",
+     "file": "rows/row06/hf_20261218_103534_c31d7e41-68b9-43b1-ae70-108b1b4b01c3.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-release-harbour"
+    },
+    "row6-workshop": {
+     "job": "a844a6de-74be-4016-8263-886d77546bde",
+     "file": "rows/row06/hf_20261218_103536_a844a6de-74be-4016-8263-886d77546bde.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-workshop"
+    },
+    "row6-branch-bridge": {
+     "job": "e1669d8c-9571-45d5-8538-6a821b049d4b",
+     "file": "rows/row06/hf_20261218_103538_e1669d8c-9571-45d5-8538-6a821b049d4b.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-branch-bridge"
+    },
+    "row6-commit-house": {
+     "job": "874aea46-a0d6-4467-8592-643b78184ead",
+     "file": "rows/row06/hf_20261218_103549_874aea46-a0d6-4467-8592-643b78184ead.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-commit-house"
+    },
+    "row6-district-house-small": {
+     "job": "72068ae1-58d9-413b-8cb0-43a7c1dfbc9a",
+     "file": "rows/row06/hf_20261218_103550_72068ae1-58d9-413b-8cb0-43a7c1dfbc9a.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-district-house-small"
+    },
+    "row6-district-house-medium": {
+     "job": "ff3c1cfb-7928-4600-82d5-157190322e8b",
+     "file": "rows/row06/hf_20261218_103551_ff3c1cfb-7928-4600-82d5-157190322e8b.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-district-house-medium"
+    },
+    "row6-district-house-tall": {
+     "job": "897b66a7-803b-4fcf-aa5c-4ab6f2eeefc1",
+     "file": "rows/row06/hf_20261218_103553_897b66a7-803b-4fcf-aa5c-4ab6f2eeefc1.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-district-house-tall"
+    },
+    "row4-customs-gate": {
+     "job": "4a638c2d-8f4e-4daa-82df-ac8523d7b681",
+     "file": "rows/row04/hf_20261218_103600_4a638c2d-8f4e-4daa-82df-ac8523d7b681.glb",
+     "notes": "2000 tris, render clean",
+     "model": "interior-customs-gate"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "7, 6",
+   "name": "source pictures of the town states and the moon workshop retake",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, image_references <finished building picture> + ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 12,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row7-readme-tower-damaged": {
+     "job": "2aa28b5b-a138-4c17-ab4f-afb7f26ad6ac",
+     "file": "rows/row07/hf_20261218_103647_2aa28b5b-a138-4c17-ab4f-afb7f26ad6ac.png",
+     "notes": "ref 80bf1e4f; no glyphs",
+     "model": "town-readme-tower-damaged"
+    },
+    "row7-ci-lighthouse-site": {
+     "job": "b9e3b395-4128-4aac-b2ff-da753cf63fa6",
+     "file": "rows/row07/hf_20261218_103659_b9e3b395-4128-4aac-b2ff-da753cf63fa6.png",
+     "notes": "ref 60d83086; no glyphs",
+     "model": "town-ci-lighthouse-site"
+    },
+    "row7-ci-lighthouse-damaged": {
+     "job": "01a394ed-4c20-4754-8a80-113c6b0336c6",
+     "file": "rows/row07/hf_20261218_103658_01a394ed-4c20-4754-8a80-113c6b0336c6.png",
+     "notes": "ref 60d83086; no glyphs",
+     "model": "town-ci-lighthouse-damaged"
+    },
+    "row7-requirement-library-site": {
+     "job": "f23feabc-3569-4674-bb67-c7ba8c41046b",
+     "file": "rows/row07/hf_20261218_103651_f23feabc-3569-4674-bb67-c7ba8c41046b.png",
+     "notes": "ref d143d3c2; no glyphs",
+     "model": "town-requirement-library-site"
+    },
+    "row7-requirement-library-damaged": {
+     "job": "6df505eb-cc3a-48b5-b6af-32f0799aa59c",
+     "file": "rows/row07/hf_20261218_103647_6df505eb-cc3a-48b5-b6af-32f0799aa59c.png",
+     "notes": "ref d143d3c2; no glyphs",
+     "model": "town-requirement-library-damaged"
+    },
+    "row7-issue-market-site": {
+     "job": "075ac213-7844-49eb-b780-009aedb4ef9a",
+     "file": "rows/row07/hf_20261218_103649_075ac213-7844-49eb-b780-009aedb4ef9a.png",
+     "notes": "ref 473f2b0c; no glyphs",
+     "model": "town-issue-market-site"
+    },
+    "row7-issue-market-damaged": {
+     "job": "b594bdcd-0b26-4fe1-a5dc-08045bc93d13",
+     "file": "rows/row07/hf_20261218_103653_b594bdcd-0b26-4fe1-a5dc-08045bc93d13.png",
+     "notes": "ref 473f2b0c; no glyphs",
+     "model": "town-issue-market-damaged"
+    },
+    "row7-release-harbour-site": {
+     "job": "c00a6cb5-d88e-44af-bee0-4eae667fda17",
+     "file": "rows/row07/hf_20261218_103648_c00a6cb5-d88e-44af-bee0-4eae667fda17.png",
+     "notes": "ref 76240266; no glyphs",
+     "model": "town-release-harbour-site"
+    },
+    "row7-release-harbour-damaged": {
+     "job": "fc5b251e-a109-48de-befe-94319acccac3",
+     "file": "rows/row07/hf_20261218_103650_fc5b251e-a109-48de-befe-94319acccac3.png",
+     "notes": "ref 76240266; no glyphs",
+     "model": "town-release-harbour-damaged"
+    },
+    "row7-workshop-site": {
+     "job": "a74b70a2-39d8-41c6-a20b-2304f7da3986",
+     "file": "rows/row07/hf_20261218_103650_a74b70a2-39d8-41c6-a20b-2304f7da3986.png",
+     "notes": "ref cd86ff54; no glyphs",
+     "model": "town-workshop-site"
+    },
+    "row7-workshop-damaged": {
+     "job": "7e0c2e24-6d47-4f0d-baf5-e78c6a8ce4dc",
+     "file": "rows/row07/hf_20261218_103648_7e0c2e24-6d47-4f0d-baf5-e78c6a8ce4dc.png",
+     "notes": "ref cd86ff54; no glyphs",
+     "model": "town-workshop-damaged"
+    },
+    "row6-moon-workshop": {
+     "job": "9acc400a-bc6b-4521-9ebd-944a00f954f5",
+     "file": "rows/row06/hf_20261218_103653_9acc400a-bc6b-4521-9ebd-944a00f954f5.png",
+     "notes": "retake: plain door, no emblem, no tool board",
+     "model": "town-moon-workshop"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "9, 11, 12",
+   "name": "source pictures of figures, ships and stations",
+   "settings": "gpt_image_2_6, medium, 1k, 1:1, background transparent, image_references <robot e10c122e | human dc038483 | solar sailer 5e5fb5a1 | server station 5f2fa3b2> + ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b",
+   "credits": 10,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row9-robot-architect": {
+     "job": "dab52a35-b3fb-4a9e-a299-6ba74432f8ab",
+     "file": "rows/row09/hf_20261218_103853_dab52a35-b3fb-4a9e-a299-6ba74432f8ab.png",
+     "notes": "tall brimmed hat, long coat; blank face disc",
+     "model": "figure-architect"
+    },
+    "row9-robot-master": {
+     "job": "bfd4f8c8-b034-476d-b81f-be9e97d977c3",
+     "file": "rows/row09/hf_20261218_103856_bfd4f8c8-b034-476d-b81f-be9e97d977c3.png",
+     "notes": "leather cap with goggles, apron; blank face disc",
+     "model": "figure-master"
+    },
+    "row9-robot-apprentice": {
+     "job": "8d8d2e18-614c-45c3-a37f-7b28db53a454",
+     "file": "rows/row09/hf_20261218_103855_8d8d2e18-614c-45c3-a37f-7b28db53a454.png",
+     "notes": "folded paper hat, short trousers; blank face disc",
+     "model": "figure-apprentice"
+    },
+    "row9-human-guest": {
+     "job": "f5e70adc-14c8-4395-b148-b234b8152c33",
+     "file": "rows/row09/hf_20261218_103856_f5e70adc-14c8-4395-b148-b234b8152c33.png",
+     "notes": "travelling coat, satchel; blank face disc",
+     "model": "figure-guest"
+    },
+    "row11-queue-hull": {
+     "job": "2da30853-c3ed-494f-9628-c94ad6d94df4",
+     "file": "rows/row11/hf_20261218_103857_2da30853-c3ed-494f-9628-c94ad6d94df4.png",
+     "notes": "no glyphs",
+     "model": "ship-queue-hull"
+    },
+    "row11-release-ship": {
+     "job": "87b5abfd-6d11-41d9-955c-0fd4ce794530",
+     "file": "rows/row11/hf_20261218_103855_87b5abfd-6d11-41d9-955c-0fd4ce794530.png",
+     "notes": "no flags, no glyphs",
+     "model": "ship-release-ship"
+    },
+    "row11-sail-flag-kit": {
+     "job": "00c70e42-2bab-469b-af2e-68e516d2ae64",
+     "file": "rows/row11/hf_20261218_103852_00c70e42-2bab-469b-af2e-68e516d2ae64.png",
+     "notes": "blank beige cloth",
+     "model": "ship-sail-flag-kit"
+    },
+    "row12-cluster-station": {
+     "job": "21c80503-38c2-43e3-a2e0-642faccc8eb4",
+     "file": "rows/row12/hf_20261218_103857_21c80503-38c2-43e3-a2e0-642faccc8eb4.png",
+     "notes": "no glyphs",
+     "model": "station-cluster"
+    },
+    "row12-storage-station": {
+     "job": "768f089d-1f46-476b-a192-5d953b94a2a0",
+     "file": "rows/row12/hf_20261218_103856_768f089d-1f46-476b-a192-5d953b94a2a0.png",
+     "notes": "no glyphs",
+     "model": "station-storage"
+    },
+    "row12-small-node-station": {
+     "job": "cddea4a1-348f-4919-bd99-7c8b8db5c7f0",
+     "file": "rows/row12/hf_20261218_103854_cddea4a1-348f-4919-bd99-7c8b8db5c7f0.png",
+     "notes": "no glyphs",
+     "model": "station-small-node"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 9,
+   "name": "human operator mesh",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose true, poses3d human-stand front dc038483 + side 6fd5de4b + top b79f64a1",
+   "credits": 3,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row9-human-operator": {
+     "job": "64762434-1af4-49af-a1f0-28e7217d92f2",
+     "file": "rows/row09/hf_20261218_103909_64762434-1af4-49af-a1f0-28e7217d92f2.glb",
+     "notes": "2000 tris, 1.71 tall, render clean",
+     "model": "figure-operator"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "7, 6",
+   "name": "models of the town states and the moon workshop retake",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, one source picture each",
+   "credits": 36,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row7-readme-tower-damaged": {
+     "job": "69b9e3ac-1a1f-4af4-ad3e-ed00dc2ab0ec",
+     "file": "rows/row07/hf_20261218_104046_69b9e3ac-1a1f-4af4-ad3e-ed00dc2ab0ec.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-readme-tower-damaged"
+    },
+    "row7-ci-lighthouse-site": {
+     "job": "f95145af-af41-4a43-9367-644d33639f8e",
+     "file": "rows/row07/hf_20261218_104048_f95145af-af41-4a43-9367-644d33639f8e.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-ci-lighthouse-site"
+    },
+    "row7-ci-lighthouse-damaged": {
+     "job": "7adddc43-d88d-4721-9f0c-a24c62e0d6f0",
+     "file": "rows/row07/hf_20261218_104051_7adddc43-d88d-4721-9f0c-a24c62e0d6f0.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-ci-lighthouse-damaged"
+    },
+    "row7-requirement-library-site": {
+     "job": "c172c6af-ab78-453c-85eb-170883fa4b73",
+     "file": "rows/row07/hf_20261218_104053_c172c6af-ab78-453c-85eb-170883fa4b73.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-requirement-library-site"
+    },
+    "row7-requirement-library-damaged": {
+     "job": "4b1ad5de-bc35-47ca-83d7-a24dcf019462",
+     "file": "rows/row07/hf_20261218_104057_4b1ad5de-bc35-47ca-83d7-a24dcf019462.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-requirement-library-damaged"
+    },
+    "row7-issue-market-site": {
+     "job": "f2c5b1f9-e4ad-4030-bc1e-30775e55ee68",
+     "file": "rows/row07/hf_20261218_104059_f2c5b1f9-e4ad-4030-bc1e-30775e55ee68.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-issue-market-site"
+    },
+    "row7-issue-market-damaged": {
+     "job": "31cfe1fa-20df-4e05-a9c2-eca2ca7de92b",
+     "file": "rows/row07/hf_20261218_104112_31cfe1fa-20df-4e05-a9c2-eca2ca7de92b.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-issue-market-damaged"
+    },
+    "row7-release-harbour-site": {
+     "job": "a6d1ed38-7f71-4032-8d5f-d5ae987e2da5",
+     "file": "rows/row07/hf_20261218_104113_a6d1ed38-7f71-4032-8d5f-d5ae987e2da5.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-release-harbour-site"
+    },
+    "row7-release-harbour-damaged": {
+     "job": "fdff09cd-d616-4677-8cca-3ba2506a5fba",
+     "file": "rows/row07/hf_20261218_104116_fdff09cd-d616-4677-8cca-3ba2506a5fba.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-release-harbour-damaged"
+    },
+    "row7-workshop-site": {
+     "job": "7771c9d8-6615-43ca-9770-ca3f2997d29e",
+     "file": "rows/row07/hf_20261218_104118_7771c9d8-6615-43ca-9770-ca3f2997d29e.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-workshop-site"
+    },
+    "row7-workshop-damaged": {
+     "job": "9204de73-3336-465d-9418-25219543b87c",
+     "file": "rows/row07/hf_20261218_104119_9204de73-3336-465d-9418-25219543b87c.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-workshop-damaged"
+    },
+    "row6-moon-workshop": {
+     "job": "3d3aa066-246a-491a-8a7c-b6067b743d35",
+     "file": "rows/row06/hf_20261218_104121_3d3aa066-246a-491a-8a7c-b6067b743d35.glb",
+     "notes": "2000 tris, render clean",
+     "model": "town-moon-workshop"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "9, 11, 12",
+   "name": "models of figures, ships and stations",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, one source picture each; ta_pose true for the figures, false otherwise",
+   "credits": 30,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "row9-robot-architect": {
+     "job": "7fbec9e5-505a-4a3e-88a0-1587e787c9c7",
+     "file": "rows/row09/hf_20261218_104239_7fbec9e5-505a-4a3e-88a0-1587e787c9c7.glb",
+     "notes": "2000 tris, render clean",
+     "model": "figure-architect"
+    },
+    "row9-robot-master": {
+     "job": "94dbbf2d-b953-4d7f-babb-54b9e80b3312",
+     "file": "rows/row09/hf_20261218_104242_94dbbf2d-b953-4d7f-babb-54b9e80b3312.glb",
+     "notes": "2000 tris, render clean",
+     "model": "figure-master"
+    },
+    "row9-robot-apprentice": {
+     "job": "bdfa4db7-3820-4033-80d8-921253703909",
+     "file": "rows/row09/hf_20261218_104244_bdfa4db7-3820-4033-80d8-921253703909.glb",
+     "notes": "2000 tris, render clean",
+     "model": "figure-apprentice"
+    },
+    "row9-human-guest": {
+     "job": "f4eb9508-5a6b-4397-a31e-cdd72c376615",
+     "file": "rows/row09/hf_20261218_104245_f4eb9508-5a6b-4397-a31e-cdd72c376615.glb",
+     "notes": "2000 tris, render clean",
+     "model": "figure-guest"
+    },
+    "row11-queue-hull": {
+     "job": "b7cb3a06-ebd0-4c8f-909a-58c3a5e5cc40",
+     "file": "rows/row11/hf_20261218_104248_b7cb3a06-ebd0-4c8f-909a-58c3a5e5cc40.glb",
+     "notes": "2000 tris, render clean",
+     "model": "ship-queue-hull"
+    },
+    "row11-release-ship": {
+     "job": "2e74de92-9203-447b-9b70-53006687442d",
+     "file": "rows/row11/hf_20261218_104250_2e74de92-9203-447b-9b70-53006687442d.glb",
+     "notes": "2000 tris, render clean; lantern strings thin",
+     "model": "ship-release-ship"
+    },
+    "row11-sail-flag-kit": {
+     "job": "18167eed-687f-433a-87dc-33b1419b972a",
+     "file": "rows/row11/hf_20261218_104300_18167eed-687f-433a-87dc-33b1419b972a.glb",
+     "notes": "2000 tris, one mesh; processing splits the three parts",
+     "model": "ship-sail-flag-kit"
+    },
+    "row12-cluster-station": {
+     "job": "e578f9d6-396a-4207-be09-9987c60fcac8",
+     "file": "rows/row12/hf_20261218_104302_e578f9d6-396a-4207-be09-9987c60fcac8.glb",
+     "notes": "2000 tris, render clean",
+     "model": "station-cluster"
+    },
+    "row12-storage-station": {
+     "job": "73ccaf80-cb08-4d82-8ceb-987671e644cf",
+     "file": "rows/row12/hf_20261218_104304_73ccaf80-cb08-4d82-8ceb-987671e644cf.glb",
+     "notes": "2000 tris, render clean",
+     "model": "station-storage"
+    },
+    "row12-small-node-station": {
+     "job": "7c4136d0-54b2-4aec-b486-1ae2fce235cd",
+     "file": "rows/row12/hf_20261218_104306_7c4136d0-54b2-4aec-b486-1ae2fce235cd.glb",
+     "notes": "2000 tris, render clean",
+     "model": "station-small-node"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 13,
+   "name": "bodies and backdrop pictures (pictures only, no models)",
+   "settings": "gpt_image_2_6, medium, 1k, background transparent, 1:1 for plate and corona, 16:9 for the starfield layers, image_references ec15715e-b1df-4400-b169-211012af5d7d + 8fd04879-baf5-4dce-be72-ff75d69ef48b (moon plate also cites the surface plate 62210bb6)",
+   "credits": 5,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "moon-plate": {
+     "job": "bd475df6-ba43-46df-a1b8-68c8fab9c842",
+     "file": "rows/row13/hf_20261218_104330_bd475df6-ba43-46df-a1b8-68c8fab9c842.png",
+     "notes": "no glyphs"
+    },
+    "sun-corona-layers": {
+     "job": "872bab1f-cee5-4dd5-bcb8-5762d20090be",
+     "file": "rows/row13/hf_20261218_104329_872bab1f-cee5-4dd5-bcb8-5762d20090be.png",
+     "notes": "three ray rings, empty centre"
+    },
+    "starfield-sparse": {
+     "job": "5796175d-e1a3-4ea3-b10c-175e0cd6400c",
+     "file": "rows/row13/hf_20261218_104329_5796175d-e1a3-4ea3-b10c-175e0cd6400c.png",
+     "notes": "no glyphs"
+    },
+    "starfield-galaxy-band": {
+     "job": "378dd33d-99d8-41dc-af30-397668bde2ef",
+     "file": "rows/row13/hf_20261218_104330_378dd33d-99d8-41dc-af30-397668bde2ef.png",
+     "notes": "touches both side edges"
+    },
+    "starfield-clusters": {
+     "job": "18a67f22-72ea-488e-8502-46554089adf9",
+     "file": "rows/row13/hf_20261218_104331_18a67f22-72ea-488e-8502-46554089adf9.png",
+     "notes": "no glyphs"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 4,
+   "name": "signal-mast room model retake",
+   "settings": "hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle, ta_pose false, same picture a9ce7ce4",
+   "credits": 3,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "signal-mast-take2": {
+     "job": "eabb536b-2d7d-4126-a346-ebd68b985024",
+     "file": "rows/row04/hf_20261218_104459_eabb536b-2d7d-4126-a346-ebd68b985024.glb",
+     "notes": "REJECTED: again only props, no floor or walls; the dark slate walls read as background, picture retaken"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": 4,
+   "name": "signal-mast room picture retake and its model (reserve)",
+   "settings": "picture: gpt_image_2_6, medium, 1k, 1:1, transparent, image_references 1a75c8e0 (harbour-office room) + ec15715e + 8fd04879; model: hyper3d_rodin_v2_5_fast_image_to_3d, Gen-2.5-Low, PBR, 2K Triangle",
+   "credits": 4,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "signal-mast-picture-take2": {
+     "job": "58c5501e-efb8-48b9-9073-31cdfbc36275",
+     "file": "rows/row04/hf_20261218_104647_58c5501e-efb8-48b9-9073-31cdfbc36275.png",
+     "notes": "plank floor, brick walls, slate roof; no glyphs",
+     "model": "interior-signal-mast"
+    },
+    "signal-mast": {
+     "job": "d041152c-c168-4f06-afc3-82dea47f6f17",
+     "file": "rows/row04/hf_20261218_105022_d041152c-c168-4f06-afc3-82dea47f6f17.glb",
+     "notes": "2000 tris, floor and walls kept, render clean",
+     "model": "interior-signal-mast"
+    }
+   }
+  },
+  {
+   "date": "2026-12-18",
+   "row": "9, 10",
+   "name": "figure clips",
+   "settings": "3d_rigging, enable_animation true, one clip per job, height_meters 1.7 (apprentice 1.55); clip ids idle 0 Idle, walk 613 Casual_Walk_inplace, sit 33 Chair_Sit_Idle_M, work 284 Collect_Object, wave 290 Wave_One_Hand, carry 611 Carry_Heavy_Object_Walk_inplace, hammer 128 Heavy_Hammer_Swing, talk 313 Talk_with_Hands_Open, cheer 298 Cheer_with_Both_Hands_Up, sleep 267 Sleep_Normally; every file has one skin (24 bones) and one action",
+   "credits": 472,
+   "review_card": "afd3284d",
+   "review_answer": "Accept, update doc, start phase C (closing card; pick 78ee3375 replaced the card of this batch)",
+   "items": {
+    "journeyman-idle": {
+     "job": "547b8605-f6c0-47cf-acac-571ea7ce5f5b",
+     "file": "probes/hf_20261218_101230_547b8605-f6c0-47cf-acac-571ea7ce5f5b.glb",
+     "notes": "probe rig, mesh 9d929dea, not paid again",
+     "model": "figure-journeyman",
+     "clip": "idle"
+    },
+    "journeyman-walk": {
+     "job": "c906e810-20cd-4ca0-9a8b-b99472802c94",
+     "file": "rows/row10/hf_20261218_104700_c906e810-20cd-4ca0-9a8b-b99472802c94.glb",
+     "model": "figure-journeyman",
+     "clip": "walk"
+    },
+    "journeyman-sit": {
+     "job": "795d468a-ab71-49b4-bf23-985dfbbee8fc",
+     "file": "rows/row10/hf_20261218_104701_795d468a-ab71-49b4-bf23-985dfbbee8fc.glb",
+     "model": "figure-journeyman",
+     "clip": "sit"
+    },
+    "journeyman-work": {
+     "job": "7a1b2338-4ac7-475e-9ee7-429bb51c81a6",
+     "file": "rows/row10/hf_20261218_104701_7a1b2338-4ac7-475e-9ee7-429bb51c81a6.glb",
+     "model": "figure-journeyman",
+     "clip": "work"
+    },
+    "journeyman-wave": {
+     "job": "cbe6d7b9-3e31-4aa0-bbb7-7796533c8a81",
+     "file": "rows/row10/hf_20261218_104702_cbe6d7b9-3e31-4aa0-bbb7-7796533c8a81.glb",
+     "model": "figure-journeyman",
+     "clip": "wave"
+    },
+    "journeyman-carry": {
+     "job": "2929e484-5170-4d2d-8dcc-2bf544e0fd23",
+     "file": "rows/row10/hf_20261218_104703_2929e484-5170-4d2d-8dcc-2bf544e0fd23.glb",
+     "model": "figure-journeyman",
+     "clip": "carry"
+    },
+    "journeyman-hammer": {
+     "job": "015d1ea8-dcf7-4994-86a3-b2a59beecb01",
+     "file": "rows/row10/hf_20261218_104704_015d1ea8-dcf7-4994-86a3-b2a59beecb01.glb",
+     "model": "figure-journeyman",
+     "clip": "hammer"
+    },
+    "journeyman-talk": {
+     "job": "02d545af-799c-45e9-a2e4-b04a9b8b8699",
+     "file": "rows/row10/hf_20261218_105018_02d545af-799c-45e9-a2e4-b04a9b8b8699.glb",
+     "model": "figure-journeyman",
+     "clip": "talk"
+    },
+    "journeyman-cheer": {
+     "job": "a79b36a5-9e2b-4e13-acd0-82f7ab2df88a",
+     "file": "rows/row10/hf_20261218_105019_a79b36a5-9e2b-4e13-acd0-82f7ab2df88a.glb",
+     "model": "figure-journeyman",
+     "clip": "cheer"
+    },
+    "journeyman-sleep": {
+     "job": "9e85d01e-6643-4f4a-8fd6-50cc44c9d16f",
+     "file": "rows/row10/hf_20261218_105020_9e85d01e-6643-4f4a-8fd6-50cc44c9d16f.glb",
+     "model": "figure-journeyman",
+     "clip": "sleep"
+    },
+    "operator-idle": {
+     "job": "8ff9104c-9b4f-42fa-8f2c-c0e516db8d8a",
+     "file": "rows/row10/hf_20261218_105024_8ff9104c-9b4f-42fa-8f2c-c0e516db8d8a.glb",
+     "notes": "mesh 64762434",
+     "model": "figure-operator",
+     "clip": "idle"
+    },
+    "operator-walk": {
+     "job": "900c4ebe-bc93-4418-b965-5834f7087f45",
+     "file": "rows/row10/hf_20261218_105025_900c4ebe-bc93-4418-b965-5834f7087f45.glb",
+     "model": "figure-operator",
+     "clip": "walk"
+    },
+    "operator-sit": {
+     "job": "0adcb304-22b9-4441-acc9-cdc7ad075544",
+     "file": "rows/row10/hf_20261218_105045_0adcb304-22b9-4441-acc9-cdc7ad075544.glb",
+     "model": "figure-operator",
+     "clip": "sit"
+    },
+    "operator-work": {
+     "job": "4af5fc22-ba13-4af7-8a39-1d134d6925b5",
+     "file": "rows/row10/hf_20261218_105048_4af5fc22-ba13-4af7-8a39-1d134d6925b5.glb",
+     "model": "figure-operator",
+     "clip": "work"
+    },
+    "operator-wave": {
+     "job": "df3421ee-3253-4787-9e54-fd2aae3b3e23",
+     "file": "rows/row10/hf_20261218_105049_df3421ee-3253-4787-9e54-fd2aae3b3e23.glb",
+     "model": "figure-operator",
+     "clip": "wave"
+    },
+    "operator-carry": {
+     "job": "48bf12cf-ec3e-4e75-843d-8b513442a7d6",
+     "file": "rows/row10/hf_20261218_105050_48bf12cf-ec3e-4e75-843d-8b513442a7d6.glb",
+     "model": "figure-operator",
+     "clip": "carry"
+    },
+    "operator-hammer": {
+     "job": "8c9c219b-725b-42e8-aa87-0ae98ae15879",
+     "file": "rows/row10/hf_20261218_105051_8c9c219b-725b-42e8-aa87-0ae98ae15879.glb",
+     "model": "figure-operator",
+     "clip": "hammer"
+    },
+    "operator-talk": {
+     "job": "a3832194-99d3-481f-81fa-0a31fe7b5a86",
+     "file": "rows/row10/hf_20261218_105054_a3832194-99d3-481f-81fa-0a31fe7b5a86.glb",
+     "model": "figure-operator",
+     "clip": "talk"
+    },
+    "operator-cheer": {
+     "job": "10ddc9ae-19b9-4404-9344-faae0d222015",
+     "file": "rows/row10/hf_20261218_105103_10ddc9ae-19b9-4404-9344-faae0d222015.glb",
+     "model": "figure-operator",
+     "clip": "cheer"
+    },
+    "operator-sleep": {
+     "job": "b629aff8-b8a5-4c3c-893c-a410418125fb",
+     "file": "rows/row10/hf_20261218_105104_b629aff8-b8a5-4c3c-893c-a410418125fb.glb",
+     "model": "figure-operator",
+     "clip": "sleep"
+    },
+    "architect-idle": {
+     "job": "2631112f-3fc0-4974-b374-508e33da2f8d",
+     "file": "rows/row10/hf_20261218_105205_2631112f-3fc0-4974-b374-508e33da2f8d.glb",
+     "notes": "mesh 7fbec9e5",
+     "model": "figure-architect",
+     "clip": "idle"
+    },
+    "architect-walk": {
+     "job": "428d7b44-e3d1-47e0-9fea-4036c3d279d7",
+     "file": "rows/row10/hf_20261218_105206_428d7b44-e3d1-47e0-9fea-4036c3d279d7.glb",
+     "model": "figure-architect",
+     "clip": "walk"
+    },
+    "architect-sit": {
+     "job": "3aa49768-ca98-42d7-abf4-a748fc7f400c",
+     "file": "rows/row10/hf_20261218_105208_3aa49768-ca98-42d7-abf4-a748fc7f400c.glb",
+     "model": "figure-architect",
+     "clip": "sit"
+    },
+    "architect-work": {
+     "job": "4a8aed5c-0323-4c32-9954-4c7a2df77e5f",
+     "file": "rows/row10/hf_20261218_105209_4a8aed5c-0323-4c32-9954-4c7a2df77e5f.glb",
+     "model": "figure-architect",
+     "clip": "work"
+    },
+    "architect-wave": {
+     "job": "e19a0c1e-bd43-4279-8210-c7aad923495c",
+     "file": "rows/row10/hf_20261218_105210_e19a0c1e-bd43-4279-8210-c7aad923495c.glb",
+     "model": "figure-architect",
+     "clip": "wave"
+    },
+    "architect-carry": {
+     "job": "9085dd69-d153-48fa-9056-71f61d1d73e9",
+     "file": "rows/row10/hf_20261218_105211_9085dd69-d153-48fa-9056-71f61d1d73e9.glb",
+     "model": "figure-architect",
+     "clip": "carry"
+    },
+    "architect-hammer": {
+     "job": "ce1d1ac2-40d4-4e05-b2ff-4ac8e7ef7415",
+     "file": "rows/row10/hf_20261218_105226_ce1d1ac2-40d4-4e05-b2ff-4ac8e7ef7415.glb",
+     "model": "figure-architect",
+     "clip": "hammer"
+    },
+    "architect-talk": {
+     "job": "497714c7-a469-46f3-9710-eaefd1c129b9",
+     "file": "rows/row10/hf_20261218_105227_497714c7-a469-46f3-9710-eaefd1c129b9.glb",
+     "model": "figure-architect",
+     "clip": "talk"
+    },
+    "architect-cheer": {
+     "job": "a528b971-379b-482f-b4c8-8843a47360dd",
+     "file": "rows/row10/hf_20261218_105229_a528b971-379b-482f-b4c8-8843a47360dd.glb",
+     "model": "figure-architect",
+     "clip": "cheer"
+    },
+    "architect-sleep": {
+     "job": "c1bfab34-e596-4edf-b5d8-03cb9f99bf25",
+     "file": "rows/row10/hf_20261218_105229_c1bfab34-e596-4edf-b5d8-03cb9f99bf25.glb",
+     "model": "figure-architect",
+     "clip": "sleep"
+    },
+    "master-idle": {
+     "job": "3f6a2f3f-2ad2-4032-8652-ec01ad84dcc8",
+     "file": "rows/row10/hf_20261218_105307_3f6a2f3f-2ad2-4032-8652-ec01ad84dcc8.glb",
+     "notes": "mesh 94dbbf2d",
+     "model": "figure-master",
+     "clip": "idle"
+    },
+    "master-walk": {
+     "job": "3ad3a2da-7580-42d0-997d-a1f7b1ced755",
+     "file": "rows/row10/hf_20261218_105307_3ad3a2da-7580-42d0-997d-a1f7b1ced755.glb",
+     "model": "figure-master",
+     "clip": "walk"
+    },
+    "master-sit": {
+     "job": "3cb9bbae-daa3-4d74-86e4-3bee266b57a1",
+     "file": "rows/row10/hf_20261218_105309_3cb9bbae-daa3-4d74-86e4-3bee266b57a1.glb",
+     "model": "figure-master",
+     "clip": "sit"
+    },
+    "master-work": {
+     "job": "3aaa43ac-feff-40a7-8f8f-8bb62c5d0bbb",
+     "file": "rows/row10/hf_20261218_105310_3aaa43ac-feff-40a7-8f8f-8bb62c5d0bbb.glb",
+     "model": "figure-master",
+     "clip": "work"
+    },
+    "master-wave": {
+     "job": "c59982ae-5042-4697-9ef0-f69b2daf9dbc",
+     "file": "rows/row10/hf_20261218_105311_c59982ae-5042-4697-9ef0-f69b2daf9dbc.glb",
+     "model": "figure-master",
+     "clip": "wave"
+    },
+    "master-carry": {
+     "job": "04fc99b0-231d-4a82-a836-50b2e7ba9042",
+     "file": "rows/row10/hf_20261218_105313_04fc99b0-231d-4a82-a836-50b2e7ba9042.glb",
+     "model": "figure-master",
+     "clip": "carry"
+    },
+    "master-hammer": {
+     "job": "8f430b2c-56fc-41cd-91ec-b2ab430643f3",
+     "file": "rows/row10/hf_20261218_105324_8f430b2c-56fc-41cd-91ec-b2ab430643f3.glb",
+     "model": "figure-master",
+     "clip": "hammer"
+    },
+    "master-talk": {
+     "job": "1c7cd123-e7a7-43b4-8edd-bce8b511911a",
+     "file": "rows/row10/hf_20261218_105325_1c7cd123-e7a7-43b4-8edd-bce8b511911a.glb",
+     "model": "figure-master",
+     "clip": "talk"
+    },
+    "master-cheer": {
+     "job": "49983a2a-2e7a-4da7-8e31-3d28f00b6e9a",
+     "file": "rows/row10/hf_20261218_105326_49983a2a-2e7a-4da7-8e31-3d28f00b6e9a.glb",
+     "model": "figure-master",
+     "clip": "cheer"
+    },
+    "master-sleep": {
+     "job": "b6d17aa0-263d-4b8d-a018-b1a1ac36f9cd",
+     "file": "rows/row10/hf_20261218_105327_b6d17aa0-263d-4b8d-a018-b1a1ac36f9cd.glb",
+     "model": "figure-master",
+     "clip": "sleep"
+    },
+    "apprentice-idle": {
+     "job": "914e875f-c078-424d-83f5-f2f56ab77edf",
+     "file": "rows/row10/hf_20261218_105342_914e875f-c078-424d-83f5-f2f56ab77edf.glb",
+     "notes": "mesh bdfa4db7, height 1.55",
+     "model": "figure-apprentice",
+     "clip": "idle"
+    },
+    "apprentice-walk": {
+     "job": "9bc4ef68-3f90-4d13-a94a-4705bf64b3e0",
+     "file": "rows/row10/hf_20261218_105345_9bc4ef68-3f90-4d13-a94a-4705bf64b3e0.glb",
+     "model": "figure-apprentice",
+     "clip": "walk"
+    },
+    "apprentice-sit": {
+     "job": "848ee065-ffb4-4dbc-a57c-5f7448b2e4f3",
+     "file": "rows/row10/hf_20261218_105346_848ee065-ffb4-4dbc-a57c-5f7448b2e4f3.glb",
+     "model": "figure-apprentice",
+     "clip": "sit"
+    },
+    "apprentice-work": {
+     "job": "22ceed8d-32fa-4f9f-94a3-501c45fb932a",
+     "file": "rows/row10/hf_20261218_105346_22ceed8d-32fa-4f9f-94a3-501c45fb932a.glb",
+     "model": "figure-apprentice",
+     "clip": "work"
+    },
+    "apprentice-wave": {
+     "job": "9fab7888-891c-4f76-aff0-deac401ad5e8",
+     "file": "rows/row10/hf_20261218_105348_9fab7888-891c-4f76-aff0-deac401ad5e8.glb",
+     "model": "figure-apprentice",
+     "clip": "wave"
+    },
+    "apprentice-carry": {
+     "job": "2ea8c354-c86d-4f8d-9f0e-fd60723d1d56",
+     "file": "rows/row10/hf_20261218_105349_2ea8c354-c86d-4f8d-9f0e-fd60723d1d56.glb",
+     "model": "figure-apprentice",
+     "clip": "carry"
+    },
+    "apprentice-hammer": {
+     "job": "9bf3353c-0ae2-47e3-b876-ecb058def495",
+     "file": "rows/row10/hf_20261218_105403_9bf3353c-0ae2-47e3-b876-ecb058def495.glb",
+     "model": "figure-apprentice",
+     "clip": "hammer"
+    },
+    "apprentice-talk": {
+     "job": "bd81e218-639e-4c3b-89d2-50fad98d7093",
+     "file": "rows/row10/hf_20261218_105404_bd81e218-639e-4c3b-89d2-50fad98d7093.glb",
+     "model": "figure-apprentice",
+     "clip": "talk"
+    },
+    "apprentice-cheer": {
+     "job": "ae83fee3-146b-4e35-a65d-97241152c70f",
+     "file": "rows/row10/hf_20261218_105406_ae83fee3-146b-4e35-a65d-97241152c70f.glb",
+     "model": "figure-apprentice",
+     "clip": "cheer"
+    },
+    "apprentice-sleep": {
+     "job": "aa1b46a6-fcba-4280-bcec-559614b7450c",
+     "file": "rows/row10/hf_20261218_105408_aa1b46a6-fcba-4280-bcec-559614b7450c.glb",
+     "model": "figure-apprentice",
+     "clip": "sleep"
+    },
+    "guest-idle": {
+     "job": "26274bb7-d4d8-4207-81f9-4ac44ca1d91a",
+     "file": "rows/row10/hf_20261218_105444_26274bb7-d4d8-4207-81f9-4ac44ca1d91a.glb",
+     "notes": "mesh f4eb9508",
+     "model": "figure-guest",
+     "clip": "idle"
+    },
+    "guest-walk": {
+     "job": "26b21659-2e6a-4d05-8300-7678c18bea60",
+     "file": "rows/row10/hf_20261218_105444_26b21659-2e6a-4d05-8300-7678c18bea60.glb",
+     "model": "figure-guest",
+     "clip": "walk"
+    },
+    "guest-sit": {
+     "job": "88e14639-0f4a-49ba-ba8a-19da2cc556d5",
+     "file": "rows/row10/hf_20261218_105445_88e14639-0f4a-49ba-ba8a-19da2cc556d5.glb",
+     "model": "figure-guest",
+     "clip": "sit"
+    },
+    "guest-work": {
+     "job": "4d373ff6-d94a-4202-877f-9d6e5926b5d5",
+     "file": "rows/row10/hf_20261218_105446_4d373ff6-d94a-4202-877f-9d6e5926b5d5.glb",
+     "model": "figure-guest",
+     "clip": "work"
+    },
+    "guest-wave": {
+     "job": "13a348ea-8cf3-48a8-8096-bbfe56915c8c",
+     "file": "rows/row10/hf_20261218_105446_13a348ea-8cf3-48a8-8096-bbfe56915c8c.glb",
+     "model": "figure-guest",
+     "clip": "wave"
+    },
+    "guest-carry": {
+     "job": "20ea4736-9f3f-4c70-9372-e127120bfe74",
+     "file": "rows/row10/hf_20261218_105447_20ea4736-9f3f-4c70-9372-e127120bfe74.glb",
+     "model": "figure-guest",
+     "clip": "carry"
+    },
+    "guest-hammer": {
+     "job": "a91afeba-ce83-4461-a064-00e677dcd98c",
+     "file": "rows/row10/hf_20261218_105501_a91afeba-ce83-4461-a064-00e677dcd98c.glb",
+     "model": "figure-guest",
+     "clip": "hammer"
+    },
+    "guest-talk": {
+     "job": "24ceb8b2-046e-4c6d-bb48-73431fddd5fd",
+     "file": "rows/row10/hf_20261218_105503_24ceb8b2-046e-4c6d-bb48-73431fddd5fd.glb",
+     "model": "figure-guest",
+     "clip": "talk"
+    },
+    "guest-cheer": {
+     "job": "90cbac65-961e-4cd5-b899-5116450e9f76",
+     "file": "rows/row10/hf_20261218_105504_90cbac65-961e-4cd5-b899-5116450e9f76.glb",
+     "model": "figure-guest",
+     "clip": "cheer"
+    },
+    "guest-sleep": {
+     "job": "1e268e47-fc73-4ac0-82ca-3d62a76b62e9",
+     "file": "rows/row10/hf_20261218_105506_1e268e47-fc73-4ac0-82ca-3d62a76b62e9.glb",
+     "model": "figure-guest",
+     "clip": "sleep"
+    }
+   }
+  }
+ ],
+ "reused": {
+  "ship-deploy": {
+   "jobs": [
+    "78cec4f2-eee9-4f8b-804c-494ba60214e4",
+    "48ef6a86-e6db-4c19-ba95-06881dd1c82d"
+   ],
+   "file": "ships/cargo/cargo.glb",
+   "notes": "cargo ship of Ships 3D (2026-12-16), decisions 10 and 12"
+  },
+  "ship-guest": {
+   "jobs": [
+    "f74eda8d-806a-4c68-b638-530bc187d456",
+    "6223ebc0-4b24-4296-a2e1-1a3a92d199cc"
+   ],
+   "file": "ships/cloud/cloud.glb",
+   "notes": "cloud ship of Ships 3D (2026-12-16), decisions 10 and 12"
+  },
+  "ship-hero-cutter": {
+   "jobs": [
+    "c3bc5ae0-9a01-4628-880c-7a440bfe3db0",
+    "785e4cb0-d8db-4220-bb04-8993ca1ded2f"
+   ],
+   "file": "ships/cutter/cutter.glb",
+   "notes": "cutter of Ships 3D (2026-12-16), the hero cutter of 402, decision 12"
+  }
+ }
+}

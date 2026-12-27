@@ -1,0 +1,66 @@
+#!/usr/bin/python3 -IB
+"""Args:
+    <name> <sha256> <key=value>...: a needs_root script of the installed
+        manifest, its sha256 and its params in manifest order.
+
+Environment:
+    stdin: {"task", "directory", "proof"} of the hub job, the operator's
+        passkey approval of exactly `sudo -n <this file> <argv>`.
+
+Returns:
+    The one entry point /etc/sudoers.d/kvb-operator-scripts names
+    (requirement 307). Only as root, and only while this folder, its lib/
+    and every module in it belong to root and nobody else can write them,
+    it hands over to opscripts.admitted() of the installed lib/, which
+    refuses unless the proof, the schema and the script's sha256 all hold,
+    then execs the script with a clean environment, stdin /dev/null and /
+    as its directory. Every path is fixed; there is no switch for another
+    folder, so a test copy cannot redirect the installed one. Exit 2 with
+    the reason on any refusal.
+"""
+
+import os
+import stat
+import sys
+import time
+
+FOLDER = "/usr/local/lib/kvb-operator-scripts"
+LIB = FOLDER + "/lib"
+MODULES = ("opscripts.py", "signing.py", "passkey.py", "verifier.py")
+
+
+def refuse(reason: str) -> int:
+    print(f"kvb-opscript: refused: {reason}", file=sys.stderr)
+    return 2
+
+
+def unsafe(path: str) -> bool:
+    try:
+        found = os.lstat(path)
+    except OSError:
+        return True
+    return stat.S_ISLNK(found.st_mode) or found.st_uid != 0 or bool(found.st_mode & 0o022)
+
+
+def main() -> int:
+    if os.geteuid() != 0:
+        return refuse("run it only as `sudo -n` through a signed hub card")
+    bad = [path for path in (FOLDER, LIB, *(f"{LIB}/{module}" for module in MODULES)) if unsafe(path)]
+    if bad:
+        return refuse(f"{', '.join(bad)} is missing, a link, not root's or writable by others")
+    sys.path.insert(0, LIB)
+    import opscripts
+
+    try:
+        argv, env = opscripts.admitted(sys.argv[1:], sys.stdin.buffer.read(opscripts.READ_LIMIT + 1), opscripts.Layout(opscripts.INSTALLED, opscripts.CONFIG), 0, time.time())
+    except (ValueError, OSError) as error:
+        return refuse(str(error))
+    devnull = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(devnull, 0)
+    os.chdir("/")
+    os.execve(argv[0], argv, env)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

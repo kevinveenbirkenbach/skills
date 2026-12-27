@@ -53,27 +53,27 @@ flowchart TD
 
 ### Device card
 
-- [ ] The Settings sheet has no "Notifications" and no "Internet radio"
+- [x] The Settings sheet has no "Notifications" and no "Internet radio"
       section.
-- [ ] The Device card holds `.radio-settings` with the channel switches,
+- [x] The Device card holds `.radio-settings` with the channel switches,
       three `.notify-source` rows (resources, mayday, dream) and the
       stations.
 
 ### Popups
 
-- [ ] Saving resources off writes `notify.json` with
+- [x] Saving resources off writes `notify.json` with
       `{"resources": {"on": false, "until": 0}, ...}` into the council
       directory.
-- [ ] Snooze 1 h writes `until` = now + 3600; the source sends no popup
+- [x] Snooze 1 h writes `until` = now + 3600; the source sends no popup
       before it and sends again after it.
-- [ ] `watch.py`, `radio.py` and `notify.sh` run `notify-send` only for a
+- [x] `watch.py`, `radio.py` and `notify.sh` run `notify-send` only for a
       source that is on and not snoozed; a missing or broken `notify.json`
       counts as on.
 
 ### Tests
 
-- [ ] Unit: each sender with `notify.json` on, off, snoozed, expired,
+- [x] Unit: each sender with `notify.json` on, off, snoozed, expired,
       missing and broken, against a fake `notify-send`.
-- [ ] Integration: a signed settings save writes `notify.json`; an unsigned
+- [x] Integration: a signed settings save writes `notify.json`; an unsigned
       one is refused.
-- [ ] E2E: the Device card switches and snooze in Chromium; screenshots.
+- [x] E2E: the Device card switches and snooze in Chromium; screenshots.

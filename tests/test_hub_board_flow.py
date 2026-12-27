@@ -44,8 +44,8 @@ const github = [
   issue("o/r", 11, {}),
   issue("x/y", 12, {state: "closed"}),
 ];
-const board = (columns, lanes, reveal) => {
-  const found = K.flowBoard(tasks.filter(K.onBoard), github, {now, old: false, columns, lanes, reveal});
+const board = (columns, lanes, reveal, hiddenOnly = false) => {
+  const found = K.flowBoard(tasks.filter(K.onBoard), github, {now, old: false, columns, lanes, reveal, hiddenOnly});
   return {columns: found.columns.map(([id]) => id), hidden: found.hidden, folded: found.folded,
     lanes: found.lanes.map((lane) => [lane.id, lane.label, lane.count, Object.fromEntries(Object.entries(lane.cells).filter(([, rows]) => rows.length).map(([column, rows]) => [column, rows.map((row) => row.task)]))])};
 };
@@ -64,6 +64,7 @@ console.log(JSON.stringify({
   prs: board(K.PRESETS[1][2], "priority", false),
   hiddenDraft: board(noDraft, "none", false),
   revealed: board(noDraft, "none", true),
+  hiddenOnly: board(noDraft, "none", false, true),
   repo: board(all, "repo", false),
   none: board(all, "none", false),
   account: board(all, "account", false).lanes.map(([id, label, count]) => [id, label, count]),
@@ -130,16 +131,21 @@ class TestBoardFlow(unittest.TestCase):
         self.assertEqual((presets["agents"], presets["issues"], presets["all"]), (["queued", "running", "done"], ["open", "running", "done"], self.data["flow"]))
         self.assertEqual(self.data["presetOf"], ["prs", "agents", ""])
         self.assertEqual(self.data["shown"], [["open", "done"], 8])
-        self.assertEqual(self.data["prs"]["columns"], presets["prs"])
+        self.assertEqual(self.data["prs"]["columns"], ["waits", *presets["prs"]])
 
     def test_a_hidden_column_counts_its_cards_and_reveal_draws_them(self):
         hidden = self.data["hiddenDraft"]
         self.assertEqual((hidden["folded"], "draft" in hidden["columns"]), (1, False))
         self.assertNotIn("draft", hidden["lanes"][0][3])
         shown = self.data["revealed"]
-        self.assertEqual((shown["folded"], shown["columns"]), (1, self.data["flow"]))
+        self.assertEqual((shown["folded"], shown["columns"]), (1, ["waits", *self.data["flow"]]))
         self.assertEqual(shown["lanes"][0][3]["draft"], ["o/r#1"])
         self.assertEqual(self.data["prs"]["folded"], 3)
+
+    def test_hidden_only_draws_just_the_hidden_columns_that_hold_a_card(self):
+        only = self.data["hiddenOnly"]
+        self.assertEqual((only["folded"], only["columns"]), (1, ["draft"]))
+        self.assertEqual([lane[3] for lane in only["lanes"]], [{"draft": ["o/r#1"]}])
 
     def test_lanes_group_by_repository_account_type_priority_or_none(self):
         self.assertEqual([lane[:3] for lane in self.data["repo"]["lanes"]], [["o/r", "o/r", 9], ["x/y", "x/y", 2], ["-", "No repository", 1]])

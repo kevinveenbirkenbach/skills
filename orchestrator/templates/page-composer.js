@@ -107,10 +107,10 @@
 
   /**
    * @param {Object} part {channel, recipient, text} of a composer.
-   * @param {Object} entry {text, channel, to} of a sent message: it fills the field with the agents named as the page
-   * shows them and restores its channel and recipient; nothing is sent.
+   * @param {Object} entry {text, channel, to} of a message: it fills the field with the agents named as the page shows
+   * them and restores its channel and recipient; nothing is sent.
    */
-  function composerRecall(part, entry) {
+  function composerFill(part, entry) {
     if (CHANNELS.some(([id]) => id === entry.channel)) {
       part.channel.value = entry.channel;
       part.channel.dispatchEvent(new Event("change", {bubbles: true}));
@@ -121,8 +121,16 @@
       }
       part.recipient.value = entry.to;
     }
-    Mentions.picksOf(entry.text, mentionName).forEach((pick) => mentionKeep(part.text, pick.shown, pick.wire));
-    composerText(part.text, sentShown(entry));
+    fieldFill(part.text, entry.text);
+  }
+
+  /**
+   * @param {Object} part {channel, recipient, text} of a composer.
+   * @param {Object} entry a sent message, as composerFill() takes it; its field gets the focus.
+   */
+  function composerRecall(part, entry) {
+    composerFill(part, entry);
+    composerText(part.text, part.text.value);
     composer.walks.set(part.text, {at: -1, shown: ""});
     part.text.focus();
   }
@@ -254,19 +262,31 @@
     }
     const label = `${CLASSES[message.cls] || message.cls} to ${message.to === "*" ? "all" : message.to}`;
     const fields = {to: message.to, text: message.text, upload: message.upload, class: message.cls, voice: message.voice};
-    const signed = await signedProof("/api/messages/sign", fields, label);
+    const parted = await sendJson("/api/messages/parts", fields);
+    if (!parted.ok || !parted.data) {
+      toast(`${label} failed`, fail(parted), false);
+      return false;
+    }
+    const messages = parted.data.texts.map((text) => ({...fields, text}));
+    const signed = await signedProof("/api/messages/sign", messages.length === 1 ? fields : {messages}, label, undefined, await messageItems(messages));
     if (!signed) {
       return false;
     }
     const {proof} = signed;
-    const result = message.to === "*"
-      ? await sendJson("/api/board/broadcast", {text: fields.text, class: fields.class, voice: fields.voice, proof})
-      : await sendJson("/api/messages", {...fields, proof});
-    if (!result.ok || !result.data) {
-      toast(`${label} failed`, fail(result), false);
+    const results = [];
+    for (const part of messages) {
+      results.push(message.to === "*"
+        ? await sendJson("/api/board/broadcast", {text: part.text, class: part.class, voice: part.voice, proof})
+        : await sendJson("/api/messages", {...part, proof}));
+    }
+    const failed = results.filter((result) => !result.ok || !result.data);
+    if (failed.length) {
+      toast(messages.length === 1 ? `${label} failed` : `${label}: ${failed.length} of ${messages.length} parts not sent`, failed.flatMap((result) => fail(result)), false);
       return false;
     }
-    toast(`${label}: ${result.data.ok ? "sent" : "stored, sending failed"}`, [...(result.data.id ? [`kvb-orchestrator msg ${result.data.id}`] : []), ...runLines(result.data)], result.data.ok);
+    const ok = results.every((result) => result.data.ok);
+    const parts = messages.length === 1 ? "" : ` in ${messages.length} parts`;
+    toast(`${label}: ${ok ? "sent" : "stored, sending failed"}${parts}`, results.flatMap((result) => [...(result.data.id ? [`kvb-orchestrator msg ${result.data.id}`] : []), ...runLines(result.data)]), ok);
     await load();
     return true;
   }
@@ -327,10 +347,16 @@
         throw new Error("no recording");
       }
       parts.status.textContent = "Converting …";
-      const stored = await send("/api/voice", await wavOf(blob, sound, state.speech.seconds), "audio/wav");
+      const wav = await wavOf(blob, sound, state.speech.seconds);
+      const digest = await wavDigest(wav);
+      const stored = await send("/api/voice", wav, "audio/wav");
       if (!stored.ok || !stored.data) {
         throw new Error(`${stored.status} ${stored.text}`.trim());
       }
+      if (stored.data.sha256 !== digest) {
+        throw new Error("the hub stored another recording than this page sent");
+      }
+      rememberRecording(stored.data.id, digest);
       parts.status.textContent = "Transcribing …";
       const heard = await heardNote(stored.data.id);
       if (heard.status === "failed") {
@@ -593,8 +619,8 @@
   }
 
   function composerForm() {
-    const channel = h("select", {class: "field"}, CHANNELS.map(([id, label]) => h("option", {value: id}, label)));
-    const recipient = h("select", {class: "field"});
+    const channel = h("select", {class: "field", "aria-label": "Channel", "data-tip": "Channel: how the message goes out"}, CHANNELS.map(([id, label]) => h("option", {value: id}, label)));
+    const recipient = h("select", {class: "field", "aria-label": "To", "data-tip": "To: the agent that gets the message"});
     const toField = h("label", {}, "To", recipient);
     const text = h("textarea", {"aria-label": "Message", placeholder: "Message to the agents …", maxlength: 20000, "data-skills": "", "data-history": "radio"});
     const replay = h("div", {class: "voice-note", hidden: true});
@@ -681,6 +707,7 @@
       await send(target.to, target.cls);
     });
     attachVoice(parts, "");
+    composerDraft({channel, recipient, text});
     return {form, recipient, text, channel, mayday};
   }
 

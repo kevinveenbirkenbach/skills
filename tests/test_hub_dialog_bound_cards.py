@@ -15,7 +15,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import ASK, CLIENT, HOOK, signing
+from hub_support import ASK, HOOK, HOOK_ONCE, signing
 from kvb_orchestrator import batches, settings
 from kvb_orchestrator.asking import (
     ENDED,
@@ -31,6 +31,7 @@ from kvb_orchestrator.triage import request_kind
 from test_hub_match import MatchCase
 
 permission_hook = importlib.import_module("permission_hook")
+sessions = importlib.import_module("sessions")
 
 KEY = signing.call_key("Bash", {"command": "make deploy"})
 OTHER = signing.call_key("Bash", {"command": "make other"})
@@ -128,6 +129,10 @@ class ClosingCase(MatchCase):
         self.claim("s1", "Skills session")
         self.claim("s2", "Other session")
 
+    def client(self, event: dict, timeout: str) -> subprocess.CompletedProcess:
+        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json"), "--bound"]
+        return subprocess.run([sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", timeout, *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
+
     def ran(self, payload: dict) -> tuple[int, dict]:
         status, _, body = self.post_json("/api/asks/ran", payload, self.local())
         return status, json.loads(body) if status == 200 else {}
@@ -198,6 +203,20 @@ class TestClosingEvents(ClosingCase):
         refs = {event["ref"]["id"]: event["ref"]["status"] for event in self.events("kinds=ask")["events"]}
         self.assertEqual((refs[ask], refs[foreign]), (ENDED, "pending"))
 
+    def test_subagent_stop_closes_the_cards_of_its_agent_id_a_denial_in_claude_left_and_no_other(self):
+        mine = self.create_ask({**BOUND, "agent": "general-purpose", "agent_id": "a1"})
+        self.httpd.hub.asks.change(mine, {"expires": time.time() - 60})
+        decision = self.decide(question(FIRST, "s1", {"subagent": "general-purpose", "agent_id": "a1", "bound": True, **CLOSER}))
+        sibling, main = self.create_ask({**BOUND, "agent": "general-purpose", "agent_id": "a2"}), self.create_ask(BOUND)
+        foreign = self.create_ask({**BOUND, "session": "s2", "agent": "general-purpose", "agent_id": "a1"})
+        self.assertEqual(self.closed({"event": "SubagentStop", "session": "s1", "agent_id": "a1", "closer": WRONG}), (200, set(), set()))
+        self.assertEqual(self.closed({"event": "SubagentStop", "session": "s1", "agent_id": "a1", **CLOSER}), (200, {mine}, {decision}))
+        self.assertEqual(self.statuses(), {mine: TERMINAL, decision: TERMINAL, sibling: "pending", main: "pending", foreign: "pending"})
+        self.assertEqual(self.shown() & {mine, decision, sibling, main, foreign}, {sibling, main, foreign})
+        for bad in ({"event": "SubagentStop", "session": "s1", **CLOSER}, {"event": "SubagentStop", "session": "s1", "agent_id": "", **CLOSER}):
+            with self.subTest(bad=bad):
+                self.assertEqual(self.ran(bad)[0], 400)
+
     def test_a_closing_report_needs_the_local_guard_and_valid_fields_and_never_closes_a_card_created_after_it(self):
         ask = self.create_ask(BOUND)
         later = self.create_ask({**BOUND, "call_key": OTHER})
@@ -246,10 +265,6 @@ class TestClosingEvents(ClosingCase):
         self.assertEqual(self.httpd.hub.asks.get(ask)["status"], "pending")
         self.assertNotIn(f"ask:{ask}", [card["id"] for card in self.cards()])
 
-    def client(self, event: dict, timeout: str) -> subprocess.CompletedProcess:
-        trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json"), "--bound"]
-        return subprocess.run([sys.executable, str(CLIENT), "--port", str(self.port), "--timeout", timeout, *trust], input=json.dumps(event), capture_output=True, text=True, timeout=60, check=False)
-
     def test_the_hook_client_reports_stop_user_prompt_submit_and_session_end_of_its_own_session_and_prints_nothing(self):
         base = {"session_id": "s1", "transcript_path": HOOK["transcript_path"], "cwd": "/repo"}
         replay = self.replay / "hook.json"
@@ -265,7 +280,7 @@ class TestClosingEvents(ClosingCase):
 
     def test_a_waiting_hook_whose_dialog_claude_answered_returns_at_once_without_a_decision(self):
         trust = ["--approvers", str(self.approvers), "--replay", str(self.replay / "hook.json"), "--bound"]
-        argv = [sys.executable, str(CLIENT), "--port", str(self.port), "--timeout", "3600", *trust]
+        argv = [sys.executable, str(HOOK_ONCE), str(self.masking), "--port", str(self.port), "--timeout", "3600", *trust]
         with subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as hook:
             hook.stdin.write(json.dumps(HOOK))
             hook.stdin.close()
@@ -353,7 +368,7 @@ class TestCloserToken(unittest.TestCase):
         token = permission_hook.closer_token(self.replay, "s1")
         path = permission_hook.closer_path(self.replay, "s1")
         self.assertRegex(token, r"^[A-Za-z0-9_-]{43}$")
-        self.assertEqual((path.parent, path.read_text(encoding="ascii")), (self.replay.parent / permission_hook.CLOSERS, token))
+        self.assertEqual((path.parent, path.read_text(encoding="ascii")), (self.replay.parent / sessions.CLOSERS, token))
         self.assertEqual(stat.S_IMODE(path.stat().st_mode), 0o600)
         self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode) & 0o077, 0)
         self.assertEqual(permission_hook.closer_token(self.replay, "s1"), token)
@@ -364,9 +379,9 @@ class TestCloserToken(unittest.TestCase):
         path = permission_hook.closer_path(self.replay, "s1")
         path.parent.mkdir(parents=True)
         path.write_text(TOKEN, encoding="ascii")
-        real = permission_hook.read_closer
+        real = sessions.read_closer
         reads = iter([None])
-        with mock.patch.object(permission_hook, "read_closer", side_effect=lambda found: next(reads, real(found))), mock.patch.object(permission_hook.os, "link", wraps=os.link) as link:
+        with mock.patch.object(sessions, "read_closer", side_effect=lambda found: next(reads, real(found))), mock.patch.object(sessions.os, "link", wraps=os.link) as link:
             self.assertEqual(permission_hook.closer_token(self.replay, "s1"), TOKEN)
         self.assertEqual(link.call_count, 1)
         self.assertEqual((path.read_text(encoding="ascii"), sorted(name.name for name in path.parent.iterdir())), (TOKEN, ["s1.token"]))
@@ -406,6 +421,12 @@ class TestCloserToken(unittest.TestCase):
         self.assertEqual(self.reports({"hook_event_name": "SessionEnd", "session_id": "s1"}), [{"event": "SessionEnd", "session": "s1", "closer": token}])
         self.assertFalse(permission_hook.closer_path(self.replay, "s1").exists())
         self.assertEqual(self.reports({**ran, "session_id": "s2"}), [{"event": "PostToolUse", "call_key": KEY, "session": "s2"}])
+        stopped = {"hook_event_name": "SubagentStop", "session_id": "s3", "agent_id": "a1", "agent_type": "general-purpose"}
+        self.assertEqual(self.reports(stopped), [])
+        third = permission_hook.closer_token(self.replay, "s3")
+        self.assertEqual(self.reports(stopped), [{"event": "SubagentStop", "session": "s3", "agent_id": "a1", "closer": third}])
+        self.assertEqual(self.reports({**stopped, "agent_id": ""}), [])
+        self.assertEqual((permission_hook.facts({**stopped, "hook_event_name": "PermissionRequest"})["agent_id"], "agent_id" in permission_hook.facts({"session_id": "s3"})), ("a1", False))
         permission_hook.closer_token(self.replay, "s1")
         with mock.patch.object(permission_hook.hub_api, "call", side_effect=OSError("hub down")), self.assertRaises(OSError):
             permission_hook.report_ran("http://127.0.0.1:9", {"hook_event_name": "SessionEnd", "session_id": "s1"}, self.replay)

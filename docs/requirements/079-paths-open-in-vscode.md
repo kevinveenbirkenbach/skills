@@ -39,19 +39,19 @@ flowchart TD
 
 ### Links
 
-- [ ] The `href` of the folder chip is exactly `vscode://file/<absolute path>`.
-- [ ] The worktree chip links the same way to its worktree.
-- [ ] A diff file head links to `<worktree>/<path>`.
-- [ ] Right-click on a link copies the full path and opens no context menu.
-- [ ] A relative or empty path renders as text without a link.
+- [x] The `href` of the folder chip is exactly `vscode://file/<absolute path>`.
+- [x] The worktree chip links the same way to its worktree.
+- [x] A diff file head links to `<worktree>/<path>`.
+- [x] Right-click on a link copies the full path and opens no context menu.
+- [x] A relative or empty path renders as text without a link.
 
 ### Tests
 
 - Unit:
-  - [ ] The link builder (node): absolute path, characters needing encoding,
+  - [x] The link builder (node): absolute path, characters needing encoding,
         relative and empty path.
 - Integration:
   - n/a: page only, no hub or runner change.
 - E2E:
-  - [ ] `tests/e2e/test_path_links_e2e.py`: hrefs and right-click copy,
+  - [x] `tests/e2e/test_path_links_e2e.py`: hrefs and right-click copy,
         screenshots at 1920, 1366 and 390.

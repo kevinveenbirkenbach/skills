@@ -42,7 +42,10 @@
 
   function columnsMenu(pick) {
     const preset = Kanban.presetOf(pick.columns);
-    const write = (columns, words) => saveBoard({columns, lanes: pick.lanes}, words);
+    const write = (columns, words) => {
+      kanban.reveal = false;
+      return saveBoard({columns, lanes: pick.lanes}, words);
+    };
     const presets = Kanban.PRESETS.map(([id, label, ids]) => h("button", {...named(label, `${label}: show ${ids.map(columnWord).join(", ")}`), type: "button", class: "btn small soft kanban-preset", "data-preset": id,
       "aria-pressed": String(preset === id), on: {click: () => write(ids, `Columns: ${label}`)}}, label));
     const tick = (id) => (event) => {
@@ -69,18 +72,25 @@
         Kanban.LANE_MODES.map(([id, label]) => h("option", {value: id, selected: id === pick.lanes}, label))));
   }
 
-  function hiddenColumns(folded) {
-    if (!folded) {
-      return null;
+  /**
+   * @returns {Object} the board's hidden eye (221), made once: its count is the cards in hidden columns, a click on the
+   * eye shows every column in this browser until the next Columns pick, a click on the count (Shift+C) shows only the
+   * hidden columns or every picked one again.
+   */
+  function boardEye() {
+    if (!kanban.eye) {
+      const reveal = () => {
+        kanban.reveal = true;
+        kanban.hiddenOnly = false;
+        redrawTasks();
+      };
+      const only = (on) => {
+        kanban.hiddenOnly = on;
+        redrawTasks();
+      };
+      kanban.eye = hiddenEye("tasks", {reveal, only}, {id: "kanban-hidden", "data-shortcut": keyAttrs("kanban-hidden", {})["data-shortcut"]});
     }
-    const words = `${folded} in hidden columns`;
-    const flip = () => {
-      kanban.reveal = !kanban.reveal;
-      redrawTasks();
-    };
-    const attrs = {type: "button", class: "btn small kanban-hidden", id: "kanban-hidden", "data-hidden": String(folded), "aria-pressed": String(kanban.reveal), on: {click: flip}};
-    const hint = `${words}: ${kanban.reveal ? "shown, a click hides them" : "a click shows them"}`;
-    return h("button", {...attrs, ...keyAttrs("kanban-hidden", named(words, hint))}, icon(kanban.reveal ? "bi-eye" : "bi-eye-slash"), words);
+    return kanban.eye;
   }
 
   function onlyChip() {
@@ -98,23 +108,27 @@
 
   /**
    * @param {Object} pick boardPick().
-   * @param {number} folded the cards whose column is hidden.
+   * @param {HTMLElement|null} eye the root of boardEye() where the board is no Tasks screen, such as a Home tile; null
+   * on the Tasks screen, whose header shows it.
    * @returns {HTMLElement} the board head: the Board switcher (146), the Columns menu, the Lanes picker, the
-   * OpenProject menu (145), N in hidden columns and the column a matrix cell picked; the ticks per board and Show
-   * members live in the board's funnel.
+   * OpenProject menu (145), the eye and the column a matrix cell picked; the ticks per board and Show members live in
+   * the board's funnel.
    */
-  function boardViewBar(pick, folded) {
-    return h("div", {class: "kanban-view", role: "toolbar", "aria-label": "Board view"}, boardSwitch(), columnsMenu(pick), lanesPicker(pick), openprojectMenu(), hiddenColumns(folded), onlyChip());
+  function boardViewBar(pick, eye) {
+    return h("div", {class: "kanban-view", role: "toolbar", "aria-label": "Board view"}, boardSwitch(), columnsMenu(pick), lanesPicker(pick), openprojectMenu(), eye, onlyChip());
   }
 
   /**
    * @param {Object} row a GitHubInbox.rowOf() row.
    * @param {string} lane its lane id.
    * @param {string} column its FLOW column.
-   * @returns {HTMLElement} its board card: id, kind, draft and checks, the title and the author; a click or Enter
+   * @returns {HTMLElement} its board card: id, kind, draft and checks, the title and the author, shown as the confirmed
+   * person holding that login (githubAuthor(), data-person its node id) or else the login (148); a click or Enter
    * opens it in the task popup (151), a drag onto another column writes the mapped status (152).
    */
   function githubBoardCard(row, lane, column) {
+    const author = githubAuthor(row.worker);
+    const person = githubPerson(row.worker);
     const [kindName, kindTone] = GitHubInbox.KINDS[row.kind] || [row.kind, "neutral"];
     const checks = Object.hasOwn(GitHubInbox.CHECKS, row.checks) ? GitHubInbox.CHECKS[row.checks] : null;
     const look = KANBAN_STATES.find((entry) => entry.key === (BOARD_TONES[column] || "queued"));
@@ -130,8 +144,8 @@
         kanban.dragging = null;
       }}},
     h("div", {class: "head-row"}, h("code", {class: "task-id"}, revealed(row.task)), pill(kindName, kindTone), row.draft ? pill("draft", "neutral") : null, checks ? pill(checks[0], checks[1]) : null),
-    h("span", {class: "kanban-title"}, revealed(row.title)),
-    h("span", {class: "muted"}, revealed(row.worker))), look);
+    h("span", {class: "kanban-title", "data-full": revealed(row.title)}, revealed(row.title)),
+    h("span", {class: "muted gh-author", "data-person": person ? person.id : null, "data-tip": revealed(author)}, revealed(author))), look);
   }
 
   /**

@@ -9,7 +9,7 @@ from hub_support import HUB
 
 MATCH = HUB / "templates" / "page-match.js"
 BLOCKS = ("toBack", "releaseLast", "deckOrder", "idleDeck", "shuffleCycle", "shuffleFree", "shuffleGlide", "shuffleStep", "shuffleLand", "matchOrder", "decisionOf")
-LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "needsAction")
+LINES = ("RELEASE", "SHUFFLE_GLIDE_MS", "SHUFFLE_REST_MS", "lapsedCard", "DROP_KINDS", "droppable", "needsAction", "parkedLast")
 PROBE = r"""
 const vm = require("vm");
 const sandbox = {out: {}};
@@ -27,12 +27,12 @@ vm.runInNewContext(`
   var calm = {matches: false};
   var shown = {on: true};
   var matchShown = () => shown.on;
-  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null};
+  var matchView = {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set()};
   var deck = [];
   var drawMatch = () => {
     clock.draws += 1;
     const cards = matchOrder(deck);
-    matchView.order = deckOrder(matchView.order, cards, matchView.decisions.size > 0);
+    matchView.order = parkedLast(deckOrder(matchView.order, cards, matchView.decisions.size > 0), matchView.parked);
     const byOpen = new Map(cards.filter((card) => !decisionOf(card)).map((card) => [card.id, card]));
     const rotation = matchView.order.filter((id) => id === RELEASE || byOpen.has(id));
     shuffleCycle(idleDeck(rotation, byOpen), rotation[0] || "");
@@ -54,7 +54,7 @@ vm.runInNewContext(`
     clock.now = 0;
     calm.matches = false;
     shown.on = true;
-    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null});
+    Object.assign(matchView, {order: [], decisions: new Map(), front: null, shuffle: null, flying: false, drag: null, press: null, parked: new Set()});
     deck = cards;
   };
   var top = () => (matchView.front ? matchView.front.id : "release");
@@ -122,6 +122,18 @@ vm.runInNewContext(`
   tick(SHUFFLE_MS);
   out.hiddenTop = top();
   out.hiddenDraws = clock.draws - draws;
+
+  reset([card("t", 0, "terminal"), card("q1", 1, "queued"), card("q2", 2, "running")]);
+  matchView.parked.add("t");
+  out.parkedOrder = drawMatch();
+  tick(SHUFFLE_MS);
+  out.parkedTop = top();
+  out.parkedLastStill = matchView.order[matchView.order.length - 1];
+
+  reset([card("t", 0, "terminal"), card("q1", 1, "queued")]);
+  matchView.parked.add("t");
+  drawMatch();
+  out.parkedLoneArmed = timers.size;
 `, sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
@@ -183,6 +195,13 @@ class TestNoActionCards(unittest.TestCase):
 
     def test_a_lone_card_does_not_shuffle(self):
         self.assertEqual(self.data["loneArmed"], 0)
+
+    def test_parked_cli_cards_stay_last_and_do_not_stop_the_shuffle(self):
+        self.assertEqual(self.data["parkedOrder"], "q1,q2,t")
+        self.assertEqual((self.data["parkedTop"], self.data["parkedLastStill"]), ("q2", "t"))
+
+    def test_one_card_beside_a_parked_card_does_not_shuffle(self):
+        self.assertEqual(self.data["parkedLoneArmed"], 0)
 
     def test_a_deck_out_of_sight_does_not_shuffle(self):
         self.assertEqual((self.data["hiddenTop"], self.data["hiddenDraws"]), ("q1", 0))
