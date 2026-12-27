@@ -1562,10 +1562,10 @@ def expiry(value: object, now: float, cap: int) -> int:
 
 def review_like(item: dict) -> bool:
     """Returns:
-        True for a review and for an operator row whose command runs an
-        approval.py verify or commit step, the commit row that consumes a review.
+        True for a review, for its commit row, whose command runs approval.py
+        verify or commit, and for the match item of a card without a payload.
     """
-    if item.get("kind") == "review":
+    if item.get("kind") == "review" or (item.get("kind") == "match" and item.get("hash") == ""):
         return True
     return item.get("kind") == "operator" and isinstance(item.get("command"), str) and VERIFY_STEP.search(item["command"]) is not None
 

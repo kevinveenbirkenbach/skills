@@ -53,6 +53,8 @@ PROGRAM = re.compile(r"[^=]*/[^/=]+\.[A-Za-z][A-Za-z0-9]{0,7}")
 GH = "gh"
 GLUED = re.compile(r"-[^-].")
 VALUE = re.compile(r"[=@]")
+VARIABLE = re.compile(r"(\$(?:\w+|\{[^}]*\}))", re.ASCII)
+MIXED = 4
 NAME_LIMIT = 255
 LIVE = re.compile(r"/+(?:dev/(?:stdin|stdout|stderr|fd)|proc/(?:self|thread-self))(?:/|$)")
 WORDS_LIMIT = 32 << 10
@@ -74,6 +76,7 @@ TOO_MANY = "refused: the command names more files than a row can compare"
 VEILED = "a variable stands before git, so no card can preview this merge or commit-tree and the row will not start; use --no-edit or -m instead of an editor and remove the variable"
 UNPREVIEWED = "refused: the card of this merge showed no preview of it; add the row again and approve it once its card shows the merge"
 PREVIEWED = ("merge", "commit-tree")
+UNTOLD = "refused: the signature does not say that the card listed no files; reload the hub page and approve the row again"
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
@@ -138,16 +141,24 @@ def script_of(command: str) -> str | None:
     return first if PROGRAM.fullmatch(first) and SCRIPT.fullmatch(first) else None
 
 
+def readings(word: str) -> dict[str, None]:
+    """Returns:
+        The word with each ~ and set $variable replaced and, as a quote may
+        have kept it, as it is; over MIXED variables only all or none.
+    """
+    parts = VARIABLE.split(word) if len(VARIABLE.findall(word)) <= MIXED else [word]
+    texts = map("".join, itertools.product(*((os.path.expandvars(part), part) for part in parts)))
+    return dict.fromkeys(form for text in texts for form in (os.path.expanduser(text), text))
+
+
 def joined(piece: str, directory: str) -> list[str]:
     """Returns:
-        The absolute paths a word may stand for, with ~ and set $variables
-        replaced and, for a ~ a quote may have kept, as it is; one with ..
-        stays unshortened, since a link before it leads elsewhere; none
-        for a name no file can have, as one over NAME_LIMIT letters.
+        The absolute paths the readings() of a word name; one with .. stays
+        unshortened, since a link before it leads elsewhere; none for a
+        name no file can have, as one over NAME_LIMIT letters.
     """
     try:
-        found = [os.path.expanduser(os.path.expandvars(piece)), *([piece] if piece.startswith("~") else [])]
-        found = [path for path in found if max(map(len, os.fsdecode(os.fsencode(path)).split("/"))) <= NAME_LIMIT]
+        found = [path for path in readings(piece) if max(map(len, os.fsdecode(os.fsencode(path)).split("/"))) <= NAME_LIMIT]
     except ValueError:
         return []
     paths = [os.path.join(directory, path) for path in found]
@@ -451,13 +462,13 @@ def unsigned(job: dict) -> str | None:
     Returns:
         Why its list counts for nothing: the hub, older than the runner,
         does not say what the card showed, or the signature names another
-        list; None for a signed list and for null.
+        list; None for a signed list and for a signed null.
     """
     if "shown" not in job:
         return UNSAID
     shown = job["shown"]
     if shown is None:
-        return None
+        return None if verifier.listed(job.get("proof"), signing.match_item(f"operator:{job['task']}", "")) else UNTOLD
     if not well_formed(shown):
         return MISSHAPEN
     item = signing.match_item(f"operator:{job['task']}", payload_hash(shown["command"], job["directory"], shown["files"]))

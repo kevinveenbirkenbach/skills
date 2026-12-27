@@ -16,6 +16,8 @@
 #                    bring other changes.
 set -euo pipefail
 
+self="$(readlink -f -- "${BASH_SOURCE[0]}")"
+client="$(dirname -- "${self}")"
 command="${KVB_ROW_COMMAND:?}"
 shell="${KVB_ROW_SHELL:?}"
 if [[ -n "${KVB_ROW_DRAIN:-}" ]]; then
@@ -23,10 +25,10 @@ if [[ -n "${KVB_ROW_DRAIN:-}" ]]; then
 	printf '{"pid": %d}\n' "$$" >"${KVB_ROW_STAMP:?}"
 fi
 if [[ -n "${KVB_ROW_FILES:-}" ]]; then
-	"${KVB_ROW_PYTHON:?}" -I -B "$(dirname -- "${BASH_SOURCE[0]}")/filemarks.py"
+	"${KVB_ROW_PYTHON:?}" -I -B "${client}/filemarks.py"
 fi
 if [[ -n "${KVB_ROW_MERGE:-}" ]]; then
-	"${KVB_ROW_PYTHON:?}" -E -s -B "$(dirname -- "${BASH_SOURCE[0]}")/shown_merge.py"
+	"${KVB_ROW_PYTHON:?}" -E -s -B "${client}/shown_merge.py"
 fi
 PATH="${KVB_ROW_PATH:?}"
 export PATH

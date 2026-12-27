@@ -69,15 +69,15 @@ const ProgressStamp = (() => {
    * @param {Object} card an approved card whose handed row failed.
    * @param {Object} items SignItems.items.
    * @returns {Object[]} what its Retry signs (approving.retried()): for a commit card its review again, as
-   * approval.py commit consumed the first approval, and the handed row.
+   * approval.py commit consumed the first approval, and the handed row with "" as the payload its card showed.
    */
   function retryItems(card, items) {
-    const row = items.operator(card.ref, card.command, card.directory);
+    const row = [items.operator(card.ref, card.command, card.directory), items.match(`operator:${card.ref}`, "")];
     if (card.kind !== "commit") {
-      return [row];
+      return row;
     }
     const review = items.review({id: card.id.slice("review:".length), repo: card.review_repo || "", worktree: card.worktree, branch: card.branch, tree: card.hash, diff_sha256: card.diff_sha256 || ""});
-    return [review, row];
+    return [review, ...row];
   }
 
   return {FADE_MS, DONE, doneKey, elapsed, note, kept, next, retryItems};

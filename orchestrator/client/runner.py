@@ -1125,16 +1125,15 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         `$SHELL -ic <command>` itself. Else `python3 -I -B <queue> hold
         --kind=<queue_kind> --task=<task> --session=<session> --
         runner-row <job id>` (session ROW_SESSION when the row names none),
-        whose admission decides when the row starts; the command reaches
-        the ROW_WRAPPER beside this file only through the environment
-        (ROW_COMMAND, the shell in ROW_SHELL, the row's PATH in ROW_PATH
-        and, for a card that listed files, their marks in
-        filemarks.ROW_FILES, for one that showed a merge shown_merge.row_env(),
-        with this interpreter in ROW_PYTHON, compared once more after the wait), so neither queue.json nor `queue.py list` ever holds its
-        argv; with host.drain it starts no row while an install drains the
-        runner (drain.gate()). UNKINDED for a row without a queue kind, a
-        refusal for a kind, job id or session queue.py would misread or a
-        stamp drain.gate() cannot write.
+        whose admission decides when the row starts; the command reaches the
+        ROW_WRAPPER in held/, a folder no client without the comparison has,
+        so none put in place meanwhile runs it, only through the environment
+        (ROW_COMMAND, the shell in ROW_SHELL, the row's PATH in ROW_PATH and
+        what it compares once more after the wait with ROW_PYTHON: the marks
+        of listed files in filemarks.ROW_FILES, or shown_merge.row_env()), so neither queue.json nor `queue.py list` ever holds its argv;
+        with host.drain none starts while an install drains the runner
+        (drain.gate()). UNKINDED for a row without a queue kind, a refusal
+        for what queue.py would misread or a stamp drain.gate() cannot write.
     """
     plain = {**prepared.env, **shown_merge.git_env(job)}
     if host.queue is None:
@@ -1157,7 +1156,7 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
     compared = {**({filemarks.ROW_FILES: json.dumps(marks)} if marks else {}), **shown_merge.row_env(job, host.rules)}
     if compared:
         env.update({**compared, ROW_PYTHON: sys.executable})
-    env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR}{os.pathsep}{path}", **gated})
+    env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR / 'held'}{os.pathsep}{path}", **gated})
     if host.council is not None:
         env["AGENTS_COUNCIL_ROOT"] = str(host.council)
     argv = [sys.executable, "-I", "-B", str(host.queue), "hold", f"--kind={kind}", f"--task={job['task']}", f"--session={session}", "--", ROW_WRAPPER, job["id"]]

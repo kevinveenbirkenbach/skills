@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import json
+import subprocess
 import time
 import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import OPTIONS, REPO_ROOT, files_read, key, signing
+from hub_support import HUB, OPTIONS, REPO_ROOT, files_read, key, signing
 from kvb_orchestrator import asking, batches, handover
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.register import REGISTER, operator_rows, read_register
@@ -14,6 +15,10 @@ from kvb_orchestrator.skill_scripts import OPERATOR_SCRIPT, RADIO, Scripts
 
 COMMAND = "python3 approval.py commit --port 8737 --review {review} --gate pass"
 BOUND = {"slug": "bound-x", "command": "git status", "dir": "/", "reason": "after the pick"}
+RETRY_PROBE = r"""
+const [stamp, sign] = ["progressstamp", "signitems"].map((name) => require(`${process.argv[1]}/${name}.js`));
+console.log(JSON.stringify(stamp.retryItems(JSON.parse(process.argv[2]), sign.items)));
+"""
 
 
 def bound_options(directory: str) -> list[dict]:
@@ -127,8 +132,11 @@ class TestApprovedCommitCard(OneConfirmationCase):
         challenge = json.loads(body)["payload"]
         review = self.httpd.hub.reviews.get(review_id)
         expected = {signing.item_hash(signing.review_item(review_id, review["repo"], review["worktree"], review["branch"], review["tree"], review.get("diff_sha256", ""))),
-                    signing.item_hash(signing.operator_item("operator/commit-x", COMMAND.replace(handover.MARK, review_id), str(self.pages)))}
+                    signing.item_hash(signing.operator_item("operator/commit-x", COMMAND.replace(handover.MARK, review_id), str(self.pages))),
+                    signing.item_hash(signing.match_item("operator:operator/commit-x", ""))}
         self.assertEqual(set(challenge["items"]), expected)
+        page = subprocess.run(["node", "-e", RETRY_PROBE, str(HUB / "templates"), json.dumps(card)], capture_output=True, text=True, timeout=60, check=True)
+        self.assertEqual({signing.item_hash(item) for item in json.loads(page.stdout)}, expected)
         replayed = self.post_json(handover.RETRY_ROUTE, {"card": f"review:{review_id}", "proof": first["proof"]}, self.guard(self.host))
         self.assertNotEqual(replayed[0], 200, replayed[2])
         unsigned = self.post_json(handover.RETRY_ROUTE, {"card": f"review:{review_id}"}, self.guard(self.host))
@@ -245,8 +253,8 @@ class TestBoundDecision(OneConfirmationCase):
         entry = [self.entry("decision", decision_id, OPTIONS[0]["label"], "")]
         prepared = self.prepare(entry)
         row = signing.operator_item("operator/bound-x", "git status", str(self.pages))
-        self.assertEqual(len(prepared["payload"]["items"]), 2)
-        self.assertIn(signing.item_hash(row), prepared["payload"]["items"])
+        self.assertEqual(len(prepared["payload"]["items"]), 3)
+        self.assertLessEqual({signing.item_hash(row), signing.item_hash(signing.match_item("operator:operator/bound-x", ""))}, set(prepared["payload"]["items"]))
         signer = self.pin()
         self.released(entry, self.signed(entry, signer), lambda: any(job.get("source") == f"decision:{decision_id}" for job in self.httpd.hub.jobs.listed()))
         self.assertEqual(self.choice(decision_id), OPTIONS[0]["label"])

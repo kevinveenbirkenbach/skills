@@ -131,7 +131,7 @@ class TestMultiBoundDecision(OneConfirmationCase):
         decision_id, prepared, _ = self.released_pick(label, 2)
         row_a, row_b, row_c = self.rows()
         hashes = prepared["payload"]["items"]
-        self.assertEqual(len(hashes), 3)
+        self.assertEqual(len(hashes), 5)
         self.assertTrue({signing.item_hash(row_a), signing.item_hash(row_c)} <= set(hashes))
         self.assertNotIn(signing.item_hash(row_b), hashes)
         jobs = sorted((job for job in self.httpd.hub.jobs.listed() if job.get("source") == f"decision:{decision_id}"), key=lambda job: job["created_ts"])
@@ -183,7 +183,7 @@ class TestMultiBoundDecision(OneConfirmationCase):
             with self.subTest(task=task):
                 status, _, body = self.post_json(handover.RETRY_SIGN_ROUTE, {"card": f"decision:{decision_id}:{task}"}, self.guard(self.host))
                 self.assertEqual(status, 200, body)
-                self.assertEqual(json.loads(body)["payload"]["items"], [signing.item_hash(row)])
+                self.assertEqual(json.loads(body)["payload"]["items"], sorted(map(signing.item_hash, (row, signing.match_item(f"operator:{task}", "")))))
         status, _, body = self.post_json(handover.RETRY_SIGN_ROUTE, {"card": f"decision:{decision_id}:operator/multi-b"}, self.guard(self.host))
         self.assertEqual(status, 409, body)
 
@@ -194,8 +194,9 @@ class TestMultiBoundDecision(OneConfirmationCase):
         done = subprocess.run(["node", "-e", BOUND_PROBE, str(SIGN_ITEMS), json.dumps([shown, labels])], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr[-2000:])
         row_a, row_b, row_c = self.rows()
-        self.assertEqual(json.loads(done.stdout), [[row_a, row_c], [row_b], [], []])
-        hub = [[item["signed"] for item in self.httpd.hub.handed_decisions([{"kind": "decision", "id": decision_id, "verb": "approve", "label": label, "note": None}])] for label in labels]
+        none_a, none_b, none_c = (signing.match_item(f"operator:operator/multi-{letter}", "") for letter in "abc")
+        self.assertEqual(json.loads(done.stdout), [[row_a, none_a, row_c, none_c], [row_b, none_b], [], []])
+        hub = [[part for item in self.httpd.hub.handed_decisions([{"kind": "decision", "id": decision_id, "verb": "approve", "label": label, "note": None}]) for part in handover.signed_parts(item)] for label in labels]
         self.assertEqual(json.loads(done.stdout), hub)
 
 

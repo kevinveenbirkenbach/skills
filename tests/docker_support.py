@@ -146,5 +146,10 @@ def signed_row(job_id: str, text: str, directory: Path) -> dict:
 
 
 def signed_for(job_id: str, text: str, directory: Path, origin: str) -> dict:
+    """Returns:
+        The job of a row the operator signed with a card that listed no
+        files, both items under one signature.
+    """
     found = row(job_id, text, directory, None)
-    return {**found, "proof": approved_for([signing.operator_item(found["task"], text, str(directory))], origin)}
+    items = [signing.operator_item(found["task"], text, str(directory)), signing.match_item(f"operator:{found['task']}", "")]
+    return {**found, "proof": approved_for(items, origin)}

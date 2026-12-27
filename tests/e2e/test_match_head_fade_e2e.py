@@ -91,7 +91,7 @@ STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
   const [frame, top, badge, title] = held.map((node) => node.getBoundingClientRect());
   return {
     stamp: parseFloat(getComputedStyle(card().querySelector(".match-head > .match-bar")).getPropertyValue("--avatar-stamp")),
-    size: top.width,
+    size: parseFloat(getComputedStyle(held[1]).width),
     above: top.top < frame.top - 1,
     inside: top.left >= frame.left - 0.5 && top.right <= frame.right + 0.5,
     badge: badge.width > 0 && plated(face(), slot()),

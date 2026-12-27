@@ -111,6 +111,20 @@ def handover_item(source: str, spec: dict) -> dict:
             "signed": signed, "note": None, "handover": source}
 
 
+def signed_parts(item: dict) -> list[dict]:
+    """Returns:
+        What the approval of the batch item must list: its own signed item
+        and, for the command of an operator row, the payload its card
+        showed, "" for none, so the runner tells a command without a
+        payload from one whose payload was taken away.
+    """
+    signed = item["signed"]
+    if signed is None:
+        return item.get("bound", [])
+    runs = signed["kind"] == "operator" and item["verb"] == "approve"
+    return [signed, *(item.get("bound") or ([signing.match_item(f"operator:{item['id']}", "")] if runs else []))]
+
+
 def shown_options(decision_id: str, options: list[dict]) -> list[dict]:
     """Returns:
         The options of a decision as the page shows and signs them: a bound

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import shlex
 import stat
 import tempfile
 import time
@@ -256,17 +257,26 @@ class TestFilesOutside(AdmissionCase):
         self.commit, self.tree = fixture.git(worktree, "rev-parse", "HEAD"), fixture.git(worktree, "rev-parse", "HEAD^{tree}")
         self.assertEqual(self.ran(self.carded(["docker", "run", "-v", "./a/../out:/w", "img"])), ([], [docker_jobs.UNMOUNTED.format(repr(f"{self.workspace}/./a/../out"))]))
 
-    def test_a_mount_whose_source_stands_in_dollar_quotes_is_compared(self):
-        argv = ["bash", "-c", f"docker run -v $'{self.script}:/w' img"]
-        job = self.carded(argv)
-        self.rewrite()
-        self.assertEqual(self.ran(job), ([], [docker_jobs.UNMOUNTED.format(repr(str(self.script)))]))
+    def test_a_mount_that_holds_a_dollar_is_refused(self):
+        for line, option in (("docker run -v $'/x:/w' img", "-v=$/x:/w"), ("docker run $'-v' /x:/w img", "$-v=/x:/w"), ("docker run $'-v/x:/w' img", "$-v/x:/w"),
+                             ("docker run --mount $'type=bind,src=/x,dst=/w' img", "--mount=$type=bind,src=/x,dst=/w"), ("docker volume create -o $'device=/x' v", "-o=$device=/x"),
+                             ("docker run -v '/srv/${LANG}/x:/w' img", "-v=/srv/${LANG}/x:/w"), ("docker run -v$NONE /x:/w img", "-v$NONE=/x:/w"), ("docker run -itv${NONE} /x:/w img", "-itv${NONE}=/x:/w")):
+            with self.subTest(line=line):
+                self.assertEqual(self.ran(self.carded(["bash", "-c", line])), ([], [docker_jobs.EXPANDABLE.format(repr(option))]))
+
+    def test_a_dollar_beside_a_mount_does_not_stop_the_job(self):
+        for mount in (["-v", f"{self.script}:/w"], [f"-v{self.script}:/w"], [f"--volume={self.script}:/w"], [f"--mount=type=bind,src={self.script},dst=/w"]):
+            for value in (["-e", "A=$HOME"], ["--env=A=$HOME"]):
+                argv = ["docker", "run", *mount, *value, "img"]
+                with self.subTest(argv=argv):
+                    self.assertEqual(self.ran(self.carded(argv)), ([shlex.join(argv)], []))
 
     def test_a_list_of_folders_that_is_no_mount_does_not_stop_the_job(self):
         for argv in (["docker", "run", "-e", "PATH=/none/bin:/usr/bin", "img"], ["docker", "run", "--tmpfs", "/none/cache:rw", "img"], ["env", "PATH=/none/bin:/usr/bin", "make", "x"], ["pytest", "-v", "/none/test_x.py::test_a"]):
             with self.subTest(argv=argv):
                 self.assertEqual(self.ran(self.carded(argv)), ([" ".join(argv)], []))
 
+    @unittest.skipIf(os.geteuid() == 0, "root opens every folder")
     def test_the_socket_in_the_folder_only_the_runner_enters_does_not_stop_the_job(self):
         home = self.base / "home"
         home.mkdir(mode=0)
