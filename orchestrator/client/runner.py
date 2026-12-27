@@ -1666,12 +1666,12 @@ def sender(base: str, job_id: str) -> Callable[[dict], dict]:
 
 def changed_since(claimed: dict, docker: docker_jobs.Docker | None) -> str | None:
     """Returns:
-        shown_files.refusal() of a claimed operator command; of a Docker
-        job only shown_files.unsigned(), as docker_jobs.run() compares the
-        files outside its checkout; None for every other kind.
+        shown_files.refusal() of an operator command, of a Docker job only
+        unsigned(), as docker_jobs.run() compares its files; None for every
+        other kind and for a preview() that took the place of the list.
     """
-    checked = shown_files.refusal if docker is None else shown_files.unsigned
-    return None if claimed.get("kind") else checked(claimed)
+    reason = None if claimed.get("kind") else (shown_files.refusal if docker is None else shown_files.unsigned)(claimed)
+    return None if reason == shown_files.UNTOLD and any(found(claimed["command"], claimed["directory"]) for found in (staged_diff.merge_of, staged_diff.commit_tree_of)) else reason
 
 
 def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forge) -> str | None:

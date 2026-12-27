@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL_STUB, runner
+from hub_support import LOGIN_SHELL_STUB, bare_proof, runner
 from stubs import stub
 
 JOB = "0123456789abcdef"
@@ -82,7 +82,7 @@ class TestRunnerRestart(unittest.TestCase):
         return hub
 
     def job(self, job_id: str, command: str) -> dict:
-        return {"id": job_id, "task": "operator/push", "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": None}
+        return {"id": job_id, "task": "operator/push", "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": bare_proof("operator/push")}
 
     def start(self, hub: FakeHub) -> tuple[int, str]:
         argv = ["--port", str(hub.server_address[1]), "--interval", "0.1", "--approvers", str(self.base / "approvers.json"), "--replay", str(self.base / "replay.json"), "--state", str(self.state), "--once"]

@@ -6,7 +6,14 @@ from .choosing import decision_status
 from .council import agent as radio_name
 from .errors import Conflict, ToolError
 from .fields import decode, expect, field
-from .handover import SOURCES, add_args, handed_row, handover_item, latest_handed
+from .handover import (
+    SOURCES,
+    add_args,
+    handed_row,
+    handover_item,
+    latest_handed,
+    signed_parts,
+)
 from .multichoice import bound_rows
 from .records import stamp
 from .register import adder
@@ -208,7 +215,7 @@ class Handing:
         item = next((item for item in items if failed_job(handed.get(item["id"]), source)), None)
         if item is None:
             raise Conflict({"id": source, "status": "not failed"})
-        return item, ([review_signed(record)] if source.startswith("review:") else []) + [item["signed"]], handed[item["id"]]
+        return item, ([review_signed(record)] if source.startswith("review:") else []) + signed_parts(item), handed[item["id"]]
 
     def sign_retry(self, body: bytes) -> dict:
         """Returns:

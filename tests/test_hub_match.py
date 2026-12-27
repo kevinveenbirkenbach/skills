@@ -630,7 +630,7 @@ class TestMatchRelease(MatchCase):
         entry = {**inbox, "payload": card["hash"]}
         row = signing.item_hash(signing.operator_item("operator/ship", command, str(self.work)))
         bound = signing.match_item("operator:operator/ship", card["hash"])
-        self.assertEqual(self.prepare([inbox])["payload"]["items"], [row])
+        self.assertEqual(self.prepare([inbox])["payload"]["items"], sorted([row, signing.item_hash(signing.match_item("operator:operator/ship", ""))]))
         self.assertEqual(sorted(self.prepare([entry])["payload"]["items"]), sorted([row, signing.item_hash(bound)]))
         signer = self.pin()
         bare = signer.proof(signing.approval_payload([row], secrets.token_hex(16), int(time.time()) + 60), self.origin)

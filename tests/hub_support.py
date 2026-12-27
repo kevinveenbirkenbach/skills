@@ -321,6 +321,14 @@ def zero_led(label: int) -> Key:
     raise AssertionError(f"no P-256 key with a zero-led coordinate {label} in {ZERO_LED_TRIES} tries")
 
 
+def bare_proof(task: str) -> dict:
+    """Returns:
+        The proof of a job of row task whose card listed no files, unsigned:
+        for a test that replaces the runner's signature check.
+    """
+    return {"payload": {"items": [signing.item_hash(signing.match_item(f"operator:{task}", ""))]}}
+
+
 def files_read(case: object) -> None:
     """Args:
         case: the HubCase whose hub gets, as from the runner on the host,

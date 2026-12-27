@@ -73,6 +73,7 @@ TOO_MANY = "refused: the command names more files than a row can compare"
 VEILED = "a variable stands before git, so no card can preview this merge or commit-tree and the row will not start; use --no-edit or -m instead of an editor and remove the variable"
 UNPREVIEWED = "refused: the card of this merge showed no preview of it; add the row again and approve it once its card shows the merge"
 PREVIEWED = ("merge", "commit-tree")
+UNTOLD = "refused: the signature does not say that the card listed no files; reload the hub page and approve the row again"
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
@@ -140,12 +141,12 @@ def script_of(command: str) -> str | None:
 def joined(piece: str, directory: str) -> list[str]:
     """Returns:
         The absolute paths a word may stand for, with ~ and set $variables
-        replaced and, for a ~ a quote may have kept, as it is; one with ..
+        replaced and, for a ~ or $ a quote may have kept, as it is; one with ..
         stays unshortened, since a link before it leads elsewhere; none
         for a name no file can have, as one over NAME_LIMIT letters.
     """
     try:
-        found = [os.path.expanduser(os.path.expandvars(piece)), *([piece] if piece.startswith("~") else [])]
+        found = [os.path.expanduser(os.path.expandvars(piece)), *([piece] if piece.startswith("~") or "$" in piece else [])]
         found = [path for path in found if max(map(len, os.fsdecode(os.fsencode(path)).split("/"))) <= NAME_LIMIT]
     except ValueError:
         return []
@@ -434,13 +435,13 @@ def unsigned(job: dict) -> str | None:
     Returns:
         Why its list counts for nothing: the hub, older than the runner,
         does not say what the card showed, or the signature names another
-        list; None for a signed list and for null.
+        list; None for a signed list and for a signed null.
     """
     if "shown" not in job:
         return UNSAID
     shown = job["shown"]
     if shown is None:
-        return None
+        return None if verifier.listed(job.get("proof"), signing.match_item(f"operator:{job['task']}", "")) else UNTOLD
     if not well_formed(shown):
         return MISSHAPEN
     item = signing.match_item(f"operator:{job['task']}", payload_hash(shown["command"], job["directory"], shown["files"]))

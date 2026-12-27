@@ -13,7 +13,7 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, runner
+from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, bare_proof, runner
 from kvb_orchestrator.jobs import blocked_reasons, queue_waits, row_queue, runner_job
 from kvb_orchestrator.tasks import queue_row
 from stubs import STUBS, cool_sys, stub
@@ -131,7 +131,7 @@ class TestRowsSideBySide(unittest.TestCase):
         return hub
 
     def job(self, job_id: str, task: str, command: str, kind: str) -> dict:
-        return {"id": job_id, "task": task, "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": None, "queue_kind": kind, "session": "sid-1"}
+        return {"id": job_id, "task": task, "command": command, "directory": str(self.base), "sha256": "", "shown": None, "proof": bare_proof(task), "queue_kind": kind, "session": "sid-1"}
 
     def cycle(self, hub: FakeHub, rows: runner.Rows | None = None) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))

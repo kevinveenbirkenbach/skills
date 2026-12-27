@@ -30,6 +30,7 @@ from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
 from .handing import rehanded, settle_rank, withheld
+from .handover import signed_parts
 from .mastercleanup import master_request
 from .offices import office_request
 from .passkeyswitch import UNSIGNED
@@ -98,10 +99,9 @@ def shown_subject(raw: dict, subject: dict) -> dict:
 
 def signed_of(items: list[dict]) -> list[dict]:
     """Returns:
-        Every item the approval of items must list: each item's own signed
-        item and the payload bindings of operator commands.
+        Every item the approval of items must list: signed_parts() of each.
     """
-    return [entry for item in items for entry in ([item["signed"]] if item["signed"] is not None else []) + item.get("bound", [])]
+    return [entry for item in items for entry in signed_parts(item)]
 
 
 def distinct(keys: list[tuple[str, str]], words: str) -> list[tuple[str, str]]:

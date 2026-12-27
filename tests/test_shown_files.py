@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import TestCase, main, mock, skipIf
 
 from hub_case import HubCase
-from hub_support import LOGIN_SHELL_STUB, files_read, runner
+from hub_support import LOGIN_SHELL_STUB, bare_proof, files_read, runner
 from kvb_orchestrator import payloads, previewing
 from kvb_orchestrator.errors import Conflict, ToolError
 from stubs import stub
@@ -55,6 +55,11 @@ class TestNamedPaths(ShownCase):
         for command in (f"bash -c '{script};true'", f'echo "$({script})"', f'bash "{script}" # don\'t', f"bash $'{script}'", f"make -sf{script}", f"curl -s file://{script}"):
             with self.subTest(command=command):
                 self.assertIn(script, shown_files.named_paths(command, str(self.base)))
+
+    def test_a_path_whose_dollar_a_quote_keeps_is_named_as_it_stands_and_expanded(self):
+        with mock.patch.dict(os.environ, {"ROW": "expanded"}):
+            named = shown_files.named_paths(f"cat '{self.base}/$ROW/row.sh'", str(self.base))
+        self.assertEqual({f"{self.base}/$ROW/row.sh", f"{self.base}/expanded/row.sh"} & set(named), {f"{self.base}/$ROW/row.sh", f"{self.base}/expanded/row.sh"})
 
     def test_a_path_through_a_link_and_back_is_the_one_the_kernel_opens(self):
         (self.base / "elsewhere" / "inner").mkdir(parents=True)
@@ -150,10 +155,18 @@ class TestPayloadHash(TestCase):
 
 
 class TestRefusal(ShownCase):
-    def test_unchanged_files_pass_and_a_row_without_a_card_binds_none(self):
-        job = self.job(f"bash {self.script} {self.base}/later.txt")
-        self.assertIsNone(shown_files.refusal(job))
-        self.assertIsNone(shown_files.refusal({**job, "shown": None}))
+    def test_unchanged_files_pass(self):
+        self.assertIsNone(shown_files.refusal(self.job(f"bash {self.script} {self.base}/later.txt")))
+
+    def test_a_job_without_the_list_its_signature_names_is_refused(self):
+        job = {**self.job(f"bash {self.script}"), "shown": None}
+        for proof in (job["proof"], bare_proof("operator/other"), {"payload": {"items": []}}, None):
+            with self.subTest(proof=proof):
+                self.assertEqual(shown_files.refusal({**job, "proof": proof}), shown_files.UNTOLD)
+
+    def test_a_job_without_a_list_passes_once_the_signature_says_so(self):
+        job = {**self.job(f"bash {self.script}"), "shown": None}
+        self.assertIsNone(shown_files.refusal({**job, "proof": bare_proof("operator/ship")}))
 
     def test_a_job_that_does_not_say_what_its_card_listed_is_refused(self):
         job = self.job(f"bash {self.script}")
@@ -410,8 +423,8 @@ class TestCardWaits(HubCase):
                 listed = runner.files_shown(row)["files"]
                 self.assertIn(library, [entry["path"] for entry in listed])
                 self.assertEqual(listed[0]["reason"], shown_files.VEILED)
-                for shown in (None, {"command": command, "files": shown_files.bound(listed)}):
-                    item = signing.match_item("operator:operator/ship", shown_files.payload_hash(command, "/r", shown_files.bound(listed)))
+                for shown, payload in ((None, ""), ({"command": command, "files": shown_files.bound(listed)}, shown_files.payload_hash(command, "/r", shown_files.bound(listed)))):
+                    item = signing.match_item("operator:operator/ship", payload)
                     job = {**row, "head": oid, "shown": shown, "proof": {"payload": {"items": [signing.item_hash(item)]}}}
                     self.assertEqual(shown_files.refusal(job), f"refused: {shown_files.VEILED}")
         self.assertIsNone(runner.files_shown({**row, "command": f"GIT_AUTHOR_NAME=x git merge {oid}"}))
@@ -420,6 +433,14 @@ class TestCardWaits(HubCase):
         job = {"command": f"git merge {'a' * 40}", "directory": "/r", "head": "", "shown": {"command": "", "files": []}}
         self.assertEqual(runner.moved(job), shown_files.UNPREVIEWED)
         self.assertIsNone(runner.moved({**job, "shown": None}))
+
+    def test_only_a_merge_its_card_can_preview_starts_without_a_signed_list(self):
+        oid = "a" * 40
+        starts = {f"git merge {oid}": True, f"git commit-tree {oid} -p {oid} -m x": True, "/r/git merge main": False, "./git merge --abort": False, "git merge -F /r/message main": False}
+        for command, expected in starts.items():
+            with self.subTest(command=command):
+                job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": None, "proof": {"payload": {"items": []}}}
+                self.assertEqual(runner.changed_since(job, None), None if expected else shown_files.UNTOLD)
 
     def test_a_release_hands_over_only_what_the_signed_hash_covers(self):
         hub, oid, command = self.httpd.hub, "a" * 40, f"git merge {'a' * 40}"

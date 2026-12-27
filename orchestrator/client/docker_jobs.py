@@ -65,13 +65,14 @@ LOST_SECONDS = 30.0
 HIDDEN = (filemarks.UNREADABLE, filemarks.CLOSED)
 UNSEEN = (filemarks.ABSENT, *HIDDEN)
 NO_FILE = frozenset((*filemarks.NOTHING, *UNSEEN))
-VOLUME = re.compile(r"(?:-[ditqPT]*v=?|--volume=)\$?([^:]+):(?!:).*")
+VOLUME = re.compile(r"(?:-[ditqPT]*v=?|--volume=)([^:]+):(?!:).*")
 MOUNT = re.compile(r"--mount=(.+)")
-SOURCE = re.compile(r"(?i)(?:source|src|volume-opt=device)=\$?(.+)")
-DEVICE = re.compile(r"(?:-o=?|--opt=)device=\$?(.+)")
+SOURCE = re.compile(r"(?i)(?:source|src|volume-opt=device)=(.+)")
+DEVICE = re.compile(r"(?:-o=?|--opt=)device=(.+)")
 OWN = re.compile(r"/dev/(?:stdin|stdout|stderr|fd/[0-9]+)|/proc/(?:self|thread-self)/fd/[0-9]+")
 CONTROL = re.compile(r"[\x00-\x1f\x7f]")
 UNMOUNTED = f"{REFUSED}: this runner does not see {{}} as the card showed it, so no container may mount it; put it into the repository or into a folder both users can read"
+EXPANDABLE = f"{REFUSED}: {{}} reads like a mount and holds a $, which a shell may replace; write its path out"
 NO_GRANT = 1
 UNADMITTED = "this runner has no admission route to the hub, so no queue slot can grant the job"
 LOST_HUB = f"lost the hub: no answer for {LOST_SECONDS:g} s"
@@ -352,12 +353,17 @@ def sources(words: list[str]) -> list[str]:
     Returns:
         What it hands the Docker daemon as the source of a mount: with -v,
         --volume or --mount, or as the device of a volume, each option
-        glued to its value, joined by = or before it as a word.
+        glued to its value, joined by = or before it as a word; the whole
+        option when it holds a $.
     """
-    options = [*words, *map("=".join, itertools.pairwise(words))]
-    fields = [field for option in options if (found := MOUNT.fullmatch(option)) for field in next(csv.reader([found[1]]))]
-    matches = (*map(VOLUME.fullmatch, options), *map(DEVICE.fullmatch, options), *map(SOURCE.fullmatch, fields))
-    return [found[1] for found in matches if found]
+    named = []
+    for option in (*words, *map("=".join, itertools.pairwise(words))):
+        plain = option.replace("$", "")
+        mount = MOUNT.fullmatch(plain)
+        fields = next(csv.reader([mount[1]])) if mount else []
+        matches = (VOLUME.fullmatch(plain), DEVICE.fullmatch(plain), *map(SOURCE.fullmatch, fields))
+        named += [found[1] if plain == option else option for found in matches if found]
+    return named
 
 
 def same(path: str, shown: str | None) -> bool:
@@ -387,6 +393,23 @@ def mountable(path: str, shown: str | None) -> bool:
     return shown not in (None, filemarks.ABSENT) and os.path.normpath(path) == path and same(path, shown) and (now not in UNSEEN or now == shown == filemarks.UNREADABLE)
 
 
+def unmountable(mounts: list[str], listed: dict[str, str], workspace: Path) -> str | None:
+    """Args:
+        mounts: the sources() of the argv.
+        listed: each path of the card's list with its mark.
+        workspace: the checkout of the signed tree the argv runs in.
+
+    Returns:
+        Why one of the mounts must not reach the daemon: it holds a $, or it
+        lies beyond() the workspace and is not mountable(). None otherwise.
+    """
+    expandable = next((mount for mount in mounts if "$" in mount), None)
+    if expandable:
+        return EXPANDABLE.format(repr(expandable))
+    unmounted = next((path for path in beyond(mounts, workspace) if not mountable(path, listed.get(path))), None)
+    return UNMOUNTED.format(repr(unmounted)) if unmounted else None
+
+
 def outside(job: dict, spec: Spec, workspace: Path) -> str | None:
     """Args:
         job: the claimed Docker job, whose card's list is signed.
@@ -394,18 +417,17 @@ def outside(job: dict, spec: Spec, workspace: Path) -> str | None:
         workspace: the checkout of the signed tree the argv runs in.
 
     Returns:
-        Why the argv must not run: one of its sources() beyond() the
-        workspace is not mountable(), or another path it names there is
-        not the same() as on the card. None otherwise, and for a job no
-        card listed files for.
+        Why the argv must not run: one of its sources() is unmountable(), or
+        another path it names beyond() the workspace is not the same() as on
+        the card. None otherwise, and for a job no card listed files for.
     """
     if job["shown"] is None:
         return None
     listed = {path: mark for path, _, _, mark in job["shown"]["files"]}
     words = shown_files.parts_of(shlex.join(spec.argv))
-    unmounted = next((path for path in beyond(sources(words), workspace) if not mountable(path, listed.get(path))), None)
-    if unmounted:
-        return UNMOUNTED.format(repr(unmounted))
+    refused = unmountable(sources(words), listed, workspace)
+    if refused:
+        return refused
     other = next((path for path in beyond(values(words), workspace) if not same(path, listed.get(path))), None)
     if other:
         return (filemarks.CHANGED if other in listed else shown_files.UNLISTED).format(repr(other))
