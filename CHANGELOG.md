@@ -1,5 +1,72 @@
 # Changelog
 
+## [0.4.0] - 2026-12-27
+
+Breaking:
+
+- Skills: *kvb-git-changelog* is now *kvb-release-changelog*
+- Skills: *kvb-git-branch-gc* is now *kvb-git-branch-cleanup*
+- Skills: *kvb-org-split* is now *kvb-org-parallel*, alias *kvb-org-swarm*
+- Skills: *kvb-code-no-comments* and *-no-defaults* are *kvb-code-clean*
+
+Added:
+
+- Hub: the Agent Orchestrator, an optional local page to steer all agents
+- Hub: a passkey signs every commit, command, question and rule
+- Hub: Match shows open requests as cards, one decision at a time
+- Hub: tasks as list, board, Gantt, burn chart, RASCI matrix and 3D graph
+- Hub: radio with speech output, voice input and live stations
+- Hub: reads tasks from Matrix, GitHub and OpenProject
+- Hub: resources page for CPU, memory, disk, heat and their limits
+- Hub: Harbour, a 3D galaxy of the work in progress
+- Queue: *kvb-org-queue* runs heavy jobs one after another within limits
+- Radio: *kvb-org-radio* carries messages between agents, now or later
+- Review: *kvb-code-review* checks a change before every push
+- Gate: *kvb-check-gate* proves the full test run for one exact commit
+- Leaks: *kvb-check-leaks* finds leaked credentials and tracks rotation
+- CI: *kvb-ci-tend* wakes the owner of a repository only on news
+- Git: new skills for push, pull requests, issues, hotfixes and worktrees
+- Release: *kvb-release* leads from the changelog to article and posts
+- Night: *kvb-org-drain*, *-suspend* and *-resume* pause and restart agents
+- Agents: *kvb-org-route* picks model and effort of every subagent
+- Cloud: one setup script brings the skills into cloud agents
+- Install: adds the codebase-memory code graph and TokenEconomizer
+- Make: targets *unit*, *e2e*, *check*, *budget*, *security* and *cloud*
+
+Changed:
+
+- Commits: approval moves from the chat to a signed card when the hub runs
+- CI: *kvb-ci-observe* also watches comments, issues and alerts
+- State: the council moved out of */tmp*, so a reboot no longer wipes it
+- Resources: the install now sets limits, so heavy commands go to the queue
+- Coach: the hourly reminder is off until you switch it on
+- Coach: lives at <https://github.com/kevinveenbirkenbach/coach> now
+- Coach: *make install* still brings it
+
+Fixed:
+
+- CI: an Ansible error the play tolerates is no longer named as the cause
+- Install: Claude no longer lists plugin skills twice
+- Register: *kvb-org-rasci* no longer follows a link planted in its place
+
+Upgrade notes:
+
+- First stop every agent: the install refuses while the council is in use
+- Then open the sandbox list *allowWrite* in *~/.claude/settings.json*
+- Add *~/.local/state/agents-shared* and *~/.local/state/agents-release*
+- Without these two paths the install refuses
+- Run *make install*; it writes a new council *config.json* with defaults
+- Its new folder is *~/.claude/agents-council*; put your old values in there
+- The old one was *~/.config/agents-council*; copying the file as it is fails
+- Start the agents again
+- Delete the folders of old skill names that *kvb-skill-cleanup* lists
+- The hub needs Docker; with it, *make install* brings the hub too
+- In the hub choose *Register passkey*, then run *make orchestrator-pin*
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [0.3.0] - 2026-11-03
 
 Breaking:
