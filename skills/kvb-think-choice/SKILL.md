@@ -45,7 +45,9 @@ Merge duplicates and drop items a command can settle (those go to
 - **Other runtimes**: print the same items as markdown, numbered questions
   with lettered options and `- [ ]` boxes, and ask for an answer such as
   `1a 2c 3: x, z`.
-- **Chat, such as Matrix**: one simple question stays in the chat. Several
+- **Chat, such as Matrix**: one simple question stays in the chat. In a direct
+  message on Matrix it is a native poll, and an answer in free text stays
+  welcome: read `${CLAUDE_SKILL_DIR}/poll.md`. Several
   independent decisions, or feedback on videos, go into one private form
   instead of a long list: read `${CLAUDE_SKILL_DIR}/form.md`.
 - **Orchestrator**: when an operator message that `operator_message`
