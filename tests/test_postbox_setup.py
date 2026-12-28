@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import http.client
 import io
 import json
+import os
 import stat
 import sys
 import tarfile
+import tempfile
 import unittest
 import unittest.mock
 from argparse import Namespace
+from pathlib import Path
 
 from _nextcloud_server import ADDS, CHANGES, DELETES, PASSWORD, READS, USER, started
 from hub_support import HUB
@@ -16,6 +21,7 @@ from stubs import stub
 from test_cloud_calls import TimerCase
 
 sys.path.insert(0, str(HUB / "client"))
+import sandbox_paths
 from postbox import box, nextcloud, prepare
 
 LOGIN = f"{USER}:{PASSWORD}"
@@ -45,9 +51,10 @@ class TestLinks(ServerCase):
     def test_a_link_that_can_do_more_than_the_server_says_is_refused(self):
         for extra in (CHANGES | READS, DELETES):
             with self.subTest(extra=extra):
-                self.server.extra, self.server.folders = extra, 0
+                self.server.extra = extra
                 with self.assertRaisesRegex(nextcloud.Refused, "other rights than|a link does what it must not"):
                     nextcloud.made(self.server.named, LOGIN, NAME)
+                self.assertEqual((self.server.folders, self.server.links, self.server.files), (0, {}, {}))
 
     def test_a_folder_that_is_there_already_is_never_taken(self):
         self.server.folders = 1
@@ -94,11 +101,15 @@ class TestSetUp(TimerCase):
         self.addCleanup(self.server.shutdown)
         self.folder = self.home / "closed" / "postbox"
         self.pointer = self.home / "postbox.json"
-        self.settings = self.home / "claude.json"
-        self.settings.write_text(json.dumps({"sandbox": {"filesystem": {"denyRead": [str(self.home / "closed")]}}}), encoding="utf-8")
-        for patched in (unittest.mock.patch.object(box, "POINTER", self.pointer), unittest.mock.patch.object(prepare, "SETTINGS", self.settings), unittest.mock.patch.object(nextcloud, "PAUSE", 0), unittest.mock.patch.object(prepare, "program", self.program)):
+        self.settings = self.home / ".claude" / "settings.json"
+        self.settings.parent.mkdir(exist_ok=True)
+        self.allows(self.settings, [f"Read(/{self.home}/closed/**)"], enabled=True, failIfUnavailable=True, allowUnsandboxedCommands=False, filesystem={"denyRead": [str(self.home / "closed")]})
+        for patched in (unittest.mock.patch.object(box, "POINTER", self.pointer), unittest.mock.patch.object(sandbox_paths, "MANAGED", self.home / "managed"), unittest.mock.patch.dict(os.environ, {"CLAUDE_CONFIG_DIR": "", "CLAUDE_PROJECT_DIR": ""}), unittest.mock.patch.object(nextcloud, "PAUSE", 0), unittest.mock.patch.object(prepare, "program", self.program)):
             patched.start()
             self.addCleanup(patched.stop)
+
+    def allows(self, file, deny, **sandbox) -> None:
+        file.write_text(json.dumps({"sandbox": sandbox, "permissions": {"deny": deny}}), encoding="utf-8")
 
     def program(self, folder, _source, _digest):
         for name in ("venv/bin", "program/src/dosentelefon/command"):
@@ -122,10 +133,62 @@ class TestSetUp(TimerCase):
         with self.assertRaises(nextcloud.Refused):
             self.make()
         self.assertEqual((list(self.folder.parent.iterdir()), self.pointer.exists()), ([], False))
-        self.server.extra, self.server.folders = 0, 0
-        self.server.files.clear()
+        self.assertEqual((self.server.folders, self.server.signed_out), (0, True))
+        self.server.extra = 0
         self.make()
         self.assertTrue(self.folder.exists())
+
+    def test_a_postbox_nobody_would_find_is_taken_back_here_and_on_the_server(self):
+        self.pointer.mkdir()
+        with self.assertRaises(OSError):
+            self.make()
+        self.assertEqual((list(self.folder.parent.iterdir()), self.server.folders, self.server.links, self.server.signed_out), ([], 0, {}, True))
+
+    def test_what_cannot_be_taken_back_is_named(self):
+        with unittest.mock.patch.object(nextcloud, "asked", side_effect=nextcloud.Refused("no answer")), unittest.mock.patch.object(sys, "stderr", io.StringIO()) as said:
+            nextcloud.removed("https://cloud.example/x/postbox", LOGIN)
+            nextcloud.signed_out("https://cloud.example", LOGIN)
+        self.assertEqual([word in said.getvalue() for word in ("folder postbox", "password of this program", PASSWORD)], [True, True, False])
+
+    def test_a_folder_of_somebody_else_beside_the_new_one_stays(self):
+        other = self.folder.with_name("postbox.new")
+        other.mkdir(parents=True)
+        (other / "file").touch()
+        self.make()
+        self.assertTrue((other / "file").exists())
+
+    def test_keys_are_only_hidden_while_the_sandbox_is_shut_and_names_their_place(self):
+        place = str(self.home / "closed")
+        closed = {"denyRead": [place]}
+        shut = {"enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False}
+        whole = {**shut, "filesystem": closed}
+        cases = (
+            (whole, {}, True), (shut, {"filesystem": closed}, True), ({"enabled": True, "failIfUnavailable": True, "filesystem": closed}, {"allowUnsandboxedCommands": False}, True),
+            ({"enabled": True, "failIfUnavailable": True, "filesystem": closed}, {}, False), (whole, {"allowUnsandboxedCommands": True}, False), ({"enabled": True, "allowUnsandboxedCommands": False, "filesystem": closed}, {}, False), (whole, {"failIfUnavailable": False}, False), ({**whole, "allowUnsandboxedCommands": 0}, {}, False), ({**whole, "enabled": 1}, {}, False),
+            ({"failIfUnavailable": True, "allowUnsandboxedCommands": False, "filesystem": closed}, {}, False), ({**whole, "enabled": False}, {}, False), (whole, {"enabled": False}, False),
+            ({**shut, "filesystem": {"denyRead": [str(self.home / "clo*")]}}, {}, False), ({**shut, "filesystem": {"denyRead": "all"}}, {}, False),
+            ({**shut, "filesystem": {"denyRead": ["closed"]}}, {}, False), ({**shut, "filesystem": {**closed, "allowRead": [place]}}, {}, False),
+            ({**whole, "excludedCommands": ["cat"]}, {}, False),
+        )
+        for user, local, hidden in cases:
+            with self.subTest(user=user, local=local):
+                self.allows(self.settings, [f"Read(/{place}/**)"], **user)
+                self.allows(self.settings.with_name("settings.local.json"), [], **local)
+                self.assertIs(prepare.hidden(self.folder), hidden)
+        project = self.home / "project" / ".claude"
+        project.mkdir(parents=True)
+        self.allows(self.settings, [f"Read(/{place}/**)"], **shut)
+        self.allows(self.settings.with_name("settings.local.json"), [])
+        self.allows(project / "settings.json", [], filesystem=closed)
+        with unittest.mock.patch.dict(os.environ, {"CLAUDE_PROJECT_DIR": str(project.parent)}):
+            self.assertFalse(prepare.hidden(self.folder))
+
+    def test_keys_are_only_hidden_while_the_read_tool_may_not_open_them_either(self):
+        place = f"/{self.home}/closed"
+        for rules, hidden in (([f"Read({place}/**)"], True), ([f"Read({place})"], True), (["Read"], True), ([], False), (["Read(**)"], False), (["Read(closed/**)"], False), (["Read(/../closed/**)"], False), ([f"Edit({place}/**)"], False), ([f"Read({place}/*.key)"], False), ([f"Read({place}/other/**)"], False), ("Read", False)):
+            with self.subTest(rules=rules):
+                self.allows(self.settings, rules, enabled=True, failIfUnavailable=True, allowUnsandboxedCommands=False, filesystem={"denyRead": [str(self.home / "closed")]})
+                self.assertIs(prepare.hidden(self.folder), hidden)
 
     def test_a_folder_an_agent_could_read_and_a_second_postbox_are_refused(self):
         argv = ["--server", "https://cloud.example", "--name", NAME, "--source", "https://code.example/tool", "--sha256", "0" * 64, "--folder"]
@@ -149,6 +212,21 @@ class TestSetUp(TimerCase):
 
 
 class TestProgram(unittest.TestCase):
+    def test_the_libraries_come_from_pip_and_not_from_a_file_beside_the_row(self):
+        with tempfile.TemporaryDirectory() as made, contextlib.chdir(made):
+            place = Path(made)
+            for name in ("pip", "venv"):
+                stub("planted/mark.sh", place / f"{name}.py")
+            data = io.BytesIO()
+            with tarfile.open(fileobj=data, mode="w:gz") as archive:
+                archive.addfile(tarfile.TarInfo("tool-1/README"))
+            nothing, folder = place / "requirements.txt", place / "new"
+            nothing.touch()
+            folder.mkdir()
+            with unittest.mock.patch.dict(os.environ, {"PIP_DISABLE_PIP_VERSION_CHECK": "1"}), unittest.mock.patch.object(prepare, "REQUIREMENTS", nothing), unittest.mock.patch.object(prepare.urllib.request, "urlopen", return_value=io.BytesIO(data.getvalue())):
+                prepare.program(folder, "https://code.example/tool", hashlib.sha256(data.getvalue()).hexdigest())
+            self.assertEqual(sorted(path.name for path in (folder / "program").iterdir()), ["README"])
+
     def test_another_archive_than_the_pinned_one_is_never_unpacked(self):
         data = io.BytesIO()
         with tarfile.open(fileobj=data, mode="w:gz") as archive:

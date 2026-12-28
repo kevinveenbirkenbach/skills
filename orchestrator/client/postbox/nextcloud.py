@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import http.client
 import json
 import re
 import secrets
+import sys
 import time
 import urllib.error
 import urllib.parse
@@ -20,6 +22,7 @@ SECONDS = 60
 GRANT_SECONDS = 1200
 PAUSE = 3
 MOST = 1 << 20
+LOGIN = "/ocs/v2.php/core/apppassword"
 SHARES = "/ocs/v2.php/apps/files_sharing/api/v1/shares"
 HREF = re.compile(r"<(?:\w+:)?href>([^<]+)<")
 OPEN = "anonymous:"
@@ -71,7 +74,10 @@ def form(**fields: str) -> bytes:
 
 
 def wanted(good: tuple[int, ...], call: Call, what: str) -> str:
-    status, body = asked(call)
+    try:
+        status, body = asked(call)
+    except Refused as error:
+        raise Refused(f"{error}, after {what}") from None
     if status not in good:
         raise Refused(f"the server answered {status} to {what}")
     return body
@@ -150,16 +156,36 @@ def emptied(folder: str, login: str) -> None:
         wanted((204,), Call("DELETE", f"{folder}/{name}", login, b""), "the wish to delete a probe")
 
 
+def undone(call: Call, what: str) -> None:
+    """Takes back what a set-up that failed made, or names what stays."""
+    try:
+        wanted((200, 204, 404), call, "")
+    except Refused:
+        print(f"postbox: {what} is still on the server; check it there and remove it", file=sys.stderr)
+
+
+def removed(folder: str, login: str) -> None:
+    undone(Call("DELETE", folder, login, b""), f"the new folder {folder.rpartition('/')[2]} with its links")
+
+
+def signed_out(server: str, login: str) -> None:
+    undone(Call("DELETE", f"{server}{LOGIN}", login, b""), "the password of this program, Sealed postbox,")
+
+
 def made(server: str, login: str, name: str) -> dict[str, str]:
     """Returns:
-        {address, adds, reads} of the new folder name.
+        {address, adds, reads} of the new folder name, which goes again when
+        a link fails.
 
     Raises:
         Refused: the folder is there already, or a link fails its proof.
     """
     folder = f"{server}/remote.php/dav/files/{urllib.parse.quote(login.partition(':')[0])}/{name}"
     wanted((201,), Call("MKCOL", folder, login, b""), f"the wish for a new folder {name}; is it there already? Then give another name with --name")
-    adds, reads = linked(server, login, name, ADDS), linked(server, login, name, READS)
-    proven(adds, reads)
-    emptied(folder, login)
+    with contextlib.ExitStack() as undo:
+        undo.callback(removed, folder, login)
+        adds, reads = linked(server, login, name, ADDS), linked(server, login, name, READS)
+        proven(adds, reads)
+        emptied(folder, login)
+        undo.pop_all()
     return {"address": folder, "adds": adds, "reads": reads}

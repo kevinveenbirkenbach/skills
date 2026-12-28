@@ -96,10 +96,15 @@ class TestCloudBoard(unittest.TestCase):
             with self.subTest(words=words):
                 self.assertEqual(self.board("share", {"label": "account-3", "use": held, "by": by}, NOW), words)
 
+    def test_the_board_stays_open_for_a_postbox_without_agents_or_rules(self):
+        empty = {"lanes": [], "rules": None, "postbox": None}
+        cases = (empty, {**empty, "lanes": None}, {**empty, "postbox": {"at": None, "error": "it failed", "agents": []}}, {**empty, "rules": {"gaps": []}}, {**empty, "lanes": [listed("a")]})
+        self.assertEqual([self.board("isBare", data) for data in cases], [True, True, False, False, False])
+
     def test_the_postbox_names_how_far_each_agent_is_and_what_went_wrong(self):
         agents = [{"topic": "a", "joined": False, "sent": False}, {"topic": "b", "joined": True, "sent": False}, {"topic": "c", "joined": True, "sent": True}, {"topic": "d", "joined": True, "sent": True}]
         for postbox, told in (
-            ({"at": NOW - 120, "error": "", "agents": agents}, {"words": "sealed postbox · not joined yet: a · waits for its order: b · has its order: c, d · looked 2 min ago", "failed": False}),
+            ({"at": NOW - 120, "error": "", "agents": agents}, {"words": "sealed postbox · not joined yet: a · waits for its order: b · order sent: c, d · looked 2 min ago", "failed": False}),
             ({"at": None, "error": "the server answered 503", "agents": []}, {"words": "sealed postbox · nobody invited · never looked · the server answered 503", "failed": True}), (None, None),
         ):
             with self.subTest(told=told):

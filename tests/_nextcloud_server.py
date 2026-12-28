@@ -37,9 +37,15 @@ class Handler(BaseHTTPRequestHandler):
             return self.store(name, body, state.links[token])
         if self.headers["Authorization"] != LOGIN:
             return self.reply(401, b"")
+        if self.command == "DELETE" and path == "/ocs/v2.php/core/apppassword":
+            state.signed_out = True
+            return self.reply(200, b"{}")
         if path.startswith("/ocs/"):
             return self.share(path, dict(urllib.parse.parse_qsl(body.decode())))
-        return self.store(path.removeprefix(f"/remote.php/dav/files/{USER}/").partition("/")[2], body, READS | CHANGES | ADDS | DELETES)
+        name = path.removeprefix(f"/remote.php/dav/files/{USER}/").partition("/")[2]
+        if self.command == "DELETE" and not name:
+            return self.clear()
+        return self.store(name, body, READS | CHANGES | ADDS | DELETES)
 
     do_GET = do_PUT = do_POST = do_DELETE = do_PROPFIND = do_MKCOL = handle_method
 
@@ -84,6 +90,10 @@ class Handler(BaseHTTPRequestHandler):
         rows = "".join(f"<d:href>/x/{urllib.parse.quote(one)}</d:href>" for one in ("", *self.server.files))
         return self.reply(207, rows.encode())
 
+    def clear(self):
+        self.server.links, self.server.files, self.server.folders = {}, {}, 0
+        return self.reply(204, b"")
+
     def on_get(self, name):
         return self.reply(200, self.server.files[name])
 
@@ -95,10 +105,11 @@ class Handler(BaseHTTPRequestHandler):
 def started() -> ThreadingHTTPServer:
     """Returns:
         A running server; links holds the rights of each token, extra rights
-        it gives secretly, listens whether it heeds the rights of a new link.
+        it gives secretly, listens whether it heeds the rights of a new link,
+        signed_out whether the login was given back.
     """
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     server.named = f"http://127.0.0.1:{server.server_port}"
-    server.links, server.files, server.folders, server.asked, server.extra, server.listens = {}, {}, 0, 0, 0, True
+    server.links, server.files, server.folders, server.asked, server.extra, server.listens, server.signed_out = {}, {}, 0, 0, 0, True, False
     threading.Thread(target=server.serve_forever, daemon=True).start()
     return server

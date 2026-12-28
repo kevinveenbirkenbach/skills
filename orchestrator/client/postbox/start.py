@@ -26,10 +26,10 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import cloudunpack
 from postbox import box
 
 LIVES = "14d"
-MOST = 64 << 20
 GUIDE = """Your order and your results travel over a sealed postbox, not over GitHub. The key you make stays on this machine.
 1. python3 -m venv ~/post-tool && ~/post-tool/bin/pip install 'dosentelefon @ {source}'
 2. Save the last line of this text as ~/invitation.json, then: ~/post-tool/bin/dosentelefon join ~/invitation.json --folder ~/post --seconds 900. Exit code 3 means that the laptop has not answered yet: call it again.
@@ -52,8 +52,8 @@ def pinned(folder: Path, topic: str, digest: str) -> bytes:
     with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW), "rb") as file:
         if not stat.S_ISREG(os.fstat(file.fileno()).st_mode):
             raise Refused(f"{path} is no plain file")
-        data = file.read(MOST + 1)
-    if len(data) > MOST or hashlib.sha256(data).hexdigest() != digest:
+        data = file.read(box.PARCEL_BYTES + 1)
+    if len(data) > box.PARCEL_BYTES or hashlib.sha256(data).hexdigest() != digest:
         raise Refused(f"{path} is not the pinned order of at most 64 MiB")
     return data
 
@@ -81,7 +81,13 @@ def invited(held: box.Box, topic: str, data: bytes, now: float) -> str:
 
 
 def orders_of(words: list[str]) -> dict[str, str]:
-    return dict(word.split("=", 1) for word in words)
+    """Raises:
+        Refused: a topic is no plain name, so it could lead out of its folder.
+    """
+    found = dict(word.split("=", 1) for word in words)
+    if not all(cloudunpack.TOPIC.fullmatch(topic) for topic in found):
+        raise Refused("a topic of --order is no plain name")
+    return found
 
 
 def main(argv: list[str]) -> int:

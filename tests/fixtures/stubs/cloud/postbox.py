@@ -77,7 +77,7 @@ def handle():
     code = NOTHING_NEW
     for path in sorted((POST / "incoming").glob("*.json")):
         done = subprocess.run([sys.argv[-1]], input=path.read_bytes(), check=False)
-        if done.returncode:
+        if done.returncode or (json.loads(path.read_bytes())["kind"] == "parcel" and not (POST / f"{path.stem}.taken").exists()):
             return REFUSED
         path.unlink()
         print(f"dosentelefon: read of message {path.stem} is done", file=sys.stderr)
@@ -87,6 +87,11 @@ def handle():
 
 def take():
     shutil.copyfile(POST / "incoming" / f"{sys.argv[5]}.zip", sys.argv[6])
+    return confirm()
+
+
+def confirm():
+    (POST / f"{sys.argv[5]}.taken").touch()
     return DONE
 
 

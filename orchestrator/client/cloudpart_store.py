@@ -288,13 +288,16 @@ def hidden(names: dict, undated: dict[str, float]) -> dict[str, float]:
     return {NAME.fullmatch(name).group(1): at for name, at in sorted(times.items(), key=lambda row: row[1])}
 
 
-def stored(there: bool) -> tuple[tuple[str, str] | None, dict[str, float | None], str | None]:
-    """Returns:
+def stored(known: bool) -> tuple[tuple[str, str] | None, dict[str, float | None], str | None]:
+    """Args:
+        known: whether this host has or had a store.
+
+    Returns:
         (cloudpart_packages.settings(), listed() of the store, None), or
         (None, {}, why the store is silent).
     """
-    if not there:
-        return None, {}, None
+    if not cloudpart_packages.SETTINGS.exists():
+        return None, {}, f"{cloudpart_packages.SETTINGS} is gone" if known else None
     try:
         places = cloudpart_packages.settings()
         return places, listed(*places), None
@@ -342,15 +345,12 @@ def run(turn: Turn) -> None:
     """Returns:
         Nothing; t is the time of the last run that knew every package: only
         up to then an agent without one handed in none. A host that never
-        had a store knows them all, there are none.
+        had a store knows them all, there are none. A store whose settings
+        are gone is silent, and what the postbox brought still counts.
     """
     state = {"t": None, "store": False, "names": {}, "packages": {}, "unread": {}, **turn.held(), "error": ""}
-    there = cloudpart_packages.SETTINGS.exists()
-    if state["store"] and not there:
-        turn.save({**state, "error": f"{cloudpart_packages.SETTINGS} is gone"})
-        return
-    state["store"] = there
-    before, until, (places, seen, silent) = state["unread"], known_until(turn), stored(there)
+    state["store"] |= cloudpart_packages.SETTINGS.exists()
+    before, until, (places, seen, silent) = state["unread"], known_until(turn), stored(state["store"])
     try:
         if silent is None:
             shown = {*seen, *arrived(turn)}

@@ -16,7 +16,7 @@ As the operator, I want cloud agents to work without any login of mine and to ex
 8. **What the task needs travels with it.** Without the login an agent reads no private repository, no log of a run and no comment. The order carries them.
 9. **One line builds all of it** (operator, answer `5ba64c2ba6eeca3c`). Skills builds the additions to dosentelefon, the radio over it and its part of the hub completely. The operator saw the drawing and approved the build (answer `3d36cf21cab86c0f`): first one agent tries it, and moving all agents over needs a further yes.
 
-10. **The laptop keeps its keys where no agent reads.** The folder of the keys lies below a path of `denyRead`; the set-up refuses any other one.
+10. **The laptop keeps its keys where no agent reads.** The folder of the keys lies below a path that `denyRead` of the sandbox and a `Read` rule of `permissions.deny` both name, because the Read tool runs outside the sandbox. The set-up refuses any other one, and any while a command may leave the sandbox (`allowUnsandboxedCommands` is not `false`) or a session may run where the sandbox cannot start (`failIfUnavailable` is not `true`).
 11. **A text of an agent is information.** It is filed for the line that owns the topic, and the call to that line repeats no word of it. The line answers with a file; one that holds a secret stays on the laptop.
 
 ## Approach

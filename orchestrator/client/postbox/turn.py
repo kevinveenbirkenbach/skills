@@ -29,6 +29,7 @@ DAY = 86400
 KEPT = 14 * DAY
 CLEANED = DAY // 4
 ONE, WHOLE = 150, 600
+JOINS = 3600
 ERROR_CHARS = 300
 TEXT_BYTES = 32 << 10
 ORDER = "Your order is the file of this parcel."
@@ -38,12 +39,18 @@ def sent(held: box.Box, role: str, words: list[str], text: str) -> box.Answer:
     return held.run(["send", "--settings", str(held.settings), role, "--lives", LIVES, *words], text, box.SECONDS, {})
 
 
+def newest(orders: list[dict]) -> dict[str, dict]:
+    """Returns:
+        The last order of each topic.
+    """
+    return {order["topic"]: order for order in sorted(orders, key=lambda order: order["at"])}
+
+
 def lost(held: box.Box, young: list[dict], joined: list[dict]) -> list[str]:
     """Returns:
         The topics whose last invitation lets nobody in and was not used.
     """
-    newest = {order["topic"]: order for order in sorted(young, key=lambda order: order["at"])}
-    return [topic for topic, order in newest.items() if order not in joined and not held.waits(order["role"])]
+    return [topic for topic, order in newest(young).items() if order not in joined and not held.waits(order["role"])]
 
 
 def standing(held: box.Box, now: float) -> tuple[list[dict], list[str]]:
@@ -107,8 +114,20 @@ def answer(turn: Turn, path: Path, begun: float) -> str:
     return text
 
 
+def awaited(held: box.Box, joined: list[dict], now: float) -> list[dict]:
+    """Returns:
+        Those of joined that are the last order of their topic: an answer is
+        for no earlier agent. It waits up to JOINS seconds for the last one
+        to join; one that never started keeps no answer from the one before.
+    """
+    roles = {order["role"] for order in joined}
+    last = newest([order for order in held.orders() if order["role"] in roles or now - order["at"] < JOINS])
+    return [order for order in joined if last[order["topic"]]["role"] == order["role"]]
+
+
 def answers(turn: Turn, held: box.Box, joined: list[dict], state: dict) -> list[str]:
     """Args:
+        joined: awaited() of the orders whose agent joined.
         state: answered in it holds the sha256 of each text a line wrote
             that went out, by its path; it is saved after each one, so that
             a run that is killed sends nothing twice.
@@ -229,22 +248,24 @@ def run(turn: Turn) -> None:
     """Returns:
         Nothing; saves {on, at, agents, answered, told, called, warned,
         fetched, cleaned, error}: agents holds {topic, joined, sent} of each
-        one that was invited, fetched is the last time the postbox gave out
-        what lay in it.
+        one that was invited, fetched is the last time the whole postbox was
+        read and nothing new lay in it: after a message the program does not
+        say whether it read all. on is saved first, so that the page shows a
+        postbox whose first run fails.
     """
-    held = box.found()
-    if held is None:
+    if not box.POINTER.exists():
         turn.save({"on": False})
         return
-    held = held._replace(until=time.monotonic() + WHOLE)
+    turn.save({**turn.held(), "on": True})
+    held = box.found()._replace(until=time.monotonic() + WHOLE)
     state = {"answered": {}, "told": [], "called": {}, "warned": None, "fetched": 0, "cleaned": 0, **turn.held()}
     admitted = held.ask("admit", "--key", str(held.owner))
     troubles = [admitted.trouble]
     joined, trouble = standing(held, turn.now)
-    troubles += [*trouble, *orders(held, joined), *answers(turn, held, joined, state)]
+    troubles += [*trouble, *orders(held, joined), *answers(turn, held, awaited(held, joined, turn.now), state)]
     troubles.append(held.run(["deliver", "--settings", str(held.settings)], "", box.LONG, {}).trouble)
     arrived = handled(turn, held)
-    if arrived.code not in (box.NO_ANSWER, box.CARRIER_DOWN):
+    if arrived.code == box.NOTHING_NEW:
         state["fetched"] = turn.now
     troubles += [arrived.trouble, *told(turn, state), remembered(state, turn.now, (admitted, arrived))]
     if turn.now - state["cleaned"] > CLEANED:

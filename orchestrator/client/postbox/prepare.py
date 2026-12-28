@@ -2,14 +2,15 @@
 """
 Args:
     --server URL: the Nextcloud, 29 or newer, as https://cloud.example.
-    --folder DIR: a new folder for the keys, below a path that denyRead of
-        ~/.claude/settings.json hides from every agent.
+    --folder DIR: a new folder for the keys, below a path that the settings of
+        Claude Code hide from every agent, by denyRead of the sandbox and by
+        a Read rule of permissions.deny.
     --name NAME: the new folder on the server.
     --source URL, --sha256 HEX: the archive of dosentelefon and its checksum.
 
 Returns:
     0 the postbox works and each link was proven, 1 it was not set up and
-    this host stays as it was, 2 usage error. The operator runs it once, by
+    what it made is gone again or named, 2 usage error. The operator runs it once, by
     a row: it shows an address to sign in at with the account the postbox
     belongs to, best one of its own with a small quota.
 """
@@ -17,6 +18,7 @@ Returns:
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import http.client
 import io
@@ -24,17 +26,22 @@ import json
 import math
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tarfile
+import tempfile
 import time
 import urllib.request
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import sandbox_paths
 from postbox import box, nextcloud
 
-SETTINGS = Path.home() / ".claude" / "settings.json"
+DENIED = ("sandbox", "filesystem", "denyRead")
+RULES = ("permissions", "deny")
+FIXED = re.compile(r"\s*Read(?:\((?://|~/).*\))?\s*")
 REQUIREMENTS = Path(__file__).with_name("requirements.txt")
 SERVER = re.compile(r"https://[A-Za-z0-9.-]+(?::[0-9]+)?(?:/[A-Za-z0-9._/-]*[A-Za-z0-9])?")
 NAME = re.compile(r"[a-z0-9-]{1,40}")
@@ -60,16 +67,69 @@ ends = {ends}
 """
 
 
+def settings() -> list[tuple[dict, Path]]:
+    """Returns:
+        Each settings file of this host and of its user, with the folder its
+        relative paths start from; one of a project counts for that project
+        alone.
+
+    Raises:
+        sandbox_paths.Unreadable: as sandbox_paths.settings_data().
+    """
+    read = [(sandbox_paths.settings_data(file), scope) for file, scope in sandbox_paths.settings_files(Path.home()) if scope == sandbox_paths.MANAGED or file.parent == scope]
+    return [(data, scope) for data, scope in read if isinstance(data, dict)]
+
+
+def reopens(sandbox: dict) -> bool:
+    """Returns:
+        Whether the settings let a command out of the sandbox or open a path
+        again that denyRead closes.
+    """
+    files = sandbox.get("filesystem")
+    return bool(sandbox.get("excludedCommands")) or bool(isinstance(files, dict) and files.get("allowRead"))
+
+
+def agreed(found: list[dict], key: str, wanted: bool) -> bool:
+    """Returns:
+        Whether one of the settings sets key to wanted and none to another
+        value; a key that nobody sets is not agreed.
+    """
+    said = [sandbox[key] for sandbox in found if key in sandbox]
+    return bool(said) and all(value is wanted for value in said)
+
+
+def closed(found: list[dict]) -> bool:
+    """Returns:
+        Whether the settings turn the sandbox on, stop a session where it
+        cannot start, let no command out of it and open nothing again.
+    """
+    return agreed(found, "enabled", True) and agreed(found, "failIfUnavailable", True) and agreed(found, "allowUnsandboxedCommands", False) and not any(map(reopens, found))
+
+
+def covered(folder: Path, entries: list[tuple[str, Path]]) -> bool:
+    """Returns:
+        Whether an entry without a pattern names what lies beside folder, and
+        so folder too.
+    """
+    roots = [root for entry, scope in entries if not sandbox_paths.GLOB.search(entry) for root in sandbox_paths.resolved(entry, scope)]
+    return sandbox_paths.denied(str(folder.parent.resolve()), roots)
+
+
 def hidden(folder: Path) -> bool:
     """Returns:
-        Whether an entry of denyRead keeps the agents from reading what
-        lies beside folder, and so folder too.
+        Whether the agents can read folder neither by a command, which the
+        closed sandbox and its denyRead stop, nor by their Read tool, which
+        runs outside the sandbox and heeds only a Read rule of
+        permissions.deny; a relative rule moves with the folder of the
+        session and so proves nothing.
     """
     try:
-        entries = json.loads(SETTINGS.read_text(encoding="utf-8"))["sandbox"]["filesystem"]["denyRead"]
-    except (OSError, ValueError, KeyError, TypeError):
+        found = settings()
+        commands = [(entry, scope) for data, scope in found for entry in sandbox_paths.strings_at(data, DENIED)]
+        tools = [(entry.removesuffix("/**"), scope) for data, scope in found for entry in sandbox_paths.rule_paths(list(filter(FIXED.fullmatch, sandbox_paths.strings_at(data, RULES))), scope, [])]
+        return closed([data["sandbox"] for data, _ in found if isinstance(data.get("sandbox"), dict)]) and covered(folder, commands) and covered(folder, tools)
+    except sandbox_paths.Unreadable:
         return False
-    return any(folder.parent.resolve().is_relative_to(Path(entry).expanduser().resolve()) for entry in entries)
 
 
 def program(folder: Path, source: str, digest: str) -> None:
@@ -86,8 +146,8 @@ def program(folder: Path, source: str, digest: str) -> None:
         archive.extractall(folder / "archive", filter="data")
     top, = (folder / "archive").iterdir()
     top.rename(folder / "program")
-    subprocess.run([sys.executable, "-m", "venv", str(folder / "venv")], check=True)
-    subprocess.run([str(folder / "venv" / "bin" / "pip"), "install", "--quiet", "--require-hashes", "--only-binary=:all:", "-r", str(REQUIREMENTS)], check=True)
+    subprocess.run([sys.executable, "-I", "-m", "venv", str(folder / "venv")], check=True)
+    subprocess.run([str(folder / "venv" / "bin" / "python"), "-I", "-m", "pip", "install", "--quiet", "--require-hashes", "--only-binary=:all:", "-r", str(REQUIREMENTS)], check=True)
 
 
 def run(held: box.Box, *words: str) -> str:
@@ -117,18 +177,25 @@ def shown(address: str) -> None:
 
 
 def made(args: argparse.Namespace) -> None:
-    """Builds everything in a folder beside its place and moves it there at the end."""
-    staged = args.folder.with_name(f"{args.folder.name}.new")
-    shutil.rmtree(staged, ignore_errors=True)
-    staged.mkdir(mode=0o700, parents=True)
-    try:
+    """Args:
+        args: folder gets everything at once at the end; a step that fails
+            takes back the ones before it, here and on the server.
+    """
+    args.folder.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    with contextlib.ExitStack() as undo:
+        staged = Path(tempfile.mkdtemp(prefix=f".{args.folder.name}.", dir=args.folder.parent))
+        undo.callback(shutil.rmtree, staged, ignore_errors=True)
         program(staged, args.source, args.sha256)
         login = ":".join(nextcloud.granted(args.server, shown))
-        keyed(box.Box(staged, math.inf), nextcloud.made(args.server, login, args.name), login, f"{args.source}#sha256={args.sha256}")
+        undo.callback(nextcloud.signed_out, args.server, login)
+        place = nextcloud.made(args.server, login, args.name)
+        undo.callback(nextcloud.removed, place["address"], login)
+        keyed(box.Box(staged, math.inf), place, login, f"{args.source}#sha256={args.sha256}")
         staged.rename(args.folder)
-    finally:
-        shutil.rmtree(staged, ignore_errors=True)
-    box.replaced(box.POINTER, json.dumps({"folder": str(args.folder)}))
+        undo.callback(shutil.rmtree, args.folder, ignore_errors=True)
+        undo.callback(box.POINTER.unlink, missing_ok=True)
+        box.replaced(box.POINTER, json.dumps({"folder": str(args.folder)}))
+        undo.pop_all()
 
 
 def main(argv: list[str]) -> int:
@@ -142,9 +209,10 @@ def main(argv: list[str]) -> int:
     if not SERVER.fullmatch(args.server) or not NAME.fullmatch(args.name) or not args.source.startswith("https://"):
         parser.error("--server and --source need https://, --name only a-z, 0-9 and -")
     if not args.folder.is_absolute() or not hidden(args.folder):
-        parser.error(f"--folder must lie below a path in denyRead of {SETTINGS}, or an agent could read the keys")
+        parser.error("--folder must lie below a path that sandbox.filesystem.denyRead and a Read(<path>/**) rule of permissions.deny in the Claude Code settings both name, with sandbox.enabled and failIfUnavailable true, allowUnsandboxedCommands false and neither allowRead nor excludedCommands, or an agent could read the keys")
     if args.folder.exists() or box.POINTER.exists():
         parser.error(f"this host has a postbox already; see {box.POINTER}")
+    signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
     try:
         made(args)
     except (nextcloud.Refused, OSError, ValueError, LookupError, TypeError, AttributeError, http.client.HTTPException, subprocess.CalledProcessError, tarfile.TarError) as error:

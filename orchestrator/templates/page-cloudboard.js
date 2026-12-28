@@ -75,7 +75,7 @@
       return;
     }
     const lanes = data.lanes || [];
-    const bare = !lanes.length && data.rules === null;
+    const bare = CloudBoard.isBare(data);
     const folded = stored(STORE.cloudFolded, false) === true || bare;
     dom.box.hidden = data.lanes !== null && bare;
     dom.toggle.hidden = !lanes.length;

@@ -100,10 +100,12 @@ class TestTimer(PostboxCase):
         self.said(TOPIC, "Do it.")
         self.joins()
         profile = json.dumps({"topic": TOPIC, "version": 1, "state": "ready", "norm": 2, "questions": 0})
-        name = self.comes(1, "parcel", "sha256 and size")
-        with zipfile.ZipFile(self.post / "incoming" / f"{name}.zip", "w") as package:
+        path = self.post / "incoming" / f"{1:032x}.zip"
+        with zipfile.ZipFile(path, "w") as package:
             for part, text in {"package.json": profile, "package.mac": sealed(profile, number_of(TOPIC)), "commits.patch": PATCH}.items():
                 package.writestr(part, text)
+        data = path.read_bytes()
+        self.comes(1, "parcel", f"{hashlib.sha256(data).hexdigest()} {len(data)}\n")
 
     def test_a_store_that_is_silent_holds_up_no_package_of_the_postbox(self):
         self.packed()
@@ -117,16 +119,71 @@ class TestTimer(PostboxCase):
         self.assertEqual((found["packages"][TOPIC]["version"], found["error"], found["t"]), (1, "it is down", before["t"]))
         self.assertEqual(found["unread"], {"other": 1})
 
+    def test_a_package_of_the_postbox_counts_although_the_settings_of_the_store_are_gone(self):
+        self.packed()
+        before = self.held("cloud-store.json")["t"]
+        cloudpart_packages.SETTINGS.unlink()
+        self.turn()
+        self.turn()
+        found = self.held("cloud-store.json")
+        self.assertEqual((found["packages"][TOPIC]["version"], found["t"], "is gone" in found["error"]), (1, before, True))
+
+    def test_a_package_that_comes_again_is_filed_once(self):
+        self.packed()
+        message = json.loads(next((self.post / "incoming").glob("*.json")).read_text(encoding="utf-8"))
+        out = self.home / DOOR
+        with unittest.mock.patch.object(box, "settled", side_effect=OSError("the disk is slow")), self.assertRaises(OSError):
+            arrive.filed(self.box, out, message)
+        folder = out / arrive.PACKAGES
+        for number in range(arrive.MOST_PACKAGES - 1):
+            (folder / f"{TOPIC}-20261228-{number:06}.zip").touch()
+        self.assertEqual(arrive.filed(self.box, out, message), "")
+        self.assertEqual(len(list(folder.glob("*.zip"))), arrive.MOST_PACKAGES)
+
+    def test_a_package_an_agent_sends_twice_is_filed_once_and_ends_both_messages(self):
+        self.packed()
+        incoming = self.post / "incoming"
+        message = json.loads((incoming / f"{1:032x}.json").read_text(encoding="utf-8"))
+        self.turn()
+        self.comes(2, "parcel", message["text"])
+        self.turn()
+        self.assertEqual((list(incoming.glob("*.json")), len(list((self.home / DOOR / arrive.PACKAGES).glob("*.zip")))), ([], 1))
+
+    def test_a_package_counts_from_when_its_agent_wrote_it(self):
+        order = {"at": 100}
+        for written, counts in ((150, 150), (50, 100), (900, 200)):
+            with self.subTest(written=written):
+                self.assertEqual(arrive.handed_in(order, {"time": written}, 200), counts)
+
+    def test_a_late_package_of_an_earlier_agent_finishes_nothing_of_the_next_one(self):
+        self.packed()
+        path = next((self.post / "incoming").glob("*.json"))
+        message = json.loads(path.read_text(encoding="utf-8"))
+        begun = time.time() - 1000
+        self.box.keep({**self.box.orders()[0], "at": begun})
+        path.write_text(json.dumps({**message, "time": int(begun) + 100}), encoding="utf-8")
+        self.turn()
+        self.turn()
+        at = self.held("cloud-store.json")["packages"][TOPIC]["at"]
+        self.assertEqual((int(at), cloudagents.handed_in({"start": begun + 500}, at)), (int(begun) + 100, False))
+
+    def test_a_first_run_that_fails_is_shown(self):
+        with unittest.mock.patch.object(turn, "standing", side_effect=OSError("the list is gone")):
+            self.turn()
+        shown = cloudagents.postbox_in(self.home / DOOR)
+        self.assertEqual((shown["at"], shown["agents"], "the list is gone" in shown["error"]), (None, [], True))
+
     def test_nobody_counts_as_silent_while_the_postbox_gives_nothing_out(self):
         cloudpart_packages.SETTINGS.unlink()
         store = self.home / DOOR / "cloud-store.json"
         store.write_text(json.dumps({**json.loads(store.read_text(encoding="utf-8")), "store": False}), encoding="utf-8")
         self.joins()
         fetched = self.held(turn.FILE)["fetched"]
-        with unittest.mock.patch.object(turn, "handled", return_value=box.Answer(box.CARRIER_DOWN, "", "")):
-            self.turn()
-            self.turn()
-        self.assertEqual((self.held(turn.FILE)["fetched"], self.held("cloud-store.json")["t"]), (fetched, fetched))
+        for code in (box.CARRIER_DOWN, box.DONE):
+            with self.subTest(code=code), unittest.mock.patch.object(turn, "handled", return_value=box.Answer(code, "", "")):
+                self.turn()
+                self.turn()
+                self.assertEqual((self.held(turn.FILE)["fetched"], self.held("cloud-store.json")["t"]), (fetched, fetched))
 
     def test_what_a_killed_run_left_of_a_package_goes(self):
         self.joins()
@@ -171,6 +228,21 @@ class TestTimer(PostboxCase):
         self.joins()
         self.assertEqual([row["kind"] for row in self.sent()], ["parcel"])
 
+    def test_an_answer_goes_only_to_the_last_agent_of_its_topic(self):
+        self.joins()
+        first, role = self.box.orders()[0], "rfedcba9876543210"
+        (self.box.folder / "orders" / f"{role}.zip").write_bytes(b"the order")
+        self.box.keep({**first, "role": role, "at": first["at"] + 1, "sent": False})
+        (self.box.folder / "host" / "invited" / role).touch()
+        path = self.writes("first.txt", "Take the second way.")
+        os.utime(path, (first["at"] + 2,) * 2)
+        self.turn()
+        self.assertEqual([row["role"] for row in self.sent() if row["kind"] == "message"], [])
+        self.assertEqual([one["role"] for one in turn.awaited(self.box, [first], first["at"] + turn.JOINS + 2)], [ROLE])
+        (self.post / "asking" / role).touch()
+        self.turn()
+        self.assertEqual([row["role"] for row in self.sent() if row["kind"] == "message"], [role])
+
     def test_a_run_that_is_killed_sends_no_answer_twice(self):
         self.joins()
         self.writes("first.txt", "Take the second way.")
@@ -200,6 +272,10 @@ class TestTimer(PostboxCase):
         self.turn()
         self.assertEqual((len(list((self.post / "incoming").iterdir())), len(list((texts / TOPIC).iterdir()))), (1, arrive.MOST_TEXTS))
         self.assertEqual([arrive.full(packages, topic, arrive.PARCEL) for topic in (TOPIC, "fix")], [True, False])
+        with (packages / "fix-20261228-000001.zip").open("wb") as file:
+            for room, no_room in ((box.PARCEL_BYTES, False), (box.PARCEL_BYTES - 1, True)):
+                file.truncate(arrive.MOST_BYTES - room)
+                self.assertIs(arrive.full(packages, "fix", arrive.PARCEL), no_room)
 
     def test_a_line_is_called_a_few_times_a_day_at_most(self):
         self.joins()
@@ -257,8 +333,10 @@ class TestTimer(PostboxCase):
         self.joins()
         self.comes(1, "message", "hello")
         (self.box.folder / "orders" / f"{ROLE}.json").unlink()
+        fetched = self.held(turn.FILE)["fetched"]
         self.turn()
         self.assertEqual((len(list((self.post / "incoming").iterdir())), "handle" in self.held(turn.FILE)["error"]), (1, True))
+        self.assertEqual(self.held(turn.FILE)["fetched"], fetched)
 
     def test_a_server_that_does_not_answer_is_named_and_stops_nothing(self):
         (self.post / "down").touch()
@@ -294,9 +372,12 @@ class TestStart(PostboxCase):
         self.digest = hashlib.sha256(b"the sealed order").hexdigest()
 
     def run_row(self, digest: str) -> subprocess.CompletedProcess:
+        return self.run_topic(TOPIC, digest)
+
+    def run_topic(self, topic: str, digest: str) -> subprocess.CompletedProcess:
         plan = self.home / "round.json"
-        plan.write_text(json.dumps({"folder": str(self.folder), "account": "account-1", "lanes": [self.said(TOPIC, "Do it.")]}), encoding="utf-8")
-        argv = [sys.executable, str(START), str(plan), "--claude", str(self.claude), "--rounds", str(ROUNDS), "--order", f"{TOPIC}={digest}"]
+        plan.write_text(json.dumps({"folder": str(self.folder), "account": "account-1", "lanes": [{**self.said(TOPIC, "Do it."), "topic": topic}]}), encoding="utf-8")
+        argv = [sys.executable, str(START), str(plan), "--claude", str(self.claude), "--rounds", str(ROUNDS), "--order", f"{topic}={digest}"]
         return subprocess.run(argv, capture_output=True, text=True, check=False, stdin=subprocess.DEVNULL, timeout=60)
 
     def texts(self) -> list[str]:
@@ -328,6 +409,11 @@ class TestStart(PostboxCase):
         path.unlink()
         os.mkfifo(path)
         self.assertEqual((self.run_row(self.digest).returncode, self.box.orders()), (2, []))
+
+    def test_a_topic_that_leads_out_of_its_folder_invites_nobody(self):
+        (self.folder.parent / "escape.zip").write_bytes(b"the sealed order")
+        done = self.run_topic("../escape", self.digest)
+        self.assertEqual((done.returncode, self.box.orders(), "no plain name" in done.stderr), (2, [], True))
 
     def test_an_order_that_is_not_the_pinned_one_invites_and_starts_nobody(self):
         done = self.run_row("0" * 64)
