@@ -48,6 +48,10 @@ class TestPageWaits(unittest.TestCase):
         told = self.page("restAfterAFade")
         self.assertEqual(told["order"], ["faded", "scrolled", "rest"])
 
+    def test_rest_ends_although_firefox_never_says_that_a_replaced_transition_finished(self):
+        told = self.page("restAfterAReplacedFade")
+        self.assertEqual((told["found"], told["late"]), (True, []))
+
     def test_rest_does_not_wait_for_the_clocks_of_the_page(self):
         told = self.page("restBesideAClock")
         self.assertEqual((told["found"], told["order"]), ([True, True], []))

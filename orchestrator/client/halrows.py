@@ -147,14 +147,18 @@ def epoch_day(value: object) -> str:
     return value if isinstance(value, str) and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value) else ""
 
 
+def named(raw: dict) -> bool:
+    return whole(raw.get("id")) is not None and isinstance(raw.get("name"), str)
+
+
 def status(raw: dict) -> dict | None:
-    if whole(raw.get("id")) is None or not isinstance(raw.get("name"), str):
+    if not named(raw):
         return None
     return {"id": raw["id"], "name": text(raw["name"]), "closed": raw.get("isClosed") is True, "default": raw.get("isDefault") is True, "position": number(raw.get("position"))}
 
 
 def project(raw: dict) -> dict | None:
-    if whole(raw.get("id")) is None or not isinstance(raw.get("name"), str):
+    if not named(raw):
         return None
     return {"id": raw["id"], "identifier": text(raw.get("identifier")), "name": text(raw["name"])}
 
@@ -184,7 +188,7 @@ def query_id(widget: object) -> int | None:
 
 
 def version(raw: dict, project_id: int, base: str) -> dict | None:
-    if whole(raw.get("id")) is None or not isinstance(raw.get("name"), str):
+    if not named(raw):
         return None
     state = raw.get("status") if raw.get("status") in VERSION_STATES else "open"
     return {"id": raw["id"], "name": text(raw["name"]), "project": project_id, "start": epoch_day(raw.get("startDate")), "due": epoch_day(raw.get("endDate")), "status": state, "url": f"{base}/versions/{raw['id']}"}
@@ -194,7 +198,7 @@ def user(raw: dict) -> dict | None:
     """Returns:
         {id, name, login} of a user principal; never an email.
     """
-    if whole(raw.get("id")) is None or not isinstance(raw.get("name"), str) or ("_type" in raw and raw["_type"] != "User"):
+    if not named(raw) or ("_type" in raw and raw["_type"] != "User"):
         return None
     return {"id": raw["id"], "name": text(raw["name"]), "login": text(raw.get("login"))}
 

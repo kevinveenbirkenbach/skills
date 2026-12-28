@@ -154,7 +154,7 @@ export function pageWaits() {
   const owed = () => [
     ...open,
     ...(document.readyState === "complete" ? [] : [{label: () => "the page itself", done: heard(window, ["load"])}]),
-    ...document.getAnimations().filter((motion) => motion.playState === "running" && leftOf(motion) <= SHORT_MS).map((motion) => ({label: () => nameOf(motion), done: motion.finished.catch(() => null)})),
+    ...document.getAnimations().filter((motion) => motion.playState === "running" && leftOf(motion) <= SHORT_MS).map((motion) => ({label: () => nameOf(motion), done: Promise.race([motion.finished.catch(() => null), sleep(leftOf(motion))])})),
     ...[...document.scripts].filter((node) => node.src && !loaded.has(node)).map((node) => ({label: () => pathOf(node.src), done: heard(node, ["load", "error"])})),
   ];
 

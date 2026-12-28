@@ -74,6 +74,11 @@ const cases = {
     await rest();
     order.push("rest");
   },
+  async restAfterAReplacedFade() {
+    motions.push({playState: "running", playbackRate: 1, currentTime: 0, transitionProperty: "color", effect: {target: null, getComputedTiming: () => ({endTime: 200})}, finished: new Promise(() => null)});
+    setTimeout(() => motions.pop(), 100);
+    return restWithin(1500);
+  },
   async restBesideAClock() {
     const tick = () => window.setTimeout(tick, 200);
     tick();

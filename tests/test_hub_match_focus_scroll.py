@@ -140,7 +140,7 @@ out.listeners.push(live());
 run("focusEnd()");
 out.listeners.push(live(), stack.listeners.length);
 
-const settled = (hand) => {
+const settled = (hand, quiet) => {
   run("focusStart(card, dom)");
   Object.assign(sandbox.matchView, {handAt: -Infinity});
   log.length = 0;
@@ -153,6 +153,9 @@ const settled = (hand) => {
   if (hand) {
     body.scrollTop = 400;
   }
+  for (let frame = 0; frame < quiet; frame += 1) {
+    flush();
+  }
   shift.by = 526;
   flush();
   flush();
@@ -160,7 +163,7 @@ const settled = (hand) => {
   run("focusEnd()");
   return [first, body.scrollTop, log.splice(0)];
 };
-out.settle = {late: settled(false), hand: settled(true)};
+out.settle = {late: settled(false, 0), later: settled(false, 2), hand: settled(true, 0)};
 
 const dots = [0, 1, 2, 3].map(() => {
   const dot = {attrs: {}, setAttribute: (name, value) => { dot.attrs[name] = value; }, removeAttribute: (name) => { delete dot.attrs[name]; }};
@@ -336,7 +339,7 @@ class TestFocusScroll(unittest.TestCase):
         self.assertEqual(found["listeners"][3:], [2, 1, 4])
 
     def test_a_jump_places_the_head_again_when_the_files_above_it_render_taller_but_never_after_a_hand_scroll(self):
-        self.assertEqual(self.data["settle"], {"late": [180, 706, ["seen review:7"]], "hand": [180, 400, ["seen review:7"]]})
+        self.assertEqual(self.data["settle"], {"late": [180, 706, ["seen review:7"]], "later": [180, 706, ["seen review:7"]], "hand": [180, 400, ["seen review:7"]]})
 
     def test_negative_control_a_single_frame_leaves_the_head_below_the_dots_once_the_files_above_render(self):
         found = probed("        place(left - 1);\n", "")

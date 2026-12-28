@@ -2162,8 +2162,8 @@
    * In the next frame scrolls the head of the page's file, or the summary, as far up as the stream goes unless kept,
    * notes where the stream then stands (focus.placed, which focusSpy() never takes for a hand scroll) and, while the
    * page is visible, counts that file seen (focusSeen()); a frame that never comes, or comes after a redraw, counts
-   * nothing. Up to FOCUS_SETTLE_FRAMES later frames place the head again while it still moves, until a hand scroll or a newer
-   * placement. It binds no listener: focusStart() bound the one spy of this focus.
+   * nothing. Each of FOCUS_SETTLE_FRAMES later frames places the head again, as a file above can take its height some
+   * frames late, until a hand scroll or a newer placement. It binds no listener: focusStart() bound the one spy of this focus.
    */
   function focusScroll(card, body, kept) {
     const target = kept ? null : body.querySelector(`.match-focus-stream > [data-page="${matchView.focus.page}"]`);
@@ -2174,7 +2174,6 @@
       if (!body.isConnected || !focusedOn(card) || focus.placing !== placing || (focus.placed !== null && Math.abs(body.scrollTop - focus.placed) >= 1)) {
         return;
       }
-      const was = body.scrollTop;
       if (target) {
         body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top - body.querySelector(".match-dots").offsetHeight;
       }
@@ -2183,7 +2182,7 @@
       if (first && document.visibilityState === "visible") {
         focusSeen(card);
       }
-      if (left > 0 && Math.abs(body.scrollTop - was) >= 1) {
+      if (left > 0) {
         place(left - 1);
       }
     });

@@ -9,10 +9,9 @@ import subprocess
 import sys
 import tempfile
 import time
-import unittest
+import unittest.mock
 from collections.abc import Callable
 from pathlib import Path
-from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 CLEANUP = REPO_ROOT / "skills" / "kvb-org-queue-cleanup" / "scripts" / "cleanup.py"
@@ -73,7 +72,7 @@ class QueueCleanupCase(unittest.TestCase):
             (sessions / f"{sid}.json").write_text(json.dumps({"sessionId": sid, "name": name}), encoding="utf-8")
         self.kept = self.home / ".local" / "state" / "agents-council"
         self.kept.mkdir(parents=True, mode=0o700)
-        env = mock.patch.dict(os.environ, {
+        env = unittest.mock.patch.dict(os.environ, {
             "AGENTS_COUNCIL_ROOT": str(self.root), "HOME": str(self.home), "AGENTS_COUNCIL_CONFIG": str(base / "config.json"),
         })
         env.start()
@@ -83,7 +82,7 @@ class QueueCleanupCase(unittest.TestCase):
         self.last = WINDOW // self.cleanup.POLL_SECONDS - 1
         self.clock = FakeClock(float(int(time.time())), self.tick)
         for module in (self.cleanup, self.cleanup.radio):
-            patch = mock.patch.object(module, "time", self.clock)
+            patch = unittest.mock.patch.object(module, "time", self.clock)
             patch.start()
             self.addCleanup(patch.stop)
         self.actions: dict[tuple[str, int], Callable[[], object]] = {}
@@ -193,6 +192,6 @@ class QueueCleanupCase(unittest.TestCase):
             return original()
 
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(self.cleanup, "top_chair", chair_then_act), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        with unittest.mock.patch.object(self.cleanup, "top_chair", chair_then_act), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             code = self.cleanup.run_round(WINDOW, self.clock)
         return code, out.getvalue(), err.getvalue()
