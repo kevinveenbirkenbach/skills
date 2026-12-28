@@ -14,6 +14,7 @@ import cloudpart_packages
 import cloudpart_rules
 import cloudpart_store
 import cloudpart_waiting
+from postbox import turn as postbox_turn
 
 LIST = "cloud-agents.json"
 VERSION = 1
@@ -21,6 +22,7 @@ PACKAGES = "cloud-packages.json"
 PARTS = {
     "cloud-rules.json": cloudpart_rules.run, PACKAGES: cloudpart_packages.run, "cloud-full.json": cloudpart_full.run,
     cloudpart_store.STORE: cloudpart_store.run, "cloud-filled.json": cloudpart_waiting.run, "cloud-calls.json": cloudpart_calls.run,
+    postbox_turn.FILE: postbox_turn.run,
 }
 
 

@@ -7,6 +7,7 @@ import hmac
 import json
 import os
 import re
+import shutil
 import struct
 import tempfile
 import time
@@ -18,6 +19,8 @@ from typing import IO, TYPE_CHECKING
 
 import cloudpart_packages
 import cloudunpack
+from postbox.arrive import FILE as POSTBOX
+from postbox.arrive import PACKAGES
 
 if TYPE_CHECKING:
     from cloudparts import Turn
@@ -68,6 +71,13 @@ def listed(url: str, access: str) -> dict[str, float | None]:
         if changed and NAME.fullmatch(name):
             found[name] = moment(changed.group(1))
     return found
+
+
+def arrived(turn: Turn) -> dict[str, float]:
+    """Returns:
+        When each package that came over the sealed postbox arrived, by name.
+    """
+    return {path.name: path.stat().st_mtime for path in (turn.out / PACKAGES).glob("*.zip") if NAME.fullmatch(path.name)}
 
 
 def opened(package: zipfile.ZipFile, name: str) -> IO[bytes]:
@@ -187,9 +197,19 @@ def read(file: Path, topic: str, numbers: list[str]) -> tuple[dict, bytes]:
     return {"order": order, "version": profile["version"], "state": profile["state"], "finished": profile["state"] in FINISHED, "questions": questions_in(asked.decode("utf-8", "replace")), "paths": paths}, asked
 
 
-def kept(turn: Turn, places: tuple[str, str], name: str, at: float) -> dict:
+def fetched(turn: Turn, places: tuple[str, str] | None, name: str, file: Path) -> None:
+    """Puts a package that arrived(), or else one of the store, into file."""
+    if (own := turn.out / PACKAGES / name).exists():
+        shutil.copyfile(own, file)
+    elif places:
+        cloudunpack.fetch(places[0] + name, places[1], [], file)
+    else:
+        raise cloudunpack.Missing
+
+
+def kept(turn: Turn, places: tuple[str, str] | None, name: str, at: float) -> dict:
     """Args:
-        places: cloudpart_packages.settings().
+        places: cloudpart_packages.settings(), None without a store.
         at: when the store got the package.
 
     Returns:
@@ -204,7 +224,7 @@ def kept(turn: Turn, places: tuple[str, str], name: str, at: float) -> dict:
     topic, week = NAME.fullmatch(name).group(1), cloudpart_packages.week_of(turn, datetime.fromtimestamp(at, UTC))
     with tempfile.TemporaryDirectory(prefix=".load-", dir=week) as folder:
         staged = Path(folder) / name
-        cloudunpack.fetch(places[0] + name, places[1], [], staged)
+        fetched(turn, places, name, staged)
         found, asked = read(staged, topic, numbers_of(turn, topic))
         os.chmod(staged, 0o600)
         os.replace(staged, week / name)
@@ -221,9 +241,9 @@ def joined(packages: dict[str, dict], topic: str, package: dict) -> None:
         packages[topic] = package
 
 
-def taken(turn: Turn, packages: dict[str, dict], places: tuple[str, str], tried: dict) -> dict:
+def taken(turn: Turn, packages: dict[str, dict], places: tuple[str, str] | None, tried: dict) -> dict:
     """Args:
-        places: cloudpart_packages.settings().
+        places: as kept() takes them.
         tried: {name, at, tries} of a package of the store.
 
     Returns:
@@ -268,8 +288,26 @@ def hidden(names: dict, undated: dict[str, float]) -> dict[str, float]:
     return {NAME.fullmatch(name).group(1): at for name, at in sorted(times.items(), key=lambda row: row[1])}
 
 
-def loaded(turn: Turn, state: dict) -> bool:
+def stored(there: bool) -> tuple[tuple[str, str] | None, dict[str, float | None], str | None]:
+    """Returns:
+        (cloudpart_packages.settings(), listed() of the store, None), or
+        (None, {}, why the store is silent).
+    """
+    if not there:
+        return None, {}, None
+    try:
+        places = cloudpart_packages.settings()
+        return places, listed(*places), None
+    except cloudunpack.Missing:
+        return None, {}, "the store holds no such folder"
+    except (ValueError, OSError, cloudunpack.Silent) as error:
+        return None, {}, str(error)
+
+
+def loaded(turn: Turn, state: dict, places: tuple[str, str] | None, seen: dict[str, float | None]) -> bool:
     """Args:
+        places: as kept() takes them.
+        seen: listed() of the store.
         state: {names, packages, unread}, brought up to date package by package:
             names holds taken() of each one the store shows.
 
@@ -278,16 +316,26 @@ def loaded(turn: Turn, state: dict) -> bool:
         SECONDS, and the next one goes on. unread is hidden(); a package
         without a time counts as handed in now.
     """
-    begun, places = time.monotonic(), cloudpart_packages.settings()
-    shown = listed(*places)
+    begun = time.monotonic()
+    shown = {**seen, **arrived(turn)}
     found = {name: at for name, at in shown.items() if at is not None}
-    state["names"] = {name: row for name, row in state["names"].items() if name in found}
     for tried in unread(found, state["names"]):
         if time.monotonic() - begun >= SECONDS:
             break
         state["names"][tried["name"]] = taken(turn, state["packages"], places, tried)
     state["unread"] = hidden(state["names"], dict.fromkeys(shown.keys() - found.keys(), turn.now))
     return all(row["tries"] for row in unread(found, state["names"]))
+
+
+def known_until(turn: Turn) -> float:
+    """Returns:
+        When the packages of the sealed postbox were fetched last, now
+        without a postbox.
+    """
+    held = turn.read(turn.out / POSTBOX)
+    if not isinstance(held, dict) or not held.get("on"):
+        return turn.now
+    return {"fetched": 0, **held}["fetched"]
 
 
 def run(turn: Turn) -> None:
@@ -297,14 +345,21 @@ def run(turn: Turn) -> None:
         had a store knows them all, there are none.
     """
     state = {"t": None, "store": False, "names": {}, "packages": {}, "unread": {}, **turn.held(), "error": ""}
-    if not cloudpart_packages.SETTINGS.exists():
-        turn.save({**state, "error": f"{cloudpart_packages.SETTINGS} is gone"} if state["store"] else {**state, "t": turn.now})
+    there = cloudpart_packages.SETTINGS.exists()
+    if state["store"] and not there:
+        turn.save({**state, "error": f"{cloudpart_packages.SETTINGS} is gone"})
         return
-    state["store"] = True
+    state["store"] = there
+    before, until, (places, seen, silent) = state["unread"], known_until(turn), stored(there)
     try:
-        state["t"] = turn.now if loaded(turn, state) else state["t"]
-    except cloudunpack.Missing:
-        state["error"] = "the store holds no such folder"
-    except (ValueError, OSError, cloudunpack.Silent) as error:
+        if silent is None:
+            shown = {*seen, *arrived(turn)}
+            state["names"] = {name: row for name, row in state["names"].items() if name in shown}
+        everything = loaded(turn, state, places, seen)
+        if silent is not None:
+            state["unread"], state["error"] = {**before, **state["unread"]}, silent
+        elif everything and until:
+            state["t"] = until
+    except (ValueError, OSError) as error:
         state["error"] = str(error)
     turn.save(state)

@@ -476,3 +476,4 @@ skill defines the format.
 - [495 - One Planning Page With Clear Charts](495-one-planning-page-with-clear-charts.md)
 - [496 - The Board Knows Every Account](496-the-board-knows-every-account.md)
 - [497 - The Board Holds the Backlog](497-the-board-holds-the-backlog.md)
+- [498 - Cloud Agents Write Through a Sealed Postbox](498-cloud-agents-write-through-a-sealed-postbox.md)

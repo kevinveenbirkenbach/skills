@@ -12,6 +12,7 @@ RULES_FILE = "cloud-rules.json"
 STEP_FILE = "cloud-step.json"
 QUEUE_FILE = "cloud-queue.json"
 STORE_FILE = "cloud-store.json"
+POSTBOX_FILE = "cloud-postbox.json"
 CLOUD_ROUTE = "/api/cloud-agents"
 VERSION = 2
 LANES_LIMIT = 300
@@ -192,6 +193,18 @@ def rules_in(folder: Path) -> dict | None:
     return {"at": iso_epoch(data.get("at")), "error": trouble(data.get("error")), "closed": len(found) - len(gaps), "gaps": gaps}
 
 
+def postbox_in(folder: Path) -> dict | None:
+    """Returns:
+        {at, error, agents: [{topic, joined, sent}]} of the last run of the
+        sealed postbox; None on a host without one.
+    """
+    data = object_in(folder / POSTBOX_FILE)
+    if data.get("on") is not True:
+        return None
+    agents = [{"topic": topic, "joined": row.get("joined") is True, "sent": row.get("sent") is True} for row in rows(data.get("agents"), LANES_LIMIT) if (topic := formed(row.get("topic"), FORMS["topic"]))]
+    return {"at": epoch(data.get("at")), "error": trouble(data.get("error")), "agents": agents}
+
+
 def step_in(folder: Path) -> str:
     """Returns:
         How many cloud agents may run at once: one, five or all; one without
@@ -331,18 +344,18 @@ def served(folder: Path) -> dict:
             into on the host; the hub only reads it and asks GitHub nothing.
 
     Returns:
-        {t, checked, error, lanes, more, accounts, rules, step, waiting, use,
-        queue}: the epoch of
+        {t, checked, error, lanes, more, accounts, rules, postbox, step,
+        waiting, use, queue}: the epoch of
         the last list GitHub answered for and of the last run, why that run
         brought none, carded() lane_of() of at most LANES_LIMIT cloud agents, how many
-        pull requests are not listed, accounts_of(), rules_in(),
+        pull requests are not listed, accounts_of(), rules_in(), postbox_in(),
         step_in(), waiting_cards(), forecasts() and the rest of queue_in();
         lanes is None while the file is missing, unreadable or of
         another version.
     """
     queue, handed = queue_in(folder), finished_in(folder)
     tasks = {row["topic"]: row for row in queue["tasks"]}
-    around = {"rules": rules_in(folder), "step": step_in(folder), "use": queue["use"], "queue": {name: queue[name] for name in ("at", "limit", "places", "reason")}}
+    around = {"rules": rules_in(folder), "postbox": postbox_in(folder), "step": step_in(folder), "use": queue["use"], "queue": {name: queue[name] for name in ("at", "limit", "places", "reason")}}
     data = read_json(folder / CLOUD_FILE)
     if not isinstance(data, dict) or data.get("version") != VERSION or not isinstance(data.get("lanes"), list):
         return {**NEVER, **around, "waiting": waiting_cards(queue["tasks"], set())}

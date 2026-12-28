@@ -110,15 +110,19 @@
   /**
    * @param {Object} data the payload of /api/cloud-agents.
    * @returns {Object} {warnings, calm} of what holds for all cloud agents: where main is open to them or that the look at
-   * it failed; else what that look found, how many may run at once, and cloudShares().
+   * it failed, and what went wrong with the sealed postbox; else what that look found, the postbox, how many may run
+   * at once, and cloudShares().
    */
   function cloudNotes(data) {
     const {gaps, calm} = CloudBoard.rulesTold(data.rules, nowSeconds());
     const failed = Boolean(data.rules && data.rules.error);
     const looked = [cloudNote("bi-lock", calm, failed ? "warn" : null)];
+    const postbox = CloudBoard.postboxTold(data.postbox, nowSeconds());
+    const sealed = postbox ? [cloudNote("bi-mailbox", postbox.words, postbox.failed ? "warn" : null)] : [];
+    const broken = postbox !== null && postbox.failed;
     return {
-      warnings: [...gaps.map((words) => cloudNote("bi-unlock", words, "warn")), ...(failed ? looked : [])],
-      calm: [...(failed ? [] : looked), cloudNote("bi-door-open", `opening: ${CloudBoard.STEPS[data.step]}`, null), ...cloudShares(data)],
+      warnings: [...gaps.map((words) => cloudNote("bi-unlock", words, "warn")), ...(failed ? looked : []), ...(broken ? sealed : [])],
+      calm: [...(failed ? [] : looked), ...(broken ? [] : sealed), cloudNote("bi-door-open", `opening: ${CloudBoard.STEPS[data.step]}`, null), ...cloudShares(data)],
     };
   }
 

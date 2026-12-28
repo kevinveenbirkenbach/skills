@@ -8,6 +8,8 @@ Args:
         branch on GitHub, "model", "effort", "sha256": of the brief}, ...]}.
     --claude FILE: the claude program, its path or its name on PATH.
     --seconds N: how long one start may take, 180 without it.
+    --adds DIR: a folder whose <topic>.txt goes below the brief of that lane;
+        client/postbox/start.py of the hub writes the invitations there.
     --step one|five|all: instead of a round, open the cloud to that step; a
         row of the operator, refused for an agent.
 
@@ -186,6 +188,13 @@ def round_of(raw: object, file: Path) -> tuple[Path, str, list[dict[str, str]]]:
     told_apart(lanes)
     scanned(lanes)
     return folder, raw["account"], lanes
+
+
+def extended(lanes: list[dict[str, str]], adds: Path) -> list[dict[str, str]]:
+    """Returns:
+        Every lane with the text of its own file in adds below its brief.
+    """
+    return [{**lane, "text": f"{lane['text']}\n\n{(adds / lane['topic']).with_suffix('.txt').read_text(encoding='utf-8')}"} for lane in lanes]
 
 
 @contextlib.contextmanager
@@ -441,6 +450,7 @@ def main(argv: list[str]) -> int:
     parser.add_argument("round", type=Path, nargs="?")
     parser.add_argument("--claude")
     parser.add_argument("--step", choices=door.STEPS)
+    parser.add_argument("--adds", type=Path)
     parser.add_argument("--seconds", type=float, default=START_SECONDS)  # nocheck: clean.default-value -- how long one start may take, as documented
     args = parser.parse_args(argv)
     if [args.round is not None, args.claude is not None] != [args.step is None] * 2:
@@ -449,12 +459,13 @@ def main(argv: list[str]) -> int:
         return opened(args.step)
     signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
     try:
-        args.claude, planned = program_of(args.claude), round_of(json.loads(args.round.read_text(encoding="utf-8")), args.round)
+        args.claude, (folder, account, lanes) = program_of(args.claude), round_of(json.loads(args.round.read_text(encoding="utf-8")), args.round)
+        lanes = extended(lanes, args.adds) if args.adds else lanes
     except (OSError, ValueError, Refused) as error:
         print(f"cloud_round: refused: {error}", file=sys.stderr)
         return 2
     try:
-        return 1 if run(*planned, args) else 0
+        return 1 if run(folder, account, lanes, args) else 0
     except Refused as error:
         print(f"cloud_round: refused: {error}", file=sys.stderr)
         return 2
