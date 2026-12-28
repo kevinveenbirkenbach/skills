@@ -32,7 +32,7 @@ TEXTS = """(async () => {@HELPERS@@CARD@@STEPS@
     return {deny, error: "no dial"};
   }
   dial.scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   const attrs = () => ["role", "aria-valuemin", "aria-valuemax", "aria-valuenow", "aria-valuetext"].map((attr) => dial.getAttribute(attr));
   const dialed = {attrs: attrs(), label: dial.getAttribute("aria-label"), readout: text(dial.querySelector(".dial-readout")), ticks: all(".dial-tick", dial).length, long: all(".dial-tick.long", dial).length};
   const press = (key) => {
@@ -65,7 +65,7 @@ AT_ONCE = """(async () => {@HELPERS@@CARD@@STEPS@
   const risk = document.querySelector('#main .match-decision[data-card="@RED@"] .match-accept-risk');
   if (risk) {
     risk.click();
-    await sleep(200);
+    await rest();
   }
   const decisions = all("#main .match-decision[data-verdict]").filter((row) => row.dataset.bad !== "true" && row.dataset.withdrawn !== "true").length;
   const seen = {undo: 0, tones: []};
@@ -78,7 +78,7 @@ AT_ONCE = """(async () => {@HELPERS@@CARD@@STEPS@
   window.e2eSubmits.length = 0;
   key("d");
   await until(() => window.e2eSubmits.length >= decisions, 20000);
-  await sleep(1500);
+  await rest();
   look();
   watch.disconnect();
   return {decisions, submits: window.e2eSubmits.length, undo: seen.undo, tones: seen.tones};
@@ -97,8 +97,8 @@ class TestUndoDial(deck.ReleaseDeck):
 
     def test_chromium_sets_the_undo_window_on_a_dial_and_every_undo_text_names_the_saved_seconds(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}?dial#stream/inbox", "wait": 1500, "shot": str(OUT / "chromium-1366-undo-dial.png"), "probe": deck.probe(TEXTS, red=f"review:{self.red}")},
-            {"width": 1920, "height": 1080, "url": f"{self.base}?dial-release#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-1920-undo-release.png"), "probe": deck.probe(RELEASED, red=f"review:{self.red}")},
+            {"width": 1366, "height": 768, "url": f"{self.base}?dial#stream/inbox", "shot": str(OUT / "chromium-1366-undo-dial.png"), "probe": deck.probe(TEXTS, red=f"review:{self.red}")},
+            {"width": 1920, "height": 1080, "url": f"{self.base}?dial-release#tasks/match", "shot": str(OUT / "chromium-1920-undo-release.png"), "probe": deck.probe(RELEASED, red=f"review:{self.red}")},
         ]
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-undo-dial.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -116,7 +116,7 @@ class TestUndoDial(deck.ReleaseDeck):
     def test_chromium_with_zero_saved_a_release_applies_at_once_without_an_undo_toast(self):
         payload = {**self.snapshot()["settings"], "undo": 0, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
-        step = {"width": 1920, "height": 1080, "url": f"{self.base}?zero#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-1920-undo-zero.png"), "probe": deck.probe(AT_ONCE, red=f"review:{self.red}")}
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?zero#tasks/match", "shot": str(OUT / "chromium-1920-undo-zero.png"), "probe": deck.probe(AT_ONCE, red=f"review:{self.red}")}
         data = self.drive([step], self.authenticator(), init=deck.INIT)
         (OUT / "chromium-undo-zero.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -125,6 +125,7 @@ class TestUndoDial(deck.ReleaseDeck):
         self.assertGreater(found["decisions"], 0, found)
         self.assertEqual((found["submits"], found["undo"]), (found["decisions"], 0), found)
         self.assertNotIn("wait", found["tones"], found)
+        self.drained()
         self.assertEqual((self.status(self.red), self.status(self.commit)), ("approved", "approved"))
 
 

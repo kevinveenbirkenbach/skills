@@ -48,7 +48,7 @@ WITHDRAW = """(async () => {@HELPERS@
   const response = await fetch("/api/reviews/@ID@/withdraw", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({token: "@TOKEN@", reason: "@REASON@"})});
   const toast = await until(() => document.querySelector('#toasts .notice[data-withdrawn="@ID@"]'), 10000);
   const gone = await until(() => !shown(), 10000);
-  await sleep(300);
+  await rest();
   return {
     status: response.status,
     after: all("#main .match-deck-token[data-card]").map((token) => token.dataset.card),
@@ -92,10 +92,10 @@ class TestReviewWithdraw(HubCase):
         long_id, long_token = self.requested("feat: long reason", "long")
         self.assertEqual(self.post_json(f"/api/reviews/{long_id}/withdraw", {"token": long_token, "reason": LONG}, self.client())[0], 200)
         withdrawn = [self.requested(f"feat: withdrawn at {width}", f"withdrawn-{width}") for width, _ in WIDTHS]
-        steps = [{"width": width, "height": height, "url": f"http://{self.host}/?{width}-withdraw#tasks/match", "wait": 1500, "probe": probe(WITHDRAW, ID=review_id, KEPT=kept, TOKEN=token, REASON=REASON),
+        steps = [{"width": width, "height": height, "url": f"http://{self.host}/?{width}-withdraw#tasks/match", "probe": probe(WITHDRAW, ID=review_id, KEPT=kept, TOKEN=token, REASON=REASON),
                   "shot": str(OUT / f"chromium-{width}-withdrawn.png")} for (width, height), (review_id, token) in zip(WIDTHS, withdrawn, strict=True)]
         width, height = WIDTHS[-1]
-        steps.append({"width": width, "height": height, "url": f"http://{self.host}/?{width}-stream#stream/all", "wait": 1500, "probe": probe(STREAM, ID=long_id), "shot": str(OUT / f"chromium-{width}-stream.png")})
+        steps.append({"width": width, "height": height, "url": f"http://{self.host}/?{width}-stream#stream/all", "probe": probe(STREAM, ID=long_id), "shot": str(OUT / f"chromium-{width}-stream.png")})
         data = self.drive(steps, None)
         (OUT / "chromium-withdraw.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

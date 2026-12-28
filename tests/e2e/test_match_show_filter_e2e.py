@@ -42,31 +42,31 @@ FIRST = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const found = {head: hiddenHead(), asks: deckIds().filter((id) => id.startsWith("ask:")).length};
   found.prevented = rightClick(card().querySelector(".match-title"));
   await until(shownMenu, 3000);
   found.menu = showRead();
   showItem("Ask").click();
-  await sleep(400);
+  await rest();
   found.open = Boolean(shownMenu());
   found.ask = showItem("Ask") ? showItem("Ask").getAttribute("aria-checked") : null;
   await closeMenu();
   await until(() => !deckIds().some((id) => id.startsWith("ask:")), 4000);
-  await sleep(400);
+  await rest();
   found.after = {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
   for (let tries = 0; tries < 6 && !card().querySelector(".match-file tr[data-line]"); tries += 1) {
     const id = card().dataset.card;
     key("q");
     await until(() => card() && card().dataset.card !== id, 3000);
-    await sleep(250);
+    await rest();
   }
   const row = card().querySelector(".match-file tr[data-line]");
   if (row) {
     rightClick(row);
     found.comment = {field: Boolean(await until(() => card().querySelector(".match-comment textarea"), 3000)), menu: Boolean(shownMenu())};
     card().querySelector(".match-comment .btn.ghost").click();
-    await sleep(300);
+    await rest();
   }
   return found;
 })()"""
@@ -75,25 +75,27 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const found = {reloaded: {asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])}};
   const decidedId = await walkCard("d");
   await until(() => !card() || card().dataset.card !== decidedId, 4000);
-  await sleep(300);
+  await rest();
   const funnel = () => document.querySelector("#dock-filter details#task-filter");
   Funnel.open(Funnel.VIEW_CAT);
   found.opened = Boolean(await until(() => funnel() && funnel().open, 3000));
   for (const id of ["commit", "command"]) {
     funnel().querySelector(`[data-funnel-widget="tasks/match"][data-funnel-item="${id}"]`).click();
-    await sleep(300);
+    await rest();
   }
   funnel().open = false;
   await until(releasing, 4000);
-  await sleep(400);
+  await rest();
   found.release = {front: releasing(), listed: all("#main .match-decision").map((node) => node.dataset.card), decided: decidedId, head: hiddenHead()};
   key("Backspace");
-  const empty = await until(() => document.querySelector("#main .match-deck > .match-empty"), 4000);
-  await sleep(300);
+  const hollow = () => document.querySelector("#main .match-deck > .match-empty");
+  await e2eWaits.until(hollow, 4000);
+  await rest();
+  const empty = hollow();
   const glass = empty ? empty.querySelector("button.match-glass") : null;
   found.empty = empty ? {glass: Boolean(glass), running: glass ? glass.getAnimations({subtree: true}).length > 0 : false, lines: all("#main .match-show-all, #main .match-hidden-badge, #main .match-all-hidden").length,
     said: /show all|[0-9]+ (cards? )?hidden/i.test(`${text(empty)} ${empty.title || ""}`), head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])} : null;
@@ -105,7 +107,7 @@ SECOND = """(async () => {@HELPERS@@CARD@@STEPS@@MENU@
   }
   funnel().open = false;
   await until(card, 4000);
-  await sleep(400);
+  await rest();
   found.restored = {cards: deckIds().filter((id) => id !== "release").length, asks: deckIds().filter((id) => id.startsWith("ask:")).length, head: hiddenHead(), stored: JSON.stringify((ViewStore.get("funnel.widgets")["tasks/match"] || {}).show || [])};
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
   return found;
@@ -120,7 +122,7 @@ class TestMatchShowFilter(deck.ReleaseDeck):
 
     def step(self, name: str, template: str) -> dict:
         probe = deck.probe(template.replace("@MENU@", MENU), key=KEY)
-        return {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
+        return {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
 
     def test_chromium_hides_a_kind_remembers_it_across_a_reload_draws_no_count_or_show_all_on_the_empty_deck_and_the_menus_show_all_restores_it(self):
         OUT.mkdir(parents=True, exist_ok=True)

@@ -17,7 +17,6 @@ from hub_support import ASK
 LONG = "\n".join(f"echo line {number}" for number in range(1, 201))
 TWO_LINES = "echo ok # only a note\nrm -rf ./data"
 SPOKEN = "status \u202edlrow\u202c\u200b ok"
-LEAVES_IN = 20
 COMMAND = "make tag-of-the-day"
 AUDITS = 250
 OPERATOR = "a word from the one who watches"
@@ -25,6 +24,7 @@ ACTOR = "Somebody with a name that runs on and on past every column"
 FIRST = "#main .rows-box [data-stop]"
 GROWN = """(async () => {@HELPERS@@ROWS@
   await streamShowsAll();
+  await rest();
   const rowOf = () => document.querySelector('#main li.entry[data-ref="@LONG@"]');
   const line = await untilPaged(rowOf, 12000);
   if (!line) {
@@ -36,14 +36,14 @@ GROWN = """(async () => {@HELPERS@@ROWS@
   const before = {tall: row.hasAttribute("data-tall"), cut: row.getBoundingClientRect().bottom > frame().bottom + 1, rows: all("[data-row]", list).length};
   row.querySelector(".code-box .code-eye").click();
   const grown = await until(() => (rowOf() && rowOf().hasAttribute("data-tall") ? rowOf() : null), 5000);
-  await sleep(400);
+  await rest();
   if (!grown) {
     const now = rowOf();
     return {error: `the opened box did not page anew: ${now ? `${Math.round(now.getBoundingClientRect().bottom)} > ${Math.round(frame().bottom)}` : "the entry left the page"}`};
   }
   const edge = grown.getBoundingClientRect();
   grown.scrollTop = grown.scrollHeight;
-  await sleep(300);
+  await rest();
   const actions = all("button", grown.querySelector(".code-foot")).filter((node) => !node.classList.contains("code-eye"));
   const last = actions[actions.length - 1];
   const spot = last.getBoundingClientRect();
@@ -77,7 +77,7 @@ LINES = """(async () => {@HELPERS@@ROWS@
   const operator = who ? {tag: who.tagName, gap: word.left - face.right, named: parts.filter((part) => part.includes("Operator")).length, rings: all('[role="img"]', who).length} : null;
   return {command, stroke, operator, radio: said ? text(said.querySelector(":scope > .row-head > .row-text")) : null};
 })()"""
-REDRAWN = """(async () => {@HELPERS@
+READING = """(async () => {@HELPERS@
   await rowView("split");
   const pane = () => document.querySelector("#main .row-pane");
   const line = await untilPaged(() => all("#main .rows-list li.entry.k-operator").find((node) => text(node).includes("@COMMAND@")), 12000);
@@ -89,9 +89,14 @@ REDRAWN = """(async () => {@HELPERS@
   await until(() => pane() && pane().dataset.row === key, 5000);
   const was = pane();
   was.querySelector('.code-foot button[aria-label="Copy"]').focus();
-  const inside = was.contains(document.activeElement);
+  window.e2eRead = {key, was, inside: was.contains(document.activeElement)};
+  return {key};
+})()"""
+REDRAWN = """(async () => {@HELPERS@
+  const pane = () => document.querySelector("#main .row-pane");
+  const {key, was, inside} = window.e2eRead;
   const drawn = await until(() => pane() !== was && pane(), 40000);
-  await sleep(300);
+  await rest();
   const now = document.activeElement;
   return {key, inside, drawn: Boolean(drawn), pane: pane().dataset.row, focused: now.dataset.row || now.tagName, picked: all('#main .rows-list [aria-selected="true"]').map((node) => node.dataset.row)};
 })()"""
@@ -101,14 +106,14 @@ TABBED = """(async () => {@HELPERS@
 })()"""
 SWITCHED = """(async () => {@HELPERS@
   await until(() => document.querySelector('#main .rows-box[data-view="cards"]'), 5000);
-  await sleep(1200);
+  await rest();
   const now = document.activeElement;
   return {view: document.querySelector("#main .rows-box").dataset.view, focused: now ? now.dataset.view || `${now.tagName}.${now.className}` : ""};
 })()"""
 OLDER = """(async () => {@HELPERS@
   const span = () => text(document.querySelector("#main .rows-foot .rows-span")) || "";
   const loaded = await until(() => span().endsWith("of 200"), 8000);
-  await sleep(300);
+  await rest();
   const now = document.activeElement;
   return {loaded: Boolean(loaded), span: span(), focused: Boolean(now) && now.classList.contains("audit-more"), where: now ? `${now.tagName}.${now.className}` : ""};
 })()"""
@@ -124,7 +129,7 @@ SEARCHED = """(async () => {@HELPERS@@ROWS@
   search.value = "item-1";
   search.dispatchEvent(new Event("input", {bubbles: true}));
   const found = await until(() => !span().endsWith("of 200") && span(), 8000);
-  await sleep(300);
+  await rest();
   return {turned, found: Boolean(found), span: span(), at: at(), first: text(document.querySelector("#main li.audit-row .row-text"))};
 })()"""
 NAMED = """(async () => {@HELPERS@
@@ -145,8 +150,9 @@ NAMED = """(async () => {@HELPERS@
   const who = lane.querySelector(".rows-lane-who").firstElementChild;
   return {line, lane: {cut: who.scrollWidth > who.clientWidth, clear: edge(who).right <= edge(lane.querySelector(".rows-track")).left + 0.5}};
 })()"""
-LEFT = """(async () => {@HELPERS@
+PICKED = """(async () => {@HELPERS@
   await streamShowsAll();
+  await rest();
   await rowView("split");
   const pane = () => document.querySelector("#main .rows-pane");
   const line = await untilPaged(() => all("#main .rows-list li.entry.k-radio").find((node) => text(node).includes("status")), 12000);
@@ -157,8 +163,14 @@ LEFT = """(async () => {@HELPERS@
   line.querySelector(":scope > .row-head").click();
   const shown = await until(() => all(".row-pane", pane()).find((node) => node.dataset.row === key), 5000);
   const picked = {shown: Boolean(shown), current: all('#main .rows-list [aria-selected="true"]').map((node) => node.dataset.row), focused: document.activeElement === line};
+  window.e2eRead = {key, picked};
+  return {key};
+})()"""
+LEFT = """(async () => {@HELPERS@
+  const pane = () => document.querySelector("#main .rows-pane");
+  const {key, picked} = window.e2eRead;
   const left = await until(() => !all("#main [data-row]").some((node) => node.dataset.row === key), 70000);
-  await sleep(900);
+  await rest();
   const gone = {left: Boolean(left), entries: all(".row-pane", pane()).length, actions: all("button", pane()).length, says: text(pane()), current: all('#main .rows-list [aria-selected="true"]').length,
     listed: all("#main .rows-list li.entry").length, waiting: all("#main .rows-list li.entry.waiting").length};
   const next = document.querySelector("#main .rows-list li.entry");
@@ -193,7 +205,7 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         return data["results"]
 
     def opened(self, name: str, label: str, width: int, height: int) -> dict:
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{label}{rows.PAGES[name][0]}", "wait": 1500}
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{label}{rows.PAGES[name][0]}"}
 
     def test_chromium_an_entry_that_grows_is_paged_anew_and_scrolls_inside_itself_with_its_actions_in_reach(self):
         (found,) = self.driven("grown", [{**self.opened("stream", "grown", 1920, 1080), "probe": GROWN}])
@@ -226,7 +238,7 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         cards = '#page-tools .row-switch [data-view="cards"]'
         tabbed, switched = self.driven("tabs", [
             {**self.opened("stream", "tabs", 1366, 768), "tabTo": FIRST, "keys": ["Tab"], "probe": TABBED},
-            {"width": 1366, "height": 768, "url": None, "wait": 200, "tabTo": cards, "keys": ["Enter"], "probe": SWITCHED}])
+            {"width": 1366, "height": 768, "url": None, "tabTo": cards, "keys": ["Enter"], "probe": SWITCHED}])
         self.assertFalse(tabbed["body"], tabbed)
         self.assertEqual((switched["view"], switched["focused"]), ("cards", "cards"), switched)
         audit = self.httpd.hub.audit
@@ -234,7 +246,7 @@ class TestRowsEntry(base.OrchestratorE2ECase):
             audit.append(rows.AUDIT_KINDS[at % 3], rows.AGENTS[at % len(rows.AGENTS)], f"item-{at}", {"n": at})
         older, searched = self.driven("foot", [
             {**self.opened("audit", "foot", 1366, 768), "tabTo": "#main .audit-more", "keys": ["Enter"], "probe": OLDER},
-            {"width": 1366, "height": 768, "url": None, "wait": 200, "probe": SEARCHED}])
+            {"width": 1366, "height": 768, "url": None, "probe": SEARCHED}])
         self.assertEqual((older["loaded"], older["focused"]), (True, True), older)
         self.assertTrue(searched["turned"].startswith("3/"), searched)
         self.assertTrue(searched["found"], searched)
@@ -245,9 +257,8 @@ class TestRowsEntry(base.OrchestratorE2ECase):
         tasks = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
         row = {"title": COMMAND, "workdir": "/repo", "status": "queued", "check": "manual", "description": "first words", "roles": {"Docs": "A", "Operator": "R"}}
         self.write_council({"rasci.json": {**tasks, "operator/tag": row}})
-        due = time.time() + LEAVES_IN
-        self.beside(lambda: time.time() > due and self.write_council({"rasci.json": {**tasks, "operator/tag": {**row, "description": "other words"}}}))
-        (found,) = self.driven("redrawn", [{**self.opened("stream", "redrawn", 1366, 768), "probe": REDRAWN.replace("@COMMAND@", COMMAND)}])
+        rows.after_step(self, self.shot("1366-rows-redrawn-0"), lambda: self.write_council({"rasci.json": {**tasks, "operator/tag": {**row, "description": "other words"}}}))
+        _, found = self.driven("redrawn", [{**self.opened("stream", "redrawn", 1366, 768), "probe": READING.replace("@COMMAND@", COMMAND)}, {"width": 1366, "height": 768, "url": None, "probe": REDRAWN}])
         self.assertEqual((found["inside"], found["drawn"]), (True, True), found)
         self.assertEqual((found["pane"], found["focused"], found["picked"]), (found["key"], found["key"], [found["key"]]), found)
 
@@ -261,10 +272,9 @@ class TestRowsEntry(base.OrchestratorE2ECase):
                 self.assertTrue(ACTOR.startswith(found["line"]["says"][:12]), found)
 
     def test_chromium_a_picked_entry_that_leaves_empties_the_content_and_no_other_takes_its_place(self):
-        due = time.time() + LEAVES_IN
         without = self.jsonl(rows.radio_rows(60, self.now, 30))
-        self.beside(lambda: time.time() > due and self.write_council({"news.jsonl": without}))
-        (found,) = self.driven("left", [{**self.opened("stream", "left", 1366, 768), "probe": LEFT}])
+        rows.after_step(self, self.shot("1366-rows-left-0"), lambda: self.write_council({"news.jsonl": without}))
+        _, found = self.driven("left", [{**self.opened("stream", "left", 1366, 768), "probe": PICKED}, {"width": 1366, "height": 768, "url": None, "probe": LEFT}])
         picked, gone = found["picked"], found["gone"]
         self.assertEqual((picked["shown"], picked["current"], picked["focused"]), (True, [found["key"]], True), found)
         self.assertGreater(gone["waiting"], 0, found)

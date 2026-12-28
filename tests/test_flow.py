@@ -5,6 +5,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -111,20 +112,20 @@ class TestStore(unittest.TestCase):
 
     def test_the_store_uses_the_shared_sqlite_module_and_refuses_under_its_transaction(self):
         self.assertIsInstance(self.store, sqlitedb.Database)
-        self.store.add("/r", "iam", "store", "host", None, 1.0)
-        self.store.add("/r", "store", "further", "host", None, 2.0)
+        self.store.add(flows.NewEdge("/r", "iam", "store", "host", None, 1.0))
+        self.store.add(flows.NewEdge("/r", "store", "further", "host", None, 2.0))
         for source, target in (("iam", "store"), ("further", "iam"), ("iam", "iam")):
             with self.subTest(source=source, target=target), self.assertRaises(flows.Refused):
-                self.store.add("/r", source, target, "host", None, 3.0)
+                self.store.add(flows.NewEdge("/r", source, target, "host", None, 3.0))
         self.assertEqual([(e["from"], e["to"]) for e in self.store.listed()], [("iam", "store"), ("store", "further")])
 
     def test_a_record_keeps_result_files_and_heads(self):
-        stored = self.store.add("/r", "iam", "store", "host", None, 1.0)
-        self.store.record(stored["id"], "conflict", "why", ["a.txt"], 2, "s t", 5.0)
+        stored = self.store.add(flows.NewEdge("/r", "iam", "store", "host", None, 1.0))
+        self.store.record(flows.Run(stored["id"], "conflict", "why", ["a.txt"], 2, "s t", 5.0))
         self.assertEqual({k: self.store.get(stored["id"])[k] for k in ("result", "reason", "files", "behind", "heads", "last_run")},
                          {"result": "conflict", "reason": "why", "files": ["a.txt"], "behind": 2, "heads": "s t", "last_run": 5.0})
         with self.assertRaises(flows.Refused):
-            self.store.record(stored["id"], "green", "", [], 0, None, 6.0)
+            self.store.record(flows.Run(stored["id"], "green", "", [], 0, None, 6.0))
         self.assertEqual(self.store.remove("/r", "iam", "store")["id"], stored["id"])
         with self.assertRaises(flows.Refused):
             self.store.remove("/r", "iam", "store")
@@ -181,7 +182,7 @@ class FixtureCase(unittest.TestCase):
 
     def link(self, *pairs: tuple[str, str]) -> None:
         for source, target in pairs:
-            self.edges.add(str(self.repo), source, target, "test", None, 1.0)
+            self.edges.add(flows.NewEdge(str(self.repo), source, target, "test", None, 1.0))
 
     def apply(self) -> dict:
         return self.flow.apply(flows, self.edges, self.host, 10.0)
@@ -201,19 +202,19 @@ class FixtureCase(unittest.TestCase):
 
 class TestBusy(FixtureCase):
     def test_a_free_worktree_passes_and_each_busy_kind_names_its_reason(self):
-        self.assertIsNone(self.flow.busy(self.store_tree, []))
-        self.assertIn("queue job q-1", self.flow.busy(self.store_tree, [{"id": "q-1", "workdir": str(self.store_tree / "sub")}]))
-        self.assertIsNone(self.flow.busy(self.store_tree, [{"id": "q-2", "workdir": str(self.further_tree)}]))
-        self.assertIn("queue unknown", self.flow.busy(self.store_tree, "queue.py list failed"))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, []))
+        self.assertIn("queue job q-1", self.flow.merging.busy(self.store_tree, [{"id": "q-1", "workdir": str(self.store_tree / "sub")}]))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, [{"id": "q-2", "workdir": str(self.further_tree)}]))
+        self.assertIn("queue unknown", self.flow.merging.busy(self.store_tree, "queue.py list failed"))
         git_dir = Path(git(self.store_tree, "rev-parse", "--absolute-git-dir"))
         (git_dir / "MERGE_HEAD").write_text(git(self.repo, "rev-parse", "iam") + "\n", encoding="utf-8")
-        self.assertIn("unfinished MERGE_HEAD", self.flow.busy(self.store_tree, []))
+        self.assertIn("unfinished MERGE_HEAD", self.flow.merging.busy(self.store_tree, []))
         (git_dir / "MERGE_HEAD").unlink()
         (self.store_tree / "shared.txt").write_text("edited\n", encoding="utf-8")
-        self.assertIn("uncommitted changes", self.flow.busy(self.store_tree, []))
+        self.assertIn("uncommitted changes", self.flow.merging.busy(self.store_tree, []))
         (self.store_tree / "untracked.txt").write_text("x\n", encoding="utf-8")
         (self.store_tree / "shared.txt").write_text("base\n", encoding="utf-8")
-        self.assertIsNone(self.flow.busy(self.store_tree, []))
+        self.assertIsNone(self.flow.merging.busy(self.store_tree, []))
 
 
 class TestApply(FixtureCase):
@@ -286,7 +287,7 @@ class TestApply(FixtureCase):
         scratch = self.base / "scratch"
         scratch.mkdir()
         listed = git(self.repo, "worktree", "list", "--porcelain")
-        with mock.patch.object(tempfile, "tempdir", str(scratch)), mock.patch.object(self.flow, "merge_in", side_effect=RuntimeError("boom")), self.assertRaises(RuntimeError):
+        with mock.patch.object(tempfile, "tempdir", str(scratch)), mock.patch.object(self.flow.merging, "merge_in", side_effect=RuntimeError("boom")), self.assertRaises(RuntimeError):
             self.apply()
         self.assertEqual(list(scratch.iterdir()), [])
         self.assertEqual(git(self.repo, "worktree", "list", "--porcelain"), listed)
@@ -366,6 +367,23 @@ class TestScript(FixtureCase):
             with (self.state / self.flow.LOCK).open("a", encoding="utf-8") as held:
                 self.flow.fcntl.flock(held, self.flow.fcntl.LOCK_EX)
                 self.assertEqual(self.cli("apply")[0], self.flow.BUSY)
+
+    def test_a_hub_older_than_the_skill_is_refused_before_anything_merges(self):
+        self.link(("iam", "further"))
+        self.commit("iam", "iam.txt", "iam\n")
+        tip = git(self.repo, "rev-parse", "further")
+        older = self.base / "hub"
+        shutil.copytree(HUB / "kvb_orchestrator", older / "kvb_orchestrator", ignore=shutil.ignore_patterns("__pycache__"))
+        module = older / "kvb_orchestrator" / "flows.py"
+        module.write_text(module.read_text(encoding="utf-8").replace("class Run:", "class Former:"), encoding="utf-8")
+        err = io.StringIO()
+        with mock.patch.dict(sys.modules), mock.patch.object(sys, "path", list(sys.path)), mock.patch.object(self.flow, "host_of", lambda args: self.host):
+            for name in [name for name in sys.modules if name.partition(".")[0] == "kvb_orchestrator"]:
+                del sys.modules[name]
+            with contextlib.redirect_stderr(err), contextlib.suppress(AttributeError):
+                self.assertEqual(self.flow.main(["apply", "--state", str(self.state), "--hub", str(older), "--pkgmgr", str(self.pkgmgr)]), 1)
+        self.assertEqual(git(self.repo, "rev-parse", "further"), tip)
+        self.assertEqual(err.getvalue(), f"flow: {older} holds an older kvb_orchestrator/flows.py than this script; run 'make install'\n")
 
     def test_a_missing_state_directory_is_named_not_created(self):
         out, err = io.StringIO(), io.StringIO()

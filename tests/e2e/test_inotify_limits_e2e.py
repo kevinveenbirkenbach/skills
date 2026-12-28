@@ -61,7 +61,7 @@ SAVE = """(async () => {@HELPERS@
   const before = select.value;
   select.value = "8388608";
   select.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(200);
+  await rest();
   const staged = !document.querySelector("#main .mach-save").hidden;
   document.querySelector("#main .mach-save").click();
   const done = await until(() => posts.length === 2 && document.querySelector("#main .mach-save").hidden, 15000);
@@ -87,7 +87,7 @@ class TestInotifyLimits(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, name: str, place: str, source: str) -> dict:
-        return {"width": 1366, "height": 900, "url": f"{self.page_url}?{name}{place}", "wait": 1500, "probe": source.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-1366-{name}.png")}
+        return {"width": 1366, "height": 900, "url": f"{self.page_url}?{name}{place}", "probe": source.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-1366-{name}.png")}
 
     def test_resources_machine_shows_both_gauges_and_the_top_holders_and_steers_nothing(self):
         found = self.drive([self.step("gauges", "#resources/machine", GAUGES)], None, init=w4.GUARD)["results"][0]

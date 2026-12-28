@@ -61,12 +61,12 @@ class TestHubPlan(base.OrchestratorE2ECase):
         for width, height in WIDTHS:
             bulk = BULK.replace("@SIGNS@", flag).replace("@VALUE@", PLAN_VALUES[width])
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/gantt", "wait": 1200, "probe": GANTT, "shot": str(OUT / f"{browser}-{width}-tasks-gantt.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/burn", "wait": 900, "probe": BURN, "shot": str(OUT / f"{browser}-{width}-tasks-burn.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/gantt", "probe": GANTT, "shot": str(OUT / f"{browser}-{width}-tasks-gantt.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/burn", "probe": BURN, "shot": str(OUT / f"{browser}-{width}-tasks-burn.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": POINTS_ON, "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#tasks/burn", "wait": 1200, "probe": REQUEST, "shot": str(OUT / f"{browser}-{width}-tasks-burn-points.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-points#tasks/gantt", "wait": 1200, "probe": GANTT, "shot": str(OUT / f"{browser}-{width}-tasks-gantt-points.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-list#tasks/list", "wait": 1200, "probe": bulk, "shot": str(OUT / f"{browser}-{width}-tasks-business-value.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#tasks/burn", "probe": REQUEST, "shot": str(OUT / f"{browser}-{width}-tasks-burn-points.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-points#tasks/gantt", "probe": GANTT, "shot": str(OUT / f"{browser}-{width}-tasks-gantt-points.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-list#tasks/list", "probe": bulk, "shot": str(OUT / f"{browser}-{width}-tasks-business-value.png")},
             ]
         return steps
 
@@ -182,14 +182,14 @@ class TestHubPlan(base.OrchestratorE2ECase):
         for width, height in WIDTHS:
             days = str(TREND_DAYS[width])
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "wait": 1200, "probe": ETA_LIST, "shot": str(OUT / f"{browser}-{width}-tasks-eta.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/burn", "wait": 900, "probe": TREND_SET.replace("@MODE@", "regression").replace("@DAYS@", days), "shot": str(OUT / f"{browser}-{width}-tasks-burn-regression.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-regression#tasks/burn", "wait": 1200, "probe": TREND_RELOADED, "shot": None},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "probe": ETA_LIST, "shot": str(OUT / f"{browser}-{width}-tasks-eta.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/burn", "probe": TREND_SET.replace("@MODE@", "regression").replace("@DAYS@", days), "shot": str(OUT / f"{browser}-{width}-tasks-burn-regression.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-regression#tasks/burn", "probe": TREND_RELOADED, "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": TREND_SET.replace("@MODE@", "velocity").replace("@DAYS@", days), "shot": str(OUT / f"{browser}-{width}-tasks-burn-velocity.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-velocity#tasks/burn", "wait": 1200, "probe": TREND_RELOADED, "shot": None},
+                {"width": width, "height": height, "url": f"{local}?{width}-velocity#tasks/burn", "probe": TREND_RELOADED, "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": STEP_TIPS, "shot": str(OUT / f"{browser}-{width}-tasks-burn-steps.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-3d#tasks/3d", "wait": 1200, "probe": TASKS_3D, "shot": str(OUT / f"{browser}-{width}-tasks-3d.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-camera#tasks/3d", "wait": 900, "probe": CAMERA, "shot": str(OUT / f"{browser}-{width}-tasks-3d-steady-camera.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-3d#tasks/3d", "probe": TASKS_3D, "shot": str(OUT / f"{browser}-{width}-tasks-3d.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-camera#tasks/3d", "probe": CAMERA, "shot": str(OUT / f"{browser}-{width}-tasks-3d-steady-camera.png")},
             ]
         return steps
 

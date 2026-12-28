@@ -62,18 +62,18 @@ LAYOUT = """(async () => {@HELPERS@@READ@@USE@@KIT@
   const fold = document.querySelector("#main .res-usage details.use-context");
   const folded = {present: Boolean(fold), open: fold ? fold.open : null};
   fold.open = true;
-  await sleep(300);
+  await rest();
   const overview = {panels: shownPanels().length, overlaps: overlaps(), escapes: escapes(), scroll: document.getElementById("main").scrollHeight > document.getElementById("main").clientHeight};
   const single = [];
   document.querySelector("#page-tools .res-overview").click();
-  await sleep(300);
+  await rest();
   for (let step = 0; step < 5; step += 1) {
     single.push({panel: shownPanels().map((panel) => panel.dataset.panel), overlaps: overlaps(), escapes: escapes()});
     document.querySelector('#page-tools .res-step[data-step="next"]').click();
-    await sleep(300);
+    await rest();
   }
   document.querySelector("#page-tools .res-overview").click();
-  await sleep(300);
+  await rest();
   return {folded, overview, single, page: wide(), violations: window.e2eViolations || null};
 })()"""
 CHARTS = """(async () => {@HELPERS@@READ@@USE@@KIT@
@@ -152,9 +152,9 @@ class TestResourcesLayoutCharts(HubCase):
             shot = OUT / f"{browser}-{width}"
             page = f"{self.base}?{width}-{int(time.time())}"
             steps += [
-                {"width": width, "height": height, "url": f"{page}#resources", "wait": 1200, "probe": probe(LAYOUT), "shot": f"{shot}-layout.png"},
+                {"width": width, "height": height, "url": f"{page}#resources", "probe": probe(LAYOUT), "shot": f"{shot}-layout.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(CHARTS), "shot": f"{shot}-charts.png"},
-                {"width": width, "height": height, "url": f"{page}-reload#resources", "wait": 1200, "probe": probe(RELOADED), "shot": f"{shot}-reloaded.png"},
+                {"width": width, "height": height, "url": f"{page}-reload#resources", "probe": probe(RELOADED), "shot": f"{shot}-reloaded.png"},
             ]
         return steps
 

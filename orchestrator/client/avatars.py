@@ -71,9 +71,9 @@ Get = Callable[[str, dict], bytes]
 
 
 class KnownHosts(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        parts = urllib.parse.urlsplit(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl) if parts.scheme == "https" and parts.hostname in HOSTS and "Authorization" not in req.headers else None
+    def redirect_request(self, req, *answer):
+        parts = urllib.parse.urlsplit(answer[-1])
+        return super().redirect_request(req, *answer) if parts.scheme == "https" and parts.hostname in HOSTS and "Authorization" not in req.headers else None
 
 
 OPENER = urllib.request.build_opener(KnownHosts)
@@ -105,6 +105,23 @@ def fetch(url: str, headers: dict) -> bytes:
     return data
 
 
+def named(values: dict[str, str]) -> bool:
+    """Returns:
+        Whether key and name are in the hub's shape and the name is one of
+        that key's own pictures.
+    """
+    return KEY.fullmatch(values["key"]) is not None and NAME.fullmatch(values["name"]) is not None and values["name"].startswith(f"person-{values['key']}-")
+
+
+def sourced(values: dict[str, str]) -> bool:
+    """Returns:
+        Whether at least one of SOURCES is given and each given one is in
+        its own shape.
+    """
+    given = [key for key in SOURCES if values[key]]
+    return bool(given) and all(SOURCES[key].fullmatch(values[key]) for key in given)
+
+
 def entry_of(raw: object) -> dict | None:
     """Returns:
         The avatar of the hub's answer when it is well formed: name and key
@@ -115,11 +132,7 @@ def entry_of(raw: object) -> dict | None:
     values = {key: raw.get(key) if isinstance(raw, dict) else None for key in ("key", "name", *SOURCES)}
     if not all(isinstance(value, str) for value in values.values()):
         return None
-    if not (KEY.fullmatch(values["key"]) and NAME.fullmatch(values["name"]) and values["name"].startswith(f"person-{values['key']}-")):
-        return None
-    if not all(values[key] == "" or SOURCES[key].fullmatch(values[key]) for key in SOURCES) or not any(values[key] for key in SOURCES):
-        return None
-    return values
+    return values if named(values) and sourced(values) else None
 
 
 def entries(raw: object) -> tuple[list[dict], int]:

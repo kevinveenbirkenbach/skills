@@ -18,11 +18,12 @@ HEAD = "fd8dcb29" + "ab" * 16
 PARENT = f"{'12' * 20} {'34' * 20}"
 DIFF = [{"path": "conf.txt", "status": "M", "mode": "100644", "additions": 1, "deletions": 5, "patch": "@@ -1,7 +1,3 @@\n a\n-<<<<<<< walle\n-walle\n-=======\n-iam\n->>>>>>> iam\n+resolved\n c\n", "note": ""}]
 PROBE = """(async () => {@HELPERS@
-  const card = await until(() => document.querySelector("#main .match-card.front[data-kind='commit']"), 8000);
-  if (!card) {
+  const front = () => document.querySelector("#main .match-card.front[data-kind='commit']");
+  if (!(await e2eWaits.until(front, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
+  const card = front();
   const trust = card.querySelector(".match-head .commit-upstream");
   return {
     words: text(trust),
@@ -48,7 +49,7 @@ class TestMatchTrustLine(HubCase):
 
     def test_chromium_names_the_upstream_branch_and_head_the_merged_in_side_was_reviewed_through_at_every_width(self):
         base.OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?trust-{width}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?trust-{width}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS),
                   "shot": str(base.OUT / f"chromium-trust-line-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (base.OUT / "chromium-trust-line.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

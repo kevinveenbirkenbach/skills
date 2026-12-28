@@ -124,7 +124,7 @@ flowchart TD
       Secret Service under their own key, which sampling never reads, and
       reports only the login `/users/me` names; the popup asks "Logged in
       as login. Is this your account?" with Cancel and Confirm 🔑
-      (`client/connections.py` connect, signed_in_as, held_pending,
+      (`client/signins.py` connect, signed_in_as, held_pending,
       pending_report; `connections.py` pending_of; `page-connections.js`
       accountConfirm; `connections.js` visible;
       `tests/test_hub_connections.py`
@@ -138,7 +138,7 @@ flowchart TD
       activates the tokens only when `/users/me` names the signed account
       for the same url, client id and nonce, else discards them and reports
       "account mismatch" (`connections.py` shown_account;
-      `client/connections.py` confirm_account;
+      `client/signins.py` confirm_account;
       `tests/test_hub_connections.py`
       test_negative_control_a_hub_swapped_code_of_another_account_is_never_activated,
       test_negative_control_a_sign_in_swapped_after_the_page_showed_it_is_never_signed_or_activated,

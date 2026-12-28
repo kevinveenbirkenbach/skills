@@ -30,7 +30,7 @@ WP_TEXT = "Login loops after the update.\n"
 
 
 def item(action: str, source: str, target: dict, changes: dict, base: str = "", not_before: int | None = None) -> dict:
-    return items.source_item(action, source, target, base, changes, not_before)
+    return items.source_item(items.SourceWrite(action, source, target, base, changes, not_before))
 
 
 class Gh:

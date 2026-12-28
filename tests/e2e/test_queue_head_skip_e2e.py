@@ -80,7 +80,7 @@ class TestQueueHeadSkip(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             probe = PAGE.replace("@HELPERS@", base.HELPERS).replace("@WAITING@", queue_kit.WAITING)
-            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#resources", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-head.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#resources", "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-head.png")})
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):

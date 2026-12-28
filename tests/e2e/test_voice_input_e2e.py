@@ -64,7 +64,7 @@ MIC = """
   const escape = () => document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
   const openComposer = async () => {
     await radioPage();
-    const field = await until(() => composer(), 4000);
+    const field = await e2eWaits.until(() => micOf(composer()) && composer(), 4000);
     field.scrollIntoView({block: "center"});
     return field;
   };
@@ -75,7 +75,7 @@ SCAN = """(async () => {@HELPERS@@MIC@
   for (const screen of @SCREENS@) {
     location.hash = `#${screen}`;
     await screenShown(8000);
-    await sleep(250);
+    await rest();
     scanned += all(FIELDS).length;
     const found = bare();
     if (found.length) {
@@ -84,14 +84,14 @@ SCAN = """(async () => {@HELPERS@@MIC@
   }
   for (const [name, opener] of [["settings", "settings-open"], ["palette", "palette-open"]]) {
     document.getElementById(opener).click();
-    await sleep(500);
+    await rest();
     scanned += all(FIELDS).length;
     const found = bare();
     if (found.length) {
       missing[name] = found;
     }
     escape();
-    await sleep(300);
+    await rest();
   }
   location.hash = "#stream";
   await screenShown(8000);
@@ -99,22 +99,23 @@ SCAN = """(async () => {@HELPERS@@MIC@
   field.value = "start end";
   field.focus();
   field.setSelectionRange(6, 6);
-  await sleep(400);
+  await rest();
   return {missing, scanned, idle: look(micOf(field))};
 })()"""
 RECORD = """(async () => {@HELPERS@@MIC@
   const button = micOf(composer());
   button.click();
   await until(() => button.getAttribute("aria-pressed") === "true" && live(), 8000);
-  await sleep(300);
+  await rest();
   return {...look(button), opened: window.__voice.opened};
 })()"""
 STOP = """(async () => {@HELPERS@@MIC@
   const field = composer();
   const button = micOf(field);
+  await need("the first second of the recording", () => /^Recording [1-9]/.test(live() || ""));
   button.click();
   await until(() => field.value.includes("@HEARD@"), 20000);
-  await sleep(200);
+  await rest();
   return {value: field.value, caret: field.selectionStart, focused: document.activeElement === field, posts: window.__voice.posted.length, ...look(button)};
 })()"""
 CANCEL = """(async () => {@HELPERS@@MIC@
@@ -123,10 +124,10 @@ CANCEL = """(async () => {@HELPERS@@MIC@
   const before = [field.value, window.__voice.posted.length];
   button.click();
   const recording = Boolean(await until(() => button.getAttribute("aria-pressed") === "true" && live(), 8000));
-  await sleep(800);
+  await need("the first second of the recording", () => /^Recording [1-9]/.test(live() || ""));
   escape();
   await until(() => button.getAttribute("aria-pressed") === "false" && !live(), 8000);
-  await sleep(1500);
+  await rest();
   return {recording, same: field.value === before[0], posts: window.__voice.posted.length - before[1], ...look(button)};
 })()"""
 DEAF = """(async () => {@HELPERS@@MIC@
@@ -134,7 +135,7 @@ DEAF = """(async () => {@HELPERS@@MIC@
   const field = await openComposer();
   const button = micOf(field);
   button.click();
-  await sleep(800);
+  await rest();
   return {...look(button), opened: window.__voice.opened, posts: window.__voice.posted.length};
 })()"""
 
@@ -160,15 +161,15 @@ class TestVoiceInputE2E(HubCase):
         for width, height in WIDTHS:
             url = f"http://localhost:{self.port}/?{width}#stream"
             steps += [
-                {"width": width, "height": height, "url": url, "wait": 1500, "probe": probe(SCAN), "shot": str(OUT / f"{browser}-{width}-idle.png"), "gesture": True},
-                {"width": width, "height": height, "wait": 200, "probe": probe(RECORD), "shot": str(OUT / f"{browser}-{width}-recording.png"), "gesture": True},
-                {"width": width, "height": height, "wait": 1200, "probe": probe(STOP), "gesture": True},
-                {"width": width, "height": height, "wait": 200, "probe": probe(CANCEL), "gesture": True},
+                {"width": width, "height": height, "url": url, "probe": probe(SCAN), "shot": str(OUT / f"{browser}-{width}-idle.png"), "gesture": True},
+                {"width": width, "height": height, "probe": probe(RECORD), "shot": str(OUT / f"{browser}-{width}-recording.png"), "gesture": True},
+                {"width": width, "height": height, "probe": probe(STOP), "gesture": True},
+                {"width": width, "height": height, "probe": probe(CANCEL), "gesture": True},
             ]
         return steps
 
     def deaf_steps(self) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream", "wait": 1500, "probe": probe(DEAF), "gesture": True} for width, height in WIDTHS]
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream", "probe": probe(DEAF), "gesture": True} for width, height in WIDTHS]
 
     def deafen(self) -> None:
         speech = self.httpd.hub.speech

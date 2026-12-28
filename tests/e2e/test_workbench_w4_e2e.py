@@ -31,7 +31,7 @@ CHARTS = """(async () => {@HELPERS@@UNLABELLED@
   if (!(await until(() => all("#main svg.res-chart").length === 2 && counted() === "@ROWS@", 15000))) {
     return {error: text(document.getElementById("main")), count: counted()};
   }
-  await sleep(300);
+  await rest();
   const charts = all("#main svg.res-chart");
   const number = (node, key) => Number(node.dataset[key]);
   const attr = (node, key) => Number(node.getAttribute(key));
@@ -108,8 +108,8 @@ class TestWorkbenchResources(HubCase):
         return {"t": self.start + index * 60, "disks": disks, "cpu": cpu, "ram": ram, "swap": 5, "load": cpu / 25, "gpus": [gpu], "queue": {"waiting": waiting, "active": 1}}
 
     def steps(self, browser: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(CHARTS), "shot": str(OUT / f"{browser}-{width}-resources.png")} for width, height in base.WIDTHS]
-        steps.append({"width": 1366, "height": 768, "url": f"{self.base}?key#stream", "wait": 1200, "probe": probe(KEY), "shot": None})
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(CHARTS), "shot": str(OUT / f"{browser}-{width}-resources.png")} for width, height in base.WIDTHS]
+        steps.append({"width": 1366, "height": 768, "url": f"{self.base}?key#stream", "probe": probe(KEY), "shot": None})
         return steps
 
     def check(self, data: dict, browser: str) -> None:

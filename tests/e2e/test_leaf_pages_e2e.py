@@ -27,36 +27,16 @@ WIDTHS = ((1920, 1080), (1366, 768))
 PAGED_WIDTH = WIDTHS[1][0]
 TALL_HEIGHT, SHORT_HEIGHT = WIDTHS[0][1], WIDTHS[1][1]
 LONG_LIST = 200
-IDLE_MS = 8000
-QUIET_FRAMES = 10
 RESIZE_MS = 4000
 EXEMPT = "pre, code, .code-box, [class*='diff'], div.match-body.data-scroll, div.org-scroll.data-scroll"
 LIST_FIXTURE = "tall-list"
 INNER_FIXTURE = "inner-scroll"
 CODE_FIXTURE = "code-box"
 CARD_FIXTURE = "card-scroll"
-TRACK = """() => {
-  const send = window.fetch.bind(window);
-  let open = 0;
-  window.e2eOpen = () => open;
-  window.fetch = (...asked) => {
-    open += 1;
-    return send(...asked).finally(() => {
-      open -= 1;
-    });
-  };
-}"""
 IDLE = """
-  const frame = () => new Promise((done) => requestAnimationFrame(done));
   const idle = async () => {
     await screenShown(8000);
-    const end = performance.now() + @IDLE_MS@;
-    let quiet = 0;
-    while (quiet < @QUIET@ && performance.now() < end) {
-      await frame();
-      quiet = window.e2eOpen() ? 0 : quiet + 1;
-    }
-    return quiet >= @QUIET@;
+    return rest();
   };
 """
 CHECK = """
@@ -94,6 +74,7 @@ PAGED = """(async () => {@HELPERS@@CHECK@
   let [leaf, most] = [null, 1];
   for (const one of Nav.leaves("rules")) {
     await controlsTab(one);
+    await rest();
     await settle();
     if (pagesOf() > most) {
       [leaf, most] = [one, pagesOf()];
@@ -103,6 +84,7 @@ PAGED = """(async () => {@HELPERS@@CHECK@
     return {error: "no Controls leaf pages its list"};
   }
   await controlsTab(leaf);
+  await rest();
   await settle();
   const turns = () => all("#main .leaf-pager button");
   const read = () => ({at: pagerAt(), back: turns()[0].disabled, next: turns()[1].disabled});
@@ -131,7 +113,7 @@ CONTROL = """(async () => {@HELPERS@@CHECK@
   const holder = document.querySelector("#main .controls-leaf") || document.getElementById("main");
   const plant = async (node) => {
     holder.append(node);
-    await frame();
+    await painted(1);
     const found = fits();
     node.remove();
     return found;
@@ -162,7 +144,7 @@ BESIDE = """(async () => {@HELPERS@@CHECK@
   box.style.setProperty("height", "2em");
   box.append(...Array.from({length: 12}, (_, at) => Object.assign(document.createElement("div"), {textContent: `line ${at}`})));
   card.append(box);
-  await frame();
+  await painted(1);
   const found = fits();
   box.remove();
   return found;
@@ -179,8 +161,6 @@ def probe(template: str, **marks: str) -> str:
     )
     fills = {
         "EXEMPT": EXEMPT,
-        "IDLE_MS": str(IDLE_MS),
-        "QUIET": str(QUIET_FRAMES),
         "RESIZE": str(RESIZE_MS),
         "LIST": LIST_FIXTURE,
         "INNER": INNER_FIXTURE,
@@ -216,13 +196,12 @@ class TestLeafPages(base.OrchestratorE2ECase):
                 "width": width,
                 "height": height,
                 "url": f"{self.base}?{width}-leaves{routes[0]}",
-                "wait": 1500,
                 "probe": probe(WALK, ROUTES=json.dumps(routes)),
                 "shot": str(OUT / f"chromium-{width}-leaves.png"),
             }
             for width, height in WIDTHS
         ]
-        data = self.drive(steps, None, init=TRACK)
+        data = self.drive(steps, None)
         (OUT / "chromium-leaf-pages.json").write_text(
             json.dumps(data, indent=1), encoding="utf-8"
         )
@@ -260,7 +239,6 @@ class TestLeafPages(base.OrchestratorE2ECase):
                 "width": PAGED_WIDTH,
                 "height": SHORT_HEIGHT,
                 "url": f"{self.base}?paged#rules",
-                "wait": 1500,
                 "probe": probe(PAGED),
                 "shot": str(OUT / "chromium-paged-short.png"),
             },
@@ -281,7 +259,7 @@ class TestLeafPages(base.OrchestratorE2ECase):
                 "shot": str(OUT / "chromium-paged-shrunk.png"),
             },
         ]
-        data = self.drive(steps, None, init=TRACK)
+        data = self.drive(steps, None)
         (OUT / "chromium-leaf-paged.json").write_text(
             json.dumps(data, indent=1), encoding="utf-8"
         )
@@ -314,12 +292,11 @@ class TestLeafPages(base.OrchestratorE2ECase):
                 "width": PAGED_WIDTH,
                 "height": SHORT_HEIGHT,
                 "url": f"{self.base}?control#rules",
-                "wait": 1500,
                 "probe": probe(CONTROL),
                 "shot": None,
             }
         ]
-        data = self.drive(steps, None, init=TRACK)
+        data = self.drive(steps, None)
         self.errors(data)
         found = data["results"][0]
         self.assertNotIn("error", found, found)
@@ -339,12 +316,11 @@ class TestLeafPages(base.OrchestratorE2ECase):
                 "width": PAGED_WIDTH,
                 "height": SHORT_HEIGHT,
                 "url": f"{self.base}?beside{route}",
-                "wait": 1500,
                 "probe": probe(BESIDE, HOLDER=holder, REGION=region),
                 "shot": None,
             }
         ]
-        data = self.drive(steps, None, init=TRACK)
+        data = self.drive(steps, None)
         self.errors(data)
         found = data["results"][0]
         self.assertNotIn("error", found, found)

@@ -66,6 +66,7 @@ PROBE = """(async () => {@HELPERS@
   await switchTo("merged", () => shownAnywhere("#main .collector-card"));
   const flip = async (id, ready) => {
     await openTaskMenu("task-filter", "view");
+    await rest();
     const item = document.querySelector(`#task-filter [data-funnel-widget="tasks/board"][data-funnel-item="${id}"]`);
     if (!item) {
       return false;
@@ -85,10 +86,13 @@ PROBE = """(async () => {@HELPERS@
   await untilAsync(async () => !(await shownAnywhere('#main [data-source-task="OP#123"]')), 8000);
   const filtered = (await cards()).filter(([source]) => source === "openproject").map(([, task]) => task);
   await openTaskMenu("task-filter", "status");
+  await rest();
   const subs = all("#task-filter .funnel-cat").map((tab) => tab.dataset.cat).filter((key) => key.startsWith("op."));
   await openTaskMenu("task-filter", "op.risk_level");
+  await rest();
   const riskPicks = all("#task-filter .funnel-pane:not([data-idle]) input[data-pick]").map((box) => box.dataset.pick);
   await unfiltered();
+  await rest();
   return {merged, chips, githubOnly, boardOnly, unticked, members, filtered, subs, riskPicks, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 GANTT = """(async () => {@HELPERS@
@@ -126,8 +130,8 @@ class TestOpenProjectBoard(HubCase):
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": probe(PROBE), "shot": str(OUT / f"chromium-{width}-op-board.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-gantt#tasks/gantt", "wait": 1500, "probe": probe(GANTT), "shot": str(OUT / f"chromium-{width}-op-gantt.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(PROBE), "shot": str(OUT / f"chromium-{width}-op-board.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-gantt#tasks/gantt", "probe": probe(GANTT), "shot": str(OUT / f"chromium-{width}-op-gantt.png")})
         return steps
 
     def test_merged_board_switcher_ticks_collector_filters_and_gantt_at_1920_and_390(self):

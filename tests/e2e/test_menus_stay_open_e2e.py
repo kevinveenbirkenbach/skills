@@ -27,8 +27,8 @@ MENU = """(async () => {@HELPERS@
     const tab = await until(() => menu.querySelector('.funnel-cat[data-cat="view"]'), 2000);
     if (tab && tab.getAttribute("aria-selected") !== "true") {
       tab.click();
-      await sleep(100);
     }
+    await rest();
   };
   const chips = () => all('.funnel-pane[data-cat="view"]:not([data-idle]) .stream-filters [aria-label="Kinds"] .chip', menu);
   const states = () => chips().map((chip) => chip.getAttribute("aria-pressed"));
@@ -38,27 +38,27 @@ MENU = """(async () => {@HELPERS@
   const before = states();
   for (const index of [0, 1, 2]) {
     chips()[index].click();
-    await sleep(300);
+    await rest();
   }
   const after = states();
   const kept = menu.open;
   leave();
-  await sleep(2500);
+  await dwell(2500, "the menu closes 3 s after the pointer left, not before");
   const at25 = menu.open;
-  await sleep(1000);
+  await dwell(1000, "the menu closes 3 s after the pointer left");
   const at35 = menu.open;
   await open();
   leave();
-  await sleep(2000);
+  await dwell(2000, "the pointer comes back before the 3 s are over");
   enter();
-  await sleep(1500);
+  await dwell(1500, "a menu the pointer came back to outlasts the 3 s");
   const back = menu.open;
   document.getElementById("main").click();
-  await sleep(50);
+  await rest();
   const outside = menu.open;
   await open();
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
-  await sleep(50);
+  await rest();
   const escaped = menu.open;
   await open();
   return {before, after, kept, at25, at35, back, outside, escaped};
@@ -72,7 +72,7 @@ class TestMenusStayOpen(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def test_chromium_keeps_the_stream_filter_open_through_chip_clicks_and_closes_it_3_s_after_the_pointer_left(self):
-        step = {"width": 1920, "height": 1080, "url": f"{self.base}?menu#stream", "wait": 1500, "probe": MENU.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1920-filter-menu.png")}
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?menu#stream", "probe": MENU.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1920-filter-menu.png")}
         data = self.drive([step], None)
         (OUT / "chromium-menu.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

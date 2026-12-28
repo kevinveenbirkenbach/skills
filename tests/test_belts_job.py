@@ -200,7 +200,7 @@ class TestBeltsJob(unittest.TestCase):
     def run_job(self, get, logins=lambda: KNOWN, now: float = NOW) -> int:
         told = io.StringIO()
         with contextlib.redirect_stderr(told):
-            code = job.run(self.book, self.council, self.commits, self.transcripts, self.overrides, now, logins, get)
+            code = job.run(job.Places(self.book, self.council, self.commits, self.transcripts, self.overrides), now, logins, get)
         self.told = told.getvalue()
         return code
 

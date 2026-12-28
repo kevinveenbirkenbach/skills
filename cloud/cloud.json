@@ -51,6 +51,8 @@
   "carry": [
     "kvb-org-organize/scripts/councilroot.py",
     "kvb-org-organize/scripts/nofollow.py",
+    "kvb-org-organize/scripts/parts/councilcheck.py",
+    "kvb-org-organize/scripts/parts/councilmove.py",
     "kvb-org-rasci/scripts/core/__init__.py",
     "kvb-org-rasci/scripts/core/registerfile.py",
     "kvb-org-rasci/scripts/core/setoptions.py",

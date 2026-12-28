@@ -80,39 +80,42 @@ INBOX_CHIP = """(async () => {@HELPERS@
   location.hash = "#tasks/operator";
   await until(() => document.querySelector("#main .inbox-list"), 4000);
   await openTaskMenu("task-filter", "status");
+  await rest();
   const inbox ={hash: location.hash, items: all("#main .inbox-list > li").length, counted: Number(text(chip("waits").querySelector(".count"))), pressed: String(chip("waits").querySelector("input").checked), current: all("#tabs button[aria-current=page]:not(.tab-flyout button)").map(name)};
   await openTaskMenu("task-filter", "status");
+  await rest();
   chip("waiting").querySelector("input").click();
   await until(() => location.hash.startsWith("#tasks/list"), 4000);
+  await rest();
   await openTaskMenu("task-filter", "status");
+  await rest();
   chip("held").querySelector("input").click();
   await until(() => location.hash.includes("held"), 4000);
-  await sleep(300);
+  await rest();
   return {inbox, back: {hash: location.hash, rows: all("#main .task-row").map((row) => [row.dataset.task, text(row.querySelector(".pill"))])}};
 })()""".replace("@HELPERS@", HELPERS)
 ACTIONS = """(async () => {@HELPERS@
   const press = async (key) => {
     document.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true}));
-    await sleep(300);
+    await rest();
     return location.hash;
   };
   const found = {keys: [await press("3"), await press("4"), await press("5"), await press("1"), await press("2")]};
   document.getElementById("settings-open").click();
-  await sleep(300);
+  await rest();
   found.ambience = all(".sheet-box form > section:first-child button").map((button) => button.id);
   found.sections = all(".sheet-box form.settings > section > h3").map(text);
   found.radioFields = all('.sheet-box [aria-label="Squelch"], .sheet-box [aria-label="Classes"], .sheet-box [aria-label="Speakers"], .sheet-box [aria-label="Mode"], .sheet-box .sound-row, .sheet-box .stream-row').length;
   found.settingsUnlabelled = all(".sheet-box svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length;
   document.querySelector(".sheet-head button").click();
   document.getElementById("palette-open").click();
-  await sleep(300);
+  await rest();
   found.palette = all(".palette-list li > span:first-child").map(text);
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(200);
+  await rest();
   await pickView("stream", "funk");
-  await sleep(600);
-  document.querySelector('#main button.linkish[title^="Open "]').click();
-  await sleep(500);
+  (await need("a sender to open on the radio stream", () => document.querySelector('#main button.linkish[title^="Open "]'))).click();
+  await rest();
   found.popup = all("#popup input[type=radio]").map((input) => [input.value, input.checked]);
   found.popupUnlabelled = all("#popup svg.bi").map((svg) => svg.parentElement).filter((owner) => !text(owner) && !(owner.getAttribute("title") && owner.getAttribute("aria-label"))).length;
   found.leader = [document.getElementById("popup").open, document.querySelector("#popup .leader line").getAttribute("display")];
@@ -147,7 +150,7 @@ POPUPS = """
     const [, x, y] = [[rect.left, rect.left / 2, innerHeight / 2], [innerWidth - rect.right, (rect.right + innerWidth) / 2, innerHeight / 2], [rect.top, innerWidth / 2, rect.top / 2], [innerHeight - rect.bottom, innerWidth / 2, (rect.bottom + innerHeight) / 2]].sort((a, b) => b[0] - a[0])[0];
     const outside = (await until(() => document.elementFromPoint(x, y) === dialog && dialog, 3000)) || document.elementFromPoint(x, y);
     click(outside);
-    await sleep(250);
+    await rest();
     return {...look(pick()), open: dialog.open, outside: outside === dialog};
   };
 """
@@ -159,19 +162,19 @@ POPUP_ORBIT = """(async () => {@HELPERS@@POPUPS@
   const before = look(pick());
   const flat = !tall();
   click(pick());
-  await sleep(400);
+  await rest();
   const art = box.querySelector(".popup-head .avatar.big");
   const face = art ? {key: art.dataset.face, svg: Boolean(art.querySelector("svg.face-art .mouth")), text: art.textContent} : null;
   const shown = {...opened(pick()), ...look(pick()), sections: [...all(".agent-tab", box), ...all(".agent-fold > summary", box)].map((head) => head.firstChild.textContent), composer: Boolean(box.querySelector("form textarea")), offices: box.querySelector(".agent-offices").getAttribute("aria-label"), face};
   const gone = await away(pick);
   click(pick());
-  await sleep(300);
+  await rest();
   const again = dialog.open;
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(250);
+  await rest();
   const escaped = {...look(pick()), open: dialog.open, again};
   click(pick());
-  await sleep(500);
+  await rest();
   return {before, flat, shown, gone, escaped, last: dialog.open};
 })()""".replace("@HELPERS@", HELPERS).replace("@POPUPS@", POPUPS)
 POPUP_ARTIFACT = """(async () => {@HELPERS@@POPUPS@
@@ -184,11 +187,11 @@ POPUP_ARTIFACT = """(async () => {@HELPERS@@POPUPS@
   const before = look(pick());
   const flat = !tall();
   click(pick());
-  await sleep(400);
+  await rest();
   const shown = {...opened(pick()), ...look(pick()), label: first.getAttribute("aria-label").split(",")[0]};
   const gone = await away(pick);
   click(pick());
-  await sleep(400);
+  await rest();
   return {before, flat, shown, gone, last: dialog.open};
 })()""".replace("@HELPERS@", HELPERS).replace("@POPUPS@", POPUPS)
 PICK_3D = """(async () => {@HELPERS@
@@ -200,7 +203,7 @@ PICK_3D = """(async () => {@HELPERS@
   const type = async (value) => {
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(150);
+    await rest();
     return all("#page-tools .hits .chip").map((chip) => [chip.dataset.hit, text(chip)]);
   };
   const tree = await (await fetch("/api/tree", {cache: "no-store"})).json();
@@ -223,7 +226,7 @@ PICK_3D = """(async () => {@HELPERS@
   await until(() => !dialog.open && !host().dataset.picked, 5000);
   found.closed = {open: dialog.open, picked: host().dataset.picked || null};
   chip.click();
-  await sleep(600);
+  await rest();
   return found;
 })()""".replace("@HELPERS@", HELPERS)
 RULES_OVERLAP = """(async () => {@HELPERS@@CLASHES@
@@ -239,7 +242,7 @@ RULES_OVERLAP = """(async () => {@HELPERS@@CLASHES@
   for (const value of ["decision", "review", "ask"]) {
     kind.value = value;
     kind.dispatchEvent(new Event("change", {bubbles: true}));
-    await sleep(150);
+    await rest();
     found[value] = {...clashes(rules), labels: all("label", rules).filter(shown).map(words)};
   }
   return found;
@@ -256,7 +259,7 @@ SETTINGS_OVERLAP = """(async () => {@HELPERS@@CLASHES@
   const theme = all("select", settings).find((select) => [...select.options].some((option) => option.value === "custom"));
   theme.value = "custom";
   theme.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(250);
+  await rest();
   const place = all("section", settings).find((section) => text(section.querySelector("h3")) === "Location");
   place.scrollIntoView({block: "start"});
   return clashes(settings);
@@ -283,6 +286,7 @@ PRESENCE_WALK = """(async () => {@HELPERS@@PRESENCE@
     location.hash = `#agents/${view}`;
     await screenShown(6000);
     await until(() => all("#main .presence:not(label)").length, 6000);
+    await rest();
     views[view] = states();
   }
   location.hash = "#agents/orbit";
@@ -293,7 +297,7 @@ PRESENCE_WALK = """(async () => {@HELPERS@@PRESENCE@
   const mark = await until(() => document.querySelector("#popup .presence"), 4000);
   const profile = mark ? [mark.dataset.state, text(mark), mark.getAttribute("aria-label")] : null;
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   location.hash = "#agents/3d";
   const shown = await graph3d(null);
   const menu = statusMenu();
@@ -304,16 +308,17 @@ PRESENCE_WALK = """(async () => {@HELPERS@@PRESENCE@
   location.hash = "#agents/orbit";
   await screenShown(6000);
   await until(() => document.querySelector('#main svg .node[data-pick="s2"]'), 6000);
+  await rest();
   return {views, motion, profile, shown, before, hidden, orbit: states(), @FITS@};
 })()""".replace("@HELPERS@", HELPERS).replace("@PRESENCE@", PRESENCE_HELPERS).replace("@FITS@", FITS)
 PRESENCE_READ = """(async () => {@HELPERS@@PRESENCE@
   await until(() => document.querySelector('#main svg .node[data-pick="s2"]'), 8000);
-  await sleep(300);
+  await rest();
   const menu = statusMenu();
   const kept = {boxes: looks(menu), orbit: states()};
   menu.querySelector('input[data-look="working"]').click();
   menu.querySelector('input[data-look="faces"]').click();
-  await sleep(300);
+  await rest();
   const back = states();
   location.hash = "#agents/3d";
   return {...kept, back, restored: await graph3d(null)};
@@ -328,7 +333,13 @@ CAMERA = """(async () => {@HELPERS@
     const at = graph.cameraPosition();
     return [at.x, at.y, at.z];
   };
-  await sleep(5500);
+  const places = () => graph.graphData().nodes.flatMap((node) => [node.x, node.y, node.z]);
+  const still = async (read, slack = 1e-6) => {
+    const was = read();
+    await painted(5);
+    return read().every((value, index) => Math.abs(value - was[index]) <= slack);
+  };
+  await needWithin(15000, "the end of the first layout and of its camera flight", async () => places().every(Number.isFinite) && (await still(places, 0)) && still(position));
   let [fed, stops] = [0, 0];
   const stopped = graph.onEngineStop();
   graph.onEngineStop(() => {
@@ -345,9 +356,9 @@ CAMERA = """(async () => {@HELPERS@
   const rect = canvas.getBoundingClientRect();
   for (let turn = 0; turn < 4; turn += 1) {
     canvas.dispatchEvent(new WheelEvent("wheel", {deltaY: -120, clientX: rect.left + rect.width / 2, clientY: rect.top + rect.height / 2, bubbles: true, cancelable: true}));
-    await sleep(60);
+    await painted(4);
   }
-  await sleep(900);
+  await need("a camera at rest after the wheel", () => still(position));
   const moved = position();
   const refreshes = [];
   for (let round = 0; round < 2; round += 1) {
@@ -355,10 +366,10 @@ CAMERA = """(async () => {@HELPERS@
     document.dispatchEvent(new Event("visibilitychange"));
     const rebuilt = Boolean(await until(() => fed > feeds, 8000));
     const settled = Boolean(await until(() => stops > ends, 10000));
-    await sleep(900);
+    await need("a camera at rest after the refresh", () => still(position));
     refreshes.push({rebuilt, settled, camera: position()});
   }
   all("#page-tools button").find((button) => name(button) === "Reset view").click();
-  await sleep(1500);
+  await need("a camera at rest after the reset", () => still(position));
   return {hooked: typeof stopped === "function", built, moved, refreshes, reset: position()};
 })()""".replace("@HELPERS@", HELPERS)

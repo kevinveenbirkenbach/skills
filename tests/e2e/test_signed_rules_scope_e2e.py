@@ -62,7 +62,7 @@ WIZARD = """(async () => {@HELPERS@
     await until(() => sentence() !== before, 3000);
     return look();
   };
-  await sleep(600);
+  await rest();
   const found = {
     chips: all("#sheet .allow-scope").map((node) => [node.dataset.scope, node.dataset.tip]),
     start: look(),
@@ -79,7 +79,7 @@ WIZARD = """(async () => {@HELPERS@
     for (const index of [4, 6]) {
       words()[index].click();
       words()[index].parentElement.querySelector('.allow-chip-menu [data-class="word"]').click();
-      await sleep(300);
+      await rest();
     }
     found.regex = await until(() => regex() === @REGEX@ && !sign().disabled && regex(), 6000);
     found.allowed = {sign: sign().disabled, reason: reason()};
@@ -94,11 +94,12 @@ WIZARD = """(async () => {@HELPERS@
 RULES = """(async () => {@HELPERS@
   await screenShown(8000);
   await controlsTab("rules");
+  await rest();
   const rows = () => all("#main li.hub-rule").filter((node) => text(node.querySelector(".hub-rule-pattern")) === @DEAD@);
   if (!(await until(() => rows().length, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const view = (row) => ({scope: text(row.querySelector(".hub-rule-scope")), expiry: text(row.querySelector("[data-expiry]")), dead: text(row.querySelector("[data-dead]")), resign: Boolean(row.querySelector("[data-resign]"))});
   const found = {before: rows().map(view)};
   if (@RESIGN@) {
@@ -149,7 +150,7 @@ class TestSignedRulesScope(HubCase):
 
     def steps(self) -> list[dict]:
         def step(width: int, height: int, name: str, view: str, probe: str) -> dict:
-            return {"width": width, "height": height, "url": f"{self.page_url}?{name}{width}#{view}", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-{name}.png")}
+            return {"width": width, "height": height, "url": f"{self.page_url}?{name}{width}#{view}", "probe": probe, "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
         return [
             step(390, 844, "refused", "tasks/match", wizard(REDIRECT, True, False)),

@@ -48,7 +48,7 @@ GEOMETRY = """
     const typed = async (lines) => {
       field.value = Array.from({length: lines}, (_, index) => `line ${index + 1}`).join("\\n");
       field.dispatchEvent(new Event("input", {bubbles: true}));
-      await sleep(80);
+      await rest();
       return {scrolls: field.scrollHeight > field.clientHeight + 1, height: field.getBoundingClientRect().height};
     };
     const three = await typed(3);
@@ -61,13 +61,15 @@ GEOMETRY = """
 """
 SPOT = """(async () => {@HELPERS@@GEOMETRY@
   const form = await until(() => document.querySelector("#main .radio-page .radio-speak form.composer"), 15000);
-  await sleep(300);
+  await rest();
   return {footer: footer(form), growth: @GROW@ ? await growth(form) : null, wide: wide()};
 })()"""
 WIDGET = """(async () => {@HELPERS@@GEOMETRY@
   await ViewStore.update("home.pins", () => [{kind: "panel", id: "radio-speak", w: 6, h: 5}]);
-  const tile = await until(() => document.querySelector('#main .home-tile[data-pin="panel:radio-speak"] form.composer') && document.querySelector('#main .home-tile[data-pin="panel:radio-speak"]'), 8000);
-  await sleep(300);
+  const pinned = () => document.querySelector('#main .home-tile[data-pin="panel:radio-speak"]');
+  await e2eWaits.until(() => pinned() && pinned().querySelector("form.composer"), 8000);
+  await rest();
+  const tile = pinned();
   const body = tile.querySelector(".home-body").getBoundingClientRect();
   const form = tile.querySelector("form.composer").getBoundingClientRect();
   return {footer: footer(tile.querySelector("form.composer")), width: Math.round(Math.abs(form.width - body.width)), wide: wide()};
@@ -94,8 +96,8 @@ class TestRadioComposer(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-spot#radio", "wait": 1200, "probe": probe(SPOT, width in GROWN), "shot": f"{shot}-composer-spot.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "wait": 1200, "probe": probe(WIDGET, False), "shot": f"{shot}-composer-widget.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-spot#radio", "probe": probe(SPOT, width in GROWN), "shot": f"{shot}-composer-spot.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "probe": probe(WIDGET, False), "shot": f"{shot}-composer-widget.png"},
             ]
         return steps
 

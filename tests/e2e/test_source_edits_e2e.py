@@ -27,7 +27,7 @@ MEMBERS = """
     const item = await until(() => document.querySelector('[data-funnel-widget="tasks/board"][data-funnel-item="members"]'), 15000);
     if (item && item.getAttribute("aria-pressed") !== "true") {
       item.click();
-      await sleep(400);
+      await rest();
     }
   };
   await members();
@@ -69,7 +69,7 @@ DRAG = """(async () => {@HELPERS@@MEMBERS@
     card.dispatchEvent(new DragEvent("dragstart", {bubbles: true, dataTransfer: data}));
     cell(column).dispatchEvent(new DragEvent("dragover", {bubbles: true, cancelable: true, dataTransfer: data}));
     cell(column).dispatchEvent(new DragEvent("drop", {bubbles: true, cancelable: true, dataTransfer: data}));
-    await sleep(300);
+    await rest();
   };
   const find = (selector) => untilPaged(() => document.querySelector(selector), 15000);
   const [pr, wp] = ['#main .gh-board-card[data-github="o/r#4"]', '#main .source-card[data-source-task="OP#123"]'];
@@ -81,7 +81,7 @@ DRAG = """(async () => {@HELPERS@@MEMBERS@
   await drag(await find(pr), "review");
   const moved = await until(() => all("#toasts .toast, [data-undo]").map(text).find((entry) => entry.includes("Move")), 20000);
   await drag(await find(wp), "review");
-  const wpMoved = await until(() => all("[data-undo]").length >= 2, 20000);
+  const wpMoved = await e2eWaits.until(() => all("[data-undo]").some((node) => text(node).includes("OP#123")), 20000);
   return {refused, moved, wpMoved: Boolean(wpMoved)};
 })()"""
 LINK = """(async () => {@HELPERS@
@@ -135,7 +135,7 @@ class TestSourceEdits(HubCase):
         for job in self.httpd.hub.jobs.listed():
             if job.get("kind") == "source":
                 self.seen[job["id"]] = job
-        self.httpd.hub.jobs.keep(lambda job: job.get("kind") != "source")
+        self.httpd.hub.jobs.keep(lambda job: job.get("kind") != "source" or job["id"] not in self.seen)
 
     def jobs(self) -> list[dict]:
         self.drain()
@@ -143,7 +143,7 @@ class TestSourceEdits(HubCase):
 
     def test_edit_create_and_reply_in_the_popup_at_1920_and_390(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": probe(EDIT), "shot": str(OUT / f"chromium-{width}-source-edit.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(EDIT), "shot": str(OUT / f"chromium-{width}-source-edit.png")} for width, height in WIDTHS]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-source-edit.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -161,7 +161,7 @@ class TestSourceEdits(HubCase):
         settings = self.snapshot()["settings"]
         payload = {**settings, "openproject": {**settings.get("openproject", {}), "statuses": {"9": "review"}}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
-        steps =[{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?drag#tasks/board", "wait": 1500, "probe": probe(DRAG), "shot": str(OUT / "chromium-1920-source-drag.png")}]
+        steps =[{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?drag#tasks/board", "probe": probe(DRAG), "shot": str(OUT / "chromium-1920-source-drag.png")}]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         found = data["results"][0]
         self.assertNotIn("error", found, found)
@@ -171,7 +171,7 @@ class TestSourceEdits(HubCase):
 
     def test_link_and_unlink_in_the_popup_at_1920_and_390(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}-link#tasks/board", "wait": 1500, "probe": probe(LINK), "shot": str(OUT / f"chromium-{width}-source-link.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}-link#tasks/board", "probe": probe(LINK), "shot": str(OUT / f"chromium-{width}-source-link.png")} for width, height in WIDTHS]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         for found, (width, _) in zip(data["results"], WIDTHS, strict=True):
             with self.subTest(width=width):

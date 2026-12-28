@@ -47,10 +47,11 @@ STEPS = """
     if (!(await until(releasing, 8000))) {
       return false;
     }
-    await sleep(300);
+    await rest();
     key("d");
     await until(() => window.e2eCalls.some(([url]) => url !== "/api/sign") || words().length, 20000);
-    await sleep(2500);
+    await rest();
+    await e2eWaits.until(() => !words().length, 8000);
     await until(() => card() && card().dataset.card === "@ID@", 30000);
     return true;
   };
@@ -60,9 +61,9 @@ ACCEPT = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await pick("@ID@"))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   await walkCard("d");
-  await sleep(400);
+  await rest();
   const refused = words();
   const released = refused.length ? false : await release();
   return {refused, released, calls: window.e2eCalls, toasts: words(), front: card() ? card().dataset.card : null, stale: card() ? card().dataset.stale : null};
@@ -75,12 +76,12 @@ REJECT = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await pick("@ID@"))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await need("the Reject button locked while the row of the card is queued", () => document.querySelector("#main .match-reject").disabled);
   const button = document.querySelector("#main .match-reject");
   const tip = button ? button.dataset.tip || "" : "";
   const disabled = button ? button.disabled : null;
   key("a");
-  await sleep(600);
+  await rest();
   return {disabled, tip, field: Boolean(document.querySelector(".match-feedback")), calls: window.e2eCalls, served: await served()};
 })()"""
 
@@ -119,9 +120,9 @@ class TestGoneWorktree(HubCase):
     def test_chromium_a_review_with_unshown_patches_accepts_and_then_refuses_a_reject_while_its_row_is_queued(self):
         review = self.requested(self.state / "funnel" / "store-release")
         card = f"review:{review}"
-        at = {"width": 1366, "height": 900, "wait": 1500}
+        at = {"width": 1366, "height": 900}
         steps = [{**at, "url": f"{self.base}?accept#tasks/match", "probe": probe(ACCEPT, ID=card), "shot": str(OUT / "chromium-gone-accept.png")},
-                 {**at, "url": None, "wait": 0, "probe": probe(REJECT, ID=card), "shot": str(OUT / "chromium-gone-reject.png")}]
+                 {**at, "url": None, "probe": probe(REJECT, ID=card), "shot": str(OUT / "chromium-gone-reject.png")}]
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(steps, self.authenticator(), init=INIT)
         (OUT / "chromium-gone-worktree.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

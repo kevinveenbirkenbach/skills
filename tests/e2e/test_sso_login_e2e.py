@@ -71,7 +71,7 @@ class TestSsoLogin(base.OrchestratorE2ECase):
         self.assertEqual(hub.change_signing(json.dumps({"passkey": "off", "proof": proof}).encode())["passkey"], "off")
 
     def test_chromium_signs_in_through_the_fake_provider_and_lands_on_the_hub(self):
-        steps = [{"width": 1366, "height": 768, "url": self.local, "wait": 2500, "probe": self.probe(SIGNED_IN), "shot": str(OUT / "chromium-1366-signed-in.png")}]
+        steps = [{"width": 1366, "height": 768, "url": self.local, "until": ["the header of the hub with the signed-in operator", "document.getElementById('sso-user') && !document.getElementById('sso-user').hidden"], "probe": self.probe(SIGNED_IN), "shot": str(OUT / "chromium-1366-signed-in.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-sso-login.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -83,7 +83,7 @@ class TestSsoLogin(base.OrchestratorE2ECase):
 
     def test_chromium_shows_the_header_badge_after_a_signed_switch_off_and_clears_it_on_click(self):
         self.switch_off()
-        steps = [{"width": 390, "height": 844, "url": self.local, "wait": 2500, "probe": self.probe(BADGE), "shot": str(OUT / "chromium-390-badge.png")}]
+        steps = [{"width": 390, "height": 844, "url": self.local, "until": ["the badge of the switched-off passkey", "document.getElementById('signing-badge') && !document.getElementById('signing-badge').hidden"], "probe": self.probe(BADGE), "shot": str(OUT / "chromium-390-badge.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-sso-badge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         [found] = data["results"]

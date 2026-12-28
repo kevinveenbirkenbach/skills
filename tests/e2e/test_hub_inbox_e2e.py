@@ -15,6 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import match_deck_kit as deck_kit
 from hub_e2e_inbox import (
     ACCEPT,
     CHOICE_ANSWER,
@@ -24,17 +25,21 @@ from hub_e2e_inbox import (
     DENIED,
     DENY,
     DENY_SHEET,
+    GATE,
     INBOX_PICK,
     LAYOUT,
+    READ,
     RUN_DONE,
     RUN_HELD,
     RUN_START,
+    SCROLLED,
     SLOW,
     TASKS_FIT,
 )
 from hub_e2e_kit import CHOICE_CHANNELS, OUT, TASK_VIEWS, WIDTHS
 from hub_support import ASK, OPTIONS, RUNNER
 from kvb_orchestrator import batches, skill_scripts
+from stubs import stub
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -57,6 +62,50 @@ class TestHubInbox(base.OrchestratorE2ECase):
         self.assertTrue(probe["fits"] and probe["followed"], probe)
         self.assertEqual((probe["unlabelled"], probe["wide"]), ([], False))
 
+    def console_steps(self) -> list[dict]:
+        """Returns:
+            The steps of a run in the console, then per width the console with its deny sheet, then the denial and the rule.
+        """
+        inbox = f"http://localhost:{self.port}/#stream/inbox"
+        steps = [
+            {"width": 1366, "height": 768, "url": inbox, "probe": RUN_START, "shot": self.shot("1366-inbox-console-running")},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RUN_HELD, "shot": self.shot("1366-inbox-console-scrolled-up")},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RUN_DONE, "shot": self.shot("1366-inbox-console-done")},
+        ]
+        for width, height in WIDTHS:
+            fresh = f"http://localhost:{self.port}/?{width}#stream/inbox"
+            steps.append({"width": width, "height": height, "url": fresh, "probe": LAYOUT, "shot": self.shot(f"{width}-inbox-console")})
+            steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": DENY_SHEET, "shot": self.shot(f"{width}-inbox-deny-sheet")})
+        return [
+            *steps,
+            {"width": 1366, "height": 768, "url": inbox, "probe": DENY, "shot": self.shot("1366-inbox-deny-undo")},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": DENIED, "shot": None},
+            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": ACCEPT, "shot": self.shot("1366-inbox-rule-accepted")},
+        ]
+
+    def check_run(self, started: dict, held: dict, done: dict) -> None:
+        self.assertNotIn("error", started)
+        self.assertIn("takes effect in", started["toast"])
+        self.assertTrue(started["running"].startswith("running"), started)
+        self.assertTrue(started["overflows"] and started["followed"], started)
+        self.assertLess(held["held"], 50, held)
+        self.assertEqual((done["last"], done["lines"], done["followed"]), ("finished", 81, True))
+        self.assertRegex(done["done"], r"^doneExit code 0 after \d+ s$")
+        self.assertIn("Close", done["actions"])
+
+    def check_sheet(self, probe: dict, sheet: dict) -> None:
+        """Args:
+            probe: the console at one width.
+            sheet: the deny sheet opened there.
+        """
+        self.layout(probe)
+        self.assertTrue(probe["console"].startswith("doneExit code 0"), probe)
+        self.assertEqual(sheet["title"], "Deny")
+        self.assertEqual(sheet["channels"], [["post", False], ["call", True], ["newsletter", False], ["broadcast", False], ["pan-pan", False], ["security", False]])
+        self.assertEqual(sheet["hints"][:3], ["to Skills, when its turn ends", "to Skills, at once, wakes it", "to all, when their turn ends"])
+        self.assertEqual((sheet["recipient"], sheet["gate"]), ("Skills", [True, True, True, True]))
+        self.assertEqual((sheet["reason"], sheet["unlabelled"], sheet["wide"]), (True, [], False))
+
     def test_chromium_runs_a_command_into_its_console_denies_by_call_and_accepts_a_rule(self):
         self.inbox_work()
         signer = self.pin()
@@ -66,52 +115,28 @@ class TestHubInbox(base.OrchestratorE2ECase):
             if any(job["status"] == "queued" for job in self.httpd.hub.jobs.listed()):
                 subprocess.run([sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, "--once"], capture_output=True, timeout=120, check=False, env={**os.environ, "SHELL": str(self.shell)})
 
+        stub(GATE, self.outside / "gate")
         self.beside(run_jobs)
         private = "".join(line for line in signer.pem.read_text(encoding="utf-8").splitlines() if not line.startswith("-----"))
         authenticator = {"credentialId": base64.b64encode(signer.raw_id).decode(), "privateKey": private, "rpId": "localhost"}
-        inbox = f"http://localhost:{self.port}/#stream/inbox"
-        steps = [
-            {"width": 1366, "height": 768, "url": inbox, "wait": 1200, "probe": RUN_START, "shot": self.shot("1366-inbox-console-running")},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RUN_HELD, "shot": self.shot("1366-inbox-console-scrolled-up")},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RUN_DONE, "shot": self.shot("1366-inbox-console-done")},
-        ]
-        for width, height in WIDTHS:
-            fresh = f"http://localhost:{self.port}/?{width}#stream/inbox"
-            steps.append({"width": width, "height": height, "url": fresh, "wait": 1200, "probe": LAYOUT, "shot": self.shot(f"{width}-inbox-console")})
-            steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": DENY_SHEET, "shot": self.shot(f"{width}-inbox-deny-sheet")})
-        steps += [
-            {"width": 1366, "height": 768, "url": inbox, "wait": 1200, "probe": DENY, "shot": self.shot("1366-inbox-deny-undo")},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": DENIED, "shot": None},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": ACCEPT, "shot": self.shot("1366-inbox-rule-accepted")},
-        ]
-        data = self.drive(steps, authenticator)
+        hub = self.httpd.hub
+        with deck_kit.on_opened_ask(hub, SCROLLED, (self.outside / "up").touch), deck_kit.on_opened_ask(hub, READ, (self.outside / "end").touch):
+            data = self.drive(self.console_steps(), authenticator)
         (OUT / "chromium-inbox.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         started, held, done, *rest = data["results"]
-        self.assertNotIn("error", started)
-        self.assertIn("takes effect in", started["toast"])
-        self.assertTrue(started["running"].startswith("running"), started)
-        self.assertTrue(started["overflows"] and started["followed"], started)
-        self.assertLess(held["held"], 50, held)
-        self.assertEqual((done["last"], done["lines"], done["followed"]), ("finished", 81, True))
-        self.assertRegex(done["done"], r"^doneExit code 0 after \d+ s$")
-        self.assertIn("Close", done["actions"])
+        self.check_run(started, held, done)
         layouts, sheets = rest[0:6:2], rest[1:6:2]
         for probe, sheet, (width, _) in zip(layouts, sheets, WIDTHS, strict=True):
             with self.subTest(width=width):
-                self.layout(probe)
-                self.assertTrue(probe["console"].startswith("doneExit code 0"), probe)
-                self.assertEqual(sheet["title"], "Deny")
-                self.assertEqual(sheet["channels"], [["post", False], ["call", True], ["newsletter", False], ["broadcast", False], ["pan-pan", False], ["security", False]])
-                self.assertEqual(sheet["hints"][:3], ["to Skills, when its turn ends", "to Skills, at once, wakes it", "to all, when their turn ends"])
-                self.assertEqual((sheet["recipient"], sheet["gate"]), ("Skills", [True, True, True, True]))
-                self.assertEqual((sheet["reason"], sheet["unlabelled"], sheet["wide"]), (True, [], False))
+                self.check_sheet(probe, sheet)
         denied, gone, accepted = rest[6:]
         self.assertNotIn("error", denied, denied)
         self.assertTrue(denied["undo"].startswith("Denial (Call): Bash: make deploy"), denied)
         self.assertFalse(denied["sheet"])
         self.assertTrue(gone["gone"])
         self.assertEqual((accepted["toast"], accepted["left"]), ("Created: Rule: ask Bash make deploy in /repo*", False))
+        self.drained()
         ask = self.httpd.hub.asks.listed()[0]
         self.assertEqual((ask["status"], ask["reason"], ask["channel"]), ("denied", "make the gate green first", "call"))
         calls = [args for script, args in self.scripts.calls if script.endswith("radio.py")]
@@ -127,7 +152,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
         output = "".join(f"Row {number}\n" for number in range(1, 81)) + "finished\n"
         self.httpd.hub.jobs.add({**fields, "code": 0, "output": output, "created_ts": now - 20, "started": now - 19, "finished": now - 10, "dismissed": False})
         shots = [(width, height, OUT / f"firefox-{width}-inbox-console.png") for width, height in WIDTHS]
-        steps = [{"width": width, "height": height, "url": f"{self.base}#stream/inbox", "wait": 1200, "probe": LAYOUT, "shot": str(shot)} for width, height, shot in shots]
+        steps = [{"width": width, "height": height, "url": f"{self.base}#stream/inbox", "probe": LAYOUT, "shot": str(shot)} for width, height, shot in shots]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-inbox.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -146,7 +171,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
         rows["operator/name"] = {**fill, "title": "pick a name", "check": "decision", "seq": 15}
         self.write_council({"rasci.json": rows})
         probe = INBOX_PICK.replace("@SIGNS@", "true" if signs else "false")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "wait": 1200, "probe": probe, "shot": str(OUT / f"{browser}-{width}-inbox-deny-selection.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "probe": probe, "shot": str(OUT / f"{browser}-{width}-inbox-deny-selection.png")} for width, height in WIDTHS]
         stops = []
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(steps, self.authenticator() if signs else None, driver, binary)
@@ -183,10 +208,10 @@ class TestHubInbox(base.OrchestratorE2ECase):
         for index, (width, height) in enumerate(WIDTHS):
             cards = len(WIDTHS) - index if signs else len(WIDTHS)
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "wait": 1200, "probe": CHOICE_VIEW.replace("@CARDS@", str(cards)), "shot": str(OUT / f"{browser}-{width}-tasks-choices.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "probe": CHOICE_VIEW.replace("@CARDS@", str(cards)), "shot": str(OUT / f"{browser}-{width}-tasks-choices.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": CHOICE_SEND.replace("@SIGNS@", flag), "shot": str(OUT / f"{browser}-{width}-choice-request.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": CHOICE_ANSWER.replace("@SIGNS@", flag).replace("@QUESTION@", questions[width]), "shot": str(OUT / f"{browser}-{width}-choice-answer.png")},
-                *({"width": width, "height": height, "url": f"{local}?{width}#tasks/{view}", "wait": 900, "probe": TASKS_FIT, "shot": str(OUT / f"{browser}-{width}-tasks-{view}-fit.png")} for view in TASK_VIEWS),
+                *({"width": width, "height": height, "url": f"{local}?{width}#tasks/{view}", "probe": TASKS_FIT, "shot": str(OUT / f"{browser}-{width}-tasks-{view}-fit.png")} for view in TASK_VIEWS),
             ]
         return steps
 

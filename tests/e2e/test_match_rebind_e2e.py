@@ -26,7 +26,7 @@ SIGN = """(async () => {@HELPERS@@BIND@
     if (!(await until(() => binds().length === count && (front() || "").startsWith("bind:") && card().querySelector(".match-bind-key"), 15000))) {
       return {error: text(document.getElementById("main")).slice(0, 400), order: order(), seen};
     }
-    await sleep(600);
+    await rest();
     const shownKey = card().querySelector(".match-bind-key");
     const marked = card().querySelector(".match-bind-replaces");
     seen.push({key: text(shownKey), replaces: marked ? text(marked) : "", beside: Boolean(marked) && shownKey.nextElementSibling === marked,
@@ -34,7 +34,7 @@ SIGN = """(async () => {@HELPERS@@BIND@
     document.querySelector("#main .match-actions .match-accept").click();
     await until(() => binds().length === count - 1, 20000);
   }
-  await sleep(400);
+  await rest();
   return {seen, gone: !binds().length, asserts: window.e2eAsserts, signed: sent("/api/callers/bind").map((body) => body.bindings)};
 })()"""
 
@@ -57,7 +57,7 @@ class TestMatchRebind(HubCase):
         staged = callers.shown(self.asking(STAGE).public())
         retired, new = old.key, self.asking(MAIN)
         shown, replaced = callers.shown(new.public()), callers.shown(old.public())
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?409-rebind#tasks/match", "wait": 1500, "probe": cards.probe(SIGN, 2), "shot": str(OUT / "chromium-1366-rebind.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?409-rebind#tasks/match", "probe": cards.probe(SIGN, 2), "shot": str(OUT / "chromium-1366-rebind.png")}
         data = self.drive([step], self.authenticator(), init=cards.WATCH)
         (OUT / "chromium-rebind.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

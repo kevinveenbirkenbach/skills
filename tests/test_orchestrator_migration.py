@@ -17,6 +17,7 @@ HOST_SCRIPTS = (
     "kvb-org-organize/scripts/council.py", "kvb-org-organize/scripts/nofollow.py", "kvb-org-organize/scripts/councilroot.py",
     "kvb-org-rasci/scripts/rasci.py", "kvb-org-rasci/scripts/core/setoptions.py", "kvb-org-operator/scripts/operator.py", "kvb-org-radio/scripts/radio.py",
 )
+FLOW_SCRIPTS = ("kvb-git-flow/scripts/flow.py", "kvb-git-flow/scripts/merging.py", "kvb-git-flow/scripts/reference-transaction.sh")
 OLD = "kvb-hub"
 NEW = "kvb-orchestrator"
 STUB = r'''#!/usr/bin/env python3
@@ -106,7 +107,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.other = {"matcher": "Bash", "hooks": [{"type": "command", "command": "other-hook"}]}
         legacy = {"matcher": "Bash", "hooks": [{"type": "command", "command": f"python3 {share}/{OLD}/client/permission_hook.py --port 8737"}]}
         self.write(self.home / ".claude" / "settings.json", json.dumps({"model": "x", "hooks": {"PermissionRequest": [self.other, legacy], "Stop": [self.other]}}), 0o640)
-        for script in HOST_SCRIPTS:
+        for script in (*HOST_SCRIPTS, *FLOW_SCRIPTS):
             self.write(self.home / ".claude" / "skills" / script, (REPO_ROOT / "skills" / script).read_text(encoding="utf-8"))
 
     def write(self, path: Path, text: str, mode: int = 0o644) -> None:
@@ -219,6 +220,22 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("run 'make install' to enable", done.stderr)
         self.assertNotIn(f"{NEW}-offices.path", json.loads(self.state.read_text(encoding="utf-8"))["enabled"])
+
+    def test_the_branch_flows_wait_for_the_installed_skill_scripts_of_this_tree(self):
+        flows = {f"{NEW}-flows.timer", f"{NEW}-flows.path"}
+        self.assertLessEqual(flows, set(self.install()["enabled"]))
+        for script in FLOW_SCRIPTS:
+            with self.subTest(script=script):
+                installed = self.home / ".claude" / "skills" / script
+                kept = installed.read_text(encoding="utf-8")
+                installed.write_text(kept + "\n", encoding="utf-8")
+                done = subprocess.run(["bash", str(SCRIPT), "install"], env=self.env, capture_output=True, text=True, timeout=120, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertIn(f"run 'make install' to enable {NEW}-flows.timer", done.stderr)
+                enabled = set(json.loads(self.state.read_text(encoding="utf-8"))["enabled"])
+                self.assertEqual((flows & enabled, f"{NEW}-offices.path" in enabled), (set(), True))
+                installed.write_text(kept, encoding="utf-8")
+                self.assertLessEqual(flows, set(self.install()["enabled"]))
 
     def test_the_runner_unit_waits_for_the_installed_skill_scripts_of_this_tree(self):
         self.assertIn(f"{NEW}-runner.service", self.install()["enabled"])

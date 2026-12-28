@@ -28,7 +28,9 @@ READ = """
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
   const sub = async (id, ready) => {
     (await until(() => document.getElementById(`queue-sub-${id}`), 8000)).click();
-    return until(() => panel() && ready(), 8000);
+    const shown = await e2eWaits.until(() => panel() && ready(), 8000);
+    await rest();
+    return shown;
   };
   const open = async (id, ready) => {
     await screenShown(8000);
@@ -115,6 +117,7 @@ BATCH = """(async () => {@HELPERS@@READ@
   const bar = await until(() => panel().querySelector(".queue-batch"), 4000);
   bar.querySelector('[data-action="override"]').click();
   await until(() => signs.length, 8000);
+  await rest();
   return {actions, signs, wide: wide()};
 })()"""
 LEFT = """(async () => {@HELPERS@@READ@
@@ -152,7 +155,7 @@ class TestQueueLayersAndControls(HubCase):
         self.httpd.hub.queue_order.stale()
 
     def steps(self, source: str, name: str) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
                 for width, height in ((1366, 768), (390, 844))]
 
     def test_the_controls_table_shows_learned_override_effective_and_source_and_an_override_signs_with_its_duration(self):

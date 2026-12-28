@@ -19,13 +19,13 @@ PROBE = """(async () => {@HELPERS@
   if (peek && peek.classList.contains("match-deck-dot")) {
     peek.click();
   }
-  const doc = await until(() => document.querySelector('#main .match-card.front[data-card="@REF@"] .decision-doc'), 10000);
-  if (!doc) {
+  const doc = () => document.querySelector('#main .match-card.front[data-card="@REF@"] .decision-doc');
+  if (!(await e2eWaits.until(doc, 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  const view = await until(() => doc.querySelector(".md-view h1"), 8000);
-  const diagram = await until(() => doc.querySelector('.md-mermaid:not([data-state="source"])'), 10000);
-  return {open: doc.open, path: text(doc.querySelector("summary code")), heading: view ? text(view) : null, diagram: diagram ? diagram.dataset.state : null};
+  const view = await e2eWaits.until(() => doc().querySelector(".md-view h1"), 8000);
+  const diagram = await e2eWaits.until(() => doc().querySelector('.md-mermaid:not([data-state="source"])'), 10000);
+  return {open: doc().open, path: text(doc().querySelector("summary code")), heading: view ? text(view) : null, diagram: diagram ? diagram.dataset.state : null};
 })()"""
 
 
@@ -41,7 +41,7 @@ class TestDecisionDocuments(base.OrchestratorE2ECase):
 
     def test_chromium_renders_the_documents_of_a_decision_on_its_match_card(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?docs{width}#tasks/match", "wait": 1500, "probe": probe,
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?docs{width}#tasks/match", "probe": probe,
                   "shot": self.shot(f"chromium-{width}-decision-documents")} for width, height in ((1366, 768), (390, 844))]
         data = self.drive(steps, None)
         (base.OUT / "chromium-decision-documents.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -64,7 +64,7 @@ class TestDecisionDocuments(base.OrchestratorE2ECase):
 
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
         with mock.patch.object(type(hub), "file_of", side_effect=restarting):
-            data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?docs-retry#tasks/match", "wait": 1500, "probe": probe, "shot": None}], None)
+            data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?docs-retry#tasks/match", "probe": probe, "shot": None}], None)
         result = data["results"][0]
         self.assertEqual(len(failures), 1)
         self.assertNotIn("error", result, result)

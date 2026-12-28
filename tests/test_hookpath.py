@@ -2,12 +2,15 @@ from __future__ import annotations
 
 import importlib.util
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
-HOOKPATH = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "hookpath.py"
+HOOKPATH = REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "parts" / "hookpath.py"
 
 
 def _load():
@@ -30,7 +33,10 @@ class TestHookpath(unittest.TestCase):
             path = os.pathsep.join([str(own), str(link), "", "/tmp", str(base / "missing"), "/usr/bin", "/bin"])
             expected = list(dict.fromkeys(str(Path(d).resolve()) for d in ("/usr/bin", "/bin")))
             self.assertEqual(hookpath.trusted(path).split(os.pathsep), expected)
-            self.assertEqual(hookpath.trusted(str(own)), "")
+            stub("exit/0.sh", own / "kvb-planted")
+            for path in (str(own), ""):
+                with self.assertRaises(OSError):
+                    subprocess.run(["kvb-planted"], cwd=own, env={"PATH": hookpath.trusted(path)}, check=False)
 
 
 if __name__ == "__main__":

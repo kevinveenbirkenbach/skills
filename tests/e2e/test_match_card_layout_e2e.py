@@ -121,7 +121,7 @@ SHOW = """(async () => {@HELPERS@@CARD@@LAYOUT@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   await sized("@FULL@", "@ID@");
-  await sleep(700);
+  await rest();
   return measure();
 })()"""
 
@@ -138,7 +138,7 @@ SPILL = """(async () => {@HELPERS@@CARD@@LAYOUT@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   await sized("@FULL@", "@ID@");
-  await sleep(700);
+  await rest();
   const front = card();
   const edge = box(front).right;
   const scroller = front.querySelector(".match-body");
@@ -260,7 +260,6 @@ class TestMatchCardLayout(HubCase):
                             "url": f"{self.base}?{browser}-{width}#tasks/match"
                             if first
                             else None,
-                            "wait": 1500 if first else 0,
                             "probe": probe(SHOW, ID=self.ids[kind], FULL=size),
                             "shot": str(shot),
                         }
@@ -270,7 +269,6 @@ class TestMatchCardLayout(HubCase):
                 {
                     **at,
                     "url": None,
-                    "wait": 0,
                     "probe": probe(SHOW, ID=self.ids["commit"], FULL="false"),
                     "shot": None,
                 }
@@ -422,7 +420,6 @@ class TestMatchCardLongMessage(HubCase):
                             "url": f"{self.base}?long-{width}#tasks/match"
                             if first
                             else None,
-                            "wait": 1500 if first else 0,
                             "probe": probe(
                                 SPILL,
                                 ID=self.cards[kind],

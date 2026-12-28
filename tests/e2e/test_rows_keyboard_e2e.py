@@ -16,7 +16,7 @@ STATE = """(async () => {@HELPERS@
   if (!(await until(() => all("#main .rows-box [data-stop]").length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(350);
+  await rest();
   const box = document.querySelector("#main .rows-box");
   const held = document.activeElement;
   const stop = held ? held.closest("#main [data-stop]") : null;
@@ -109,7 +109,7 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
     def walked(self, name: str) -> dict[str, dict]:
         route, _ = rows.PAGES[name]
         probe = STATE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?keys{route}" if not at else None, "wait": 1500 if not at else 0, **step, "probe": probe, "shot": self.shot(f"1366-rows-keys-{name}") if not at else None}
+        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?keys{route}" if not at else None, **step, "probe": probe, "shot": self.shot(f"1366-rows-keys-{name}") if not at else None}
                  for at, (_, step) in enumerate(PLAN)]
         data = self.drive(steps, None)
         (base.OUT / f"chromium-rows-keys-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

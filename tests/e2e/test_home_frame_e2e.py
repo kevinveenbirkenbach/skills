@@ -26,7 +26,7 @@ PINS = """(async () => {@HELPERS@@FRAME@
   location.hash = "home";
   await screenShown(8000);
   const tile = await until(() => document.querySelector("#main .home-tile"), 8000);
-  await sleep(600);
+  await rest();
   const nav = document.querySelector("header.top");
   const edge = nav.getBoundingClientRect().left + parseFloat(getComputedStyle(nav).paddingLeft);
   return {frame: frame(), offset: Math.round((tile.getBoundingClientRect().left - edge) * 10) / 10, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -36,14 +36,14 @@ EMPTY = """(async () => {@HELPERS@@FRAME@
   location.hash = "home";
   await screenShown(8000);
   const empty = await until(() => document.querySelector("#main .home > .empty:not([hidden])"), 8000);
-  await sleep(300);
+  await rest();
   const look = empty ? getComputedStyle(empty) : null;
   return {frame: frame(), card: look ? [look.backgroundColor !== "rgba(0, 0, 0, 0)", look.borderTopStyle, text(empty.querySelector("h2"))] : null};
 })()"""
 STREAM = """(async () => {@HELPERS@@FRAME@
   location.hash = "stream";
   await screenShown(8000);
-  await sleep(300);
+  await rest();
   return {frame: frame()};
 })()"""
 CLEAR = "rgba(0, 0, 0, 0)"
@@ -69,9 +69,9 @@ class TestHomeFrame(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-pins#home", "wait": 1200, "probe": probe(PINS), "shot": f"{shot}-home-pins.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-empty#home", "wait": 1200, "probe": probe(EMPTY), "shot": f"{shot}-home-empty.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-stream#stream", "wait": 1200, "probe": probe(STREAM), "shot": None},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-pins#home", "probe": probe(PINS), "shot": f"{shot}-home-pins.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-empty#home", "probe": probe(EMPTY), "shot": f"{shot}-home-empty.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-stream#stream", "probe": probe(STREAM), "shot": None},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-home-frame.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

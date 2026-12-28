@@ -37,29 +37,29 @@ OPEN = """(async () => {@HELPERS@@CARD@
     card.querySelector("summary").click();
     await until(() => card.open && card.querySelector(".branch-row"), 4000);
   }
-  await sleep(400);
+  await rest();
   const rows = @BRANCHES@.map((branch) => ({branch, lights: all(".branch-name > .lights .light", rowOf(branch)).length, first: rowOf(branch).querySelector(".branch-name").firstElementChild.classList.contains("lights")}));
-  const rest = visible();
+  const atRest = visible();
   const copy = rowOf("feature/xwiki-auth-oidc").querySelector('.wt button[aria-label="Copy"]');
   if (copy) {
     copy.focus();
   }
-  await sleep(100);
+  await rest();
   const focused = copy && document.activeElement === copy ? chips("feature/xwiki-auth-oidc") : null;
   if (copy) {
     copy.blur();
   }
   card.scrollIntoView({block: "start"});
-  await sleep(200);
+  await rest();
   const box = card.getBoundingClientRect();
   const label = rowOf("upgrade/v16").querySelector(".branch-name strong").getBoundingClientRect();
   return {
-    height: Math.ceil(box.height), viewport: innerHeight, rows, rest, focused, graph: Boolean(card.querySelector("svg.ancestry, .ancestry-frame")),
+    height: Math.ceil(box.height), viewport: innerHeight, rows, rest: atRest, focused, graph: Boolean(card.querySelector("svg.ancestry, .ancestry-frame")),
     hover: [Math.round(label.left + label.width / 2), Math.round(label.top + label.height / 2)], wide: document.documentElement.scrollWidth > document.documentElement.clientWidth,
   };
 })()"""
 HOVERED = """(async () => {@HELPERS@@CARD@
-  await sleep(200);
+  await rest();
   return {hovered: visible(), under: rowOf("upgrade/v16").matches(":hover")};
 })()"""
 
@@ -97,7 +97,7 @@ class TestBranchRows(HubCase):
         self.base = f"http://localhost:{self.port}/"
 
     def open_step(self, width: int, height: int, tag: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.base}?{tag}{width}#artifacts/tree", "wait": 1500, "probe": probe(OPEN), "shot": str(OUT / f"chromium-{width}-{tag}.png")}
+        return {"width": width, "height": height, "url": f"{self.base}?{tag}{width}#artifacts/tree", "probe": probe(OPEN), "shot": str(OUT / f"chromium-{width}-{tag}.png")}
 
     def test_chromium_the_card_fits_one_screen_with_four_lights_per_row_and_only_the_set_gates_at_rest(self):
         data = self.drive([self.open_step(width, height, "fit") for width, height in base.WIDTHS], None)

@@ -21,8 +21,11 @@ ROWS = 120
 HOLDS = ((30, 40, "median"), (60, 70, "median"), (90, 100, "max"))
 LIMITS = {"hold": {"upper": {"median": 90, "max": 98}, "lower": {"median": 85, "max": 93}}, "light": {"upper": {"median": 88}, "lower": {"median": 83}}}
 THERMAL = """(async () => {@HELPERS@
-  const menu = document.querySelector("#page-tools .res-panels-menu");
-  if (!(await until(() => menu && menu.querySelector('input[data-pick="thermal"]'), 15000))) {
+  const menu = await e2eWaits.until(() => {
+    const node = document.querySelector("#page-tools .res-panels-menu");
+    return node && node.querySelector('input[data-pick="thermal"]') ? node : null;
+  }, 15000);
+  if (!menu) {
     return {error: text(document.getElementById("main"))};
   }
   menu.open = true;
@@ -103,7 +106,7 @@ class TestResourcesThermal(HubCase):
         return {"t": self.start + index * 60, "disks": [], "cpu": 10, "ram": 20, "swap": 0, "load": 0.4, "gpus": [], "queue": {"waiting": 0, "active": 0}, **cores, **thermal}
 
     def steps(self, browser: str) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": THERMAL.replace("@HELPERS@", base.HELPERS), "shot": f"{OUT / browser}-{width}-thermal.png"} for width, height in base.WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": THERMAL.replace("@HELPERS@", base.HELPERS), "shot": f"{OUT / browser}-{width}-thermal.png"} for width, height in base.WIDTHS]
 
     def check(self, data: dict) -> None:
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):

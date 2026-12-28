@@ -20,11 +20,14 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable
+from typing import NamedTuple
 
 import github_actions
+import halrows
 import openproject
 import signing
 import source_items
+from packagefields import op_body, op_href, op_values
 
 CONFLICT = "conflict: "
 OUTPUT_LIMIT = 4000
@@ -41,9 +44,6 @@ ENDPOINTS = (
     ("POST", re.compile(rf"repos/{REPO}/issues")),
     ("POST", re.compile(rf"repos/{REPO}/issues/{NUMBER}/comments")),
 )
-OP_FIELDS = {"subject": "subject", "start": "startDate", "due": "dueDate"}
-OP_LINKS = {"status": "statuses", "version": "versions", "assignee": "users"}
-API = openproject.API
 Op = Callable[[], openproject.Client]
 Confirm = github_actions.Confirm
 Gh = github_actions.Gh
@@ -56,6 +56,21 @@ class Conflicted(Exception):
     """
 
 
+def listed(method: str, endpoint: str) -> bool:
+    return any(method == known and pattern.fullmatch(endpoint) for known, pattern in ENDPOINTS)
+
+
+def api_call(argv: list[str]) -> bool:
+    if len(argv) == 2:
+        return argv[0] == "api" and listed("GET", argv[1])
+    return len(argv) == 6 and argv[:2] == ["api", "--method"] and argv[2] != "GET" and argv[4:] == ["--input", "-"] and listed(argv[2], argv[3])
+
+
+def ready_call(argv: list[str]) -> bool:
+    row = argv[:-1] if argv[-1:] == ["--undo"] else argv
+    return len(row) == 5 and row[:2] == ["pr", "ready"] and re.fullmatch(NUMBER, row[2]) is not None and row[3] == "--repo" and re.fullmatch(REPO, row[4]) is not None
+
+
 def allowed(argv: list[str]) -> bool:
     """Returns:
         True for `api <endpoint>`, `api --method <M> <endpoint> --input -`
@@ -65,18 +80,7 @@ def allowed(argv: list[str]) -> bool:
     """
     if not isinstance(argv, list) or not all(isinstance(part, str) for part in argv):
         return False
-    if argv[:2] == ["pr", "ready"]:
-        rest = argv[2:]
-        return len(rest) in (3, 4) and re.fullmatch(NUMBER, rest[0]) is not None and rest[1] == "--repo" and re.fullmatch(REPO, rest[2]) is not None and rest[3:] in ([], ["--undo"])
-    if argv[:1] != ["api"]:
-        return False
-    if len(argv) == 2:
-        method, endpoint, rest = "GET", argv[1], []
-    elif len(argv) == 6 and argv[1] == "--method":
-        method, endpoint, rest = argv[2], argv[3], argv[4:]
-    else:
-        return False
-    return rest == ([] if method == "GET" else ["--input", "-"]) and any(method == known and pattern.fullmatch(endpoint) for known, pattern in ENDPOINTS)
+    return api_call(argv) or ready_call(argv)
 
 
 def gh_call(gh: Gh, argv: list[str], document: dict | None) -> object:
@@ -109,15 +113,17 @@ def patch_issue(gh: Gh, target: dict, document: dict) -> None:
     gh_call(gh, ["api", "--method", "PATCH", f"repos/{target['repo']}/issues/{target['number']}", "--input", "-"], document)
 
 
+def named(rows: object, key: str) -> list:
+    return [row.get(key) for row in rows or [] if isinstance(row, dict)]
+
+
 def github_values(found: dict) -> dict:
     """Returns:
         The fields of GITHUB_EDIT as an issue or PR read gives them.
     """
     milestone = found.get("milestone")
     return {
-        "title": found.get("title") or "", "body": found.get("body") or "", "state": found.get("state") or "",
-        "labels": [label.get("name") for label in found.get("labels") or [] if isinstance(label, dict)],
-        "assignees": [person.get("login") for person in found.get("assignees") or [] if isinstance(person, dict)],
+        **{key: found.get(key) or "" for key in ("title", "body", "state")}, "labels": named(found.get("labels"), "name"), "assignees": named(found.get("assignees"), "login"),
         "milestone": milestone.get("title") if isinstance(milestone, dict) else None,
     }
 
@@ -155,22 +161,32 @@ def github_edit(gh: Gh, item: dict) -> str:
     return f"saved {target['repo']}#{target['number']}: {', '.join(item['changes'])}"
 
 
-def github_status(gh: Gh, item: dict) -> str:
-    target, changes = item["target"], item["changes"]
+def github_state(gh: Gh, target: dict, state: str) -> str:
     shown = f"{target['repo']}#{target['number']}"
-    if "state" in changes:
-        if issue_of(gh, target).get("state") == changes["state"]:
-            return f"{shown} is {changes['state']} already"
-        patch_issue(gh, target, {"state": changes["state"]})
-        return f"{'closed' if changes['state'] == 'closed' else 'reopened'} {shown}"
+    if issue_of(gh, target).get("state") == state:
+        return f"{shown} is {state} already"
+    patch_issue(gh, target, {"state": state})
+    return f"{'closed' if state == 'closed' else 'reopened'} {shown}"
+
+
+def github_draft(gh: Gh, target: dict, wanted: bool) -> str:
+    """Raises:
+        signing.Refused for a PR that is no longer open.
+    """
+    shown = f"{target['repo']}#{target['number']}"
     pull = gh_call(gh, ["api", f"repos/{target['repo']}/pulls/{target['number']}"], None)
     draft = pull.get("draft") is True if isinstance(pull, dict) else None
     if isinstance(pull, dict) and pull.get("state") != "open":
         raise signing.Refused(f"refused: {shown} is {pull.get('state')}, not open; nothing was sent")
-    if draft == changes["draft"]:
+    if draft == wanted:
         return f"{shown} is {'a draft' if draft else 'ready for review'} already"
-    gh_call(gh, ["pr", "ready", str(target["number"]), "--repo", target["repo"], *(["--undo"] if changes["draft"] else [])], None)
-    return f"{shown} {'back to draft' if changes['draft'] else 'ready for review'}"
+    gh_call(gh, ["pr", "ready", str(target["number"]), "--repo", target["repo"], *(["--undo"] if wanted else [])], None)
+    return f"{shown} {'back to draft' if wanted else 'ready for review'}"
+
+
+def github_status(gh: Gh, item: dict) -> str:
+    target, changes = item["target"], item["changes"]
+    return github_state(gh, target, changes["state"]) if "state" in changes else github_draft(gh, target, changes["draft"])
 
 
 def github_create(gh: Gh, item: dict) -> str:
@@ -187,74 +203,6 @@ def github_comment(gh: Gh, item: dict) -> str:
 
 def op_path(target: dict) -> str:
     return f"/work_packages/{target['id']}"
-
-
-def op_values(raw: dict) -> dict:
-    """Returns:
-        The edit fields of a work package as the API gives it: plain values
-        and the titles of its links, custom fields included.
-    """
-    own = openproject.links(raw)
-    description = raw.get("description")
-    values = {"subject": raw.get("subject"), "description": description.get("raw") if isinstance(description, dict) else "", "start": raw.get("startDate") or "", "due": raw.get("dueDate") or ""}
-    values.update({name: openproject.link_id(own.get(name)) for name in OP_LINKS})
-    values.update({key: (own[key].get("title") if isinstance(own.get(key), dict) else raw.get(key)) for key in {*raw, *own} if source_items.CUSTOM.fullmatch(key)})
-    return values
-
-
-def op_href(kind: str, ident: int | None) -> dict:
-    return {"href": None if ident is None else f"{API}/{kind}/{ident}"}
-
-
-def allowed_href(schema: dict, key: str, title: object) -> dict | None:
-    """Returns:
-        {"href"} of the allowed value of a link field whose title is title,
-        {"href": None} to clear it; None for a plain field the schema lists
-        no allowed values for.
-
-    Raises:
-        signing.Refused for a title the field does not allow.
-    """
-    entry = schema.get(key) if isinstance(schema.get(key), dict) else {}
-    allowed_values = [*openproject.embedded(entry, "allowedValues"), *(link for link in openproject.links(entry).get("allowedValues") or [] if isinstance(link, dict))]
-    if not allowed_values and not str(entry.get("type", "")).startswith(("CustomOption", "User", "Version", "[]")):
-        return None
-    if title is None:
-        return {"href": None}
-    for value in allowed_values:
-        href = value.get("href") or openproject.links(value).get("self", {}).get("href")
-        name = value.get("title") or value.get("name") or value.get("value")
-        if name == title and isinstance(href, str):
-            return {"href": href}
-    raise signing.Refused(f"refused: {key} does not allow {title!r}; nothing was sent")
-
-
-def op_body(op: openproject.Client, raw: dict, changes: dict) -> dict:
-    """Returns:
-        The PATCH body of a work package edit with its lockVersion: plain
-        fields, the description as raw text, status, version and assignee
-        by id and every custom field, a link field by the href of its
-        allowed value of that title, read from the work package's schema.
-    """
-    body: dict = {"lockVersion": raw.get("lockVersion")}
-    links: dict = {}
-    custom = [key for key in changes if source_items.CUSTOM.fullmatch(key)]
-    schema_href = openproject.links(raw).get("schema", {}).get("href") if custom else None
-    schema = op.request("GET", schema_href.removeprefix(API)) if isinstance(schema_href, str) and schema_href.startswith(f"{API}/") else {}
-    for key, value in changes.items():
-        if key in OP_FIELDS:
-            body[OP_FIELDS[key]] = value or None
-        elif key == "description":
-            body["description"] = {"raw": value}
-        elif key in OP_LINKS:
-            links[key] = op_href(OP_LINKS[key], value)
-        else:
-            href = allowed_href(schema, key, value)
-            if href is None:
-                body[key] = value
-            else:
-                links[key] = href
-    return {**body, "_links": links} if links else body
 
 
 def op_edit(op: openproject.Client, item: dict) -> str:
@@ -294,35 +242,55 @@ def op_delete(op: openproject.Client, item: dict) -> str:
     return f"deleted OP#{item['target']['id']}"
 
 
-def rewritten(old: str, token: str, adding: bool) -> str:
-    return source_items.insert_ref(old, token) if adding else source_items.remove_ref(old, token)
-
-
-def write_ref(gh: Gh, op: Op, source: str, target: dict, token: str, adding: bool) -> str:
-    """Returns:
-        What one side of a link did: the text read now with token inserted
-        or removed and written back only when it changed, every other byte
-        as it was; a work package keeps its lockVersion.
+class Reference(NamedTuple):
+    """Args:
+        target: the PR, issue or work package whose text a link writes.
+        token: the reference source_items.reference() gives for it.
+        adding: True for a link, False for an unlink.
     """
-    if source == "github":
-        old = issue_of(gh, target).get("body") or ""
-        new = rewritten(old, token, adding)
-        if new != old:
-            patch_issue(gh, target, {"body": new})
-        return f"{target['repo']}#{target['number']}: {token} {('added' if adding else 'removed') if new != old else 'unchanged'}"
-    client = op()
-    raw = client.request("GET", op_path(target))
-    description = raw.get("description")
-    old = (description.get("raw") if isinstance(description, dict) else "") or ""
-    new = rewritten(old, token, adding)
+
+    target: dict
+    token: str
+    adding: bool
+
+    def rewritten(self, old: str) -> str:
+        return source_items.insert_ref(old, self.token) if self.adding else source_items.remove_ref(old, self.token)
+
+    def said(self, changed: bool) -> str:
+        done = "added" if self.adding else "removed"
+        return f"{self.token} {done if changed else 'unchanged'}"
+
+
+def write_body_ref(gh: Gh, ref: Reference) -> str:
+    """Returns:
+        What a link did to a PR or issue: its body read now with the token
+        inserted or removed and written back only when it changed, every
+        other byte as it was.
+    """
+    target = ref.target
+    old = issue_of(gh, target).get("body") or ""
+    new = ref.rewritten(old)
     if new != old:
-        client.request("PATCH", op_path(target), None, {"lockVersion": raw.get("lockVersion"), "description": {"raw": new}})
-    return f"OP#{target['id']}: {token} {('added' if adding else 'removed') if new != old else 'unchanged'}"
+        patch_issue(gh, target, {"body": new})
+    return f"{target['repo']}#{target['number']}: {ref.said(new != old)}"
+
+
+def write_description_ref(op: openproject.Client, ref: Reference) -> str:
+    """Returns:
+        What a link did to a work package: write_body_ref() for its
+        description, under its lockVersion.
+    """
+    raw = op.request("GET", op_path(ref.target))
+    old = halrows.description_text(raw) or ""
+    new = ref.rewritten(old)
+    if new != old:
+        op.request("PATCH", op_path(ref.target), None, {"lockVersion": raw.get("lockVersion"), "description": {"raw": new}})
+    return f"OP#{ref.target['id']}: {ref.said(new != old)}"
 
 
 def link(gh: Gh, op: Op, item: dict) -> str:
-    adding = item["action"] == "link"
-    return "; ".join(write_ref(gh, op, source, target, token, adding) for source, target, token in source_items.reference(item))
+    sides = [(source, Reference(target, token, item["action"] == "link")) for source, target, token in source_items.reference(item)]
+    return "; ".join(write_body_ref(gh, ref) if source == "github" else write_description_ref(op(), ref) for source, ref in sides)
 
 
 GITHUB = {"edit": github_edit, "status": github_status, "create": github_create, "comment": github_comment}
@@ -379,6 +347,31 @@ def sampled_wp(found: dict, ident: int) -> dict | None:
     return next((row for row in found.get("work_packages") or [] if isinstance(row, dict) and row.get("id") == ident), None)
 
 
+def github_side_problem(target: dict, creating: bool, github: tuple[dict, dict]) -> str | None:
+    outside = github_actions.source_problem({"repo": target["repo"], "number": target["number"]}, github[0], github[1])
+    if outside or creating:
+        return outside
+    rows = github_actions.sampled_rows(github[1])
+    known = any(str(row.get("repo")).lower() == target["repo"].lower() and row.get("number") == target["number"] for row in rows)
+    return None if known else f"{target['repo']}#{target['number']} is not in the GitHub sample"
+
+
+def sampled_projects(op_sample: dict) -> set:
+    """Returns:
+        The ids of the ticked projects and of every project a sampled work
+        package lies in.
+    """
+    config = op_sample.get("config") if isinstance(op_sample.get("config"), dict) else {}
+    projects = {row["project"].get("id") for row in op_sample.get("work_packages") or [] if isinstance(row, dict) and isinstance(row.get("project"), dict)}
+    return {*projects, *(config.get("projects") or [])}
+
+
+def op_side_problem(target: dict, creating: bool, op_sample: dict) -> str | None:
+    if creating:
+        return None if target["project"] in sampled_projects(op_sample) else f"project {target['project']} is none of the ticked OpenProject sources"
+    return None if sampled_wp(op_sample, target["id"]) else f"OP#{target['id']} is not in the OpenProject sample"
+
+
 def side_problem(source: str, target: dict, creating: bool, github: tuple[dict, dict], op_sample: dict) -> str | None:
     """Args:
         github: (host sources file, github.json) of the GitHub sampler.
@@ -390,19 +383,7 @@ def side_problem(source: str, target: dict, creating: bool, github: tuple[dict, 
         lacks, a work package the OpenProject sample lacks or a project
         none of its work packages or ticked projects names.
     """
-    if source == "github":
-        probe = {"repo": target["repo"], "number": target["number"]}
-        outside = github_actions.source_problem(probe, github[0], github[1])
-        if outside or creating:
-            return outside
-        rows = github_actions.sampled_rows(github[1])
-        known = any(str(row.get("repo")).lower() == target["repo"].lower() and row.get("number") == target["number"] for row in rows)
-        return None if known else f"{target['repo']}#{target['number']} is not in the GitHub sample"
-    if creating:
-        config = op_sample.get("config") if isinstance(op_sample.get("config"), dict) else {}
-        projects = {row["project"].get("id") for row in op_sample.get("work_packages") or [] if isinstance(row, dict) and isinstance(row.get("project"), dict)}
-        return None if target["project"] in {*projects, *(config.get("projects") or [])} else f"project {target['project']} is none of the ticked OpenProject sources"
-    return None if sampled_wp(op_sample, target["id"]) else f"OP#{target['id']} is not in the OpenProject sample"
+    return github_side_problem(target, creating, github) if source == "github" else op_side_problem(target, creating, op_sample)
 
 
 def scope_problem(item: dict, github: tuple[dict, dict], op_sample: dict) -> str | None:
@@ -422,6 +403,20 @@ def comment_rows(rows: object, author: Callable[[dict], str], body: Callable[[di
     return [row for row in shaped if row["body"]][-COMMENTS_LIMIT:]
 
 
+def github_details(gh: Gh, repo: str, number: str) -> dict:
+    found = issue_of(gh, {"repo": repo, "number": int(number)})
+    thread = gh_call(gh, ["api", f"repos/{repo}/issues/{number}/comments?per_page=100"], None)
+    comments = comment_rows(thread, lambda row: str((row.get("user") or {}).get("login") or ""), lambda row: str(row.get("body") or ""), "created_at")
+    return {"version": str(found.get("updated_at") or ""), "values": github_values(found), "comments": comments}
+
+
+def op_details(op: openproject.Client, ident: int) -> dict:
+    raw = op.request("GET", f"/work_packages/{ident}")
+    activities = openproject.embedded(op.request("GET", f"/work_packages/{ident}/activities"), "elements")
+    comments = comment_rows(activities, lambda row: str((openproject.links(row).get("user") or {}).get("title") or ""), lambda row: str((row.get("comment") or {}).get("raw") or ""), "createdAt")
+    return {"version": str(raw.get("lockVersion")), "values": op_values(raw), "comments": comments}
+
+
 def details(key: str, gh: Gh, op: Op) -> dict:
     """Args:
         key: source_items.key_of() of a sampled PR, issue or work package.
@@ -435,16 +430,7 @@ def details(key: str, gh: Gh, op: Op) -> dict:
     try:
         if key.startswith("github:"):
             repo, number = key.removeprefix("github:").rsplit("#", 1)
-            target = {"repo": repo, "number": int(number)}
-            found = issue_of(gh, target)
-            thread = gh_call(gh, ["api", f"repos/{repo}/issues/{number}/comments?per_page=100"], None)
-            comments = comment_rows(thread, lambda row: str((row.get("user") or {}).get("login") or ""), lambda row: str(row.get("body") or ""), "created_at")
-            return {"key": key, "version": str(found.get("updated_at") or ""), "values": github_values(found), "comments": comments}
-        client = op()
-        ident = int(key.removeprefix("openproject:"))
-        raw = client.request("GET", f"/work_packages/{ident}")
-        activities = openproject.embedded(client.request("GET", f"/work_packages/{ident}/activities"), "elements")
-        comments = comment_rows(activities, lambda row: str((openproject.links(row).get("user") or {}).get("title") or ""), lambda row: str((row.get("comment") or {}).get("raw") or ""), "createdAt")
-        return {"key": key, "version": str(raw.get("lockVersion")), "values": op_values(raw), "comments": comments}
+            return {"key": key, **github_details(gh, repo, number)}
+        return {"key": key, **op_details(op(), int(key.removeprefix("openproject:")))}
     except (openproject.ApiError, signing.Refused, ValueError) as error:
         return {"key": key, "error": str(error)[:300]}

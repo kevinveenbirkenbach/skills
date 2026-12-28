@@ -27,17 +27,10 @@ READ = """
   const axis = () => all("#main text.overlay-axis").length;
   const ready = () => Object.keys(chips()).length === @COUNT@ && document.querySelector("#main svg.burn");
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).burn.overlays;
-  const storedUntil = async (test, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const kept = await stored();
-      if (test(kept)) {
-        return kept;
-      }
-      await sleep(200);
-    }
-    return null;
-  };
+  const storedUntil = (test, ms) => e2eWaits.until(async () => {
+    const kept = await stored();
+    return test(kept) && kept;
+  }, ms);
   const look = () => ({chips: chips(), drawn: drawn(), axis: axis(), wide: document.documentElement.scrollWidth > innerWidth + 1});
 """
 SWITCH = """(async () => {@HELPERS@@READ@
@@ -109,8 +102,8 @@ class TestScoreOverlays(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/burn", "wait": 1200, "probe": probe(SWITCH), "shot": f"{shot}-on.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#tasks/burn", "wait": 1200, "probe": probe(KEPT), "shot": f"{shot}-kept.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/burn", "probe": probe(SWITCH), "shot": f"{shot}-on.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#tasks/burn", "probe": probe(KEPT), "shot": f"{shot}-kept.png"},
             ]
         return steps
 
@@ -157,10 +150,10 @@ class TestScoreOverlays(HubCase):
     def test_overlays_switched_in_chromium_show_in_firefox(self):
         width, height = 1366, 768
         url = f"{self.base}?{width}-second#tasks/burn"
-        first = self.drive([{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/burn", "wait": 1200, "probe": probe(SWITCH), "shot": str(OUT / "chromium-second-on.png")}], None, init=w4.GUARD)
+        first = self.drive([{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/burn", "probe": probe(SWITCH), "shot": str(OUT / "chromium-second-on.png")}], None, init=w4.GUARD)
         self.check_switch(first["results"][0], "chromium-first")
         second = self.drive(
-            [{"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(KEPT, clear=False), "shot": str(OUT / "firefox-second-seen.png")},
+            [{"width": width, "height": height, "url": url, "probe": probe(KEPT, clear=False), "shot": str(OUT / "firefox-second-seen.png")},
              {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RESET), "shot": None}],
             None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD,
         )

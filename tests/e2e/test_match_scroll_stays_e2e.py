@@ -35,19 +35,19 @@ PROBE = """(async () => {@HELPERS@
   if (!(await turnTo("e", 0)) || !(await turnTo("s", 1))) {
     return {error: `no file mode: ${JSON.stringify(card() && card().dataset)}`};
   }
-  await sleep(400);
+  await rest();
   found.placed = look();
   const drawn = body();
   for (let step = 0; step < 6; step += 1) {
     drawn.dispatchEvent(new WheelEvent("wheel", {deltaY: 100, bubbles: true, cancelable: true}));
     drawn.scrollTop += 100;
-    await sleep(60);
+    await painted(2);
   }
-  await sleep(1500);
+  await dwell(1500, "for 1 s after a wheel the page takes every scroll for one by hand, the redraw has to come later");
   found.wheeled = look();
   await askOpened("@MARK@");
   found.redrawn = Boolean(await until(() => card() && card().dataset.card === "@CARD@" && body() !== drawn, 30000));
-  await sleep(1500);
+  await rest();
   found.after = look();
   deckKey("e");
   await until(() => stack().dataset.focus === "false", 3000);
@@ -64,15 +64,15 @@ CROSS = """(async () => {@HELPERS@
   if (!(await turnTo("e", 0)) || !(await turnTo("s", 1))) {
     return {error: `no file mode: ${JSON.stringify(card() && card().dataset)}`};
   }
-  await sleep(400);
+  await rest();
   const found = {placed: look()};
   deckKey("ArrowUp");
-  await sleep(1200);
+  await rest();
   found.up = look();
   const drawn = body();
   drawn.dispatchEvent(new WheelEvent("wheel", {deltaY: 100, bubbles: true, cancelable: true}));
   drawn.scrollTop += found.up.head - found.placed.head + 200;
-  await sleep(1200);
+  await rest();
   found.down = look();
   return found;
 })()"""
@@ -130,7 +130,7 @@ class TestMatchScrollStays(HubCase):
 
     def test_chromium_keeps_the_hand_scrolled_place_on_the_last_file_through_a_redraw(self):
         flow = PROBE.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@ASK@", deck_kit.ASK_OPENED).replace("@CARD@", self.front).replace("@MARK@", MARK)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?scroll#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-scroll.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?scroll#tasks/match", "probe": flow, "shot": str(OUT / "chromium-scroll.png")}
         arrive = lambda: self.review("feat: arrives", "feature/scroll-b", [plain("src/b1.py", 20)], self.now - 100)
         with deck_kit.on_opened_ask(self.httpd.hub, MARK, arrive):
             data = self.drive([step], None)
@@ -146,7 +146,7 @@ class TestMatchScrollStays(HubCase):
 
     def test_chromium_up_after_s_and_a_wheel_across_a_file_head_turn_the_page_where_the_stream_stands(self):
         flow = CROSS.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", self.front)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?cross#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-cross.png"),
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?cross#tasks/match", "probe": flow, "shot": str(OUT / "chromium-cross.png"),
                 "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]}
         data = self.drive([step], None)
         (OUT / "chromium-cross.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -386,6 +386,20 @@ class Writer:
         return {"id": path.stem, "finished": time.time(), "items": [self.item(item, job.get("proof"), path.stem, now) for item in items]}
 
 
+class Listed:
+    """The writer as cycle() runs it: what a job changed stands in the view before its result says so."""
+
+    def __init__(self, writer: Writer, view: Path) -> None:
+        self.writer = writer
+        self.view = view
+
+    def job(self, folder: int, path: Path, now: float) -> dict:
+        result = self.writer.job(folder, path, now)
+        if any(item["status"] == "done" for item in result["items"]):
+            write_view(self.view, self.writer.view())
+        return result
+
+
 def main() -> int:
     if any(marker in os.environ for marker in AGENT_MARKERS):
         print(f"settings_writer: refused: {OUTSIDE}", file=sys.stderr)
@@ -398,7 +412,7 @@ def main() -> int:
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
     writer = Writer(trust, Path.home(), args.tree)
     try:
-        cycle(args.jobs, args.results, writer)
+        cycle(args.jobs, args.results, Listed(writer, args.view))
     finally:
         write_view(args.view, writer.view())
     return 0

@@ -70,7 +70,7 @@ class TestDoneRows(base.OrchestratorE2ECase):
 
     def test_chromium_folds_held_and_ended_rows_under_done_and_selects_by_the_green_check_without_a_checkbox_at_1920_and_390(self):
         probe = DONE.replace("@HELPERS@", base.HELPERS).replace("@OPEN@", self.open)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/operator", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-done-rows.png")} for width, height in ((1920, 1080), (390, 844))]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/operator", "probe": probe, "shot": str(OUT / f"chromium-{width}-done-rows.png")} for width, height in ((1920, 1080), (390, 844))]
         data = self.drive(steps, None)
         (OUT / "chromium-done-rows.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

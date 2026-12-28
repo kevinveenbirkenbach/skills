@@ -23,7 +23,7 @@ PROBE = """(async () => {@HELPERS@
   if (!card) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const options = [...card.querySelectorAll("button.option")];
   return {
     kind: card.dataset.kind,
@@ -50,7 +50,7 @@ class TestTendSecurity(HubCase):
 
     def test_chromium_the_dismiss_card_shows_its_evidence_and_keeps_the_alert_open_first(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?sec-{width}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?sec-{width}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS),
                   "shot": str(OUT / f"chromium-tend-security-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-tend-security.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

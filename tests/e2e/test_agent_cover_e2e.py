@@ -42,7 +42,7 @@ COVER = """(async () => {@HELPERS@
   }
   const band = cover.querySelector(".agent-band");
   await until(() => band.dataset.belt, 6000);
-  await sleep(600);
+  await rest();
   const box = cover.closest(".popup-box");
   const [frame, edge] = [box.getBoundingClientRect(), band.getBoundingClientRect()];
   const face = cover.querySelector(".agent-cover-face .avatar[data-face]");
@@ -115,7 +115,7 @@ class TestAgentCoverE2E(HubCase):
     def test_chromium_the_agent_dialog_opens_on_a_belt_band_with_the_avatar_on_its_edge_the_actions_in_it_and_the_steps_move_the_rank(self):
         sizes = ((1366, 900), (390, 844))
         probe = COVER.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", json.dumps(ROWS))
-        steps = [{"width": width, "height": height, "url": f"{self.base}?cover-{width}#agents/hierarchy", "wait": 1200, "probe": probe, "shot": str(OUT / f"chromium-{width}-cover.png")}
+        steps = [{"width": width, "height": height, "url": f"{self.base}?cover-{width}#agents/hierarchy", "probe": probe, "shot": str(OUT / f"chromium-{width}-cover.png")}
                  for width, height in sizes]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-cover.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

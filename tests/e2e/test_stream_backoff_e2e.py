@@ -22,26 +22,34 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "stream-b
 NEWS = "backoff change arrived"
 QUIET_CALLS = 9
 TICK_MS = 3000
+INIT = """() => {
+  window.e2eTicks = 0;
+  const realInterval = window.setInterval;
+  window.setInterval = (callback, delay, ...rest) => realInterval.call(window, delay === @TICK@ ? () => {
+    window.e2eTicks += 1;
+    callback();
+  } : callback, delay, ...rest);
+}""".replace("@TICK@", str(TICK_MS))
 FLOW = """(async () => {@HELPERS@
   if (!(await screenShown(8000))) {
     return {error: text(document.getElementById("main"))};
   }
   await streamShowsAll();
-  await sleep(2000);
+  await rest();
   const calls = [];
   const send = window.fetch.bind(window);
   window.fetch = async (path, init) => {
     if (!String(path).startsWith("/api/events")) {
       return send(path, init);
     }
-    const call = {at: Date.now(), status: 0};
+    const call = {at: Date.now(), tick: window.e2eTicks, answered: null, status: 0};
     calls.push(call);
     const response = await send(path, init);
-    call.status = response.status;
+    Object.assign(call, {status: response.status, answered: window.e2eTicks});
     return response;
   };
   const changed = await until(() => calls.find((call, index) => index > 0 && call.status === 200 && calls[index - 1].status === 304), 90000);
-  await sleep(10000);
+  await e2eWaits.until(() => calls[calls.indexOf(changed) + 1], 10000);
   return {calls, changed: Boolean(changed)};
 })()"""
 
@@ -81,8 +89,8 @@ class TestStreamBackoff(base.OrchestratorE2ECase):
             handle.write(self.jsonl([line]))
 
     def test_chromium_halves_quiet_event_polls_and_polls_every_tick_after_a_change(self):
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?backoff#stream", "wait": 1200, "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": self.shot("stream-backoff")}
-        data = self.drive([step], self.authenticator())
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?backoff#stream", "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": self.shot("stream-backoff")}
+        data = self.drive([step], self.authenticator(), init=INIT)
         (OUT / "chromium-backoff.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         result = data["results"][0]
@@ -91,12 +99,13 @@ class TestStreamBackoff(base.OrchestratorE2ECase):
         self.assertEqual(len(self.changed_at), 1, result)
         calls = result["calls"]
         first = next(index for index, call in enumerate(calls) if index > 0 and call["status"] == 200 and calls[index - 1]["status"] == 304)
-        quiet = [later["at"] - earlier["at"] for earlier, later in itertools.pairwise(calls[: first + 1]) if earlier["status"] == 304]
+        quiet = [later["tick"] - earlier["tick"] for earlier, later in itertools.pairwise(calls[: first + 1]) if earlier["status"] == 304]
         self.assertGreaterEqual(len(quiet), 2, calls)
-        self.assertTrue(all(gap >= 2 * TICK_MS - 1000 for gap in quiet), calls)
-        self.assertLessEqual(calls[first]["at"] / 1000 - self.changed_at[0], 2 * TICK_MS / 1000 + 2, calls)
+        self.assertTrue(all(ticks >= 2 for ticks in quiet), calls)
+        asked = next(call for call in reversed(calls) if call["at"] / 1000 <= self.changed_at[0])
+        self.assertLessEqual(calls[first]["tick"] - asked["tick"], 2, calls)
         self.assertGreater(len(calls), first + 1, calls)
-        self.assertLessEqual(calls[first + 1]["at"] - calls[first]["at"], TICK_MS + 1000, calls)
+        self.assertLessEqual(calls[first + 1]["tick"] - calls[first]["answered"], 1, calls)
 
 
 if __name__ == "__main__":

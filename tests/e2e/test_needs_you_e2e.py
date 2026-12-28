@@ -36,7 +36,7 @@ MATCH = """(async () => {@HELPERS@
     await until(() => front() && front().dataset.card === "@DEVICE_CARD@" && stamp(), 4000);
   }
   const first = front().dataset.card;
-  await sleep(4500);
+  await dwell(4500, "an idle deck turns its front card after 3 s, this one must not");
   const stayed = front().dataset.card;
   const moving = getComputedStyle(stamp().querySelector(".needs-you-hand")).animationName;
   stamp().click();
@@ -115,7 +115,7 @@ class TestNeedsYou(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def steps(self, name: str, view: str, source: str) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
 
     def run_steps(self, name: str, view: str, source: str, authenticator: dict | None = None) -> list[dict]:
         data = self.drive(self.steps(name, view, source), authenticator)

@@ -24,14 +24,15 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "D", shiftKey: true, bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   const button = () => document.querySelector("#main .match-release");
   button().click();
-  await until(() => button() && button().dataset.state === "key", 4000);
-  await sleep(400);
   const spin = (node) => node ? node.getAnimations().filter((one) => one.playState === "running").map((one) => one.animationName) : [];
   const looks = (node) => ({shown: node.innerText.trim(), aria: node.getAttribute("aria-label"), tip: node.dataset.tip || node.title, animations: spin(node.querySelector(".turning-key"))});
-  return {state: button().dataset.state, button: looks(button()), chips: all("#main .match-release-card .match-release-state").map(looks)};
+  return need("the turning key on the button and on every row", () => {
+    const [front, chips] = [looks(button()), all("#main .match-release-card .match-release-state").map(looks)];
+    return button().dataset.state === "key" && chips.length && [front, ...chips].every((one) => one.animations.length) && {state: button().dataset.state, button: front, chips};
+  });
 })()"""
 
 
@@ -39,7 +40,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
 class TestTurningKey(deck.ReleaseDeck):
     def run_step(self, name: str, media: list[dict]) -> dict:
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": deck.probe(PROBE), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "probe": deck.probe(PROBE), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=states.DELAYED)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

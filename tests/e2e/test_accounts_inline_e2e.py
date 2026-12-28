@@ -99,7 +99,7 @@ class TestAccountsInline(HubCase):
 
     def steps(self, browser: str) -> list[dict]:
         width, height = base.WIDTHS[0]
-        return [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(self.ids, self.future), "shot": f"{OUT / f'{browser}-{width}'}-accounts-inline.png"}]
+        return [{"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(self.ids, self.future), "shot": f"{OUT / f'{browser}-{width}'}-accounts-inline.png"}]
 
     def check(self, data: dict) -> None:
         (found,) = data["results"]

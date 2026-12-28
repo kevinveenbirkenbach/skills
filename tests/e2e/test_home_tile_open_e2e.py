@@ -50,7 +50,7 @@ KIT = """
     if (sheet) {
       sheet.click();
     }
-    await sleep(100);
+    await rest();
   };
   const landed = async (key) => {
     const cut = key.indexOf(":");
@@ -58,6 +58,7 @@ KIT = """
     const id = key.slice(cut + 1);
     const raw = Panels.raw(id);
     await screenShown(8000);
+    await rest();
     let found = null;
     if (kind === "panel") {
       found = await until(() => document.querySelector(`#main [data-panel="${id}"]`), 8000);
@@ -72,7 +73,7 @@ KIT = """
     } else {
       found = await until(() => itemOf("#popup[open] [data-item]", `${kind}:${raw}`), 10000);
     }
-    await sleep(150);
+    await rest();
     const box = found instanceof Element ? found.getBoundingClientRect() : null;
     return {
       key, found: Boolean(found), hash: location.hash, screen: document.getElementById("main").getAttribute("aria-labelledby"),
@@ -112,7 +113,7 @@ SEED = """(async () => {@HELPERS@@HOME@@KIT@
 HEADERS = """(async () => {@HELPERS@@HOME@@KIT@
   await go("home");
   await until(() => !all("#main .home-tile .empty h2").some((title) => text(title).endsWith("…")), 8000);
-  await sleep(600);
+  await rest();
   const rect = (node) => {
     const box = node.getBoundingClientRect();
     return [Math.round(box.width), Math.round(box.height)];
@@ -138,14 +139,14 @@ HEADERS = """(async () => {@HELPERS@@HOME@@KIT@
   window.scrollTo(0, 0);
   const first = document.querySelector("#main .home-tile .home-open:not([hidden])");
   first.focus();
-  await sleep(200);
+  await rest();
   return {heads};
 })()"""
 NARROW = """(async () => {@HELPERS@@HOME@
   const found = all("#main .home-tile").find((node) => node.dataset.pin.startsWith("artifact:"));
   found.scrollIntoView({block: "center"});
   found.querySelector(".home-open").focus();
-  await sleep(300);
+  await rest();
   return {key: found.dataset.pin};
 })()"""
 CLICKS = """(async () => {@HELPERS@@HOME@@KIT@
@@ -229,9 +230,9 @@ class TestHomeTileOpen(HubCase):
             page = f"{self.base}?{width}"
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{page}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {"width": width, "height": height, "url": f"{page}-seed#stream", "wait": 1200, "probe": probe(SEED), "shot": None},
-                {"width": width, "height": height, "url": f"{page}-home#home", "wait": 1500, "probe": probe(HEADERS), "shot": f"{shot}-home-headers.png"},
+                {"width": width, "height": height, "url": f"{page}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {"width": width, "height": height, "url": f"{page}-seed#stream", "probe": probe(SEED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-home#home", "probe": probe(HEADERS), "shot": f"{shot}-home-headers.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(NARROW), "shot": f"{shot}-home-narrow.png"},
             ]
         return steps
@@ -239,14 +240,14 @@ class TestHomeTileOpen(HubCase):
     def clicks(self, keys: list[str]) -> list[dict]:
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-clicks#home", "wait": 1500, "probe": probe(CLICKS, keys=json.dumps(keys)), "shot": None})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-clicks#home", "probe": probe(CLICKS, keys=json.dumps(keys)), "shot": None})
         return steps
 
     def tabs(self, links: dict[int, dict[str, str]]) -> list[dict]:
         steps = []
         for width, height in base.WIDTHS:
             for index, (key, href) in enumerate(sorted(links[width].items())):
-                steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-tab-{index}{href}", "wait": 1500, "probe": probe(LANDED, key=key), "shot": None})
+                steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-tab-{index}{href}", "probe": probe(LANDED, key=key), "shot": None})
         return steps
 
     def check_heads(self, heads: list[dict], width: int) -> dict[str, str]:
@@ -324,8 +325,8 @@ class TestHomeTileOpen(HubCase):
     def run_registry(self, driver: str, binary: str) -> None:
         width, height = base.WIDTHS[0]
         steps = [
-            {"width": width, "height": height, "url": f"{self.base}?every-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-            {"width": width, "height": height, "url": f"{self.base}?every#home", "wait": 1500, "probe": probe(EVERY), "shot": None},
+            {"width": width, "height": height, "url": f"{self.base}?every-clear#stream", "probe": bm.CLEAR, "shot": None},
+            {"width": width, "height": height, "url": f"{self.base}?every#home", "probe": probe(EVERY), "shot": None},
         ]
         done = self.drive(steps, None, driver, binary, init=w4.GUARD)
         OUT.mkdir(parents=True, exist_ok=True)

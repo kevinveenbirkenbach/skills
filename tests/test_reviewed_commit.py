@@ -393,7 +393,7 @@ class TestReviewedPush(unittest.TestCase):
         return commit
 
     def push(self, sha: str, branch: str, expected: str, new: bool, protocols: tuple[str, ...] = ("file",)) -> str:
-        return pushing.push(self.repo, sha, git(self.repo, "rev-parse", f"{sha}^{{tree}}").strip(), str(self.target), branch, expected, new, protocols, self.config, self.ledger)
+        return pushing.push(pushing.Push(self.repo, sha, git(self.repo, "rev-parse", f"{sha}^{{tree}}").strip(), str(self.target), branch, expected, new, protocols, self.config, self.ledger))
 
     def test_a_push_goes_to_the_literal_url_from_a_clean_repository_whatever_the_worktree_configures(self):
         self.push(self.sha, "main", self.base, False)
@@ -403,13 +403,13 @@ class TestReviewedPush(unittest.TestCase):
     def test_a_push_of_another_tree_or_over_an_unlisted_protocol_is_refused(self):
         for tree, protocols in (("0" * 40, ("file",)), (self.tree, pushing.PROTOCOLS)):
             with self.subTest(protocols=protocols), self.assertRaises(signing.Refused):
-                pushing.push(self.repo, self.sha, tree, str(self.target), "feature/x", self.base, True, protocols, self.config, self.ledger)
+                pushing.push(pushing.Push(self.repo, self.sha, tree, str(self.target), "feature/x", self.base, True, protocols, self.config, self.ledger))
         self.assertEqual(git(self.target, "for-each-ref", "--format=%(refname)").split(), ["refs/heads/main"])
 
     def test_an_https_url_is_refused_before_git_could_ask_for_a_username(self):
         with mock.patch.object(pushing, "run", side_effect=AssertionError("git started")), \
                 self.assertRaisesRegex(signing.Refused, "use the ssh URL"):
-            pushing.push(self.repo, self.sha, self.tree, "https://github.com/o/r.git", "main", self.base, False, pushing.PROTOCOLS, self.config, self.ledger)
+            pushing.push(pushing.Push(self.repo, self.sha, self.tree, "https://github.com/o/r.git", "main", self.base, False, pushing.PROTOCOLS, self.config, self.ledger))
 
     def test_only_a_line_of_recorded_commits_the_global_signing_setup_verifies_is_pushed(self):
         smuggled = git(self.repo, "commit-tree", self.tree, "-p", self.base, "-m", "smuggled, never reviewed").strip()

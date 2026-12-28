@@ -131,7 +131,8 @@ class Crowd(fixtures.Commands, unittest.TestCase):
 
 class TestOneEvaluator(Crowd):
     def test_thirty_waiting_jobs_evaluate_and_write_once_per_interval(self) -> None:
-        self.crowd([f"line-{n % 3}" for n in range(CROWD)])
+        waiting = self.crowd([f"line-{n % 3}" for n in range(CROWD)])
+        self.reached(lambda: set(waiting) <= set(self.evaluators(0)))
         time.sleep(POLL)
         since = time.time()
         time.sleep(INTERVALS * POLL)
@@ -210,6 +211,8 @@ class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
         self.assertIsNone(follower.followed(1))
         self.bell()
         self.assertEqual(follower.followed(1), (2, "waits"))
+        self.keep({**self.store(), "entries": [{**entry, "reason": None} for entry in self.store()["entries"]]})
+        self.assertIsNone(follower.followed(1))
         self.left(self.stored(1, "waiting"), order=["deploy-1"])
         self.assertIsNone(follower.followed(1))
 

@@ -90,8 +90,8 @@ class TestDeleteSheet(HubCase):
 
     def test_chromium_the_sheet_of_20_branches_fits_and_a_red_row_can_never_be_deleted(self):
         steps = [
-            {"width": 1920, "height": 1080, "url": f"{self.base}?wide#artifacts/tree", "wait": 1500, "probe": probe(""), "shot": str(OUT / "chromium-1920-delete-sheet.png")},
-            {"width": 1280, "height": 800, "url": f"{self.base}?narrow#artifacts/tree", "wait": 1500, "probe": probe(ACT), "shot": str(OUT / "chromium-1280-delete-sheet-signed.png")},
+            {"width": 1920, "height": 1080, "url": f"{self.base}?wide#artifacts/tree", "probe": probe(""), "shot": str(OUT / "chromium-1920-delete-sheet.png")},
+            {"width": 1280, "height": 800, "url": f"{self.base}?narrow#artifacts/tree", "probe": probe(ACT), "shot": str(OUT / "chromium-1280-delete-sheet-signed.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-delete-sheet.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -103,14 +103,16 @@ KIT = kit.FRAME + """
   const resting = () => {
     let last = null;
     let since = 0;
-    return until(() => {
+    let still = 0;
+    return e2eWaits.untilTurned(() => {
       const now = rect();
       if (!last || !near(now, last)) {
-        [last, since] = [now, performance.now()];
+        [last, since, still] = [now, performance.now(), 0];
         return false;
       }
-      return performance.now() - since >= 300 && "resting";
-    }, 4000);
+      still += 1;
+      return still >= 5 && performance.now() - since >= 300 && "resting";
+    }, 4000, () => painted(1));
   };
   const entity = (id) => window.harbourSeen.entities.find((one) => one.id === id) || null;
   const arrived = (target) => {
@@ -163,6 +165,7 @@ TOUR = """(async () => {@HELPERS@@KIT@@DESIGN@
   if (!(await openTour(@TOUR@))) {
     return {error: "the tour did not start by keyboard"};
   }
+  bar().querySelector('[aria-label="Pause the tour"]').click();
   const steps = [];
   let findings = null;
   for (let guard = 0; guard < 20 && touring(); guard += 1) {
@@ -220,10 +223,10 @@ CALM = """(async () => {@HELPERS@@KIT@
   await frames(6);
   const first = read();
   const aimed = rect();
-  await sleep(400);
+  await frames(10);
   const still = near(rect(), aimed);
   const play = bar().querySelector('[aria-label="Play the tour"]');
-  await sleep(HarbourTour.MS + 1500);
+  await dwell(HarbourTour.MS + 1500, "a calm tour must not step on by itself, not even once the time of a step is over");
   const later = read();
   press("ArrowRight");
   await frames(6);
@@ -345,7 +348,7 @@ class TestHarbourTours(base.OrchestratorE2ECase):
         Returns:
             One step of the CDP driver.
         """
-        return {"width": 1366, "height": 768, "url": f"{self.base}?317-tours-{name}#harbour", "wait": 2000, "probe": script, "shot": str(OUT / f"chromium-{name}.png"), **extra}
+        return {"width": 1366, "height": 768, "url": f"{self.base}?317-tours-{name}#harbour", "probe": script, "shot": str(OUT / f"chromium-{name}.png"), **extra}
 
     def results(self, name: str, steps: list[dict]) -> list[dict]:
         data = self.drive(steps, None, init=INIT.replace("@LENS@", json.dumps(LENS)).replace("@REPO@", json.dumps(REPO)))

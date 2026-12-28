@@ -36,27 +36,28 @@ MEASURE = """
 PLATES = """(async () => {@HELPERS@@DRAWN@@MEASURE@
   await screenShown(8000);
   await until(() => faces("#main").length && drawn(), 8000);
-  await sleep(400);
+  await rest();
   const found = faces("#main");
   return {count: found.length, plates: found.map(measure)};
 })()"""
 DIALOG = """(async () => {@HELPERS@@DRAWN@@MEASURE@
   await screenShown(8000);
   await streamShowsAll();
+  await rest();
   const links = () => all("#main button.agent-link").filter((node) => node.getClientRects().length);
   if (!(await until(() => links().length, 10000))) {
     return {count: 0, plates: [], error: "no agent link"};
   }
   links()[0].click();
   await until(() => document.getElementById("popup").open && faces("#popup").length && drawn(), 8000);
-  await sleep(400);
+  await rest();
   const found = faces("#popup");
   return {count: found.length, plates: found.map(measure)};
 })()"""
 STRIP = """(async () => {@HELPERS@@DRAWN@
   await screenShown(8000);
   await until(() => all("#main .match-deck-token").length && drawn(), 8000);
-  await sleep(400);
+  await rest();
   const tokens = all("#main .match-deck-token").filter((token) => !token.classList.contains("match-deck-key") && token.querySelector(".avatar[data-face]"));
   return {count: tokens.length, tokens: tokens.map((token) => ({
     plate: Boolean(token.querySelector(".agent-avatar[data-rank-place='plate'] > .rank-badge-slot > svg")),
@@ -83,7 +84,7 @@ class TestRankPlates(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def step(self, width: int, height: int, name: str, route: str, source: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.base}?{width}-{name}{route}", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-342-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.base}?{width}-{name}{route}", "probe": source, "shot": str(OUT / f"chromium-342-{width}-{name}.png")}
 
     def check(self, steps: list[dict], data: dict) -> None:
         self.assertEqual(data["errors"], [])

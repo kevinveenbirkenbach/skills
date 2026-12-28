@@ -91,7 +91,7 @@ class TestMigration(unittest.TestCase):
 
     def test_todays_agents_and_the_operator_are_internal(self):
         claims = [{"office": "chair", "session": "c1", "agent": "Chair"}, {"office": "line", "session": "s1", "agent": "Line"}]
-        served = graph.graph([], [], {}, claims, (0.0, 10.0), names.Directory([]))
+        served = graph.graph(graph.Scene([], [], {}, claims, (0.0, 10.0), names.Directory([])))
         found = {node["id"]: (node["scope"], node["roles"]) for node in served["nodes"]}
         self.assertEqual(found, {"Operator": ("internal", ["operator"]), "c1": ("internal", ["agent"]), "s1": ("internal", ["agent"])})
 

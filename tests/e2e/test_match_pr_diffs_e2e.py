@@ -25,11 +25,12 @@ FILES = [
     {"path": "data/huge.json", "status": "A", "additions": 900, "deletions": 0, "patch": "", "capped": True, "url": "https://github.com/a/b/pull/44/files#diff-huge"},
 ]
 PROBE = """(async () => {@HELPERS@
-  const card = await until(() => document.querySelector("#main .match-card.front[data-kind='command'] .match-pr-diff[data-pr='a/b#44']"), 8000);
-  if (!card) {
+  const shown = () => document.querySelector("#main .match-card.front[data-kind='command'] .match-pr-diff[data-pr='a/b#44']");
+  if (!(await e2eWaits.until(shown, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
+  const card = shown();
   const files = [...card.querySelectorAll(".match-file")];
   return {
     title: text(card.querySelector(".match-pr-title")),
@@ -42,15 +43,15 @@ PROBE = """(async () => {@HELPERS@
 })()"""
 
 WAITING = """(async () => {@HELPERS@
-  const line = await until(() => document.querySelector("#main .match-card.front .match-pr-state[data-state='loading']"), 8000);
-  if (!line) {
+  const line = () => document.querySelector("#main .match-card.front .match-pr-state[data-state='loading']");
+  if (!(await e2eWaits.until(line, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  const look = () => ({words: text(line), turn: getComputedStyle(line.querySelector(".match-glass-face")).transform, sand: getComputedStyle(line.querySelector(".match-glass-top")).transform});
+  const look = () => ({words: text(line()), turn: getComputedStyle(line().querySelector(".match-glass-face")).transform, sand: getComputedStyle(line().querySelector(".match-glass-top")).transform});
   const before = look();
-  await sleep(2500);
-  const box = line.getBoundingClientRect();
-  return {before, after: look(), line: Math.round(box.height), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const after = await need("the next position of the hourglass", () => look().turn !== before.turn && look());
+  const box = line().getBoundingClientRect();
+  return {before, after, line: Math.round(box.height), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
 
@@ -71,7 +72,7 @@ class TestMatchPrDiffs(HubCase):
 
     def test_chromium_shows_the_pinned_pr_diff_and_the_moved_head_at_every_width(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?prdiff-{width}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?prdiff-{width}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS),
                   "shot": str(OUT / f"chromium-pr-diffs-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-pr-diffs.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -91,7 +92,7 @@ class TestMatchPrDiffs(HubCase):
     def test_chromium_a_missing_diff_counts_down_beside_a_turning_hourglass(self):
         OUT.mkdir(parents=True, exist_ok=True)
         (self.kept / "github" / prdiffs.DIFFS_FILE).unlink()
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?prwait-{width}#tasks/match", "wait": 1500, "probe": WAITING.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?prwait-{width}#tasks/match", "probe": WAITING.replace("@HELPERS@", base.HELPERS),
                   "shot": str(OUT / f"chromium-pr-wait-{width}.png")} for width, height in (base.WIDTHS[0], base.WIDTHS[-1])]
         for found in self.drive(steps, None)["results"]:
             self.assertNotIn("error", found, found)

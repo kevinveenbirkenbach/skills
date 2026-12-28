@@ -40,43 +40,38 @@ LASTS = """(async () => {@HELPERS@@OPEN@
 SLIDE = """(async () => {@HELPERS@@OPEN@
   const refused = [];
   document.addEventListener("securitypolicyviolation", (event) => refused.push(event.violatedDirective), true);
-  const frame = () => new Promise((done) => requestAnimationFrame(done));
-  const watch = async (check, ms) => {
-    const end = performance.now() + ms;
-    while (performance.now() < end) {
-      const found = check();
-      if (found) {
-        return found;
-      }
-      await frame();
+  let now = Date.now();
+  Date.now = () => now;
+  const slides = new Map();
+  new MutationObserver(() => {
+    const node = card("@ARRIVING@");
+    const slide = node && !slides.has(node) ? node.getAnimations()[0] : null;
+    if (slide) {
+      slide.pause();
+      slides.set(node, slide);
     }
-    return null;
-  };
+  }).observe(document.body, {childList: true, subtree: true});
   const played = (node) => {
-    const slide = node ? node.getAnimations()[0] : null;
-    if (!slide) {
-      return null;
-    }
-    const timing = slide.effect.getComputedTiming();
+    const timing = slides.get(node).effect.getComputedTiming();
     return timing.localTime - timing.delay;
   };
   await fetch("@ARRIVE@", {cache: "no-store"}).catch(() => null);
-  const first = await watch(() => card("@ARRIVING@"), @ARRIVAL@);
-  if (!first) {
-    return {error: "no arriving card", main: text(document.getElementById("main"))};
-  }
-  await watch(() => played(first) >= QueueTab.MOTION_MS * @SHARE@, QueueTab.MOTION_MS);
-  const kept = played(first);
+  await needWithin(@ARRIVAL@, "the slide of the arriving card", () => slides.size);
+  const drawn = [...slides.keys()];
+  const share = QueueTab.MOTION_MS * @SHARE@;
+  slides.get(drawn.at(-1)).currentTime += share;
+  now += share;
+  const kept = played(drawn.at(-1));
   document.getElementById("queue-sub-now").click();
-  const again = await watch(() => card("@ARRIVING@") !== first && card("@ARRIVING@"), QueueTab.MOTION_MS);
+  const again = await need("the slide of the redrawn card", () => [...slides.keys()][drawn.length]);
   const resumed = played(again);
   const seen = refused.length;
   const planted = document.createElement("i");
   planted.setAttribute("style", "outline: 1px solid");
   document.body.append(planted);
-  await watch(() => refused.length > seen, QueueTab.MOTION_MS);
+  await need("the refusal of the planted style", () => refused.length > seen);
   planted.remove();
-  return {kept, resumed, least: QueueTab.MOTION_MS * @SHARE@, arriving: again ? again.classList.contains("is-arriving") : null, refused: refused.slice(0, seen), planted: refused.length - seen};
+  return {kept, resumed, least: QueueTab.MOTION_MS * @SHARE@, arriving: again.classList.contains("is-arriving"), refused: refused.slice(0, seen), planted: refused.length - seen};
 })()"""
 
 

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 import time
@@ -11,20 +12,20 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 import hub_e2e_rows as rows
+import match_deck_kit as deck_kit
 from hub_e2e_browser import needs_chromium
 from hub_support import iso
 
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 NEWS = "the gate is green again"
-NEWS_IN = 75
-LEAVES_IN = 50
+ARRIVE = hashlib.sha256(b"the news of the steady rows").hexdigest()
 DAY = 86400
 JUMP = 2
 MANY = 5000
 RADIO = 2600
 SPOKEN = 2600
 FIRST = "#main .rows-box [data-stop]"
-POLLED = """(async () => {@HELPERS@
+POLLED = """(async () => {@HELPERS@@ASK@
   const box = document.querySelector("#main .rows-box");
   const held = document.activeElement;
   if (!box || !held || !held.matches("#main .rows-box [data-row]")) {
@@ -47,7 +48,7 @@ POLLED = """(async () => {@HELPERS@
   watch.observe(box, {childList: true, subtree: true});
   const early = told();
   const quiet = await until(() => polls("/api/state") >= 2 && (@EVENTS@ === 0 || polls("/api/events") >= @EVENTS@), 30000);
-  await sleep(400);
+  await rest();
   const rebuilt = records.filter((record) => [...record.addedNodes, ...record.removedNodes].some((node) => node.nodeType === 1 && (node.matches("[data-stop], [data-stops], .rows-body") || node.querySelector("[data-stop]")))).length;
   const after = stops();
   const still = {polled: Boolean(quiet), states: polls("/api/state"), events: polls("/api/events"), unchanged: fetched.filter(([url, status]) => url.includes("/api/events") && status === 304).length,
@@ -57,8 +58,9 @@ POLLED = """(async () => {@HELPERS@
     window.fetch = real;
     return {still};
   }
+  await askOpened("@ARRIVE@");
   const arrived = await until(told, 90000);
-  await sleep(600);
+  await rest();
   window.fetch = real;
   const now = document.activeElement;
   const edge = now ? now.getBoundingClientRect() : null;
@@ -77,13 +79,13 @@ HELD = """(async () => {@HELPERS@@ROWS@
     more().click();
     await until(() => loaded() > had, 8000);
   }
-  await sleep(500);
+  await rest();
   const found = {};
   for (const view of @VIEWS@) {
     if (!(await rowView(view))) {
       return {error: `no view ${view}`};
     }
-    await sleep(900);
+    await rest();
     const box = rowsBox();
     const span = text(document.querySelector("#main .rows-span"));
     found[view] = {...boxEdges(), loaded: span ? Number(span.match(/of (\\d+)/)[1]) : null, rows: all("[data-row]", box).length, stops: all("[data-stop]", box).length, nodes: all("*", box).length, pager: text(footPager())};
@@ -94,7 +96,7 @@ MOVED = """(async () => {@HELPERS@@ROWS@
   if (!(await until(() => all("#main .rows-box [data-stop]").length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(600);
+  await rest();
   const box = rowsBox();
   const moving = () => document.getAnimations().filter((motion) => motion.playState === "running" && motion.effect && motion.effect.target && (box.contains(motion.effect.target) || motion.effect.target === document.documentElement))
     .map((motion) => `${motion.constructor.name} ${motion.animationName || motion.transitionProperty || ""} ${motion.effect.pseudoElement || motion.effect.target.className}`);
@@ -134,7 +136,7 @@ class TestRowsSteady(base.OrchestratorE2ECase):
     def driven(self, name: str, label: str, probe: str, more: dict) -> dict:
         route, _ = rows.PAGES[name]
         script = probe.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@VIEWS@", json.dumps(rows.VIEWS))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{label}{route}", "wait": 1500, **more, "probe": script, "shot": self.shot(f"1366-rows-{label}-{name}")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{label}{route}", **more, "probe": script, "shot": self.shot(f"1366-rows-{label}-{name}")}
         data = self.drive([step], None)
         (base.OUT / f"chromium-rows-{label}-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [], data)
@@ -145,12 +147,19 @@ class TestRowsSteady(base.OrchestratorE2ECase):
     def test_chromium_a_poll_without_news_rebuilds_no_row_and_news_leaves_the_focus_on_its_entry(self):
         for at in range(150):
             self.httpd.hub.audit.append(rows.AUDIT_KINDS[at % 3], rows.AGENTS[at % len(rows.AGENTS)], f"item-{at}", {"n": at})
-        news = {"ts": time.time() + NEWS_IN, "from": "Stage", "to": [], "text": NEWS, "class": "newsletter", "v": 2}
-        leaves = {"ts": time.time() - DAY + LEAVES_IN, "from": "Stage", "to": [], "text": "a day old", "class": "newsletter", "v": 2}
-        self.write_council({"news.jsonl": self.jsonl([leaves, *rows.radio_rows(150, self.now, 72), news])})
+        leaves = {"ts": time.time() - DAY + 3600, "from": "Stage", "to": [], "text": "a day old", "class": "newsletter", "v": 2}
+        kept = rows.radio_rows(150, self.now, 72)
+        self.write_council({"news.jsonl": self.jsonl([leaves, *kept])})
+
+        def arrive() -> None:
+            news = {"ts": time.time(), "from": "Stage", "to": [], "text": NEWS, "class": "newsletter", "v": 2}
+            self.write_council({"news.new": self.jsonl([{**leaves, "ts": time.time() - DAY - 1}, *kept, news])})
+            (self.council / "news.new").replace(self.council / "news.jsonl")
+
         for name, events, wait in (("stream", 2, True), ("audit", 0, False)):
-            probe = POLLED.replace("@NEWS@", json.dumps(NEWS)).replace("@EVENTS@", str(events)).replace("@WAIT@", json.dumps(wait))
-            found = self.driven(name, "polled", probe, {"tabTo": FIRST, "keys": ["ArrowDown", "ArrowDown"]})
+            probe = POLLED.replace("@NEWS@", json.dumps(NEWS)).replace("@EVENTS@", str(events)).replace("@WAIT@", json.dumps(wait)).replace("@ASK@", deck_kit.ASK_OPENED).replace("@ARRIVE@", ARRIVE)
+            with deck_kit.on_opened_ask(self.httpd.hub, ARRIVE, arrive):
+                found = self.driven(name, "polled", probe, {"tabTo": FIRST, "keys": ["ArrowDown", "ArrowDown"]})
             with self.subTest(page=name, part="a poll without news"):
                 still = found["still"]
                 self.assertTrue(still["polled"], found)

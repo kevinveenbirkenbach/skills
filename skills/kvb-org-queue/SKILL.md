@@ -15,9 +15,12 @@ queue.py hold --kind <kind> --task <register task> -- <command>
 ```
 
 Background it and end the turn; hold runs the command on grant, exiting with
-its code. Its output still reaches you and also lands in the job log
+its code. Its output reaches you and lands in the job log
 `<council>/logs/<id>-<ns>.log` (0600, last 20 MB), which the hub's task
 sheet streams after a passkey; the queue cleanup removes it.
+
+A waiting job names its expected wait on stderr: do other work meanwhile.
+Park one that waits for an event (`order.md` Parked).
 
 - `<kind>`: a key of `slot_need_gb` in `~/.claude/agents-council/config.json`.
 - `<register task>`: your open `kvb-org-rasci` task; its rank places you.
@@ -34,7 +37,7 @@ sheet streams after a passkey; the queue cleanup removes it.
   worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
   poll appends its load line to `<council>/load-history.jsonl` (newest
   4 MiB at most).
-- The Bash call's description becomes the job's hub title; describe it well.
+- Describe the Bash call well; it becomes the job's hub title.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
 - In a worktree the command stays `gate.py run|hold` (`kvb-check-gate`):
@@ -49,8 +52,9 @@ upper edge, at nice `load_limits.light_nice` (default 19) above the lower.
 
 Every 20 s one waiting hold evaluates the queue for all, locked: hotfixes
 first, then absolute and flexible priority jobs (`controls.md` Priority),
-then the register rank. Read `order.md` before explaining a position or wait
-reason, or changing an order rule.
+then the register rank. Short commands pass (`order.md` Short lane). Read
+`order.md` before explaining a position or wait reason, or changing an
+order rule.
 
 ## History and learning
 

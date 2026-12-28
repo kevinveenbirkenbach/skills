@@ -20,9 +20,10 @@ KEYS = """(async () => {@HELPERS@
   const press = async (target, key, extra = {}) => {
     const event = new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...extra});
     target.dispatchEvent(event);
-    await sleep(250);
+    await rest();
     return event.defaultPrevented;
   };
+  const chord = (first, second) => Promise.all([press(document.body, first), press(document.body, second)]);
   const sheetOpen = () => !document.getElementById("sheet").hidden;
   const paletteOpen = () => !document.getElementById("palette").hidden;
   if (!(await until(() => document.querySelector("#page-tools .res-overview"), 15000))) {
@@ -45,13 +46,12 @@ KEYS = """(async () => {@HELPERS@
   help.rows = all("#sheet .keys dt").length;
   field.value = "g m";
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(150);
+  await rest();
   help.filtered = all("#sheet .keys-group:not([hidden])").map((node) => [node.dataset.scope, all("dt", node).map(text), all("dd", node).map(text)]);
   help.typed = {prevented: await press(field, "g"), hash: location.hash};
   await press(field, "Escape");
   help.closed = !sheetOpen();
-  await press(document.body, "g");
-  await press(document.body, "m");
+  await chord("g", "m");
   const toMatch = location.hash;
   await press(document.body, "/");
   await until(paletteOpen, 3000);
@@ -59,11 +59,9 @@ KEYS = """(async () => {@HELPERS@
   const inField = {focused: document.activeElement === input, g: await press(input, "g"), m: await press(input, "m"), hash: location.hash};
   await press(input, "Escape");
   inField.closed = !paletteOpen();
-  await press(document.body, "g");
-  await press(document.body, "t");
+  await chord("g", "t");
   const toTasks = location.hash;
-  await press(document.body, "g");
-  await press(document.body, "r");
+  await chord("g", "r");
   const toResources = location.hash;
   await until(() => document.querySelector("#page-tools .res-overview"), 8000);
   const main = document.getElementById("main");
@@ -73,7 +71,6 @@ KEYS = """(async () => {@HELPERS@
   const kbd = entry && entry.querySelector(".ctx-key");
   const menu = kbd ? {key: text(kbd), last: entry.lastElementChild === kbd, flush: entry.getBoundingClientRect().right - kbd.getBoundingClientRect().right <= 16, rightOfLabel: kbd.getBoundingClientRect().left >= entry.querySelector(".ctx-label").getBoundingClientRect().right} : null;
   await press(document.activeElement || document.body, "Escape");
-  await sleep(400);
   return {tooltips, help, toMatch, inField, toTasks, toResources, menu, wide: document.documentElement.scrollWidth > innerWidth + 1, violations: window.e2eViolations || null};
 })()"""
 
@@ -101,7 +98,7 @@ class TestKeyboardShortcuts(HubCase):
     def test_the_cheat_sheet_g_keys_a_field_a_tooltip_and_a_menu_hint(self):
         for width, height in ((1366, 768), (390, 844)):
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"{self.page_url}?{width}-keys#resources", "wait": 1200, "probe": probe(KEYS), "shot": str(OUT / f"chromium-{width}-keys.png")}
+                step = {"width": width, "height": height, "url": f"{self.page_url}?{width}-keys#resources", "probe": probe(KEYS), "shot": str(OUT / f"chromium-{width}-keys.png")}
                 found = self.drive([step], None, init=w4.GUARD)["results"][0]
                 self.assertNotIn("error", found, found)
                 self.assertEqual(found["tooltips"], {"overview": "O", "reload": "R", "tab": "Resources · G R or 6", "palette": "Commands · Ctrl+K or /"})

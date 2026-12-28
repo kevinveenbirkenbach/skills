@@ -28,16 +28,16 @@ HOLD = """(async () => {@HELPERS@
   if (!(await until(() => front() && front().dataset.card === "@CARD@" && front().querySelector(".needs-you-stamp"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  await sleep(600);
+  await rest();
   key("s");
-  await sleep(600);
+  await rest();
   const s = {front: front().dataset.card, hints: hints()};
   key("w");
-  await sleep(600);
+  await rest();
   const w = {front: front().dataset.card, hints: hints()};
   key("q");
   await until(() => front() && front().dataset.card !== "@CARD@", 4000);
-  await sleep(600);
+  await rest();
   return {s, w, later: front() ? front().dataset.card : null, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -66,7 +66,7 @@ class TestNeedsYouHold(HubCase):
         Returns:
             Where S, W and then Later left the front card, and the notice titles shown after S and after W.
         """
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "wait": 1500, "probe": HOLD.replace("@HELPERS@", base.HELPERS).replace("@CARD@", CARD), "shot": str(OUT / f"chromium-1366-{name}.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "probe": HOLD.replace("@HELPERS@", base.HELPERS).replace("@CARD@", CARD), "shot": str(OUT / f"chromium-1366-{name}.png")}
         data = self.drive([step], None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

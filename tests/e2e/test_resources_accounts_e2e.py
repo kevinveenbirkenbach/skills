@@ -107,7 +107,7 @@ USAGE = """(async () => {@HELPERS@@KIT@@BAR@
   if (!(await until(() => bar() && toggle(), 15000))) {
     return {error: text(box()) || text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const first = bar();
   const shown = {...read(first), role: first.getAttribute("role"), range: [first.getAttribute("aria-valuemin"), first.getAttribute("aria-valuemax")], unlimited: unlimited()};
   bar().focus();
@@ -156,7 +156,7 @@ PACE = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
   if (!(await until(() => bar() && showButton("used"), 15000))) {
     return {error: text(box()) || text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const initial = {chip: chipRead(), head: usageHead(), value: usageValue(), blue: blue(), pressed: showButton("used").getAttribute("aria-pressed")};
   const rect = bar().getBoundingClientRect();
   const y = rect.top + rect.height / 2;
@@ -225,7 +225,7 @@ class TestResourcesAccounts(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(ADD), "shot": f"{shot}-accounts.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(ADD), "shot": f"{shot}-accounts.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REMOVE), "shot": f"{shot}-accounts-removed.png"},
             ]
         return steps
@@ -314,8 +314,8 @@ class TestAccountUsageBar(HubCase):
             shot = OUT / f"{browser}-{width}"
             url = f"{self.base}?{width}#resources"
             steps += [
-                {"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(USAGE, self.ids), "shot": f"{shot}-usage.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "wait": 1200, "probe": probe(RELOAD, self.ids), "shot": f"{shot}-usage-reloaded.png"},
+                {"width": width, "height": height, "url": url, "probe": probe(USAGE, self.ids), "shot": f"{shot}-usage.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "probe": probe(RELOAD, self.ids), "shot": f"{shot}-usage-reloaded.png"},
             ]
         return steps
 
@@ -382,8 +382,8 @@ class TestAccountPace(TestAccountUsageBar):
         width, height = base.WIDTHS[0]
         shot = OUT / f"{browser}-{width}"
         return [
-            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(PACE, self.ids), "shot": f"{shot}-pace.png"},
-            {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "wait": 1200, "probe": probe(PACE_RELOAD, self.ids), "shot": f"{shot}-pace-reloaded.png"},
+            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(PACE, self.ids), "shot": f"{shot}-pace.png"},
+            {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "probe": probe(PACE_RELOAD, self.ids), "shot": f"{shot}-pace-reloaded.png"},
         ]
 
     def check(self, data: dict, browser: str) -> None:

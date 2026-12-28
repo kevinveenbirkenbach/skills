@@ -24,7 +24,7 @@ SAMPLE = {
 TOGGLE = """
   const shown = async (mode) => {
     document.querySelector(`.scope-switch [data-scope-filter="${mode}"]`).click();
-    await sleep(400);
+    await rest();
     const ids = all("#main [data-pick]").map((node) => node.dataset.pick);
     return {people: ids.filter((id) => id.startsWith("person:")).length, others: ids.filter((id) => !id.startsWith("person:") && id !== "Operator").length};
   };
@@ -72,8 +72,8 @@ class TestHumanAgents(base.OrchestratorE2ECase):
         local = f"http://localhost:{self.port}/"
         probe = (lambda text: text.replace("@HELPERS@", base.HELPERS).replace("@TOGGLE@", TOGGLE))
         return [
-            {"width": 1920, "height": 1080, "url": f"{local}?1920#agents/orbit", "wait": 1500, "probe": probe(CONFIRM), "shot": str(OUT / "chromium-1920-people.png")},
-            {"width": 390, "height": 844, "url": f"{local}?390#agents/orbit", "wait": 1500, "probe": probe(LOOK), "shot": str(OUT / "chromium-390-people.png")},
+            {"width": 1920, "height": 1080, "url": f"{local}?1920#agents/orbit", "probe": probe(CONFIRM), "shot": str(OUT / "chromium-1920-people.png")},
+            {"width": 390, "height": 844, "url": f"{local}?390#agents/orbit", "probe": probe(LOOK), "shot": str(OUT / "chromium-390-people.png")},
         ]
 
     def test_chromium_confirms_a_github_author_as_external_and_toggles_all_internal_external_at_1920_and_390(self):

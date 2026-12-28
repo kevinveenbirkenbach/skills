@@ -32,7 +32,7 @@ SHOWN = """(async () => {@HELPERS@
           inside: inside("hooks-down") && inside("radio-deaf"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 GONE = """(async () => {@HELPERS@
-  await sleep(2500);
+  await rest();
   const hidden = (id) => Boolean(document.getElementById(id) && document.getElementById(id).hidden);
   return {hooks: hidden("hooks-down"), deaf: hidden("radio-deaf")};
 })()"""
@@ -45,7 +45,7 @@ class TestHooksPresent(HubCase):
 
     def steps(self, probe: str, tag: str) -> list[dict]:
         local = f"http://localhost:{self.port}/"
-        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "wait": 1200, "probe": probe.replace("@HELPERS@", base.HELPERS),
+        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "probe": probe.replace("@HELPERS@", base.HELPERS),
                  "shot": str(OUT / f"chromium-{width}-{tag}.png")} for width, height in base.WIDTHS]
 
     def test_chromium_names_the_unhooked_and_the_deaf_agent_and_clears_both(self):

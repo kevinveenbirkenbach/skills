@@ -23,6 +23,7 @@ OPEN = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await openTaskMenu("task-actions");
+  await rest();
   open.click();
   const list = () => all(".sheet-box .prune-list li[data-task]").map((node) => node.dataset.task);
   await until(() => list().length, 4000);
@@ -31,7 +32,7 @@ OPEN = """(async () => {@HELPERS@
   const days = async (value) => {
     field.value = value;
     field.dispatchEvent(new Event("change", {bubbles: true}));
-    await sleep(300);
+    await rest();
     return {tasks: list(), invalid: field.getAttribute("aria-invalid")};
   };
   const ten = await days("10");
@@ -77,22 +78,24 @@ SIGN = """(async () => {@HELPERS@
   }
   const left = () => text(document.querySelector("#kanban-prune .prune-left"));
   const before = left();
-  await sleep(2300);
-  return {signs, started, before, after: left(), chip: {label: name(document.getElementById("kanban-prune")), title: document.getElementById("kanban-prune").title, role: document.getElementById("kanban-prune").getAttribute("role")},
+  const after = await need("the next second of the countdown", () => left() !== before && left());
+  return {signs, started, before, after, chip: {label: name(document.getElementById("kanban-prune")), title: document.getElementById("kanban-prune").title, role: document.getElementById("kanban-prune").getAttribute("role")},
     countdown: {now: waiting.getAttribute("aria-valuenow"), text: waiting.getAttribute("aria-valuetext"), readout: text(waiting.querySelector(".dial-face .dial-readout")), listed: all(".sheet-box .prune-list li[data-task]").map((node) => node.dataset.task)},
     wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 WAIT = """(async () => {@HELPERS@
   await screenShown(8000);
-  const chip = await until(() => document.getElementById("kanban-prune"), 8000);
-  if (!chip) {
+  const chip = () => document.getElementById("kanban-prune");
+  if (!(await e2eWaits.until(chip, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await openTaskMenu("task-actions");
+  await rest();
   document.getElementById("kanban-prune-open").click();
   const waiting = await until(() => document.querySelector('.sheet-box .prune-dial[aria-readonly="true"]'), 4000);
-  chip.scrollIntoView({block: "nearest", inline: "nearest"});
-  const box = chip.getBoundingClientRect();
+  await rest();
+  chip().scrollIntoView({block: "nearest", inline: "nearest"});
+  const box = chip().getBoundingClientRect();
   return {chip: box.width > 0 && box.right <= innerWidth + 1, waiting: Boolean(waiting), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 GROUPS = """(async () => {@HELPERS@
@@ -115,27 +118,27 @@ GROUPS = """(async () => {@HELPERS@
   const look = {avatar: Boolean(shown.querySelector(".prune-owner .avatar")), owner: shown.querySelector(".prune-owner").title, age: text(shown.querySelector(".prune-age"))};
   const full = tri("work");
   shown.querySelector("input[type=checkbox]").click();
-  await sleep(100);
+  await rest();
   const partial = tri("work");
   shown.querySelector("input[type=checkbox]").click();
-  await sleep(100);
+  await rest();
   const back = tri("work");
   check("ci").click();
-  await sleep(100);
+  await rest();
   const off = {...tri("ci"), ticked: all("li[data-task] input:checked", group("ci")).length};
   check("ci").click();
-  await sleep(100);
+  await rest();
   const toggle = group("fix").querySelector(".prune-group-toggle");
   toggle.click();
-  await sleep(100);
+  await rest();
   const folded = {expanded: toggle.getAttribute("aria-expanded"), hidden: group("fix").querySelector(".prune-list").hidden, count: count()};
   toggle.click();
-  await sleep(100);
+  await rest();
   const filter = document.getElementById("prune-filter");
   const typed = async (value) => {
     filter.value = value;
     filter.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(150);
+    await rest();
     return {shown: rows().filter((node) => !node.hidden).length, groups: all(".sheet-box .prune-group").filter((node) => !node.hidden).map((node) => node.dataset.group), count: count(), none: !document.querySelector(".sheet-box .prune-none").hidden};
   };
   const narrowed = await typed("t01");
@@ -153,11 +156,11 @@ GROUPS = """(async () => {@HELPERS@
   const scrolls = sheet.scrollHeight > sheet.clientHeight + 1;
   const atTop = visible();
   sheet.scrollTop = Math.floor((sheet.scrollHeight - sheet.clientHeight) / 2);
-  await sleep(150);
+  await rest();
   const midway = visible();
   rows()[rows().length - 1].scrollIntoView({block: "end"});
   sheet.scrollTop = sheet.scrollHeight;
-  await sleep(150);
+  await rest();
   const atEnd = {visible: visible(), last: rows()[rows().length - 1].getBoundingClientRect().bottom <= foot.getBoundingClientRect().top + 1};
   return {rows: rows().length, count: count(), groups, stepper, look, full, partial, back, off, folded, narrowed, nothing, cleared, scrolls, atTop, midway, atEnd, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -215,7 +218,7 @@ class TestStalePrune(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, width: int, height: int, probe: str, shot: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{shot}#tasks/board", "wait": 1500, "probe": probe.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-prune-{shot}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{shot}#tasks/board", "probe": probe.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-prune-{shot}.png")}
 
     def test_the_dialog_lists_the_stale_tasks_for_n_days_and_the_deadline_sits_on_the_shared_dial(self):
         data = self.drive([self.step(width, height, OPEN, "dialog") for width, height in base.WIDTHS], None)

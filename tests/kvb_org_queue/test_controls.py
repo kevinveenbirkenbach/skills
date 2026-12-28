@@ -203,7 +203,7 @@ class TestAfterTasks(Commands, unittest.TestCase):
         self.assertEqual(self.run_queue("list").stdout.splitlines()[1].split("\t")[-1], reason)
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
-        self.assertEqual(err.read_text(encoding="utf-8"), f"queue: deploy-1 waits at position 1: {reason}\n")
+        self.assertEqual(err.read_text(encoding="utf-8"), f"queue: expected wait unknown: waits for work/x; see queue.py list\nqueue: deploy-1 waits at position 1: {reason}\n")
         for status in ("stopped", "done"):
             register["work/x"]["status"] = status
             (self.root / "rasci.json").write_text(json.dumps(register), encoding="utf-8")

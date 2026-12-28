@@ -75,8 +75,8 @@ class TestAccountsCalendar(HubCase):
         width, height = base.WIDTHS[0]
         shot = OUT / f"{browser}-{width}"
         return [
-            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(CALENDAR, self.ids), "shot": f"{shot}-accounts-calendar.png"},
-            {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "wait": 1200, "probe": probe(RELOAD, self.ids), "shot": f"{shot}-accounts-calendar-reloaded.png"},
+            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(CALENDAR, self.ids), "shot": f"{shot}-accounts-calendar.png"},
+            {"width": width, "height": height, "url": f"{self.base}?{width}-reload#resources", "probe": probe(RELOAD, self.ids), "shot": f"{shot}-accounts-calendar-reloaded.png"},
         ]
 
     def check(self, data: dict) -> None:

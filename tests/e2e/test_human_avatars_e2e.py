@@ -49,7 +49,7 @@ class TestHumanAvatars(base.OrchestratorE2ECase):
 
     def test_chromium_shows_the_operator_picture_in_the_header_and_initials_for_a_person_without_one(self):
         probe = FLOW.replace("@HELPERS@", base.HELPERS).replace("@PERSON@", self.person)
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-avatars.png")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": probe, "shot": str(OUT / "chromium-avatars.png")}], None)
         (OUT / "chromium-avatars.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
@@ -61,7 +61,7 @@ class TestHumanAvatars(base.OrchestratorE2ECase):
         bob = humanpictures.participant_avatar({"kind": "github", "value": "bob", "person": ""})
         (self.kept / "people" / bob["name"]).write_bytes(PNG)
         probe = PARTICIPANT_FLOW.replace("@HELPERS@", base.HELPERS)
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-participant-avatar.png")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": probe, "shot": str(OUT / "chromium-participant-avatar.png")}], None)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.assertEqual(data["results"][0], {"picture": True, "blob": True, "initials": False}, data["results"][0])
 

@@ -19,7 +19,7 @@ FIT = """(async () => {@HELPERS@@CARD@@LAYOUT@
     toggle().click();
     await until(() => full() === "@FULL@" && card() && card().dataset.card === "@ID@" && toggle(), 4000);
   }
-  await sleep(700);
+  await rest();
   const front = card();
   const frame = box(front);
   const actions = document.querySelector("#main .match-stack .match-actions");
@@ -79,7 +79,6 @@ class TestMatchCardFit(HubCase):
             "width": width,
             "height": height,
             "url": f"{self.base}?fit-{width}#tasks/match" if normal else None,
-            "wait": 1500 if normal else 0,
             "probe": layout.probe(FIT, ID=self.card, FULL=size),
             "shot": str(OUT / f"chromium-{width}-commit-{'normal' if normal else 'full'}.png"),
         }

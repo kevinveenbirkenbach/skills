@@ -19,7 +19,7 @@ OUT = shots("hub-431-shots")
 CAUSE = "e2e: the memory was used up"
 SHOWN = """(async () => {@HELPERS@
   await until(() => document.querySelector("#main") && text(document.querySelector("#main")), 8000);
-  await sleep(1500);
+  await rest();
   return all("#toasts .toast").map(text).filter((entry) => entry.includes("@CAUSE@")).length;
 })()""".replace("@HELPERS@", base.HELPERS).replace("@CAUSE@", CAUSE)
 
@@ -31,7 +31,7 @@ class TestHubStopped(HubCase):
     def test_chromium_names_the_last_unclean_stop_once(self):
         OUT.mkdir(parents=True, exist_ok=True)
         lastrun.notify(self.state, {"title": lastrun.STOPPED, "at": time.time() - 600, "cause": CAUSE})
-        steps = [{"width": 1366, "height": 768, "url": f"http://{self.host}/?{name}#stream", "wait": 1200, "probe": SHOWN, "shot": str(OUT / f"chromium-stopped-{name}.png")} for name in ("first", "again")]
+        steps = [{"width": 1366, "height": 768, "url": f"http://{self.host}/?{name}#stream", "probe": SHOWN, "shot": str(OUT / f"chromium-stopped-{name}.png")} for name in ("first", "again")]
         self.assertEqual(self.drive(steps, None)["results"], [1, 0])
 
 

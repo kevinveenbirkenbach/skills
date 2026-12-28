@@ -49,19 +49,19 @@ PROBE = """(async () => {@HELPERS@@CARD@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const lagging = Boolean(await until(() => window.e2eStates > 0, 15000));
-  await sleep(400);
+  await rest();
   await seeFiles();
   const accept =() => card() && card().closest(".match-stack").querySelector(".match-accept");
   const clear = () => Boolean(card()) && card().dataset.card === "review:@ID@" && text(card()).includes("@CLEAR@");
   for (let presses = 0; presses < 4 && !window.e2eReveals.some(([path]) => path.endsWith("/reveal")); presses += 1) {
     accept().click();
     await until(() => window.e2eReveals.length || toasts.length, 4000);
-    await sleep(300);
+    await rest();
   }
   const revealed = Boolean(await until(clear, 8000));
   const states = window.e2eStates;
   await until(() => window.e2eStates > states, 15000);
-  await sleep(500);
+  await rest();
   const kept = clear();
   const reveals = window.e2eReveals.length;
   const leaves = () => !card() || card().dataset.card !== "review:@ID@";
@@ -87,7 +87,7 @@ class TestMatchRevealLaggingInbox(base.OrchestratorE2ECase):
 
     def test_chromium_accept_reveals_a_masked_commit_card_whose_review_the_state_inbox_does_not_list_yet(self):
         probe = matched.probe(PROBE, ID=self.review, CLEAR=CLEAR)
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?lagging#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-lagging.png"), "probe": probe}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?lagging#tasks/match", "shot": str(OUT / "chromium-lagging.png"), "probe": probe}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=INIT.replace("@ID@", self.review))
         (OUT / "chromium-lagging.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

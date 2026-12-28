@@ -16,8 +16,10 @@ from kvbq_common import (
     failsafe,
     history,
     hubrows,
+    shortlane,
     unmark,
 )
+from kvbq_disk import disk_reason, disk_room, floor_reason
 from kvbq_heat import Heat
 from kvbq_signatures import claims
 
@@ -95,6 +97,9 @@ class Pass:
         memory stage, None while it does not; host_reason() names it.
       available: MemAvailable in percent of the host's RAM (watch.memory()),
         None for no review RAM floor (review_reason()).
+      lane: the lane for short jobs (shortlane.Lane, requirement 454): an
+        entry the usual way leaves waiting starts through it (through()),
+        None for no lane.
     """
 
     free_gb: float
@@ -126,6 +131,7 @@ class Pass:
     memory_why: str | None = None
     available: float | None = None
     step: str | None = None
+    lane: shortlane.Lane | None = None
 
 
 def holders(active: list[dict]) -> dict[str, str]:
@@ -196,9 +202,8 @@ def override_reason(entry: dict, available: float, view: Pass) -> str | None:
         return f"override held by {entry[failsafe.UNGRANTED]}"
     if entry["id"] in view.loaded:
         return f"override held by the live guard load_limits: {view.loaded[entry['id']]}"
-    need = entry["need_gb"]
-    room = room_reason(need, view.floor, view.free_gb, available)
-    reason = host_reason(view.memory, view.silenced, view.memory_why) or disk_reason(view.stage, need) or (room and f"the disk: {room}")
+    room = next(filter(None, disk_room(view, entry, available)), None)
+    reason = host_reason(view.memory, view.silenced, view.memory_why) or disk_reason(view.stage, entry) or (room and f"the disk: {room}")
     return None if reason is None else f"override held by {reason}"
 
 
@@ -411,51 +416,6 @@ def unstartable(entry: dict, free_gb: float, floor: float, slot_limits: dict[str
         if cap is not None and cap <= 0:
             return f"{cap} {key} slots"
     return floor_reason(entry["need_gb"], floor) if free_gb - entry["need_gb"] < floor else None
-
-
-def floor_reason(need: float, floor: float) -> str:
-    return f"{need:g} GB would cut into the {floor:g} GB floor"
-
-
-def room_reason(need: float, floor: float, free: float, left: float) -> str | None:
-    """Args:
-        need: the entry's disk need in GB.
-        floor: GB every grant must leave free.
-        free: free disk in GB.
-        left: free less the need of the active and granted jobs.
-
-    Returns:
-        None while need leaves floor of left; floor_reason() when it cuts
-        into floor of free itself; else that need fits once running jobs
-        give back the disk they booked, at most all of free, which an
-        override may book more than once: it waits for them, and no operator
-        has to clean up (blocking()).
-    """
-    if left - need >= floor:
-        return None
-    return floor_reason(need, floor) if free - need < floor else f"{need:g} GB fit once running jobs give back {min(free - left, free):g} GB of {free:.0f} GB free"
-
-
-def disk_room(view: Pass, need: float, left: float) -> tuple[str | None, str | None]:
-    """Args:
-        view: the pass.
-        need: the entry's disk need in GB.
-        left: as room_reason() takes it.
-
-    Returns:
-        room_reason() as (why the free disk itself is too small, why what
-        running jobs booked of it is), each None while it is not.
-    """
-    why = room_reason(need, view.floor, view.free_gb, left)
-    return (why, None) if view.free_gb - need < view.floor else (None, why)
-
-
-def disk_reason(stage: str, need: float) -> str | None:
-    if stage in ("stop", "critical"):
-        return f"disk stage {stage}"
-    if stage == "warn" and need > 0:
-        return "disk stage warn admits only jobs that need no disk"
-    return None
 
 
 def host_reason(memory: str, silenced: bool, why: str | None) -> str | None:

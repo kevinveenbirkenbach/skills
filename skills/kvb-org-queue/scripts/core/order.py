@@ -6,6 +6,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator
 
 from kvbq_common import (
+    AFTER,
     BARRIER,
     BOOKED_RAM,
     FAIR,
@@ -15,11 +16,14 @@ from kvbq_common import (
     MINUTES,
     MOVED,
     OVERRIDE,
+    PARKED,
+    PARKED_BY,
     SHORTEST,
     SMALLEST_RAM,
     WSJF,
     ladders,
     priorities,
+    shortlane,
     sibling,
 )
 from kvbq_settings import order_rule, profile_knobs, rules_of
@@ -328,6 +332,25 @@ def agent_rank(name: object, agents: dict[str, int]) -> int | None:
     return agents.get(sibling("rasci").canonical_agent(name, set(agents)))
 
 
+def parked_waits(entries: list[dict]) -> dict[str, str]:
+    """Returns:
+        {id of a waiting entry `queue.py park` set aside: PARKED_BY and its
+        reason}, none for an overridden one: a Start now ends the parking.
+    """
+    return {e["id"]: PARKED_BY + e[PARKED]["reason"] for e in entries if e["status"] == "waiting" and PARKED in e and OVERRIDE not in e}
+
+
+def unparked(entry: dict, now: float) -> bool:
+    """Returns:
+        Whether entry was parked; its parking is over and its seconds are
+        added to shortlane.PARKED_SECONDS, so no share of late jobs counts them.
+    """
+    parked = entry.pop(PARKED, None)
+    if parked is not None:
+        entry[shortlane.PARKED_SECONDS] = shortlane.parked_seconds(entry) + round(max(0.0, now - parked["ts"]))
+    return parked is not None
+
+
 def after_waits(entries: list[dict], rules: list[dict] | None = None, knobs: dict[str, dict] | None = None) -> dict[str, str]:
     """Args:
         knobs: profile_knobs() of the config, the presets when None.
@@ -351,5 +374,5 @@ def after_waits(entries: list[dict], rules: list[dict] | None = None, knobs: dic
         free = OVERRIDE in entry or bool(knob) and knob["admit"] == priorities.PAST_BAND
         if entry["status"] == "waiting" and ahead and not free:
             lift = shlex.join(["rasci.py", "set", task, "--drop-after", ahead[0]])
-            waits[entry["id"]] = f"waits for {ahead[0]}, an after task of {task} not yet done or stopped; {lift} lifts it"
+            waits[entry["id"]] = f"{AFTER}{ahead[0]}, an after task of {task} not yet done or stopped; {lift} lifts it"
     return waits

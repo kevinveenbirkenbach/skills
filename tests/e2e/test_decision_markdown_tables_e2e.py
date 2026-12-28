@@ -33,12 +33,12 @@ PROBE = """(async () => {@HELPERS@
   if (peek && peek.classList.contains("match-deck-dot")) {
     peek.click();
   }
-  const doc = await until(() => document.querySelector('#main .match-card.front[data-card="@REF@"] .decision-doc'), 10000);
-  if (!doc) {
+  const doc = () => document.querySelector('#main .match-card.front[data-card="@REF@"] .decision-doc');
+  if (!(await e2eWaits.until(doc, 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  const table = await until(() => doc.querySelector(".md-view .md-table table"), 8000);
-  const diagram = await until(() => doc.querySelector('.md-mermaid[data-state="drawn"] svg'), 15000);
+  const diagram = await e2eWaits.until(() => doc().querySelector('.md-mermaid[data-state="drawn"] svg'), 15000);
+  const table = await e2eWaits.until(() => doc().querySelector(".md-view .md-table table"), 8000);
   const rows = table ? all("tr", table) : [];
   return {
     rows: rows.length,
@@ -47,7 +47,7 @@ PROBE = """(async () => {@HELPERS@
     pipe: table ? text(all("tbody tr", table)[0].lastElementChild) : null,
     code: table ? all("tbody code", table).map(text) : [],
     aligned: table ? all("thead th", table).map((cell) => getComputedStyle(cell).textAlign) : [],
-    paragraphs: all(".md-view p", doc).map(text),
+    paragraphs: all(".md-view p", doc()).map(text),
     svg: Boolean(diagram),
     labels: diagram ? all("text", diagram).map((node) => node.textContent.trim()).filter(Boolean) : [],
   };
@@ -66,7 +66,7 @@ class TestDecisionMarkdownTables(base.OrchestratorE2ECase):
 
     def test_chromium_draws_a_real_table_and_a_mermaid_svg_on_the_decision_card(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?tables{width}#tasks/match", "wait": 1500, "probe": probe,
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?tables{width}#tasks/match", "probe": probe,
                   "shot": self.shot(f"chromium-{width}-decision-tables")} for width, height in ((1366, 768), (390, 844))]
         data = self.drive(steps, None)
         (base.OUT / "chromium-decision-tables.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

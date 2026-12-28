@@ -54,7 +54,7 @@ PROBE = """(async () => {@HELPERS@
   const apply = [...document.querySelectorAll("#sheet button")].find((node) => node.textContent.trim() === "Apply");
   apply.click();
   await until(() => posted.length, 5000);
-  await sleep(800);
+  await rest();
   return {ticked, level, red, posted, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 LOOK_PROBE = """(async () => {@HELPERS@
@@ -101,7 +101,6 @@ PLANNING_PROBE = """(async () => {@HELPERS@
     return {error: "no master sheet or no Plan button"};
   }
   plan.click();
-  await sleep(0);
   const early = {text: list.textContent, spin: Boolean(list.querySelector(".master-planning .master-planner .wait-spin")), alert: Boolean(list.querySelector("[role=alert]")),
     planners: [...list.querySelectorAll(".master-planner")].map((node) => node.getAttribute("aria-label"))};
   const table = await until(() => list.querySelector(".master-table"), 25000);
@@ -127,14 +126,14 @@ OPEN_PROBE = """(async () => {@HELPERS@
   if (!button) {
     return {error: "no master icon"};
   }
-  await sleep(500);
+  await rest();
   const before = window.e2eFetches.length;
   button.click();
   const table = await until(() => document.querySelector("#sheet .master-list .master-table"), 8000);
   if (!table) {
     return {error: "no master table", text: text(document.getElementById("sheet"))};
   }
-  await sleep(@WATCH@);
+  await rest();
   const plan = document.querySelector('#sheet button[aria-label="Plan"]');
   const opened = window.e2eFetches.slice(before).filter(([, path]) => path.startsWith("/api/master"));
   const spin = Boolean(document.querySelector("#sheet .master-list .wait-spin"));
@@ -145,7 +144,7 @@ OPEN_PROBE = """(async () => {@HELPERS@
   plan.click();
   const spun = Boolean(document.querySelector("#sheet .master-list .master-planning .wait-spin"));
   await until(() => window.e2eFetches.slice(mark).some(([method, path]) => method === "POST" && path === "/api/master/plan"), 5000);
-  await sleep(300);
+  await rest();
   return {opened, spin, spun, clicked: window.e2eFetches.slice(mark).filter(([, path]) => path.startsWith("/api/master"))};
 })()"""
 AGE_PROBE = """(async () => {@HELPERS@
@@ -153,7 +152,7 @@ AGE_PROBE = """(async () => {@HELPERS@
   if (!button) {
     return {error: "no master icon"};
   }
-  await sleep(500);
+  await rest();
   const age = () => {
     const node = document.querySelector("#sheet .master-list .master-age");
     const time = node ? node.querySelector("time") : null;
@@ -168,7 +167,7 @@ AGE_PROBE = """(async () => {@HELPERS@
     if (close) {
       close.click();
     }
-    await sleep(300);
+    await rest();
   }
   const opened = window.e2eFetches.slice(mark).filter(([, path]) => path.startsWith("/api/master"));
   button.click();
@@ -249,7 +248,7 @@ class TestMasterCleanup(HubCase):
     def test_chromium_the_ticks_leave_the_icon_alone_and_apply_asks_for_the_signature(self):
         OUT.mkdir(parents=True, exist_ok=True)
         (self.httpd.hub.master_spool.root / PLAN).write_text(json.dumps({"generated_at": 1.0, "items": ITEMS, "warnings": []}), encoding="utf-8")
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-cleanup.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-cleanup.png")}
         data = self.drive([step], None, init=w4.GUARD)
         (OUT / "chromium-master-cleanup.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]
@@ -271,8 +270,8 @@ class TestMasterCleanup(HubCase):
         stored.write_text(json.dumps({"generated_at": 1.0, "items": ITEMS, "warnings": []}), encoding="utf-8")
         old = time.time() - 3600
         os.utime(stored, (old, old))
-        probe = OPEN_PROBE.replace("@HELPERS@", base.HELPERS).replace("@CLICK@", "true" if click else "false").replace("@WATCH@", "3000")
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-master-open-{'plan' if click else 'read'}.png")}
+        probe = OPEN_PROBE.replace("@HELPERS@", base.HELPERS).replace("@CLICK@", "true" if click else "false")
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-master-open-{'plan' if click else 'read'}.png")}
         data = self.drive([step], None, init=FETCHES)
         (OUT / f"chromium-master-open-{'plan' if click else 'read'}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]
@@ -318,7 +317,7 @@ class TestMasterCleanup(HubCase):
                     stored.write_text(json.dumps({"generated_at": time.time(), "items": ITEMS, "warnings": []}), encoding="utf-8")
 
         threading.Thread(target=host, daemon=True).start()
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "wait": 1500, "probe": AGE_PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-age.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "probe": AGE_PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-age.png")}
         try:
             data = self.drive([step], None, init=FETCHES)
         finally:
@@ -350,7 +349,7 @@ class TestMasterCleanup(HubCase):
         row = {"t": time.time(), "disks": [{"mount": "/", "used": disk, "total": 100}], "ram": ram, "swap": swap, "cpu": 5.0}
         (folder / "samples.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
         probe = LOOK_PROBE.replace("@HELPERS@", base.HELPERS).replace("@LEVEL@", level)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{level}-{width}-{index}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-master-{level}-{width}.png"), **extra}
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{level}-{width}-{index}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-master-{level}-{width}.png"), **extra}
                  for index, (width, height, extra) in enumerate(((1366, 900, {}), (390, 844, {}), (1366, 900, {"media": [{"name": "prefers-reduced-motion", "value": "reduce"}]})))]
         data = self.drive(steps, None, init=w4.GUARD)
         (OUT / f"chromium-master-{level}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -394,13 +393,13 @@ class TestMasterCleanup(HubCase):
         answered = threading.Event()
 
         def host() -> None:
-            while not (spool.root / REQUEST).is_file() and not answered.wait(0.2):
+            request = spool.root / REQUEST
+            while not (request.is_file() and request.read_text(encoding="utf-8")) and not answered.wait(0.2):
                 pass
-            time.sleep(1)
             (spool.root / PLAN).write_text(json.dumps(plan), encoding="utf-8")
 
         threading.Thread(target=host, daemon=True).start()
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "wait": 1500, "probe": PLANNING_PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-planning.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/match", "probe": PLANNING_PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-master-planning.png")}
         try:
             data = self.drive([step], None, init=w4.GUARD)
         finally:
@@ -424,7 +423,7 @@ class TestMasterCleanup(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         (self.httpd.hub.master_spool.root / PLAN).write_text(json.dumps({"generated_at": 1.0, "items": OWNED, "warnings": []}), encoding="utf-8")
         probe = ICON_PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?icons{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-master-icons-{width}.png")} for width, height in ((1366, 900), (390, 844))]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?icons{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-master-icons-{width}.png")} for width, height in ((1366, 900), (390, 844))]
         data = self.drive(steps, None, init=w4.GUARD)
         (OUT / "chromium-master-icons.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         wide, narrow = data["results"]

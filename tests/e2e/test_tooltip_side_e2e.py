@@ -35,7 +35,6 @@ HOVER = """
   const hover = async (target, path) => {
     for (const [x, y] of path.slice(0, -1)) {
       document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true, pointerType: "mouse", clientX: x, clientY: y}));
-      await sleep(25);
     }
     const [x, y] = path[path.length - 1];
     target.dispatchEvent(new PointerEvent("pointerover", {bubbles: true, pointerType: "mouse", clientX: x, clientY: y}));
@@ -43,7 +42,7 @@ HOVER = """
     if (!(await until(shown, 2000))) {
       return null;
     }
-    await sleep(100);
+    await painted(2);
     const box = tip().getBoundingClientRect();
     const anchor = target.getBoundingClientRect();
     const room = {above: anchor.top - 8 - box.height >= 8, below: anchor.bottom + 8 + box.height <= innerHeight - 8, left: anchor.left - 8 - box.width >= 8, right: anchor.right + 8 + box.width <= innerWidth - 8};
@@ -52,7 +51,7 @@ HOVER = """
     const found = {early, side: tip().getAttribute("data-side"), room, title: target.getAttribute("title"), overlap, inside, events: getComputedStyle(tip()).pointerEvents, alpha: alphaOf(getComputedStyle(tip()).backgroundColor)};
     target.dispatchEvent(new PointerEvent("pointerout", {bubbles: true, pointerType: "mouse", relatedTarget: document.body}));
     await until(() => !shown(), 2000);
-    await sleep(250);
+    await rest();
     return found;
   };
 """
@@ -64,12 +63,13 @@ SWEEP = """(async () => {@HELPERS@@HOVER@
   for (const page of @PAGES@) {
     location.hash = page;
     await screenShown(8000);
-    await sleep(600);
-    const targets = all("#main [title], #main [data-tip], #dock [title], #dock [data-tip]").filter((node) => {
+    await rest();
+    const targets = () => all("#main [title], #main [data-tip], #dock [title], #dock [data-tip]").filter((node) => {
       const rect = node.getBoundingClientRect();
       return rect.width > 4 && rect.height > 4 && rect.top >= 0 && rect.bottom <= innerHeight && !node.closest("[hidden], details:not([open]) > :not(summary)");
     }).slice(0, @PER@);
-    for (const target of targets) {
+    for (let index = 0; index < targets().length; index += 1) {
+      const target = targets()[index];
       const rect = target.getBoundingClientRect();
       const x = rect.left + rect.width / 2;
       const found = await hover(target, [[x - 40, rect.top - 40], [x - 20, rect.top - 20], [x - 4, rect.top - 4], [x, rect.top + 2]]);
@@ -105,7 +105,7 @@ PROBE = """(async () => {@HELPERS@@HOVER@
   const down = await hover(entry, [[x, box.top - 40], [x, box.top - 20], [x, box.top - 4], [x, box.top + 4]]);
   const up = await hover(entry, [[x, box.bottom + 40], [x, box.bottom + 20], [x, box.bottom + 4], [x, box.bottom - 4]]);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   const docked = all("#dock [title], #dock [data-tip]").filter((node) => node.getClientRects().length && node.getBoundingClientRect().width > 0);
   const middle = docked.find((node) => {
     const rect = node.getBoundingClientRect();
@@ -150,7 +150,7 @@ class TestTooltipSideE2E(HubCase):
         seed = SEED.replace("@SENT@", json.dumps(sorted(SENT, key=lambda row: -row["ts"])))
         for width, height in WIDTHS:
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"{local}?{width}-{time.time_ns()}#radio", "wait": 2000, "probe": PROBE.replace("@HELPERS@", base.HELPERS).replace("@HOVER@", HOVER), "shot": str(OUT / f"chromium-{width}-tooltip-side.png")}
+                step = {"width": width, "height": height, "url": f"{local}?{width}-{time.time_ns()}#radio", "probe": PROBE.replace("@HELPERS@", base.HELPERS).replace("@HOVER@", HOVER), "shot": str(OUT / f"chromium-{width}-tooltip-side.png")}
                 data = self.drive([step], self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), seed)
                 (OUT / f"chromium-{width}-tooltip-side.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -166,7 +166,7 @@ class TestTooltipSideE2E(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         self.claim("s1", "Stage 2.0")
         probe = SWEEP.replace("@HELPERS@", base.HELPERS).replace("@HOVER@", HOVER).replace("@PAGES@", json.dumps(SWEEP_PAGES)).replace("@PER@", str(SWEEP_PER_PAGE))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?sweep-{time.time_ns()}#home", "wait": 2000, "probe": probe, "shot": str(OUT / "chromium-1366-tooltip-sweep.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?sweep-{time.time_ns()}#home", "probe": probe, "shot": str(OUT / "chromium-1366-tooltip-sweep.png")}
         data = self.drive([step], self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-1366-tooltip-sweep.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

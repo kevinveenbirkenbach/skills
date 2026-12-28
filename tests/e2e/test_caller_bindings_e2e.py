@@ -69,10 +69,10 @@ REBIND = """(async () => {@HELPERS@
   await until(() => rows("pending").length === 2, 8000);
   const found = {buttons: buttons().map(text), batch: press("Bind 1 with passkey")};
   await until(() => rows("bound").length === 2, 15000);
-  await sleep(300);
+  await rest();
   Object.assign(found, {left: rows("pending"), after: buttons().map(text), rebind: press("Rebind with passkey")});
   await until(() => !rows("pending").length, 15000);
-  await sleep(300);
+  await rest();
   return {...found, toasts: all("#toasts .toast").map(text), asserts: window.e2eAsserts,
     signed: window.e2eSent.filter(([url]) => url === "/api/callers/bind").map(([, body]) => JSON.parse(body).bindings)};
 })()"""
@@ -97,7 +97,7 @@ class TestCallerBindings(base.OrchestratorE2ECase):
                     desk.retire(key)
                 signers = {name: self.asked(name) for name in ("Main 2.0", "Stage 2.0")}
                 prints = {name: callers.shown(mcp_proxy.public_text(signer)) for name, signer in signers.items()}
-                steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": BIND.replace("@HELPERS@", base.HELPERS),
+                steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/#home", "probe": BIND.replace("@HELPERS@", base.HELPERS),
                           "shot": str(OUT / f"chromium-{width}-caller-bindings.png")}]
                 data = self.drive(steps, {**self.authenticator(), "signCount": turn * 100})
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -118,7 +118,7 @@ class TestCallerBindings(base.OrchestratorE2ECase):
         self.assertEqual(self.httpd.hub.caller_desk.bind([(old, "Main 2.0", "")], time.time()), "")
         prints = {name: callers.shown(mcp_proxy.public_text(self.asked(name))) for name in ("Stage 2.0", "Main 2.0")}
         replaced = callers.shown(old)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": REBIND.replace("@HELPERS@", base.HELPERS),
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": REBIND.replace("@HELPERS@", base.HELPERS),
                 "shot": str(OUT / "chromium-1366-caller-rebind.png")}
         data = self.drive([step], self.authenticator(), init=cards.WATCH)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

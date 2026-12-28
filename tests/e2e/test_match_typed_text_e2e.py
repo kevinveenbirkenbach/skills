@@ -56,7 +56,7 @@ KIT = """
   };
   const leaveSheet = async () => {
     document.querySelector(".sheet-box .sheet-head button").click();
-    await sleep(300);
+    await rest();
   };
   const kept = () => JSON.parse(localStorage.getItem("kvb-orchestrator.drafts") || "[]").map((row) => row.key);
   const told = () => window.e2ePosts.filter(([url, body]) => [url, body].some((part) => ["rename this", "half a", "split it", "third way", "over the radio"].some((words) => part.includes(words)))).map(([url]) => url);
@@ -181,7 +181,7 @@ class TestMatchTypedText(HubCase):
         probe = template.replace("@HELPERS@", base.HELPERS).replace("@CARD@", matched.CARD).replace("@KIT@", KIT).replace("@TALLY@", tally).replace("@APP@", APP).replace("@VIEW@", VIEW)
         for word, card in self.ids.items():
             probe = probe.replace(f"@{word}@", card)
-        return {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?keep-typed-{name}#{view}", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-typed-{name}.png")}
+        return {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?keep-typed-{name}#{view}", "probe": probe, "shot": str(OUT / f"chromium-typed-{name}.png")}
 
     def test_chromium_gives_unsent_text_and_picks_back_after_a_reload_and_forgets_what_was_sent(self):
         steps = [self.step("typed", TYPE, "", "radio"), self.step("restored", RESTORED, "2", "radio"), self.step("version", VERSION, "0", "tasks/match"), self.step("sent", SENT, "", "tasks/match")]

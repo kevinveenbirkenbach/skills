@@ -39,7 +39,7 @@ BADGE = """(async () => {@HELPERS@
   });
   host.append(art);
   document.body.prepend(host);
-  await sleep(100);
+  await rest();
   const svg = host.querySelector("svg[data-rank-badge]");
   const box = svg.getBoundingClientRect();
   const requests = performance.getEntriesByType("resource").map((entry) => entry.name);
@@ -85,7 +85,8 @@ DRAWN = """
 AVATARS = """(async () => {@HELPERS@@DRAWN@
   const shown = await screenShown(8000);
   await until(() => all("#main .avatar[data-face]").length && drawn(), 8000);
-  await sleep(400);
+  await Rank.library();
+  await rest();
   const small = px("--avatar-small");
   const quiet = @QUIET@.join(", ");
   const counted = () => all("#main .avatar[data-face]").filter((face) => face.dataset.face !== "-" && !face.closest('[data-rank-place="column"]') && !face.closest(quiet) && face.getClientRects().length && face.checkVisibility({visibilityProperty: true}));
@@ -93,7 +94,7 @@ AVATARS = """(async () => {@HELPERS@@DRAWN@
   if (!counted().length && agentCard) {
     agentCard.click();
     await until(() => counted().length && drawn(), 4000);
-    await sleep(400);
+    await rest();
   }
   const faces = counted();
   const found = faces.map((face) => {
@@ -118,7 +119,8 @@ QUIET = """(async () => {@HELPERS@@DRAWN@
   await screenShown(8000);
   const faces = () => all("#main @SCOPE@ .avatar[data-face]").filter((face) => face.dataset.face !== "-" && face.getClientRects().length);
   await until(() => faces().length && drawn(), 8000);
-  await sleep(400);
+  await Rank.library();
+  await rest();
   return {count: faces().length, slots: all("#main @SCOPE@ .rank-badge-slot").length, untipped: faces().filter((face) => !RANKED.test(tipOf(face))).map((face) => [face.dataset.face, tipOf(face)])};
 })()"""
 DETAIL = """(async () => {@HELPERS@@DRAWN@
@@ -137,7 +139,7 @@ DETAIL = """(async () => {@HELPERS@@DRAWN@
   if (@CONTROL@) {
     box.removeAttribute("data-rank-place");
   }
-  await sleep(400);
+  await rest();
   const slot = slotOf(face);
   return slot ? {shape: shapeOf(slot), inside: within(face, slot), tip: slot.getAttribute("data-tip")} : {error: "no drawn slot"};
 })()"""
@@ -148,7 +150,7 @@ COLUMN = """(async () => {@HELPERS@@DRAWN@
   if (@CONTROL@) {
     all('#agent-order [data-rank-place="column"]').forEach((node) => node.removeAttribute("data-rank-place"));
   }
-  await sleep(400);
+  await rest();
   return {rows: rows().map((row) => {
     const box = row.querySelector(".priority-face .agent-avatar");
     const [rings, slot, name] = [box.querySelector(":scope > .avatar-rings"), box.querySelector(":scope > .rank-badge-slot"), row.querySelector(".order-name .agent-name")];
@@ -173,7 +175,7 @@ STAMP = """(async () => {@HELPERS@@DRAWN@
   if (@CONTROL@) {
     all("#main .queue-tab .avatar-stamp").forEach((node) => node.classList.remove("avatar-stamp"));
   }
-  await sleep(400);
+  await rest();
   const reach = px("--avatar-ring-reach");
   const clips = (node) => {
     const found = [];
@@ -226,7 +228,7 @@ REORDER = """(async () => {@HELPERS@@DRAWN@
     const now = labels();
     return now[agent] && now[agent] !== before[agent] ? now : null;
   }, 20000);
-  await sleep(400);
+  await rest();
   return {agent, above, before, after};
 })()"""
 
@@ -244,7 +246,7 @@ class TestRankBadgeE2E(HubCase):
 
     def test_chromium_loads_the_vendored_library_from_the_hub_and_draws_one_legible_badge_without_a_foreign_request(self):
         width, height = base.WIDTHS[1]
-        steps = [{"width": width, "height": height, "url": f"{self.base}#agents/hierarchy", "wait": 1200, "probe": BADGE, "shot": str(OUT / "chromium-rank-badge.png")}]
+        steps = [{"width": width, "height": height, "url": f"{self.base}#agents/hierarchy", "probe": BADGE, "shot": str(OUT / "chromium-rank-badge.png")}]
         data = self.drive(steps, None, init=WATCH)
         (OUT / "chromium-rank-badge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -281,7 +283,7 @@ class TestRankBadgeViews(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def step(self, width: int, height: int, name: str, route: str, source: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.base}?{width}-{name}{route}", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-312-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.base}?{width}-{name}{route}", "probe": source, "shot": str(OUT / f"chromium-312-{width}-{name}.png")}
 
     def test_a_small_avatar_on_agents_tasks_match_and_stream_has_no_badge_and_names_its_rank_while_a_bigger_one_wears_it_bottom_right_at_900_and_1440(self):
         steps = [self.step(width, height, slug(route), route, probe(AVATARS, QUIET=json.dumps([scope for _, scope in QUIET_VIEWS]))) for width, height in WIDTHS for route in VIEWS]
@@ -352,7 +354,7 @@ class TestQueueStamp(HubCase):
 
     def test_a_queue_card_wears_its_stamp_half_above_its_top_edge_with_the_badge_bottom_right_and_its_title_clear(self):
         runs = [(width, height, control) for width, height in WIDTHS for control in (False, True)]
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-stamp-{control}#tasks/queue", "wait": 1500, "probe": probe(STAMP, CONTROL=json.dumps(control)),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-stamp-{control}#tasks/queue", "probe": probe(STAMP, CONTROL=json.dumps(control)),
                   "shot": str(OUT / f"chromium-312-{width}-stamp-{control}.png")} for width, height, control in runs]
         data = self.drive(steps, None)
         (OUT / "chromium-312-stamp.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

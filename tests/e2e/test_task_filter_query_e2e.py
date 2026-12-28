@@ -32,7 +32,7 @@ PROBE = """(async () => {@HELPERS@
     field = search();
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(250);
+    await rest();
   };
   await type("agent:Main,Stage status:open -kind:queue jellyfin");
   const complex = items();
@@ -42,15 +42,16 @@ PROBE = """(async () => {@HELPERS@
   const malformed = {rows: items(), error: all("#page-tools .query-chip[data-error=true]").map((chip) => text(chip.querySelector(".query-chip-word")))};
   await type("");
   let panel = await openTaskMenu("task-filter", "agent");
+  await rest();
   const pane = (cat) => panel.querySelector(`.funnel-pane[data-cat="${cat}"]:not([data-idle])`);
   pane("agent").querySelector(".agent-life-all").click();
-  await sleep(300);
+  await rest();
   panel = await openTaskMenu("task-filter", "agent");
   field = await until(search, 8000);
   await until(() => pane("agent") && pane("agent").querySelector('input[data-pick="agent:Main"]'), 8000);
   const tick = async (value) => {
     pane("agent").querySelector(`input[data-pick="agent:${value}"]`).click();
-    await sleep(250);
+    await rest();
   };
   await tick("Main");
   await tick("Stage");
@@ -58,14 +59,16 @@ PROBE = """(async () => {@HELPERS@
   await type("status:open");
   const unticked = all('input[data-pick^="agent:"]:checked', pane("agent")).map((box) => box.dataset.pick);
   await openTaskMenu("task-filter", "bookmarks");
+  await rest();
   window.prompt = () => "Open work";
   document.getElementById("task-bookmark").click();
   await until(() => (window.__saved = all("[data-bookmark]", pane("bookmarks")).map((row) => row.dataset.bookmark)).includes("Open work"), 8000);
   const saved = window.__saved;
   await type("");
   await openTaskMenu("task-filter", "bookmarks");
+  await rest();
   pane("bookmarks").querySelector('[data-bookmark="Seeded"] .task-bookmark-apply').click();
-  await sleep(300);
+  await rest();
   return {linked, complex, chips, url, malformed, ticked, unticked, saved, applied: {field: search().value, rows: items(), url: decodeURIComponent(location.hash)}, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -85,7 +88,7 @@ class TestTaskFilterQuery(HubCase):
 
     def step(self, width: int, height: int) -> dict:
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-filter#tasks/list?q=agent:Main", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-task-filter.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-filter#tasks/list?q=agent:Main", "probe": probe, "shot": str(OUT / f"chromium-{width}-task-filter.png")}
 
     def test_a_query_link_ticked_agents_and_bookmarks_filter_the_tasks(self):
         data = self.drive([self.step(width, height) for width, height in base.WIDTHS], None)

@@ -44,7 +44,7 @@ CLICK = """
     const shown = new Set(all("#toasts .toast"));
     press(row, "Run");
     const toast = await until(() => all("#toasts .toast").find((box) => !shown.has(box)), 8000);
-    await sleep(300);
+    await rest();
     return {toast: text(toast && toast.querySelector("strong")), lines: text(toast && toast.querySelector("pre")), bad: toast ? toast.dataset.tone === "bad" : null, open: Boolean(rowOf(words)), wide: wide()};
   };
 """
@@ -98,7 +98,7 @@ class TestInboxGoneRows(HubCase):
             shot = OUT / f"{browser}-{width}"
             url = f"http://localhost:{self.port}/?{width}#stream/inbox"
             steps += [
-                {"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(BEFORE), "shot": f"{shot}-1-stale-row.png"},
+                {"width": width, "height": height, "url": url, "probe": probe(BEFORE), "shot": f"{shot}-1-stale-row.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RUN_GONE), "shot": f"{shot}-2-run-removed-row.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RUN_KEPT), "shot": f"{shot}-3-run-changed-row.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REFRESH), "shot": f"{shot}-4-refreshed.png"},

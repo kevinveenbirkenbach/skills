@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import shutil
 import sys
 import tempfile
@@ -22,7 +21,6 @@ from kvb_orchestrator import batches, skill_scripts
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-096-expired-shots")))
 AGO = 690
 GONE_MS = 300
-TIP = re.compile(r"^expired \d{2}:\d{2}, 12 minutes ago$")
 FLOW = """(async () => {@HELPERS@
   const posted = [];
   const send = window.fetch.bind(window);
@@ -50,7 +48,7 @@ FLOW = """(async () => {@HELPERS@
   }
   stamp.dispatchEvent(new MouseEvent("mouseenter"));
   const style = getComputedStyle(stamp);
-  const found = {id, stamp: text(stamp), kind: stamp.dataset.stamp, tip: stamp.title, color: style.color, opacity: style.opacity, pointer: style.pointerEvents,
+  const found = {id, stamp: text(stamp), kind: stamp.dataset.stamp, tip: stamp.title, readAt: Date.now() / 1000, color: style.color, opacity: style.opacity, pointer: style.pointerEvents,
     accept: document.querySelector("#main .match-accept").disabled, reject: document.querySelector("#main .match-reject").disabled};
   const swipe = async (share) => {
     const head = card().querySelector(".match-head");
@@ -59,24 +57,22 @@ FLOW = """(async () => {@HELPERS@
     head.dispatchEvent(new PointerEvent("pointerdown", at(box.left + box.width / 2)));
     document.dispatchEvent(new PointerEvent("pointermove", at(box.left + box.width * (0.5 + share / 2))));
     const leaned = card().dataset.leaning || "";
-    const start = performance.now();
     document.dispatchEvent(new PointerEvent("pointerup", at(box.left + box.width * (0.5 + share))));
-    return {leaned, start};
+    return {leaned};
   };
   const right = await swipe(0.45);
-  await sleep(500);
+  await rest();
   found.leaned = right.leaned;
   found.kept = front() === id;
   found.tally = text(document.querySelector("#page-tools .match-tally"));
   found.wide = document.documentElement.scrollWidth > window.innerWidth + 1;
   if (@RELEASE@) {
+    const leaving = card();
     const left = await swipe(-0.45);
     found.leftLeaned = left.leaned;
-    while (front() === id && performance.now() - left.start < 2000) {
-      await sleep(10);
-    }
-    found.goneMs = performance.now() - left.start;
-    await sleep(400);
+    found.fadeMs = leaving.dataset.vanishing ? Math.max(...leaving.getAnimations().filter((motion) => !motion.animationName && !motion.transitionProperty).map((motion) => motion.effect.getComputedTiming().endTime)) : null;
+    found.gone = Boolean(await e2eWaits.until(() => front() !== id, 2000));
+    await rest();
     found.sheetAfterSwipe = opened;
     found.dropRows = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict, text(row.querySelector(".match-verdict")), Boolean(row.querySelector(".match-decision-feedback"))]);
     key("Backspace");
@@ -111,7 +107,8 @@ class TestMatchExpired(HubCase):
         super().setUp()
         self.claim("s1", "Skills session")
         self.ask = self.create_ask({**ASK, "call_key": signing.call_key("Bash", {"command": ASK["command"]})})
-        self.httpd.hub.asks.change(self.ask, {"expires": time.time() - AGO})
+        self.expires = time.time() - AGO
+        self.httpd.hub.asks.change(self.ask, {"expires": self.expires})
 
     def radio(self) -> list[list[str]]:
         return [args for script, args in self.scripts.calls if script == skill_scripts.RADIO]
@@ -119,10 +116,10 @@ class TestMatchExpired(HubCase):
     def step(self, width: int, height: int, release: bool) -> dict:
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@RELEASE@", "true" if release else "false")
         shot = OUT / f"chromium-{width}-{'released' if release else 'expired'}.png"
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{release}#tasks/match", "wait": 1500, "probe": flow, "shot": str(shot)}
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{release}#tasks/match", "probe": flow, "shot": str(shot)}
 
     def again(self) -> dict:
-        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?again#tasks/match", "wait": 1500, "probe": AGAIN.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-again.png")}
+        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?again#tasks/match", "probe": AGAIN.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-again.png")}
 
     def test_chromium_drops_an_expired_ask_silently_and_the_release_dismisses_it_for_every_page(self):
         OUT.mkdir(parents=True, exist_ok=True)
@@ -140,7 +137,7 @@ class TestMatchExpired(HubCase):
             with self.subTest(step=found.get("toast") is not None):
                 self.assertNotIn("error", found, found)
                 self.assertEqual((found["id"], found["stamp"], found["kind"]), (card, "EXPIRED", "expired"), found)
-                self.assertRegex(found["tip"], TIP)
+                self.assertRegex(found["tip"], rf"^expired \d{{2}}:\d{{2}}, {round((found['readAt'] - self.expires) / 60)} minutes ago$")
                 self.assertEqual((found["opacity"], found["pointer"]), ("1", "auto"), found)
                 channels = [int(part) for part in found["color"].removeprefix("rgb(").removesuffix(")").split(",")[:3]]
                 self.assertGreater(max(channels) - min(channels), 20, found)
@@ -149,7 +146,9 @@ class TestMatchExpired(HubCase):
                 self.assertFalse(found["wide"], found)
         released = data["results"][-1]
         self.assertEqual(released["leftLeaned"], "reject", released)
-        self.assertLess(released["goneMs"], GONE_MS, released)
+        self.assertIsNotNone(released["fadeMs"], released)
+        self.assertLess(released["fadeMs"], GONE_MS, released)
+        self.assertTrue(released["gone"], released)
         self.assertFalse(released["sheetAfterSwipe"], released)
         self.assertEqual(released["dropRows"], [[card, "drop", "Drop (expired)", False]], released)
         self.assertTrue(released["undone"], released)

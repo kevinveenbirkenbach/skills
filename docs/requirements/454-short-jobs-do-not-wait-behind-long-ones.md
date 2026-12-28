@@ -50,19 +50,22 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A job with three runs of 20 seconds starts while a job of 30 minutes waits
+- [x] A job with three runs of 20 seconds starts while a job of 30 minutes waits
       before it.
-- [ ] A third small job waits while two run.
-- [ ] A command that was never measured gets no lane, whatever its caller says.
-- [ ] No small job starts above the upper edge of the band or on memory stop.
-- [ ] `queue.py hold` prints the expected wait before it waits.
-- [ ] A parked job shows its reason in the hub and does not hold others up.
-- [ ] After a day the hub shows the share of jobs that waited more than ten
+- [x] A third small job waits while two run.
+- [x] A command that was never measured gets no lane, whatever its caller says.
+- [x] No small job starts above the upper edge of the band or on memory stop.
+- [x] `queue.py hold` prints the expected wait before it waits.
+- [x] A parked job shows its reason in the hub and does not hold others up.
+- [x] After a day the hub shows the share of jobs that waited more than ten
       minutes, before and after.
 
 ### Tests
 
 - Unit: the size rule, the two places, the lost lane, the estimate with an
-  unknown job; negative control: a claimed time alone gives no lane.
-- Integration: a queue with one long and three small jobs in a temporary folder.
+  unknown job; negative control: a claimed time alone gives no lane:
+  `tests/kvb_org_queue/test_short_lane.py`, `test_waits.py`; no long job starves:
+  `test_short_lane_day.py`.
+- Integration: a queue with one long and three small jobs in a temporary folder:
+  `test_short_lane.py::TestRealQueue`; the page: `tests/test_hub_queue_waits.py`.
 - E2E: n/a: the queue page shows existing fields.

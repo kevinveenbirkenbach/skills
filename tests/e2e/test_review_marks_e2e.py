@@ -40,6 +40,7 @@ MARKS = """(async () => {@HELPERS@@UNLABELLED@
   const shown = all("#sheet tr.match-mark").map(text);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => document.getElementById("sheet").hidden, 4000);
+  await rest();
   await open();
   const kept = all("#sheet tr.match-mark").map(text);
   const via = all("#sheet .deny-split button").find((button) => name(button).startsWith("Deny via"));
@@ -63,7 +64,7 @@ class TestReviewMarks(base.OrchestratorE2ECase):
 
     def test_chromium_marks_a_line_in_the_review_modal_of_a_card_without_requester_and_keeps_it_for_the_deny_reason(self):
         probe = MARKS.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@REVIEW@", f"review:{self.review}")
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?marks#stream/inbox", "wait": 1200, "probe": probe, "shot": self.shot("1366-review-marks")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?marks#stream/inbox", "probe": probe, "shot": self.shot("1366-review-marks")}
         data = self.drive([step], None)
         (Path(self.shot("1366-review-marks")).with_suffix(".json")).write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

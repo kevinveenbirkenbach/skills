@@ -28,11 +28,12 @@ KIT = """
   const boxOf = (id) => document.querySelector(`#task-filter [aria-label="Task filters"] [data-filter="${id}"] input`);
   const ticked = async () => {
     await openTaskMenu("task-filter", "status");
+    await rest();
     return all('#task-filter [aria-label="Task filters"] input').filter((input) => input.checked).map((input) => input.value);
   };
   const closeFilter = async () => {
     document.getElementById("task-filter").open = false;
-    await sleep(200);
+    await rest();
   };
   const clock = async () => {
     await screenShown(8000);
@@ -56,13 +57,13 @@ STATUS = """(async () => {@HELPERS@@KIT@
     return {error: "no dial"};
   }
   await ViewStore.set("filter.query", "");
-  await sleep(400);
+  await rest();
   await openTaskMenu("task-filter", "kind");
-  await sleep(200);
+  await rest();
   const kinds = all('#task-filter .task-sub-box[data-sub="kind"] .task-sub-group').map((group) => [group.dataset.group,
     all("label.task-sub-pick", group).map((label) => [label.querySelector("input").value, text(label.querySelector(".count"))])]);
   await openTaskMenu("task-filter", "status");
-  await sleep(300);
+  await rest();
   const groups = all('#task-filter [aria-label="Task filters"] .task-filter-group').map((group) => [group.getAttribute("aria-label"),
     all("[data-filter]", group).map((label) => [label.dataset.filter, label.querySelector("input").type, label.querySelector("input").checked, text(label.querySelector(".count"))])]);
   const frame = document.querySelector("#task-filter .funnel-box").getBoundingClientRect();
@@ -75,14 +76,15 @@ RUNNING = """(async () => {@HELPERS@@KIT@
     return {error: "no dial"};
   }
   await ViewStore.set("filter.query", "");
-  await sleep(400);
+  await rest();
   const running = jobsOf((job) => job.status === "active");
   const waiting = jobsOf((job) => job.status === "waiting" && !QueueTab.held(job));
   const before = {dial: dial(), pressed: pressed()};
   await openTaskMenu("task-filter", "status");
+  await rest();
   boxOf("running").click();
   await until(() => JSON.stringify(dial()) === JSON.stringify(running), 8000);
-  await sleep(1000);
+  await rest();
   const only = {dial: dial(), running: items().every((node) => node.classList.contains("is-running")), pressed: pressed(), ticks: await ticked(), query: ViewStore.get("filter.query")};
   await closeFilter();
   chipOf("waiting").click();
@@ -97,7 +99,7 @@ RUNNING = """(async () => {@HELPERS@@KIT@
   boxOf("running").click();
   await until(() => JSON.stringify(dial()) === JSON.stringify(running), 8000);
   await closeFilter();
-  await sleep(1200);
+  await rest();
   return {running, waiting, before, only, withWaiting, withoutRunning, last: {dial: dial(), pressed: pressed(), query: ViewStore.get("filter.query")}};
 })()"""
 NARROW = """(async () => {@HELPERS@@KIT@
@@ -106,18 +108,18 @@ NARROW = """(async () => {@HELPERS@@KIT@
   }
   const running = jobsOf((job) => job.status === "active");
   await until(() => JSON.stringify(dial()) === JSON.stringify(running), 8000);
-  await sleep(1200);
+  await rest();
   return {running, dial: dial(), pressed: pressed(), query: ViewStore.get("filter.query"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 VIEWS = """(async () => {@HELPERS@@KIT@
   const want = real.tasks.filter((row) => row.kind === "queue" && row.status === "running").map((row) => row.task).sort();
   await screenShown(8000);
   await until(() => all("#main .task-row").length, 8000);
-  await sleep(500);
+  await rest();
   const list = all("#main .task-row").map((row) => row.dataset.task).sort();
   location.hash = "#tasks/board";
   await until(() => all("#main .kanban-card[data-task]").length, 8000);
-  await sleep(500);
+  await rest();
   const board = all("#main .kanban-card[data-task]").map((card) => card.dataset.task).sort();
   return {want, list, board, query: ViewStore.get("filter.query")};
 })()"""
@@ -128,7 +130,7 @@ TABS = """(async () => {@HELPERS@@KIT@
   await ViewStore.set("filter.query", "");
   await until(() => pressed().running === "true" && pressed().waiting === "true", 4000);
   await document.fonts.ready;
-  await sleep(600);
+  await rest();
   const card = toolbar().closest(".card").getBoundingClientRect();
   const place = (node) => {
     const box = node.getBoundingClientRect();
@@ -139,7 +141,7 @@ TABS = """(async () => {@HELPERS@@KIT@
     rows: toolbarRows(toolbar()), frames: frames(), pressed: pressed()};
 })()"""
 CLICKED = """(async () => {@HELPERS@@KIT@
-  await sleep(500);
+  await rest();
   return pressed();
 })()"""
 OPENED = """(async () => {@HELPERS@@KIT@
@@ -147,7 +149,7 @@ OPENED = """(async () => {@HELPERS@@KIT@
   if (!menu) {
     return {opened: false};
   }
-  await sleep(400);
+  await rest();
   const box = menu.getBoundingClientRect();
   return {opened: true, frames: frames(), position: getComputedStyle(menu).position, visible: menu.checkVisibility(),
     inside: box.left >= 0 && box.right <= innerWidth + 1 && box.top >= 0 && box.bottom <= innerHeight + 1, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -224,7 +226,7 @@ class TestStatusKindFilter(HubCase):
         Returns:
             One step of the CDP driver.
         """
-        return {"width": width, "height": height, "url": f"{self.page_url}?362-{name}-{width}#{view}", "wait": 1500, "probe": probe(template), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?362-{name}-{width}#{view}", "probe": probe(template), "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
     def results(self, name: str, steps: list[dict]) -> list[dict]:
         data = self.drive(steps, None)

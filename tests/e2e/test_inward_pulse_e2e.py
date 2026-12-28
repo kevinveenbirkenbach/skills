@@ -31,7 +31,7 @@ BOX = """(async () => {@HELPERS@@PREPARE@
   if (!working) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const family = (node) => [node, node.previousElementSibling, node.nextElementSibling, node.parentElement].filter(Boolean);
   const nodes = [...new Set(working.flatMap(family))];
   const rect = (node) => {
@@ -88,7 +88,7 @@ class BoxProbe:
             The probe result, asserted free of errors and drift while at least one lub-dub-glow animation ran.
         """
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{browser}-{view.replace('/', '-')}#{view}", "wait": 1500,
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{browser}-{view.replace('/', '-')}#{view}",
                 "probe": probe(prepare), "shot": str(OUT / f"{browser}-{view.replace('/', '-')}.png")}
         if browser == "firefox":
             data = self.drive([step], None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))

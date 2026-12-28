@@ -45,10 +45,10 @@ PAGE = """(async () => {@HELPERS@
   found.soon = [chipOf(test).dataset.tone, text(chipOf(test)), text(test.querySelector(".hub-rule-count"))];
   const before = await visible("ask");
   fold("ask").querySelector("summary").click();
-  await sleep(150);
+  await rest();
   found.collapsed = {open: fold("ask").open, rows: await visible("ask"), review: await visible("review"), decision: await visible("decision")};
   fold("ask").querySelector("summary").click();
-  await sleep(150);
+  await rest();
   found.reopened = [before, await visible("ask")];
   document.querySelector("#main [data-new-rule]").click();
   const form = await until(() => document.querySelector("#sheet .rule-form"), 4000);
@@ -69,6 +69,7 @@ PAGE = """(async () => {@HELPERS@
     await type(made, "0");
     form.requestSubmit();
     const row = await untilPaged(() => rowOf(made), 15000);
+    await rest();
     found.created = {row: Boolean(row), closed: document.getElementById("sheet").hidden, same: window.e2eSameDocument === true, count: row ? text(row.querySelector(".hub-rule-count")) : null, head: text(fold("ask").querySelector("summary .count"))};
   } else {
     document.querySelector("#sheet .sheet-head button").click();
@@ -105,7 +106,7 @@ class TestRulesPage(HubCase):
         self.signed_rule(signer, {"kind": "decision", "tool": "", "pattern": "*", "scope": "*", "expires": now + 10 * 86400})
 
     def steps(self, browser: str, create: bool) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(width, create), "shot": str(OUT / f"{browser}-{width}-rules-page.png")} for width, height in base.WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(width, create), "shot": str(OUT / f"{browser}-{width}-rules-page.png")} for width, height in base.WIDTHS]
 
     def check(self, data: dict, create: bool) -> None:
         for index, ((width, _), found) in enumerate(zip(base.WIDTHS, data["results"], strict=True)):

@@ -67,7 +67,7 @@ FLOW = """(async () => {@HELPERS@
   if (!(await open())) {
     return {error: "no reject sheet"};
   }
-  await sleep(300);
+  await rest();
   found.opened = look();
   sheet().querySelector('.reject-tab[data-mode="send"]').click();
   found.sent = look();
@@ -130,7 +130,7 @@ class TestQuietReject(HubCase):
             One drive step.
         """
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@ANSWERS@", json.dumps(ANSWERS)).replace("@RELEASE@", "true" if release else "false")
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?quiet{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-quiet-{width}.png")}
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?quiet{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-quiet-{width}.png")}
 
     def check(self, found: dict) -> None:
         """Args:

@@ -17,6 +17,7 @@ class TestQueueKind(unittest.TestCase):
     setUp = base.TestOperator.setUp
     _feedback_settings = base.TestOperator._feedback_settings
     _run = base.TestOperator._run
+    _as = base.TestOperator._as
 
     def kind(self, slug: str, command: str, *flags: str) -> str | None:
         done = self._run("add", slug, "--dir", self.tmp.name, "--command", command, "--reason", "r", "--check", "manual", *flags)
@@ -39,6 +40,31 @@ class TestQueueKind(unittest.TestCase):
                 if slug == "direct" and not os.access(INSTALLED, os.X_OK):
                     self.skipTest(f"{INSTALLED} is not installed here, and add refuses a program it cannot find")
                 self.assertEqual(self.kind(slug, command, "--kind", "operator", *pin), "operator")
+
+    def test_the_disk_need_a_row_states_stays_on_it_until_it_is_added_without_one(self):
+        def need(*flags: str) -> object:
+            self.kind("clean", "docker system prune", "--kind", "operator", *flags)
+            return json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))["operator/clean"].get("need_gb")
+        self.assertEqual([need("--need-gb", "0"), need("--need-gb", "2.5"), need()], [0, 2.5, None])
+
+    def test_a_row_that_joins_its_twin_says_that_the_need_of_the_twin_stays(self):
+        said = []
+        for sid, slug, flags in (("s1", "clean", ("--need-gb", "2.5")), ("s2", "again", ("--need-gb", "0")), ("s3", "same", ("--need-gb", "2.5")), ("s4", "none", ())):
+            done = self._as(sid, "add", slug, "--dir", self.tmp.name, "--command", "docker system prune", "--reason", "r", "--check", "manual", "--kind", "operator", *flags)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            said.append(done.stdout.splitlines()[0])
+        joined = "joined operator/clean: it holds the same command in the same directory"
+        self.assertEqual(said[1:], [f"{joined}; --need-gb 0 is not taken, the row states 2.5 GB", joined, joined])
+        self.assertEqual(json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))["operator/clean"]["need_gb"], 2.5)
+
+    def test_a_negative_need_and_one_that_is_no_number_are_refused_and_add_no_row(self):
+        for wrong in ("-1", "-0.5", "five", "", "nan", "inf", "5 GB"):
+            for more in ((), ("--dry-run",)):
+                with self.subTest(wrong=wrong, more=more):
+                    done = self._run("add", "clean", "--dir", self.tmp.name, "--command", "docker system prune", "--reason", "r", "--check", "manual", "--kind", "operator", f"--need-gb={wrong}", *more)
+                    self.assertEqual(done.returncode, 2, done.stdout)
+                    self.assertIn("is no number of GB from 0", done.stderr)
+        self.assertFalse((self.root / "rasci.json").exists())
 
 
 if __name__ == "__main__":

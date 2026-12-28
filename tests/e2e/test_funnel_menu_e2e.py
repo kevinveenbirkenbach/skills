@@ -46,7 +46,7 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@@FUNNEL@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const found = {chipRow: all("#main .match-show-panel, #main .match-show-chip").length, top: Boolean(document.getElementById("funnel-top")), funnels: all("details.funnel").length, dock: Boolean(shell())};
   Funnel.open(Funnel.VIEW_CAT);
   found.cats = all(".funnel-cat-group", shell()).map((group) => group.getAttribute("aria-label"));
@@ -57,10 +57,11 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@@FUNNEL@
   item("tasks/match", "commit").click();
   await until(() => !deckIds().some((id) => id.startsWith("review:")), 4000);
   shut();
-  await sleep(300);
+  await rest();
   found.commitOff = {waiting, badge: badge(), color: getComputedStyle(shell().querySelector("summary")).color, warn: getComputedStyle(document.body).getPropertyValue("--warn").trim()};
   Funnel.showAll(["tasks/match"]);
   await until(() => deckIds().some((id) => id.startsWith("review:")), 4000);
+  await rest();
   found.reset = badge();
   found.wide = wide();
   return found;
@@ -74,7 +75,7 @@ LONE = """(async () => {@HELPERS@@FUNNEL@
   item("tasks/match", "ask").click();
   shut();
   const gone = Boolean(await until(() => !front(), 4000));
-  await sleep(300);
+  await rest();
   const showAllN = (node) => /^Show all \\d+/.test(node.getAttribute("aria-label") || text(node));
   const hiddenLine = (node) => !node.closest("#dock-filter") && !node.children.length && /\\d+\\s+hidden|Show all/i.test(text(node));
   const eye = document.querySelector("#page-hidden .hidden-eye");
@@ -114,9 +115,7 @@ RESOURCES = """(async () => {@HELPERS@@FUNNEL@
   await until(() => !heads().includes("Email"), 4000);
   shut();
   const hidden = async () => (((await (await fetch("/api/view", {cache: "no-store"})).json()).funnel || {}).widgets || {})["resources-accounts"];
-  for (const end = Date.now() + 8000; Date.now() < end && !JSON.stringify(await hidden() || null).includes("email");) {
-    await sleep(200);
-  }
+  await e2eWaits.until(async () => JSON.stringify(await hidden() || null).includes("email"), 8000);
   found.after = {heads: heads(), badge: badge()};
   found.wide = wide();
   return found;
@@ -131,9 +130,7 @@ KEPT = """(async () => {@HELPERS@@FUNNEL@
   item("resources-accounts", "email").click();
   shut();
   const hidden = async () => (((await (await fetch("/api/view", {cache: "no-store"})).json()).funnel || {}).widgets || {})["resources-accounts"];
-  for (const end = Date.now() + 8000; Date.now() < end && JSON.stringify(await hidden() || null).includes("email");) {
-    await sleep(200);
-  }
+  await e2eWaits.until(async () => !JSON.stringify(await hidden() || null).includes("email"), 8000);
   found.wide = wide();
   return found;
 })()"""
@@ -147,7 +144,7 @@ def probe(template: str) -> str:
 class TestFunnelMatch(deck.ReleaseDeck):
     def test_chromium_filters_match_through_the_funnel_and_warns_amber_on_hidden_commit_cards(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "wait": 1500, "probe": probe(MATCH), "shot": str(OUT / f"chromium-{width}-match.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "probe": probe(MATCH), "shot": str(OUT / f"chromium-{width}-match.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-funnel-match.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -174,7 +171,7 @@ class TestFunnelLoneCard(HubCase):
 
     def test_chromium_hides_the_one_card_with_no_show_all_eye_outside_the_menu_and_the_menus_show_all_brings_it_back(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 768, "url": f"http://{self.host}/?lone#tasks/match", "wait": 1500, "probe": probe(LONE), "shot": str(OUT / "chromium-lone.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://{self.host}/?lone#tasks/match", "probe": probe(LONE), "shot": str(OUT / "chromium-lone.png")}
         data = self.drive([step], None, init=deck.INIT)
         found = data["results"][0]
         self.assertNotIn("error", found, found)
@@ -209,8 +206,8 @@ class TestFunnelResources(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             steps += [
-                {"width": width, "height": height, "url": f"http://{self.host}/?{width}#resources", "wait": 1500, "probe": probe(RESOURCES), "shot": str(OUT / f"chromium-{width}-resources.png")},
-                {"width": width, "height": height, "url": f"http://{self.host}/?{width}-kept#resources", "wait": 1500, "probe": probe(KEPT), "shot": str(OUT / f"chromium-{width}-kept.png")},
+                {"width": width, "height": height, "url": f"http://{self.host}/?{width}#resources", "probe": probe(RESOURCES), "shot": str(OUT / f"chromium-{width}-resources.png")},
+                {"width": width, "height": height, "url": f"http://{self.host}/?{width}-kept#resources", "probe": probe(KEPT), "shot": str(OUT / f"chromium-{width}-kept.png")},
             ]
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-funnel-resources.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -54,7 +54,7 @@ STEPS = """
         await walkCard("d");
       }
       await until(() => !card() || card().dataset.card !== id, 4000);
-      await sleep(200);
+      await rest();
     }
     return releasing();
   };
@@ -78,7 +78,7 @@ CARD040 = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const found = {ready: await decideAll()};
   const front = card();
   found.release = Boolean(front && front.closest(".match-deck") && front.querySelector(".match-release"));
@@ -119,7 +119,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   if (!(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -127,7 +127,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
   const pressed = [];
   for (let clicks = 0; clicks < @CLICKS@; clicks += 1) {
     risk().click();
-    await sleep(200);
+    await rest();
     pressed.push(risk().getAttribute("aria-pressed"));
   }
   const label = name(document.querySelector("#main .match-release"));
@@ -151,7 +151,7 @@ RELEASE = """(async () => {@HELPERS@@CARD@@STEPS@
   watch.observe(document.getElementById("toasts"), {childList: true});
   const leaning = @SWIPE@ ? await swipeRight() : (key("@KEY@"), "");
   await until(() => window.e2eSubmits.length >= @SUBMITS@, 20000);
-  await sleep(1500);
+  await rest();
   watch.disconnect();
   if (@SUBMITS@) {
     await until(() => card() && !releasing(), 8000);
@@ -169,7 +169,7 @@ HEIGHTS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(700);
+  await rest();
   const box = (node) => {
     const rect = node.getBoundingClientRect();
     return [rect.left, rect.top, rect.width, rect.height];
@@ -185,12 +185,12 @@ HEIGHTS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@
   for (const id of @IDS@) {
     if (card().dataset.card !== id) {
       await pick(id);
-      await sleep(700);
+      await rest();
     }
     seen.push(measure());
   }
   await decideAll();
-  await sleep(700);
+  await rest();
   seen.push(releasing() ? measure() : {id: null, front: card() ? card().dataset.card : null, focus: card() ? card().dataset.focus || null : null, tip: (row(".match-accept")[0] || {dataset: {}}).dataset.tip || null});
   return {seen, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -225,7 +225,7 @@ class ReleaseDeck(HubCase):
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchReleaseCard(ReleaseDeck):
     def release(self, name: str, clicks: int, swipe: bool, submits: int, key: str = "d") -> dict:
-        step = {"width": 1920, "height": 1080, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{name}.png"),
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?{name}#tasks/match", "shot": str(OUT / f"chromium-{name}.png"),
                 "probe": probe(RELEASE, red=f"review:{self.red}", clicks=str(clicks), swipe="true" if swipe else "false", submits=str(submits), key=key)}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=INIT)
@@ -239,7 +239,7 @@ class TestMatchReleaseCard(ReleaseDeck):
         return [sorted(batch) for batch in found["submits"]]
 
     def test_chromium_puts_the_release_card_in_front_of_greyed_and_new_cards_and_left_returns_to_the_stack(self):
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-card#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{width}-release-card.png"),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-card#tasks/match", "shot": str(OUT / f"chromium-{width}-release-card.png"),
                   "probe": probe(CARD040, commit=f"review:{self.commit}")} for width, height in ((390, 844), (1920, 1080))]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-release-card.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -269,7 +269,7 @@ class TestMatchReleaseCard(ReleaseDeck):
         payload = {**self.snapshot()["settings"], "diffs": opened, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
         sizes =(("page", 1366, 768, "tasks/match"), ("widget", 390, 900, "stream"))
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{view}-{width}-heights#{route}", "wait": 1500, "shot": str(OUT / f"chromium-{view}-{width}-heights.png"),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{view}-{width}-heights#{route}", "shot": str(OUT / f"chromium-{view}-{width}-heights.png"),
                   "probe": probe(HEIGHTS, ids=json.dumps(ids), widget="true" if view == "widget" else "false", home_kit=dash.HOME)} for view, width, height, route in sizes]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-heights.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

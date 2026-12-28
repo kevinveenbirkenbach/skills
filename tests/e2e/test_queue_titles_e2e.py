@@ -43,7 +43,7 @@ SEARCH = """(async () => {@HELPERS@
   const type = async (value) => {
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(300);
+    await rest();
     return shown();
   };
   const item = () => document.querySelector('#main .task-list > li[data-task="queue/@TITLED@"]');
@@ -51,6 +51,7 @@ SEARCH = """(async () => {@HELPERS@
   const command = text(item() ? item().querySelector(".job-cmd") : null);
   const none = await type("no such words anywhere");
   await unfiltered();
+  await rest();
   return {found, command, none, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -77,7 +78,7 @@ class TestQueueTitles(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_the_queue_card_heads_with_the_title_and_shows_the_command_below(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(CARDS), "shot": str(OUT / f"chromium-{width}-queue-title.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(CARDS), "shot": str(OUT / f"chromium-{width}-queue-title.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):
@@ -87,7 +88,7 @@ class TestQueueTitles(HubCase):
                 self.assertFalse(found["wide"])
 
     def test_the_tasks_search_finds_the_job_by_its_title_and_not_by_other_words(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-titles#tasks/list", "wait": 1500, "probe": probe(SEARCH), "shot": str(OUT / f"chromium-{width}-tasks-title-search.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-titles#tasks/list", "probe": probe(SEARCH), "shot": str(OUT / f"chromium-{width}-tasks-title-search.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):

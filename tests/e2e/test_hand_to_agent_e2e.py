@@ -30,7 +30,7 @@ PROBE = """(async () => {@HELPERS@
     agents[0].click();
   }
   const page = await until(() => document.querySelector("#main .radio-page"), 8000);
-  await sleep(400);
+  await rest();
   const part = page ? page.querySelector("select.field") : null;
   const field = document.activeElement;
   return {lead: getComputedStyle(banner.querySelector(".text"), "::before").content.replace(/"/g, "").trim(), agents: agents ? agents.map((node) => node.dataset.agent) : [], first, closed: !menu.open,
@@ -54,7 +54,7 @@ class TestHandToAgent(HubCase):
     def test_the_runner_down_banner_hands_its_message_to_a_picked_agent(self):
         for width, height in ((1920, 1080), (390, 844)):
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-hand#home", "wait": 1500,
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-hand#home",
                         "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-hand.png")}
                 found = self.drive([step], None)["results"][0]
                 self.assertNotIn("error", found, found)

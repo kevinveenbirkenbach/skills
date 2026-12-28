@@ -58,7 +58,7 @@
   }
 
   function queueView(sub) {
-    return {now: () => [queueTab.dom.jobs, queueTab.dom.more], settings: queueSettingsView}[sub]();
+    return {now: () => [queueTab.dom.jobs, queueTab.dom.waits, queueTab.dom.more], settings: queueSettingsView}[sub]();
   }
 
   function pickQueueSub(id) {
@@ -109,6 +109,7 @@
     if (now) {
       dom.more.replaceChildren(runnerContainers());
       drawQueueNow();
+      drawQueueWaits();
     }
     const bar = queueTab.sub === "settings" ? queueApplyBar() : [];
     dom.bar.hidden = !bar.length;
@@ -121,6 +122,7 @@
     if (dom && dom.body.isConnected) {
       if (queueTab.sub === "now") {
         drawQueueNow();
+        drawQueueWaits();
       }
       if (Date.now() - queueTab.at >= QUEUE_REFRESH) {
         fetchQueue();
@@ -157,7 +159,7 @@
     queueRow.motion.page = null;
     queueTab.dial = null;
     const pause = h("span", {class: "queue-pause-slot"});
-    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueShows(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), more: h("div", {class: "stack"}),
+    queueTab.dom = {tabs: h("div", {class: "queue-tabs"}, queueSubTabs(), queueModes(), queueShows(), queueMenu(), pause), pause, jobs: h("div", {class: "queue-now"}), waits: h("div", {class: "stack queue-waits"}), more: h("div", {class: "stack"}),
       body: h("div", {class: "stack", role: "tabpanel", id: "queue-sub-panel"}), bar: h("div", {class: "apply-bar", role: "region", "aria-label": "Apply queue settings", hidden: true})};
     drawQueueTabs(queueTab.sub === "now");
     queueGlide();

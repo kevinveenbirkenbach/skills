@@ -103,10 +103,10 @@ class TestAgentStart(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, name: str, source: str, width: int, height: int) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#tasks/board", "wait": 1200, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-agent-start-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#tasks/board", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-agent-start-{name}.png")}
 
     def test_start_agent_shows_everything_the_passkey_signs_then_queues_exactly_that_item_with_one_passkey(self):
-        steps = [self.step("dialog", OPEN, 1366, 768), {"width": 1366, "height": 768, "wait": 300, "probe": probe(SEND), "shot": str(OUT / "chromium-1366-agent-start-sent.png")}]
+        steps = [self.step("dialog", OPEN, 1366, 768), {"width": 1366, "height": 768, "probe": probe(SEND), "shot": str(OUT / "chromium-1366-agent-start-sent.png")}]
         opened, sent = self.drive(steps, self.authenticator())["results"]
         self.assertNotIn("error", opened, opened)
         self.assertIn(opened["commandEntry"], (False, None))

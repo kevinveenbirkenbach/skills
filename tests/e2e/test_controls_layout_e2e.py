@@ -57,7 +57,7 @@ RULES = """(async () => {@HELPERS@@READ@
   const opened = {count: sources().length, size, at: text(pager() && pager().querySelector(".leaf-pager-at")), toggle: text(toggle()), pressed: toggle().getAttribute("aria-pressed")};
   for (let turn = 0; turn < 40 && pager() && !pager().querySelector('button[aria-label="Next page"]').disabled; turn += 1) {
     pager().querySelector('button[aria-label="Next page"]').click();
-    await sleep(50);
+    await rest();
   }
   opened.last = sources().slice(-1)[0];
   opened.end = text(pager() && pager().querySelector(".leaf-pager-at"));
@@ -118,7 +118,7 @@ class TestControlsLayout(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(RULES, ""), "shot": f"{shot}-rules.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(RULES, ""), "shot": f"{shot}-rules.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(GROUPS, f"pair{width}"), "shot": f"{shot}-groups.png"},
             ]
         data = self.drive(steps, None)

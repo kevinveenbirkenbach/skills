@@ -54,10 +54,21 @@ FRAME = """
     }
     return window.harbourPainting;
   };
-  const quiet = () => until(() => painting().layer && painting().layer.isConnected && performance.now() - painting().at > 400 && "quiet", 8000);
+  const paced = (paints) => painted(paints * Math.ceil(60 / HarbourPace.HOT_FPS), "the harbour paints once in so many frames");
+  const redrawn = async (act) => {
+    const from = painting().count;
+    act();
+    return e2eWaits.untilTurned(() => painting().count > from, 8000, () => painted(1));
+  };
+  const quiet = () => e2eWaits.until(async () => {
+    const from = painting().count;
+    await rest();
+    await paced(4);
+    return painting().layer && painting().layer.isConnected && painting().count === from && "quiet";
+  }, 8000);
   const busy = async () => {
     const from = painting().count;
-    await sleep(400);
+    await paced(4);
     return painting().count - from >= 3;
   };
 """
@@ -133,7 +144,6 @@ RACED = """(async () => {@HELPERS@@KIT@
   const middle = (id) => [entity(id).box.x + entity(id).box.w / 2, entity(id).box.y + entity(id).box.h / 2];
   const near = spotOf("agent:e2e-cid");
   near.focus();
-  await sleep(100);
   await settled();
   const before = Boolean(await until(() => within(near), 4000));
   const [nx, ny] = middle("agent:e2e-cid");
@@ -141,7 +151,6 @@ RACED = """(async () => {@HELPERS@@KIT@
   const far = spots().map((node) => node.dataset.entity).filter(entity).reduce((best, id) => (reach(id) > reach(best) ? id : best));
   spotOf(far).focus();
   near.focus();
-  await sleep(100);
   await settled();
   const inside = Boolean(await until(() => within(near), 4000));
   return {far, before, inside, focus: screen().dataset.focus};

@@ -25,7 +25,7 @@ class TestQueueSettings(unittest.TestCase):
         before = sorted(path.name for path in self.root.iterdir())
         shown = self.learned()
         self.assertEqual(sorted(shown), [
-            "budget_percent", "history", "kinds", "load_limits", "overrides", "pause", "paused", "policy", "policy_bounds", "priority_ladder",
+            "budget_percent", "history", "kinds", "late_waits", "load_limits", "overrides", "pause", "paused", "policy", "policy_bounds", "priority_ladder",
             "priority_profiles", "ram_cap_percent", "signatures", "slot_limits", "strategy", "swap", "table", "thermal",
             "thermal_gate",
         ])

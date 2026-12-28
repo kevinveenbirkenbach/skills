@@ -22,7 +22,7 @@ BOX = """(async () => {@HELPERS@
   stores.find((node) => node.dataset.store === "audit").click();
   const rows = () => all("#main .data-row");
   await until(() => rows().length >= 200, 10000);
-  await sleep(300);
+  await rest();
   const box = document.querySelector("#main .data-screen");
   const scroll = box.querySelector(".data-scroll");
   const rect = (node) => node.getBoundingClientRect();
@@ -32,7 +32,7 @@ BOX = """(async () => {@HELPERS@
     outside: rows().filter((row) => rect(row).top < rect(scroll).bottom && Math.min(rect(row).bottom, rect(scroll).bottom) > rect(box).bottom + 1).length};
   const target = rows()[20];
   scroll.scrollTop = target.offsetTop - box.querySelector("thead").offsetHeight;
-  await sleep(300);
+  await rest();
   const th = rect(box.querySelector("thead th"));
   const sticky = Math.abs(th.top - rect(scroll).top) <= 2;
   const first = rows().find((row) => rect(row).top >= rect(scroll).top + box.querySelector("thead").offsetHeight - 2);
@@ -118,9 +118,9 @@ class TestDataBox(base.OrchestratorE2ECase):
         card = f"decision:{self.decision}"
         steps = []
         for width, height in ((1366, 768), (390, 844)):
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?box{width}#data", "wait": 1500,
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?box{width}#data",
                           "probe": BOX.replace("@HELPERS@", base.HELPERS).replace("@CARD@", card), "shot": self.shot(f"{width}-data-box")})
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?deep{width}#data/audit/audit/{self.old}", "wait": 1500,
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?deep{width}#data/audit/audit/{self.old}",
                           "probe": DEEP.replace("@HELPERS@", base.HELPERS).replace("@KEY@", str(self.old)), "shot": self.shot(f"{width}-data-deep-link")})
         data = self.drive(steps, None)
         (base.OUT / "chromium-data-box.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

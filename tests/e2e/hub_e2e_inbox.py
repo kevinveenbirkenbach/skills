@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import hashlib
+
 from hub_e2e_kit import HELPERS, LABELS
+from match_deck_kit import ASK_OPENED
+
+SCROLLED, READ = (hashlib.sha256(word).hexdigest() for word in (b"scrolled up", b"read to the end"))
 
 DOCK_BAR = """
   const dockBarRows = () => {
@@ -20,20 +25,22 @@ RUN_START = """(async () => {@HELPERS@@LABELS@
   await until(() => out().textContent.includes("Row 60"), 20000);
   return {toast: text(toast), queued, running: line(), overflows: out().scrollHeight > out().clientHeight, followed: atEnd()};
 })()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
-RUN_HELD = """(async () => {@HELPERS@@LABELS@
+RUN_HELD = """(async () => {@HELPERS@@LABELS@@ASK@
   out().scrollTop = 0;
-  await sleep(300);
+  await rest();
+  await askOpened("@SCROLLED@");
   await until(() => out().textContent.includes("Row 80"), 20000);
-  await sleep(300);
+  await rest();
   return {held: out().scrollTop, running: line()};
-})()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
-RUN_DONE = """(async () => {@HELPERS@@LABELS@
+})()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS).replace("@ASK@", ASK_OPENED).replace("@SCROLLED@", SCROLLED)
+RUN_DONE = """(async () => {@HELPERS@@LABELS@@ASK@
   out().scrollTop = out().scrollHeight;
+  await askOpened("@READ@");
   await until(() => document.querySelector("#main .console").dataset.status === "done", 20000);
-  await sleep(500);
+  await rest();
   const lines = out().textContent.trim().split("\\n");
   return {done: line(), last: lines[lines.length - 1], lines: lines.length, followed: atEnd(), actions: all(":is(.item-actions, .code-foot) button", out().closest("li")).map(name)};
-})()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS)
+})()""".replace("@HELPERS@", HELPERS).replace("@LABELS@", LABELS).replace("@ASK@", ASK_OPENED).replace("@READ@", READ)
 INBOX_PICK = """(async () => {@HELPERS@
   navigator.credentials.get = @SIGNS@ ? navigator.credentials.get.bind(navigator.credentials) : () => Promise.reject(new DOMException("The operator canceled.", "NotAllowedError"));
   const posted = [];
@@ -56,13 +63,14 @@ INBOX_PICK = """(async () => {@HELPERS@
   const title = text(last.querySelector(".command code"));
   const ref = last.dataset.ref;
   await cursorTo(ref);
-  await sleep(300);
+  await rest();
   const before = pageAt();
   await pressKey("x");
-  await sleep(300);
+  await rest();
   const after = pageAt();
   const focused = Boolean(document.querySelector(`#main .inbox-list > li.cursor[data-ref="${ref}"]`));
   await selectRow(all("#main .inbox-list > li").find((li) => li.textContent.includes("pick a name")).dataset.ref);
+  await rest();
   const buttons = all("#grant-bar .grant-split button").map(name);
   document.querySelector("#grant-bar details.grant-menu > summary").click();
   await until(() => document.querySelector("#grant-bar details.grant-menu[open]"), 2000);
@@ -179,6 +187,7 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
   }
   const box = document.getElementById("choice-request");
   const panel = await openTaskMenu("task-filter", "status");
+  await rest();
   const chip = document.querySelector('#task-filter [aria-label="Task filters"] [data-filter="waits"]');
   const filter = [text(chip).replace(/[0-9]+$/, ""), String(chip.querySelector("input").checked)];
   panel.open = false;
@@ -200,9 +209,10 @@ CHOICE_VIEW = """(async () => {@HELPERS@@LABELS@
 })()""".replace("@HELPERS@", HELPERS + DOCK_BAR).replace("@LABELS@", LABELS)
 CHOICE_SEND = """(async () => {@HELPERS@@WATCH@
   await openTaskMenu("task-actions");
+  await rest();
   const menu = bar();
   menu.querySelector("summary").click();
-  await sleep(200);
+  await rest();
   const boxes = all('input[type="checkbox"]', menu).slice(0, 2);
   boxes.forEach((box) => box.click());
   const counted = text(menu.querySelector(".menu-box h3 .count"));
@@ -236,7 +246,7 @@ CHOICE_ANSWER = """(async () => {@HELPERS@@WATCH@
 TASKS_FIT = """(async () => {@HELPERS@
   await until(() => document.getElementById("choice-request") && document.querySelector("#main .tasks-body > *"), 8000);
   document.getElementById("toasts").replaceChildren();
-  await sleep(300);
+  await rest();
   return {
     hash: location.hash,
     bar: all("#choice-request button[data-channel]").map((button) => button.dataset.channel),
@@ -249,4 +259,5 @@ TASKS_FIT = """(async () => {@HELPERS@
   };
 })()""".replace("@HELPERS@", HELPERS + DOCK_BAR)
 CHOICE_REQUEST = "send me your open decisions as choices"
-SLOW ="seq -f 'Row %g' 1 60; sleep 4; seq -f 'Row %g' 61 80; sleep 4; echo finished"
+GATE = "hub/runner/gate.sh"
+SLOW = "seq -f 'Row %g' 1 60; sh gate up; seq -f 'Row %g' 61 80; sh gate end; echo finished"

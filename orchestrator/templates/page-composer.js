@@ -680,9 +680,14 @@
       return Boolean(target) && transmit(target.to, target.cls, words, note);
     };
     const send = async (to, cls) => {
+      const sent = text.value;
       if (await transmit(to, cls, mentionWire(text), attach.checked ? parts.voice : "")) {
-        text.value = "";
-        text.dispatchEvent(new Event("input", {bubbles: true}));
+        const more = text.value.slice(sent.length);
+        const grown = /[\p{L}\p{N}]$/u.test(sent) && /^[\p{L}\p{N}]/u.test(more);
+        if (text.value.startsWith(sent) && !grown) {
+          text.value = more.trimStart();
+          text.dispatchEvent(new Event("input", {bubbles: true}));
+        }
         status.textContent = "";
         attachVoice(parts, "");
       }

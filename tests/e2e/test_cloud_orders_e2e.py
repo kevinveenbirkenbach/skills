@@ -38,10 +38,13 @@ KIT = """
     window.dispatchEvent(new Event("focus"));
   };
   const settled = async (check) => {
-    for (let left = 25; left > 0 && !check(read()); left -= 1) {
-      await sleep(400);
-      refresh();
-    }
+    await needWithin(10000, "the board after the signed order", async () => {
+      if (!check(read())) {
+        refresh();
+        await rest();
+      }
+      return check(read());
+    });
     return read();
   };
 """
@@ -78,7 +81,7 @@ WRITE = """(async () => {@HELPERS@@SHOWN@@KIT@
     form.querySelector("select").dispatchEvent(new Event("change"));
     field().value = "Take port 443.";
     field().dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(900);
+    await need("the typed message in the storage of this browser", () => JSON.stringify(localStorage).includes("Take port 443."));
     return {kept: field().value};
   }
   const kept = [form.open, field().value];
@@ -91,7 +94,7 @@ WRITE = """(async () => {@HELPERS@@SHOWN@@KIT@
 LOOK = """(async () => {@HELPERS@@DESIGN@@SHOWN@@KIT@
   await until(() => read().told.length === 3, 10000);
   box.querySelector(".cloud-write").open = true;
-  await sleep(300);
+  await rest();
   const rect = (node) => node.getBoundingClientRect();
   const parts = all("button, summary, select, textarea, p", box).filter((node) => seen(node) && !(node.tagName === "P" && !text(node)));
   const cross = (one, two) => Math.min(rect(one).right, rect(two).right) - Math.max(rect(one).left, rect(two).left) > 1 && Math.min(rect(one).bottom, rect(two).bottom) - Math.max(rect(one).top, rect(two).top) > 1;
@@ -166,10 +169,10 @@ class TestCloudOrders(OrderCase):
         return data["results"]
 
     def step(self, source: str, **more: object) -> dict:
-        return {"width": 1366, "height": 900, "wait": 300, "shot": None, "probe": probe(source), **more}
+        return {"width": 1366, "height": 900, "shot": None, "probe": probe(source), **more}
 
     def opened(self, name: str) -> dict:
-        return {"url": f"http://localhost:{self.port}/?{name}#agents/orbit", "wait": 1500}
+        return {"url": f"http://localhost:{self.port}/?{name}#agents/orbit"}
 
     def test_chromium_the_keyboard_stops_every_agent_lets_them_go_on_and_one_is_asked_to_hand_over(self):
         self.beside_the_page()
@@ -211,7 +214,8 @@ class TestCloudOrders(OrderCase):
     def test_chromium_the_box_of_a_stop_fits_at_each_width_light_and_dark(self):
         self.lane.start(0.05)
         self.ended(self.ordered("stop", "", *TOPICS))
-        time.sleep(1.1)
+        created = self.view()["standing"]["created"]
+        self.settle(lambda: int(time.time()) > created)
         self.listing()
         hub = self.httpd.hub
         for theme in ("light", "dark"):

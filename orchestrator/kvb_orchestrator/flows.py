@@ -3,7 +3,8 @@ from __future__ import annotations
 import json
 import re
 import sqlite3
-from collections import deque
+from collections import Counter, deque
+from dataclasses import dataclass
 from pathlib import Path
 
 from .sqlitedb import Database
@@ -26,6 +27,48 @@ SCHEMA = (
 
 class Refused(ValueError):
     pass
+
+
+@dataclass(frozen=True, slots=True)
+class NewEdge:
+    """Args:
+        repo: the absolute path of the repository's main worktree.
+        source: the branch that flows.
+        target: the branch it flows into.
+        added_by: operator for a signed hub change, else the caller.
+        proof: the passkey proof of a hub change, None from the host.
+        now: the moment it is added at.
+    """
+
+    repo: str
+    source: str
+    target: str
+    added_by: str
+    proof: dict | None
+    now: float
+
+
+@dataclass(frozen=True, slots=True)
+class Run:
+    """Args:
+        edge: the id of the edge that ran.
+        result: one of RESULTS.
+        reason: why the edge waits or conflicts, "" otherwise.
+        files: the conflicting files, [] unless result is conflict.
+        behind: the commits the target lacked, None when a branch is
+            missing.
+        heads: "<source sha> <target sha>" of a conflict, so the next run
+            retries only once either side moved; None otherwise.
+        now: the moment of the run.
+    """
+
+    edge: int
+    result: str
+    reason: str
+    files: list[str]
+    behind: int | None
+    heads: str | None
+    now: float
 
 
 def shape_problem(repo: object, source: object, target: object) -> str | None:
@@ -86,6 +129,28 @@ def refusal(edges: list[dict], repo: str, source: str, target: str) -> str | Non
     return None
 
 
+def branch_ranks(edges: list[dict]) -> dict[str, int]:
+    """Args:
+        edges: the edges of one repository by id.
+
+    Returns:
+        The place of each branch in topological order; the branches on a
+        cycle and those behind it have none.
+    """
+    incoming = Counter(edge["to"] for edge in edges)
+    ready = deque(node for node in sorted({branch for edge in edges for branch in (edge["from"], edge["to"])}) if incoming[node] == 0)
+    rank: dict[str, int] = {}
+    while ready:
+        node = ready.popleft()
+        rank[node] = len(rank)
+        for edge in edges:
+            if edge["from"] == node:
+                incoming[edge["to"]] -= 1
+                if incoming[edge["to"]] == 0:
+                    ready.append(edge["to"])
+    return rank
+
+
 def ordered(edges: list[dict]) -> list[dict]:
     """Returns:
         The edges per repository in topological order of their branches, so
@@ -98,19 +163,8 @@ def ordered(edges: list[dict]) -> list[dict]:
     result = []
     for repo in sorted({edge["repo"] for edge in edges}):
         mine = sorted((edge for edge in edges if edge["repo"] == repo), key=lambda edge: edge["id"])
-        nodes = sorted({branch for edge in mine for branch in (edge["from"], edge["to"])})
-        incoming = {node: sum(1 for edge in mine if edge["to"] == node) for node in nodes}
-        ready = deque(node for node in nodes if incoming[node] == 0)
-        rank: dict[str, int] = {}
-        while ready:
-            node = ready.popleft()
-            rank[node] = len(rank)
-            for edge in mine:
-                if edge["from"] == node:
-                    incoming[edge["to"]] -= 1
-                    if incoming[edge["to"]] == 0:
-                        ready.append(edge["to"])
-        if len(rank) != len(nodes):
+        rank = branch_ranks(mine)
+        if any(edge["to"] not in rank for edge in mine):
             raise Refused(f"the flows of {repo} hold a cycle")
         result += sorted(mine, key=lambda edge: (rank[edge["from"]], rank[edge["to"]], edge["id"]))
     return result
@@ -164,12 +218,8 @@ class Flows(Database):
     def find(self, repo: str, source: str, target: str) -> dict | None:
         return next((edge for edge in self.listed() if (edge["repo"], edge["from"], edge["to"]) == (repo, source, target)), None)
 
-    def add(self, repo: str, source: str, target: str, added_by: str, proof: dict | None, now: float) -> dict:
-        """Args:
-            added_by: operator for a signed hub change, else the caller.
-            proof: the passkey proof of a hub change, None from the host.
-
-        Returns:
+    def add(self, edge: NewEdge) -> dict:
+        """Returns:
             The stored edge; Refused with refusal()'s reason, decided under
             an immediate transaction so no other writer adds a closing edge
             meanwhile.
@@ -177,12 +227,12 @@ class Flows(Database):
         with self.transaction() as db:
             db.execute("BEGIN IMMEDIATE")
             edges = [edge_of(row) for row in db.execute(f"SELECT {COLUMNS} FROM edges")]
-            problem = refusal(edges, repo, source, target)
+            problem = refusal(edges, edge.repo, edge.source, edge.target)
             if problem:
                 raise Refused(problem)
             cursor = db.execute(
                 "INSERT INTO edges (repo, source, target, created_ts, added_by, proof, mirrored) VALUES (?, ?, ?, ?, ?, ?, 0)",
-                (repo, source, target, now, added_by, None if proof is None else json.dumps(proof)),
+                (edge.repo, edge.source, edge.target, edge.now, edge.added_by, None if edge.proof is None else json.dumps(edge.proof)),
             )
             edge_id = cursor.lastrowid
         return self.get(edge_id)
@@ -202,18 +252,9 @@ class Flows(Database):
         with self.transaction() as db:
             db.execute("UPDATE edges SET mirrored = 1 WHERE id = ?", (edge_id,))
 
-    def record(self, edge_id: int, result: str, reason: str, files: list[str], behind: int | None, heads: str | None, now: float) -> None:
-        """Args:
-            result: one of RESULTS.
-            reason: why the edge waits or conflicts, "" otherwise.
-            files: the conflicting files, [] unless result is conflict.
-            behind: the commits the target lacked, None when a branch is
-                missing.
-            heads: "<source sha> <target sha>" of a conflict, so the next
-                run retries only once either side moved; None otherwise.
-        """
-        if result not in RESULTS:
+    def record(self, run: Run) -> None:
+        if run.result not in RESULTS:
             raise Refused(f"result must be one of {', '.join(RESULTS)}")
         with self.transaction() as db:
             db.execute("UPDATE edges SET last_run = ?, result = ?, reason = ?, files = ?, behind = ?, heads = ? WHERE id = ?",
-                       (now, result, reason, json.dumps(files), behind, heads, edge_id))
+                       (run.now, run.result, run.reason, json.dumps(run.files), run.behind, run.heads, run.edge))

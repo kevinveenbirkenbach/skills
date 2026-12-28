@@ -34,3 +34,46 @@ the cores its own hold may use, whichever hold evaluates.
    running jobs may still take, below the live guard `load_limits`; outside load makes no
    head and holds no line.
 6. A stall escalates itself (`ESCALATION` in queue.py).
+
+## Short lane
+
+A waiting job starts past every job before it when its command is short,
+measured, never claimed (`shortlane.py`, requirement 454): the last three
+runs of the same whole command line and kind, in any worktree of the
+repository, each succeeded in under 60 s on at most one core and 1 GB of
+their own process tree. One longer or larger run, a hung or a capped one
+takes the lane away until three new ones prove it; a run past its minute is
+never cut, only loses the lane.
+
+- At most two run in the lane at once, each on one core that it shares and
+  holds for nobody.
+- The lane skips only the order: draining, reservations, an exclusive job
+  that waits, the lower edge of the band. Everything else still holds a
+  short job: the line of its worktree, stack or slot, a hotfix that could
+  start, a barrier, a pause, `slot_limits`, a running exclusive job, disk,
+  memory stage, radio silence, heat, swap, the settle window, the live
+  guard, and the upper edge of the band, not overbooked, with one core and
+  1 GB added.
+- A job for which the operator's override books more CPU, RAM or cores
+  than that waits its turn and counts as a longer one.
+- No longer job starves. The lane closes while one would start were the
+  lane empty: it starts once the at most two running ones end, about a
+  minute later. For what no load shows (heat, swap), the lane also rests
+  2 minutes after every 10 while a longer job waits, so one that only the
+  short ones keep out starts within 12 minutes. A job in the lane that runs
+  on past its minute counts from then on like any running job: the bound
+  starts anew once it ends.
+
+## Expected wait
+
+A job that waits says first on stderr how long: `queue: expected wait 36
+min: ...`, or `unknown` while a job ahead was never measured.
+
+## Parked
+
+A job that must wait for an event (a CI run, a review) is parked, so the
+others pass it.
+`queue.py park <id> --reason <event>` sets a waiting job aside: it holds no
+line, reserves nothing and shows `parked: <event>` until `queue.py unpark
+<id>` returns it to its old place. Only its own session parks it; a Start
+now ends the parking.

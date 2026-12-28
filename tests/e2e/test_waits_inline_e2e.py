@@ -27,11 +27,11 @@ READ = """
     const glyphs = () => all("#main .waits-hand").map((node) => node.textContent);
     const first = glyphs();
     const seen = new Set();
-    const end = performance.now() + 1300;
-    while (performance.now() < end) {
-      await sleep(100);
+    const turned = () => {
       glyphs().forEach((glyph) => seen.add(glyph));
-    }
+      return [...seen].some((glyph) => !first.includes(glyph));
+    };
+    await (calm ? e2eWaits.until(turned, 1300) : need("the next turn of the waving hand", turned));
     return {first: [...new Set(first)], then: [...seen], calm};
   };
 """
@@ -45,7 +45,7 @@ LIST = """(async () => {@HELPERS@@READ@
   const sub = () => parent().querySelector(".waits-sub");
   const before = [sub().hidden, badge.getAttribute("aria-expanded"), text(badge)];
   badge.click();
-  await sleep(200);
+  await rest();
   const after = [sub().hidden, badge.getAttribute("aria-expanded"), all("li[data-operator]", sub()).map((node) => node.dataset.operator)];
   const chip = lone().querySelector(".cmd-chip");
   const box = chip.getBoundingClientRect();
@@ -106,9 +106,9 @@ class TestWaitsInline(HubCase):
         for width, height in WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}#tasks/list", "wait": 1500, "probe": probe(LIST), "shot": f"{shot}-list.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rasci#tasks/rasci", "wait": 1500, "probe": probe(TABLE), "shot": f"{shot}-table.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-board#tasks/board", "wait": 1500, "probe": probe(BOARD), "shot": f"{shot}-board.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}#tasks/list", "probe": probe(LIST), "shot": f"{shot}-list.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rasci#tasks/rasci", "probe": probe(TABLE), "shot": f"{shot}-table.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-board#tasks/board", "probe": probe(BOARD), "shot": f"{shot}-board.png"},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-waits.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

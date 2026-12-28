@@ -43,14 +43,14 @@ class TestWaitingRow(HubCase):
         self.write_tree()
 
     def look(self, width: int, height: int, name: str) -> dict:
-        step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{name}#tasks/match", "wait": 1500,
+        step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{name}#tasks/match",
                 "probe": PROBE.replace("@HELPERS@", base.HELPERS).replace("@CARD@", CARD), "shot": str(OUT / f"chromium-{width}-{name}.png")}
         return self.drive([step], None)["results"][0]
 
     def test_a_waiting_card_shows_its_time_and_dial_and_the_released_card_none(self):
-        until = int(time.time()) + 600
         for width, height in ((1920, 1080), (390, 844)):
             with self.subTest(width=width):
+                until = int(time.time()) + 600
                 self.write_council({"rasci.json": {"operator/later": row(gate={"not_before": until}, waits="Waits until 10:08 UTC")}})
                 waiting = self.look(width, height, "waiting")
                 self.assertNotIn("error", waiting, waiting)

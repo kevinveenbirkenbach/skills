@@ -22,6 +22,7 @@ URL = "https://claude.ai/code/session_01e2e"
 AGENT = "Skills session"
 AUDIT = """(async () => {@HELPERS@
   if (!(await controlsTab("rules/routing"))) return {error: "no routing leaf"};
+  await rest();
   const panel = () => document.querySelector("#main .routing-audit");
   if (!(await until(panel, 8000))) return {error: "no routing audit"};
   const counts = (label) => Object.fromEntries([...panel().querySelectorAll(`table.routing-counts[aria-label="${label}"] tbody tr`)].map((row) => [row.dataset.count, Number(row.querySelector("td").textContent)]));
@@ -35,8 +36,8 @@ AUDIT = """(async () => {@HELPERS@
   const every = {where: counts("Where"), rules: counts("Rule"), lines: lines()};
   const link = [...panel().querySelectorAll("a.routing-audit-rule")].find((node) => node.dataset.rule === "inventories/**");
   link.click();
+  await rest();
   await until(() => (document.activeElement.name || "").startsWith("secret-rule-"), 4000);
-  await sleep(300);
   const focused = document.activeElement;
   return {day, all: every, focused: {name: focused.name || "", value: focused.value || ""}, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()""".replace("@HELPERS@", base.HELPERS)
@@ -71,7 +72,7 @@ class TestRoutingAudit(HubCase):
             {"kind": "decision", "time": stamp(3 * 86400), "task": "t4", "harness": "codex", "class": "lookup", "where": "local", "rule": "smoke:codex", "session": "s1"},
         ]
         (self.council / "routing.jsonl").write_text("".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?audit#rules", "wait": 1500, "probe": AUDIT, "shot": str(OUT / "chromium-routing-audit.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?audit#rules", "probe": AUDIT, "shot": str(OUT / "chromium-routing-audit.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-routing-audit.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -100,7 +101,7 @@ class TestCloudPlate(HubCase):
         (self.council / "routing.jsonl").write_text(json.dumps(line) + "\n", encoding="utf-8")
 
     def test_chromium_draws_the_cloud_plate_on_the_remote_agents_avatar_linking_its_session(self):
-        step = {"width": 1440, "height": 900, "url": f"http://{self.host}/?plate#agents/hierarchy", "wait": 1500, "probe": PLATE, "shot": str(OUT / "chromium-cloud-plate.png")}
+        step = {"width": 1440, "height": 900, "url": f"http://{self.host}/?plate#agents/hierarchy", "probe": PLATE, "shot": str(OUT / "chromium-cloud-plate.png")}
         data = self.drive([step], None)
         (OUT / "chromium-cloud-plate.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

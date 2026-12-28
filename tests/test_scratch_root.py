@@ -77,7 +77,7 @@ class TestNothingInTheSharedFolder(ScratchCase):
 
     def test_a_push_prepares_there(self):
         with self.assertRaisesRegex(signing.Refused, "does not record the gated tree"):
-            pushing.push(self.repo, self.head, "0" * 40, str(self.root), "main", self.head, False, ("file",), {}.get, self.root / "commits.json")
+            pushing.push(pushing.Push(self.repo, self.head, "0" * 40, str(self.root), "main", self.head, False, ("file",), {}.get, self.root / "commits.json"))
 
     def test_a_harness_starts_there(self):
         reports = []

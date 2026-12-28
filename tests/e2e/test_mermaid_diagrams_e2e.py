@@ -37,8 +37,7 @@ PROBE = """(async () => {@HELPERS@
   const root = document.documentElement;
   const before = {mode: root.dataset.mode || "light", fill: fill()};
   root.dataset.mode = before.mode === "dark" ? "light" : "dark";
-  await until(() => good.dataset.mode === root.dataset.mode, 10000);
-  await sleep(300);
+  await needWithin(10000, "the diagram in the colours of the other mode", () => good.dataset.mode === root.dataset.mode && fill() && fill() !== before.fill);
   const after = {mode: good.dataset.mode, fill: fill()};
   root.dataset.mode = before.mode;
   return {
@@ -62,7 +61,7 @@ class TestMermaidDiagrams(base.OrchestratorE2ECase):
 
     def test_chromium_draws_the_approach_keeps_an_invalid_source_and_follows_the_theme(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?mermaid{width}#tasks/match", "wait": 1500, "probe": probe,
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?mermaid{width}#tasks/match", "probe": probe,
                   "shot": self.shot(f"chromium-{width}-mermaid-diagrams")} for width, height in ((1366, 768), (390, 844))]
         data = self.drive(steps, None)
         (base.OUT / "chromium-mermaid-diagrams.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

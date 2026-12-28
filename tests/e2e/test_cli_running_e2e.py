@@ -61,14 +61,15 @@ class TestCliRunning(HubCase):
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        started = datetime.datetime.fromtimestamp(time.time() - AGE_MINUTES * 60 - 30, datetime.UTC).isoformat(timespec="seconds")
+        self.started = int(time.time() - AGE_MINUTES * 60 - 30)
+        started = datetime.datetime.fromtimestamp(self.started, datetime.UTC).isoformat(timespec="seconds")
         mark = {"state": "running", "pid": 4242, "started": started, "host": "elsewhere", "source": "cli"}
         row = {"title": COMMAND, "workdir": str(self.outside), "description": "push the branch", "check": "manual", "status": "queued", "roles": {"Operator": "R", "Skills": "A"}, "cli": mark}
         self.write_council({"rasci.json": {TASK: row}})
         self.page_url = f"http://localhost:{self.port}/"
 
     def run_steps(self, name: str, view: str, source: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -77,18 +78,26 @@ class TestCliRunning(HubCase):
             self.assertFalse(result["wide"], result)
         return data["results"]
 
+    def aged(self, words: str) -> list[str]:
+        """Returns:
+            words with each age in minutes the mark had since setUp().
+        """
+        return [f"{words} · {minutes} min" for minutes in range(AGE_MINUTES, int((time.time() - self.started) // 60) + 1)]
+
     def test_match_stamps_the_card_running_in_cli_with_its_age(self):
         for found in self.run_steps("match", "tasks/match", MATCH):
             self.assertIn("in CLI", found["stamp"])
-            self.assertEqual(found["note"], f"in CLI · {AGE_MINUTES} min")
+            self.assertIn(found["note"], self.aged("in CLI"))
 
     def test_waits_on_operator_shows_the_running_pill_and_greys_the_row(self):
         for found in self.run_steps("waits", "tasks/operator", WAITS):
-            self.assertEqual((found["pill"], found["state"], found["blocked"]), (f"RUNNING · in CLI · {AGE_MINUTES} min", "running", True))
+            self.assertIn(found["pill"], self.aged("RUNNING · in CLI"))
+            self.assertEqual((found["state"], found["blocked"]), ("running", True))
 
     def test_the_tasks_list_shows_the_running_pill(self):
         for found in self.run_steps("tasks", "tasks/list", TASKS):
-            self.assertEqual((found["pill"], found["state"]), (f"RUNNING · in CLI · {AGE_MINUTES} min", "running"))
+            self.assertIn(found["pill"], self.aged("RUNNING · in CLI"))
+            self.assertEqual(found["state"], "running")
 
     def test_the_hub_refuses_the_release_while_the_mark_lives(self):
         digest = hashlib.sha256(COMMAND.encode()).hexdigest()

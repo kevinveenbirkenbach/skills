@@ -72,7 +72,7 @@ PERIOD = """(async () => {@HELPERS@@READ@@KIT@
   const fetched = window.fetch;
   window.fetch = (url, options) => {
     if (String(url).startsWith("/api/usage?")) {
-      asked.push(new URLSearchParams(String(url).split("?")[1]));
+      asked.push({query: new URLSearchParams(String(url).split("?")[1]), at: Date.now() / 1000});
     }
     return fetched(url, options);
   };
@@ -85,8 +85,8 @@ PERIOD = """(async () => {@HELPERS@@READ@@KIT@
     const before = asked.length;
     choose(period(), String(seconds));
     const shown = Boolean(await until(() => asked.length > before && done(), 6000));
-    const query = asked[asked.length - 1];
-    return {shown, keys: [...keys()].sort(), query: {group: query.get("group"), minutes: Math.round((Date.now() / 1000 - Number(query.get("since"))) / 60), until: query.has("until")}};
+    const {query, at} = asked[asked.length - 1];
+    return {shown, keys: [...keys()].sort(), query: {group: query.get("group"), minutes: Math.round((at - Number(query.get("since"))) / 60), until: query.has("until")}};
   };
   const week = await pick(@WEEK@, () => keys().includes("@OLD@"));
   const day = await pick(@DAY@, () => !keys().includes("@OLD@"));
@@ -142,7 +142,7 @@ class TestResourcesUsage(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(EXPLORE), "shot": f"{shot}-usage.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(EXPLORE), "shot": f"{shot}-usage.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RESET), "shot": f"{shot}-usage-reset.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PERIOD), "shot": f"{shot}-usage-period.png"},
             ]

@@ -22,17 +22,18 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-gith
 NOW = 1_800_000_000
 STREAM = """(async () => {@HELPERS@
   await streamShowsAll();
+  await rest();
   await rowView("cards");
   for (let step = 0; step < 4 && !(document.getElementById("rates").dataset.window || "").startsWith("all"); step += 1) {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "p", bubbles: true, cancelable: true}));
-    await sleep(600);
+    await rest();
   }
   const events = () => all("#main .entry.k-github").map((row) => row.querySelector("a.gh-event-link").textContent);
   const search = document.querySelector('#page-tools input[type="search"]');
   search.value = "kind:github";
   search.dispatchEvent(new Event("input", {bubbles: true}));
   await until(() => events().length, 10000);
-  await sleep(600);
+  await rest();
   const before = (await pagedAll(events)).sort();
   if (before.length !== 4) {
     return {error: text(document.getElementById("main"))};
@@ -46,7 +47,7 @@ STREAM = """(async () => {@HELPERS@
   await until(() => events().length && !events().some((one) => one.startsWith("acme/")), 10000);
   const pressed = owner().getAttribute("aria-pressed");
   document.querySelector("#dock-filter details.funnel").open = false;
-  await sleep(600);
+  await rest();
   const after = (await pagedAll(events)).sort();
   location.hash = "#tasks/list";
   await until(() => all("#main .gh-row").length > 0, 8000);
@@ -57,9 +58,7 @@ STREAM = """(async () => {@HELPERS@
   const back = {listed, pressed: owner() ? owner().getAttribute("aria-pressed") : null, hidden: GitHubInbox.hiddenNow(), rows: all("#main .gh-row").map((row) => row.dataset.github).sort()};
   document.querySelector("#dock-filter details.funnel").open = false;
   const stored = async () => JSON.stringify((((await (await fetch("/api/view", {cache: "no-store"})).json()).funnel || {}).widgets || {}).github || null);
-  for (const end = Date.now() + 8000; Date.now() < end && (await stored()).includes("owner:acme");) {
-    await sleep(200);
-  }
+  await e2eWaits.until(async () => !(await stored()).includes("owner:acme"), 8000);
   return {before, links, after, rows, pressed, back, restored: Boolean(restored), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -82,7 +81,7 @@ class TestGithubAllRepos(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": width, "height": height, "url": f"{local}?{width}#stream", "wait": 1200, "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-stream.png")}
+            {"width": width, "height": height, "url": f"{local}?{width}#stream", "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-stream.png")}
             for width, height in base.WIDTHS
         ]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))

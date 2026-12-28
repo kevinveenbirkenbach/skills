@@ -36,7 +36,7 @@ INIT = """() => {
 SWEEP = """(async () => {@HELPERS@
   await screenShown(8000);
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
-  await sleep(300);
+  await rest();
   const main = document.getElementById("main");
   const page = document.scrollingElement;
   const styles = new Map();
@@ -118,7 +118,7 @@ SWEEP = """(async () => {@HELPERS@
   const unreached = [];
   for (const [box, [node]] of lasts) {
     node.scrollIntoView({block: "end", inline: "nearest"});
-    await sleep(100);
+    await rest();
     const why = seen(node);
     if (why) {
       unreached.push(`${path(box) || "main"} last ${path(node)}: ${why}`);
@@ -154,7 +154,7 @@ FILTER = """(async () => {@HELPERS@
   }
   const outside = ["Kinds", "Transcript parts", "Saved views"].filter((label) => all(`#main [aria-label="${label}"], #page-tools [aria-label="${label}"]`).some((node) => !menu.contains(node)));
   menu.querySelector("summary").click();
-  await sleep(200);
+  await rest();
   const opened = menu.open;
   const cat = await until(() => menu.querySelector('.funnel-cat-group[data-group="page"] .funnel-cat[data-cat="view"]'), 4000);
   if (cat) {
@@ -208,13 +208,13 @@ MAYDAY = """(async () => {@HELPERS@
     cancel: [cancel.getAttribute("aria-label"), cancel.title, text(cancel), Boolean(cancel.querySelector('use[href="#bi-x-octagon"]'))]};
   const shown = new Set(all("#toasts .toast"));
   cancel.click();
-  const done = @SIGNS@ ? await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((line) => line.startsWith("Cancel mayday")), 15000) : (await sleep(1500), null);
+  const done = @SIGNS@ ? await e2eWaits.until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((line) => line.startsWith("Cancel mayday")), 15000) : (await rest(), null);
   const hidden = @SIGNS@ ? Boolean(await until(() => banner.hidden, 15000)) : banner.hidden;
   return {seen, done, hidden, children: banner.children.length};
 })()"""
 GONE = """(async () => {@HELPERS@
   await screenShown(8000);
-  await sleep(600);
+  await rest();
   const banner = document.getElementById("mayday");
   return {hidden: banner.hidden, display: getComputedStyle(banner).display, children: banner.children.length, alerts: all('[role="alert"]').filter((node) => node.getClientRects().length).length};
 })()"""
@@ -268,17 +268,17 @@ class TestOrchestratorGaps(HubCase):
 
     def steps(self, browser: str, signs: bool) -> list[dict]:
         steps = [
-            {"width": width, "height": height, "url": f"{self.base}?sweep-{width}-{screen.replace('/', '-')}#{screen}", "wait": 900, "probe": probe(SWEEP), "shot": str(OUT / f"{browser}-{width}-sweep-{screen.replace('/', '-')}.png")}
+            {"width": width, "height": height, "url": f"{self.base}?sweep-{width}-{screen.replace('/', '-')}#{screen}", "probe": probe(SWEEP), "shot": str(OUT / f"{browser}-{width}-sweep-{screen.replace('/', '-')}.png")}
             for width, height in base.WIDTHS
             for screen in SCREENS
         ]
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-filter#stream", "wait": 900, "probe": probe(FILTER), "shot": str(OUT / f"{browser}-{width}-filter.png")})
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-icons#artifacts/tree", "wait": 900, "probe": probe(TREE_ICONS), "shot": str(OUT / f"{browser}-{width}-tree-icons.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-filter#stream", "probe": probe(FILTER), "shot": str(OUT / f"{browser}-{width}-filter.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-icons#artifacts/tree", "probe": probe(TREE_ICONS), "shot": str(OUT / f"{browser}-{width}-tree-icons.png")})
         (width, height), *rest = base.WIDTHS
-        steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-mayday#stream", "wait": 900, "probe": probe(MAYDAY, signs), "shot": str(OUT / f"{browser}-{width}-mayday.png")})
+        steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-mayday#stream", "probe": probe(MAYDAY, signs), "shot": str(OUT / f"{browser}-{width}-mayday.png")})
         if signs:
-            steps += [{"width": width, "height": height, "url": f"{self.base}?{width}-gone#{screen}", "wait": 900, "probe": probe(GONE), "shot": str(OUT / f"{browser}-{width}-no-mayday.png")} for (width, height), screen in zip(rest, ("agents/orbit", "artifacts/tree"), strict=True)]
+            steps += [{"width": width, "height": height, "url": f"{self.base}?{width}-gone#{screen}", "probe": probe(GONE), "shot": str(OUT / f"{browser}-{width}-no-mayday.png")} for (width, height), screen in zip(rest, ("agents/orbit", "artifacts/tree"), strict=True)]
         return steps
 
     def check(self, data: dict, signs: bool) -> None:

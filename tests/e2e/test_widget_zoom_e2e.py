@@ -29,7 +29,7 @@ TILE = """
       pinned().dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
       await until(() => zoom() !== before, 1500);
     }
-    await sleep(200);
+    await rest();
     return zoom();
   };
   const wheel = async (ctrlKey, deltaY) => {
@@ -37,7 +37,7 @@ TILE = """
     const event = new WheelEvent("wheel", {deltaY, ctrlKey, bubbles: true, cancelable: true});
     body().dispatchEvent(event);
     await until(() => zoom() !== before, 1500);
-    await sleep(200);
+    await rest();
     return {zoom: zoom(), prevented: event.defaultPrevented};
   };
   const fit = () => {
@@ -56,7 +56,7 @@ KEYS = """(async () => {@HELPERS@@HOME@@TILE@
   if (!(await until(() => pinned() && body().dataset.zoom, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(600);
+  await rest();
   const head = pinned().querySelector(".home-head").getBoundingClientRect().height;
   const three = await key("+", 3);
   const kept = Math.abs(pinned().querySelector(".home-head").getBoundingClientRect().height - head) <= 0.5;
@@ -126,10 +126,10 @@ class TestWidgetZoom(base.OrchestratorE2ECase):
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {**at, "url": f"{self.base}?{width}-seed#stream", "wait": 800, "probe": probe(SEED), "shot": None},
-                {**at, "url": f"{self.base}?{width}-keys#home", "wait": 1500, "probe": probe(KEYS), "shot": f"{shot}-zoomed.png"},
-                {**at, "url": f"{self.base}?{width}-kept#home", "wait": 1500, "probe": probe(KEPT), "shot": None},
+                {**at, "url": f"{self.base}?{width}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {**at, "url": f"{self.base}?{width}-seed#stream", "probe": probe(SEED), "shot": None},
+                {**at, "url": f"{self.base}?{width}-keys#home", "probe": probe(KEYS), "shot": f"{shot}-zoomed.png"},
+                {**at, "url": f"{self.base}?{width}-kept#home", "probe": probe(KEPT), "shot": None},
                 {**at, "url": None, "wait": 0, "probe": probe(MENU), "shot": f"{shot}-menu.png"},
                 {**at, "url": None, "wait": 0, "probe": probe(HELP), "shot": None},
             ]

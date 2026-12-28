@@ -26,7 +26,7 @@ PAINT = """
       const was = card().dataset.card;
       document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "a", bubbles: true, cancelable: true}));
       await until(() => !card() || card().dataset.card !== was, 5000);
-      await sleep(400);
+      await rest();
     }
   };
   const go = async (id) => {
@@ -73,13 +73,13 @@ TINTS = """(async () => {@HELPERS@@CARD@@PAINT@
   if (!(await until(() => card() && card().dataset.card.startsWith("bind:") && card(), 10000))) {
     return {error: "no bind card in front", front: card() && card().dataset.card};
   }
-  await sleep(500);
+  await rest();
   out.bind = paint(card().dataset.card);
   for (const [name, id] of [["sudo", "@SUDO@"], ["pin", "@PIN@"], ["plain", "@PLAIN@"]]) {
     if (!(await go(id))) {
       return {error: `${name} never came to the front`, front: card() && card().dataset.card};
     }
-    await sleep(500);
+    await rest();
     out[name] = paint(id);
   }
   return out;
@@ -88,34 +88,34 @@ SHOW = """(async () => {@HELPERS@@CARD@@PAINT@
   await screenShown(8000);
   if ("@ID@" === "bind") {
     await until(() => card() && card().dataset.card.startsWith("bind:") && card(), 10000);
-    await sleep(700);
+    await rest();
     return paint(card().dataset.card);
   }
   await go("@ID@");
-  await sleep(700);
+  await rest();
   return paint("@ID@");
 })()"""
 SHORT = """(async () => {@HELPERS@@CARD@@PAINT@
   await screenShown(8000);
   const out = {id: "@ID@"};
   await go("@ID@");
-  await sleep(500);
+  await rest();
   const accept = () => card().closest(".match-stack").querySelector(".match-accept");
   const done = () => all(`#main .match-deck-token[data-card="@ID@"][data-ring="accepted"]`).length;
   const face = () => getComputedStyle(accept().querySelector(".match-act-face"), "::after").animationName;
   out.idle = face();
   accept().dispatchEvent(new PointerEvent("pointerdown", {button: 0, bubbles: true}));
-  await sleep(300);
+  await dwell(300, "a press far shorter than the hold of 1 s");
   out.pressing = [accept().dataset.holding || null, face()];
   accept().dispatchEvent(new PointerEvent("pointerup", {button: 0, bubbles: true}));
   accept().click();
-  await sleep(1400);
+  await dwell(1400, "a press still held would have run the accept after 1 s");
   out.afterClick = [card() && card().dataset.card, done()];
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
-  await sleep(300);
+  await dwell(300, "a press far shorter than the hold of 1 s");
   out.keying = [accept().dataset.holding || null, face()];
   document.body.dispatchEvent(new KeyboardEvent("keyup", {key: "d", bubbles: true}));
-  await sleep(1400);
+  await dwell(1400, "a press still held would have run the accept after 1 s");
   out.afterKey = [card() && card().dataset.card, done()];
   out.released = accept().dataset.holding || null;
   return out;
@@ -124,7 +124,7 @@ HOLD = """(async () => {@HELPERS@@CARD@@PAINT@
   await screenShown(8000);
   const out = {id: "@ID@"};
   await go("@ID@");
-  await sleep(500);
+  await rest();
   const accept = () => card().closest(".match-stack").querySelector(".match-accept");
   const done = () => all(`#main .match-deck-token[data-card="@ID@"][data-ring="accepted"]`).length;
   if ("@HOW@" === "pointer") {
@@ -132,9 +132,9 @@ HOLD = """(async () => {@HELPERS@@CARD@@PAINT@
   } else {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
   }
-  await sleep(@HOLD@);
+  await dwell(@HOLD@, "the accept runs once the press was held for 1 s");
   out.accepted = await until(() => done() > 0, 3000) !== null;
-  await sleep(600);
+  await rest();
   out.count = done();
   out.front = card() && card().dataset.card;
   document.body.dispatchEvent(new KeyboardEvent("keyup", {key: "d", bubbles: true}));
@@ -143,10 +143,10 @@ HOLD = """(async () => {@HELPERS@@CARD@@PAINT@
 CALM = """(async () => {@HELPERS@@CARD@@PAINT@
   await screenShown(8000);
   await go("@ID@");
-  await sleep(500);
+  await rest();
   const before = card().dataset.card;
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
-  await sleep(150);
+  await painted(2);
   document.body.dispatchEvent(new KeyboardEvent("keyup", {key: "d", bubbles: true}));
   await until(() => card() && card().dataset.card !== before, 2500);
   return {before, after: card() && card().dataset.card, accepted: all(`#main .match-deck-token[data-card="@ID@"][data-ring="accepted"]`).length};
@@ -199,7 +199,7 @@ class TestMatchRiskTints(HubCase):
     def at(self, size: tuple[int, int], query: str, probed: str, shot: str | None = None) -> dict:
         width, height = size
         url = f"http://localhost:{self.port}/?{query}#tasks/match" if query else None
-        return {"width": width, "height": height, "url": url, "wait": 1500 if url else 0, "probe": probed, "shot": shot}
+        return {"width": width, "height": height, "url": url, "probe": probed, "shot": shot}
 
     def check_card(self, found: dict, risk: str | None, label: str | None, size: tuple[int, int]) -> None:
         """Args:

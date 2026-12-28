@@ -77,7 +77,7 @@ class TestAccountsHighlight(HubCase):
         self.ids = {f"@{email.split('@')[0].upper()}@": ledger.add(accounts.valid_account({**stored, "email": email}))["id"] for email in USED}
 
     def steps(self) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#resources", "wait": 1200, "probe": probe(self.ids), "shot": str(OUT / f"chromium-{width}-accounts-highlight.png")}
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#resources", "probe": probe(self.ids), "shot": str(OUT / f"chromium-{width}-accounts-highlight.png")}
                 for width, height in (base.WIDTHS[0], base.WIDTHS[2])]
 
     def test_chromium_tints_rows_by_remaining_and_moves_the_bold_border_with_a_signed_pin_and_unpin(self):

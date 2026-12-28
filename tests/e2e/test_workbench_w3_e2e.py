@@ -71,7 +71,7 @@ STAGE = """(async () => {@HELPERS@@OPEN_REPO@
   const row = all("#main .branch-row").find((entry) => text(entry.querySelector(".branch-name strong")) === "feature");
   const commit = () => row.isConnected ? row.querySelector('.gate-mark[data-action="commit"]') : all("#main .branch-row").find((entry) => text(entry.querySelector(".branch-name strong")) === "feature").querySelector('.gate-mark[data-action="commit"]');
   commit().click();
-  await sleep(100);
+  await rest();
   commit().click();
   const staged = await until(() => document.querySelector('#main .gate-mark.pending[data-action="commit"][data-level="quick"]'), 4000);
   const apply = await until(() => document.querySelector('#page-tools button[aria-label="Apply"]'), 4000);
@@ -233,12 +233,12 @@ class TestWorkbenchArtifacts(HubCase):
         for width, height in base.WIDTHS:
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#artifacts/tree", "wait": 1200, "probe": probe(TREE), "shot": f"{shot}-tree.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#artifacts/tree", "probe": probe(TREE), "shot": f"{shot}-tree.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(STAGE), "shot": f"{shot}-staged.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-clean#artifacts/tree", "wait": 1200, "probe": probe(CLEAN_ALL), "shot": f"{shot}-clean-all.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}#agents/tree", "wait": 1200, "probe": probe(AGENTS), "shot": f"{shot}-agents-ancestry.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-popups#artifacts/orbit", "wait": 1200, "probe": probe(POPUP_GATES).replace("@REPO@", json.dumps(self.repo)).replace("@THREE@", "true" if width == 1366 else "false"), "shot": f"{shot}-popup-gates.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-explain#artifacts/orbit", "wait": 1200, "probe": probe(POPUP_EXPLAIN).replace("@REPO@", json.dumps(self.repo)), "shot": f"{shot}-popup-explain.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-clean#artifacts/tree", "probe": probe(CLEAN_ALL), "shot": f"{shot}-clean-all.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#agents/tree", "probe": probe(AGENTS), "shot": f"{shot}-agents-ancestry.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-popups#artifacts/orbit", "probe": probe(POPUP_GATES).replace("@REPO@", json.dumps(self.repo)).replace("@THREE@", "true" if width == 1366 else "false"), "shot": f"{shot}-popup-gates.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-explain#artifacts/orbit", "probe": probe(POPUP_EXPLAIN).replace("@REPO@", json.dumps(self.repo)), "shot": f"{shot}-popup-explain.png"},
             ]
             if browser == "chromium":
                 steps.append({"width": width, "height": height, "url": None, "wait": 0, "keys": ["Enter"], "probe": probe(KEYBOARD), "shot": f"{shot}-popup-keyboard.png"})
@@ -325,7 +325,7 @@ class TestWorkbenchArtifacts(HubCase):
         data["repos"] = [repo for repo in data["repos"] if repo["forge"] != "none"]
         self.tree_file.write_text(json.dumps(data), encoding="utf-8")
         width, height = base.WIDTHS[0]
-        found = self.drive([{"width": width, "height": height, "url": f"{self.base}?tokenless#artifacts/tree", "wait": 1200, "probe": probe(TOKENLESS), "shot": str(OUT / "chromium-tokenless.png")}], self.authenticator())
+        found = self.drive([{"width": width, "height": height, "url": f"{self.base}?tokenless#artifacts/tree", "probe": probe(TOKENLESS), "shot": str(OUT / "chromium-tokenless.png")}], self.authenticator())
         self.assertEqual([error for error in found["errors"] if "/favicon.ico" not in error], [])
         shown = found["results"][0]
         self.assertEqual(shown["every"], [True, "Delete all merged blocked: no GitHub token in the Secret Service"])

@@ -46,14 +46,14 @@ OPENED = """(async () => {@HELPERS@@KIT@
   const frame = stage().getBoundingClientRect();
   const main = document.getElementById("main").getBoundingClientRect();
   const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
-  let painted = 0;
+  let inked = 0;
   for (let at = 3; at < pixels.length; at += 4 * 97) {
-    painted += pixels[at] > 0 ? 1 : 0;
+    inked += pixels[at] > 0 ? 1 : 0;
   }
   const seen = window.harbourSeen;
   const shed = seen.piers.find((pier) => pier.repo === @REPO@);
   return {
-    stage: {width: frame.width, height: frame.height, bottom: frame.bottom, canvas: [canvas.clientWidth, canvas.clientHeight], main: {width: main.width, height: main.height, bottom: main.bottom}, viewport: [innerWidth, innerHeight], painted},
+    stage: {width: frame.width, height: frame.height, bottom: frame.bottom, canvas: [canvas.clientWidth, canvas.clientHeight], main: {width: main.width, height: main.height, bottom: main.bottom}, viewport: [innerWidth, innerHeight], painted: inked},
     repos: harbour.repos, memory: harbour.memory, hash: location.hash, level: levelId(), z0: asked(),
     spots: spots().map((node) => ({id: node.dataset.entity, kind: kindOf(node), label: node.getAttribute("aria-label"), actions: entity(node.dataset.entity).actions, problem: node.dataset.problem})),
     boxes: Object.fromEntries(["agent:e2e-ann", "agent:e2e-cid", "agent:e2e-dee", "subagent:e2e-sub", "guest:e2e-ext", "station:break-room", "station:bunkhouse", "station:guest-pier"].map((id) => [id, entity(id) && entity(id).box])),
@@ -85,8 +85,7 @@ TILES = """(async () => {@HELPERS@@KIT@
     const [x, y] = local(spotOf("queue:railway"));
     performance.clearResourceTimings();
     zoomTo(levels()[step].home, x, y);
-    await frames(3);
-    await sleep(1500);
+    await settled();
     const rect = viewAt();
     const visible = tileKeys(rect, levelAt(), 0.05);
     windows.push({want: levels()[step].id, level: levelId(), asked: asked(), visible, offscreen: tileKeys(world(), levelAt(), 0).filter((one) => !visible.includes(one))});
@@ -100,17 +99,15 @@ ZOOM = """(async () => {@HELPERS@@KIT@
   const [x, y] = local(spotOf("queue:railway"));
   const ramp = [{scale: scaleAt(), level: levelId()}];
   for (let step = 0; step < 120 && levelAt() < levels().length - 1; step += 1) {
-    wheel(-40, x, y);
-    await frames(2);
+    await redrawn(() => wheel(-40, x, y));
     ramp.push({scale: scaleAt(), level: levelId()});
   }
   key("0");
-  await sleep(100);
   await settled();
   const jumps = [];
   for (const shift of [false, false, true]) {
     const before = levelAt();
-    const seen = [];
+    const seen = [scaleAt()];
     dblclick(...centre(), shift);
     const begin = performance.now();
     while (performance.now() - begin < 900) {
@@ -132,8 +129,7 @@ FILTERS = """(async () => {@HELPERS@@KIT@
   const pick = async (name, value) => {
     const select = control(name);
     select.value = value;
-    select.dispatchEvent(new Event("change", {bubbles: true}));
-    await frames(3);
+    await redrawn(() => select.dispatchEvent(new Event("change", {bubbles: true})));
     return {value: select.value, lit: lit()};
   };
   const principal = await pick("principal", "e2e-ann");
@@ -142,16 +138,13 @@ FILTERS = """(async () => {@HELPERS@@KIT@
   await pick("repo", "");
   const type = await pick("type", "crate");
   await pick("type", "");
-  control("problems").click();
-  await frames(3);
+  await redrawn(() => control("problems").click());
   const problems = {pressed: control("problems").getAttribute("aria-pressed"), lit: lit()};
-  control("problems").click();
-  await frames(3);
+  await redrawn(() => control("problems").click());
   const cleared = lit();
   const search = document.querySelector('.harbour-tools input[type="search"][aria-label="Find and fly to"]');
   search.value = "Ann";
   search.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
-  await sleep(100);
   await settled();
   const found = spotOf("agent:e2e-ann");
   const [fx, fy] = local(found);
@@ -162,7 +155,6 @@ CALM = """(async () => {@HELPERS@@KIT@
   if (!(await ready())) {
     return {error: "no harbour scene with the lens"};
   }
-  await sleep(1500);
   const canvas = document.querySelector("#main .harbour-canvas");
   const digest = () => {
     const pixels = canvas.getContext("2d").getImageData(0, 0, canvas.width, canvas.height).data;
@@ -173,7 +165,7 @@ CALM = """(async () => {@HELPERS@@KIT@
     return sum;
   };
   const first = digest();
-  await sleep(1200);
+  await painted(72, "a sea that still moved would have changed");
   const still = digest() === first;
   const before = scaleAt();
   const from = painting().count;
@@ -201,7 +193,6 @@ FOCUS = """(async () => {@HELPERS@@KIT@
     spots: counted(spots().map((node) => ({kind: kindOf(node)}))), entities: counted(window.harbourSeen.entities)};
 })()"""
 WALKED = """(async () => {@HELPERS@@KIT@
-  await sleep(100);
   await settled();
   const node = document.activeElement;
   const spot = Boolean(node && node.classList.contains("harbour-spot"));
@@ -220,8 +211,7 @@ QUEUE = """(async () => {@HELPERS@@KIT@
   }
   const fitted = {scale: scaleAt(), level: levelId()};
   const opened = [...(window.harbourClosed || [])];
-  zoomTo(levels()[2].home, ...centre());
-  await frames(3);
+  await redrawn(() => zoomTo(levels()[2].home, ...centre()));
   const zoomed = {scale: scaleAt(), level: levelId()};
   if (!(await queuePage())) {
     return {error: "no Tasks › Queue"};
@@ -230,7 +220,6 @@ QUEUE = """(async () => {@HELPERS@@KIT@
   const href = link ? link.getAttribute("href") : null;
   link.click();
   await until(() => screen() && screen().dataset.panel === "harbour/queue" && screen().dataset.focus === "queue:railway", 15000);
-  await sleep(100);
   await settled();
   const [x, y] = local(spotOf("queue:railway"));
   const operator = document.querySelector('#main .harbour-face[data-entity="operator:Operator"]');
@@ -255,8 +244,10 @@ BROKE = """(async () => {@HELPERS@@KIT@
     const node = document.querySelector("#tabs a.badge");
     return node && node.textContent === "@BADGE@" ? node : null;
   }, 15000);
-  await sleep(2500);
-  const notices = all(".notice.toast").filter((node) => text(node.querySelector(".notice-title")).includes(" e2e-"))
+  const broken = () => all(".notice.toast").filter((node) => text(node.querySelector(".notice-title")).includes(" e2e-"));
+  await e2eWaits.until(() => broken().length >= @BROKEN@, 8000);
+  await dwell(2500, "a notice told twice counts up only with the next frames and states");
+  const notices = broken()
     .map((node) => ({title: text(node.querySelector(".notice-title")), repeated: !node.querySelector(".notice-count").hidden}));
   return {badge: Boolean(badge), notices, drawn: painting().count, spots: spots().length,
     sprites: window.harbourSeen.sprites.map((one) => one.id).filter((id) => id.startsWith("e2e/") || id.startsWith("station:")).length,
@@ -266,14 +257,14 @@ DESIGNED = """(async () => {@HELPERS@@KIT@@DESIGN@
   if (!(await ready())) {
     return {error: "no harbour scene with the lens"};
   }
-  await sleep(800);
+  await rest();
   return {findings: designFindings().filter((finding) => finding.area === "view")};
 })()"""
 WALK = 3
 
 
 def probe(template: str) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@KIT@", kit.KIT).replace("@DESIGN@", design.DESIGN).replace("@REPO@", json.dumps(REPO)).replace("@BADGE@", str(TASKS_BADGE))
+    return template.replace("@HELPERS@", base.HELPERS).replace("@KIT@", kit.KIT).replace("@DESIGN@", design.DESIGN).replace("@REPO@", json.dumps(REPO)).replace("@BADGE@", str(TASKS_BADGE)).replace("@BROKEN@", str(len(kit.BROKEN_IDS)))
 
 
 def inside(box: dict, other: dict, slack: float = 1e-6) -> bool:
@@ -305,7 +296,7 @@ class TestHarbourMap(base.OrchestratorE2ECase):
         Returns:
             One step of the CDP driver.
         """
-        return {"width": 1366, "height": 768, "url": f"{self.base}?317-{name}#harbour", "wait": 2000, "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
+        return {"width": 1366, "height": 768, "url": f"{self.base}?317-{name}#harbour", "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
 
     def results(self, name: str, steps: list[dict], lens: dict = LENS, extra: str = "") -> list[dict]:
         """Args:
@@ -326,7 +317,7 @@ class TestHarbourMap(base.OrchestratorE2ECase):
         return data["results"]
 
     def test_chromium_opens_the_harbour_full_size_with_every_station_a_pier_per_repo_and_the_yard_in_place(self):
-        belted = {"width": 1366, "height": 768, "wait": 100, "probe": probe(BELTED), "shot": str(OUT / "chromium-belted.png")}
+        belted = {"width": 1366, "height": 768, "probe": probe(BELTED), "shot": str(OUT / "chromium-belted.png")}
         found, belts = self.results("open", [self.step("open", OPENED), belted])
         stage = found["stage"]
         self.assertEqual(found["hash"], "#harbour")
@@ -422,7 +413,7 @@ class TestHarbourMap(base.OrchestratorE2ECase):
 
     def test_chromium_walks_every_station_worker_and_crate_by_tab_with_a_visible_focus_and_label(self):
         def tab(name: str, presses: int) -> dict:
-            return {"width": 1366, "height": 768, "wait": 200, "keys": ["Tab"] * presses, "probe": probe(WALKED), "shot": str(OUT / f"chromium-walk-{name}.png")}
+            return {"width": 1366, "height": 768, "keys": ["Tab"] * presses, "probe": probe(WALKED), "shot": str(OUT / f"chromium-walk-{name}.png")}
 
         (known,) = self.results("order", [self.step("order", FOCUS)])
         to_worker, to_crate = known["kinds"].index("worker"), known["kinds"].index("crate")

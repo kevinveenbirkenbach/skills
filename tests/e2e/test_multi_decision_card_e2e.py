@@ -57,12 +57,12 @@ PROBE = """(async () => {@HELPERS@
   const before = look();
   field.value = "start none";
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
+  await rest();
   const other = pick.disabled;
   field.value = "";
   field.dispatchEvent(new Event("input", {bubbles: true}));
   [0, 2].forEach((index) => options()[index].click());
-  await sleep(200);
+  await rest();
   const found = {before, other, bound, toggled: look(), wide: document.documentElement.scrollWidth > innerWidth + 1};
   pick.click();
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
@@ -80,7 +80,7 @@ TICKED = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   [0, 2].forEach((index) => all(".match-options button.option", card)[index].click());
-  await sleep(300);
+  await rest();
   return {pressed: all(".match-options button.option", card).map((option) => option.getAttribute("aria-pressed"))};
 })()"""
 
@@ -118,7 +118,7 @@ class TestMultiDecisionCard(HubCase):
             probe: the probe script, its placeholders filled.
             name: the suffix of the view and the screenshot.
         """
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{name}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{name}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
     def steps(self, decision_id: str) -> list[dict]:
         """Returns:

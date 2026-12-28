@@ -77,8 +77,8 @@ flowchart TD
       `principals.py` confirm_credential: the passkey signs the digest of the
       sealed token (223, `hostkey.sealed_digest`), the page seals the token to the paired host
       client (223, host key pairing), the hub holds the ciphertext only until
-      `client/connections.py` opens it, credential_problem checks it again and
-      stores it on stdin; `people.py` credentials keeps state only;
+      `client/connections.py` opens it, credential_problem (`client/jobchecks.py`)
+      checks it again and stores it on stdin; `people.py` credentials keeps state only;
       `tests/test_hub_principal_credentials.py` TestPrincipalHub, a grep over
       the hub state, the queued jobs and every answer finds no token).
 - [x] Replacing a credential with a new url clears the old Secret Service

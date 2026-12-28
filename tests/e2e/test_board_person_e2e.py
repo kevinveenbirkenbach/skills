@@ -21,6 +21,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-148-
 SAMPLE = {**flow.SAMPLE, "prs": [flow.item("pr", 1, {"author": "Alice"}), flow.item("pr", 2, {"author": "dev"})], "issues": []}
 PROBE = """(async () => {@HELPERS@
   await unfiltered();
+  await rest();
   const author = (id) => document.querySelector(`#main @ITEM@[data-github="${id}"] @WHO@`);
   const look = (node) => ({text: text(node), person: node.dataset.person || null, title: node.getAttribute("data-tip")});
   await until(() => author("o/r#1") || author("o/r#2"), 8000);
@@ -48,7 +49,7 @@ class TestBoardPerson(HubCase):
         local = f"http://localhost:{self.port}/"
         views = (("board", ".gh-board-card", ".gh-author"), ("list", ".gh-row", ".task-meta .who"))
         shown = [(view, width, height, PROBE.replace("@HELPERS@", base.HELPERS).replace("@ITEM@", item).replace("@WHO@", who)) for view, item, who in views for width, height in base.WIDTHS]
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}-{view}#tasks/{view}", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-{view}-person.png")} for view, width, height, probe in shown]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}-{view}#tasks/{view}", "probe": probe, "shot": str(OUT / f"chromium-{width}-{view}-person.png")} for view, width, height, probe in shown]
         data = self.drive(steps, None)
         (OUT / "chromium-board-person.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

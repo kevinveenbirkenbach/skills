@@ -48,7 +48,7 @@ CARD = """
 STACK = """(async () => {@HELPERS@@CARD@
   await screenShown(8000);
   await until(card, 8000);
-  await sleep(400);
+  await rest();
   return head();
 })()"""
 SCROLL = """(async () => {@HELPERS@@CARD@
@@ -57,7 +57,7 @@ SCROLL = """(async () => {@HELPERS@@CARD@
   for (let step = 0; step < 6; step += 1) {
     body().scrollTop = body().scrollHeight;
     body().dispatchEvent(new Event("scroll"));
-    await sleep(350);
+    await rest();
     steps.push(opened());
   }
   const numbered = all(".match-file[open]", card()).map((file) => [file.dataset.path, all("tr[data-line] td.num", file).filter((cell) => text(cell)).length > 0]);
@@ -74,7 +74,7 @@ MARK = """(async () => {@HELPERS@@CARD@
     }
     field.value = words;
     card().querySelector(".match-comment .match-save").click();
-    await sleep(200);
+    await rest();
     return true;
   };
   const first = row("@FIRST@", 3);
@@ -84,7 +84,7 @@ MARK = """(async () => {@HELPERS@@CARD@
   const clicked = await save("use the helper here");
   const second = row("@FIRST@", 6);
   second.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true, clientX: box.left + 40, clientY: box.top + 4}));
-  await sleep(800);
+  await need("the comment field of the long press", () => card().querySelector(".match-comment textarea"));
   second.dispatchEvent(new PointerEvent("pointerup", {bubbles: true, cancelable: true, pointerId: 7, pointerType: "touch", isPrimary: true}));
   const pressed = await save("long press note");
   const marks = all("tr.match-mark", card()).map((mark) => [mark.dataset.line, text(mark.querySelector(".match-mark-text"))]);
@@ -103,7 +103,7 @@ PICK = """(async () => {@HELPERS@@CARD@
   if (!found) {
     return {missing: "@ID@"};
   }
-  await sleep(400);
+  await rest();
   const command = card().querySelector(".match-command");
   const payload = all(".match-file", card()).map((file) => [file.dataset.path.split("/").pop(), file.dataset.state || "", all("tr[data-line]", file).length]);
   return {...head(), command: command ? text(command.querySelector("code") || command) : null, where: text(card().querySelector(".match-directory")), why: text(card().querySelector(".match-reason")), payload};
@@ -171,7 +171,7 @@ class TestMatchReview(HubCase):
         for width, height in widths:
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "wait": 1500, "probe": probe(STACK), "shot": f"{shot}-stack.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "probe": probe(STACK), "shot": f"{shot}-stack.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SCROLL), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(MARK, FIRST=FILES[0][0]), "shot": f"{shot}-marked.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PICK, ID="operator:operator/issue"), "shot": f"{shot}-command.png"},

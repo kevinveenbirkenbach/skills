@@ -64,7 +64,7 @@ FIELD = """
     const plainValue = field.value;
     const plain = new ClipboardEvent("paste", {clipboardData: carry([], "plain words"), bubbles: true, cancelable: true});
     field.dispatchEvent(plain);
-    await sleep(300);
+    await rest();
     const textPaste = {prevented: plain.defaultPrevented, uploads: window.e2eUploads - before, same: field.value === plainValue};
     field.dispatchEvent(new ClipboardEvent("paste", {clipboardData: carry([await pngFile("image.png")]), bubbles: true, cancelable: true}));
     const placeholder = lineOf(field, /^📎 uploading paste-\\d{8}-\\d{6}\\.png…$/);
@@ -90,7 +90,7 @@ FIELD = """
     const overPath = lineOf(field, /^📎 \\/.*big\\.bin$/);
     const gone = all(".mic-chip", frame).find((chip) => chip.dataset.path.endsWith("/notes.txt"));
     gone.querySelector(".mic-chip-drop").click();
-    await sleep(150);
+    await rest();
     const lines = field.value.split("\\n");
     return {
       textPaste, placeholder, pasted, dropped, picked, chips, layout, thumbLoaded: Boolean(thumb && thumb.naturalWidth > 0),
@@ -105,7 +105,7 @@ REJECT = """(async () => {@HELPERS@@CARD@@STEPS@@FIELD@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   await actionable();
   key("a");
   const field = await until(() => document.querySelector(".match-feedback"), 4000);
@@ -165,8 +165,8 @@ class TestFieldAttachments(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}-reject#tasks/match", "wait": 1500, "probe": probe(REJECT), "shot": f"{shot}-reject.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-radio#radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-reject#tasks/match", "probe": probe(REJECT), "shot": f"{shot}-reject.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-radio#radio", "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
             ]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-field-attachments.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

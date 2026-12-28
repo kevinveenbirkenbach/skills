@@ -32,7 +32,7 @@ FLOW = """(async () => {@HELPERS@
   if (!(await screenShown(8000)) || !(await until(form, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   const field = () => form().querySelector("textarea");
   const [channel, recipient] = all("select", form());
   const look = () => ({text: field().value, channel: channel.value, to: recipient.value});
@@ -41,17 +41,18 @@ FLOW = """(async () => {@HELPERS@
   const key = async (name, extra) => {
     const event = new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true, ...extra});
     field().dispatchEvent(event);
-    await sleep(120);
+    await rest();
     return event.defaultPrevented;
   };
   const type = async (words) => {
     field().focus();
     field().value = words;
     field().dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(120);
+    await rest();
   };
   const toasts = () => all("#toasts .toast").map(text);
   const transmit = async (words, cls, to) => {
+    await need("the PTT button after the last message", () => !form().querySelector('button[type="submit"].ptt').disabled);
     channel.value = cls;
     channel.dispatchEvent(new Event("change", {bubbles: true}));
     if (to) {
@@ -79,7 +80,7 @@ FLOW = """(async () => {@HELPERS@
   search.enter = [await key("Enter"), look(), Boolean(list())];
   await type("");
   form().querySelector(".composer-recall").click();
-  await sleep(200);
+  await rest();
   const clock = {opened: rows(), box: list() ? [list().getBoundingClientRect().left >= 0, list().getBoundingClientRect().right <= innerWidth + 1] : null};
   clock.escape = [await key("Escape"), Boolean(list())];
   await type("");
@@ -94,11 +95,12 @@ FLOW = """(async () => {@HELPERS@
     const item = await until(() => all(".ctx-menu .ctx-item").find((node) => text(node.querySelector(".ctx-label")) === "Use again"), 4000);
     if (item) {
       item.click();
-      await sleep(400);
+      await need("the composer of the Radio tab", form);
+      await rest();
     }
     again = {offered: Boolean(item), filled: form() ? look() : null};
   }
-  await sleep(600);
+  await rest();
   return {first, gate, arrows, search, clock, again, posted, wide: document.documentElement.scrollWidth > innerWidth + 1, violations: window.e2eViolations || null};
 })()"""
 
@@ -132,7 +134,7 @@ class TestRadioHistory(base.OrchestratorE2ECase):
         self.beside(relay)
 
     def steps(self) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"{self.local}?{width}-history#radio", "wait": 1200, "probe": probe(width), "shot": self.shot(f"{width}-radio-history")} for width, height in WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.local}?{width}-history#radio", "probe": probe(width), "shot": self.shot(f"{width}-radio-history")} for width, height in WIDTHS]
 
     def test_chromium_recalls_sent_messages_by_arrows_ctrl_r_the_clock_and_use_again_without_sending(self):
         data = self.drive(self.steps(), self.authenticator(), init=w4.GUARD)

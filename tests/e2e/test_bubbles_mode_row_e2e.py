@@ -32,10 +32,7 @@ PROBE = """(async () => {@HELPERS@
   const flip = async (button, want) => {
     button.click();
     await until(() => toggle.getAttribute("aria-pressed") === want && header.getAttribute("aria-pressed") === want, 8000);
-    const end = Date.now() + 8000;
-    while (Date.now() < end && String(await stored()) !== want) {
-      await sleep(200);
-    }
+    await e2eWaits.until(async () => String(await stored()) === want, 8000);
     return look();
   };
   const divider = row.querySelector(".mode-divider");
@@ -72,7 +69,7 @@ class TestBubblesModeRow(HubCase):
         for width, height in base.WIDTHS:
             with self.subTest(width=width):
                 probe = PROBE.replace("@HELPERS@", base.HELPERS)
-                data = self.drive([{"width": width, "height": height, "url": f"http://{self.host}/?{width}#stream", "wait": 1200, "probe": probe, "shot": str(OUT / f"chromium-{width}-bubbles-row.png")}], authenticator)
+                data = self.drive([{"width": width, "height": height, "url": f"http://{self.host}/?{width}#stream", "probe": probe, "shot": str(OUT / f"chromium-{width}-bubbles-row.png")}], authenticator)
                 (OUT / f"chromium-{width}-bubbles-row.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual(data["errors"], [])
                 found = data["results"][0]

@@ -28,7 +28,7 @@ GAUGES = """(async () => {@HELPERS@@DESIGN@
   if (!(await until(() => ids.every((id) => value(id) && value(id) !== "–"), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   const gauges = Object.fromEntries(ids.map((id) => {
     const node = document.querySelector(`#main .mach-gauge[data-gauge="${id}"]`);
     const tip = node.getAttribute("data-tip") || "";
@@ -42,20 +42,11 @@ TOGGLE = """(async () => {@HELPERS@@DESIGN@
   const chip = () => document.querySelector('#main .res-hardware .legend-chip[data-chip="@LINE@"]');
   const drawn = (id) => Boolean(document.querySelector(`#main svg.res-chart[data-chart="hardware"] path.res-line[data-id="${id}"]`));
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).resources.hidden;
-  const storedUntil = async (test, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (test(await stored())) {
-        return true;
-      }
-      await sleep(200);
-    }
-    return false;
-  };
+  const storedUntil = async (test, ms) => Boolean(await e2eWaits.until(async () => test(await stored()), ms));
   if (!(await until(() => chip() && document.querySelector('#main svg.res-chart[data-chart="hardware"]'), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const seen = () => ({pressed: chip().getAttribute("aria-pressed"), line: drawn("@LINE@"), kept: @KEPT@.map(drawn)});
   const before = seen();
   const chips = all("#main .res-hardware .legend-chip.k-machine").map((node) => lineCount(node));
@@ -67,7 +58,7 @@ TOGGLE = """(async () => {@HELPERS@@DESIGN@
   chip().click();
   const saved = await storedUntil((hidden) => hidden.includes("@LINE@") === hide, 4000);
   const redrawn = Boolean(await until(() => drawn("@LINE@") !== hide, 4000));
-  await sleep(400);
+  await rest();
   return {before, chips, wide: fits.wide, saved, redrawn, after: seen(), violations: window.e2eViolations || null};
 })()"""
 
@@ -96,13 +87,13 @@ class TestClockThroughput(HubCase):
         self.base = f"http://{self.host}/"
 
     def gauges(self, driver: str, binary: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-gauges#resources/machine", "wait": 1500, "probe": probe(GAUGES, False), "shot": str(OUT / f"{Path(driver).stem}-{width}-machine.png")}
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-gauges#resources/machine", "probe": probe(GAUGES, False), "shot": str(OUT / f"{Path(driver).stem}-{width}-machine.png")}
                  for width, height in design.WIDTHS]
         return self.drive(steps, None, driver, binary, init=w4.GUARD)["results"]
 
     def toggles(self, driver: str, binary: str) -> list[dict]:
         width, height = design.WIDTHS[0]
-        step = {"width": width, "height": height, "wait": 1500}
+        step = {"width": width, "height": height}
         steps = [{**step, "url": f"{self.base}?{width}-{name}#resources/overview", "probe": probe(TOGGLE, flip), "shot": str(OUT / f"{Path(driver).stem}-{width}-{name}.png")}
                  for name, flip in (("hide", True), ("reload-show", True), ("reload", False))]
         return self.drive(steps, None, driver, binary, init=w4.GUARD)["results"]

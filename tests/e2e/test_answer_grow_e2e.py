@@ -48,7 +48,7 @@ LOAD = """(async () => {@HELPERS@
   const line = Object.assign(document.createElement("input"), {className: "field", type: "text"});
   area.before(line);
   area.hidden = true;
-  await sleep(50);
+  await rest();
   const today = {field: height(line), frame: height(frame)};
   line.remove();
   area.hidden = false;
@@ -56,7 +56,7 @@ LOAD = """(async () => {@HELPERS@
   return {grown, today};
 })()"""
 LOOK = """(async () => {@HELPERS@
-  await sleep(150);
+  await rest();
   const area = document.activeElement;
   if (!area || area.tagName !== "TEXTAREA" || !("grow" in area.dataset)) {
     return {error: "the Other field lost the focus", tag: area ? area.tagName : null};
@@ -100,9 +100,9 @@ class TestAnswerGrow(HubCase):
     def steps(self) -> list[dict]:
         found = []
         for width, height in WIDTHS:
-            at = {"width": width, "height": height, "url": None, "wait": 0}
+            at = {"width": width, "height": height, "url": None}
             found += [
-                {**at, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "wait": 1500, "probe": probe(LOAD), "shot": str(OUT / f"chromium-{width}-grow-empty.png")},
+                {**at, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "probe": probe(LOAD), "shot": str(OUT / f"chromium-{width}-grow-empty.png")},
                 {**at, "type": LONG, "probe": probe(LOOK), "shot": str(OUT / f"chromium-{width}-grow-long.png")},
                 {**at, "keys": ["Enter"], "probe": probe(LOOK), "shot": None},
                 {**at, "type": TWENTY, "probe": probe(LOOK), "shot": str(OUT / f"chromium-{width}-grow-capped.png")},

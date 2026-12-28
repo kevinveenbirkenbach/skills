@@ -26,10 +26,12 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   key("d");
-  const handed = await until(() => document.querySelector('#main .match-card[data-card="review:@REVIEW@"] .match-stamp'), 20000);
-  await sleep(500);
+  const stamp = () => document.querySelector('#main .match-card[data-card="review:@REVIEW@"] .match-stamp');
+  await e2eWaits.until(stamp, 20000);
+  await rest();
+  const handed = stamp();
   const fits = Boolean(handed) && handed.getBoundingClientRect().width <= handed.closest(".match-card").getBoundingClientRect().width;
   return {stamp: handed ? [handed.dataset.stamp, text(handed)] : null, fits, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -56,7 +58,7 @@ class TestRowHandover(HubCase):
                 arguments = {**self.arguments(f"feat: handed {width}", "", self.page(f"handed-{width}.html", "<!doctype html><title>p</title>")), "agent": "Skills", "row": row, "diff": SHIPPED}
                 result = self.tool("review_request", arguments)
                 self.assertFalse(result["isError"], result)
-                step = {"width": width, "height": height, "url": f"{self.base}?{width}-handover#tasks/match", "wait": 1500,
+                step = {"width": width, "height": height, "url": f"{self.base}?{width}-handover#tasks/match",
                         "probe": deck.probe(PROBE, review=result["structuredContent"]["id"]), "shot": str(OUT / f"chromium-{width}-handover.png")}
                 with mock.patch.object(batches, "UNDO", 0.3):
                     found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]

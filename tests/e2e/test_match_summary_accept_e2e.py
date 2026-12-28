@@ -28,12 +28,12 @@ WALK = """(async () => {@HELPERS@@CARD@@STEPS@
     const id = card().dataset.card;
     key("q");
     await until(() => card() && card().dataset.card !== id, 3000);
-    await sleep(200);
+    await rest();
   }
   if (card().dataset.card !== "@COMMIT@") {
     return {error: "Q never brought the commit card"};
   }
-  await sleep(600);
+  await rest();
   const shifted = (name) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, shiftKey: true, bubbles: true, cancelable: true}));
   const accept = () => document.querySelector("#main .match-stack .match-actions .match-accept");
   const look = () => ({summary: card().dataset.summary || null, front: card().dataset.card, disabled: accept().disabled, seen: accept().dataset.seen || null,
@@ -41,15 +41,15 @@ WALK = """(async () => {@HELPERS@@CARD@@STEPS@
   document.activeElement.blur();
   key("e");
   await until(() => card() && card().dataset.focus === "true", 3000);
-  await sleep(700);
+  await rest();
   const files = all(".match-focus-stream > .match-file", card()).length;
   for (let step = 0; step < files; step += 1) {
     key("@WALK@");
-    if (@GAP@) {
-      await sleep(@GAP@);
+    if (@PACED@) {
+      await rest();
     }
   }
-  await sleep(900);
+  await rest();
   const found = {files, summary: look()};
   @AFTER@
   return found;
@@ -58,13 +58,13 @@ SPACE = """key(" ");
   await until(() => card() && card().dataset.card !== "@COMMIT@", 3000);
   found.space = {front: card() ? card().dataset.card : null, focus: document.querySelector("#main .match-stack").dataset.focus};"""
 TABS = """key("Tab");
-  await sleep(500);
+  await rest();
   found.tab = look();
   shifted("Tab");
-  await sleep(500);
+  await rest();
   found.untab = look();
   key("Tab");
-  await sleep(500);
+  await rest();
   found.again = look();
   key("Tab");
   await until(() => card() && card().dataset.card !== "@COMMIT@", 3000);
@@ -73,19 +73,19 @@ TABS = """key("Tab");
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchSummaryAccept(deck.ReleaseDeck):
-    def walk(self, name: str, walk: str, gap: int, after: str) -> dict:
+    def walk(self, name: str, walk: str, paced: bool, after: str) -> dict:
         """Args:
             name: the shot and json name.
             walk: the key that turns each file page, d to judge it fine or s to step on without a verdict.
-            gap: milliseconds between two presses, 0 for every press in one task, before any frame.
+            paced: whether the page rests between two presses, else every press comes in one task, before any frame.
             after: the script run on the summary page.
 
         Returns:
             What WALK found.
         """
         OUT.mkdir(parents=True, exist_ok=True)
-        script = WALK.replace("@WALK@", walk).replace("@GAP@", str(gap)).replace("@AFTER@", after)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{name}.png"), "probe": deck.probe(script, commit=f"review:{self.commit}")}
+        script = WALK.replace("@WALK@", walk).replace("@PACED@", json.dumps(paced)).replace("@AFTER@", after)
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "shot": str(OUT / f"chromium-{name}.png"), "probe": deck.probe(script, commit=f"review:{self.commit}")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=deck.INIT)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -95,13 +95,13 @@ class TestMatchSummaryAccept(deck.ReleaseDeck):
         return found
 
     def test_chromium_space_on_the_summary_accepts_after_d_presses_faster_than_a_frame_without_the_card_view(self):
-        found = self.walk("space-fast", "d", 0, SPACE)
+        found = self.walk("space-fast", "d", False, SPACE)
         commit = f"review:{self.commit}"
         self.assertEqual(found["summary"], {"summary": "true", "front": commit, "disabled": False, "seen": "all", "ready": False, "verdicts": ["fine"] * found["files"]}, found)
         self.assertNotEqual(found["space"]["front"], commit, found)
 
     def test_chromium_on_the_summary_tab_releases_the_read_files_shift_tab_takes_it_back_and_tab_again_accepts(self):
-        found = self.walk("tab-tab", "s", 400, TABS)
+        found = self.walk("tab-tab", "s", True, TABS)
         commit = f"review:{self.commit}"
         files = found["files"]
         unready = {"summary": "true", "front": commit, "disabled": False, "seen": "all", "ready": False, "verdicts": ["open"] * files}

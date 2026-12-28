@@ -11,11 +11,13 @@ import sys
 import tempfile
 import threading
 import time
+import traceback
 import unittest
 from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
+from _hub_files_support import HubFiles
 from fixture_rules import rules_dir
 from hub_engines import write_engines
 from hub_support import (
@@ -34,7 +36,6 @@ from hub_support import (
     FakeScripts,
     Key,
     Redirects,
-    files_read,
     hostkey,
     key,
     offline_redirects,
@@ -42,7 +43,7 @@ from hub_support import (
     server,
     signing,
 )
-from kvb_orchestrator import batches, callers, engines, register
+from kvb_orchestrator import batches, callers, engines
 from kvb_orchestrator.handler import SETTINGS_ROUTE, SETTINGS_SIGN_ROUTE
 from kvb_orchestrator.settings import Settings
 from stubs import stub
@@ -52,7 +53,7 @@ CALLER = "Skills"
 STATIC_TAG = re.compile(r'<(?:link rel="stylesheet"|script) nonce="[^"]+" (?:href|src)="/static/([^"]+)"')
 
 
-class HubCase(unittest.TestCase):
+class HubCase(HubFiles, unittest.TestCase):
     real_undo = False
 
     def setUp(self):
@@ -63,6 +64,27 @@ class HubCase(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         base = Path(tmp.name)
+        self.prepare_folders(base)
+        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay), mock.patch("kvb_orchestrator.council.CLAIMS_TTL", 0)):
+            patch.start()
+            self.addCleanup(patch.stop)
+        self.ids = itertools.count(1)
+        self.scripts = FakeScripts()
+        self.engines = write_engines(base)
+        httpd = self.open_server()
+        self.mcp_signers: dict[str, object] = {}
+        self.httpd = httpd
+        self.origin = signing.origin_of(self.port)
+        thread = threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True)
+        thread.start()
+        self.addCleanup(self.join_answers, threading.enumerate())
+        self.addCleanup(httpd.server_close)
+        self.addCleanup(thread.join, 10)
+        self.addCleanup(httpd.shutdown)
+        self.addCleanup(self.stop_batches)
+        self.host = f"127.0.0.1:{self.port}"
+
+    def prepare_folders(self, base: Path) -> None:
         self.council = base / "council"
         self.pages = base / "pages"
         self.state = base / "state"
@@ -80,25 +102,28 @@ class HubCase(unittest.TestCase):
             path.mkdir()
         self.masking = rules_dir(base / "masking")
         stub(LOGIN_SHELL_STUB, self.shell)
-        for patch in (mock.patch.object(server.Handler, "log_message"), mock.patch.object(approval, "APPROVERS_ROOT", self.approvers.parent), mock.patch.object(approval, "REPLAY_ROOT", self.replay), mock.patch("kvb_orchestrator.council.CLAIMS_TTL", 0)):
-            patch.start()
-            self.addCleanup(patch.stop)
-        self.ids = itertools.count(1)
-        self.scripts = FakeScripts()
-        self.engines = write_engines(base)
+
+    def open_server(self) -> server.HubServer:
+        """Returns:
+            A server that listens on self.port and answers nothing yet, its hub over the folders prepare_folders() laid out.
+        """
         httpd = server.HubServer(("127.0.0.1", 0), server.Handler)
         self.port = httpd.server_address[1]
         httpd.hub = self.new_hub()
-        self.mcp_signers: dict[str, object] = {}
-        self.httpd = httpd
-        self.origin = signing.origin_of(self.port)
-        thread = threading.Thread(target=httpd.serve_forever, args=(0.01,), daemon=True)
-        thread.start()
-        self.addCleanup(httpd.server_close)
-        self.addCleanup(thread.join, 10)
-        self.addCleanup(httpd.shutdown)
-        self.addCleanup(self.stop_batches)
-        self.host = f"127.0.0.1:{self.port}"
+        return httpd
+
+    @staticmethod
+    def join_answers(before: list[threading.Thread]) -> None:
+        """Args:
+            before: the threads that ran before the hub answered its first request. Every other one that still answers is
+                waited for: server_close() leaves the daemon threads of the answers it already took running, and one that
+                still writes fills the folder again while the clean-up removes it.
+        """
+        for answer in threading.enumerate():
+            if answer not in before and "process_request_thread" in answer.name:
+                answer.join(10)
+                if answer.is_alive():
+                    print(f"still answering after 10 s: {answer.name}; see what keeps its request open", file=sys.stderr)
 
     def new_hub(self) -> object:
         hub = server.open_hub(
@@ -366,7 +391,7 @@ class HubCase(unittest.TestCase):
             if check():
                 return
             time.sleep(0.05)
-        self.fail("the condition did not settle")
+        self.fail(f"10 s went by without: {traceback.extract_stack(limit=2)[0].line}")
 
     def drained(self) -> None:
         self.settle(lambda: not self.httpd.hub.batches.batches)
@@ -429,73 +454,6 @@ class HubCase(unittest.TestCase):
         self.assertEqual(headers["content-type"], "application/json")
         return json.loads(body)
 
-    def write_council(self, files: dict[str, object]) -> None:
-        for name, content in files.items():
-            path = self.council / name
-            path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(content if isinstance(content, str) else json.dumps(content), encoding="utf-8")
-        if register.REGISTER in files:
-            files_read(self)
-
-    def write_tree(self) -> Path:
-        return self.write_fixture("branch-tree.json")
-
-    def write_fixture(self, fixture: str) -> Path:
-        """Args:
-            fixture: the tree file under tests/ to write, @ROOT@ replaced.
-        """
-        root = self.outside / "scan"
-        self.tree_file.write_text((Path(__file__).parent / fixture).read_text(encoding="utf-8").replace("@ROOT@", str(root)), encoding="utf-8")
-        self.write_local_plan(json.loads(self.tree_file.read_text(encoding="utf-8")), {})
-        return root
-
-    def write_local_plan(self, tree: dict, local: dict[str, dict]) -> None:
-        """Args:
-            tree: a tree file's data; each branch becomes the item `pkgmgr
-                branch cleanup --local --json` plans for it as gc.py
-                _local_actions does: a merged-clean local branch without
-                worktree merged by ancestry gets exactly local-branch, any
-                other merged-clean one the skip pkgmgr gives a tip that is no
-                ancestor of the default branch.
-            local: branch -> fields that replace the modelled ones, for a
-                local tip that is an ancestor while the tree's merged_by,
-                which covers every tip, is not.
-        """
-        repos = []
-        for entry in tree["repos"]:
-            default = f"refs/remotes/origin/{entry.get('default')}"
-            items = []
-            for item in entry["items"]:
-                if not item["branch"]:
-                    continue
-                candidate = item["state"] == "merged-clean" and bool(item["local_sha"]) and not item["worktree"]
-                ancestry = candidate and item["merged_by"] == "ancestor"
-                planned = {
-                    "branch": item["branch"], "worktree": item["worktree"], "head": item["head"], "local_sha": item["local_sha"], "remotes": item["remotes"], "upstream": item["upstream"], "state": item["state"],
-                    "merged_by": item["merged_by"], "merged_into": default if item["state"] == "merged-clean" else None,
-                    "skip": f"merged by {item['merged_by']}, tip is no ancestor of {default}" if candidate and not ancestry else None,
-                    "actions": ["local-branch"] if ancestry else [], "result": None,
-                }
-                items.append({**planned, **local.get(item["branch"], {})})
-            repos.append({"repo": entry["path"], "default": default, "merged_into": [], "warnings": [], "items": items})
-        self.tree_file.with_name("local-plan.json").write_text(json.dumps({"repos": repos}), encoding="utf-8")
-
-    def jsonl(self, rows: list[dict]) -> str:
-        return "".join(json.dumps(row) + "\n" for row in rows)
-
-    def host_cpu(self, cpu: float | None, age: float) -> None:
-        """Args:
-            cpu: the host CPU percent of the newest W4 sample, None unknown.
-            age: how many seconds before now the sampler wrote it.
-        """
-        folder = self.kept / "resources"
-        folder.mkdir(exist_ok=True)
-        now = time.time()
-        rows = [{"t": now - age - 60, "cpu": 5.0, "ram": 20.0}, {"t": now - age, "cpu": cpu, "ram": 20.0}]
-        written = folder / f".samples-{threading.get_ident()}.jsonl"
-        written.write_text(self.jsonl(rows), encoding="utf-8")
-        os.replace(written, folder / "samples.jsonl")
-
     def hand_out(self, voice: str) -> None:
         """Args:
             voice: an installed voice the hub then hands out to a speaker, so
@@ -530,6 +488,3 @@ class HubCase(unittest.TestCase):
         status, _, body = self.get(f"/api/asks/{ask_id}?wait={wait}")
         self.assertEqual(status, 200, body)
         return json.loads(body)["status"]
-
-    def claim(self, session: str, name: str) -> None:
-        self.write_council({f"work/{session}/claim.json": {"office": f"work/{session}", "session": session, "runtime": "claude", "name": name, "since": "2026-11-05T08:00:00+00:00", "beat": time.time(), "work": "x"}})

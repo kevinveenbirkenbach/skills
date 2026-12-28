@@ -32,8 +32,7 @@ KIT = """
     field.value = value;
     field.setSelectionRange(value.length, value.length);
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await until(() => shown().length, 2500);
-    await sleep(150);
+    await rest();
     return shown();
   };
   const key = (field, name) => field.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
@@ -42,12 +41,12 @@ KIT = """
     const box = document.querySelector(".slash-list");
     const inside = box ? box.getBoundingClientRect().right <= innerWidth + 1 && box.getBoundingClientRect().left >= -1 : null;
     key(field, "Enter");
-    await sleep(150);
+    await rest();
     const picked = field.value;
     const word = await type(field, "a/b");
     const kept = await type(field, "keep /kvb");
     key(field, "Escape");
-    await sleep(150);
+    await rest();
     return {listed, inside, picked, word, kept: kept.length > 0, closed: !document.querySelector(".slash-list"), text: field.value};
   };
 """
@@ -80,7 +79,7 @@ INJECTED = """(async () => {@HELPERS@@KIT@
   const field = document.createElement("textarea");
   field.dataset.skills = "";
   document.getElementById("main").append(field);
-  await sleep(200);
+  await need("the slash list bound to the new field", () => field.getAttribute("aria-autocomplete") === "list");
   const result = await flow(field, "kvb-org-r");
   field.remove();
   return result;
@@ -110,8 +109,8 @@ class TestSlashSkills(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-composer#radio", "wait": 1200, "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
-                {**at, "url": f"{self.base}?{width}-feedback#tasks/match", "wait": 1500, "probe": probe(FEEDBACK), "shot": f"{shot}-feedback.png"},
+                {**at, "url": f"{self.base}?{width}-composer#radio", "probe": probe(COMPOSER), "shot": f"{shot}-composer.png"},
+                {**at, "url": f"{self.base}?{width}-feedback#tasks/match", "probe": probe(FEEDBACK), "shot": f"{shot}-feedback.png"},
                 {**at, "url": None, "wait": 0, "probe": probe(INJECTED), "shot": None},
             ]
         return steps

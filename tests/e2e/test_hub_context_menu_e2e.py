@@ -66,9 +66,9 @@ MOUSE = """(async () => {@HELPERS@@MENU@
     return {error: text(document.getElementById("main"))};
   }
   row.scrollIntoView({block: "center"});
-  await sleep(300);
-  const clicked = rightClick(row.querySelector("code.task-id"));
-  await sleep(200);
+  await rest();
+  const clicked = rightClick(rowOf().querySelector("code.task-id"));
+  await rest();
   return {...clicked, ...menuState()};
 })()"""
 FILTER = """(async () => {@HELPERS@@MENU@
@@ -76,16 +76,16 @@ FILTER = """(async () => {@HELPERS@@MENU@
   for (const word of ["c", "o", "p"]) {
     key(word);
   }
-  await sleep(100);
+  await rest();
   const menu = shownMenu();
   const filtered = {rows: all(".ctx-item", menu).map(labelOf), line: text(menu.querySelector(".ctx-filter")), focused: labelOf(document.activeElement.closest(".ctx-item"))};
   for (const word of ["Backspace", "Backspace", "Backspace"]) {
     key(word);
   }
-  await sleep(100);
+  await rest();
   const restored = menuState().groups.length === before && !shownMenu().querySelector(".ctx-filter");
   key("Escape");
-  await sleep(100);
+  await rest();
   return {filtered, restored, closed: !shownMenu()};
 })()"""
 KEYED = """(async () => {@HELPERS@@MENU@
@@ -95,26 +95,26 @@ KEYED = """(async () => {@HELPERS@@MENU@
     return {error: text(document.getElementById("main"))};
   }
   card.scrollIntoView({block: "center"});
-  await sleep(300);
-  card.focus();
-  const anchor = card.getBoundingClientRect();
+  await rest();
+  cardOf().focus();
+  const anchor = cardOf().getBoundingClientRect();
   const prevented = !key("ContextMenu");
-  await sleep(200);
+  await rest();
   const opened = menuState();
   key("Enter");
   const sheet = await until(() => all('#sheet:not([hidden]) [role="dialog"]').find((node) => node.getAttribute("aria-label") === "work/feature"), 4000);
-  await sleep(200);
+  await rest();
   return {prevented, at: [Math.round(anchor.left), Math.round(anchor.bottom)], ...opened, ran: {closed: !shownMenu(), sheet: Boolean(sheet)}};
 })()"""
 RECENT = """(async () => {@HELPERS@@MENU@
   document.querySelector('#sheet:not([hidden]) .sheet-head button[aria-label="Close"]').click();
-  await sleep(150);
+  await rest();
   cardOf().focus();
   const prevented = !key("F10", {shiftKey: true});
-  await sleep(150);
+  await rest();
   const opened = menuState();
   key("Escape");
-  await sleep(100);
+  await rest();
   return {prevented, groups: opened.groups, focused: opened.focused, back: document.activeElement === cardOf()};
 })()"""
 MATCH = """(async () => {@HELPERS@@MENU@
@@ -124,7 +124,7 @@ MATCH = """(async () => {@HELPERS@@MENU@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const clicked = rightClick(card);
-  await sleep(200);
+  await rest();
   const opened = menuState();
   key("Escape");
   return {...clicked, ...opened};
@@ -136,7 +136,7 @@ AGENT = """(async () => {@HELPERS@@MENU@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   const clicked = rightClick(face);
-  await sleep(200);
+  await rest();
   const opened = menuState();
   key("Escape");
   return {...clicked, ...opened};
@@ -159,12 +159,12 @@ class TestHubContextMenu(base.OrchestratorE2ECase):
         for width, height in base.WIDTHS:
             shot = str(OUT / f"{browser}-{width}-context")
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}-mouse#tasks/list", "wait": 1500, "probe": probe(MOUSE), "shot": f"{shot}-mouse.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-mouse#tasks/list", "probe": probe(MOUSE), "shot": f"{shot}-mouse.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FILTER), "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-keyed#tasks/board", "wait": 1500, "probe": probe(KEYED), "shot": f"{shot}-task-sheet.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-keyed#tasks/board", "probe": probe(KEYED), "shot": f"{shot}-task-sheet.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RECENT), "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "wait": 1500, "probe": probe(MATCH), "shot": f"{shot}-match.png"},
-                {"width": width, "height": height, "url": f"{local}?{width}-agent#agents", "wait": 1500, "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "probe": probe(MATCH), "shot": f"{shot}-match.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-agent#agents", "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
             ]
         return steps
 

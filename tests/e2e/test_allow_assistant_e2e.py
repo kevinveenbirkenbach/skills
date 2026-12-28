@@ -43,7 +43,7 @@ PROBE = """(async () => {@HELPERS@
     reply: text(panel.querySelector(".allow-suggestion-reason")), tokens: panel.title, shown: text(panel)};
   apply().click();
   await until(() => document.querySelectorAll("#sheet .allow-chip")[2].dataset.class === "sha", 3000);
-  await sleep(600);
+  await rest();
   found.chip = document.querySelectorAll("#sheet .allow-chip")[2].dataset.class;
   found.sentence = text(document.querySelector("#sheet .allow-sentence-line"));
   found.sign = Boolean(document.querySelector("#sheet [data-sign]"));
@@ -78,7 +78,7 @@ class TestAllowAssistant(HubCase):
         worker = threading.Thread(target=self.fake_runner, args=(stop,), daemon=True)
         worker.start()
         self.addCleanup(stop.set)
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?assist#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-allow-assistant.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?assist#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-allow-assistant.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-allow-assistant.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

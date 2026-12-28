@@ -48,8 +48,8 @@ class TestHubBoard(base.OrchestratorE2ECase):
         """
         authenticator = self.authenticator()
         probe = NIGHT_MENU.replace("@SIGNS@", "true" if signs else "false")
-        looks = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#agents/orbit", "wait": 1200, "probe": NIGHT_LOOK, "shot": str(OUT / f"{browser}-{width}-night-menu-tooltips.png")} for width, height in WIDTHS]
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#agents/orbit", "wait": 1200, "probe": probe, "shot": str(OUT / f"{browser}-1366-night-menu.png")}
+        looks = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#agents/orbit", "probe": NIGHT_LOOK, "shot": str(OUT / f"{browser}-{width}-night-menu-tooltips.png")} for width, height in WIDTHS]
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#agents/orbit", "probe": probe, "shot": str(OUT / f"{browser}-1366-night-menu.png")}
         data = self.drive([*looks, step], authenticator if signs else None, driver, binary)
         (OUT / f"{browser}-night-menu.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -92,7 +92,7 @@ class TestHubBoard(base.OrchestratorE2ECase):
         """
         self.write_council({"night.json": {"parts": {"s2": "drain"}}})
         probe = NIGHT_PICK.replace("@SIGNS@", "true" if signs else "false")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#agents/orbit", "wait": 1200, "probe": probe, "shot": str(OUT / f"{browser}-{width}-night-picks.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#agents/orbit", "probe": probe, "shot": str(OUT / f"{browser}-{width}-night-picks.png")} for width, height in WIDTHS]
         data = self.drive(steps, self.authenticator() if signs else None, driver, binary)
         (OUT / f"{browser}-night-picks.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -141,7 +141,7 @@ class TestHubBoard(base.OrchestratorE2ECase):
         self.beside(lambda: any(jobs.iterdir()) and host.cycle(jobs, results, runner))
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#artifacts/tree", "wait": 1200, "probe": OPEN_DELETE, "shot": self.shot("1366-delete-dry-run")},
+            {"width": 1366, "height": 768, "url": f"{local}#artifacts/tree", "probe": OPEN_DELETE, "shot": self.shot("1366-delete-dry-run")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": CONFIRM, "shot": self.shot("1366-delete-result")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": AFTER, "shot": self.shot("1366-delete-tree-after")},
         ]
@@ -185,8 +185,8 @@ class TestHubBoard(base.OrchestratorE2ECase):
         demo = f"{self.root}/repos/github.com/me/demo"
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#artifacts/tree", "wait": 1200, "probe": KEPT_TREE, "shot": self.shot("1366-kept-tree")},
-            {"width": 1366, "height": 768, "url": f"{local}?kept#artifacts/orbit", "wait": 1200, "probe": KEPT_POPUP.replace("@REPO@", json.dumps(demo)), "shot": self.shot("1366-kept-popup")},
+            {"width": 1366, "height": 768, "url": f"{local}#artifacts/tree", "probe": KEPT_TREE, "shot": self.shot("1366-kept-tree")},
+            {"width": 1366, "height": 768, "url": f"{local}?kept#artifacts/orbit", "probe": KEPT_POPUP.replace("@REPO@", json.dumps(demo)), "shot": self.shot("1366-kept-popup")},
         ]
         data = self.drive(steps, None)
         (OUT / "chromium-kept.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -219,7 +219,7 @@ class TestHubBoard(base.OrchestratorE2ECase):
         authenticator = {"credentialId": base64.b64encode(signer.raw_id).decode(), "privateKey": private, "rpId": "localhost"}
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#agents/hierarchy", "wait": 1200, "probe": ORG_OPEN, "shot": self.shot("1366-hierarchy-open")},
+            {"width": 1366, "height": 768, "url": f"{local}#agents/hierarchy", "probe": ORG_OPEN, "shot": self.shot("1366-hierarchy-open")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "keys": ["Enter"], "probe": ORG_FOLDED, "shot": None},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": ORDER_MOVED, "shot": self.shot("1366-hierarchy-order")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": OPEN_TAKEOVER, "shot": self.shot("1366-hierarchy-takeover")},
@@ -253,7 +253,7 @@ class TestHubBoard(base.OrchestratorE2ECase):
         private = "".join(line for line in signer.pem.read_text(encoding="utf-8").splitlines() if not line.startswith("-----"))
         authenticator = {"credentialId": base64.b64encode(signer.raw_id).decode(), "privateKey": private, "rpId": "localhost"}
         local = f"http://localhost:{self.port}/"
-        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#tasks/list", "wait": 1200, "probe": PIN, "shot": self.shot("1366-tasks-priority-signed")}], authenticator)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#tasks/list", "probe": PIN, "shot": self.shot("1366-tasks-priority-signed")}], authenticator)
         (OUT / "chromium-task-priority.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         pinned = data["results"][0]

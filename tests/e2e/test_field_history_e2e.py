@@ -35,7 +35,7 @@ SHEET = """(async () => {@HELPERS@
   field().value = "rebase onto main first";
   field().dispatchEvent(new Event("input", {bubbles: true}));
   sheet().querySelector(".match-feedback-reject").click();
-  await sleep(700);
+  await rest();
   document.activeElement.blur();
   key(document.body, "a");
   await until(field, 3000);
@@ -95,8 +95,8 @@ class TestFieldHistory(HubCase):
             with self.subTest(width=width):
                 url = f"http://localhost:{self.port}/?history{width}"
                 steps = [
-                    {"width": width, "height": height, "url": f"{url}#tasks/match", "wait": 1500, "probe": SHEET.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-sheet-{width}.png")},
-                    {"width": width, "height": height, "url": f"{url}#stream", "wait": 1500, "probe": LINE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-line-{width}.png")},
+                    {"width": width, "height": height, "url": f"{url}#tasks/match", "probe": SHEET.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-sheet-{width}.png")},
+                    {"width": width, "height": height, "url": f"{url}#stream", "probe": LINE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-line-{width}.png")},
                 ]
                 data = self.drive(steps, None)
                 (OUT / f"chromium-history-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

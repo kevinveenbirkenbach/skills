@@ -24,12 +24,12 @@ RAIL = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await until(() => card() && toggle(), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   await shiftF();
   await until(() => toggle() && toggle().dataset.mode === "wide", 4000);
   await shiftF();
   await until(() => full() === "true" && rail(".match-deck-strip"), 4000);
-  await sleep(400);
+  await rest();
   let decided = 0;
   for (let step = 0; step < @DECIDE@; step += 1) {
     const id = front();
@@ -38,9 +38,8 @@ RAIL = """(async () => {@HELPERS@@CARD@@SIDE@
       break;
     }
     decided += 1;
-    await sleep(200);
+    await rest();
   }
-  await sleep(800);
   const railStrip = rail(".match-deck-strip");
   const railNow = railStrip.querySelector('.match-deck-token[aria-current="true"]');
   const railInside = () => box(railNow).top >= box(railStrip).top - 1 && box(railNow).bottom <= box(railStrip).bottom + 1;
@@ -93,7 +92,6 @@ class TestMatchFullRail(HubCase):
             "width": width,
             "height": height,
             "url": f"{self.base}?{width}-rail#tasks/match",
-            "wait": 1500,
             "probe": full_size.probe(RAIL, DECIDE=str(DECIDE)),
             "shot": str(OUT / f"chromium-{width}-rail.png"),
         }

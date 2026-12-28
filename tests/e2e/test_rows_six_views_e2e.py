@@ -24,7 +24,7 @@ LOOK = """(async () => {@HELPERS@@ROWS@
     if (!(await rowView(view))) {
       return {error: `no view ${view}`};
     }
-    await sleep(700);
+    await rest();
     await rewound(footPager);
     found[view] = {...boxEdges(), frame: rowsBox().dataset.frame, pressed: all("#page-tools .row-switch [aria-pressed=true]").map((node) => node.dataset.view), stops: all("#main [data-stop]").length};
     if (@KEYS@) {
@@ -47,7 +47,7 @@ class TestRowsSixViews(base.OrchestratorE2ECase):
     def looked(self, name: str, sizes: tuple[tuple[int, int], ...], keys: bool) -> list[tuple[int, int, dict]]:
         route, _ = rows.PAGES[name]
         probe = LOOK.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@VIEWS@", json.dumps(rows.VIEWS)).replace("@KEYS@", json.dumps(keys))
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?six{width}{route}", "wait": 1500, "probe": probe, "shot": self.shot(f"{width}-rows-six-{name}")} for width, height in sizes]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?six{width}{route}", "probe": probe, "shot": self.shot(f"{width}-rows-six-{name}")} for width, height in sizes]
         data = self.drive(steps, None)
         (base.OUT / f"chromium-rows-six-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [], data)

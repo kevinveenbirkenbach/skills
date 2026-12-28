@@ -29,10 +29,10 @@ PROBE = """(async () => {@HELPERS@
     return {error: "no wizard"};
   }
   await until(() => document.querySelector('#sheet .allow-tab[data-tab="narrow"]'), 6000);
-  await sleep(400);
+  await rest();
   const chips = () => all("#sheet .allow-chip");
   document.querySelector("#sheet .allow-adjust").open = true;
-  await sleep(100);
+  await rest();
   const menu = (index) => {
     chips()[index].click();
     const offered = all(".allow-class", chips()[index].parentElement).map((node) => node.dataset.class);
@@ -64,7 +64,7 @@ class TestAllowChainWords(HubCase):
         self.claim("s1", "Skills")
         self.create_ask({**ASK, "command": COMMAND, "timeout": 3600})
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?chain{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-chain.png")} for width, height in ((1366, 900), (390, 844))]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?chain{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-chain.png")} for width, height in ((1366, 900), (390, 844))]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-allow-chain.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

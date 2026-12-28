@@ -105,7 +105,7 @@
    * @param {Object} job its row of state.queue_jobs.
    * @param {number} waiting how many waiting cards the row holds.
    * Opens the whole job in the detail sheet (215, 248, 299): its badge, priority, the agent's face, its state, the
-   * command chip, queueSheetTune(), which repaintQueue() redraws while the sheet shows it, every row of
+   * command chip, queueAwaited() of a row that waits for GitHub (474), queueSheetTune(), which repaintQueue() redraws while the sheet shows it, every row of
    * QueueTab.details() with Kind as a link to its Controls row and its slots slider (270), the live masked tail for a
    * job with a log, and for a waiting job queueWhyHere() (249), Start now, Jump, Barrier, the batch pick and Cancel…;
    * a running job has none of them. Both end with queueAssign() (323) and the routing of the job's task
@@ -138,7 +138,7 @@
       card.command ? commandChip(card.command, "job-cmd") : null,
       tune,
       h("dl", {class: "queue-card-facts queue-sheet-facts"}, QueueTab.details(job).map(([term, value]) => [h("dt", {}, term), h("dd", {"data-term": term}, term === "Kind" ? kind : revealed(value))])),
-      tail, tail ? status : null,
+      queueAwaited(job), tail, tail ? status : null,
       waits ? queueWhyHere(job) : null,
       waits ? h("div", {class: "actions queue-actions"}, startNow(job, START_NOW), ...more, pick, queueCancel(job)) : null,
       queueAssign(card), packageRouting(card.task || "")));

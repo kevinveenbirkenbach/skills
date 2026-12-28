@@ -27,7 +27,7 @@ PRESS = """
     const was = front();
     key(name);
     await until(() => front() !== was, 3000);
-    await sleep(300);
+    await rest();
     return front();
   };
 """
@@ -41,12 +41,12 @@ WS = """(async () => {@HELPERS@@HOME_KIT@@CARD@@STEPS@@PRESS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(700);
+  await rest();
   const widen = () => (card() ? card().querySelector(".match-size") : null);
   if (@WIDEN@) {
     widen().click();
     await until(() => widen() && name(widen()) === "Size: Wide", 3000);
-    await sleep(300);
+    await rest();
   }
   const first = front();
   const after = await turn("s");
@@ -60,7 +60,7 @@ PAGES = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000)) || !(await pick("@COMMIT@"))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const scroller = () => card().querySelector(".match-body");
   const files = () => all(".match-file", card());
   const edge = () => scroller().getBoundingClientRect().top;
@@ -82,7 +82,7 @@ PAGES = """(async () => {@HELPERS@@CARD@@STEPS@
     const expected = name === "PageDown" ? below() : above();
     const was = card().dataset.card;
     key(name);
-    await sleep(900);
+    await rest();
     steps.push({name, expected, at: expected ? at(expected) : null, stayed: card().dataset.card === was});
   }
   return {files: files().map((one) => one.dataset.path), steps, verdicts: all("#main .match-verdict").length, submits: window.e2eSubmits.length};
@@ -97,12 +97,12 @@ IDLE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   slot().click();
-  await sleep(200);
+  await rest();
   const paused = slot().dataset.slot;
   const first = front();
   const after = await turn("s");
   const before = await turn("w");
-  await sleep(1000);
+  await dwell(4000, "a paused deck must not play on by itself, and a playing one turns every 3 s");
   return {paused, first, after, before, still: slot().dataset.slot, kept: front()};
 })()"""
 
@@ -119,7 +119,7 @@ class TestMatchWsKeys(deck.ReleaseDeck):
             The probe's result at 1366 px on the Match screen.
         """
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-{name}.png"), "media": media or []}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "probe": source, "shot": str(OUT / f"chromium-{name}.png"), "media": media or []}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], None, init=deck.INIT)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -180,7 +180,7 @@ class TestIdleDeckWsKeys(HubCase):
 
     def test_chromium_in_a_paused_idle_deck_s_moves_on_and_w_steps_back_without_playing(self):
         source = IDLE.replace("@PRESS@", PRESS).replace("@HELPERS@", base.HELPERS)
-        step = {"width": 1366, "height": 900, "url": f"{self.page_url}?idle-ws#tasks/match", "wait": 1500, "probe": source, "shot": str(OUT / "chromium-idle-ws.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.page_url}?idle-ws#tasks/match", "probe": source, "shot": str(OUT / "chromium-idle-ws.png")}
         data = self.drive([step], None)
         (OUT / "chromium-idle-ws.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

@@ -41,32 +41,30 @@ OPEN = """(async () => {@HELPERS@
   const button = group.querySelector(".tab-button");
   const flyout = group.querySelector(".tab-flyout");
   const point = (node, kind) => node.dispatchEvent(new PointerEvent(kind, {bubbles: !/enter|leave/.test(kind), cancelable: true, pointerId: 3, pointerType: touch ? "touch" : "mouse", isPrimary: true}));
-  const opened = new Promise((resolve) => {
-    const watch = new MutationObserver(() => {
-      if (!flyout.hidden) {
-        watch.disconnect();
-        resolve(performance.now());
-      }
-    });
-    watch.observe(flyout, {attributes: true, attributeFilter: ["hidden"]});
-    setTimeout(() => {
+  let [at, late, soon] = [null, false, false];
+  const watch = new MutationObserver(() => {
+    if (!flyout.hidden) {
       watch.disconnect();
-      resolve(null);
-    }, 2000);
+      [at, soon] = [performance.now(), !late];
+    }
   });
+  watch.observe(flyout, {attributes: true, attributeFilter: ["hidden"]});
   const before = location.hash;
   const started = performance.now();
   point(touch ? button : group, touch ? "pointerdown" : "pointerenter");
-  const at = await opened;
+  setTimeout(() => {
+    late = true;
+  }, @LIMIT@);
+  await e2eWaits.until(() => at, 2000);
   if (touch) {
     point(button, "pointerup");
     button.click();
   }
-  await sleep(300);
+  await rest();
   const edge = flyout.getBoundingClientRect();
   const buttons = all("button[data-sub-view]", flyout);
   return {
-    ms: at === null ? null : Math.round(at - started), shown: !flyout.hidden, expanded: button.getAttribute("aria-expanded"), stayed: location.hash === before,
+    ms: at === null ? null : Math.round(at - started), soon, shown: !flyout.hidden, expanded: button.getAttribute("aria-expanded"), stayed: location.hash === before,
     inside: edge.left >= 0 && edge.top >= 0 && edge.right <= innerWidth && edge.bottom <= innerHeight,
     views: buttons.map((node) => node.dataset.subView),
     unnamed: buttons.filter((node) => !node.getAttribute("aria-label") || node.getAttribute("data-tip") !== node.getAttribute("aria-label") || node.hasAttribute("title") || !node.querySelector("svg.bi") || text(node) !== "").map((node) => node.id),
@@ -80,7 +78,7 @@ PICK = """(async () => {@HELPERS@
   target.click();
   const closed = flyout.hidden;
   const shown = Boolean(await screenShown(8000));
-  await sleep(600);
+  await rest();
   const hash = location.hash;
   const hover = (kind) => group.dispatchEvent(new PointerEvent(kind, {pointerType: "mouse", isPrimary: true}));
   hover("pointerenter");
@@ -102,10 +100,10 @@ TAP = """(async () => {@HELPERS@
   const button = group.querySelector(".tab-button");
   const point = (kind) => button.dispatchEvent(new PointerEvent(kind, {bubbles: true, cancelable: true, pointerId: 4, pointerType: "touch", isPrimary: true}));
   point("pointerdown");
-  await sleep(120);
+  await dwell(120, "a finger rests on the tab, shorter than the long press: this timer always ends before the one of 500 ms");
   point("pointerup");
   button.click();
-  await sleep(900);
+  await rest();
   return {hash: location.hash, flyout: !group.querySelector(".tab-flyout").hidden};
 })()"""
 ROWS = """(async () => {@HELPERS@
@@ -169,7 +167,7 @@ DEEP = """(async () => {@HELPERS@
   };
   const settled = async (check) => {
     await until(check, 2000);
-    await Promise.race([Promise.all(flyout().getAnimations({subtree: true}).map((one) => one.finished.catch(() => null))), sleep(2000)]);
+    await rest();
   };
   const reopen = async () => {
     hover("pointerleave");
@@ -206,7 +204,7 @@ DEEP = """(async () => {@HELPERS@
 
 
 def probe(template: str, tab: str, touch: bool) -> str:
-    return template.replace("@HELPERS@", base.HELPERS).replace("@TAB@", tab).replace("@TOUCH@", "true" if touch else "false")
+    return template.replace("@HELPERS@", base.HELPERS).replace("@TAB@", tab).replace("@TOUCH@", "true" if touch else "false").replace("@LIMIT@", str(PRESS_MS[1] if touch else OPEN_MS))
 
 
 def flyout_tabs() -> list[str]:
@@ -237,7 +235,7 @@ class TestTabFlyout(HubCase):
             for index, tab in enumerate(tabs):
                 url = f"{self.page_url}?{width}-{mode}#home" if index == 0 else None
                 steps += [
-                    {"width": width, "height": height, "url": url, "wait": 1500 if url else 0, "probe": probe(OPEN, tab, touch), "shot": str(OUT / f"chromium-{width}-{mode}-{tab}-flyout.png")},
+                    {"width": width, "height": height, "url": url, "probe": probe(OPEN, tab, touch), "shot": str(OUT / f"chromium-{width}-{mode}-{tab}-flyout.png")},
                     {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PICK, tab, touch), "shot": str(OUT / f"chromium-{width}-{mode}-{tab}-picked.png")},
                 ]
             if touch:
@@ -255,10 +253,9 @@ class TestTabFlyout(HubCase):
                     self.assertGreater(len(opened["views"]), 1, opened)
                     if tab in SAMPLE_ROWS:
                         self.assertEqual(opened["views"], list(SAMPLE_ROWS[tab]), opened)
+                    self.assertTrue(opened["soon"], opened)
                     if touch:
-                        self.assertTrue(PRESS_MS[0] <= opened["ms"] <= PRESS_MS[1], opened)
-                    else:
-                        self.assertLessEqual(opened["ms"], OPEN_MS, opened)
+                        self.assertGreaterEqual(opened["ms"], PRESS_MS[0], opened)
                 with self.subTest(width=width, tab=tab, part="sub-view"):
                     self.assertEqual((picked["closed"], picked["shown"], picked["current"], picked["left"], picked["switcher"]), (True, True, "page", True, 0), picked)
                     self.assertIn(picked["hash"], ("#stream", picked["route"]) if tab == "stream" else (picked["route"],), picked)
@@ -268,7 +265,7 @@ class TestTabFlyout(HubCase):
 
     def test_chromium_walks_the_controls_rows_by_keys_down_to_a_rules_leaf_and_back_by_the_breadcrumb(self):
         source = probe(ROWS, CONTROLS, False).replace("@BRANCH@", BRANCH).replace("@RIGHTS@", str(CONTROL_ROW.index(BRANCH)))
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?rows#home", "wait": 1500, "probe": source, "shot": str(OUT / "chromium-1366-rows.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?rows#home", "probe": source, "shot": str(OUT / "chromium-1366-rows.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-253-rows.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -293,7 +290,7 @@ class TestTabFlyout(HubCase):
         self.assertEqual((look["under"], look["surface"], look["stacked"], look["words"], look["unnamed"]), (True, True, True, "", []), look)
 
     def test_chromium_walks_the_deepest_branch_by_clicks_on_rows_joined_to_the_tab_without_visible_text_and_a_crumb_returns_to_level_2(self):
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?deep#home", "wait": 1500, "probe": probe(DEEP, "", False).replace("@APART@", str(APART_PX)), "shot": str(OUT / "chromium-1366-deep.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?deep#home", "probe": probe(DEEP, "", False).replace("@APART@", str(APART_PX)), "shot": str(OUT / "chromium-1366-deep.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-292-deep.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

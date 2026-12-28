@@ -86,8 +86,9 @@ MOTION = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
     pieces: first.length, below: Math.min(...first.map((rect) => rect.top)) - bar, layerTop: Math.round(layer.getBoundingClientRect().top - bar),
     spread: (Math.max(...first.map((rect) => rect.right)) - Math.min(...first.map((rect) => rect.left))) / innerWidth,
   };
-  await sleep(Math.max(0, 4500 - (performance.now() - appeared)));
-  confetti.landed = bits().map((rect) => Math.round(rect.bottom - innerHeight));
+  const gaps = () => bits().map((rect) => Math.round(rect.bottom - innerHeight));
+  await until(() => gaps().every((gap) => Math.abs(gap) <= 2), CONFETTI_MAX);
+  confetti.landed = gaps();
   confetti.resting = Number(getComputedStyle(layer).opacity);
   await until(() => !rain(), CONFETTI_MAX);
   confetti.gone = rain() ? null : Math.round(performance.now() - appeared);

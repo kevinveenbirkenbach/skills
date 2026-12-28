@@ -43,7 +43,7 @@ APPROVAL = """(async () => {@HELPERS@@LABELS@@SWAP@
   }
   all(".options button.option", row).find((button) => text(button.querySelector("strong")) === "Merge now").click();
   const toast = await until(refused, 10000);
-  await sleep(500);
+  await rest();
   return {toast: toast ? text(toast) : null, asked, left: Boolean(rowOf("Merge the hub?"))};
 })()"""
 RULE = """(async () => {@HELPERS@@LABELS@@SWAP@
@@ -53,7 +53,7 @@ RULE = """(async () => {@HELPERS@@LABELS@@SWAP@
   }
   press(row, "Accept");
   const toast = await until(refused, 10000);
-  await sleep(500);
+  await rest();
   return {toast: toast ? text(toast) : null, asked, left: Boolean(rowOf("Rule request"))};
 })()"""
 
@@ -89,10 +89,10 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@
   }
   swapped = true;
   await until(() => window.e2eInboxMoved, 25000);
-  await sleep(500);
+  await rest();
   key("d");
   const toast = await until(() => all("#toasts .notice").find((box) => box.textContent.includes(@SIGNED_ELSE@)), 10000);
-  await sleep(500);
+  await rest();
   return {toast: toast ? text(toast) : null, asked, approved, signed, moved: Boolean(window.e2eInboxMoved), notices: all("#toasts > *").map((node) => node.textContent)};
 })()"""
 
@@ -117,8 +117,8 @@ class TestPageVerifiesSignature(base.OrchestratorE2ECase):
     def test_chromium_refuses_a_swapped_approval_and_a_swapped_rule_before_the_passkey_opens(self):
         inbox = f"http://localhost:{self.port}/#stream/inbox"
         steps = [
-            {"width": 1366, "height": 768, "url": inbox, "wait": 1200, "probe": probe(APPROVAL), "shot": self.shot("1366-swapped-approval-refused")},
-            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?rule#stream/inbox","wait": 1200, "probe": probe(RULE), "shot": self.shot("1366-swapped-rule-refused")},
+            {"width": 1366, "height": 768, "url": inbox, "probe": probe(APPROVAL), "shot": self.shot("1366-swapped-approval-refused")},
+            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?rule#stream/inbox", "probe": probe(RULE), "shot": self.shot("1366-swapped-rule-refused")},
         ]
         data = self.drive(steps, None)
         (base.OUT / "chromium-page-verifies-signature.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -137,7 +137,7 @@ class TestMatchReleaseVerifiesSignature(base.OrchestratorE2ECase):
         self.pin()
         review = self.request("feat: judged", "")
         template = deck.probe(MATCH, ref=review).replace("@SIGNED_ELSE@", json.dumps(SIGNED_ELSE))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?judged#tasks/match", "wait": 1500, "probe": template, "shot": self.shot("1366-swapped-branch-release-refused")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?judged#tasks/match", "probe": template, "shot": self.shot("1366-swapped-branch-release-refused")}
         found = self.drive([step], None)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertIn(SIGNED_ELSE, found["toast"] or "", found)

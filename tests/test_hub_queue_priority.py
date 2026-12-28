@@ -252,7 +252,8 @@ class TestPriorityPage(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             tab = Path(folder) / "queuetab.js"
             tab.write_text(mutated, encoding="utf-8")
-            shutil.copy(TEMPLATES / "queuesettings.js", folder)
+            for needed in ("queuesettings.js", "queueshares.js"):
+                shutil.copy(TEMPLATES / needed, folder)
             signs = self.run_page(tab)["signs"]
         self.assertEqual(signs[1:3], [[["override", "q-1", "--mode", "flexible"]], [["override", "q-2", "--mode", "flexible"]]])
 

@@ -73,8 +73,8 @@ class Budget:
 
 
 class WithinApi(urllib.request.HTTPRedirectHandler):
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        return super().redirect_request(req, fp, code, msg, headers, newurl) if newurl.startswith(f"{ROOT}/") else None
+    def redirect_request(self, req, *answer):
+        return super().redirect_request(req, *answer) if answer[-1].startswith(f"{ROOT}/") else None
 
 
 def github_opener() -> urllib.request.OpenerDirector:
@@ -189,10 +189,15 @@ def merged_prs(login: str, get: Get) -> list[dict]:
     return found
 
 
-def foreign(item: dict, login: str) -> bool:
-    user = item.get("user")
+def author_of(item: object) -> str | None:
+    user = item.get("user") if isinstance(item, dict) else None
     author = user.get("login") if isinstance(user, dict) else None
-    return isinstance(author, str) and author.casefold() != login.casefold()
+    return author if isinstance(author, str) else None
+
+
+def foreign(item: dict, login: str) -> bool:
+    author = author_of(item)
+    return author is not None and author.casefold() != login.casefold()
 
 
 def reviewed_prs(login: str, get: Get) -> list[dict]:
@@ -245,6 +250,16 @@ def searched_figures(login: str, now: float, get: Get) -> dict:
     return {"t": now, "unknown": True, "merged": [], "reviewed": [], "authored": None, "committed": None}
 
 
+def counted_at(review: object, login: str) -> float | None:
+    """Returns:
+        When the login submitted the review; None for a review of another
+        author, of no COUNTED_REVIEWS state or without a time.
+    """
+    author = author_of(review)
+    counted = author is not None and author.casefold() == login.casefold() and review.get("state") in COUNTED_REVIEWS
+    return iso_epoch(review.get("submitted_at")) if counted else None
+
+
 def review_times(login: str, url: str, get: Get) -> list[float]:
     """Returns:
         The times, oldest first, at which the login submitted a review of
@@ -257,15 +272,26 @@ def review_times(login: str, url: str, get: Get) -> list[float]:
         answer = get(f"{url}?{urllib.parse.urlencode({'per_page': PER_PAGE, 'page': page})}")
         if not isinstance(answer, list):
             raise TypeError("reviews answer is no list")
-        for review in answer:
-            user = review.get("user") if isinstance(review, dict) else None
-            mine = isinstance(user, dict) and isinstance(user.get("login"), str) and user["login"].casefold() == login.casefold() and review.get("state") in COUNTED_REVIEWS
-            ts = iso_epoch(review.get("submitted_at")) if mine else None
-            if ts is not None:
-                times.append(ts)
+        times += [ts for review in answer if (ts := counted_at(review, login)) is not None]
         if len(answer) < PER_PAGE:
             return sorted(times)
     raise SourceFailed(f"{url}: more than {REVIEW_PAGES * PER_PAGE} reviews, the rest left out")
+
+
+def merged_shaped(pr: object) -> bool:
+    return isinstance(pr, dict) and isinstance(pr.get("owner"), str) and isinstance(pr.get("month"), str) and epoch(pr.get("ts")) is not None
+
+
+def reviewed_shaped(pr: object) -> bool:
+    return isinstance(pr, dict) and all(isinstance(pr.get(key), str) for key in ("owner", "pr", "reviews", "updated")) and REVIEWS.fullmatch(pr["reviews"]) is not None
+
+
+def times_shaped(pr: object) -> bool:
+    return isinstance(pr, dict) and isinstance(pr.get("updated"), str) and isinstance(pr.get("times"), list) and all(epoch(ts) is not None for ts in pr["times"])
+
+
+def listed(value: object, shaped: Callable[[object], bool]) -> bool:
+    return isinstance(value, list) and all(map(shaped, value))
 
 
 def figures_shaped(entry: object) -> bool:
@@ -276,11 +302,12 @@ def figures_shaped(entry: object) -> bool:
     """
     if not isinstance(entry, dict) or tuple(sorted(entry)) != tuple(sorted(FIGURE_KEYS)) or epoch(entry["t"]) is None or not isinstance(entry["unknown"], bool):
         return False
-    merged = isinstance(entry["merged"], list) and all(isinstance(pr, dict) and isinstance(pr.get("owner"), str) and isinstance(pr.get("month"), str) and epoch(pr.get("ts")) is not None for pr in entry["merged"])
-    reviewed = isinstance(entry["reviewed"], list) and all(
-        isinstance(pr, dict) and all(isinstance(pr.get(key), str) for key in ("owner", "pr", "reviews", "updated")) and REVIEWS.fullmatch(pr["reviews"]) for pr in entry["reviewed"]
-    )
-    return merged and reviewed and all(entry[key] is None or epoch(entry[key]) is not None for key in ("authored", "committed"))
+    dated = all(entry[key] is None or epoch(entry[key]) is not None for key in ("authored", "committed"))
+    return dated and listed(entry["merged"], merged_shaped) and listed(entry["reviewed"], reviewed_shaped)
+
+
+def table(value: object) -> dict:
+    return value if isinstance(value, dict) else {}
 
 
 def held_figures(path: Path) -> dict:
@@ -291,15 +318,10 @@ def held_figures(path: Path) -> dict:
         of its reviews; a missing, corrupt or misshaped part counts as never
         read.
     """
-    raw = read_json(path)
-    raw = raw if isinstance(raw, dict) else {}
-    logins, reviews = raw.get("logins"), raw.get("reviews")
-    kept = {login: entry for login, entry in logins.items() if figures_shaped(entry)} if isinstance(logins, dict) else {}
-    shaped = {}
-    for login, prs in reviews.items() if isinstance(reviews, dict) else ():
-        if isinstance(prs, dict):
-            shaped[login] = {key: pr for key, pr in prs.items() if isinstance(pr, dict) and isinstance(pr.get("updated"), str) and isinstance(pr.get("times"), list) and all(epoch(ts) is not None for ts in pr["times"])}
-    return {"round": epoch(raw.get("round")), "logins": kept, "reviews": shaped}
+    raw = table(read_json(path))
+    logins = {login: entry for login, entry in table(raw.get("logins")).items() if figures_shaped(entry)}
+    reviews = {login: {key: pr for key, pr in prs.items() if times_shaped(pr)} for login, prs in table(raw.get("reviews")).items() if isinstance(prs, dict)}
+    return {"round": epoch(raw.get("round")), "logins": logins, "reviews": reviews}
 
 
 def save_figures(path: Path, figures: dict) -> None:

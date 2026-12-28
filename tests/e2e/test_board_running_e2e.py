@@ -73,19 +73,21 @@ BOARD = """(async () => {@HELPERS@@READ@
   if (!(await untilPaged(() => card("work/delta") && card("work/delta").querySelector(".kanban-mark") && toggle(), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   card("work/delta").scrollIntoView({block: "center"});
   return readLanes();
 })()"""
 FILTER = """(async () => {@HELPERS@@READ@
   await openTaskMenu("task-filter", "view");
+  await rest();
   toggle().click();
   if (!(await untilAsync(async () => toggle().getAttribute("aria-pressed") === "true" && (await boardTasks()).length === @MARKED@, 6000))) {
     return {error: `still ${(await boardTasks()).length} cards`};
   }
-  await sleep(2500);
+  await rest();
   const only = await readLanes();
   await openTaskMenu("task-filter", "view");
+  await rest();
   toggle().click();
   await untilAsync(async () => toggle().getAttribute("aria-pressed") === "false" && (await boardTasks()).length > @MARKED@, 6000);
   return {only, back: await readLanes()};
@@ -141,9 +143,9 @@ class TestBoardRunning(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-running-board.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-running-board.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FILTER), "shot": str(OUT / f"chromium-{width}-running-filter.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-calm#tasks/board", "wait": 1500, "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-running-reduced-motion.png"), "media": CALM},
+                {"width": width, "height": height, "url": f"{local}?{width}-calm#tasks/board", "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-running-reduced-motion.png"), "media": CALM},
             ]
         return steps
 

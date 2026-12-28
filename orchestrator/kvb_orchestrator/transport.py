@@ -6,6 +6,7 @@ import socket
 import ssl
 import threading
 import time
+from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
 CHUNK = 1 << 16
@@ -131,6 +132,39 @@ class Sealed(Plain):
 CONNECTIONS = {"http": (Plain, 80), "https": (Sealed, 443)}
 
 
+@dataclass(frozen=True, slots=True)
+class Request:
+    """Args:
+        method: POST or GET.
+        url: the http or https URL.
+        body: the request body, None for none.
+        headers: the request headers.
+    """
+
+    method: str
+    url: str
+    body: bytes | None = field(repr=False)
+    headers: dict[str, str] = field(repr=False)
+
+
+def connection_to(url: str, call: Call) -> Plain:
+    """Returns:
+        The unopened connection to the host of url, Plain or Sealed by its
+        scheme.
+    """
+    parts = urlsplit(url)
+    kind, port = CONNECTIONS[parts.scheme]
+    return kind(parts.hostname or "", parts.port or port, call)
+
+
+def path_of(url: str) -> str:
+    """Returns:
+        The path and query of url as the request line names them.
+    """
+    parts = urlsplit(url)
+    return (parts.path or "/") + (f"?{parts.query}" if parts.query else "")
+
+
 def drain(response: http.client.HTTPResponse, limit: int, call: Call) -> bytes:
     chunks: list[bytes] = []
     size = 0
@@ -162,7 +196,7 @@ def post(url: str, body: bytes, headers: dict[str, str], limit: int, seconds: fl
         Failure for every other outcome, naming a status, a limit or an
         exception type only.
     """
-    return exchange("POST", url, body, headers, limit, seconds)
+    return exchange(Request("POST", url, body, headers), limit, seconds)
 
 
 def get(url: str, headers: dict[str, str], limit: int, seconds: float) -> bytes:
@@ -173,20 +207,25 @@ def get(url: str, headers: dict[str, str], limit: int, seconds: float) -> bytes:
     Returns:
         The body of a 200 answer; Failure for every other outcome.
     """
-    return exchange("GET", url, None, headers, limit, seconds)
+    return exchange(Request("GET", url, None, headers), limit, seconds)
 
 
-def exchange(method: str, url: str, body: bytes | None, headers: dict[str, str], limit: int, seconds: float) -> bytes:
+def exchange(request: Request, limit: int, seconds: float) -> bytes:
+    """Args:
+        request: what is sent.
+        limit, seconds: as for post().
+
+    Returns:
+        The body of a 200 answer; Failure for every other outcome.
+    """
     call = Call(seconds)
     watchdog = threading.Timer(seconds, call.cut)
     watchdog.daemon = True
     connection: Plain | None = None
     try:
         watchdog.start()
-        parts = urlsplit(url)
-        kind, port = CONNECTIONS[parts.scheme]
-        connection = kind(parts.hostname or "", parts.port or port, call)
-        connection.request(method, (parts.path or "/") + (f"?{parts.query}" if parts.query else ""), body=body, headers=headers)
+        connection = connection_to(request.url, call)
+        connection.request(request.method, path_of(request.url), body=request.body, headers=request.headers)
         call.remaining()
         with connection.getresponse() as response:
             if response.status != 200:

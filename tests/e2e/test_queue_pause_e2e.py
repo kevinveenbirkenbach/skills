@@ -31,6 +31,7 @@ OPEN = """
   };
   await screenShown(8000);
   await queuePage();
+  await rest();
   const button = await until(() => tab() && tab().querySelector("[data-pause]"), 8000);
   if (!button) {
     return {error: text(document.getElementById("main"))};
@@ -57,7 +58,7 @@ MENU = """(async () => {@HELPERS@@OPEN@
 SIGN = """(async () => {@HELPERS@@OPEN@
   button.click();
   await until(() => signs.length, 8000);
-  await new Promise((done) => setTimeout(done, 800));
+  await rest();
   return {signs};
 })()"""
 SWITCH = """(async () => {@HELPERS@@OPEN@
@@ -67,7 +68,7 @@ SWITCH = """(async () => {@HELPERS@@OPEN@
   const apply = await until(() => tab().querySelector("[data-pause-apply]"), 4000);
   apply.click();
   await until(() => signs.length, 8000);
-  await new Promise((done) => setTimeout(done, 800));
+  await rest();
   return {signs};
 })()"""
 PAUSED = """(async () => {@HELPERS@@OPEN@@HOME@
@@ -105,7 +106,7 @@ class TestQueuePause(HubCase):
         self.httpd.hub.queue_order.stale()
 
     def step(self, name: str, source: str, width: int = 1366, height: int = 768) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#rules", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-queue-pause-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#rules", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-queue-pause-{name}.png")}
 
     def test_the_pause_button_is_one_glyph_and_its_menu_holds_the_defaults_and_pause_for_below_a_divider_at_every_width(self):
         steps = [self.step("menu", MENU, width, height) for width, height in base.WIDTHS]

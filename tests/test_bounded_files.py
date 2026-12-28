@@ -248,7 +248,7 @@ class TestQueue(Council):
         now = time.time()
         self.history_row(now)
         with everywhere(queue, "history_rows", lambda: queue.history.read(queue.HISTORIES)):
-            self.assertEqual(self.reads_of_every_reader(now), 3)
+            self.assertEqual(self.reads_of_every_reader(now), 5)
 
     def test_a_waiting_hold_pauses_a_whole_poll_and_wakes_at_once_on_a_signal(self):
         queue = self.queue

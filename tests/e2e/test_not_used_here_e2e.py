@@ -39,6 +39,7 @@ PROBE = """(async () => {@HELPERS@
       panel.querySelector(":scope > summary").click();
     }
     await until(() => panel.querySelector(".funnel-cat"), 4000);
+    await rest();
     const find = () => panel.querySelector('.funnel-cat[data-cat="here:not-used"]');
     const tab = expect ? await until(find, 4000) : find();
     if (tab) {
@@ -79,19 +80,11 @@ PROBE = """(async () => {@HELPERS@
   queue.both = Boolean(await until(() => idle() && !job(), 10000));
 
   const seen = async (words) => (await pagedAll(() => (has(words) ? [words] : []))).length > 0;
-  const settle = async (check, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (await check()) {
-        return true;
-      }
-      await sleep(300);
-    }
-    return false;
-  };
+  const settle = async (check, ms) => Boolean(await e2eWaits.until(check, ms));
   await setQuery("");
   const stream = {ready: await visit("#stream", () => document.querySelector('#main [data-panel="stream"] li.entry'))};
   await streamShowsAll();
+  await rest();
   stream.all = await settle(async () => (await seen("gate red")) && (await seen("rebase please")), 10000);
   await setQuery("agent:Stage kind:queue");
   stream.cut = await settle(async () => (await seen("gate red")) && !(await seen("rebase please")), 10000);
@@ -112,10 +105,12 @@ PROBE = """(async () => {@HELPERS@
   if (!(await visit("#tasks/match", front))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
+  await rest();
   const before = dealt();
   await setQuery("agent:zz-nobody kind:queue");
   const waits = (id) => /^(ask|bind|decision):/.test(id);
   await until(() => dealt().every(waits), 8000);
+  await rest();
   const cut = {left: dealt(), waits: before.filter(waits), menu: await menu(true, false)};
   await setQuery("agent:zz-nobody OR kind:queue");
   const either = await menu(true, false);
@@ -139,7 +134,7 @@ class TestNotUsedHere(base.OrchestratorE2ECase):
     def test_chromium_cuts_by_agent_and_greys_what_a_page_does_not_use_at_1366_and_390(self):
         OUT.mkdir(parents=True, exist_ok=True)
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/list", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-not-used-here.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/list", "probe": probe, "shot": str(OUT / f"chromium-{width}-not-used-here.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-not-used-here.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

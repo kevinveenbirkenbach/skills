@@ -13,7 +13,16 @@ from unittest import mock
 from hub_case import HubCase
 from kvb_orchestrator import openproject, settings
 from kvb_orchestrator.errors import ToolError
-from openproject_support import BASE, SCHEMA, TOKEN, Stub, client, keyring, write_config
+from openproject_support import (
+    BASE,
+    SCHEMA,
+    TOKEN,
+    Stub,
+    client,
+    halclient,
+    keyring,
+    write_config,
+)
 
 NOW = 1_800_000_000
 LATER = NOW + 300
@@ -132,8 +141,14 @@ class TestNormalizers(unittest.TestCase):
         self.assertEqual(str(raised.exception), "GET /statuses: HTTP 401: Unauthenticated")
         self.assertNotIn(TOKEN, repr(api))
 
+    def test_a_token_no_header_can_carry_stays_out_of_the_error(self):
+        with self.assertRaises(halclient.ApiError) as raised:
+            halclient.send_http("GET", "http://127.0.0.1:9/", {"Authorization": f"Bearer {TOKEN}\nrest"}, None)
+        self.assertNotIn(TOKEN, str(raised.exception))
+        self.assertIn("a header cannot be sent", str(raised.exception))
+
     def test_a_redirect_is_refused_so_the_token_never_follows_it(self):
-        handler = client.NoRedirect()
+        handler = halclient.NoRedirect()
         self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/"))
 
 

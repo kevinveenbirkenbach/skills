@@ -23,7 +23,7 @@ PROBE = """(async () => {@HELPERS@
   const shown = () => document.getElementById("rates").dataset.window.split(" · ")[0];
   const press = async (key, shiftKey) => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key, shiftKey, bubbles: true, cancelable: true}));
-    await sleep(400);
+    await rest();
     return shown();
   };
   const start = shown();
@@ -52,7 +52,7 @@ class TestRangeKey(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, width: int, height: int) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-range#home", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-range.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-range#home", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-range.png")}
 
     def test_p_and_shift_p_step_the_window_the_chip_names(self):
         data = self.drive([self.step(width, height) for width, height in base.WIDTHS], None)

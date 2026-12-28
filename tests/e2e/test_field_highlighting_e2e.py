@@ -54,6 +54,7 @@ MARKS = """(async () => {@HELPERS@@SPOT_OPEN@
   document.execCommand("insertText", false, words.join(" "));
   const mirror = () => field.previousElementSibling && field.previousElementSibling.classList.contains("field-marks") ? field.previousElementSibling : null;
   await until(() => mirror() && all(".field-mark", mirror()).length === words.length, 8000);
+  await rest();
   const box = mirror();
   if (!box) {
     return {error: "no mirror", value: field.value};
@@ -88,17 +89,17 @@ MARKS = """(async () => {@HELPERS@@SPOT_OPEN@
   field.focus();
   field.setSelectionRange(field.value.length, field.value.length);
   document.execCommand("insertText", false, "\\n" + "line\\n".repeat(30) + "#work/old");
-  await sleep(300);
+  await rest();
   field.scrollTop = field.scrollHeight;
   field.dispatchEvent(new Event("scroll"));
-  await sleep(200);
+  await rest();
   const lastMark = all(".field-mark", box).pop();
   const scrolled = {scroll: field.scrollTop, shift: box.style.getPropertyValue("--mark-sy"), inside: lastMark.getBoundingClientRect().bottom <= field.getBoundingClientRect().bottom + 1};
   field.parentElement.style.setProperty("width", "320px");
-  await sleep(400);
+  await rest();
   const resized = Math.round(box.getBoundingClientRect().width - field.clientWidth);
   document.execCommand("undo");
-  await sleep(300);
+  await rest();
   const undone = {value: field.value === words.join(" "), marks: all(".field-mark", box).length};
   const frame = field.parentElement;
   const tools = {mic: Boolean(frame.querySelector(".mic-foot button.mic")), attach: Boolean(frame.querySelector(".mic-foot .mic-attach")), field: frame.contains(field)};
@@ -140,8 +141,8 @@ class TestFieldHighlighting(base.OrchestratorE2ECase):
     def test_chromium_marks_one_token_per_state_and_keeps_the_native_field(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#radio", "wait": 1500, "probe": probe(MARKS), "shot": self.shot("1366-field-marks")},
-            {"width": 1366, "height": 768, "url": f"{local}#home", "wait": 1200, "probe": probe(LEGEND), "shot": self.shot("1366-field-marks-legend")},
+            {"width": 1366, "height": 768, "url": f"{local}#radio", "probe": probe(MARKS), "shot": self.shot("1366-field-marks")},
+            {"width": 1366, "height": 768, "url": f"{local}#home", "probe": probe(LEGEND), "shot": self.shot("1366-field-marks-legend")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-field-marks.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

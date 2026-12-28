@@ -21,7 +21,7 @@ FLOW = """(async () => {@HELPERS@
   const press = (word, shiftKey = false) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: word, shiftKey, bubbles: true, cancelable: true}));
   const words = () => text(card().querySelector(".match-page-words"));
   const dots = () => all(".match-dot", card()).map((dot) => dot.dataset.verdict);
-  const settle = () => sleep(350);
+  const settle = () => rest();
   const summary = () => card().dataset.summary === "true";
   const found = {};
   document.activeElement.blur();
@@ -71,7 +71,7 @@ class TestMatchOverviewKeys(focused.TestMatchFocus):
 
     def test_chromium_c_and_comma_jump_to_the_summary_and_back_and_x_judges_every_file(self):
         flow = FLOW.replace("@HELPERS@", base.HELPERS)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?overview#tasks/match", "wait": 1500, "probe": flow, "shot": str(focused.OUT / "chromium-overview.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?overview#tasks/match", "probe": flow, "shot": str(focused.OUT / "chromium-overview.png")}
         data = self.drive([step], None)
         (focused.OUT / "chromium-overview.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

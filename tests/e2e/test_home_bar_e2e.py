@@ -39,19 +39,19 @@ SEED = """(async () => {
 REST = """(async () => {@HELPERS@@HOME@@LOOK@
   await go("home");
   await until(() => @KEYS@.every((key) => tile(key)), 8000);
-  await sleep(600);
+  await rest();
   const box = tile(@KEYS@[0]).getBoundingClientRect();
   return {looks: @KEYS@.map(look), at: [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]};
 })()"""
 HOVERED = """(async () => {@HELPERS@@HOME@@LOOK@
-  await sleep(300);
+  await rest();
   return {looks: @KEYS@.map(look)};
 })()"""
 FOCUSED = """(async () => {@HELPERS@@HOME@@LOOK@
   window.focus();
   await until(() => document.hasFocus(), 2000);
   tile(@KEYS@[1]).focus();
-  await sleep(400);
+  await rest();
   return {looks: @KEYS@.map(look)};
 })()"""
 KEPT = """(async () => {@HELPERS@@HOME@@LOOK@
@@ -61,13 +61,13 @@ KEPT = """(async () => {@HELPERS@@HOME@@LOOK@
   const item = await until(() => all(".ctx-menu [role=menuitem]").find((one) => text(one.querySelector(".ctx-label")) === "Show title bar"), 4000);
   item.click();
   await until(() => tile(@KEYS@[0]).classList.contains("bar"), 4000);
-  await sleep(400);
+  await rest();
   return {looks: @KEYS@.map(look), stored: ViewStore.get("home.bar")};
 })()"""
 RELOADED = """(async () => {@HELPERS@@HOME@@LOOK@
   await screenShown(8000);
   await until(() => @KEYS@.every((key) => tile(key)), 8000);
-  await sleep(600);
+  await rest();
   return {looks: @KEYS@.map(look)};
 })()"""
 ICONS = ["Move", "Open", "Unpin"]
@@ -104,8 +104,8 @@ class TestHomeBar(HubCase):
         width, height = 1440, 900
         page = f"{self.base}?{browser}"
         first = self.drive([
-            {"width": width, "height": height, "url": f"{page}-seed#stream", "wait": 900, "probe": probe(SEED), "shot": None},
-            {"width": width, "height": height, "url": f"{page}-rest#home", "wait": 1500, "probe": probe(REST), "shot": str(OUT / f"{browser}-rest.png")},
+            {"width": width, "height": height, "url": f"{page}-seed#stream", "probe": probe(SEED), "shot": None},
+            {"width": width, "height": height, "url": f"{page}-rest#home", "probe": probe(REST), "shot": str(OUT / f"{browser}-rest.png")},
         ], None, driver, binary)
         self.assertEqual([error for error in first["errors"] if "/favicon.ico" not in error], [])
         rest = first["results"][1]
@@ -115,11 +115,11 @@ class TestHomeBar(HubCase):
                 self.assertTrue(look["name"].startswith(look["tip"]), look)
                 self.assertLessEqual(look["top"], 2, look)
         second = self.drive([
-            {"width": width, "height": height, "url": f"{page}-hover#home", "wait": 1500, "probe": probe(REST), "shot": None},
+            {"width": width, "height": height, "url": f"{page}-hover#home", "probe": probe(REST), "shot": None},
             {"width": width, "height": height, "url": None, "wait": 0, "hover": rest["at"], "probe": probe(HOVERED), "shot": str(OUT / f"{browser}-hover.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "hover": [2, 2], "probe": probe(FOCUSED), "shot": str(OUT / f"{browser}-focus.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(KEPT), "shot": str(OUT / f"{browser}-kept.png")},
-            {"width": width, "height": height, "url": f"{page}-reload#home", "wait": 1500, "probe": probe(RELOADED), "shot": None},
+            {"width": width, "height": height, "url": f"{page}-reload#home", "probe": probe(RELOADED), "shot": None},
         ], None, driver, binary)
         self.assertEqual([error for error in second["errors"] if "/favicon.ico" not in error], [])
         _, hovered, focused, kept, reloaded = second["results"]

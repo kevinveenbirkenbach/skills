@@ -53,7 +53,7 @@ Environment:
         reach still writes it. Without a config file every command exits 0 and does
         nothing; an unusable one makes every command warn and use
         ../config.default.json, cleanup and preflight exit 2.
-    PATH: filtered to the directories hookpath.py trusts before any command
+    PATH: filtered to the directories parts/hookpath.py trusts before any command
         runs, the config's commands included.
     KVB_PROC_ROOT: the proc root of meminfo, pressure/memory and vmstat;
         /proc unless set, as spawnguard.py reads it.
@@ -144,7 +144,7 @@ def sibling(name: str) -> ModuleType:
 
 
 nofollow = sibling("nofollow")
-hookpath = sibling("hookpath")
+hookpath = sibling("parts/hookpath")
 councilroot = sibling("councilroot")
 popups = sibling("popups")
 limit_file = sibling("limits")

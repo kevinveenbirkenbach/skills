@@ -46,11 +46,10 @@ ADOPT = OPENED + """  const row = await untilPaged(() => document.querySelector(
   const stored = async () => (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).setting.general.classes;
   const before = JSON.stringify(await stored());
   [...row.querySelectorAll("button")].find((button) => button.textContent === "Adopt").click();
-  let classes = await stored();
-  for (let tries = 0; tries < 60 && JSON.stringify(classes) === before; tries += 1) {
-    await sleep(250);
-    classes = await stored();
-  }
+  const classes = await needWithin(15000, "the stored work classes without the adopted keys", async () => {
+    const now = await stored();
+    return JSON.stringify(now) !== before && now;
+  });
   return {before: JSON.parse(before), classes};
 })()"""
 PROBE, DEVIATION, ADOPT = (template.replace("@HELPERS@", base.HELPERS) for template in (PROBE, DEVIATION, ADOPT))
@@ -67,7 +66,7 @@ class TestModelsTab(HubCase):
 
     def test_chromium_shows_the_purposes_derived_from_the_work_classes_read_only_and_saves_the_tier_table(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#rules", "wait": 1500, "probe": PROBE, "shot": str(OUT / "chromium-models-tab.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#rules", "probe": PROBE, "shot": str(OUT / "chromium-models-tab.png")}
         data = self.drive([step], None, init=w4.GUARD)
         (OUT / "chromium-models-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]
@@ -85,7 +84,7 @@ class TestModelsTab(HubCase):
 
     def test_chromium_lists_a_deviating_source_without_an_edit_action_on_the_read_only_matrix(self):
         self.httpd.hub = dataclasses.replace(self.httpd.hub, model=server.Model(url="", model="qwen3", key=""))
-        found = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}#rules", "wait": 0, "probe": DEVIATION}], None, init=w4.GUARD)["results"][0]
+        found = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}#rules", "probe": DEVIATION}], None, init=w4.GUARD)["results"][0]
         self.assertEqual(found, {"buttons": 0, "matrixFields": 0})
 
     def test_chromium_adopts_a_deviating_matrix_source_by_unsetting_the_keys_it_shares_with_the_matrix(self):
@@ -93,7 +92,7 @@ class TestModelsTab(HubCase):
         saved = hub.settings.get()
         hub.settings.put({**saved, "routing": {**saved["routing"], "general": {**saved["routing"]["general"], "classes": {"lookup": {"tier": "balanced"}}}}}, saved)
         hub.mirror_models()
-        data = self.drive([{"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/#rules", "wait": 1500, "probe": ADOPT}], self.authenticator())
+        data = self.drive([{"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/#rules", "probe": ADOPT}], self.authenticator())
         self.assertEqual(data["errors"], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)

@@ -33,7 +33,7 @@ MEASURE = """(async () => {@HELPERS@
   if (!svg) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  await sleep(300);
+  await rest();
   const center = (node) => {
     const box = node.getBoundingClientRect();
     return [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)];
@@ -93,7 +93,7 @@ class TestAncestryDrag(HubCase):
         self.base = f"http://localhost:{self.port}/"
 
     def step(self, tag: str, template: str, **extra: object) -> dict:
-        return {"width": WIDTH, "height": HEIGHT, "url": f"{self.base}?{tag}#home", "wait": 600, "probe": probe(template, self.repo), "shot": str(OUT / f"chromium-{WIDTH}-{tag}.png"), **extra}
+        return {"width": WIDTH, "height": HEIGHT, "url": f"{self.base}?{tag}#home", "probe": probe(template, self.repo), "shot": str(OUT / f"chromium-{WIDTH}-{tag}.png"), **extra}
 
     def dragged(self, template: str, start: list[int], end: list[int], tag: str) -> dict:
         return {**self.step(tag, template), "url": None, "wait": 0, "drag": [start, end]}

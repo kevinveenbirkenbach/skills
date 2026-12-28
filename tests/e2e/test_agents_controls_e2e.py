@@ -33,7 +33,7 @@ ROW = """(async () => {@HELPERS@@READ@
   if (!(await screenShown(8000)) || !(await until(bar, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const kids = [...card().children];
   const switcher = card().querySelector(':scope > [aria-label="Principals shown"]');
   const status = menuOf("Status");
@@ -99,8 +99,8 @@ class TestAgentsControls(base.OrchestratorE2ECase):
     def steps(self, browser: str) -> list[dict]:
         steps = []
         for width, height in base.WIDTHS:
-            steps += [{"width": width, "height": height, "url": f"{self.base}?{width}-{view}#agents/{view}", "wait": 1200, "probe": probe(ROW), "shot": str(OUT / f"{browser}-{width}-{view}.png")} for view in VIEWS]
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-behaviour#agents/orbit", "wait": 1200, "probe": probe(BEHAVIOUR), "shot": None})
+            steps += [{"width": width, "height": height, "url": f"{self.base}?{width}-{view}#agents/{view}", "probe": probe(ROW), "shot": str(OUT / f"{browser}-{width}-{view}.png")} for view in VIEWS]
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-behaviour#agents/orbit", "probe": probe(BEHAVIOUR), "shot": None})
         return steps
 
     def check(self, data: dict, browser: str) -> None:

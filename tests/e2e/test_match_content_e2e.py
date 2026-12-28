@@ -36,13 +36,13 @@ MERGE = """(async () => {@HELPERS@@CARD@@SCAN@
   await screenShown(8000);
   await until(card, 8000);
   const shown = await pick("@MERGE@");
-  await sleep(400);
+  await rest();
   const files = shown ? all(".match-file", shown).map((file) => file.dataset.path) : null;
   const added = shown ? all(".match-file tr", shown).some((row) => text(row).includes("added = 2")) : false;
   const visited = [];
   for (const id of all("#main .match-deck-dot").map((dot) => dot.dataset.card)) {
     document.querySelector(`#main .match-deck-dot[data-card="${id}"]`).click();
-    await sleep(250);
+    await rest();
     visited.push(stray(document.getElementById("main")));
   }
   return {files, added, none: text(shown && shown.querySelector(".match-body > p.muted")), stray: stray(document.getElementById("main")), visited: visited.flat(),
@@ -55,7 +55,7 @@ SEED = """(async () => {@HELPERS@
 TILE = """(async () => {@HELPERS@@HOME@@SCAN@
   await go("home");
   const pinned = await until(() => tile("panel:tasks/match")?.querySelector(".match-card"), 8000);
-  await sleep(600);
+  await rest();
   return {found: Boolean(pinned), stray: stray(document.getElementById("main"))};
 })()"""
 
@@ -91,10 +91,10 @@ class TestMatchContent(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-merge#tasks/match", "wait": 1500, "probe": probe(MERGE, merge=f"review:{self.merge}"), "shot": f"{shot}-merge-diff.png"},
-                {**at, "url": f"{self.base}?{width}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {**at, "url": f"{self.base}?{width}-seed#stream", "wait": 800, "probe": probe(SEED), "shot": None},
-                {**at, "url": f"{self.base}?{width}-home#home", "wait": 1500, "probe": probe(TILE), "shot": f"{shot}-home-match.png"},
+                {**at, "url": f"{self.base}?{width}-merge#tasks/match", "probe": probe(MERGE, merge=f"review:{self.merge}"), "shot": f"{shot}-merge-diff.png"},
+                {**at, "url": f"{self.base}?{width}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {**at, "url": f"{self.base}?{width}-seed#stream", "probe": probe(SEED), "shot": None},
+                {**at, "url": f"{self.base}?{width}-home#home", "probe": probe(TILE), "shot": f"{shot}-home-match.png"},
             ]
         return steps
 

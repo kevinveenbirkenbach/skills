@@ -47,13 +47,12 @@ LOCAL = """(async () => {@HELPERS@@KIT@
   }
   const outside = () => performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => new URL(name, location.href).origin !== location.origin);
   const pictures = (level) => asked().filter((key) => key.startsWith(`${level}/`)).length;
-  await sleep(1500);
+  await rest();
   const windows = [{want: levels()[0].id, level: levelId(), pictures: pictures(levelId())}];
   for (let step = 1; step < levels().length; step += 1) {
     const [x, y] = local(spotOf("agent:e2e-ann"));
     zoomTo(levels()[step].home, x, y);
-    await frames(3);
-    await sleep(1500);
+    await settled();
     windows.push({want: levels()[step].id, level: levelId(), pictures: pictures(levelId())});
   }
   return {windows, outside: outside(), origin: location.origin};
@@ -73,20 +72,14 @@ MUTED = """(async () => {@HELPERS@@KIT@
     return response.ok ? (await response.json()).harbour.sound : null;
   };
   const settle = async (wanted) => {
-    const end = Date.now() + 5000;
-    let found = await stored();
-    while (found !== wanted && Date.now() < end) {
-      await sleep(200);
-      found = await stored();
-    }
-    return found;
+    await e2eWaits.until(async () => (await stored()) === wanted, 5000);
+    return stored();
   };
   const look = async (wanted) => ({made: window.harbourAudio, pressed: button().getAttribute("aria-pressed"), stored: await settle(wanted), icon: button().querySelector("use").getAttribute("href")});
   const first = await look(false);
-  await sleep(1500);
+  await settled();
   const later = await look(false);
-  button().click();
-  await frames(3);
+  await redrawn(() => button().click());
   const on = await look(true);
   location.hash = "#home";
   const closed = await state("suspended");
@@ -94,8 +87,7 @@ MUTED = """(async () => {@HELPERS@@KIT@
   await ready();
   const reopened = await state("running");
   await until(button, 8000);
-  button().click();
-  await frames(3);
+  await redrawn(() => button().click());
   const off = await look(false);
   return {first, later, on, closed, reopened, off};
 })()"""
@@ -115,8 +107,6 @@ DIGEST = """
   };
   const change = async (detail) => {
     document.dispatchEvent(new CustomEvent("weather:change", {detail}));
-    await frames(3);
-    await sleep(400);
     await settled();
   };
   const lean = () => {
@@ -129,7 +119,6 @@ ABSENT = """(async () => {@HELPERS@@KIT@@DIGEST@
   if (!(await ready())) {
     return {error: "no harbour scene with the lens"};
   }
-  await sleep(800);
   const before = digest();
   await change(null);
   return {weather: typeof window.weather === "object" && window.weather !== null && "state" in window.weather, credit: credit(), drawn: painting().count, still: digest() === before};
@@ -138,7 +127,6 @@ PRESENT = """(async () => {@HELPERS@@KIT@@DIGEST@
   if (!(await ready())) {
     return {error: "no harbour scene with the lens"};
   }
-  await sleep(800);
   await change(window.weather.state);
   const shown = {digest: digest(), credit: credit(), lean: lean()};
   const kept = window.weather;
@@ -171,7 +159,7 @@ class TestHarbourArtSound(base.OrchestratorE2ECase):
         Returns:
             One step of the CDP driver.
         """
-        return {"width": 1366, "height": 768, "url": f"{self.base}?317-art-{name}#harbour", "wait": 2000, "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
+        return {"width": 1366, "height": 768, "url": f"{self.base}?317-art-{name}#harbour", "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
 
     def results(self, name: str, steps: list[dict], extra: str = "") -> list[dict]:
         """Args:

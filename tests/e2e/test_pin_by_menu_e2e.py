@@ -27,7 +27,7 @@ SEED = f"""(async () => {{
 }})()"""
 VIEW = """(async () => {@HELPERS@
   await screenShown(8000);
-  await sleep(600);
+  await rest();
   return {owners: all("#main [data-panel], #main [data-item]").length, stars: all(".star, .star-row").length, slots: all("[data-star-slot]").length};
 })()"""
 MENU = """(async () => {@HELPERS@@HOME@
@@ -46,7 +46,7 @@ MENU = """(async () => {@HELPERS@@HOME@
     const [before, item] = await label();
     if (item) {
       item.click();
-      await sleep(800);
+      await rest();
     }
     const target = Panels.targetOf(owner);
     const added = stored().includes(`${target.kind}:${target.id}`);
@@ -59,7 +59,7 @@ MENU = """(async () => {@HELPERS@@HOME@
 TILES = """(async () => {@HELPERS@@HOME@
   await go("home");
   await until(() => tile("panel:tasks/list") && tile("panel:tasks/gantt") && tile("panel:stream"), 8000);
-  await sleep(400);
+  await rest();
   return {tiles: tiles(), stars: all(".star, .star-row").length, slots: all("[data-star-slot]").length};
 })()"""
 
@@ -89,10 +89,10 @@ class TestPinByMenu(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"chromium-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {**at, "url": f"{self.base}?{width}-seed#stream", "wait": 800, "probe": SEED, "shot": None},
+                {**at, "url": f"{self.base}?{width}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {**at, "url": f"{self.base}?{width}-seed#stream", "probe": SEED, "shot": None},
             ]
-            steps += [{**at, "url": f"{self.base}?{width}-{view.replace('/', '-')}#{view}", "wait": 1500, "probe": probe(VIEW), "shot": f"{shot}-{view.replace('/', '-')}.png"} for view in heads.VIEWS]
+            steps += [{**at, "url": f"{self.base}?{width}-{view.replace('/', '-')}#{view}", "probe": probe(VIEW), "shot": f"{shot}-{view.replace('/', '-')}.png"} for view in heads.VIEWS]
             steps += [
                 {**at, "url": None, "wait": 0, "probe": probe(MENU), "shot": f"{shot}-menu.png"},
                 {**at, "url": None, "wait": 0, "probe": probe(TILES), "shot": f"{shot}-home.png"},

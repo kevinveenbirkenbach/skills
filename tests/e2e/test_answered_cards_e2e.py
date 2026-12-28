@@ -41,6 +41,7 @@ WATCH_MS = 9000
 OUTCOMES = """(async () => {@HELPERS@
   await screenShown(8000);
   await streamShowsAll();
+  await rest();
   const ids = @IDS@;
   const rowOf = ([kind, id]) => all(`#main .feed > li.k-${kind}`).find((li) => (li.dataset.item || "").endsWith(`/${kind}:${id}`));
   const seen = (li) => ({pills: all(".msg-meta .pill", li).map(text), reason: text(li.querySelector(".text.reason")), waiting: li.classList.contains("waiting")});
@@ -77,7 +78,7 @@ RUNNING = """(async () => {@HELPERS@
   }
   const watched = async () => {
     const polls = window.e2ePolls;
-    await sleep(@WATCH@);
+    await dwell(@WATCH@, "the polls of the state are counted over this time");
     return window.e2ePolls - polls;
   };
   const kept = row();
@@ -87,6 +88,7 @@ RUNNING = """(async () => {@HELPERS@
   const same = row() === kept;
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@END@", voice: ""}), cache: "no-store"});
   const ended = Boolean(await until(() => row() && row().querySelector('.console[data-status="done"]'), 20000));
+  await rest();
   return {first, grown, same, running, ended, after: await watched()};
 })()"""
 
@@ -96,7 +98,7 @@ class TestAnsweredCards(base.OrchestratorE2ECase):
     def test_chromium_greys_an_answered_decision_row_without_options_or_actions_and_keeps_an_open_one(self):
         self.write_council({"rasci.json": {"operator/picked": {**ROW, "title": PICKED}, "operator/open": {**ROW, "title": OPEN}}})
         self.httpd.hub.answers.insert("operator/picked", {"sha256": digest(PICKED), "label": "Wait", "message": "m-1"})
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "wait": 1200, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": self.shot("1366-answered-cards")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": self.shot("1366-answered-cards")}
         data = self.drive([step], None)
         (OUT / "chromium-answered-cards.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -118,7 +120,7 @@ class TestAnsweredCards(base.OrchestratorE2ECase):
         decision = self.tool("decision_request", {"question": "Merge the stream now?", "options": OPTIONS, "agent": "Skills", "recommended": ""})["structuredContent"]["id"]
         self.assertTrue(self.httpd.hub.decisions.decide(decision, {"status": "decided", "choice": "Wait"})[1])
         ids = {**{name: ["ask", ask] for name, ask in asks.items()}, "answered": ["decision", decision]}
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "wait": 1200, "probe": OUTCOMES.replace("@HELPERS@", base.HELPERS).replace("@IDS@", json.dumps(ids)), "shot": self.shot("1366-stream-outcomes")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "probe": OUTCOMES.replace("@HELPERS@", base.HELPERS).replace("@IDS@", json.dumps(ids)), "shot": self.shot("1366-stream-outcomes")}
         data = self.drive([step], None)
         (OUT / "chromium-stream-outcomes.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(self.errors(data), [])
@@ -154,7 +156,7 @@ class TestAnsweredCards(base.OrchestratorE2ECase):
         self.addCleanup(patch.stop)
         self.beside(grow)
         probe = RUNNING.replace("@HELPERS@", base.HELPERS).replace("@END@", END).replace("@WATCH@", str(WATCH_MS))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "wait": 1200, "probe": probe, "shot": self.shot("1366-stream-live-output")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "probe": probe, "shot": self.shot("1366-stream-live-output")}
         data = self.drive([step], None, init=POLLS)
         (OUT / "chromium-stream-live-output.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(self.errors(data), [])

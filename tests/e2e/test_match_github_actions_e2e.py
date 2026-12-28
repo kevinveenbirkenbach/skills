@@ -45,7 +45,7 @@ ACT = """(async () => {@HELPERS@
   const approved = Boolean(await until(() => document.querySelector('#main .gh-action-state[data-action="approve"]'), 10000));
   for (let turn = 0; turn < 6 && front().dataset.card !== "gh:infinito-nexus/core#400"; turn += 1) {
     key("q");
-    await sleep(600);
+    await rest();
   }
   const issue = front().dataset.card;
   key("d");
@@ -66,7 +66,7 @@ CLOSE = """(async () => {@HELPERS@
   await until(() => front(), 8000);
   for (let turn = 0; turn < 6 && front().dataset.card !== "gh:infinito-nexus/core#400"; turn += 1) {
     key("q");
-    await sleep(600);
+    await rest();
   }
   await until(() => document.querySelector('#main .gh-action-state[data-action="comment"][data-status="done"]'), 10000);
   key("a");
@@ -91,16 +91,16 @@ GREEN = """(async () => {@HELPERS@
   const found = {};
   if (@WALK@) {
     key("Enter");
-    await sleep(400);
+    await rest();
     found.focus = document.querySelector("#main .match-stack").dataset.focus;
     key("d");
-    await sleep(400);
+    await rest();
     key("d");
-    await sleep(400);
+    await rest();
     const summary = front().querySelector(".match-focus-summary");
     found.summary = summary ? text(summary.querySelector(".match-focus-decide")) : null;
     key("Escape");
-    await sleep(400);
+    await rest();
   }
   found.green = green();
   key("d");
@@ -149,7 +149,7 @@ class TestMatchGithubActions(HubCase):
         for turn, (width, height) in enumerate(((1366, 900), (390, 844))):
             with self.subTest(width=width):
                 self.httpd.hub.jobs.keep(lambda job: False)
-                step = {"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe(ACT), "shot": str(OUT / f"chromium-{width}-actions.png")}
+                step = {"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "probe": probe(ACT), "shot": str(OUT / f"chromium-{width}-actions.png")}
                 # Trip-wire: every drive starts a fresh virtual authenticator, and the hub refuses a signature counter that did not grow past the last width's.
                 passkey = {**self.authenticator(), "signCount": 100 * turn}
                 data = self.drive([step], passkey, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
@@ -179,7 +179,7 @@ class TestMatchGithubActions(HubCase):
                 self.httpd.hub.jobs.keep(lambda job: False)
                 found = {}
                 for index, walk in enumerate(("false", "true")):
-                    step = {"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe(GREEN).replace("@WALK@", walk), "shot": str(OUT / f"chromium-{width}-green-{walk}.png")}
+                    step = {"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "probe": probe(GREEN).replace("@WALK@", walk), "shot": str(OUT / f"chromium-{width}-green-{walk}.png")}
                     # Trip-wire: every drive starts a fresh virtual authenticator, and the hub refuses a signature counter that did not grow past the last drive's.
                     data = self.drive([step], {**self.authenticator(), "signCount": 100 * turn + 50 * index}, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                     (OUT / f"chromium-{width}-green-{walk}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

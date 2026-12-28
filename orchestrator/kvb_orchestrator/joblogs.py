@@ -17,22 +17,20 @@
 from __future__ import annotations
 
 import os
-import re
 import secrets
-import stat
 import threading
 import time
 from dataclasses import dataclass, field
-from pathlib import Path
 
 from .assisting import masked
+from .clientload import client_module
 from .errors import ToolError, Unsigned
 from .fields import decode, expect
 from .records import read_json, shown
 
-LOG_DIR = "logs"
-LOG_SUFFIX = ".log"
-LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}")
+plainlog = client_module("plainlog", {})
+LOG_DIR, LOG_SUFFIX, LOG_NAME = plainlog.LOG_DIR, plainlog.LOG_SUFFIX, plainlog.LOG_NAME
+open_log = plainlog.open_log
 LOG_GENERATION = "user.kvb.generation"
 GRANT_IDLE = 60
 GRANT_LIMIT = 30 * 60
@@ -42,7 +40,6 @@ SHEET_LINES = 200
 TAIL_BYTES = 1 << 20
 RECENT_SECONDS = 86400
 JOBS_SHOWN = 10
-DIRECTORY = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
 LINE_ENDS = (b"\n", b"\r")
 TEXT_SHOWN = 300
 
@@ -53,33 +50,6 @@ def job_log_item(job: str) -> dict:
         hash equals no item an executor approves.
     """
     return {"kind": "joblog", "job": job}
-
-
-def open_log(council: Path, job: str) -> int:
-    """Args:
-        council: the council directory.
-        job: a LOG_NAME.
-
-    Returns:
-        A read descriptor of <council>/LOG_DIR/<job>LOG_SUFFIX, opened
-        without following a link on the way; OSError for a missing, linked
-        or other than regular file, and for one with a second hard link,
-        which may name a file outside the logs.
-    """
-    top = os.open(council, DIRECTORY)
-    try:
-        logs = os.open(LOG_DIR, DIRECTORY, dir_fd=top)
-    finally:
-        os.close(top)
-    try:
-        fd = os.open(f"{job}{LOG_SUFFIX}", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC, dir_fd=logs)
-    finally:
-        os.close(logs)
-    info = os.fstat(fd)
-    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
-        os.close(fd)
-        raise OSError("not a regular file of one link")
-    return fd
 
 
 def file_key(fd: int) -> tuple[int, int, bytes]:

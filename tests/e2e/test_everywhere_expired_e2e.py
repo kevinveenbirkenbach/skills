@@ -44,7 +44,7 @@ MATCH = """(async () => {@HELPERS@@SHARED@
   hideBox().click();
   await until(() => !deckIds().includes("@EXPIRED@"), 6000);
   await until(() => hideBox() && hideBox().checked, 3000);
-  await sleep(400);
+  await rest();
   const after = read();
   funnel().open = false;
   return {groups, cats, before, after, wide: wide()};
@@ -58,19 +58,20 @@ OPERATOR = """(async () => {@HELPERS@@SHARED@
     chip("all").click();
   }
   await until(() => chip("all").getAttribute("aria-pressed") === "true", 3000);
-  await sleep(400);
+  await rest();
   const counts = Object.fromEntries(all("#main .triage-bar .chip").map((node) => [node.dataset.request, text(node.querySelector(".count"))]));
   const rows = all("#main .inbox-list > li").map((li) => li.dataset.ref).sort();
   return {counts, rows, stored: stored(), badge: badge(), wide: wide()};
 })()"""
 STREAM = """(async () => {@HELPERS@@SHARED@
   await streamShowsAll();
+  await rest();
   const foot = () => document.querySelector("#main details.stale-footer");
   const feedRow = (ref) => Boolean(document.querySelector(`#main .feed > li[data-ref="${ref}"]`));
   if (!(await until(() => feedRow("@OPEN@"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(600);
+  await rest();
   const hidden = {footer: Boolean(foot()), expired: feedRow("@EXPIRED@"), stored: stored(), badge: badge()};
   Funnel.open("expired");
   const reset = await until(() => funnel().querySelector(".funnel-reset:not([disabled])"), 3000);
@@ -102,7 +103,7 @@ class TestEverywhereExpired(HubCase):
     def step(self, name: str, screen: str, source: str) -> dict:
         probe = source.replace("@HELPERS@", base.HELPERS).replace("@SHARED@", SHARED).replace("@STORE@", STORE)
         probe = probe.replace("@EXPIRED@", f"ask:{self.expired}").replace("@OPEN@", f"ask:{self.open}")
-        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#{screen}", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
+        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#{screen}", "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
 
     def test_chromium_hides_expired_items_on_match_inbox_and_stream_from_one_everywhere_switch_and_clear_brings_them_back(self):
         OUT.mkdir(parents=True, exist_ok=True)

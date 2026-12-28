@@ -101,8 +101,8 @@ class TestPageBundles(HubCase):
 
     def test_chromium_runs_the_encoder_from_its_bundle_alone_and_the_framed_encoder_answers_its_parent(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.local}/gibberlink", "wait": 1500, "probe": probe(TOP), "shot": None},
-            {"width": 1366, "height": 768, "url": f"{self.local}/?encoder#home", "wait": 1500, "probe": probe(FRAMED), "shot": str(OUT / "chromium-1366-framed-encoder.png")},
+            {"width": 1366, "height": 768, "url": f"{self.local}/gibberlink", "probe": probe(TOP), "shot": None},
+            {"width": 1366, "height": 768, "url": f"{self.local}/?encoder#home", "probe": probe(FRAMED), "shot": str(OUT / "chromium-1366-framed-encoder.png")},
         ]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-encoder.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -129,8 +129,8 @@ class TestPageBundles(HubCase):
         unpinned, pinned = self.flow(), self.flow()
         script = probe(CALLBACK).replace("@PIN@", json.dumps(json.dumps(pin)))
         steps = [
-            {"width": 1366, "height": 768, "url": self.callback_url(unpinned), "wait": 1000, "probe": script, "shot": str(OUT / "chromium-1366-callback-unpinned.png")},
-            {"width": 1366, "height": 768, "url": self.callback_url(pinned), "wait": 1000, "probe": script, "shot": str(OUT / "chromium-1366-callback-sealed.png")},
+            {"width": 1366, "height": 768, "url": self.callback_url(unpinned), "probe": script, "shot": str(OUT / "chromium-1366-callback-unpinned.png")},
+            {"width": 1366, "height": 768, "url": self.callback_url(pinned), "probe": script, "shot": str(OUT / "chromium-1366-callback-sealed.png")},
         ]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-callback.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

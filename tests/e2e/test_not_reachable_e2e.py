@@ -25,7 +25,7 @@ BANNER = """(async () => {@HELPERS@
           wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 GONE = """(async () => {@HELPERS@
-  await sleep(2500);
+  await rest();
   const banner = document.getElementById("not-reachable");
   return {hidden: Boolean(banner && banner.hidden)};
 })()"""
@@ -41,7 +41,7 @@ class TestNotReachable(HubCase):
 
     def steps(self, probe: str, tag: str) -> list[dict]:
         local = f"http://localhost:{self.port}/"
-        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "wait": 1200, "probe": probe.replace("@HELPERS@", base.HELPERS),
+        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "probe": probe.replace("@HELPERS@", base.HELPERS),
                  "shot": str(OUT / f"chromium-{width}-{tag}.png")} for width, height in base.WIDTHS]
 
     def test_chromium_names_the_agent_of_an_untaken_wake_entry_and_drops_it_once_taken(self):

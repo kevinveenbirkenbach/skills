@@ -71,7 +71,7 @@ class TestPostQuantumPairing(base.OrchestratorE2ECase):
         local = f"http://localhost:{self.port}/"
         size = {"width": 1366, "height": 768}
         steps = [
-            {**size, "url": f"{local}?pair#home", "wait": 1500, "probe": self.probe(PAIR), "shot": str(OUT / "chromium-1366-paired-v2.png")},
+            {**size, "url": f"{local}?pair#home", "probe": self.probe(PAIR), "shot": str(OUT / "chromium-1366-paired-v2.png")},
             {**size, "wait": 0, "probe": self.probe(SEAL), "shot": str(OUT / "chromium-1366-sealed-v2.png")},
         ]
         data = self.drive(steps, self.authenticator())
@@ -89,6 +89,7 @@ class TestPostQuantumPairing(base.OrchestratorE2ECase):
         self.assertTrue(sealed["sent"], sealed)
         self.assertTrue(sealed["library"], sealed)
         self.assertEqual(sealed["tokenPosts"], ["/api/connect/token/sign", "/api/connect/token"])
+        self.settle(lambda: self.state["digests"] or self.state["errors"])
         self.assertEqual(self.state["errors"], [])
         self.assertIs(self.state["plain"], False)
         self.assertEqual(self.state["shapes"], [["ct", "epk", "iv", "kct", "v"]])

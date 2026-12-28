@@ -28,7 +28,7 @@ PROBE = """(async () => {@HELPERS@
   select("success", "channel").value = "off";
   select("cancel", "content").value = "note";
   form().requestSubmit();
-  await sleep(1500);
+  await rest();
   const saved = await (await fetch("/api/state", {credentials: "same-origin"})).json();
   return {before, legends: [...form().querySelectorAll("legend")].map((node) => node.textContent), saved: saved.settings.feedback};
 })()"""
@@ -44,7 +44,7 @@ class TestAgentFeedback(HubCase):
 
     def test_chromium_saves_the_agent_feedback_section_and_mirrors_it_for_operator(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/queue", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-feedback.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}#tasks/queue", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-feedback.png")}
         data = self.drive([step], None, init=w4.GUARD)
         (OUT / "chromium-agent-feedback.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

@@ -51,7 +51,7 @@ SPAWN_ON = """(async () => {@HELPERS@@SPAWN@
     return {error: "no agent ancestry", main: (text(document.getElementById("main")) || "").slice(0, 300)};
   }
   agentChart().scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   return {nodes: agentNodes()};
 })()"""
 GRAPH = """(async () => {@HELPERS@@GAP@
@@ -68,7 +68,7 @@ SPAWN_OFF = """(async () => {@HELPERS@@SPAWN@
   box.click();
   const plain = await until(() => agentChart() && agentChart().querySelector("g.ancestry-node") && !agentChart().querySelector(".face-art"), 6000);
   agentChart().scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   return {switched: Boolean(plain), checked: box.checked, nodes: agentNodes()};
 })()"""
 FRONT = """
@@ -79,13 +79,13 @@ FRONT = """
 """
 SAME = """(async () => {@HELPERS@@FRONT@
   await screenShown(8000);
-  await sleep(800);
+  await rest();
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@CUE@", voice: ""}), cache: "no-store"});
   if (!(await until(() => ring().length === 3 && speaker(), 30000))) {
     return {error: "no orbit", shown: bubbles().map((node) => [node.dataset.who, node.dataset.state]), ring: ring()};
   }
   window.e2eFirst = speaker().dataset.who;
-  await sleep(800);
+  await painted(3);
   return scene("same");
 })()"""
 NEXT = """(async () => {@HELPERS@@FRONT@
@@ -135,10 +135,10 @@ class TestHubBubbleFrontAndSpawnFaces(HubCase):
         shot = str(OUT / f"chromium-{WIDTH}")
         page = {"width": WIDTH, "height": HEIGHT}
         return [
-            {**page, "url": f"{self.base}?faces#agents/tree", "wait": 1200, "probe": probe(SPAWN_ON), "shot": f"{shot}-spawn-faces-on.png"},
-            {**page, "url": f"{self.base}?graph#agents/orbit", "wait": 1200, "probe": probe(GRAPH), "shot": None},
-            {**page, "url": f"{self.base}?plain#agents/tree", "wait": 1200, "probe": probe(SPAWN_OFF), "shot": f"{shot}-spawn-faces-off.png"},
-            {**page, "url": f"{self.base}?bubbles#stream", "wait": 1200, "probe": probe(SAME), "shot": f"{shot}-bubbles-orbit.png"},
+            {**page, "url": f"{self.base}?faces#agents/tree", "probe": probe(SPAWN_ON), "shot": f"{shot}-spawn-faces-on.png"},
+            {**page, "url": f"{self.base}?graph#agents/orbit", "probe": probe(GRAPH), "shot": None},
+            {**page, "url": f"{self.base}?plain#agents/tree", "probe": probe(SPAWN_OFF), "shot": f"{shot}-spawn-faces-off.png"},
+            {**page, "url": f"{self.base}?bubbles#stream", "probe": probe(SAME), "shot": f"{shot}-bubbles-orbit.png"},
             {**page, "url": None, "wait": 0, "probe": probe(NEXT), "shot": f"{shot}-bubbles-next-speaker.png"},
         ]
 

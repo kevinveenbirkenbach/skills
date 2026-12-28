@@ -25,12 +25,12 @@ BAND = """(async () => {@HELPERS@
   if (!band) {
     return {error: text(main).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const dock = () => document.getElementById("dock").getBoundingClientRect();
   const before = band.getBoundingClientRect().top;
   main.firstElementChild.append(Object.assign(document.createElement("div"), {style: "height: 3000px; flex: none"}));
   main.scrollTop = 600;
-  await sleep(200);
+  await rest();
   const after = band.getBoundingClientRect().top;
   const box = band.getBoundingClientRect();
   return {
@@ -54,7 +54,7 @@ class TestStreamBand(HubCase):
 
     def test_chromium_keeps_the_stream_controls_in_the_bottom_bar_while_the_list_scrolls(self):
         steps = [
-            {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "wait": 1200, "probe": BAND.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-stream-band.png")}
+            {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "probe": BAND.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-stream-band.png")}
             for width, height in base.WIDTHS
         ]
         data = self.drive(steps, None)

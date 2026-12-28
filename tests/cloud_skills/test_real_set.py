@@ -40,6 +40,25 @@ def filled(call: str) -> list[str]:
     return shlex.split(CHOICE.sub(r"\1", plain))
 
 
+def by_name(node: ast.stmt | ast.Call) -> list[str]:
+    """Returns:
+        The neighbour a call of sibling() loads by its name.
+    """
+    named = isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id == "sibling"
+    return [word.value for word in node.args if isinstance(word, ast.Constant)] if named else []
+
+
+def imported(node: ast.stmt | ast.Call) -> list[str]:
+    """Returns:
+        The modules a statement imports, or the neighbour a call of sibling() loads.
+    """
+    if isinstance(node, ast.ImportFrom) and node.module:
+        return [node.module]
+    if isinstance(node, ast.Import):
+        return [alias.name for alias in node.names]
+    return by_name(node)
+
+
 class TestRealSet(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -74,16 +93,18 @@ class TestRealSet(unittest.TestCase):
 
     def test_no_program_imports_a_neighbour_that_stays_on_the_laptop(self):
         for script in self.skills.glob("*/scripts/**/*.py"):
-            beside = REPO_ROOT / "skills" / script.parent.relative_to(self.skills)
-            for node in ast.parse(script.read_text(encoding="utf-8")).body:
-                names = [node.module] if isinstance(node, ast.ImportFrom) and node.module else [alias.name for alias in node.names] if isinstance(node, ast.Import) else []
-                for name in names:
+            near = script.parents[script.parent.name == "parts"]
+            beside = REPO_ROOT / "skills" / near.relative_to(self.skills)
+            tree = ast.parse(script.read_text(encoding="utf-8"))
+            for node in [*tree.body, *(call for call in ast.walk(tree) if isinstance(call, ast.Call))]:
+                for name in imported(node):
                     with self.subTest(script=script.relative_to(self.skills).as_posix(), name=name):
-                        self.assertTrue((script.parent / f"{name}.py").exists() or not (beside / f"{name}.py").exists())
+                        self.assertTrue((near / f"{name}.py").exists() or not (beside / f"{name}.py").exists())
 
     def test_the_programs_need_no_checkout_of_these_skills(self):
         calls = (("kvb-org-rasci/scripts/rasci.py", "set", "topic", "--objective", "a goal"), ("kvb-org-rasci/scripts/rasci.py", "set", "topic", "--status", "done"),
                  ("kvb-git-merge-fix/scripts/aware.py", "index"),
+                 ("kvb-org-organize/scripts/councilroot.py", "migrate"),
                  ("kvb-check-score/scripts/score.py", "--fix", "95", "--break", "2", "--efficiency", "-", "--speed", "-", "--security", "100", "--critical", "0"),
                  ("kvb-org-route/scripts/route.py", "resolve", "spec-fix", "--harness", "claude-code", "--caller", "opus", "--files", "a.py", "--log", "a package"),
                  ("kvb-org-perform/scripts/log.py", "feedback", "--description", "a package", "--completed", "yes", "--tests", "pass", "--redo", "no"),

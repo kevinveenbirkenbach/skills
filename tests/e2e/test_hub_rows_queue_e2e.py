@@ -33,7 +33,7 @@ BOARD = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   card().scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   return {
     title: text(card().querySelector(".kanban-title")),
     chips: all(".queue-chip", card()).map((chip) => [chip.dataset.chip, text(chip)]),
@@ -61,8 +61,8 @@ class TestHubRowsQueue(HubCase):
     def test_chromium_at_1366_shows_the_waiting_rows_queue_position_in_the_row_view_and_on_its_kanban_card(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}?1366-stream#stream", "wait": 1500, "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-row-view.png")},
-            {"width": 1366, "height": 768, "url": f"{local}?1366-board#tasks/board", "wait": 1500, "probe": BOARD.replace("@HELPERS@", base.HELPERS).replace("@ENTRY@", ENTRY),
+            {"width": 1366, "height": 768, "url": f"{local}?1366-stream#stream", "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-row-view.png")},
+            {"width": 1366, "height": 768, "url": f"{local}?1366-board#tasks/board", "probe": BOARD.replace("@HELPERS@", base.HELPERS).replace("@ENTRY@", ENTRY),
              "shot": str(OUT / "chromium-1366-kanban.png")},
         ]
         data = self.drive(steps, None)

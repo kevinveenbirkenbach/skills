@@ -6,7 +6,7 @@ Environment:
         councilroot.py resolves, shared by every agent on the host.
     CLAUDE_CODE_SESSION_ID: the caller's session, taken over --session; other
         runtimes pass --session.
-    PATH: filtered to the directories hookpath.py trusts before git runs.
+    PATH: filtered to the directories parts/hookpath.py trusts before git runs.
 
 Exit codes:
     0 done, 2 usage error, 3 office held by a live session,
@@ -400,7 +400,7 @@ def main() -> int:
     listing.set_defaults(func=cmd_list)
     sub.add_parser("gate").set_defaults(func=cmd_gate)
     args = parser.parse_args()
-    os.environ["PATH"] = sibling("hookpath").trusted(os.environ.get("PATH", ""))
+    os.environ["PATH"] = sibling("parts/hookpath").trusted(os.environ.get("PATH", ""))
     return args.func(args)
 
 

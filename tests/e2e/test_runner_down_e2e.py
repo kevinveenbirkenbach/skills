@@ -25,7 +25,8 @@ BANNER = """(async () => {@HELPERS@
           inside: Boolean(box && box.left >= 0 && box.right <= innerWidth + 1), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 FRESH = """(async () => {@HELPERS@
-  await sleep(2500);
+  await screenShown(8000);
+  await rest();
   const banner = document.getElementById("runner-down");
   return {hidden: Boolean(banner && banner.hidden)};
 })()"""
@@ -43,7 +44,7 @@ class TestRunnerDown(HubCase):
 
     def steps(self, probe: str, tag: str) -> list[dict]:
         local = f"http://localhost:{self.port}/"
-        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "wait": 1200, "probe": probe.replace("@HELPERS@", base.HELPERS),
+        return [{"width": width, "height": height, "url": f"{local}?{width}-{tag}#home", "probe": probe.replace("@HELPERS@", base.HELPERS),
                  "shot": str(OUT / f"chromium-{width}-{tag}.png")} for width, height in base.WIDTHS]
 
     def test_chromium_shows_the_banner_for_a_stale_runner_and_hides_it_for_a_fresh_one(self):

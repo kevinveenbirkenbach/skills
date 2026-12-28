@@ -56,7 +56,7 @@ PROBE = """(async () => {@HELPERS@@OPEN@
   };
   const taskGap = gapOf('.agent-pane[data-pane="tasks"] > *');
   box.querySelector('.agent-tab[data-tab="history"]').click();
-  await sleep(300);
+  await rest();
   const panes = Object.fromEntries([...box.querySelectorAll(".agent-pane")].map((node) => [node.dataset.pane, !node.hidden]));
   const gutter = getComputedStyle(box).scrollbarGutter;
   const gap = gapOf(".agent-pane:not([hidden]) .bubble");
@@ -70,7 +70,7 @@ PROBE = """(async () => {@HELPERS@@OPEN@
   const frame = popup.getBoundingClientRect();
   const inside = (node) => { const rect = node.getBoundingClientRect(); return rect.top >= frame.top - 1 && rect.bottom <= frame.bottom + 1; };
   box.scrollTop = 0;
-  await sleep(200);
+  await rest();
   const fixed = [popup.querySelector(".popup-head"), popup.querySelector(".popup-form")].every(inside);
   const stored = localStorage.getItem("kvb-orchestrator.agent-tab");
   return {agent, chips, switches, before, flipped, tabs, panes, gutter, taskGap, gap, inset, boxless, atBottom, scrolls, fixed, stored, popupScroll: popup.scrollTop,
@@ -100,7 +100,7 @@ class TestAgentCard(base.OrchestratorE2ECase):
     def test_the_head_stays_while_tasks_and_history_switch_in_one_scrolling_body(self):
         for width, height in ((1920, 1080), (1366, 900), (390, 844)):
             with self.subTest(width=width):
-                steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-{name}#stream", "wait": 1200,
+                steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-{name}#stream",
                           "probe": script.replace("@OPEN@", OPEN).replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-agent-{name}.png")}
                          for name, script in (("card", PROBE), ("reloaded", RELOADED))]
                 found, reloaded = self.drive(steps, self.authenticator())["results"]

@@ -37,7 +37,7 @@ SHAPE = """
 """
 RADIO = """(async () => {@HELPERS@@SHAPE@
   const form = await until(() => document.querySelector("#main .radio-page .radio-speak form.composer"), 15000);
-  await sleep(300);
+  await rest();
   return {shape: shape(form), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 HOME = """(async () => {@HELPERS@@SHAPE@
@@ -54,7 +54,7 @@ HOME = """(async () => {@HELPERS@@SHAPE@
         misfits.push({cols, rows, missing: true});
         continue;
       }
-      await sleep(40);
+      await rest();
       const body = tile.querySelector(".home-body").getBoundingClientRect();
       const out = [".ptt-split > :first-child", ".ptt-split .ptt-more", ".mayday-toggle"].filter((selector) => {
         const edge = tile.querySelector(selector).getBoundingClientRect();
@@ -69,7 +69,7 @@ HOME = """(async () => {@HELPERS@@SHAPE@
     }
   }
   await ViewStore.update("home.pins", () => [{kind: "panel", id: "radio-speak", w: 6, h: 5}]);
-  await sleep(400);
+  await rest();
   return {misfits, first, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 FRAME = ["channel", "status", "marks", "text", "chips", "foot"]
@@ -104,8 +104,8 @@ class TestSpeakBox(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio-speak.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "wait": 1200, "probe": probe(HOME), "shot": f"{shot}-home-speak.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "probe": probe(RADIO), "shot": f"{shot}-radio-speak.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-home#home", "probe": probe(HOME), "shot": f"{shot}-home-speak.png"},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-speak-box.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

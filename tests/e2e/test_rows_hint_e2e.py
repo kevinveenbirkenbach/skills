@@ -18,7 +18,7 @@ PLACES = """(async () => {@HELPERS@
   if (!(await until(() => document.querySelector("#main .leaf-pager .leaf-pager-at") && all("#main li.entry").length, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(600);
+  await rest();
   const edge = (node) => node.getBoundingClientRect();
   const hint = (node) => [node.dataset.hint, node.getAttribute("title"), node.dataset.fullTitle, node.dataset.tip].find((said) => said && said.startsWith(@HINT@));
   const hinted = all("#main li.entry, #main li.entry *").filter(hint);
@@ -33,7 +33,7 @@ PLACES = """(async () => {@HELPERS@
     spots: [at.left - 60, (at.left + at.right) / 2, at.right + 60, at.right + 150].map((x) => [Math.round(Math.min(x, row.right - 12)), low]), below: Math.round(edge(document.querySelector("#main .leaf-pager")).top - row.bottom)};
 })()"""
 RESTED = """(async () => {@HELPERS@
-  await sleep(1700);
+  await rest();
   const tip = document.getElementById("fulltext");
   const shown = Boolean(tip) && !tip.hidden;
   const [box, at] = [shown ? tip.getBoundingClientRect() : null, document.querySelector("#main .leaf-pager .leaf-pager-at").getBoundingClientRect()];
@@ -51,9 +51,9 @@ class TestRowsHint(base.OrchestratorE2ECase):
 
     def rested(self, size: dict, spots: list[list[int]]) -> list[dict]:
         probe = RESTED.replace("@HELPERS@", base.HELPERS)
-        steps = [{**size, "url": f"http://localhost:{self.port}/?hinted{size['width']}#stream", "wait": 2500, "probe": "true", "shot": None}]
+        steps = [{**size, "url": f"http://localhost:{self.port}/?hinted{size['width']}#stream", "probe": "true", "shot": None}]
         for x, y in spots:
-            steps += [{**size, "url": None, "wait": 0, "hover": [8, 8], "probe": "new Promise((resolve) => setTimeout(resolve, 900))", "shot": None},
+            steps += [{**size, "url": None, "wait": 0, "hover": [8, 8], "probe": "true", "shot": None},
                       {**size, "url": None, "wait": 0, "hover": [x, y + RISE], "probe": "true", "shot": None},
                       {**size, "url": None, "wait": 0, "hover": [x, y], "probe": probe, "shot": None}]
         data = self.drive(steps, None)
@@ -64,7 +64,7 @@ class TestRowsHint(base.OrchestratorE2ECase):
         for width, height in ((1366, 768), (390, 844)):
             size = {"width": width, "height": height}
             with self.subTest(width=width, height=height):
-                places = self.drive([{**size, "url": f"http://localhost:{self.port}/?hint{width}#stream", "wait": 1500, "probe": PLACES.replace("@HELPERS@", base.HELPERS).replace("@HINT@", json.dumps(HINT)), "shot": None}], None)
+                places = self.drive([{**size, "url": f"http://localhost:{self.port}/?hint{width}#stream", "probe": PLACES.replace("@HELPERS@", base.HELPERS).replace("@HINT@", json.dumps(HINT)), "shot": None}], None)
                 self.assertEqual(places["errors"], [], places)
                 (found,) = places["results"]
                 self.assertNotIn("error", found, found)

@@ -58,7 +58,7 @@ SHOW = """(async () => {@HELPERS@
   await controlsTab("rules/settings");
   const wrap = await until(() => document.querySelector("#main .fw-table-wrap"), 8000);
   wrap.scrollIntoView({block: "start"});
-  await sleep(100);
+  await rest();
   return {
     title: text(document.querySelector("#page-tools .box-head h2.box-title")),
     tabs: {first, picked},
@@ -93,14 +93,14 @@ SIGN = """(async () => {@HELPERS@
   const entryNode = (entry) => all("#main tr[data-entry]").find((node) => node.dataset.entry === entry);
   if (@REMOVE@) {
     entryNode("Bash(git status:*)").querySelector('button[aria-label="Remove"]').click();
-    await sleep(100);
+    await rest();
   }
   const form = document.querySelector('#main form[aria-label="Stage a settings change"]');
   form.querySelector('select[aria-label="Settings file"]').value = "@FILE@";
   form.querySelector('select[aria-label="List"]').value = "permissions.allow";
   form.querySelector('input[aria-label="Entry"]').value = "@ENTRY@";
   form.requestSubmit();
-  await sleep(100);
+  await rest();
   const staged = all('#main [aria-label="Staged changes"] li').map((node) => node.dataset.staged);
   document.querySelector("#main .apply-bar button[data-apply]").click();
   const diff = await until(() => document.querySelector('.sheet-box [aria-label="Diff"] pre.fw-diff'), 8000);
@@ -120,6 +120,7 @@ SIGN = """(async () => {@HELPERS@
 TOOLS = """(async () => {@HELPERS@
   await screenShown(8000);
   await controlsTab("tools");
+  await rest();
   const rowOf = (name) => document.querySelector(`#main .tool-row[data-tool="${name}"]`);
   const flip = async (name, staged) => {
     (await untilPaged(() => rowOf(name), 4000)).querySelector("input.switch").click();
@@ -193,6 +194,7 @@ GROUP_RULE = """(async () => {@HELPERS@
   };
   const setsLeaf = async () => {
     await controlsTab("rules/sets");
+    await rest();
     return until(setRow, 8000);
   };
   await screenShown(8000);
@@ -259,7 +261,7 @@ GROUP_RULE = """(async () => {@HELPERS@
   await setsLeaf();
   found.setGone = setState();
   setTake().click();
-  await sleep(500);
+  await rest();
   found.sent = sent.filter((url) => url.startsWith("/api/rules") && !["/api/rules/match", "/api/rules/claude"].includes(url));
   choose(picker, "all");
   found.again = {value: picker.value, valid: picker.checkValidity(), blocked: sign.disabled, options: [...picker.options].map((option) => option.value).includes("gone")};
@@ -317,8 +319,7 @@ class TestFirewallE2E(HubCase):
 
     def host_unit(self) -> None:
         if any((self.spool / "jobs").iterdir()):
-            writer_host.cycle(self.spool / "jobs", self.spool / "results", self.writer)
-            verifier.write_private(self.spool / "view.json", self.writer.view())
+            writer_host.cycle(self.spool / "jobs", self.spool / "results", writer_host.Listed(self.writer, self.spool / "view.json"))
 
     def test_chromium_shows_the_settings_and_signs_a_settings_diff_at_three_widths(self):
         authenticator = self.authenticator()
@@ -328,7 +329,7 @@ class TestFirewallE2E(HubCase):
         steps = []
         for index, (width, height) in enumerate(base.WIDTHS):
             values = {"SECRET": SECRET, "FILE": str(self.settings), "ENTRY": f"Bash(make lint-{width}:*)", "REMOVE": "true" if index == 0 else "false"}
-            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(SHOW, values), "shot": str(OUT / f"chromium-{width}-firewall.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(SHOW, values), "shot": str(OUT / f"chromium-{width}-firewall.png")})
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SIGN, values), "shot": str(OUT / f"chromium-{width}-firewall-signed.png")})
         data = self.drive(steps, authenticator)
         (OUT / "chromium-firewall.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -383,7 +384,7 @@ class TestFirewallE2E(HubCase):
         verifier.write_private(self.spool / "view.json", self.writer.view())
         authenticator = self.authenticator()
         self.beside(self.host_unit)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(TOOLS, {"SIGN": "true" if width == 390 else "false"}), "shot": str(OUT / f"chromium-{width}-controls-tools.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(TOOLS, {"SIGN": "true" if width == 390 else "false"}), "shot": str(OUT / f"chromium-{width}-controls-tools.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, authenticator)
         (OUT / "chromium-controls-tools.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -406,7 +407,7 @@ class TestFirewallE2E(HubCase):
 
     def test_chromium_names_a_group_and_signs_a_rule_for_it(self):
         authenticator = self.authenticator()
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}#rules/rules", "wait": 1500, "probe": probe(GROUP_RULE, {}), "shot": str(OUT / "chromium-1366-firewall-group-rule.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}#rules/rules", "probe": probe(GROUP_RULE, {}), "shot": str(OUT / "chromium-1366-firewall-group-rule.png")}]
         data = self.drive(steps, authenticator)
         (OUT / "chromium-firewall-group.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

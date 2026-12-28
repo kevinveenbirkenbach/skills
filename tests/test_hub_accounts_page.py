@@ -155,6 +155,7 @@ const server = {
 const posts = [];
 const sections = [];
 let refuse = null;
+let gate = null;
 const settle = async () => {
   for (let round = 0; round < 8; round += 1) {
     await new Promise((resolve) => setImmediate(resolve));
@@ -187,7 +188,11 @@ const context = {
     }
     return {ok: true, status: 200, text: "", data: {}};
   },
-  fetch: async () => ({ok: true, json: async () => JSON.parse(JSON.stringify(server))}),
+  fetch: async () => {
+    const answer = JSON.stringify(server);
+    await gate;
+    return {ok: true, json: async () => JSON.parse(answer)};
+  },
 };
 vm.runInNewContext(`${code}\nexported = {accountsPanel, accountsView, drawAccounts, addAccountRow, fetchAccounts};`, context);
 const page = context.exported;
@@ -226,6 +231,18 @@ const cellOf = (body, id, field) => body.querySelector(`tr[data-account="${id.re
     console.log(JSON.stringify(out));
     return;
   }
+  let open = null;
+  gate = new Promise((resolve) => {
+    open = resolve;
+  });
+  const underway = page.fetchAccounts();
+  server.accounts = server.accounts.map((item) => (item.id === "b".repeat(16) ? {...item, note: "saved meanwhile"} : item));
+  page.fetchAccounts();
+  open();
+  gate = null;
+  await underway;
+  await settle();
+  out.meanwhile = cellOf(body, "b", "note").textContent;
   const note = cellOf(body, "d", "note");
   fire(note, "keydown", {key: "Enter"});
   const field = note.querySelector("input");
@@ -357,6 +374,9 @@ class TestAccountsPage(unittest.TestCase):
         })
         self.assertEqual(set(payload["account"]), {"provider", "email", "reset", "resubscribe", "autorenew", "limit", "note"})
         self.assertEqual((self.found["saved"]["prevented"], self.found["saved"]["held"], self.found["saved"]["shown"]), (True, 0, "Other"))
+
+    def test_a_change_saved_while_an_older_read_is_underway_is_read_again_and_shown(self):
+        self.assertEqual(self.found["meanwhile"], "saved meanwhile")
 
     def test_esc_restores_the_old_value_without_a_save(self):
         self.assertEqual(self.found["escaped"], {"posts": 0, "shown": "seat", "held": 0})

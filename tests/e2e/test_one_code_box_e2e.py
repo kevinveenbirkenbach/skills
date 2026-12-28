@@ -22,7 +22,7 @@ SHIP = "make ship " + " ".join(f"ARG{number}=value" for number in range(40))
 KIT = """
   const press = async (button) => {
     button.click();
-    await sleep(250);
+    await rest();
     return button.getAttribute("aria-expanded");
   };
   const look = (box) => {
@@ -45,10 +45,11 @@ KIT = """
 """
 STREAM = """(async () => {@HELPERS@@KIT@
   await streamShowsAll();
+  await rest();
   const rowOf = () => document.querySelector('#main .feed > li[data-ref="@ASK@"]');
   const reviewOf = () => all("#main .feed > li.k-review").find((li) => !li.classList.contains("waiting") && text(li).includes("@REVIEW_TITLE@"));
   await until(() => rowOf() || reviewOf() || document.querySelector("#main .leaf-pager"), 8000);
-  await sleep(1500);
+  await rest();
   const row = await wholeEntry(await untilPaged(rowOf, 8000));
   if (!row) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
@@ -79,7 +80,7 @@ MATCH = """(async () => {@HELPERS@@KIT@
     const id = front().dataset.card;
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "q", bubbles: true, cancelable: true}));
     await until(() => front() && front().dataset.card !== id, 3000);
-    await sleep(200);
+    await rest();
   }
   const card = front();
   if (!card || card.dataset.card !== "@ASK@") {
@@ -135,10 +136,10 @@ class TestOneCodeBox(base.OrchestratorE2ECase):
         for width, height in ((1920, 1080), (390, 844)):
             page = f"{self.base}?{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{page}-stream#stream", "wait": 1500, "probe": self.fill(STREAM), "shot": str(OUT / f"chromium-{width}-stream.png")},
-                {"width": width, "height": height, "url": f"{page}-operator#tasks/operator", "wait": 1500, "probe": self.fill(OPERATOR), "shot": str(OUT / f"chromium-{width}-operator.png")},
-                {"width": width, "height": height, "url": f"{page}-match#tasks/match", "wait": 1500, "probe": self.fill(MATCH), "shot": str(OUT / f"chromium-{width}-match.png")},
-                {"width": width, "height": height, "url": f"{page}-tasks#tasks/list", "wait": 1500, "probe": self.fill(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")},
+                {"width": width, "height": height, "url": f"{page}-stream#stream", "probe": self.fill(STREAM), "shot": str(OUT / f"chromium-{width}-stream.png")},
+                {"width": width, "height": height, "url": f"{page}-operator#tasks/operator", "probe": self.fill(OPERATOR), "shot": str(OUT / f"chromium-{width}-operator.png")},
+                {"width": width, "height": height, "url": f"{page}-match#tasks/match", "probe": self.fill(MATCH), "shot": str(OUT / f"chromium-{width}-match.png")},
+                {"width": width, "height": height, "url": f"{page}-tasks#tasks/list", "probe": self.fill(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-code-box.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

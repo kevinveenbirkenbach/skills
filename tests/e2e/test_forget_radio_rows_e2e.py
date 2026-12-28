@@ -40,7 +40,7 @@ CLOCK = """(async () => {@HELPERS@
   }
   if (!notify.open) {
     notify.querySelector("summary").click();
-    await sleep(400);
+    await rest();
   }
   const clock = () => notify.querySelector(".notify-forget");
   if (!(await until(clock, 8000))) {
@@ -72,7 +72,7 @@ QUEUED = """(async () => {@HELPERS@
   window.dispatchEvent(new Event("focus"));
   const heard = (word) => window.e2eSpoken.some((line) => String(line).toLowerCase().includes(word)) || [...shown].some((line) => line.includes(word));
   const fresh = Boolean(await until(() => heard("@FRESH@"), 20000));
-  await sleep(3000);
+  await dwell(3000, "a row the queue kept by mistake would be spoken or shown after the fresh one");
   window.clearInterval(watch);
   const mark = (word) => ({spoken: window.e2eSpoken.some((line) => String(line).toLowerCase().includes(word)), shown: [...shown].some((line) => line.includes(word))});
   return {fresh, old: mark("@OLD@"), young: mark("@FRESH@")};
@@ -112,7 +112,7 @@ class TestForgetRadioRows(HubCase):
     def test_chromium_sets_one_minute_on_the_clock_and_an_old_row_is_neither_spoken_nor_shown(self):
         page = f"http://localhost:{self.port}/?forget#radio"
         steps = [
-            {"width": 1366, "height": 900, "url": page, "wait": 1200, "probe": CLOCK.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-forget-clock.png"), "gesture": True},
+            {"width": 1366, "height": 900, "url": page, "probe": CLOCK.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-forget-clock.png"), "gesture": True},
             {"width": 1366, "height": 900, "url": None, "wait": 0, "probe": QUEUED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-forget-queue.png"), "gesture": True},
         ]
         saved = self.httpd.hub.settings.get()["forget"]

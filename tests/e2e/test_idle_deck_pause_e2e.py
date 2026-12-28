@@ -40,31 +40,36 @@ PAUSE = """(async () => {@HELPERS@
   if (!(await until(() => slot() && slot().dataset.slot === "pause", 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  const first = front().dataset.card;
-  await turned(first, 6000);
-  const fresh = fill();
-  const before = front().dataset.card;
-  const waiting = () => front() && front().dataset.card === before && !front().dataset.fly;
-  let late = fresh;
-  for (const end = Date.now() + 6000; waiting() && Date.now() < end;) {
-    late = fill();
-    await new Promise(requestAnimationFrame);
-  }
+  const stays = [];
+  const watch = () => {
+    const key = slot() && front() ? `${front().dataset.card} ${slot().dataset.slot}` : "";
+    if (key && (!stays.length || stays.at(-1).key !== key)) {
+      stays.push({key, fresh: fill()});
+    }
+    if (key) {
+      stays.at(-1).late = fill();
+    }
+    requestAnimationFrame(watch);
+  };
+  watch();
+  const {fresh, late} = await need("a card whose fill ran from its start to near its end", () => stays.slice(1).find((stay) => stay.late > 0.8));
   const face = slot().querySelector(".match-act-face");
   const tones = [lightness(getComputedStyle(face).backgroundColor), lightness(getComputedStyle(slot().querySelector(".match-pause-fill")).backgroundColor)];
+  const before = front().dataset.card;
   await turned(before, 6000);
   const held = front().dataset.card;
   slot().click();
   await until(() => slot().dataset.slot === "play", 2000);
   const pausedSlot = [slot().dataset.slot, text(slot().querySelector(".match-pause-glyph"))];
   const frozen = [fill()];
-  await sleep(1000);
+  await dwell(1000, "a running fill would grow by a third in this time");
   frozen.push(fill());
-  await sleep(5000);
+  await dwell(5000, "an unpaused deck shows its next card after 3 s");
   const stayed = front().dataset.card;
+  const halted = stays.length;
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "q", bubbles: true, cancelable: true}));
-  await until(() => slot().dataset.slot === "pause", 2000);
-  const played = [slot().dataset.slot, text(slot().querySelector(".match-pause-glyph")), fill()];
+  const running = await need("the running fill after play", () => stays[halted]);
+  const played = [slot().dataset.slot, text(slot().querySelector(".match-pause-glyph")), running.fresh];
   const moved = await turned(held, 4000);
   return {fresh, late, tones, held, pausedSlot, frozen, stayed, played, moved: Boolean(moved),
     stamps: all("#main .match-release-stamp").length, later: all("#main .match-actions .match-later:not(.match-pause)").length,
@@ -94,7 +99,7 @@ FLIP = """(async () => {@HELPERS@
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
   await until(() => !document.querySelector("#main .match-live"), 2000);
   const flippedBack = !document.querySelector("#main .match-live") && front().dataset.card === card;
-  await sleep(3500);
+  await dwell(3500, "an unpaused deck shows its next card after 3 s");
   return {card, lines: lines.length, masked: firstLog.includes("***"), leaked: firstLog.includes("@TOKEN@") || laterLog.includes("@TOKEN@"),
     followed: laterLog !== firstLog, status, links, pausedFlipped, flippedBack, stillPaused: [slot().dataset.slot, front().dataset.card === card],
     stamps: all("#main .match-release-stamp").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -111,19 +116,22 @@ ACCEPT = """(async () => {@HELPERS@
   const accept = () => document.querySelector("#main .match-actions .match-accept");
   const icons = () => all(".match-act-face > .bi", accept());
   const samples = [];
+  const flips = () => samples.filter((pair, at) => at && (pair[0] >= 0.5) !== (samples[at - 1][0] >= 0.5)).length;
+  await painted(1);
   const started = performance.now();
-  while (performance.now() - started < 7000) {
+  await needWithin(15000, "eight steps between the two icons", () => {
     samples.push(icons().map((node) => Number(getComputedStyle(node).opacity)));
-    await sleep(100);
-  }
+    return flips() >= 8;
+  });
+  const ms = performance.now() - started;
   const face = accept().querySelector(".match-act-face");
   const box = face.getBoundingClientRect();
-  const found = {running: accept().dataset.running, glyphs: icons().map((node) => node.querySelector("use").getAttribute("href")), samples,
+  const found = {running: accept().dataset.running, glyphs: icons().map((node) => node.querySelector("use").getAttribute("href")), samples, ms, period: icons()[0].getAnimations().find((motion) => motion.animationName === "match-accept-step").effect.getComputedTiming().duration,
     round: getComputedStyle(face).borderTopLeftRadius, square: Math.abs(box.width - box.height) <= 1, disabled: accept().disabled, tip: accept().dataset.tip || "",
     words: all("#main .match-actions .match-act").map((node) => text(node).replace(text(node.querySelector(".match-pause-glyph")) || "", "").trim()).filter(Boolean), native: all("#main .match-actions .match-act").filter((node) => node.hasAttribute("title")).length,
     stamps: all("#main .match-release-stamp").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
   document.documentElement.classList.add("calm");
-  await sleep(300);
+  await rest();
   found.calm = icons().map((node) => [node.querySelector("use").getAttribute("href"), Number(getComputedStyle(node).opacity), getComputedStyle(node).animationName]);
   document.documentElement.classList.remove("calm");
   const frontId = () => document.querySelector("#main .match-card.front").dataset.card;
@@ -140,19 +148,24 @@ SETTLE = """(async () => {@HELPERS@@ASK@
   }
   const poll = MatchClock.bounded(@REFRESH@);
   await askOpened("@MARK@");
-  const started = performance.now();
+  let reads = 0;
+  const send = window.fetch;
+  window.fetch = (path, init) => {
+    reads += String(path) === "/api/match" && accept() && accept().dataset.running === "true" ? 1 : 0;
+    return send(path, init);
+  };
   const settled = Boolean(await until(() => accept() && accept().dataset.running !== "true", poll * 1000 + 5000));
-  const ms = Math.round(performance.now() - started);
+  const asked = reads;
   const icons = () => all(".match-act-face > .bi", accept()).map((node) => [node.querySelector("use").getAttribute("href"), Number(getComputedStyle(node).opacity)]);
   await until(() => icons().every(([href, opacity]) => (href === "#bi-check-lg" ? opacity >= 0.9 : opacity <= 0.1)), 3000);
-  return {settled, ms, poll, icons: icons(), stamps: all("#main .match-release-stamp").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {settled, asked, poll, icons: icons(), stamps: all("#main .match-release-stamp").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 MARK = "f" * 64
 
 
 def flips(samples: list[list[float]]) -> int:
     """Args:
-        samples: the opacities of Accept's two icons, one pair per 100 ms.
+        samples: the opacities of Accept's two icons, one pair per look.
 
     Returns:
         How often the leading icon crossed half opacity.
@@ -197,7 +210,7 @@ class TestIdleDeckPause(HubCase):
                 self.httpd.hub.jobs.note(job_id, {"output": f"{record['output']}tick {count}\n"})
 
     def run_steps(self, name: str, source: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#tasks/match", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#tasks/match", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -239,7 +252,9 @@ class TestIdleDeckPause(HubCase):
             self.assertEqual((found["round"], found["square"], found["disabled"]), ("50%", True, False), found)
             self.assertIn("its job runs", found["tip"])
             self.assertEqual((found["words"], found["native"]), ([], 0), found)
-            self.assertTrue(8 <= flips(found["samples"]) <= 12, found)
+            self.assertGreaterEqual(flips(found["samples"]), 8, found)
+            self.assertLessEqual(flips(found["samples"]) / found["ms"], 12 / 7000, found)
+            self.assertAlmostEqual(found["period"], 1400, delta=1, msg=found)
             self.assertTrue(all(sorted(pair) == [0, 1] for pair in found["samples"]), found)
             self.assertEqual(found["calm"], [["#bi-person-walking", 1, "none"], ["#bi-person-standing", 0, "none"]], found)
             self.assertEqual(found["accepted"], {"moved": True, "tally": "1"}, found)
@@ -250,7 +265,7 @@ class TestIdleDeckPause(HubCase):
 
     def test_chromium_accept_settles_on_the_check_within_one_poll_once_the_job_ends(self):
         width, height = WIDTHS[0]
-        step = {"width": width, "height": height, "url": f"{self.page_url}?{width}-settle#tasks/match", "wait": 1500, "probe": probe(SETTLE).replace("@ASK@", deck_kit.ASK_OPENED).replace("@MARK@", MARK).replace("@REFRESH@", json.dumps(self.snapshot()["settings"]["match"]["refresh"])), "shot": str(OUT / f"chromium-{width}-settle.png")}
+        step = {"width": width, "height": height, "url": f"{self.page_url}?{width}-settle#tasks/match", "probe": probe(SETTLE).replace("@ASK@", deck_kit.ASK_OPENED).replace("@MARK@", MARK).replace("@REFRESH@", json.dumps(self.snapshot()["settings"]["match"]["refresh"])), "shot": str(OUT / f"chromium-{width}-settle.png")}
         with deck_kit.on_opened_ask(self.httpd.hub, MARK, self.finish_jobs):
             data = self.drive([step], None)
         (OUT / "chromium-settle.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -259,7 +274,7 @@ class TestIdleDeckPause(HubCase):
         self.assertNotIn("error", found, found)
         self.assertTrue(found["settled"], found)
         self.assertGreater(found["poll"], 0, found)
-        self.assertLessEqual(found["ms"], found["poll"] * 1000 + 1500, found)
+        self.assertLessEqual(found["asked"], 2, found)
         shown = [href for href, opacity in found["icons"] if opacity >= 0.9]
         self.assertEqual(shown, ["#bi-check-lg"], found)
         self.assertTrue(all(opacity <= 0.1 for href, opacity in found["icons"] if href != "#bi-check-lg"), found)

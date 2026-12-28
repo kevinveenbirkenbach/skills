@@ -1,5 +1,6 @@
 const QueueTab = (() => {
   "use strict";
+  const {amount, late, priorityRoom, waitsForCpu} = typeof QueueShares === "object" ? QueueShares : require("./queueshares.js");
   const SUBS = [["now", "Now", "bi-play-circle"], ["settings", "Controls", "bi-sliders"]];
   const ACTIONS = [
     {verb: "jump", label: "Jump to position 1", icon: "bi-chevron-bar-up", hint: "Jump: moves ahead of every waiting job; it still waits for the band, the limits and its line"},
@@ -20,12 +21,12 @@ const QueueTab = (() => {
   const CAROUSEL_MS = {off: null, slow: 6000, normal: 3000};
   const RESOURCES = [["cpu_percent", "CPU"], ["ram_bytes", "RAM"], ["disk_bytes", "Disk"]];
   const CLOSE_SHARE = 0.05;
-  const GIGA = 1e9;
   const EDGE_PX = 2;
   const REASON_MAX = 300;
   const TAIL_MS = 2000;
   const UNSAFE = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
   const REASONS = [
+    [/^parked: (.+)$/, "Parked until: $1", true],
     [/^load .*band/, "The machine is busy: its load sits above the band"],
     [/^package (\d+) °C reaches the cap (\d+) °C/, "🌡️ CPU at $1 °C, cap $2 °C", true],
     [/^(?:override held by the live guard|CPU .* reaches the limit|RAM .* reach the limit)/, "The live load is too high right now", true],
@@ -81,13 +82,43 @@ const QueueTab = (() => {
 
   /**
    * @param job - a row of state.queue_jobs.
-   * @returns {string} why it stands where it stands in plain words: "Runs now" for a granted job, for a waiting one the
+   * @returns {Object|null} what the command of a running hub row waits for outside (474): {words, url, t, since}, words
+   * how many jobs of the run or pull request are green, run and are red, that none are counted yet before the host did, the
+   * row's own words without an address on github.com; url that address, "" without one; t when they were counted and since when the row began to wait, epoch seconds or
+   * null. null for a job that waits for nothing outside.
+   */
+  function awaited(job) {
+    const found = job.status === "active" ? job.awaits : null;
+    if (!found) {
+      return null;
+    }
+    return {words: awaitedWords(found), url: String(found.url || ""), t: found.jobs ? found.jobs.t : null, since: typeof found.since === "number" ? found.since : null};
+  }
+
+  function awaitedWords({jobs, url, text}) {
+    if (jobs) {
+      return `${jobs.green} green · ${jobs.running} running · ${jobs.red} red`;
+    }
+    if (url) {
+      return "jobs not counted yet";
+    }
+    return text ? String(text) : "something outside";
+  }
+
+  /**
+   * @param job - a row of state.queue_jobs.
+   * @returns {string} why it stands where it stands in plain words: "Runs now" for a granted job, with the lane for short
+   * jobs when it started there (454), what it waits for when it waits for something outside (474), for a waiting one the
    * plain sentence of the first REASONS pattern its reason matches, its own reason when none does, and "Waits for its
    * grant" without one.
    */
   function reason(job) {
     if (job.status === "active") {
-      return "Runs now";
+      const found = awaited(job);
+      if (found) {
+        return found.url ? `Waits for GitHub: ${found.words}` : "Waits for something outside the hub";
+      }
+      return job.lane ? "Runs now in the lane for short jobs" : "Runs now";
     }
     const text = String(job.reason || "").trim();
     if (!text) {
@@ -153,7 +184,8 @@ const QueueTab = (() => {
    * @param waiting - how many waiting cards the row holds.
    * @param clockOf - (epoch seconds) => the local clock time it reads.
    * @returns {string[]} the lines of a mini card's tooltip (299): headline, command, place with priority and barrier,
-   * kind, task and agent, queued, running since and ETA, each known need against free, the reason with its raw form;
+   * kind, task and agent, queued, running since and ETA, each known need against free, the disk need a row states (476),
+   * the reason with its raw form;
    * empty lines left out.
    */
   function tip(card, job, now, waiting, clockOf) {
@@ -164,7 +196,7 @@ const QueueTab = (() => {
       join([badge(card, waiting).title, mark ? mark.title : "", job.barrier ? "Barrier: no job behind it starts first" : ""]),
       join([card.kind ? `Kind ${card.kind}` : "", card.task ? `Task ${card.task}` : "", card.agent ? `Agent ${card.agent}` : ""]),
       join([t.queued === null ? "" : `Queued ${clockOf(t.queued)}`, t.since === null ? "" : `Running since ${clockOf(t.since)}`, t.end === null ? "" : `${t.approx ? "≈ " : ""}ETA ${clockOf(t.end)}`]),
-      ...card.bars.filter((entry) => entry.tone !== "unknown").map((entry) => entry.text), mini(card, job, now, waiting).reason.full].filter((line) => line);
+      ...card.bars.filter((entry) => entry.tone !== "unknown").map((entry) => entry.text), job.need_stated ? `Disk need ${need(job)}` : "", mini(card, job, now, waiting).reason.full].filter((line) => line);
   }
 
   /**
@@ -435,19 +467,6 @@ const QueueTab = (() => {
   }
 
   /**
-   * @param key - a RESOURCES key.
-   * @param value - an amount of it, or null.
-   * @returns {string} CPU in whole percent, RAM and disk in GB with one decimal, "–" without a number.
-   */
-  function amount(key, value) {
-    if (typeof value !== "number") {
-      return "–";
-    }
-    const shown = key === "cpu_percent" ? `${Math.round(Math.abs(value))} %` : `${(Math.abs(value) / GIGA).toFixed(1).replace(/\.0$/, "")} GB`;
-    return value < 0 ? `−${shown}` : shown;
-  }
-
-  /**
    * @param job - a row of state.queue_jobs with needs and free (240), or without them.
    * @returns {Array} per RESOURCES entry {key, label, need, free, delta, tone, text}: the amounts as amount() shows
    * them and delta()'s tone; text the one line its bar reads out.
@@ -545,6 +564,12 @@ const QueueTab = (() => {
 
   /**
    * @param job - a row of state.queue_jobs.
+   * @returns {string} the disk it books, "–" without one, with who says so for a row that states its need (476).
+   */
+  const need = (job) => (typeof job.need_gb === "number" ? `${job.need_gb} GB${job.need_stated ? ", stated by the row" : ""}` : "–");
+
+  /**
+   * @param job - a row of state.queue_jobs.
    * @returns {Array} the [term, value] rows of its detail sheet (215) in order: title, kind, agent, task, workdir, need,
    * waited, ETA, the reason in plain words and its raw form, and the log path only for a row that names one; "–" for a
    * field the row leaves empty.
@@ -552,7 +577,7 @@ const QueueTab = (() => {
   function details(job) {
     const word = (value) => (value === null || value === undefined || value === "" ? "–" : String(value));
     return [["Title", headline(job).headline], ["Kind", word(job.kind)], ["Agent", word(job.agent)], ["Task", word(job.task)], ["Workdir", word(job.workdir)],
-      ["Need", typeof job.need_gb === "number" ? `${job.need_gb} GB` : "–"], ["Waited", eta(job.waited_s)], ["ETA", eta(job.eta_s)], ["Reason", reason(job)],
+      ["Need", need(job)], ["Waited", eta(job.waited_s)], ["ETA", eta(job.eta_s)], ["Reason", reason(job)],
       ["Raw reason", word(job.reason)], ...(job.log ? [["Log", String(job.log)]] : [])];
   }
 
@@ -940,36 +965,9 @@ const QueueTab = (() => {
       subkinds: set([...table.filter((kind) => kind.includes("/")), ...listed.filter((rule) => rule.kind && rule.subkind).map((rule) => `${rule.kind}/${rule.subkind}`)])};
   }
 
-  /**
-   * @param jobs - state.queue_jobs, or null.
-   * @param learned - what `queue.py learned --json` printed, or null: its load_limits.band_high caps the CPU room.
-   * @returns {Object|null} the gauge of the queue head (285, decision 7): {cpu, ram, share, held, absolute, flexible, text};
-   * cpu (percent) and ram (bytes) the room the priority jobs leave to the others: the host's free share up to the band's
-   * top less what waiting flexible jobs reserve, 0 while an absolute job holds the queue, null without free figures;
-   * share cpu as percent of the band; null while no job has priority.
-   */
-  function priorityRoom(jobs, learned) {
-    const rows = jobs || [];
-    const of = (mode) => rows.filter((job) => job.priority && job.priority.mode === mode);
-    const absolute = of("absolute").length;
-    const flexible = of("flexible");
-    if (!absolute && !flexible.length) {
-      return null;
-    }
-    const free = (rows.find((job) => job.free && finite(job.free.cpu_percent)) || {}).free || null;
-    const high = learned && learned.load_limits && finite(learned.load_limits.band_high) ? learned.load_limits.band_high : 100;
-    const reserved = (key) => flexible.filter((job) => job.status === "waiting" && job.needs && finite(job.needs[key])).reduce((sum, job) => sum + job.needs[key], 0);
-    const left = (value) => (absolute ? 0 : Math.max(0, value));
-    const cpu = free ? left(free.cpu_percent - (100 - high) - reserved("cpu_percent")) : null;
-    const ram = free && finite(free.ram_bytes) ? left(free.ram_bytes - reserved("ram_bytes")) : null;
-    const text = absolute ? `Absolute priority holds every other job but light ones: ${absolute} absolute`
-      : `Flexible priority leaves ${amount("cpu_percent", cpu)} CPU and ${amount("ram_bytes", ram)} RAM to the other jobs`;
-    return {cpu, ram, share: cpu === null ? null : Math.min(100, Math.round((100 * cpu) / high)), held: absolute > 0, absolute, flexible: flexible.length, text};
-  }
-
   return {SUBS, KEY, GROUPS, REASONS, ACTIONS, DURATIONS, DEFAULT_DURATION, FIELDS, CORE_FIELDS, TABLE_FIELDS, SYMBOLS, ETA_SOURCES, MINI, AREAS, MOTION_MS, ASK_TIMEOUT_MS, ASK_POLL_MS, CAROUSEL, CAROUSEL_KEY,
-    REASON_MAX, TAIL_MS, PRIORITY, PRIORITY_SCOPES, profileCycle, profileLook, sub, groups, reason, held, eta, times, bar, ring, badge, delta, bars, next, steps, deciding, why, ask, askState, askCause, moveArgv, cancelArgv,
-    carousel, glide, nextLeft, edges, following, cards, mini, tip, motion, headline, details, outside, summaries, batchArgv, symbol, tooltip, expiry, trend, controlRows, overrideRows, defaultScope, sliders,
+    REASON_MAX, TAIL_MS, PRIORITY, PRIORITY_SCOPES, profileCycle, profileLook, sub, groups, reason, awaited, held, eta, times, bar, ring, badge, delta, bars, next, steps, deciding, why, ask, askState, askCause, moveArgv, cancelArgv,
+    carousel, glide, nextLeft, edges, following, cards, mini, tip, motion, headline, details, outside, waitsForCpu, late, summaries, batchArgv, symbol, tooltip, expiry, trend, controlRows, overrideRows, defaultScope, sliders,
     coresText, scopeName, stagedArgvs, listValues, priorityOf, priorityBadge, priorityRules, agentMode, priorityArgv, priorityRmArgv, agentArgv, startArgv, startIds, actRefusal, priorityPickers, priorityRoom};
 })();
 if (typeof module === "object" && module.exports) {

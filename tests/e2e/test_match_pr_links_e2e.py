@@ -18,11 +18,12 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-133-
 COMMAND = "gh pr merge 108 --repo infinito-nexus/gui --disable-auto"
 URL = "https://github.com/infinito-nexus/gui/pull/108"
 PROBE = """(async () => {@HELPERS@
-  const card = await until(() => document.querySelector("#main .match-card.front[data-kind='command']"), 8000);
-  if (!card) {
+  const front = () => document.querySelector("#main .match-card.front[data-kind='command']");
+  if (!(await e2eWaits.until(front, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
+  const card = front();
   const links = [...card.querySelectorAll(".match-head .states a.match-pr-link")];
   const head = card.querySelector(".match-head").getBoundingClientRect();
   return {
@@ -49,7 +50,7 @@ class TestMatchPrLinks(HubCase):
 
     def test_chromium_shows_one_pr_link_chip_on_a_gh_pr_merge_card_at_every_width(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?pr-{width}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?pr-{width}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS),
                   "shot": str(OUT / f"chromium-pr-links-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-pr-links.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

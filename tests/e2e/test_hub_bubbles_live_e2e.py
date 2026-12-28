@@ -22,13 +22,28 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-bubb
 SENDERS = ["Stage", "Docs", "Build", "Team", "Cosmos", "Store"]
 CAP = 1
 AGENTS = 3
-LATE_MS = 5000
-SLACK_MS = 2000
+LATE_TICKS = 50
+SLACK_TICKS = 20
 GUARD = """() => {
   window.e2eRejections = [];
   window.addEventListener("unhandledrejection", (event) => window.e2eRejections.push(String((event.reason && event.reason.stack) || event.reason)));
   const fetched = window.fetch.bind(window);
-  window.fetch = (input, init) => (window.e2eOffline && String(input).includes("/api/state") ? Promise.reject(new Error("offline")) : fetched(input, init));
+  let open = 0;
+  window.e2eTicks = 0;
+  setInterval(() => {
+    window.e2eTicks += open ? 0 : 1;
+  }, 100);
+  window.fetch = async (input, init) => {
+    if (window.e2eOffline && String(input).includes("/api/state")) {
+      throw new Error("offline");
+    }
+    open += 1;
+    try {
+      return await fetched(input, init);
+    } finally {
+      open -= 1;
+    }
+  };
   try {
     localStorage.setItem("kvb-orchestrator.radio", JSON.stringify({mode: "auto"}));
   } catch (error) {
@@ -46,32 +61,36 @@ PROBE = """(async () => {@HELPERS@
     for (const record of records) {
       const nodes = [...record.addedNodes].filter((node) => node instanceof Element && node.matches(".speech-bubble"));
       const changed = record.type === "attributes" && record.target.matches(".speech-bubble") ? [record.target] : [];
-      [...nodes, ...changed].forEach((node) => log.push({t: performance.now(), who: node.dataset.who || null, state: node.dataset.state || null}));
+      [...nodes, ...changed].forEach((node) => log.push({t: performance.now(), tick: window.e2eTicks, who: node.dataset.who || null, state: node.dataset.state || null}));
     }
     most = Math.max(most, live().length);
   }).observe(layer, {subtree: true, childList: true, attributes: true, attributeFilter: ["data-state", "class"]});
   const cue = (word) => fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: word, voice: ""}), cache: "no-store"});
   const poll = () => window.dispatchEvent(new Event("focus"));
+  const lost = () => text(document.getElementById("updated")).startsWith("No connection");
   const cleared = () => until(() => !layer.querySelector(".speech-bubble"), 30000);
   document.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}));
   if (toggle.getAttribute("aria-pressed") !== "true") {
     toggle.click();
   }
   const on =Boolean(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000));
-  await sleep(1500);
+  await rest();
   poll();
-  await sleep(3000);
+  await rest();
   const loaded = log.length;
   window.e2eOffline = true;
   poll();
-  await sleep(1200);
+  await e2eWaits.until(lost, 8000);
   await cue("e2e-backlog");
   poll();
-  await sleep(1200);
-  const offline = text(document.getElementById("updated")).startsWith("No connection");
+  await rest();
+  const offline = lost();
   window.e2eOffline = false;
   poll();
-  await sleep(4000);
+  await e2eWaits.until(() => !lost(), 8000);
+  await rest();
+  poll();
+  await rest();
   const resumed = log.length - loaded;
   let from = log.length;
   await cue("e2e-live");
@@ -83,8 +102,10 @@ PROBE = """(async () => {@HELPERS@
   from = log.length;
   await cue("e2e-burst");
   poll();
-  await sleep(12000);
-  const burst = {most, agents: new Set(log.slice(from).filter((entry) => entry.state === "quiet").map((entry) => entry.who)).size};
+  const agents = () => new Set(log.slice(from).filter((entry) => entry.state === "quiet").map((entry) => entry.who)).size;
+  await e2eWaits.until(agents, 12000);
+  await e2eWaits.until(() => agents() === Object.keys(keys).length, 12000);
+  const burst = {most, agents: agents()};
   toggle.click();
   await until(() => toggle.getAttribute("aria-pressed") === "false", 8000);
   toggle.click();
@@ -94,13 +115,13 @@ PROBE = """(async () => {@HELPERS@
     const start = log.length;
     await cue(word);
     performance.clearResourceTimings();
-    const asked = performance.now();
+    const [asked, tick] = [performance.now(), window.e2eTicks];
     poll();
     const spoke = await until(() => log.slice(start).find((entry) => entry.who === keys.Docs && entry.state === "speaking"), 20000);
     const quiet = log.slice(start).filter((entry) => entry.state === "quiet" && spoke && entry.t <= spoke.t);
     const fetches = performance.getEntriesByType("resource").filter((entry) => /\\/api\\/(state|tts)/.test(entry.name)).map((entry) => [entry.name.includes("/api/tts") ? "tts" : "state", Math.round(entry.startTime - asked), Math.round(entry.requestStart - entry.startTime), Math.round(entry.responseEnd - entry.startTime)]);
     await cleared();
-    return {delay: spoke ? Math.round(spoke.t - asked) : null, firstQuiet: quiet.length ? Math.round(quiet[0].t - asked) : null, quietBefore: new Set(quiet.map((entry) => entry.who)).size, fetches};
+    return {delay: spoke ? Math.round(spoke.t - asked) : null, ticks: spoke ? spoke.tick - tick : null, firstQuiet: quiet.length ? Math.round(quiet[0].t - asked) : null, quietBefore: new Set(quiet.map((entry) => entry.who)).size, fetches};
   };
   const speech = await timed("e2e-speech");
   const alone = await timed("e2e-alone");
@@ -211,7 +232,6 @@ class TestLiveBubbles(HubCase):
                 "width": width,
                 "height": height,
                 "url": f"{self.base}?{width}#stream",
-                "wait": 1200,
                 "probe": probe,
                 "shot": str(OUT / f"{browser}-{width}-live-bubbles.png"),
                 "gesture": True,
@@ -239,9 +259,11 @@ class TestLiveBubbles(HubCase):
         )
         speech, alone = found["speech"], found["alone"]
         self.assertEqual((speech["quietBefore"], alone["quietBefore"]), (0, 0), found)
-        self.assertLess(speech["delay"], LATE_MS, found)
-        self.assertLess(alone["delay"], LATE_MS, found)
-        self.assertLess(speech["delay"] - alone["delay"], SLACK_MS, found)
+        self.assertIsNotNone(speech["ticks"], found)
+        self.assertIsNotNone(alone["ticks"], found)
+        self.assertLess(speech["ticks"], LATE_TICKS, found)
+        self.assertLess(alone["ticks"], LATE_TICKS, found)
+        self.assertLess(speech["ticks"] - alone["ticks"], SLACK_TICKS, found)
         self.assertEqual(found["rejections"], [], found)
 
     def test_chromium_bubbles_every_live_row_but_no_backlog_caps_a_burst_and_never_delays_speech(

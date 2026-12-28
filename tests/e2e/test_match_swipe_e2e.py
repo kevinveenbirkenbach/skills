@@ -39,23 +39,23 @@ MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await turned("@COMMIT@"))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(500);
+  await rest();
   const points = [point()];
   key("q");
   await turned("@COMMAND@");
-  await sleep(400);
+  await rest();
   points.push(point());
   key("a");
   const confirm = await until(() => document.querySelector(".match-feedback-reject"), 4000);
   confirm.click();
   await turned("@STALE@");
-  await sleep(400);
+  await rest();
   points.push(point());
   key("d");
-  await sleep(400);
+  await rest();
   key("q");
   await turned("@COMMIT@");
-  await sleep(400);
+  await rest();
   points.push(point());
   return {points, tally: tally()};
 })()"""
@@ -64,7 +64,7 @@ START = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await turned("@COMMIT@"))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(500);
+  await rest();
   return {front: front(), aim: aim(@X@, @Y@), tally: tally()};
 })()"""
 LATER = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -103,7 +103,7 @@ ACCEPT = """(async () => {@HELPERS@@CARD@@SIDE@
   const counted = tally();
   document.querySelector("#page-tools .match-open-overview").click();
   await until(() => document.querySelector("#main .match-overview"), 4000);
-  await sleep(300);
+  await rest();
   const decisions = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict]).sort();
   return {tally: counted, decisions, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -144,7 +144,7 @@ class TestMatchSwipe(HubCase):
         return {"COMMIT": f"review:{self.commit}", "COMMAND": "operator:operator/issue", "STALE": f"review:{self.stale}"}
 
     def measured(self, driver: str, binary: str) -> dict[int, list[dict]]:
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-measure#tasks/match", "wait": 1500, "probe": probe(MEASURE, **self.card_ids()), "shot": None} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-measure#tasks/match", "probe": probe(MEASURE, **self.card_ids()), "shot": None} for width, height in base.WIDTHS]
         data = self.drive(steps, None, driver, binary)
         found = {}
         for result, (width, _) in zip(data["results"], base.WIDTHS, strict=True):
@@ -163,7 +163,7 @@ class TestMatchSwipe(HubCase):
             shot = str(OUT / f"{browser}-{width}")
             at = {"width": width, "height": height}
             steps += [
-                {**at, "url": f"{self.base}?{width}-swipe#tasks/match", "wait": 1500, "probe": probe(START, X=commit["x"], Y=commit["y"], **self.card_ids()), "shot": None},
+                {**at, "url": f"{self.base}?{width}-swipe#tasks/match", "probe": probe(START, X=commit["x"], Y=commit["y"], **self.card_ids()), "shot": None},
                 {**at, "url": None, "wait": 0, "drag": [[commit["x"], commit["y"]], [commit["x"], max(commit["y"] - LIFT, 2)]], "probe": probe(LATER, X=command["x"], Y=command["y"], **self.card_ids()), "shot": None},
                 {**at, "url": None, "wait": 0, "drag": sideways(command, width, -1), "probe": probe(REJECT, X=stale["x"], Y=stale["y"], **self.card_ids()), "shot": None},
                 {**at, "url": None, "wait": 0, "drag": sideways(stale, width, 1), "probe": probe(REFUSED, X=again["x"], Y=again["y"], **self.card_ids()), "shot": None},

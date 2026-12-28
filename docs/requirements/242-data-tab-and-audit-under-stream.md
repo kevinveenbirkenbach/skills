@@ -48,7 +48,7 @@ flowchart TD
 
 - [x] `/api/data` lists every store of decision 1 with `rows`, `changed`
       and, when absent, `created_by` (`audit.py` Auditing.stores and
-      store_list, read-only connections; `tests/test_hub_data_view.py`).
+      store_list, read-only connections; `tests/test_hub_data_stores.py`).
 - [x] The data tab is a top-menu entry with only a database icon and an
       accessible name; Controls no longer holds a data panel (`nav.js`
       TABS and ICONS, `page-data.js` dataScreen, `page-firewall.js`
@@ -75,7 +75,7 @@ flowchart TD
   - [x] `tests/test_hub_nav.py`: Audit is a Stream sub-tab, the data tab
         a top tab, old hashes route.
 - Integration:
-  - [x] `tests/test_hub_data_view.py`: every store listed, an absent one
+  - [x] `tests/test_hub_data_stores.py`: every store listed, an absent one
         with `created_by`, row counts match a fixture.
 - E2E:
   - [x] `tests/e2e/test_data_tab_e2e.py`: open the data tab, pick a store,

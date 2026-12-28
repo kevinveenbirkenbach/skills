@@ -34,23 +34,24 @@ POLLS = """(async () => {@HELPERS@
   if (!list) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(1500);
+  await rest();
   const first = list.querySelector("li.entry");
   let replaced = 0;
   new MutationObserver((records) => { replaced += records.length; }).observe(list, {childList: true});
-  await sleep(11500);
+  await dwell(11500, "one read of the state every 10 s and three of the stream every 3 s pass meanwhile, and the rows have to stay");
   const kept = {connected: first.isConnected, replaced};
   kept.rows = (await pagedAll(() => all('#main [data-panel="stream"] li.entry').map((node) => node.dataset.item || text(node)))).length;
+  await rest();
   const note = document.getElementById("sky-note");
   let sky = 0;
   new MutationObserver((records) => { sky += records.length; }).observe(note, {childList: true, characterData: true, subtree: true});
   window.e2eHidden = true;
   document.dispatchEvent(new Event("visibilitychange"));
-  await sleep(11500);
+  await dwell(11500, "a hidden page would draw the sky with the read of the state that comes every 10 s");
   const hidden = sky;
   window.e2eHidden = false;
   document.dispatchEvent(new Event("visibilitychange"));
-  await sleep(3000);
+  await need("the sky drawn again once the page shows", () => sky > hidden);
   return {kept, hidden, shown: sky - hidden, violations: window.e2eViolations};
 })()"""
 MUSIC = """(async () => {@HELPERS@
@@ -61,6 +62,7 @@ MUSIC = """(async () => {@HELPERS@
   const save = async (on, volume) => {
     if (!toggle()) {
       await radioDevice();
+      await rest();
     }
     if (!(await until(() => toggle() && knob(), 5000))) {
       return false;
@@ -83,9 +85,10 @@ MUSIC = """(async () => {@HELPERS@
   const started = await until(() => window.e2eAudio.starts >= before.starts + 4, 8000);
   const loud = audio();
   const quiet = await save(true, 0);
-  await sleep(3500);
+  await rest();
+  await need("the stop of the four voices", () => window.e2eAudio.stops >= loud.stops + 4);
   const stopped = audio();
-  await sleep(6000);
+  await dwell(6000, "music that still ran would start its next note 2.4 to 8.5 s after the last one");
   const later = audio();
   const rose = await save(true, 0.5);
   const restarted = await until(() => window.e2eAudio.starts >= later.starts + 4, 8000);
@@ -115,8 +118,8 @@ class TestPollCost(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"chromium-{width}"
             steps += [
-                {**at, "url": f"{self.page_url}?{width}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {**at, "url": f"{self.page_url}?{width}#stream", "wait": 1500, "probe": probe(POLLS), "shot": f"{shot}-stream.png"},
+                {**at, "url": f"{self.page_url}?{width}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {**at, "url": f"{self.page_url}?{width}#stream", "probe": probe(POLLS), "shot": f"{shot}-stream.png"},
                 {**at, "url": None, "wait": 0, "probe": probe(MUSIC), "shot": None},
             ]
         data = self.drive(steps, None, init=INIT)

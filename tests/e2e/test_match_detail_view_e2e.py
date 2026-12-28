@@ -46,7 +46,7 @@ DETAIL = """
       size().click();
       await until(() => size() && size().dataset.mode !== before, 4000);
     }
-    await sleep(600);
+    await rest();
     return full() === want;
   };
   const tool = (node) => ["size", "veil", "audit"].find((name) => node.classList.contains(`match-${name}`)) || node.className;
@@ -124,13 +124,12 @@ WALK = """(async () => {@HELPERS@@CARD@@DETAIL@
       return {error: `${id} stayed in front`, decided};
     }
     decided.push(id);
-    await sleep(250);
+    await rest();
   }
-  await sleep(1500);
   return {decided, strip: stripLook()};
 })()"""
 MEASURE = """(async () => {@HELPERS@@CARD@@DETAIL@
-  await sleep(1200);
+  await rest();
   return {strip: stripLook()};
 })()"""
 
@@ -246,9 +245,9 @@ class TestMatchDetailView(HubCase):
         steps = []
         for width, height in ((1920, 1080), (1366, 768)):
             for full in ("false", "true"):
-                steps.append({"width": width, "height": height, "url": f"{self.base}?detail-{width}-{full}#tasks/match", "wait": 1500,
+                steps.append({"width": width, "height": height, "url": f"{self.base}?detail-{width}-{full}#tasks/match",
                               "probe": probe(SHOW, ID=long, FULL=full), "shot": str(OUT / f"chromium-{width}-{'full' if full == 'true' else 'normal'}-detail.png")})
-        steps.append({"width": 390, "height": 844, "url": f"{self.base}?detail-390#tasks/match", "wait": 1500, "probe": probe(SHOW, ID=long, FULL="false"), "shot": str(OUT / "chromium-390-normal-detail.png")})
+        steps.append({"width": 390, "height": 844, "url": f"{self.base}?detail-390#tasks/match", "probe": probe(SHOW, ID=long, FULL="false"), "shot": str(OUT / "chromium-390-normal-detail.png")})
         data = self.drive(steps, None)
         (OUT / "chromium-match-detail-view.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -281,9 +280,9 @@ class TestMatchDetailView(HubCase):
         for number in range(DECIDED + COMING + 1):
             self.decision(f"Strip card {number:02d}?", OPTIONS[1:])
         steps = [
-            {"width": 1920, "height": 1080, "url": f"{self.base}?strip#tasks/match", "wait": 1500, "probe": probe(WALK, DECIDED=str(DECIDED)), "shot": str(OUT / "chromium-1920-strip.png")},
-            {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": probe(MEASURE), "shot": str(OUT / "chromium-1366-strip.png")},
-            {"width": 390, "height": 844, "url": None, "wait": 0, "probe": probe(MEASURE), "shot": str(OUT / "chromium-390-strip.png")},
+            {"width": 1920, "height": 1080, "url": f"{self.base}?strip#tasks/match", "probe": probe(WALK, DECIDED=str(DECIDED)), "shot": str(OUT / "chromium-1920-strip.png")},
+            {"width": 1366, "height": 768, "url": None, "probe": probe(MEASURE), "shot": str(OUT / "chromium-1366-strip.png")},
+            {"width": 390, "height": 844, "url": None, "probe": probe(MEASURE), "shot": str(OUT / "chromium-390-strip.png")},
         ]
         data = self.drive(steps, None)
         (OUT / "chromium-match-detail-strip.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

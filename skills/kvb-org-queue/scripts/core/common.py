@@ -17,8 +17,10 @@ SKILLS = HERE.parents[1]
 SCRIPT = HERE / "queue.py"
 DESCRIPTION = ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).splitlines()[0]
 PART_NAMES = (
-    "heat", "settings", "signatures", "learning", "overrides", "store", "load", "joblog", "reasons", "backfill", "order",
-    "grant", "decision", "escalation", "block", "widen", "turns", "hold", "poll", "holder", "commands", "controls", "configure",
+    "host/heat", "commanding/settings", "signatures", "host/learning", "commanding/overrides", "store", "host/load", "waiting/waitmark",
+    "running/joblog", "waiting/disk", "reasons", "waiting/backfill", "order", "waiting/lane", "running/grant", "decision",
+    "host/escalation", "commanding/block", "host/widen", "waiting/turns", "running/hold", "commanding/commands", "waiting/forecast",
+    "waiting/granted", "running/poll", "running/holder", "commanding/controls", "commanding/configure",
 )
 SIBLINGS = {
     "watch": SKILLS / "kvb-org-organize" / "scripts" / "watch.py",
@@ -46,6 +48,7 @@ SIBLINGS = {
     "pausing": HERE / "pausing.py",
     "memcap": HERE / "memcap.py",
     "swapgate": HERE / "swapgate.py",
+    "shortlane": HERE / "core" / "waiting" / "shortlane.py",
     "spawnguard": SKILLS / "kvb-org-organize" / "scripts" / "spawnguard.py",
 }
 TOOLS = {"gates": SKILLS / "kvb-check-gate" / "scripts" / "gates.py", "untrusted": SKILLS / "kvb-org-radio" / "scripts" / "untrusted.py"}
@@ -123,6 +126,8 @@ COMPOSE_NAME = re.compile(r"^name:[ \t]*([^#\n]*)", re.MULTILINE)
 PROJECT_CHARS = re.compile(r"[a-z0-9_-]")
 SLOT = "slot:"
 IN_LINE = "waits in line behind "
+AFTER = "waits for "
+BACKFILLED = "backfilled"
 DRAINED = "drained for "
 STACK_COMMAND = re.compile(r"\b(?:make|docker|compose|podman|act|swarm)\b")
 SLOT_ENV = re.compile(r"^INFINITO_INSTANCE=(.*)$", re.MULTILINE)
@@ -153,7 +158,9 @@ SHARE_FIELDS = ("ram", "cpu")
 OVERRIDE_HOURS = (1, 168)
 SCOPE = re.compile(r"([a-z0-9][a-z0-9_-]{0,63})(?:/([a-z0-9][a-z0-9_-]{0,31}))?")
 REPOSITORY_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}")
-PINS = (OVERRIDE, MOVED, JUMP, BARRIER)
+PARKED = "parked"
+PARKED_BY = "parked: "
+PARK_SHOWN = 200
 SAMPLE = "sample"
 OPERATOR = "Operator"
 CALL_SHOWN = 200
@@ -204,6 +211,8 @@ ladders = sibling("ladder")
 pausing = sibling("pausing")
 memcap = sibling("memcap")
 swapgate = sibling("swapgate")
+shortlane = sibling("shortlane")
+PINS = (OVERRIDE, MOVED, JUMP, BARRIER, PARKED, shortlane.PARKED_SECONDS)
 STRATEGY, ORDER = strategies.KEY, strategies.ORDER
 FIFO, LIFO, SHORTEST, FAIR, WSJF, SMALLEST_RAM = strategies.ORDER_RULES
 ORDER_RULES = strategies.ORDER_RULES
@@ -231,6 +240,9 @@ LOG_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,199}")
 LOG_TEMP = re.compile(r"\.[A-Za-z0-9][A-Za-z0-9_.-]{0,199}\.[0-9a-f]{16}")
 TEMP_SECONDS = 600
 LOG_GENERATION = "user.kvb.generation"
+LOG_WAITS = "user.kvb.waits"
+WAITS_LINE = b"KVB-WAITS "
+LINE_KEPT = 4096
 LOG_CAP = 20 * 1024 * 1024
 LOG_SECONDS = 86400
 LOG_CHUNK = 1 << 16

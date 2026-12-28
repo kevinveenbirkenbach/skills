@@ -29,8 +29,10 @@ FLOW = """(async () => {@HELPERS@
   const posted = [];
   const statuses = [];
   let tamper = @SIGNS@ && @RELEASE@;
+  let reads = 0;
   const send = window.fetch.bind(window);
   window.fetch = async (path, init) => {
+    reads += String(path) === "/api/match" ? 1 : 0;
     if (!["/api/sign", "/api/inbox/approve"].includes(String(path))) {
       return send(path, init);
     }
@@ -60,7 +62,7 @@ FLOW = """(async () => {@HELPERS@
     document.dispatchEvent(new PointerEvent("pointermove", at(x + dx / 2, y + dy / 2)));
     const leaning = card().dataset.leaning || "";
     document.dispatchEvent(new PointerEvent("pointerup", at(x + dx, y + dy)));
-    await sleep(250);
+    await rest();
     return leaning;
   };
   const order = [front()];
@@ -71,29 +73,30 @@ FLOW = """(async () => {@HELPERS@
   const field = await until(() => card().querySelector(".match-comment textarea"), 3000);
   field.value = "rename it";
   card().querySelector(".match-comment .match-save").click();
-  await sleep(200);
+  await rest();
   key("a");
   const feedback = await until(() => document.querySelector(".sheet-box .match-feedback"), 3000);
   const prefill = feedback ? feedback.value : null;
   feedback.value = `${prefill}\\nalso add a test`;
   document.querySelector(".sheet-box .match-feedback-reject").click();
-  await until(() => front() !== order[0], 3000);
+  await e2eWaits.until(() => front() && front() !== order[0], 3000);
   order.push(front());
   key("q");
-  await until(() => front() !== order[1], 3000);
+  await e2eWaits.until(() => front() && front() !== order[1], 3000);
   order.push(front());
   const width = card().getBoundingClientRect().width;
   const leaned = await swipe(width * 0.4, 0);
-  await until(() => front() !== order[2], 3000);
+  await e2eWaits.until(() => front() && front() !== order[2], 3000);
   order.push(front());
   key("q");
-  await until(() => front() !== order[3], 3000);
+  await e2eWaits.until(() => front() && front() !== order[3], 3000);
   order.push(front());
   const short = await swipe(width * 0.1, 0);
   const stayed = front() === order[4];
   await seeFiles();
   await swipe(width * 0.4, 4);
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
+  await rest();
   const rows = overview ? all("#main .match-decision").map((item) => [item.dataset.card, item.dataset.verdict, text(item.querySelector(".match-decision-feedback"))]) : [];
   const release = document.querySelector("#main .match-release");
   const found = {order, prefill, leaned, short, stayed, rows, label: name(release), shown: text(release), disabled: release.disabled, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
@@ -105,6 +108,7 @@ FLOW = """(async () => {@HELPERS@
     };
     if (@SIGNS@) {
       found.tampered = await toastAfter(() => release.click());
+      await rest();
       found.kept = all("#main .match-decision").length;
     }
     const flashed = new Set();
@@ -117,7 +121,11 @@ FLOW = """(async () => {@HELPERS@
     found.toast = await toastAfter(() => document.querySelector("#main .match-release").click());
     const settled = () => !document.querySelector('#main .match-card[data-card="release"]') && all("#main .match-stack .match-card[data-card]").every((node) => node.dataset.card.startsWith("operator:"));
     found.emptied = @SIGNS@ ? Boolean(await until(settled, 15000)) : false;
-    await sleep(@SIGNS@ ? 2500 : 0);
+    if (@SIGNS@) {
+      const read = reads;
+      await need("the next read of the cards after the release", () => reads > read);
+    }
+    await rest();
     window.clearInterval(watch);
     found.flashed = [...flashed];
     found.posted = posted;
@@ -180,7 +188,7 @@ class TestMatchRelease(HubCase):
         for width, height in widths:
             flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@FIRST@", FIRST).replace("@SIGNS@", "true" if signs else "false")
             flow = flow.replace("@RELEASE@", "true" if width == RELEASE_AT else "false")
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"{browser}-{width}-overview.png")})
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "probe": flow, "shot": str(OUT / f"{browser}-{width}-overview.png")})
         return steps
 
     def check_flow(self, found: dict) -> None:
@@ -198,6 +206,7 @@ class TestMatchRelease(HubCase):
             (OUT / f"{browser}-release.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             if signs:
                 self.settle(lambda: self.status(self.rejected) == "rejected" and self.status(self.accepted) == "approved")
+            self.drained()
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         self.assertEqual(len(data["results"]), len(base.WIDTHS), data)
         for found in data["results"]:
@@ -235,7 +244,6 @@ class TestMatchRelease(HubCase):
         refused = self.run_flow("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"), signs=False)
         self.assertIn("not signed", refused["toast"], refused)
         self.assertEqual([path for path, _ in refused["posted"]], ["/api/sign"])
-        time.sleep(0.5)
         self.assertEqual((self.status(self.rejected), self.status(self.accepted)), ("pending", "pending"))
         self.assertEqual((self.httpd.hub.jobs.listed(), self.radio()), ([], []))
 

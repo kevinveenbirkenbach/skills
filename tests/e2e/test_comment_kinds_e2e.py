@@ -45,7 +45,7 @@ KINDS = """(async () => {@HELPERS@@UNLABELLED@
   all("#sheet .review-file").forEach((file) => {
     file.open = true;
   });
-  await sleep(200);
+  await rest();
   const cell = lines()[2].querySelector("td.code");
   const box = cell.getBoundingClientRect();
   cell.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
@@ -61,7 +61,7 @@ KINDS = """(async () => {@HELPERS@@UNLABELLED@
     }
     all("button", field()).find((button) => name(button) === "Save comment").click();
     await until(() => !field() && document.querySelector("#sheet tr.match-mark"), 4000);
-    await sleep(200);
+    await rest();
     return {chips: chips(), gate: gate()};
   };
   const edit = async () => {
@@ -81,7 +81,7 @@ KINDS = """(async () => {@HELPERS@@UNLABELLED@
   const list = all(".feedback-list li.line-mark .line-kind", row()).map(text);
   grant().click();
   await until(() => posted.includes("/api/followups"), 15000);
-  await sleep(1200);
+  await rest();
   return {fresh, blocker, editedFrom, followup, editedBack, back, again, list, posted, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 TASKS = """(async () => {@HELPERS@
@@ -133,7 +133,7 @@ class TestCommentKinds(base.OrchestratorE2ECase):
     def test_chromium_a_blocker_greys_grant_a_follow_up_frees_it_and_shows_in_tasks_after_the_grant(self):
         local = f"http://localhost:{self.port}/"
         with mock.patch.object(batches, "UNDO", 0.3):
-            data = self.drive([{"width": 1366, "height": 768, "url": f"{local}?kinds#stream/inbox", "wait": 1200, "probe": self.probe(KINDS), "shot": self.shot("chromium-1366-comment-kinds")}], self.authenticator())
+            data = self.drive([{"width": 1366, "height": 768, "url": f"{local}?kinds#stream/inbox", "probe": self.probe(KINDS), "shot": self.shot("chromium-1366-comment-kinds")}], self.authenticator())
             (base.OUT / "chromium-comment-kinds.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
             self.settle(lambda: self.status(self.review) == "approved")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -154,7 +154,7 @@ class TestCommentKinds(base.OrchestratorE2ECase):
         calls = [args for script, args in self.scripts.calls if script == skill_scripts.RADIO and args[:2] == ["send", "call"] and "Follow-ups of the granted review" in args[-1]]
         self.assertEqual(len(calls), 1, calls)
         self.assertIn(f"{self.task} src/app.py:3: {NOTE}", calls[0][-1])
-        tasks = self.drive([{"width": 1366, "height": 768, "url": f"{local}?kinds-tasks#tasks/list", "wait": 1500, "probe": self.probe(TASKS), "shot": self.shot("chromium-1366-comment-kinds-tasks")}], None)
+        tasks = self.drive([{"width": 1366, "height": 768, "url": f"{local}?kinds-tasks#tasks/list", "probe": self.probe(TASKS), "shot": self.shot("chromium-1366-comment-kinds-tasks")}], None)
         shown = tasks["results"][0]
         self.assertNotIn("error", shown, shown)
         self.assertIn(self.task, shown["task"])

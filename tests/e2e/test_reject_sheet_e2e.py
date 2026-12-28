@@ -44,7 +44,7 @@ FLOW = """(async () => {@HELPERS@
   found.title = title ? text(title) : "";
   sheet().querySelector(".match-feedback-reject").click();
   found.closed = Boolean(await until(() => !sheet().querySelector("textarea.match-feedback"), 3000));
-  await sleep(500);
+  await rest();
   found.signed = all(".toast, .notice").some((node) => / to Skills: sent/.test(text(node)));
   return found;
 })()"""
@@ -82,7 +82,7 @@ class TestRejectSheet(HubCase):
         for turn, (width, height) in enumerate(SIZES):
             with self.subTest(width=width):
                 before = len(self.httpd.hub.messages.listed())
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?reject{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-reject-{width}.png")}
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?reject{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-reject-{width}.png")}
                 # Trip-wire: every drive starts a fresh virtual authenticator, and the hub refuses a signature counter that did not grow past the last width's.
                 data = self.drive([step], {**self.authenticator(), "signCount": 100 * turn}, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                 (OUT / f"chromium-reject-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

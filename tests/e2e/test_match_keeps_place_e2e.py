@@ -61,6 +61,7 @@ HEAD = """(async () => {@HELPERS@
   const body = () => card().querySelector(".match-focus-body");
   const frame = () => new Promise((resolve) => requestAnimationFrame(() => resolve()));
   const dots = () => all(".match-dot-row .match-dot", card()).slice(0, -1).map((dot) => [dot.dataset.verdict, dot.dataset.seen || ""]);
+  const dotted = () => need("the seen marks on the dots", () => dots().every(([, seen]) => seen) && dots());
   const rows = () => all(".match-focus-row", card()).map((row) => row.dataset.verdict);
   if (!(await until(() => card() && card().dataset.card === "@CARD@", 8000))) {
     return {error: `front ${card() ? card().dataset.card : "none"}: ${text(document.getElementById("main")).slice(0, 300)}`};
@@ -77,7 +78,7 @@ SCROLL = HEAD + """  const marker = () => {
   if (!(await turnTo("e", 0))) {
     return {error: "no file mode"};
   }
-  await sleep(400);
+  await rest();
   window.__swaps = 0;
   new MutationObserver((changes) => changes.forEach((change) => change.addedNodes.forEach((node) => {
     if (node.nodeType === 1 && (node.matches(".match-card.front") || node.querySelector(".match-card.front"))) {
@@ -94,8 +95,7 @@ SCROLL = HEAD + """  const marker = () => {
     const was = shown.scrollTop;
     shown.dispatchEvent(new WheelEvent("wheel", {deltaY: 240, bubbles: true, cancelable: true}));
     shown.scrollTop += 240;
-    await sleep(30);
-    await frame();
+    await painted(2);
     steps += 1;
     still = shown.scrollTop > was ? 0 : still + 1;
     if (steps === 40) {
@@ -109,14 +109,15 @@ SCROLL = HEAD + """  const marker = () => {
 })()"""
 REDRAWS = HEAD + """  const place = () => ({page: card().dataset.page, top: Math.round(body().scrollTop)});
   const live = () => [...window.__scrollLive].filter((entry) => entry.target.matches(".match-stack, .match-focus-body")).length;
+  await rest();
   found.before = place();
   const swaps = window.__swaps;
   for (let flip = 0; flip < @FLIPS@; flip += 1) {
     await Funnel.flip("tasks/match", "show", "cli", flip % 2 === 0);
-    await until(() => window.__swaps >= swaps + flip + 1, 3000);
-    await sleep(60);
+    await need("both draws of the flip", () => window.__swaps >= swaps + @DRAWS@ * (flip + 1));
+    await painted(2);
   }
-  await sleep(800);
+  await rest();
   return {...found, after: place(), redraws: window.__swaps - swaps, listeners: live()};
 })()"""
 JUMPS = HEAD + """  const head = (page) => {
@@ -125,7 +126,7 @@ JUMPS = HEAD + """  const head = (page) => {
   };
   const settle = async (page) => {
     await until(() => card() && Number(card().dataset.page) === page, 3000);
-    await sleep(600);
+    await rest();
     return [Number(card().dataset.page), head(page)];
   };
   all(".match-dot-row .match-dot", card())[10].click();
@@ -167,7 +168,7 @@ WRITE = HEAD + """  if (!(await turnTo("e", 0))) {
   await until(() => filePage() === 4, 3000);
   await pageDrawn();
   found.back = rows();
-  found.dots = dots();
+  found.dots = await dotted();
   deckKey("e");
   await until(() => card() && card().dataset.focus !== "true", 3000);
   deckKey("s");
@@ -176,8 +177,8 @@ WRITE = HEAD + """  if (!(await turnTo("e", 0))) {
   deckKey("s");
   await until(() => card() && card().dataset.card === "@CARD@", 3000);
   await turnTo("e", 0);
-  found.returned = dots();
-  await sleep(1000);
+  found.returned = await dotted();
+  await rest();
   return found;
 })()"""
 READ = HEAD + """  await until(() => fileMarks(card()).length === 4 && fileMarks(card())[1].dataset.seen === "seen", 5000);
@@ -187,7 +188,7 @@ READ = HEAD + """  await until(() => fileMarks(card()).length === 4 && fileMarks
   }
   await until(() => dots()[1][0] === "flag" && dots()[2][1] === "seen", 5000);
   await pageDrawn();
-  found.dots = dots();
+  found.dots = await dotted();
   deckKey("c");
   await until(() => filePage() === 4, 3000);
   await pageDrawn();
@@ -206,6 +207,7 @@ AGAIN = HEAD + """  if (!(await turnTo("e", 0))) {
   found.marked = rows();
   found.replaced = Boolean(await until(() => card() && card().dataset.card !== "@CARD@", 20000));
   await until(() => rows().length === 2, 3000);
+  await rest();
   found.after = {rows: rows(), dots: dots().map(([verdict]) => verdict), page: filePage()};
   return found;
 })()"""
@@ -222,10 +224,9 @@ PARK = HEAD + """  deckKey("s");
   found.layers = all("#main .match-deck .match-layer").map((layer) => layer.dataset.card);
   deckKey("e");
   await until(() => card() && card().dataset.focus !== "true", 3000);
-  await sleep(600);
+  await rest();
   found.coming = all("#main .match-deck-side[data-side='coming'] .match-deck-token").map((token) => [token.dataset.card, token.hasAttribute("data-blocked"), token.getAttribute("aria-label").includes("in your terminal")]);
   found.tally = text(document.querySelector(".match-tally"));
-  await sleep(600);
   found.posts = [...new Set(window.__posts.slice(posted))];
   const cards = (await (await fetch("/api/match", {headers: {"X-Kvb-Orchestrator": "1"}})).json()).cards;
   const cli = cards.find((one) => one.id === "@CLI@");
@@ -266,7 +267,7 @@ def plain(path: str, text: str) -> dict:
 
 
 def flow(probe: str, card: str, cli: str = "") -> str:
-    return probe.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", card).replace("@CLI@", cli).replace("@FLIPS@", str(FLIPS))
+    return probe.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", card).replace("@CLI@", cli).replace("@FLIPS@", str(FLIPS)).replace("@DRAWS@", str(DRAWS_PER_FLIP))
 
 
 FIREFOX = ("bidi.mjs", os.environ.get("FIREFOX", "firefox"))
@@ -300,7 +301,7 @@ class TestMatchKeepsPlace(HubCase):
         return f"review:{result['structuredContent']['id']}"
 
     def step(self, browser: str, name: str, probe: str, url: bool) -> dict:
-        found = {"width": 1366, "height": 768, "wait": 1500 if url else 200, "probe": probe, "shot": str(OUT / f"{browser}-{name}.png")}
+        found = {"width": 1366, "height": 768, "probe": probe, "shot": str(OUT / f"{browser}-{name}.png")}
         return {**found, "url": f"http://localhost:{self.port}/?{name}#tasks/match"} if url else found
 
     def driven(self, browser: str, driver: tuple[str, str], steps: list[dict], name: str) -> list[dict]:

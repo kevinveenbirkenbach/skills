@@ -13,7 +13,6 @@ import hub_e2e_kit as base
 import hub_e2e_rows as rows
 from hub_e2e_browser import needs_chromium
 
-NEWS_IN = 20
 OWNERS = """(async () => {@HELPERS@@ROWS@
   if (!(await until(() => all("#main .rows-box [data-stop]").length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
@@ -27,11 +26,11 @@ OWNERS = """(async () => {@HELPERS@@ROWS@
     const head = () => all("#main [data-group]").find((node) => node.dataset.group === who);
     for (let left = 60; left > 0 && !head(); left -= 1) {
       turnOf(footPager(), "Next page").click();
-      await sleep(40);
+      await painted(1);
     }
     const [name, wait, own] = [named(head()), head().querySelector(":scope > .row-head > .row-wait"), []];
     head().click();
-    await sleep(100);
+    await rest();
     (await walked(footPager, () => shownKeys())).forEach((key) => own.push(key));
     grouped[who] = {name, waits: wait ? Number(text(wait)) : 0, own: own.sort(), asks: own.filter((key) => waits.includes(key)).length};
   }
@@ -61,12 +60,12 @@ NEWS = """(async () => {@HELPERS@
   const first = counts();
   if (@OPEN@) {
     of("s8").click();
-    await sleep(200);
+    await rest();
     of("s8").click();
-    await sleep(200);
+    await rest();
     return {first, now: counts()};
   }
-  await until(() => counts().s8 > 0, 40000);
+  await needWithin(40000, "the two news of the group s8", () => counts().s8 === 2);
   return {first, now: counts(), says: of("s8").querySelector(":scope > .row-head > .count").getAttribute("aria-label")};
 })()"""
 
@@ -98,7 +97,7 @@ class TestRowsAgents(base.OrchestratorE2ECase):
 
     def test_chromium_every_view_per_agent_groups_by_the_agent_and_shows_what_waits_under_the_one_that_asks(self):
         probe = OWNERS.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS)
-        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?agents#stream", "wait": 1500, "probe": probe, "shot": self.shot("1920-rows-agents")}], None)
+        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?agents#stream", "probe": probe, "shot": self.shot("1920-rows-agents")}], None)
         (base.OUT / "chromium-rows-agents.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [], data)
         (found,) = data["results"]
@@ -114,12 +113,16 @@ class TestRowsAgents(base.OrchestratorE2ECase):
         self.assertEqual((found["columns"], found["lanes"]), (held, held), found)
 
     def test_chromium_grouped_counts_what_came_since_a_group_was_opened_last_and_a_reload_keeps_it(self):
-        news = [{**self.told[-1], "ts": time.time() + NEWS_IN + at, "text": f"news {at}"} for at in range(2)]
-        self.write_council({"news.jsonl": self.jsonl([*self.told, *news])})
-        step = {"width": 1920, "height": 1080, "wait": 1500}
+        def arrive() -> None:
+            news = [{**self.told[-1], "ts": time.time(), "text": f"news {at}"} for at in range(2)]
+            self.write_council({"news.jsonl": self.jsonl([*self.told, *news])})
+
+        picture = self.shot("1920-rows-opened")
+        rows.after_step(self, picture, arrive)
+        step = {"width": 1920, "height": 1080}
         probe = NEWS.replace("@HELPERS@", base.HELPERS)
-        data = self.drive([{**step, "url": f"http://localhost:{self.port}/?opened#stream", "probe": probe.replace("@OPEN@", "true")},
-                           {**step, "url": f"http://localhost:{self.port}/?again#stream", "wait": (NEWS_IN + 5) * 1000, "probe": probe.replace("@OPEN@", "false"), "shot": self.shot("1920-rows-news")}], None)
+        data = self.drive([{**step, "url": f"http://localhost:{self.port}/?opened#stream", "probe": probe.replace("@OPEN@", "true"), "shot": picture},
+                           {**step, "url": f"http://localhost:{self.port}/?again#stream", "probe": probe.replace("@OPEN@", "false"), "shot": self.shot("1920-rows-news")}], None)
         self.assertEqual(data["errors"], [], data)
         opened, again = data["results"]
         self.assertEqual((opened["first"]["s8"], opened["now"]["s8"]), (1, 0), data)

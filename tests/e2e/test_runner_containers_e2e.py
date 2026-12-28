@@ -37,7 +37,7 @@ WALK = """(async () => {@HELPERS@
   const root = document.querySelector("#main .runner-containers");
   const logs = root.querySelector("details.runner-container-logs");
   logs.querySelector("summary").click();
-  await sleep(200);
+  await rest();
   return {
     items: all(".runner-container", root).map((item) => [item.dataset.container, text(item.querySelector("strong")), item.querySelector("[data-job]") ? item.querySelector("[data-job]").dataset.job : ""]),
     log: text(root.querySelector(".runner-container-log")),
@@ -63,7 +63,7 @@ class TestRunnerContainers(HubCase):
         self.assertEqual(status, 200, body)
         local = f"http://localhost:{self.port}/"
         width, height = base.WIDTHS[1]
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "wait": 1500, "probe": WALK.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-runner-containers.png")}]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "probe": WALK.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-runner-containers.png")}]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-runner-containers.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

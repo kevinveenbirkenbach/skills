@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import mcp_proxy
+from kvb_orchestrator import people
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-227-shots")))
 ROOM = "!alpha:matrix.example"
@@ -63,7 +64,7 @@ class TestPrincipalCredentials(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
         hub = self.httpd.hub
         self.alice = hub.humans.add({"name": "Alice", "github": "alice", "openproject": "", "matrix": "", "proof": None, "created_ts": time.time(), "scope": "internal", "roles": ["agent"]})["id"]
-        hub.humans.keep_credential(self.alice, "matrix", "https://matrix.example", "stored", "", time.time())
+        hub.humans.keep_credential(people.CredentialState(self.alice, "matrix", "https://matrix.example", "stored", "", time.time()))
         self.session = hub.principal_desk.open_session(time.time(), mcp_proxy.public_text(self.mcp_signer("Skills")))
         bind = hub.principal_desk.ask(self.session, "Skills", self.alice, time.time())
         hub.principal_desk.bind(bind["id"], time.time())
@@ -79,7 +80,7 @@ class TestPrincipalCredentials(base.OrchestratorE2ECase):
 
     def test_chromium_grants_one_room_revokes_it_and_the_next_send_is_refused_with_its_reason(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": 1366, "height": 768, "url": f"{local}?grant#agents/orbit", "wait": 1500, "probe": self.probe(GRANT), "shot": str(OUT / "chromium-1366-grant.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{local}?grant#agents/orbit", "probe": self.probe(GRANT), "shot": str(OUT / "chromium-1366-grant.png")}]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-principal-credentials.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -100,7 +101,7 @@ class TestPrincipalCredentials(base.OrchestratorE2ECase):
         proof = self.pin().proof(json.loads(body)["payload"], self.origin)
         self.assertEqual(self.post_json("/api/signing", {"passkey": "off", "proof": proof}, self.guard(self.host))[0], 200)
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": 390, "height": 844, "url": f"{local}?banner#home", "wait": 1500, "probe": self.probe(BANNER), "shot": str(OUT / "chromium-390-signing-off.png")}]
+        steps = [{"width": 390, "height": 844, "url": f"{local}?banner#home", "probe": self.probe(BANNER), "shot": str(OUT / "chromium-390-signing-off.png")}]
         data = self.drive(steps, authenticator)
         [found] = data["results"]
         self.assertTrue(found["shown"], found)

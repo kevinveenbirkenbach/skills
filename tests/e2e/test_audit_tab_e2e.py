@@ -51,6 +51,7 @@ DATA = """(async () => {@HELPERS@
   }
   stores.find((node) => node.dataset.store === "audit").click();
   await until(() => document.querySelector("#main .data-row"), 5000);
+  await rest();
   return {tabs: await pagedAll(() => all("#main .data-store").map((node) => node.dataset.store)), heads: all("#main .data-grid thead tr:first-child th").map(text), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -71,9 +72,9 @@ class TestAuditTab(base.OrchestratorE2ECase):
 
     def test_chromium_the_audit_tab_filters_opens_a_payload_and_flags_the_tampered_row_and_data_lists_the_databases(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?audit#stream/audit", "wait": 1500, "probe": AUDIT.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-audit-tab")},
-            {"width": 390, "height": 844, "url": f"http://localhost:{self.port}/?audit390#stream/audit", "wait": 1500, "probe": AUDIT.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-390-audit-tab")},
-            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?data#data", "wait": 1500, "probe": DATA.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-data-tab")},
+            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?audit#stream/audit", "probe": AUDIT.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-audit-tab")},
+            {"width": 390, "height": 844, "url": f"http://localhost:{self.port}/?audit390#stream/audit", "probe": AUDIT.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-390-audit-tab")},
+            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?data#data", "probe": DATA.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-data-tab")},
         ]
         data = self.drive(steps, None)
         (base.OUT / "chromium-audit-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -93,7 +94,7 @@ class TestAuditTab(base.OrchestratorE2ECase):
         self.assertFalse(stored["wide"], stored)
 
     def test_chromium_a_home_tile_drawn_anew_shows_its_audit_rows_before_the_hub_answers(self):
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?tile#home", "wait": 1500, "probe": TILE.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-audit-tile")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?tile#home", "probe": TILE.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-audit-tile")}
         found = self.drive([step], None)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertTrue(found["anew"], found)

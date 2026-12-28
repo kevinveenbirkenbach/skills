@@ -49,7 +49,7 @@ class TestHumanOrbitMapping(base.OrchestratorE2ECase):
 
     def test_chromium_maps_an_orbit_participant_to_its_person(self):
         probe = FLOW.replace("@HELPERS@", base.HELPERS).replace("@PERSON@", self.person)
-        step = {"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/#agents/orbit", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-orbit-mapping.png")}
+        step = {"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/#agents/orbit", "probe": probe, "shot": str(OUT / "chromium-orbit-mapping.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-orbit-mapping.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

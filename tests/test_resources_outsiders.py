@@ -59,6 +59,13 @@ class OutsidersTest(unittest.TestCase):
         self.put(30, "a (b) c", self.part(5), EVERY)
         self.assertEqual(self.look(START + 60), [{"name": "claude", "cpu": 12.0}, {"name": "a (b) c", "cpu": 5.0}])
 
+    def test_a_job_in_the_lane_is_the_queues_and_a_program_beside_it_is_not(self) -> None:
+        (self.council / "queue.json").write_text(json.dumps({"entries": [{"status": "active", "cores": [], "lane": 7}]}), encoding="utf-8")
+        self.look(START)
+        self.put(20, "ruff", self.part(40), "7")
+        self.put(30, "claude", self.part(5), "6")
+        self.assertEqual(self.look(START + 60), [{"name": "claude", "cpu": 5.0}])
+
     def test_a_program_that_pins_itself_is_still_outside(self) -> None:
         self.look(START)
         self.put(20, "medusa", self.part(40), SELF_PINNED)

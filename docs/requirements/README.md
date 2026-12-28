@@ -460,6 +460,8 @@ skill defines the format.
 - [467 - The Hub Is Made of Modules](467-the-hub-is-made-of-modules.md)
 - [468 - A Cloud Agent Checks Before It Hands In](468-a-cloud-agent-checks-before-it-hands-in.md)
 - [469 - A Waiting Row Frees Its Place](469-a-waiting-row-frees-its-place.md)
+- [472 - A Quick Check of the Staged Files](472-a-quick-check-of-the-staged-files.md)
+- [473 - Test Failures Show While They Run](473-test-failures-show-while-they-run.md)
 - [474 - A Row Shows What It Waits For](474-a-row-shows-what-it-waits-for.md)
 - [475 - A Waiting Job Outlives the Editor](475-a-waiting-job-outlives-the-editor.md)
 - [476 - The Queue Knows What Is Short](476-the-queue-knows-what-is-short.md)

@@ -23,11 +23,11 @@ EMPTY = """(async () => {@HELPERS@@HOME@
   } else {
     await screenShown(8000);
   }
-  const empty = await until(() => document.querySelector("#main .match-deck > .match-empty"), 8000);
-  if (!empty) {
+  if (!(await e2eWaits.until(() => document.querySelector("#main .match-deck > .match-empty"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
+  const empty = document.querySelector("#main .match-deck > .match-empty");
   const deck = empty.closest(".match-deck").getBoundingClientRect();
   const box = empty.getBoundingClientRect();
   const look = getComputedStyle(empty);
@@ -55,7 +55,7 @@ class TestMatchEmptyState(HubCase):
         for view, width, height in VIEWS:
             route = "stream" if view == "widget" else "tasks/match"
             probe = EMPTY.replace("@HELPERS@", base.HELPERS).replace("@HOME@", dash.HOME).replace("@WIDGET@", "true" if view == "widget" else "false")
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{view}-{width}-empty#{route}", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{view}-{width}-empty.png")})
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{view}-{width}-empty#{route}", "probe": probe, "shot": str(OUT / f"chromium-{view}-{width}-empty.png")})
         return steps
 
     def test_chromium_shows_no_header_hourglass_and_a_bare_empty_state_in_the_middle_of_the_deck(self):

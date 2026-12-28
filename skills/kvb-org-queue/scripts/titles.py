@@ -2,9 +2,10 @@
 
 The pre-Bash hook (queue.py block) keeps one entry per Bash call that holds a
 `queue.py hold`: {session, key: the sha256 of the exact command, title: the
-call's description cleaned by clean(), holds: one {argv: the words after
-`hold`, cwd: the real path it starts in or None when unknown} per held
-segment, at: epoch seconds}. `queue.py hold` claims the oldest unclaimed hold
+call's description cleaned by clean(), holds: one {words: words_key() of the
+words after `hold`, which can hold a secret and are never stored, cwd: the
+real path it starts in or None when unknown} per held segment, at: epoch
+seconds}. `queue.py hold` claims the oldest unclaimed hold
 of its own session that names its own argv after `hold` and, when known, its
 own directory, within TTL_SECONDS (claimed()), so one Bash call titles at
 most one job per held segment. queue.py keeps the entries at <root>/NAME
@@ -57,17 +58,17 @@ def key_of(command: str) -> str:
     return hashlib.sha256(command.encode("utf-8", errors="replace")).hexdigest()
 
 
+def words_key(argv: list[str]) -> str:
+    return key_of(json.dumps(argv))
+
+
 def number(value: object) -> bool:
     return isinstance(value, int | float) and not isinstance(value, bool) and math.isfinite(value)
 
 
-def words(value: object) -> bool:
-    return isinstance(value, list) and all(isinstance(word, str) for word in value)
-
-
 def place(value: object) -> bool:
     return (
-        isinstance(value, dict) and sorted(value) == ["argv", "cwd"] and words(value["argv"])
+        isinstance(value, dict) and sorted(value) == ["cwd", "words"] and isinstance(value["words"], str)
         and (value["cwd"] is None or isinstance(value["cwd"], str))
     )
 
@@ -113,7 +114,8 @@ def entry(session: object, command: str, description: object, holds: list[dict],
     title = clean(description)
     if not isinstance(session, str) or not session or not holds or title is None or len(command) > COMMAND_CAP:
         return None
-    return {"session": session, "key": key_of(command), "title": title, "holds": holds, "at": now}
+    kept = [{"words": words_key(held["argv"]), "cwd": held["cwd"]} for held in holds]
+    return {"session": session, "key": key_of(command), "title": title, "holds": kept, "at": now}
 
 
 def fresh(entry: dict, now: float) -> bool:
@@ -142,7 +144,7 @@ def recorded(entries: list[dict], new: dict, now: float) -> list[dict]:
 
 
 def matches(held: dict, argv: list[str], cwd: str) -> bool:
-    return held["argv"] == argv and held["cwd"] in (None, cwd)
+    return held["words"] == words_key(argv) and held["cwd"] in (None, cwd)
 
 
 def claimed(entries: list[dict], session: str, argv: list[str], cwd: str, now: float) -> tuple[str | None, list[dict]]:

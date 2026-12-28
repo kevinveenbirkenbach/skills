@@ -32,9 +32,9 @@ ISLAND = """(async () => {@HELPERS@
     return {error: `island not ready: ${ready}`};
   }
   await until(() => spot("agent:e2e-ann"), 15000);
-  const drawn = await until(() => Number(screen().dataset.drawn) > 0 && Number(screen().dataset.drawn), 15000);
+  const drawn = await e2eWaits.until(() => Number(screen().dataset.drawn) >= 3 && Number(screen().dataset.drawn), 15000);
   const faced = Boolean(await until(() => document.querySelector("#main .island-face:not([hidden])"), 8000));
-  await sleep(800);
+  await rest();
   const misplaced = [...document.querySelectorAll("#main .island-face:not([hidden])")].filter((face) => {
     const disc = face.getBoundingClientRect();
     const body = spot(face.dataset.entity).getBoundingClientRect();
@@ -45,7 +45,7 @@ ISLAND = """(async () => {@HELPERS@
     want: 2 * HARBOUR_POSES.discs[node.dataset.sprite].r * Number(node.dataset.px), got: node.querySelector(".avatar").getBoundingClientRect().width}));
   const overview = sized();
   const statuses = performance.getEntriesByType("resource").filter((entry) => entry.name.includes("/harbour/poses/")).map((entry) => entry.responseStatus);
-  await sleep(600);
+  await rest();
   const box = (node) => {
     const rect = node.getBoundingClientRect();
     return {top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right};
@@ -70,7 +70,8 @@ ISLAND = """(async () => {@HELPERS@
   const spots = [...document.querySelectorAll("#main .island-spot")].map((node) => node.dataset.entity).sort();
   const press = async (key) => {
     stage().dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
-    await sleep(1500);
+    await painted(90, "the camera glides to its place frame by frame");
+    await rest();
   };
   await press("-");
   await press("2");
@@ -85,7 +86,7 @@ HOME = """(async () => {@HELPERS@
   const island = document.querySelectorAll("#page-hidden .island-cams").length;
   location.hash = "#home";
   await screenShown(8000);
-  await sleep(300);
+  await rest();
   return {island, cams: document.querySelectorAll(".island-cams").length, canvas: document.querySelectorAll(".island-canvas").length};
 })()"""
 
@@ -97,9 +98,9 @@ class TestHarbourIsland(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def test_chromium_shows_the_island_full_bleed_with_cameras_in_the_top_bar_and_pose_figures(self):
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?346-island#harbour/island", "wait": 2000, "probe": ISLAND.replace("@HELPERS@", base.HELPERS),
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?346-island#harbour/island", "probe": ISLAND.replace("@HELPERS@", base.HELPERS),
                 "shot": str(OUT / "chromium-island.png")}
-        home = {"width": 1366, "height": 768, "url": f"{self.base}?346-home#home", "wait": 2000, "probe": HOME.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-home.png")}
+        home = {"width": 1366, "height": 768, "url": f"{self.base}?346-home#home", "probe": HOME.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-home.png")}
         data = self.drive([step, home], None, init=kit.INIT.replace("@LENS@", json.dumps(LENS)).replace("@EXTRA@", ""))
         (OUT / "chromium-island.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

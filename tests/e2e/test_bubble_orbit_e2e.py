@@ -67,22 +67,25 @@ PROBE = """(async () => {@HELPERS@
   if (!(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000))) {
     return {error: "bubbles stay off"};
   }
-  await sleep(1500);
+  await rest();
   poll();
-  await sleep(1500);
+  await rest();
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@CUE@", voice: ""}), cache: "no-store"});
   poll();
   if (!(await until(() => faces().length === 3 && live().length === 1, 20000))) {
     return {error: "no orbit", shown: scene()};
   }
-  await sleep(1000);
+  await rest();
   const orbit = scene();
   const sampled = faces().filter((node) => node.dataset.front !== "true").map((node) => [node.dataset.who, middle(node.getBoundingClientRect())]);
-  await sleep(1500);
-  const moved = sampled.map(([who, at]) => {
+  const steps = () => sampled.map(([who, at]) => {
     const node = faces().find((face) => face.dataset.who === who);
     const now = node ? middle(node.getBoundingClientRect()) : at;
     return Math.round(Math.hypot(now.x - at.x, now.y - at.y));
+  });
+  const moved = await need("a waiting face that moved on its ring", () => {
+    const found = steps();
+    return found.some((step) => step >= 1) && found;
   });
   const waiting = faces().find((node) => node.dataset.front !== "true");
   if (!waiting) {
@@ -133,7 +136,7 @@ class TestBubbleOrbit(HubCase):
     def steps(self) -> list[dict]:
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@CUE@", CUE)
         return [
-            {"width": width, "height": height, "url": f"{self.base}?orbit-{width}#stream", "wait": 1200, "probe": probe, "shot": str(OUT / f"chromium-{width}-bubble-orbit.png")}
+            {"width": width, "height": height, "url": f"{self.base}?orbit-{width}#stream", "probe": probe, "shot": str(OUT / f"chromium-{width}-bubble-orbit.png")}
             for width, height in WINDOWS
         ]
 

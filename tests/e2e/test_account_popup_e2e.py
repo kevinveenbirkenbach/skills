@@ -49,10 +49,9 @@ HEAD = """(async () => {@HELPERS@
 FAILING = """(async () => {@HELPERS@
   const real = window.fetch;
   window.fetch = (url, ...rest) => (String(url).startsWith("/api/connections") ? Promise.reject(new TypeError("Failed to fetch")) : real(url, ...rest));
-  const opened = Date.now();
   document.getElementById("operator-avatar").click();
-  const rows = await until(() => all("#popup .account-services > [data-service]").length === 4 && all("#popup .account-services > [data-service]"), 1000);
-  const drawnIn = Date.now() - opened;
+  const rows = all("#popup .account-services > [data-service]");
+  const unread = !document.querySelector("#popup .account-error");
   const failed = await until(() => document.querySelector("#popup .account-error"), 8000);
   const retry = failed ? [...failed.querySelectorAll("button")].find((node) => text(node) === "Retry") : null;
   const loading = text(document.querySelector("#popup .account-connections")).includes("Loading");
@@ -63,7 +62,7 @@ FAILING = """(async () => {@HELPERS@
   const filled = await until(() => !document.querySelector("#popup .account-error") && all("#popup .account-services > [data-service]").every((node) => node.dataset.connected !== "") && all("#popup .account-services > [data-service]"), 8000);
   const state = filled ? Object.fromEntries(filled.map((node) => [node.dataset.service, [node.dataset.connected, text(node.querySelector(".connection-state")), text(node.querySelector("button"))]])) : null;
   const unlabelled = all("#popup button").filter((node) => !text(node) && !node.getAttribute("aria-label") && !node.getAttribute("title")).length;
-  return {rows: rows ? rows.length : 0, drawnIn, failed: text(failed), retry: Boolean(retry), loading, state, unlabelled};
+  return {rows: rows.length, unread, failed: text(failed), retry: Boolean(retry), loading, state, unlabelled};
 })()"""
 GUIDED = """(async () => {@HELPERS@
   const sheet = await until(() => document.querySelector('#popup .acct-sheet[data-sheet="openproject"][data-step="server"]'), 8000);
@@ -90,7 +89,7 @@ GUIDED = """(async () => {@HELPERS@
   face.style.margin = "";
   const found = {warned, next, field: Boolean(body.querySelector('.account-pair input[name="code"]')), overflows: body.scrollWidth > body.clientWidth, nulls: text(body).split(/\\s+/u).includes("null"), covered: roomy, seen: tight.length > 0};
   link.click();
-  await sleep(500);
+  await rest();
   return found;
 })()"""
 CURSOR = """(async () => {@HELPERS@
@@ -185,7 +184,9 @@ CONFIRM = """(async () => {@HELPERS@
     return {error: "no account confirmation"};
   }
   const said = text(box.querySelector("p"));
-  await sleep(@PAUSE@);
+  if (@SWAPPED@) {
+    await need("the account swapped on the hub", async () => (await (await fetch("/api/connections", {cache: "no-store"})).json()).pending.account === "mallory");
+  }
   box.querySelector('button[data-confirm="@ACTION@"]').click();
   const gone = await until(() => !document.querySelector("#popup .account-confirm"), @WAIT@);
   return {said, gone: Boolean(gone)};
@@ -256,7 +257,7 @@ class TestAccountPopup(base.OrchestratorE2ECase):
 
     def test_chromium_opens_the_account_popup_from_the_avatar_with_every_service(self):
         probe = FLOW.replace("@HELPERS@", base.HELPERS)
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-account-popup.png")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": probe, "shot": str(OUT / "chromium-account-popup.png")}], None)
         (OUT / "chromium-account-popup.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
@@ -270,7 +271,7 @@ class TestAccountPopup(base.OrchestratorE2ECase):
         self.assertEqual(found["secrets"], [], found)
 
     def test_chromium_the_account_popup_shows_the_operator_in_three_rings_with_the_badge_0_general(self):
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": HEAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-account-head.png")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": HEAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-account-head.png")}], None)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)
@@ -279,8 +280,8 @@ class TestAccountPopup(base.OrchestratorE2ECase):
 
     def test_chromium_the_60_second_poll_refreshes_the_rows_and_keeps_what_an_open_sheet_holds(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": POLL_OPEN.replace("@HELPERS@", base.HELPERS)},
-            {"width": 1366, "height": 768, "wait": 100, "type": "op.typed.example", "probe": POLL_KEEPS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-account-poll.png")},
+            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": POLL_OPEN.replace("@HELPERS@", base.HELPERS)},
+            {"width": 1366, "height": 768, "type": "op.typed.example", "probe": POLL_KEEPS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-account-poll.png")},
         ]
         data = self.drive(steps, None)
         (OUT / "chromium-account-poll.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -298,10 +299,10 @@ class TestAccountServices(base.OrchestratorE2ECase):
 
     def run_width(self, width: int, height: int) -> dict:
         steps = [
-            {"width": width, "height": height, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": FAILING.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-services-{width}.png")},
-            {"width": width, "height": height, "wait": 200, "probe": MATRIX_OPEN.replace("@HELPERS@", base.HELPERS)},
-            {"width": width, "height": height, "wait": 100, "type": "https://matrix.example", "probe": MATRIX_TYPED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-matrix-{width}.png")},
-            {"width": width, "height": height, "wait": 100, "probe": OTHERS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-github-{width}.png")},
+            {"width": width, "height": height, "url": f"http://localhost:{self.port}/#home", "probe": FAILING.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-services-{width}.png")},
+            {"width": width, "height": height, "probe": MATRIX_OPEN.replace("@HELPERS@", base.HELPERS)},
+            {"width": width, "height": height, "type": "https://matrix.example", "probe": MATRIX_TYPED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-matrix-{width}.png")},
+            {"width": width, "height": height, "probe": OTHERS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-github-{width}.png")},
         ]
         data = self.drive(steps, None)
         (OUT / f"chromium-account-services-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -312,7 +313,7 @@ class TestAccountServices(base.OrchestratorE2ECase):
         for width, height in WIDTHS:
             with self.subTest(width=width):
                 self.scripts.calls.clear()
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?guided-{width}#home?open=account:openproject", "wait": 1500, "probe": GUIDED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-guided-{width}.png")}
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?guided-{width}#home?open=account:openproject", "probe": GUIDED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-account-guided-{width}.png")}
                 data = self.drive([step], None)
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
                 [found] = data["results"]
@@ -328,12 +329,12 @@ class TestAccountServices(base.OrchestratorE2ECase):
         narrow, wide = [{"width": width, "height": height} for width, height in sorted(WIDTHS)]
 
         def opened(name: str, size: dict) -> dict:
-            return {**size, "url": f"http://localhost:{self.port}/?{name}-{size['width']}#home?open=account:services", "wait": 1500, "probe": CURSOR, "shot": str(OUT / f"chromium-account-{name}-{size['width']}.png")}
+            return {**size, "url": f"http://localhost:{self.port}/?{name}-{size['width']}#home?open=account:services", "probe": CURSOR, "shot": str(OUT / f"chromium-account-{name}-{size['width']}.png")}
 
         steps = [
             opened("code", narrow), opened("code", wide),
-            {**wide, "wait": 100, "type": hostkey.shown_code(code), "probe": TYPED},
-            {**wide, "wait": 100, "keys": ["Enter"], "probe": LINKED},
+            {**wide, "type": hostkey.shown_code(code), "probe": TYPED},
+            {**wide, "keys": ["Enter"], "probe": LINKED},
             opened("linked", wide), opened("linked", narrow),
         ]
         data = self.drive([{**step, "probe": step["probe"].replace("@HELPERS@", base.HELPERS)} for step in steps], self.authenticator())
@@ -347,7 +348,7 @@ class TestAccountServices(base.OrchestratorE2ECase):
             with self.subTest(width=width):
                 failing, opened, typed, others = self.run_width(width, height)["results"]
                 self.assertEqual((failing["rows"], failing["retry"], failing["loading"], failing["unlabelled"]), (4, True, False, 0), failing)
-                self.assertLess(failing["drawnIn"], 1000, failing)
+                self.assertTrue(failing["unread"], "the rows waited for the read")
                 self.assertIn("could not be read", failing["failed"], failing)
                 self.assertEqual({name: row[0] for name, row in failing["state"].items()}, dict.fromkeys(("matrix", "openproject", "github", "gravatar"), "false"), failing)
                 self.assertEqual([row[2] for row in failing["state"].values()], ["Set up ›"] * 4, failing)
@@ -379,9 +380,9 @@ class TestAccountConfirm(base.OrchestratorE2ECase):
         status, _, body = self.host_call(self.pair_host(self.signer), "POST", "/api/connect/status", {"services": {}, "pending": pending})
         self.assertEqual(status, 200, body)
 
-    def answer(self, action: str, pause: int = 0) -> dict:
-        probe = CONFIRM.replace("@HELPERS@", base.HELPERS).replace("@ACTION@", action).replace("@PAUSE@", str(pause)).replace("@WAIT@", "5000" if pause else "15000")
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-account-{action}-{pause}.png")}], self.authenticator())
+    def answer(self, action: str, swapped: bool = False) -> dict:
+        probe = CONFIRM.replace("@HELPERS@", base.HELPERS).replace("@ACTION@", action).replace("@SWAPPED@", "true" if swapped else "false").replace("@WAIT@", "5000" if swapped else "15000")
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": probe, "shot": str(OUT / f"chromium-account-{action}-{'swapped' if swapped else 'shown'}.png")}], self.authenticator())
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         [found] = data["results"]
         self.assertNotIn("error", found, found)
@@ -401,8 +402,9 @@ class TestAccountConfirm(base.OrchestratorE2ECase):
         view = hub.connections_view
 
         def counted() -> dict:
+            seen = view()
             served.append(True)
-            return view()
+            return seen
 
         def swap() -> None:
             if served and "mallory" not in hub.connections_file().read_text(encoding="utf-8"):
@@ -412,7 +414,7 @@ class TestAccountConfirm(base.OrchestratorE2ECase):
 
         with mock.patch.object(type(hub), "connections_view", lambda _hub: counted()):
             self.beside(swap)
-            found = self.answer("confirm", 2000)
+            found = self.answer("confirm", True)
         self.assertFalse(found["gone"], found)
         self.assertEqual(hub.connects.jobs, {})
         self.assertEqual(json.loads(self.get("/api/connections")[2])["pending"]["account"], "mallory")

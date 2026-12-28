@@ -21,6 +21,7 @@ INIT = """() => {
 }"""
 LOADED = """(async () => {@HELPERS@
   const tabs = await until(() => (document.querySelectorAll("#tabs button").length ? document.getElementById("tabs") : null), 15000);
+  await rest();
   const scripts = all("script").filter((node) => !node.type || node.type === "text/javascript");
   const sheets = [...document.styleSheets].map((sheet) => sheet.href ? new URL(sheet.href).pathname : null);
   const island = (id) => document.getElementById(id).textContent;
@@ -70,7 +71,7 @@ class TestStaticBundles(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def test_chromium_runs_the_page_from_its_bundles_under_the_unchanged_csp(self):
-        steps = [{"width": 1366, "height": 768, "url": self.base, "wait": 2500, "probe": LOADED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-bundles.png")}]
+        steps = [{"width": 1366, "height": 768, "url": self.base, "probe": LOADED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-bundles.png")}]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-bundles.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         checked(self, data)
@@ -84,7 +85,7 @@ class TestStaticBundlesSso(base.OrchestratorE2ECase):
         sso.enforce_sso(self)
 
     def test_chromium_signed_in_fills_the_state_and_view_through_the_api_and_starts(self):
-        steps = [{"width": 1366, "height": 768, "url": self.local, "wait": 2500, "probe": LOADED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-bundles-sso.png")}]
+        steps = [{"width": 1366, "height": 768, "url": self.local, "until": ["the tabs of the hub after the sign-in", "document.querySelector('#tabs button')"], "probe": LOADED.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-bundles-sso.png")}]
         data = self.drive(steps, None, init=INIT)
         (OUT / "chromium-bundles-sso.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         checked(self, data)

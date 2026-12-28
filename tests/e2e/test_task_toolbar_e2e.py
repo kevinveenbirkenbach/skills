@@ -93,7 +93,7 @@ CLOSE = """
     all("#page-tools details[open], #dock-filter details[open]").forEach((menu) => {
       menu.open = false;
     });
-    await sleep(350);
+    await rest();
   };
 """
 REACH = """(async () => {@HELPERS@@CLOSE@
@@ -103,9 +103,10 @@ REACH = """(async () => {@HELPERS@@CLOSE@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await ViewStore.set("filter.query", "");
-  await sleep(500);
+  await rest();
   const estimate = async (mode) => {
     await openTaskMenu("task-filter", "view");
+    await rest();
     const button = () => document.querySelector(`#task-filter [aria-label="Estimation"] button[data-estimation="${mode}"]`);
     if (button().getAttribute("aria-pressed") !== "true") {
       button().click();
@@ -134,7 +135,7 @@ REACH = """(async () => {@HELPERS@@CLOSE@
         }
         tab.click();
         clicks += 1;
-        await sleep(150);
+        await rest();
         continue;
       }
       const menu = document.getElementById(id);
@@ -143,7 +144,7 @@ REACH = """(async () => {@HELPERS@@CLOSE@
       }
       menu.querySelector(":scope > summary").click();
       clicks += 1;
-      await sleep(150);
+      await rest();
     }
     const node = document.querySelector(selector);
     if (!node) {
@@ -184,9 +185,9 @@ FILTER_OPEN = """(async () => {@HELPERS@@SECTIONS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await ViewStore.set("filter.query", "");
-  await sleep(400);
+  await rest();
   const menu = await openTaskMenu("task-filter", "status");
-  await sleep(200);
+  await rest();
   return {
     open: menu.open, sections: all(".funnel-cat", menu).map((tab) => tab.dataset.cat), inside: inside(menu), rows: toolbarRows(),
     radios: all('[aria-label="Task filters"] input[type="checkbox"]', menu).map((input) => [input.value, input.checked, text(input.closest("label").querySelector(".count"))]),
@@ -195,9 +196,10 @@ FILTER_OPEN = """(async () => {@HELPERS@@SECTIONS@
 })()"""
 ACTIONS_OPEN = """(async () => {@HELPERS@@SECTIONS@
   const menu = await openTaskMenu("task-actions");
+  await rest();
   const choices = document.getElementById("choice-request");
   choices.querySelector(":scope > summary").click();
-  await sleep(250);
+  await rest();
   return {
     open: [menu.open, choices.open, document.getElementById("task-filter").open], sections: sections(menu), inside: inside(menu),
     channels: all("button[data-channel]", choices).filter((button) => button.checkVisibility()).map((button) => button.dataset.channel),
@@ -212,8 +214,9 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   const tokens = () => all("#page-tools .task-bar > .task-query .query-chip").map((node) => text(node.querySelector(".query-chip-word")));
   await closeAll();
   await ViewStore.set("filter.query", "");
-  await sleep(300);
+  await rest();
   await openTaskMenu("task-filter", "status");
+  await rest();
   const before = {chip: Boolean(chip()), all: none(), cards: cards()};
   radio("open").click();
   if (!(await until(() => chip() && text(chip()).includes("Open"), 4000))) {
@@ -221,12 +224,13 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   }
   const kept = document.getElementById("task-filter").open;
   await openTaskMenu("task-filter", "view");
+  await rest();
   document.getElementById("kanban-running").click();
   if (!(await until(() => chip() && text(chip()).includes("Running"), 4000))) {
     return {error: "no Running in the chip", before};
   }
   await closeAll();
-  await sleep(300);
+  await rest();
   const host = chip().parentElement;
   const shown = {
     words: text(chip().querySelector(".task-chip-word")), label: chip().getAttribute("aria-label"), reset: name(chip().querySelector("button.x")),
@@ -234,24 +238,27 @@ CHIP = """(async () => {@HELPERS@@CLOSE@
   };
   chip().querySelector("button.x").click();
   await until(() => !chip(), 4000);
-  await sleep(400);
+  await rest();
   await openTaskMenu("task-filter", "view");
+  await rest();
   const running = document.getElementById("kanban-running").getAttribute("aria-pressed");
   await openTaskMenu("task-filter", "status");
+  await rest();
   const after = {chip: Boolean(chip()), all: none(), running, cards: cards(), tokens: tokens()};
   radio("open").click();
   await until(() => chip(), 4000);
   await closeAll();
-  await sleep(300);
+  await rest();
   const again = [text(chip().querySelector(".task-chip-word")), toolbarRows(), tokens()];
   await ViewStore.set("filter.query", "");
   return {before, shown, after, again};
 })()"""
 KEYS = """(async () => {@HELPERS@
   const menu = await openTaskMenu("task-actions");
+  await rest();
   const opened = menu.open;
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(150);
+  await rest();
   const closed = !document.getElementById("task-actions").open;
   await pressKey(String(Nav.TABS.findIndex(([id]) => id === "stream") + 1));
   const moved = Boolean(await until(() => location.hash.startsWith("#stream"), 4000));
@@ -273,7 +280,7 @@ UNDO = """(async () => {@HELPERS@@LABELS@
     return {error: "no undo entry", toast: Boolean(waiting), undo: text(document.querySelector("#task-actions .task-undo"))};
   }
   const first = text(item.querySelector(".undo-left"));
-  await sleep(1300);
+  await need("the next second of the undo entry", () => !item.isConnected || text(item.querySelector(".undo-left")) !== first);
   const second = item.isConnected ? text(item.querySelector(".undo-left")) : null;
   return {visible: item.checkVisibility(), label: name(item), first, second, open: document.getElementById("task-actions").open};
 })()"""
@@ -333,14 +340,14 @@ class TestTaskToolbar(base.OrchestratorE2ECase):
         for width, height in base.WIDTHS:
             at = {"width": width, "height": height}
             entries = {screen: json.dumps([list(entry) for entry in shown_on(screen)], ensure_ascii=False) for screen in SCREENS}
-            steps += [{**at, "url": f"{self.local}?{width}-{screen}#tasks/{screen}", "wait": 1500, "probe": probe(REACH, entries=entries[screen]), "shot": str(OUT / f"chromium-{width}-{screen}.png")} for screen in SCREENS]
+            steps += [{**at, "url": f"{self.local}?{width}-{screen}#tasks/{screen}", "probe": probe(REACH, entries=entries[screen]), "shot": str(OUT / f"chromium-{width}-{screen}.png")} for screen in SCREENS]
             steps += [
-                {**at, "url": f"{self.local}?{width}-menus#tasks/board", "wait": 1500, "probe": probe(FILTER_OPEN), "shot": str(OUT / f"chromium-{width}-board-filter-menu.png")},
+                {**at, "url": f"{self.local}?{width}-menus#tasks/board", "probe": probe(FILTER_OPEN), "shot": str(OUT / f"chromium-{width}-board-filter-menu.png")},
                 {**at, "url": None, "wait": 0, "probe": probe(ACTIONS_OPEN), "shot": str(OUT / f"chromium-{width}-board-actions-menu.png")},
                 {**at, "url": None, "wait": 0, "probe": probe(CHIP), "shot": str(OUT / f"chromium-{width}-board-filter-chip.png")},
                 {**at, "url": None, "wait": 0, "probe": probe(KEYS), "shot": None},
             ]
-        steps.append({"width": 1366, "height": 768, "url": f"{self.local}?undo#tasks/operator", "wait": 1500, "probe": probe(UNDO), "shot": str(OUT / "chromium-1366-operator-undo.png")})
+        steps.append({"width": 1366, "height": 768, "url": f"{self.local}?undo#tasks/operator", "probe": probe(UNDO), "shot": str(OUT / "chromium-1366-operator-undo.png")})
         return steps
 
     def check_rows(self, rows: int, width: int, found: dict) -> None:

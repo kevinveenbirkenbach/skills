@@ -20,6 +20,7 @@ ROWS = {"work/alpha": {"roles": {"Main": "RA"}, "status": "running", "title": "a
 LEDGERS = {"sfull0001": [{"units": 1.0, "family": "opus"}] * 4, "shalf0002": [{"units": 0.5, "family": "sonnet"}]}
 PROBE = """(async () => {@HELPERS@
   await unfiltered();
+  await rest();
   const hub = () => document.querySelector('#page-tools .task-status [data-wip="hub"]');
   const cards = () => all("#main .kanban-card [data-wip]");
   if (!(await untilPaged(() => hub() && cards().length === 2, 20000))) {
@@ -49,7 +50,7 @@ class TestWipBoard(HubCase):
 
     def test_chromium_shows_n_of_limit_on_the_card_of_each_session_the_hub_sum_in_the_bar_and_the_wip_mark_at_the_limit(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": PROBE, "shot": str(OUT / f"chromium-{width}-wip.png")}
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": PROBE, "shot": str(OUT / f"chromium-{width}-wip.png")}
                  for width, height in base.WIDTHS]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-wip-board.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

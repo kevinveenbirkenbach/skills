@@ -64,27 +64,27 @@ FLOW = """(async () => {@HELPERS@
   const twin = served.find((one) => one.id !== first) || served[0];
   window.e2eMatch = [...served, {...twin, id: "review:e2e-new", ref: "e2e-new", hash: "e2e", title: "e2e: arrived meanwhile"}];
   found.arrived = Boolean(await until(() => document.querySelector('#main [data-card="review:e2e-new"]'), 20000));
-  await sleep(300);
+  await rest();
   const kept = fieldOf(3);
   found.kept = kept ? {rebuilt: kept !== three, value: kept.value, caret: [kept.selectionStart, kept.selectionEnd], focused: document.activeElement === kept, front: card().dataset.card} : null;
   rightClick(5);
   const five = await until(() => fieldOf(5), 3000);
   type(five, "drop this line");
   saveOf(five).click();
-  await sleep(300);
+  await rest();
   found.other = {three: fieldOf(3) ? fieldOf(3).value : null, five: Boolean(fieldOf(5)), marks: marks(), count: count()};
   saveOf(fieldOf(3)).click();
-  await sleep(300);
+  await rest();
   found.both = {marks: marks(), count: count(), tools: all(".match-mark", card()).map((row) => [name(row.querySelector(".match-mark-edit")), name(row.querySelector(".match-mark-delete"))])};
   markOf("drop this line").querySelector(".match-mark-edit").click();
   const edit = await until(() => card().querySelector(".match-comment textarea"), 3000);
   found.reopened = edit ? edit.value : null;
   type(edit, "drop this line, it is dead");
   saveOf(edit).click();
-  await sleep(300);
+  await rest();
   found.edited = {marks: marks(), count: count()};
   markOf("rename this helper").querySelector(".match-mark-delete").click();
-  await sleep(300);
+  await rest();
   found.deleted = {marks: marks(), count: count()};
   key("a");
   const feedback = await until(() => document.querySelector(".sheet-box .match-feedback"), 3000);
@@ -139,7 +139,7 @@ class TestMatchCommentDrafts(HubCase):
 
     def test_chromium_keeps_the_draft_through_a_new_card_and_sends_only_the_comments_left(self):
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@FIRST@", FIRST)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?drafts#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-drafts.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?drafts#tasks/match", "probe": flow, "shot": str(OUT / "chromium-drafts.png")}
         data = self.drive([step], None, init=INIT)
         (OUT / "chromium-drafts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

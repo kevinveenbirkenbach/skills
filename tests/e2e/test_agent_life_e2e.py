@@ -31,14 +31,15 @@ WEEK = """
       await screenShown(8000);
     }
     for (let step = 0; step < 4 && span() !== "7 d"; step += 1) {
+      const before = span();
       document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "p", bubbles: true, cancelable: true}));
-      await sleep(600);
+      await e2eWaits.until(() => span() !== before, 8000);
     }
     if (onMatch) {
       location.hash = here;
       await screenShown(8000);
     }
-    await sleep(1900);
+    await rest();
     return span() === "7 d";
   };
   const lines = () => all(".agent-life-line").length;
@@ -74,6 +75,7 @@ MATCH = """(async () => {@HELPERS@@WEEK@
   await openAgents();
   const opened = {sub: listed("subagent-explore")};
   document.querySelector('#task-filter [data-life-pick="subagents"]').click();
+  await rest();
   return {widened, follow, picked, before, opened, life: await silent(), stale: document.getElementById("main").textContent.includes("stale-row"), stored: localStorage.getItem("kvb-orchestrator.agent-life"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 HIERARCHY = """(async () => {@HELPERS@@WEEK@
@@ -139,7 +141,7 @@ class TestAgentLife(HubCase):
 
     def test_48_h_hides_the_silent_agent_everywhere_and_the_subagent_folds_into_its_parent(self):
         views = (("match", "tasks/match", MATCH), ("hierarchy", "agents/hierarchy", HIERARCHY), ("agents", "agents", AGENTS), ("stream", "stream", STREAM))
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
                  for width, height in WIDTHS for name, view, source in views]
         data = self.drive(steps, None)
         (OUT / "chromium-agent-life.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

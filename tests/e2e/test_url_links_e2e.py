@@ -22,10 +22,10 @@ PROBE = """(async () => {@HELPERS@
   if (!root) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const option = root.querySelector("button.option");
   option.focus();
-  await sleep(300);
+  await rest();
   const opened = [];
   window.addEventListener("click", (event) => {
     const link = event.target.closest("a.url-link");
@@ -38,7 +38,7 @@ PROBE = """(async () => {@HELPERS@
   const pressed = () => all("button.option", root).map((node) => node.getAttribute("aria-pressed"));
   const before = pressed();
   links.forEach((link) => link.click());
-  await sleep(300);
+  await rest();
   const box = root.getBoundingClientRect();
   return {
     links: links.map((link) => link.getAttribute("href")),
@@ -66,7 +66,7 @@ class TestUrlLinks(HubCase):
     def step(self, size: tuple[int, int]) -> dict:
         card = f'#main .match-card.front[data-card="decision:{self.decision}"]'
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", json.dumps(card)).replace("@TITLE@", json.dumps(".match-title"))
-        return {"width": size[0], "height": size[1], "url": f"http://localhost:{self.port}/?match-{size[0]}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-match-{size[0]}.png")}
+        return {"width": size[0], "height": size[1], "url": f"http://localhost:{self.port}/?match-{size[0]}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-match-{size[0]}.png")}
 
     def test_chromium_opens_every_address_of_a_decision_in_a_new_tab_and_leaves_the_card_as_it_was(self):
         steps = [self.step(size) for size in base.WIDTHS]
