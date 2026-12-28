@@ -246,6 +246,7 @@
 
   const SWAP_KEYS = ["data-key", "data-item", "data-card", "data-task", "data-job", "data-ref"];
   const SWAP_KEYED = SWAP_KEYS.map((name) => `[${name}]`).join(", ");
+  const swapKey = (node) => ((name) => `${name}=${node.getAttribute(name)}`)(SWAP_KEYS.find((key) => node.hasAttribute(key)));
   const swapsDue = new WeakMap();
 
   /**
@@ -255,10 +256,7 @@
    */
   function swapKeys(nodes) {
     const keyed = nodes.filter((node) => node instanceof Element).flatMap((node) => [node, ...node.querySelectorAll(SWAP_KEYED)]).filter((node) => node.matches(SWAP_KEYED));
-    return new Set(keyed.map((node) => {
-      const name = SWAP_KEYS.find((key) => node.hasAttribute(key));
-      return `${name}=${node.getAttribute(name)}`;
-    }));
+    return new Set(keyed.map(swapKey));
   }
 
   /**

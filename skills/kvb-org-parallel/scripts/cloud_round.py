@@ -19,55 +19,55 @@ Returns:
     clones and entries are gone afterwards. A lane whose log in <folder>/logs
     already holds a session is skipped, so the same row can run again, once
     the run before has ended: a run holds <folder>/round.lock. cloud_door.py
-    holds back a lane while the emergency stop is on or the step of the
-    opening has no place left, counted over all rounds; the same row starts
-    it later.
+    holds back a lane while the emergency stop is on, or while the step of
+    the opening, the limit of Remote or the 25 of requirement 480 leave no
+    place, counted over all rounds; the same row starts it later.
 
 Exit codes:
     0 every lane has a session, or the step is set; 1 a start failed: its
     reason on stderr and in its log, the later lanes of its repository were
     not started; or the door held a lane back; 2 refused before any start.
+    A lane that showed no session address in time, or whose run was ended
+    in the middle, may have a session: it keeps its place for a day at most,
+    and this row starts it no second time, until somebody looked for the
+    session and ran cloud_waiting.py withdraw <topic>.
 """
 
 from __future__ import annotations
 
 import argparse
-import codecs
 import contextlib
 import fcntl
 import hashlib
 import json
 import os
-import pty
 import re
-import select
 import shutil
 import signal
 import stat
-import struct
 import subprocess
 import sys
 import tempfile
-import termios
 import time
 from collections.abc import Iterator
-from datetime import UTC, datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_door as door
+import startlog
+import startterminal
 from cloudlanes import NAMED, matched
 from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
 
 LEAKS = Path(__file__).resolve().parents[2] / "kvb-check-leaks" / "scripts" / "leaks.py"
 CONFIG = Path.home() / ".claude.json"
 CACHE = Path.home() / ".cache"
+CLONES = "kvb-cloud-start."
+SETTINGS = ".claude"
 START_SECONDS = door.STARTING
-END_SECONDS = 10
+CLONE_SECONDS = 90
 LOCK_SECONDS = 10
-NOTE_LINES = 30
-NOTE_CHARS = 300
-SCREEN = struct.pack("HHHH", 50, 200, 0, 0)
+MOST_BYTES = 1 << 20
 FIELDS = {
     "topic": re.compile(OWN_TOPIC),
     "branch": re.compile(OWN_BRANCH),
@@ -78,15 +78,16 @@ FIELDS = {
     "sha256": re.compile(r"[0-9a-f]{64}"),
 }
 ACCOUNT = re.compile(r"account-[1-9][0-9]*")
-SESSION = re.compile(r"https://claude\.ai/code/(?:session|cse)_[A-Za-z0-9]{8,64}(?![A-Za-z0-9_-])")
 CODES = re.compile(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_=>78])")
+UNSEEN = {
+    startterminal.KILLED: "something ended claude before it showed a session address",
+    startterminal.WELL: "claude ended without a failure and showed no session address this program knows",
+}
 QUESTIONS = (
     ("Upload this repository to Anthropic?", "GitHub is not connected to this Claude account, or the Claude GitHub App is not installed on {repository}; install it at https://github.com/apps/claude, then run this row again"),
     ("Trust this folder?", "Claude does not trust the clone of {repository}; its entry in the Claude configuration got lost, run this row again"),
     ("Branch {base} is not on GitHub", "{repository} has no branch {base} on GitHub"),
 )
-NOTE = re.compile(r"github|installation|bundle|\[error\]", re.IGNORECASE)
-PRIVATE = re.compile(r"(?:gh[a-z]_|github_pat_|sk-ant-|bearer\s+)\S+|[\w.+-]+@[\w.-]+|(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{20,}", re.IGNORECASE)
 
 
 class Refused(Exception):
@@ -95,6 +96,10 @@ class Refused(Exception):
 
 class Failed(Exception):
     pass
+
+
+class Unclear(Failed):
+    """No session address came in time, yet the platform may have made the session."""
 
 
 def program_of(named: str) -> str:
@@ -127,7 +132,8 @@ def lane_of(raw: object, folder: Path) -> dict[str, str]:
         if not isinstance(raw[name], str) or not pattern.fullmatch(raw[name]):
             raise Refused(f"lane {raw['topic']!r}: {raw[name]!r} is no {name}")
     brief = folder / f"{raw['topic']}.txt"
-    held = brief.read_bytes()
+    with open(door.nofollow().open_below(folder, brief, os.O_RDONLY, 0), "rb") as file:
+        held = file.read(MOST_BYTES)
     if hashlib.sha256(held).hexdigest() != raw["sha256"]:
         raise Refused(f"{brief} is not the pinned brief")
     if len(held) > BRIEF_BYTES:
@@ -163,12 +169,14 @@ def told_apart(lanes: list[dict[str, str]]) -> None:
         raise Refused("two lanes of one repository share a branch")
 
 
-def round_of(file: Path) -> tuple[Path, str, list[dict[str, str]]]:
-    """Returns:
+def round_of(raw: object, file: Path) -> tuple[Path, str, list[dict[str, str]]]:
+    """Args:
+        raw: what file holds.
+
+    Returns:
         (folder, account, lanes) of ROUND, every lane checked and every brief
         scanned for secrets.
     """
-    raw = json.loads(file.read_text(encoding="utf-8"))
     if not isinstance(raw, dict) or set(raw) != {"folder", "account", "lanes"} or not isinstance(raw["lanes"], list) or not raw["lanes"]:
         raise Refused(f"{file} holds exactly folder, account and lanes")
     if not isinstance(raw["account"], str) or not ACCOUNT.fullmatch(raw["account"]):
@@ -181,15 +189,19 @@ def round_of(file: Path) -> tuple[Path, str, list[dict[str, str]]]:
 
 
 @contextlib.contextmanager
-def alone(folder: Path) -> Iterator[None]:
+def alone(folder: Path, hold: int) -> Iterator[None]:
     """Holds the round in folder for one run, so no lane gets two sessions.
+
+    Args:
+        hold: fcntl.LOCK_EX for a run of the round, fcntl.LOCK_SH for a
+            start of the waiting list, which the door tells apart by topic.
 
     Raises:
         Refused: another run holds it.
     """
-    with (folder / "round.lock").open("a") as held:
+    with open(door.nofollow().open_below(folder, folder / "round.lock", os.O_WRONLY | os.O_CREAT, 0o644), "a", encoding="utf-8") as held:
         try:
-            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            fcntl.flock(held, hold | fcntl.LOCK_NB)
         except BlockingIOError:
             raise Refused(f"another run of this round is still going in {folder}; run this row again once it has ended") from None
         yield
@@ -218,13 +230,19 @@ def entrust(root: Path, clone: Path | None) -> None:
     """Args:
         root: the folder of every clone of this round.
         clone: the clone to enter as trusted; None takes every entry below
-            root out again.
+            root out again, and those a round before left of its folder.
+
+    Raises:
+        Failed: the configuration of Claude has another form, or another
+            program holds it.
     """
     with locked(CONFIG):
         config = json.loads(CONFIG.read_text(encoding="utf-8"))
-        projects = config.setdefault("projects", {})
+        projects = config.setdefault("projects", {}) if isinstance(config, dict) else None
+        if not isinstance(projects, dict):
+            raise Failed(f"{CONFIG} has no list of projects that a clone can be entered into")
         if clone is None:
-            config["projects"] = {path: held for path, held in projects.items() if not path.startswith(f"{root}/")}
+            config["projects"] = {path: held for path, held in projects.items() if not path.startswith(f"{root}/") and (not path.startswith(f"{CACHE / CLONES}") or Path(path).exists())}
         else:
             projects[str(clone)] = {"hasTrustDialogAccepted": True}
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=CONFIG.parent, prefix=f"{CONFIG.name}.", delete=False) as staged:
@@ -237,24 +255,43 @@ def entrust(root: Path, clone: Path | None) -> None:
 def clones() -> Iterator[Path]:
     """Yields:
         An empty folder for the clones of one round; it and its trust entries
-        are gone afterwards.
+        are gone afterwards. What nobody can take out now costs no session
+        that started: the entries go with the next round.
     """
     CACHE.mkdir(exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix="kvb-cloud-start.", dir=CACHE) as name:
+    with tempfile.TemporaryDirectory(prefix=CLONES, dir=CACHE, ignore_cleanup_errors=True) as name:
         root = Path(name)
         try:
             yield root
         finally:
-            entrust(root, None)
+            try:
+                entrust(root, None)
+            except (OSError, ValueError, Failed) as error:
+                print(f"cloud_round: the trust entries below {root} stay in {CONFIG} until the next round: {error}", file=sys.stderr, flush=True)
 
 
 def cloned(root: Path, lane: dict[str, str]) -> Path:
+    """Returns:
+        The trusted clone of the lane's base, with the files of its top
+        folder only.
+
+    Raises:
+        Failed: git made none, or the base keeps its settings folder as a
+            file or a link, which this clone would bring along.
+    """
     clone = root / f"{lane['repository']}/{lane['base']}".replace("/", "--")
-    if not clone.is_dir():
+    fresh = not clone.is_dir()
+    if fresh:
         argv = ["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", "--single-branch", "--branch", lane["base"], f"git@github.com:{lane['repository']}.git", str(clone)]
-        done = subprocess.run(argv, capture_output=True, text=True, check=False)
+        try:
+            done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=CLONE_SECONDS)
+        except subprocess.TimeoutExpired:
+            raise Failed(f"{lane['repository']} {lane['base']} was not cloned within {CLONE_SECONDS} s") from None
         if done.returncode:
-            raise Failed(f"{lane['repository']} {lane['base']} was not cloned: {done.stderr.strip()}")
+            raise Failed(f"{lane['repository']} {lane['base']} was not cloned: {startlog.public(' '.join(done.stderr.split()))}")
+    if os.path.lexists(clone / SETTINGS):
+        raise Failed(f"{lane['repository']} {lane['base']} keeps {SETTINGS} as a file or a link, so its clone is not trusted")
+    if fresh:
         entrust(root, clone)
     return clone
 
@@ -271,34 +308,6 @@ def question_in(said: str, lane: dict[str, str]) -> str | None:
     return next((reason.format(**lane) for question, reason in QUESTIONS if "".join(question.format(**lane).split()) in shown), None)
 
 
-def stopped(child: int) -> None:
-    """Ends the child, if it still runs, and collects it."""
-    for number in (signal.SIGTERM, signal.SIGKILL):
-        until = time.monotonic() + END_SECONDS
-        while time.monotonic() < until:
-            if os.waitpid(child, os.WNOHANG)[0]:
-                return
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(child, number)
-            time.sleep(0.1)
-
-
-def public(line: str) -> str:
-    """Returns:
-        The start of line, without tokens, ids and addresses.
-    """
-    return PRIVATE.sub("<hidden>", line)[:NOTE_CHARS]
-
-
-def notes_of(debug: Path) -> str:
-    """Returns:
-        The last lines of Claude's debug file on GitHub, the upload and
-        errors, as public() shows them.
-    """
-    lines = debug.read_text(encoding="utf-8", errors="replace").splitlines() if debug.is_file() else []
-    return "".join(f"{public(line)}\n" for line in [line for line in lines if NOTE.search(line)][-NOTE_LINES:])
-
-
 def ending_of(said: str) -> str:
     """Args:
         said: what the terminal showed until claude ended by itself.
@@ -307,54 +316,7 @@ def ending_of(said: str) -> str:
         The reason of a start that ended without a session address.
     """
     lines = [line for text in CODES.sub(" ", said).splitlines() if (line := " ".join(text.split()))]
-    return f"claude ended without a session address: {public(lines[-1])}" if lines else "claude ended without a session address, it printed nothing"
-
-
-def spawned(argv: list[str], clone: Path) -> tuple[int, int]:
-    """Returns:
-        (process, terminal) of argv, which runs in clone on a terminal of its own.
-    """
-    child, terminal = pty.fork()
-    if not child:
-        try:
-            os.chdir(clone)
-            os.execv(argv[0], argv)
-        finally:
-            os._exit(127)
-    return child, terminal
-
-
-def watched(args: argparse.Namespace, lane: dict[str, str], clone: Path, debug: Path, log: Path) -> tuple[str, bool]:
-    """Starts claude --cloud for lane in clone and appends what it shows to log.
-
-    Returns:
-        (what it showed, whether it ended by itself) once it did, asked one
-        of QUESTIONS or ran out of time; after a session address it gets
-        END_SECONDS to end by itself.
-    """
-    child, terminal = spawned([args.claude, "--model", lane["model"], "--effort", lane["effort"], "--debug-file", str(debug), "--cloud", lane["text"]], clone)
-    said, ended, decoder = "", False, codecs.getincrementaldecoder("utf-8")(errors="replace")
-    until = time.monotonic() + args.seconds
-    try:
-        fcntl.ioctl(terminal, termios.TIOCSWINSZ, SCREEN)
-        with log.open("ab") as kept:
-            while (left := until - time.monotonic()) > 0 and not question_in(said, lane):
-                if not select.select([terminal], [], [], min(left, 1))[0]:
-                    continue
-                try:
-                    chunk = os.read(terminal, 65536)
-                except OSError:
-                    ended = True
-                    break
-                kept.write(chunk)
-                kept.flush()
-                said += decoder.decode(chunk)
-                if SESSION.search(said):
-                    until = min(until, time.monotonic() + END_SECONDS)
-    finally:
-        stopped(child)
-        os.close(terminal)
-    return said, ended
+    return f"claude ended without a session address: {startlog.public(lines[-1])}" if lines else "claude ended without a session address, it printed nothing"
 
 
 def start(lane: dict[str, str], root: Path, log: Path, args: argparse.Namespace) -> str:
@@ -362,30 +324,62 @@ def start(lane: dict[str, str], root: Path, log: Path, args: argparse.Namespace)
         The address of the lane's new session.
 
     Raises:
-        Failed: it got none; notes_of() and the reason end its log.
+        Failed: it got none; startlog.notes_of() and the reason end its log.
+        Unclear: claude ran and nobody saw how it ended, so there may be a
+            session.
     """
     debug = root / f"{lane['topic']}.debug"
-    try:
-        said, ended = watched(args, lane, cloned(root, lane), debug, log)
-        found = SESSION.search(said)
-        if found:
-            return found.group(0)
-        raise Failed(question_in(said, lane) or (ending_of(said) if ended else f"no session address within {args.seconds:g} s"))
-    except Failed as error:
-        with log.open("a", encoding="utf-8") as kept:
-            kept.write(f"\n{notes_of(debug)}failed: {error}\n")
-        raise
+    with startlog.opened(log) as kept:
+        try:
+            clone = cloned(root, lane)
+            argv = [args.claude, "--model", lane["model"], "--effort", lane["effort"], "--debug-file", str(debug), "--cloud", lane["text"]]
+            try:
+                child, terminal = startterminal.spawned(argv, clone)
+            except OSError as error:
+                raise Failed(f"claude did not start: {error}") from None
+            try:
+                said, ending = startterminal.watched(child, terminal, args.seconds, kept, lambda said: question_in(said, lane) is not None)
+            except OSError as error:
+                raise Unclear(f"the start broke off: {error}") from None
+            found = startlog.SESSION.search(said)
+            if found:
+                return found.group(0)
+            if reason := question_in(said, lane) or (ending_of(said) if ending == startterminal.ITSELF else ""):
+                raise Failed(reason)
+            raise Unclear(UNSEEN.get(ending, f"no session address within {args.seconds:g} s"))
+        except Failed as error:
+            startlog.kept(kept, f"\n{startlog.notes_of(debug)}failed: {error}\n".encode())
+            raise
 
 
-def turned_away(home: Path, topic: str) -> str:
+def put_back(home: Path, lane: dict[str, str], before: dict | None) -> None:
+    """Frees the place of a lane that surely got no session, with what the ledger held of it before."""
+    door.given_back(home, lane["topic"], lambda _: before)
+
+
+def turned_away(home: Path, lane: dict[str, str], log: Path, account: str) -> tuple[str, dict | None]:
     """Returns:
-        Why the door has no place for the lane, "" once it holds one.
+        (why the lane does not start, what the ledger held of it): "" once
+        its start is written down in the ledger and its log is begun.
     """
     try:
-        door.enter(home, topic)
+        before = door.enter(home, lane["topic"], log.parents[1])
     except door.Closed as error:
-        return str(error)
-    return ""
+        return f": {error}", None
+    try:
+        startlog.begun(log, account, lane)
+    except OSError as error:
+        put_back(home, lane, before)
+        return f": {error}", None
+    return "", before
+
+
+def told(home: Path, lane: dict[str, str], change: dict) -> None:
+    """Notes what became of a start; one nobody can note keeps its place."""
+    try:
+        door.noted(home, lane["topic"], change)
+    except (OSError, door.Closed) as error:
+        print(f"lane {lane['branch']}: its start keeps its place, for nobody could write down what became of it: {error}", file=sys.stderr, flush=True)
 
 
 def run(folder: Path, account: str, lanes: list[dict[str, str]], args: argparse.Namespace) -> int:
@@ -398,29 +392,37 @@ def run(folder: Path, account: str, lanes: list[dict[str, str]], args: argparse.
     logs = folder / "logs"
     logs.mkdir(exist_ok=True)
     missing, held, home = 0, {}, door.home()
-    with alone(folder), clones() as root:
+    with alone(folder, fcntl.LOCK_EX), clones() as root:
         for lane in lanes:
-            log, name, repository = logs / f"{lane['topic']}.log", lane["branch"], lane["repository"]
-            earlier = SESSION.search(log.read_text(encoding="utf-8", errors="replace")) if log.is_file() else None
-            if earlier:
-                print(f"lane {name}: {earlier.group(0)}, started before", flush=True)
-                continue
-            if repository in held:
-                missing += 1
-                print(f"lane {name}: not started, {repository} fails since lane {held[repository]}", file=sys.stderr, flush=True)
-                continue
-            if reason := turned_away(home, lane["topic"]):
-                missing += 1
-                print(f"lane {name}: not started: {reason}", file=sys.stderr, flush=True)
-                continue
-            begun = datetime.now(UTC).isoformat(sep=" ", timespec="seconds")
-            log.write_text(f'Script started on {begun} [ACCOUNT="{account}" MODEL="{lane["model"]}" EFFORT="{lane["effort"]}"]\n', encoding="utf-8")
+            log, name, repository, before = logs / f"{lane['topic']}.log", lane["branch"], lane["repository"], None
             try:
-                print(f"lane {name}: {start(lane, root, log, args)}", flush=True)
-            except Failed as error:
-                door.leave(home, lane["topic"])
+                if earlier := startlog.session_in(log):
+                    print(f"lane {name}: {earlier}, started before", flush=True)
+                    continue
+                if repository in held:
+                    reason = f", {repository} fails since lane {held[repository]}"
+                else:
+                    reason, before = turned_away(home, lane, log, account)
+            except OSError as error:
+                reason = f": {error}"
+            if reason:
+                missing += 1
+                print(f"lane {name}: not started{reason}", file=sys.stderr, flush=True)
+                continue
+            try:
+                url = start(lane, root, log, args)
+            except (OSError, ValueError, Failed) as error:
+                word = "not started"
+                if isinstance(error, Unclear):
+                    told(home, lane, {"reason": str(error)})
+                    word = "nobody knows whether it started, so it keeps its place"
+                else:
+                    put_back(home, lane, before)
                 missing, held[repository] = missing + 1, name
-                print(f"lane {name}: not started: {error}; see {log}", file=sys.stderr, flush=True)
+                print(f"lane {name}: {word}: {error}; see {log}", file=sys.stderr, flush=True)
+                continue
+            told(home, lane, {"url": url})
+            print(f"lane {name}: {url}", flush=True)
     return missing
 
 
@@ -447,7 +449,7 @@ def main(argv: list[str]) -> int:
         return opened(args.step)
     signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
     try:
-        args.claude, planned = program_of(args.claude), round_of(args.round)
+        args.claude, planned = program_of(args.claude), round_of(json.loads(args.round.read_text(encoding="utf-8")), args.round)
     except (OSError, ValueError, Refused) as error:
         print(f"cloud_round: refused: {error}", file=sys.stderr)
         return 2

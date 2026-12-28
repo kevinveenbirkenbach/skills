@@ -51,7 +51,7 @@ repository (`unpushed`) on the hub's opted-in list `cloud.repos`
 (`opt-in:<owner/name>`). The secret checks come first, so no reason line
 asks to commit a secret. Code that only reads a secret stays cloud-fit. The
 `cloud.start` mode is `operator-row` (348 stage 1: one row per round runs
-`cloud_round.py` of `kvb-org-parallel` on the pinned briefs; the row
+`cloud_waiting.py approve` of `kvb-org-parallel` on the pinned list; the row
 `route.py` raises itself runs the adapter's `operator-cli` argv, which only
 opens `claude --cloud` by hand) or `hub` (stage 2: the adapter's
 routine, none yet); a sandboxed agent never starts a session, so an `agent`

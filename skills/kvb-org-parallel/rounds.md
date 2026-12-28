@@ -1,7 +1,8 @@
 # Cloud lanes
 
-An agent never starts a cloud lane itself. The operator starts a round, and
-the hub's page Agents shows each lane from then on (requirements 435 to 442).
+An agent never starts a cloud lane itself. The operator approves a waiting
+list once, and the hub's timer starts its tasks as places get free; the page
+Agents shows each lane from then on (requirements 435 to 442 and 480).
 
 ## Before the start
 
@@ -20,10 +21,60 @@ the hub's page Agents shows each lane from then on (requirements 435 to 442).
   `unknown`; `none` needs its reason. The agent works by `procedure.md` of the
   commit in `--skills`, so that commit has to hold the page.
 - A message to an agent says that an agent answers, and for which line.
-- A round starts by one operator row: `scripts/cloud_round.py ROUND --claude
-  FILE` (its head names the fields). The door lets one agent, five or all be
-  open at once; the operator changes it by a row, `cloud_round.py --step
-  one|five|all`. No round starts while the stop is on.
+
+## The waiting list
+
+- Write ROUND as `scripts/cloud_round.py` names its fields, then print the
+  list with `scripts/cloud_waiting.py propose ROUND`. It names for each lane
+  the finished session that knows the task best, with the reason, or why it
+  needs a new one. Change `session` and `why` where you know better; `task`
+  names the row of the register when its last part is not the topic.
+- Each text comes from `scripts/package_norm.py order`, with its order
+  `<topic>.json` beside it: only a package with the seal of that order counts.
+- One operator row approves the whole list: `scripts/cloud_waiting.py approve
+  LIST --claude FILE`, with LIST pinned. Each task starts only with the text
+  approved then: a changed one stands still alone and says so.
+- The timer `kvb-orchestrator-github` runs `fill`. The Priority lane, every
+  task with a pin P1 to P3, goes first, the Regular lane after it, each in the
+  order of the list. A pin counts here once the operator or the chairman set
+  it on the board or with `board_steer`; one any agent writes with `rasci.py`
+  orders the register alone.
+- Places are counted once, for the list and a round alike: they begin two
+  below the limit of the column Remote, which counts up to 25 at most, and
+  grow by one every ten minutes. A
+  silent agent keeps its place; the last package, a status that says done,
+  handed over or failed, a merge or a close frees it.
+- A start that surely brought no session is tried again by itself, after a
+  pause that doubles each time. After the sixth failure it waits until the
+  operator approves the task anew. A claude that ends without a failure and
+  shows no address may have made a session, so it counts as one.
+- A sign of life is a package, a push or a status. A start without one for 25
+  minutes, or one that showed no session address, may have a session that
+  runs: the task shows `no sign of life`, never starts again by itself and
+  keeps its place until a sign of its end, a withdrawal or one day. Look for
+  the session first; then `withdraw TOPIC`, a row of the operator, frees the
+  place and lets a new approval start the task anew, also after that day. The
+  chairman asks for that row. While the store lists a package of it and does
+  not give it out, the start stands and says why.
+- The same holds for each lane of a round: its start is written down before it
+  begins, so a round that is killed loses none. From the next `fill` on `show`
+  names it until it ends, the list starts nothing beside it, and the row of the
+  round starts it no second time before its end or its withdrawal. While
+  a run of the round still goes on, `withdraw` refuses.
+- A task for a finished session starts nothing: the hub calls the line that
+  owns the topic with the file of the text and its sha256. The line sends the
+  text into that session while the sum is right, else nothing.
+- From 85 percent of the week of an account on, the Regular lane starts
+  nothing new, from 90 percent on nobody does, and without a figure for 6
+  hours neither. The agents measure it in their status; a runtime that shows
+  its use in a status line pipes that JSON to `cloud_waiting.py measure
+  account-N`. The word of an agent only raises the figure before the week
+  ends; `measure` lowers it too, also after an early reset.
+- `cloud_waiting.py show` prints what each task waits for, `withdraw TOPIC`
+  takes one off the list; what works goes on.
+- The step of the opening still bounds all starts: the operator opens it with
+  `cloud_round.py --step all`, so that the limit of Remote alone decides. No
+  task starts while the stop is on.
 
 ## The lock and the stop on GitHub
 
@@ -41,6 +92,10 @@ the operator see the plan, pin plan, list and script in the row.
   makes a message the operator's word. The text becomes a public comment.
 - **Questions** to the laptop reach the owner as a radio post. Answer them;
   the agent goes on meanwhile with the way it named.
+- **Calls**: a finished package by the norm and each new question in one call
+  the line that owns the topic once, with the file they lie in; an interim
+  version calls nobody. What you send with `cloud_message` stays as a file in
+  `cloud-answers/<topic>/` of the hub's state.
 - **Handover**: the operator orders it on the page; from 80 percent use of an
   account on, the hub asks its agents by itself. This package, of the older
   shape without a norm, lands checked

@@ -19,22 +19,25 @@ const code = fs.readFileSync(process.argv[1], "utf8");
 const unhandled = [];
 process.on("unhandledRejection", (error) => unhandled.push(error.name));
 const settle = () => new Promise((resolve) => setImmediate(resolve));
-function switched(name) {
+function switched(name, moves, seen) {
   const error = new Error(`transition ${name}`);
   error.name = name;
   const started = [];
+  const window = {location: {hash: "#agents/chord"}, history: {replaceState: () => null}, innerWidth: 1280, innerHeight: 800};
   vm.runInNewContext(`${code}\\napply();`, {
     Nav: {TABS: [], route: () => ({screen: "agents", view: "chord"})}, homePins: () => [], ui: {views: {}}, drawn: {screen: true}, calm: {matches: false}, h: () => null,
-    window: {location: {hash: "#agents/chord"}, history: {replaceState: () => null}},
-    document: {getElementById: () => ({append: () => null}), startViewTransition: (update) => {
+    window,
+    document: {visibilityState: seen, getElementById: () => ({append: () => null}), startViewTransition(update) {
       started.push(typeof update);
+      Object.assign(window, moves.window);
+      Object.assign(this, moves.document);
       return {ready: Promise.reject(error), finished: Promise.resolve(), updateCallbackDone: Promise.resolve()};
     }},
   });
   return started;
 }
 (async () => {
-  const started = [...switched("AbortError"), ...switched("InvalidStateError")];
+  const started = switched(process.argv[2], JSON.parse(process.argv[3]), process.argv[4]);
   for (let round = 0; round < 5; round += 1) {
     await settle();
   }
@@ -251,9 +254,27 @@ class TestQueueUnderTasks(unittest.TestCase):
 
 
 class TestScreenTransition(unittest.TestCase):
-    def test_a_view_transition_skipped_by_the_next_switch_stays_quiet_and_other_failures_still_surface(self):
-        done = subprocess.run(["node", "-e", TRANSITION_PROBE, str(SCREENS)], capture_output=True, text=True, timeout=60, check=True)
-        self.assertEqual(json.loads(done.stdout), {"started": ["function", "function"], "unhandled": ["InvalidStateError"]})
+    def unhandled(self, name: str, moves: dict, seen: str) -> list[str]:
+        """Args:
+            name: the name of the error the browser rejects the transition with.
+            moves: what changes of window and of document before it does.
+            seen: the visibility of the page as the switch begins.
+        """
+        done = subprocess.run(["node", "-e", TRANSITION_PROBE, str(SCREENS), name, json.dumps(moves), seen], capture_output=True, text=True, timeout=60, check=True)
+        found = json.loads(done.stdout)
+        self.assertEqual(found["started"], ["function"])
+        return found["unhandled"]
+
+    def test_a_view_transition_skipped_by_the_next_switch_or_a_busy_machine_stays_quiet_and_other_failures_still_surface(self):
+        self.assertEqual((self.unhandled("AbortError", {}, "visible"), self.unhandled("TimeoutError", {}, "visible")), ([], []))
+        self.assertEqual(self.unhandled("InvalidStateError", {}, "visible"), ["InvalidStateError"])
+
+    def test_a_view_transition_a_resized_window_or_a_hidden_page_skips_stays_quiet(self):
+        hidden, shown = {"document": {"visibilityState": "hidden"}}, {"document": {"visibilityState": "visible"}}
+        for seen, moves in (("visible", {"window": {"innerWidth": 390}}), ("visible", {"window": {"innerHeight": 600}}), ("visible", hidden), ("hidden", {}), ("hidden", shown)):
+            with self.subTest(seen=seen, moves=moves):
+                self.assertEqual(self.unhandled("InvalidStateError", moves, seen), [])
+                self.assertEqual(self.unhandled("TypeError", moves, seen), ["TypeError"])
 
 
 if __name__ == "__main__":

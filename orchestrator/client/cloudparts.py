@@ -1,7 +1,4 @@
-"""What the host's timer does for the cloud agents after their list is written:
-the daily look at the rules on GitHub, the packages and the 80 percent rule
-(requirements 436, 439 and 440).
-"""
+"""What the host's timer does for the cloud agents after their list is written."""
 
 from __future__ import annotations
 
@@ -11,14 +8,20 @@ from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
+import cloudpart_calls
 import cloudpart_full
 import cloudpart_packages
 import cloudpart_rules
+import cloudpart_store
+import cloudpart_waiting
 
 LIST = "cloud-agents.json"
 VERSION = 1
 PACKAGES = "cloud-packages.json"
-PARTS = {"cloud-rules.json": cloudpart_rules.run, PACKAGES: cloudpart_packages.run, "cloud-full.json": cloudpart_full.run}
+PARTS = {
+    "cloud-rules.json": cloudpart_rules.run, PACKAGES: cloudpart_packages.run, "cloud-full.json": cloudpart_full.run,
+    cloudpart_store.STORE: cloudpart_store.run, "cloud-filled.json": cloudpart_waiting.run, "cloud-calls.json": cloudpart_calls.run,
+}
 
 
 class Turn(NamedTuple):
@@ -28,6 +31,7 @@ class Turn(NamedTuple):
         scripts: the scripts of the installed kvb-org-parallel.
         now: epoch seconds of this run.
         listed: the list of cloud agents, {} without one.
+        read: reads a JSON file, None for a missing or broken one.
         held: reads the part's own file, {} for a missing or broken one.
         save: replaces the part's own file.
     """
@@ -37,6 +41,7 @@ class Turn(NamedTuple):
     scripts: Path
     now: float
     listed: dict
+    read: Callable[[Path], object]
     held: Callable[[], dict]
     save: Callable[[dict], None]
 
@@ -83,6 +88,6 @@ def sync(paths: tuple[Path, Path, Path], now: float, read: Callable[[Path], obje
     for name, part in PARTS.items():
         own, save = partial(held, read, out / name), partial(saved, write, out / name)
         try:
-            part(Turn(out, council, script.parent, now, held(read, out / LIST), own, save))
+            part(Turn(out, council, script.parent, now, held(read, out / LIST), read, own, save))
         except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a part that fails must not stop the others
             save({**own(), "error": f"{type(error).__name__}: {error}"})

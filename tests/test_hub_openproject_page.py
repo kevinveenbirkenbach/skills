@@ -13,8 +13,9 @@ from kvb_orchestrator import openproject
 from openproject_support import TOKEN, Stub, client, keyring, write_config
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js", "sourceedit.js", "page-openproject.js")
 NOW = 1_795_000_000
+MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js", "sourceedit.js", "page-boardcard.js", "page-openproject.js")
+LANE = {"topic": "other-machine", "state": "working", "goal": "work far away", "url": "https://claude.ai/code/s1", "repository": "o/r", "model": "opus", "beat": NOW, "start": NOW, "questions": [], "subagents": [], "pull": None}
 PROBE = r"""
 const vm = require("vm");
 const fs = require("fs");
@@ -39,7 +40,7 @@ const context = {
   when: (ts) => make("time", {"data-ts": ts}, []), stateTint: (node) => node, KANBAN_STATES: [{key: "running"}, {key: "queued"}, {key: "blocked"}, {key: "ended"}], BOARD_TONES: {done: "ended", running: "running", changes: "blocked"},
   columnWord: (id) => id, GANTT: {label: 240, right: 28, top: 34, lane: 30, width: 1180, bar: 16}, ganttAxis: () => null, cut: (text) => text, fixed: (value) => value.toFixed(1),
   absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => input.now, ui: {offline: false},
-  state: {tasks: [{task: "work/a", kind: "task", status: "running", ended: false, start: input.now - 60, end: null, prio: null, wsjf: null, after: [], repo: "", branch: "-", worktree_branch: "", workdir: "-", worktree: "", title: "a", open_work: [], roles: {}}]},
+  state: {beats: {}, now: input.now, tasks: [{task: "work/a", kind: "task", status: "running", ended: false, start: input.now - 60, end: null, prio: null, wsjf: null, after: [], repo: "", branch: "-", worktree_branch: "", workdir: "-", worktree: "", title: "a", open_work: [], roles: {}}]},
   settings: {openproject: {statuses: {"9": "review"}}}, taskView: {q: input.q, sig: "x"}, tree: {data: {repos: [], tasks: []}, busy: false},
   taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}), boardGithub: () => input.github, fetchTree: async () => null,
   redrawTasks: () => { log.drawn += 1; }, drawTasks: () => { log.drawn += 1; }, saveSettings: async (next) => { log.saved.push(next.openproject); return true; }, toast: () => null,
@@ -47,7 +48,8 @@ const context = {
   fetch: async () => { log.fetched += 1; return {ok: true, json: async () => input.view}; },
   Funnel: {PATH: "funnel.widgets", section: (widget, spec) => { log.funnel = [widget, spec]; return () => null; }, items: () => (log.funnel ? log.funnel[1].items().map((item) => ({...item, on: item.switch ? flipped.has(item.id) : !flipped.has(item.id)})) : [])},
   ViewStore: {on: () => null, get: (path) => log.view[path] || "merged", set: (path, value) => { log.view[path] = value; }}, window: {open: (url) => log.opened.push(url)},
-  srcSelect: (row) => log.popups.push(row.task), srcDrag: () => () => null, kanban: {dragging: null},
+  srcSelect: (row) => log.popups.push(row.task), srcDrag: () => () => null, kanban: {dragging: null, known: {operator: new Set(), external: new Set(), agents: new Set()}, helpers: {}, models: {}}, agentKey: String, STORE: {}, stored: (key, fallback) => fallback,
+  cloudBoard: {data: {lanes: input.lanes}, at: input.now}, CLOUD_POLL: 60, meta: (pairs) => make("dl", {}, pairs.map((pair) => pair.join(" "))),
 };
 vm.createContext(context);
 vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {opView, fetchOpenproject, boardOthers, boardShows, boardSwitch, sourceCard, openprojectMenu, opFilterCats, openprojectGantt, sourceEntries, TaskQuery};", context);
@@ -69,7 +71,7 @@ const P = context.probe;
   const collector = rows.find((row) => row.task === "OP#124");
   const card = P.sourceCard(collector, "all", collector.column);
   out.card = [card.attrs["data-source"], card.attrs["data-source-task"], card.attrs["data-collector"], walk(card).filter((node) => node.attrs["data-member"]).map((node) => [node.attrs["data-member"], node.attrs["data-column"]])];
-  card.listeners.click();
+  walk(card).find((node) => node.tag === "button" && textOf(node) === "Edit").listeners.click();
   out.opened = log.opened;
   out.popups = log.popups;
   out.draggable = card.attrs.draggable;
@@ -108,7 +110,7 @@ def probed(out: list[str], q: str, failing: tuple[str, ...] = ()) -> dict:
             client.sample(folder, write_config(folder / "host.json", [1, 2], [4]), keyring, Stub(failing=failing), NOW + 300)
         view = openproject.served(folder)
     github = [{"task": "o/r#4", "source": "github", "kind": "pr", "title": "Fix OP#124 docs", "url": "https://github.com/o/r/pull/4", "draft": True, "state": "OPEN", "branch": "feature/4", "worker": "dev", "repo": "o/r", "created": NOW - 60}]
-    payload = {"sources": [(TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES], "dir": str(TEMPLATES), "now": NOW, "view": view, "github": github, "out": out, "q": q}
+    payload = {"sources": [(TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES], "dir": str(TEMPLATES), "now": NOW, "view": view, "github": github, "lanes": [LANE], "out": out, "q": q}
     done = subprocess.run(["node", "-e", PROBE], input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
@@ -130,6 +132,7 @@ class TestOpenProjectPage(unittest.TestCase):
         self.assertEqual(rows["OP#124"], ("openproject", "draft", True))
         self.assertEqual(rows["OP#201"], ("openproject", "review", False))
         self.assertEqual(rows["OP-version#5"][0], "gantt")
+        self.assertEqual(rows["other-machine"], ("remote", "remote", False))
         self.assertTrue(self.data["agentShown"])
 
     def test_the_funnel_offers_a_tick_per_board_and_show_members(self):

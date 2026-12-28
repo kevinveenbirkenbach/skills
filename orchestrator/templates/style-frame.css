@@ -34,6 +34,8 @@
   .top > .tabs { order: 3; flex-basis: 100%; }
   .top > .tools { gap: 2px; margin-inline-start: auto; }
   .dock > .page-tools > .box-head { flex-wrap: nowrap; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; }
+  .dock > .page-tools > .box-head :focus-visible, .dock > .page-tools > .box-head .mic-frame:focus-within { outline-offset: -2px; box-shadow: none; }
+  .dock > .page-tools > .box-head .btn.primary:focus-visible { outline-color: var(--on-accent); }
   .dock > .page-tools > .box-head > * { flex: none; }
   .dock > .page-tools > .box-head > :is(input[type="search"], .mic-line, .art-middle) { flex: 0 0 9rem; min-width: 9rem; }
   .dock > .page-tools > .box-head > .mic-line > input { min-width: 0; }

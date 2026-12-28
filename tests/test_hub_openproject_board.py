@@ -23,6 +23,7 @@ const G = require(`${dir}/github.js`);
 const Q = require(`${dir}/taskquery.js`);
 const O = require(`${dir}/openproject.js`);
 const B = require(`${dir}/boardsources.js`);
+const R = require(`${dir}/boardrules.js`);
 const out = {};
 const now = input.now;
 const task = (id, fields) => ({task: id, kind: "task", status: "queued", ended: false, start: null, end: null, prio: null, wsjf: null, after: [], repo: "", branch: "-", worktree_branch: "", workdir: "-", worktree: "", title: id, open_work: [], roles: {}, ...fields});
@@ -64,12 +65,13 @@ const artifacts = B.artifactRows({repos: [{name: "skills", branches: [
   {name: "feature/merged", state: "merged-clean", worktrees: []},
 ]}], tasks: []});
 out.artifacts = artifacts.map((row) => [row.task, row.kind, K.flowColumn(row)]);
+const typeLanes = (rows) => R.layout([], rows, {now, old: false, lanes: "type", statuses: []}).lanes.map((lane) => lane.id);
 const agent = task("work/run", {status: "running", start: now - 60});
 const draft = pr("o/r", 1, {draft: true});
 out.columns = Object.fromEntries([agent, draft, wp, version, ...artifacts.slice(0, 1)].map((row) => [row.task, [K.sourceOf(row), K.flowColumn(row)]]));
 out.legacy = [K.sourceOf({task: "a"}), K.flowColumn(task("work/legacy", {status: "done", ended: true, end: now}))];
-out.lanes = Object.fromEntries([agent, draft, wp, version].map((row) => [row.task, [K.laneKey(row, "priority"), K.laneKey(row, "type")]]));
-out.typeLanes = [K.laneSet([agent], "type").map(([id]) => id), K.laneSet([agent, wp, version], "type").map(([id]) => id)];
+out.lanes = Object.fromEntries([agent, draft, wp, version].map((row) => [row.task, [R.laneName(row), typeLanes([row])[0]]]));
+out.typeLanes = [typeLanes([agent]), typeLanes([agent, wp, version])];
 out.from = Object.fromEntries(["agents", "github", "openproject", "gantt", "artifacts"].map((value) => [value, [agent, draft, wp, version, artifacts[0]].filter((row) => G.fromHolds(value, row)).map((row) => row.task)]));
 
 out.boards = Object.fromEntries([agent, draft, wp, version, artifacts[0]].map((row) => [row.task, B.boardsOf(row)]));
@@ -89,7 +91,7 @@ const collected = B.collect(twoMembers, linkGh, true);
 out.collector = {column: collected.rows[0].column, own: collected.rows[0].own_column, members: collected.rows[0].members.map((m) => [m.task, m.column, m.present]), held: [...collected.members].sort()};
 out.slowest = [B.slowest(["done", "review", "ready"]), B.slowest(["done", "nope"]), B.slowest([])];
 out.noDetect = B.collect(linkWps, linkGh, false).rows.filter((row) => row.collector).length;
-const groups = {github: linkGh, openproject: linkWps, gantt: [version], artifact: []};
+const groups = {remote: [], github: linkGh, openproject: linkWps, gantt: [version], artifact: []};
 const shown = (options) => B.merge(groups, options).map((row) => `${row.task}${row.collector ? "*" : ""}`);
 out.merge = {
   hidden: shown({view: "merged", out: new Set(), members: false}), members: shown({view: "merged", out: new Set(), members: true}),
@@ -104,7 +106,7 @@ const seededOp = O.rowsOf(opView, {}, now);
 const seeded = B.collect(seededOp.rows, seededGh, true);
 out.seeded = seeded.rows.filter((row) => row.collector).map((row) => ({task: row.task, column: row.column, members: row.members.map((m) => [m.task, m.column, m.present])}));
 out.seededColumns = Object.fromEntries(seededGh.map((row) => [row.task, K.flowColumn(row)]));
-out.seededBoard = B.merge({github: seededGh, openproject: seededOp.rows, gantt: seededOp.versions, artifact: []}, {view: "merged", out: new Set(), members: false}).map((row) => row.task);
+out.seededBoard = B.merge({remote: [], github: seededGh, openproject: seededOp.rows, gantt: seededOp.versions, artifact: []}, {view: "merged", out: new Set(), members: false}).map((row) => row.task);
 out.gantt = O.ganttBars([wp, version, {...wp, task: "OP#9", start: null, due: wp.due}]).map((bar) => [bar.task, bar.start, bar.end, bar.dot]);
 out.pick = O.pickCommand({script: "~/s.py", file: "~/c.json"}, "https://op.example.org", {projects: new Set([2, 1]), boards: new Set()});
 console.log(JSON.stringify(out));
@@ -124,7 +126,7 @@ def probed(changes: dict[str, tuple[str, str]] | None = None) -> dict:
         base = Path(tmp)
         modules = base / "templates"
         modules.mkdir()
-        for name in ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js"):
+        for name in ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js"):
             text = (TEMPLATES / name).read_text(encoding="utf-8")
             old, new = (changes or {}).get(name, ("", ""))
             if old:
@@ -215,8 +217,8 @@ class TestSources(unittest.TestCase):
         ])
 
     def test_lanes_and_from_values_follow_the_source(self):
-        self.assertEqual(self.data["lanes"], {"work/run": ["unpinned", "agents"], "o/r#1": ["unpinned", "pr"], "OP#123": ["unpinned", "openproject"], "OP-version#5": ["unpinned", "gantt"]})
-        self.assertEqual(self.data["typeLanes"], [["agents", "pr", "issue"], ["agents", "pr", "issue", "openproject", "gantt"]])
+        self.assertEqual(self.data["lanes"], {"work/run": ["regular", "agents"], "o/r#1": ["regular", "pr"], "OP#123": ["regular", "openproject"], "OP-version#5": ["regular", "gantt"]})
+        self.assertEqual(self.data["typeLanes"], [["agents"], ["agents", "openproject", "gantt"]])
         self.assertEqual(self.data["from"], {"agents": ["work/run"], "github": ["o/r#1"], "openproject": ["OP#123"], "gantt": ["OP-version#5"], "artifacts": ["worktree:/r/skills/.worktrees/feature/x"]})
 
     def test_the_switcher_and_the_ticks_pick_boards(self):
@@ -227,7 +229,7 @@ class TestSources(unittest.TestCase):
         self.assertEqual(views["noGithub"], [task for task in everything if task != "o/r#1"])
         self.assertEqual((views["board"], views["github"], views["agents"]), (["OP#123"], ["o/r#1"], ["work/run"]))
         self.assertEqual(self.data["boards"]["OP-version#5"], ["gantt", "op:project:1"])
-        self.assertEqual([choice[0] for choice in self.data["choices"]], ["merged", "agent", "github", "openproject", "gantt", "artifact", "op:board:4", "op:project:1"])
+        self.assertEqual([choice[0] for choice in self.data["choices"]], ["merged", "agent", "remote", "github", "openproject", "gantt", "artifact", "op:board:4", "op:project:1"])
         self.assertEqual(self.data["choices"][-1], ["op:project:1", "Project: Hub"])
 
 

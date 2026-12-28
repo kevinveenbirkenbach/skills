@@ -172,7 +172,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 
 {% include "agentstart.js" %}
 
-{% include "cloudboard.js" %}
+{% include "cloudboard.js" %}{% include "boardrules.js" %}
 
 {% include "space-view.js" %}
 
@@ -255,7 +255,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-reveal.js" %}
 
-{% include "page-dom.js" %}
+{% include "page-dom.js" %}{% include "page-keep.js" %}
 {% include "page-face.js" %}
 {% include "page-badge.js" %}
 {% include "page-ring.js" %}
@@ -355,7 +355,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-tasks-gantt.js" %}
 {% include "page-flowchart.js" %}
 
-{% include "page-kanban.js" %}
+{% include "page-kanban.js" %}{% include "page-boardcard.js" %}{% include "page-boardsteer.js" %}{% include "page-boardhistory.js" %}{% include "page-boardgrid.js" %}
 
 {% include "page-waits.js" %}{% include "loadbar/slow.js" %}
 

@@ -459,7 +459,7 @@ class Jobs:
             raise Missing(job_id)
         if not changed or self.unannounced(job):
             raise Conflict({"id": job_id, "status": "refused" if changed else job["status"]})
-        return runner_job(job)
+        return runner_job(self.lane_before(job))
 
     def report(self, job_id: str, body: bytes) -> dict:
         """Args:

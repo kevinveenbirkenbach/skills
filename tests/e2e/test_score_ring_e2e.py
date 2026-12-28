@@ -36,24 +36,48 @@ PROBE = """(async () => {@HELPERS@
   };
   const orbit = ring.querySelector(".score-orbit");
   const opacity = () => Number(getComputedStyle(orbit).opacity);
+  const detail = ring.querySelector(".score-detail");
+  const point = (metric) => ring.querySelector(`.score-point[data-metric="${metric}"]`);
+  const turns = async () => {
+    await sleep(100);
+    const start = getComputedStyle(orbit).transform;
+    await sleep(600);
+    return getComputedStyle(orbit).transform !== start;
+  };
   const before = opacity();
+  const turning = {idle: await turns()};
   ring.dispatchEvent(new MouseEvent("mouseenter"));
   await sleep(800);
   const shown = opacity();
-  const turnA = getComputedStyle(orbit).transform;
-  await sleep(600);
-  const turnB = getComputedStyle(orbit).transform;
-  const points = [...ring.querySelectorAll(".score-point")].map((point) => ({metric: point.dataset.metric, tag: point.tagName, label: point.getAttribute("aria-label")}));
-  ring.querySelector('.score-point[data-metric="fix"]').click();
-  const detail = ring.querySelector(".score-detail");
-  const opened = {hidden: detail.hidden, words: text(detail)};
+  turning.pointer = await turns();
+  const points = [...ring.querySelectorAll(".score-point")].map((one) => ({metric: one.dataset.metric, tag: one.tagName, label: one.getAttribute("aria-label")}));
   ring.dispatchEvent(new MouseEvent("mouseleave"));
   await sleep(1000);
   const lingering = opacity();
-  await sleep(3200);
+  turning.left = await turns();
+  await sleep(2600);
+  const faded = opacity();
+  point("fix").focus();
+  turning.focus = await turns();
+  point("fix").click();
+  const box = detail.getBoundingClientRect();
+  const opened = {hidden: detail.hidden, words: text(detail), below: box.top >= ring.getBoundingClientRect().bottom, inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth && box.bottom <= innerHeight,
+    wide: document.documentElement.scrollWidth > innerWidth + 1};
+  point("fix").blur();
+  turning.open = await turns();
+  detail.querySelector('button[aria-label="Close"]').click();
+  const closed = {button: detail.hidden};
+  point("fix").click();
+  point("fix").dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
+  closed.escape = detail.hidden;
+  closed.card = card.isConnected;
+  point("security").click();
+  closed.other = !detail.hidden && text(detail).includes("no new input");
+  document.body.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true}));
+  closed.beside = detail.hidden;
   return {
     overall: ring.dataset.overall, label: ring.getAttribute("aria-label"), tone: ring.style.getPropertyValue("--ring-tone").trim(),
-    layout, before, shown, turning: turnA !== turnB, points, opened, lingering, faded: opacity(), wide: document.documentElement.scrollWidth > innerWidth + 1,
+    layout, before, shown, turning, points, opened, closed, lingering, faded, wide: document.documentElement.scrollWidth > innerWidth + 1,
   };
 })()"""
 
@@ -69,7 +93,7 @@ class TestScoreRing(base.OrchestratorE2ECase):
         self.assertFalse(result["isError"], result)
         self.decision = result["structuredContent"]["id"]
 
-    def test_chromium_the_ring_orbits_on_hover_fades_after_leave_and_opens_a_reasoned_point(self):
+    def test_chromium_the_ring_rests_while_held_and_its_detail_closes_by_button_escape_and_a_press_beside_it(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?ring{width}#tasks/match", "wait": 1500, "probe": probe,
                   "shot": self.shot(f"chromium-{width}-score-ring")} for width, height in ((1366, 768), (390, 844))]
@@ -82,12 +106,14 @@ class TestScoreRing(base.OrchestratorE2ECase):
                 self.assertIn("Merge now: overall 88 %", found["label"])
                 self.assertEqual(found["tone"], "hsl(106 75% 45%)")
                 self.assertEqual((found["before"], found["shown"]), (0, 1))
-                self.assertTrue(found["turning"], found)
+                self.assertEqual(found["turning"], {"idle": True, "pointer": False, "left": True, "focus": False, "open": False})
                 self.assertEqual([(point["metric"], point["tag"]) for point in found["points"]],
                                  [("fix", "BUTTON"), ("break", "SPAN"), ("security", "BUTTON"), ("tokens", "SPAN"), ("speed", "SPAN")])
                 self.assertTrue(all(point["label"] for point in found["points"]))
                 self.assertFalse(found["opened"]["hidden"])
                 self.assertIn("the unit tests cover it", found["opened"]["words"])
+                self.assertEqual([found["opened"][key] for key in ("below", "inside", "wide")], [True, True, False], found["opened"])
+                self.assertEqual(found["closed"], {"button": True, "escape": True, "card": True, "other": True, "beside": True})
                 self.assertGreater(found["lingering"], 0.5)
                 self.assertEqual(found["faded"], 0)
                 self.assertFalse(found["wide"], found)

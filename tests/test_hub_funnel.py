@@ -9,7 +9,7 @@ import subprocess
 import unittest
 
 from hub_case import HubCase
-from hub_support import HOST_STATE, HUB, server
+from hub_support import HUB
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.viewstore import FUNNEL_WIDGETS, VIEW, valid_view, value_at
 
@@ -695,14 +695,6 @@ class TestFunnelStore(HubCase):
         body = json.dumps({"set": values, "expect": {path: value_at(stored, path) for path in values}}).encode()
         status, _, answer = self.call("PATCH", "/api/view", body, {**self.guard(self.host), "Content-Type": "application/json"})
         return status, answer
-
-    def reopen(self) -> None:
-        self.httpd.hub = server.open_hub(
-            council=self.council, pages=self.pages, public_port=self.port, state=self.state, host_state=HOST_STATE, transcripts=self.projects, scripts=self.scripts,
-            templates=HUB / "templates",
-            places=server.Places(tree_file=self.tree_file, timers=self.timers, vendor=HUB / "vendor", cleanup=self.cleanup, offices=self.offices, kept=self.kept),
-            model=server.Model(url="", model="", key=""), engines=self.engines, approvers=self.approvers, redirects=self.redirects(), live_ttl=self.live_ttl(),
-        )
 
     def test_the_hub_keeps_per_widget_funnel_state_across_a_restart_and_the_page_carries_it(self):
         widgets = {"tasks/match": {"show": ["ask", "hidden-cards"]}, "resources-accounts": {"columns": ["email"]}}

@@ -49,7 +49,7 @@ test: lint unit
 E2E_SPECS = $(if $(SHARD),$(shell ls tests/e2e/test_*_e2e.py | awk -v shard=$(SHARD) 'BEGIN { split(shard, part, "/") } NR % part[2] == part[1] % part[2]'),tests/e2e)
 
 e2e: vendor
-	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(E2E_JOBS),3) --dist loadfile $(E2E_SPECS) $(if $(ONLY),-k "$(subst $(space), or ,$(strip $(ONLY)))"); else python3 -m unittest discover -s tests/e2e -p "test_*_e2e.py" $(addprefix -k ,$(ONLY)); fi
+	@if python3 -c "import xdist" 2>/dev/null; then python3 -m pytest -q -p no:cacheprovider -n $(or $(E2E_JOBS),3) --dist loadfile $(E2E_SPECS) $(if $(ONLY),-k "$(subst $(space), or ,$(strip $(ONLY)))"); elif [ -n "$(SHARD)" ]; then echo "e2e: SHARD=$(SHARD) needs pytest-xdist, which this python3 does not have; install requirements-ci.txt or leave SHARD out" >&2; exit 2; else python3 -m unittest discover -s tests/e2e -p "test_*_e2e.py" $(addprefix -k ,$(ONLY)); fi
 
 # The whole gate in order: MEDUSA, then the fast tests, then E2E. It stops at a critical finding (security.py exit 1)
 # or any other red step; a score below 100 without a critical (exit 3) goes on, the commit's score gate asks then.

@@ -158,6 +158,7 @@ class Tasking:
             (exit 0); a change it refused, the runner refused or a job
             still open tells nobody, and a batch is told once.
         """
+        self.keep_lane(job)
         with self.jobs.changed:
             batch = sorted((other for other in self.jobs.listed() if other.get("batch") == job.get("batch")), key=lambda other: other["created_ts"])
             if job.get("batch") is None or any(other["status"] in JOB_OPEN or other.get("told") for other in batch):

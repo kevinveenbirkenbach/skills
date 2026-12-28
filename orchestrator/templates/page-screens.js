@@ -55,6 +55,14 @@
   }
 
   const viewShift = {running: false, updating: false};
+  const FADES_SKIPPED = ["AbortError", "TimeoutError"];
+
+  /**
+   * @returns {string} what a browser needs unchanged from the start of a View Transition to its first frame: the size of
+   * the window and whether the page shows. It skips the fade otherwise, and on a hidden page, with the InvalidStateError
+   * of a real fault.
+   */
+  const viewPlace = () => `${window.innerWidth}x${window.innerHeight} ${document.visibilityState}`;
 
   /**
    * @param {Function} run changes the DOM.
@@ -63,7 +71,8 @@
    * so the rest of the page stays live. Without box the whole page is captured.
    * @returns {Promise} settles once run has changed the DOM. Inside a View Transition, so what leaves fades out; at once
    * without the API, under prefers-reduced-motion and while another transition runs, whose live new view then shows
-   * the change.
+   * the change. A fade that the next one, a busy machine, a resized window or a hidden page skips stays quiet, since run has
+   * changed the DOM.
    */
   function fadeTransition(run, box) {
     if (!document.startViewTransition || calm.matches || viewShift.running) {
@@ -76,6 +85,7 @@
       document.documentElement.classList.add("swap-scope");
       box.classList.add("swap-box");
     }
+    const place = viewPlace();
     const shift = document.startViewTransition(run);
     const updated = () => {
       viewShift.updating = false;
@@ -90,7 +100,8 @@
     };
     shift.finished.then(done, done);
     shift.ready.catch((error) => {
-      if (error.name !== "AbortError") {
+      const unseen = document.visibilityState === "hidden" || viewPlace() !== place;
+      if (!FADES_SKIPPED.includes(error.name) && !(error.name === "InvalidStateError" && unseen)) {
         throw error;
       }
     });

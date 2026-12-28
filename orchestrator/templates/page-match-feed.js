@@ -5,20 +5,49 @@
   const HAND_MS = 10000;
   const SETTLE_MS = 1000;
 
-  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null};
+  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), again: false, ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null};
   ["pointermove", "pointerdown", "wheel", "touchmove", "keydown"].forEach((type) => window.addEventListener(type, () => {
     matchFeed.hand = Date.now();
   }, {capture: true, passive: true}));
 
   /**
+   * @param {Object[]} cards the cards just read: why a diff did not load is forgotten, so its card asks anew once it is
+   * drawn; the front card keeps its words and asks at once.
+   */
+  function askAgain(cards) {
+    const front = cards.find((card) => card.id === matchView.shown && card.unshipped && matchFeed.failed.has(card.id));
+    const told = front ? [[front.id, matchFeed.failed.get(front.id)]] : [];
+    matchFeed.failed = new Map(told);
+    if (front) {
+      matchDiff(front);
+    }
+  }
+
+  /**
+   * @param {Response} response what /api/match answered.
+   * @param {number} epoch matchView.epoch when the read began: an answer older than the last release or bind changes
+   * nothing once cards are known.
+   */
+  async function takeServed(response, epoch) {
+    const data = await response.json();
+    if (epoch === matchView.epoch || !matchFeed.served) {
+      matchFeed.served = {cards: Array.isArray(data.cards) ? data.cards : [], bindings: Array.isArray(data.bindings) ? data.bindings : []};
+      matchFeed.etag = response.headers.get("ETag") || "";
+    }
+  }
+
+  /**
+   * @param {*} again true when the answer has to be younger than this call: another read under way is followed by one more.
    * @returns {Promise<void>} settled when this read ends, at once while another runs; a response requested before
    * the last release (matchView.epoch) still lists the released cards, so it is dropped and read again.
    */
-  async function fetchMatch() {
+  async function fetchMatch(again) {
     if (matchView.loading) {
+      matchFeed.again = matchFeed.again || again === true;
       return;
     }
     matchView.loading = true;
+    matchFeed.again = false;
     matchView.fetched = Date.now();
     const epoch = matchView.epoch;
     const abort = new AbortController();
@@ -30,13 +59,11 @@
         throw new Error(`Match answered ${response.status}`);
       }
       if (response.status !== 304) {
-        const data = await response.json();
-        matchFeed.served = {cards: Array.isArray(data.cards) ? data.cards : [], bindings: Array.isArray(data.bindings) ? data.bindings : []};
-        matchFeed.etag = response.headers.get("ETag") || "";
+        await takeServed(response, epoch);
       }
       const cards = [...bindCards(matchFeed.served.bindings), ...(await listedCards(matchFeed.served.cards, epoch))];
       matchFeed.unreachable = 0;
-      matchFeed.failed.clear();
+      askAgain(cards);
       if (epoch === matchView.epoch) {
         noteVersions(cards);
         noteArrivals(cards);
@@ -54,6 +81,9 @@
     }
     drawMatch();
     matchCycle();
+    if (matchFeed.again) {
+      await fetchMatch();
+    }
   }
 
   /**
@@ -299,8 +329,8 @@
    * @param {object} card an unshipped deck card.
    * @returns {Promise<void>} settled once /api/match/diff answered for it: text whose files match the listed ones is
    * kept under its listedKey() (the newest DIFFS_KEPT) and the card redraws with it; any other answer, no answer
-   * within MATCH_TIMEOUT or no hub is kept in matchFeed.failed and the card redraws as failed until the next read of
-   * the deck asks again.
+   * within MATCH_TIMEOUT or no hub is kept in matchFeed.failed and the card redraws with the reason when it is a new
+   * one; the next read of the deck asks again.
    */
   async function matchDiff(card) {
     const listed = matchFeed.served ? matchFeed.served.cards.find((one) => one.id === card.id && one.hash === card.hash) : null;
@@ -309,6 +339,7 @@
       return;
     }
     matchFeed.loads.add(key);
+    let reason = "";
     const abort = new AbortController();
     const timer = window.setTimeout(() => abort.abort(), MATCH_TIMEOUT);
     try {
@@ -319,16 +350,21 @@
         matchFeed.diffs.set(key, {files: data.files, pr_diffs: data.pr_diffs});
         [...matchFeed.diffs.keys()].slice(0, -DIFFS_KEPT).forEach((old) => matchFeed.diffs.delete(old));
       } else {
-        matchFeed.failed.set(card.id, response.ok ? "its text no longer matches the listed card" : `the hub answered ${response.status}`);
+        reason = response.ok ? "its text no longer matches the listed card" : `the hub answered ${response.status}`;
       }
     } catch {
-      matchFeed.failed.set(card.id, abort.signal.aborted ? `the hub gave no answer within ${MATCH_TIMEOUT / 1000} s` : "the hub is not reachable");
+      reason = abort.signal.aborted ? `the hub gave no answer within ${MATCH_TIMEOUT / 1000} s` : "the hub is not reachable";
     } finally {
       window.clearTimeout(timer);
       matchFeed.loads.delete(key);
     }
-    if (matchFeed.failed.has(card.id)) {
-      drawMatch(true);
+    const told = matchFeed.failed.get(card.id);
+    matchFeed.failed.delete(card.id);
+    if (reason) {
+      matchFeed.failed.set(card.id, reason);
+      if (reason !== told) {
+        drawMatch(true);
+      }
     } else if (matchFeed.diffs.has(key) && matchView.cards) {
       const now = Date.now();
       const shaped = await deckCard(listed, droppedKeys(now), handedBack(), now);

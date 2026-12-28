@@ -153,7 +153,7 @@ class View:
     def first(self, news: list[dict], history: list[dict], claims: list[dict], now: float) -> float:
         moments = [epoch(row.get("ts")) for row in news] + [epoch(row.get("start")) for row in history]
         moments += [iso_epoch(claim["since"]) for claim in claims] + [self.transcripts.first()]
-        moments += [iso_epoch(record["created"]) for ledger in (self.reviews, self.asks, self.decisions, self.messages) for record in ledger.listed()]
+        moments += [ledger.earliest() for ledger in (self.reviews, self.asks, self.decisions, self.messages)]
         return min([now, *(moment for moment in moments if moment is not None)])
 
     def pin_names(self, now: float) -> None:

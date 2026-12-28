@@ -69,9 +69,9 @@
    */
   async function dropSrc(row, column) {
     const op = opView.data || {statuses: []};
-    const plan = SourceEdit.dropPlan(row, column, {columns: OpenProjectInbox.mapping(op.statuses, opOverrides()), statuses: op.statuses, words: Object.fromEntries(Kanban.FLOW), now: nowSeconds(), undo: settings.undo || 0});
+    const plan = SourceEdit.dropPlan(row, column, {columns: OpenProjectInbox.standing(op.statuses, opOverrides()), statuses: op.statuses, words: Object.fromEntries(Kanban.FLOW), now: nowSeconds(), undo: settings.undo || 0});
     if (!plan.item) {
-      toast(`${row.task}: not moved`, [plan.reason], false);
+      toast(`${row.task}: not moved`, [revealed(plan.reason)], false);
       return;
     }
     await signSrc(plan.item);
@@ -238,8 +238,9 @@
     };
     const reply = h("textarea", {class: "field src-reply", rows: 3, "aria-label": "Reply", "data-history": "comment"});
     const answer = async () => {
-      if (reply.value.trim() && (await signSrc(SourceEdit.commentItem(row, reply.value)))) {
-        reply.value = "";
+      const sent = reply.value;
+      if (sent.trim() && (await signSrc(SourceEdit.commentItem(row, sent)))) {
+        reply.value = unsent(reply.value, sent);
       }
     };
     const remove = SourceEdit.sourceOf(row) === "openproject" ? h("button", {type: "button", class: "btn small ghost", "data-src-action": "delete", ...named("Delete", `Delete ${row.task}: the host asks for Allow`), on: {click: () => signSrc(SourceEdit.item("delete", "openproject", SourceEdit.targetOf(row), "", {}, null))}}, icon("bi-trash"), "Delete") : null;

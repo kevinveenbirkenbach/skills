@@ -32,13 +32,21 @@
     "kvb-org-parallel/cloud-repositories.json",
     "kvb-org-parallel/rounds.md",
     "kvb-org-parallel/scripts/cloud_door.py",
+    "kvb-org-parallel/scripts/cloud_reuse.py",
     "kvb-org-parallel/scripts/cloud_round.py",
     "kvb-org-parallel/scripts/cloud_rules.py",
+    "kvb-org-parallel/scripts/cloud_use.py",
+    "kvb-org-parallel/scripts/cloud_waiting.py",
     "kvb-org-parallel/scripts/cloudlanes.py",
     "kvb-org-parallel/scripts/cloudpulls.py",
     "kvb-org-parallel/scripts/cloudshare.py",
     "kvb-org-parallel/scripts/cloudstat.py",
-    "kvb-org-parallel/scripts/rulesets.py"
+    "kvb-org-parallel/scripts/rulesets.py",
+    "kvb-org-parallel/scripts/startlog.py",
+    "kvb-org-parallel/scripts/startterminal.py",
+    "kvb-org-parallel/scripts/waitingapproval.py",
+    "kvb-org-parallel/scripts/waitingfacts.py",
+    "kvb-org-parallel/scripts/waitinglist.py"
   ],
   "carry": [
     "kvb-org-organize/scripts/councilroot.py",

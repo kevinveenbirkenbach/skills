@@ -67,7 +67,8 @@ FRESH = """() => {
     localStorage.removeItem("kvb-orchestrator.drafts");
   }
 }"""
-HELPERS = """
+BOARD_PAGES = (Path(__file__).resolve().parent / "board_pages.js").read_text(encoding="utf-8")
+HELPERS = BOARD_PAGES + """
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   const until = async (check, ms) => {
     const end = Date.now() + ms;
@@ -81,26 +82,6 @@ HELPERS = """
     return null;
   };
   const all = (selector, root) => [...(root || document).querySelectorAll(selector)];
-  const untilPaged = async (check, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const found = check();
-      if (found) {
-        return found;
-      }
-      const turns = all('#main .leaf-pager .leaf-pager-turn:not(:disabled)');
-      const next = turns.find((node) => node.getAttribute("aria-label") === "Next page");
-      const back = all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)');
-      (next || back[0] || {click: () => null}).click();
-      if (!next) {
-        for (let left = 50; left > 0 && all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)').length; left -= 1) {
-          all('#main .leaf-pager .leaf-pager-turn[aria-label="Previous page"]:not(:disabled)')[0].click();
-        }
-      }
-      await sleep(200);
-    }
-    return null;
-  };
   const inboxTurn = (label) => document.querySelector(`#main .leaf-pager[data-pager="tasks/operator"] .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
   const inboxShown = async (find, ms) => {
     const end = Date.now() + ms;
@@ -154,44 +135,6 @@ HELPERS = """
     }
     return null;
   };
-  const boardTurn = (prefix, label) => document.querySelector(`#main .leaf-pager[data-pager^="${prefix}"] .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
-  const laneTurn = (label) => boardTurn("board-lanes:", label);
-  const boardPages = async (read) => {
-    const rewind = async (prefix) => {
-      for (let left = 30; left > 0 && boardTurn(prefix, "Previous page"); left -= 1) {
-        boardTurn(prefix, "Previous page").click();
-        await sleep(80);
-      }
-    };
-    const cellKeys = () => all('#main .leaf-pager[data-pager^="board:"]').map((node) => node.dataset.pager);
-    const cells = async () => {
-      const back = cellKeys().filter((key) => boardTurn(key, "Previous page"));
-      for (const key of back) {
-        await rewind(key);
-      }
-      await sleep(back.length ? 400 : 0);
-      const reads = [read()];
-      for (const key of cellKeys()) {
-        for (let left = 30; left > 0 && boardTurn(key, "Next page"); left -= 1) {
-          boardTurn(key, "Next page").click();
-          await sleep(400);
-          reads.push(read());
-        }
-        await rewind(key);
-      }
-      return reads;
-    };
-    await rewind("board-lanes:");
-    const pages = await cells();
-    for (let left = 30; left > 0 && laneTurn("Next page"); left -= 1) {
-      laneTurn("Next page").click();
-      await sleep(400);
-      pages.push(...(await cells()));
-    }
-    await rewind("board-lanes:");
-    return pages;
-  };
-  const boardTasks = async () => [...new Set((await boardPages(() => all("#main .kanban-card").map((node) => node.dataset.task))).flat())].sort();
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);
   const wholeEntry = async (row) => {

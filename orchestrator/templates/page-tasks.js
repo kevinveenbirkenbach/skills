@@ -8,7 +8,7 @@
   const ROLE_TONES = {R: "ok", A: "violet", S: "info", C: "warn", I: "neutral"};
   const ROLE_WORDS = {R: "Responsible", A: "Accountable", S: "Supportive", C: "Consulted", I: "Informed"};
   const MATRIX_PARTIES = 40;
-  const taskView = {q: "", dom: null, sig: "", sort: "prio", descending: false, forecast: "always", scope: "all", picked: new Set(), plan: null, bulk: null};
+  const taskView = {q: "", dom: null, sig: "", sort: "prio", descending: false, forecast: "always", scope: "all", picked: new Set(), plan: null, bulk: null, swapped: Promise.resolve()};
   const ETA_HINTS = {
     true: "ETA: its start, or for a task not yet started now or the latest ETA of its predecessors, plus the forecast length of the estimation mode",
     false: "ETA: the end of the ended task",
@@ -171,6 +171,7 @@
   function resetTaskFilter() {
     kanban.running = false;
     kanban.stale = false;
+    kanban.without.clear();
     taskView.sig = "";
     writeStatus([]);
   }
@@ -203,7 +204,7 @@
   function activeTaskFilters(dom) {
     const board = !dom.inbox && dom.view === "board";
     const ticked = dom.inbox ? [INBOX_FILTER[1]] : TaskQuery.statusTicks(taskView.q).map((id) => TASK_FILTERS[id][0]);
-    return [...ticked, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : ""].filter(Boolean);
+    return [...ticked, board && kanban.running ? "Running" : "", board && kanban.stale ? "Stale" : "", ...(board ? BoardRules.WORKERS.filter(([id]) => kanban.without.has(id)).map(([, word]) => `without ${word}`) : [])].filter(Boolean);
   }
 
   function clearTaskSearch() {
@@ -322,7 +323,7 @@
     const filter = filterButton(inbox ? "inbox" : `tasks/${view}`, inbox, () => viewTools);
     const actions = taskMenu("task-actions", "Actions", "Actions: prune stale tasks, apply or discard staged moves, request estimates or choices, undo a signature", "bi-lightning", [
       board ? taskSection("Board", boardActions) : null, plan ? taskSection("Plan", h("div", {class: "task-menu-tools"}, plan.actions)) : null, taskSection("Undo", undo), choiceMenu()], !inbox);
-    const bar = boxHead("Tasks", "task-toolbar task-bar", matchButton(), stage ? layoutTools("tasks") : null, search, marker, chip, status, actions, inbox ? null : srcNewButton(), count, board ? PageBar.hidden("tasks", boardEye().root) : null, filter, inbox ? null : query);
+    const bar = boxHead("Tasks", "task-toolbar task-bar", matchButton(), stage ? layoutTools("tasks") : null, search, marker, chip, status, actions, inbox ? null : srcNewButton(), count, filter, inbox ? null : query);
     undoView.box = undo;
     drawUndo();
     return h("div", {class: "graph tasks"}, PageBar.tools(inbox ? "inbox" : "tasks", bar), body);
@@ -347,7 +348,7 @@
       stage3d("tasks", dom.stage);
     }
     const q = taskView.q;
-    const sig = JSON.stringify([state.tasks, Waits.open(state.inbox).map((item) => [item.id, item.title, item.command, item.check, item.agent, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, Boolean(tree.data), taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
+    const sig = JSON.stringify([state.tasks, Waits.open(state.inbox).map((item) => [item.id, item.title, item.command, item.check, item.agent, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, cloudBoard.data.t, Boolean(tree.data), taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
     if (sig === taskView.sig) {
       return;
     }
@@ -398,5 +399,5 @@
     if (dom.view === "board") {
       placeBoardTools(dom);
     }
-    fadeSwap(dom.body, nodes);
+    taskView.swapped = fadeSwap(dom.body, nodes, keepFocus);
   }

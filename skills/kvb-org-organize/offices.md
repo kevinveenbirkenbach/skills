@@ -16,4 +16,8 @@
 - **Chair** (`chair`): the earliest-elected president still running. It
   chairs the council of all representatives and organisers and allocates the
   resources of the whole system everyone runs on (`capacity.md`). There is
-  exactly one allocator at any time.
+  exactly one allocator at any time. Where the hub runs, the chair moves a
+  task to another lane of the board and sets the limit of a column with the
+  hub's MCP tool `board_steer`. The hub takes it only while the operator's
+  signed office order names the same chair as the claim; everything else the
+  operator signs stays with the operator.

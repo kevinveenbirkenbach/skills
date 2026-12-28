@@ -1,4 +1,5 @@
-  const pop = {anchor: null, marked: null, closed: null};
+  const pop = {anchor: null, marked: null, closed: null, look: 0};
+  const LOOK_MS = 250;
   const HITS = 8;
   const popupDialog = () => document.getElementById("popup");
   const popupBox = () => popupDialog().querySelector(".popup-box");
@@ -22,6 +23,7 @@
       return;
     }
     popupDialog().close();
+    window.clearTimeout(pop.look);
     markPick(null);
     const closed = pop.closed;
     pop.anchor = null;
@@ -41,12 +43,24 @@
     }
   }
 
+  /**
+   * @param {Element|Object|null} found where the popup's node is; without it the popup looks again every LOOK_MS until
+   * the node can be located, and is placed beside it then.
+   */
+  function seekNode(found) {
+    window.clearTimeout(pop.look);
+    if (pop.anchor && !found) {
+      pop.look = window.setTimeout(() => (pop.anchor() ? placePopup() : seekNode(null)), LOOK_MS);
+    }
+  }
+
   function placePopup() {
     const dialog = popupDialog();
     if (!dialog.open) {
       return;
     }
     const found = pop.anchor ? pop.anchor() : null;
+    seekNode(found);
     const target = found instanceof Element && found.isConnected ? found : null;
     markPick(target);
     const shape = target ? target.querySelector("circle") || target : null;

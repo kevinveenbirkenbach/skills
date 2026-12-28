@@ -1,4 +1,4 @@
-"""Exercise requirement 127: one column set for tasks, PRs and issues, the picker presets, hidden counts, lanes and the extra views."""
+"""Exercise requirement 127: one column set for tasks, PRs and issues, lanes and the extra views."""
 
 from __future__ import annotations
 
@@ -14,12 +14,13 @@ from kvb_orchestrator import settings
 from kvb_orchestrator.errors import ToolError
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "github.js", "boardviews.js")
+MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "boardviews.js")
 PROBE = r"""
 const dir = process.argv[1];
 const K = require(`${dir}/kanban.js`);
 const G = require(`${dir}/github.js`);
 const V = require(`${dir}/boardviews.js`);
+const B = require(`${dir}/boardrules.js`);
 const H = 3600, D = 86400, now = 1000 * D;
 const iso = (t) => new Date(t * 1000).toISOString();
 const task = (id, fields) => ({task: id, kind: "task", status: "queued", ended: false, start: null, end: null, prio: null, wsjf: null, after: [], repo: "", branch: "-", worktree_branch: "", workdir: "-", worktree: "", title: id, ...fields});
@@ -44,13 +45,11 @@ const github = [
   issue("o/r", 11, {}),
   issue("x/y", 12, {state: "closed"}),
 ];
-const board = (columns, lanes, reveal, hiddenOnly = false) => {
-  const found = K.flowBoard(tasks.filter(K.onBoard), github, {now, old: false, columns, lanes, reveal, hiddenOnly});
-  return {columns: found.columns.map(([id]) => id), hidden: found.hidden, folded: found.folded,
+const board = (lanes) => {
+  const found = B.layout(tasks.filter(K.onBoard), github, {now, old: false, lanes, statuses: []});
+  return {columns: found.columns.map(({id, count}) => [id, count]), hidden: found.hidden,
     lanes: found.lanes.map((lane) => [lane.id, lane.label, lane.count, Object.fromEntries(Object.entries(lane.cells).filter(([, rows]) => rows.length).map(([column, rows]) => [column, rows.map((row) => row.task)]))])};
 };
-const all = K.FLOW.map(([id]) => id);
-const noDraft = all.filter((id) => id !== "draft");
 const graph = V.graph(tasks.filter(K.onBoard), github, [{from: "work/run", to: "work/wait", kind: "after"}, {from: "work/run", to: "gone", kind: "after"}]);
 const layout = V.layered(graph.nodes, graph.edges);
 const cyclic = V.layered([{id: "a"}, {id: "b"}], [{from: "a", to: "b"}, {from: "b", to: "a"}]);
@@ -58,18 +57,11 @@ const matrix = V.matrix([...tasks.filter(K.onBoard), ...github]);
 console.log(JSON.stringify({
   flow: K.FLOW.map(([id]) => id), lanes: K.LANE_MODES.map(([id]) => id),
   columns: Object.fromEntries([...tasks, ...github].map((row) => [row.task, K.flowColumn(row)])),
-  presets: Object.fromEntries(K.PRESETS.map(([id, , ids]) => [id, ids])),
-  presetOf: [K.presetOf(K.PRESETS[1][2]), K.presetOf(["queued", "done", "running"]), K.presetOf(["review"])],
-  shown: [K.shownColumns(["done", "open", "nope", "open"]), K.shownColumns([]).length],
-  prs: board(K.PRESETS[1][2], "priority", false),
-  hiddenDraft: board(noDraft, "none", false),
-  revealed: board(noDraft, "none", true),
-  hiddenOnly: board(noDraft, "none", false, true),
-  repo: board(all, "repo", false),
-  none: board(all, "none", false),
-  account: board(all, "account", false).lanes.map(([id, label, count]) => [id, label, count]),
-  type: board(all, "type", false).lanes.map(([id, , count]) => [id, count]),
-  priority: board(all, "priority", false).lanes.map(([id, , count, cells]) => [id, count, cells]),
+  repo: board("repo"),
+  none: board("none"),
+  account: board("account").lanes.map(([id, label, count]) => [id, label, count]),
+  type: board("type").lanes.map(([id, , count]) => [id, count]),
+  priority: board("priority").lanes.map(([id, , count, cells]) => [id, count, cells]),
   accounts: [K.accountOf({repo: "o/r"}), K.accountOf({repo: "skills", worktree: "/home/u/Repositories/github.com/acme/skills/.worktrees/x"}), K.accountOf({repo: "/abs/path", workdir: "-"})],
   edges: graph.edges.map((edge) => [edge.from, edge.to, edge.kind]),
   refs: graph.nodes.filter((node) => node.kind === "ref").map((node) => node.id),
@@ -125,27 +117,8 @@ class TestBoardFlow(unittest.TestCase):
         })
         self.assertEqual(self.data["states"], ["OPEN", "OPEN"])
 
-    def test_the_presets_set_their_columns_and_a_hand_picked_set_names_none(self):
-        presets = self.data["presets"]
-        self.assertEqual(presets["prs"], ["draft", "review", "changes", "queued", "ready", "done"])
-        self.assertEqual((presets["agents"], presets["issues"], presets["all"]), (["queued", "running", "done"], ["open", "running", "done"], self.data["flow"]))
-        self.assertEqual(self.data["presetOf"], ["prs", "agents", ""])
-        self.assertEqual(self.data["shown"], [["open", "done"], 8])
-        self.assertEqual(self.data["prs"]["columns"], ["waits", *presets["prs"]])
-
-    def test_a_hidden_column_counts_its_cards_and_reveal_draws_them(self):
-        hidden = self.data["hiddenDraft"]
-        self.assertEqual((hidden["folded"], "draft" in hidden["columns"]), (1, False))
-        self.assertNotIn("draft", hidden["lanes"][0][3])
-        shown = self.data["revealed"]
-        self.assertEqual((shown["folded"], shown["columns"]), (1, ["waits", *self.data["flow"]]))
-        self.assertEqual(shown["lanes"][0][3]["draft"], ["o/r#1"])
-        self.assertEqual(self.data["prs"]["folded"], 3)
-
-    def test_hidden_only_draws_just_the_hidden_columns_that_hold_a_card(self):
-        only = self.data["hiddenOnly"]
-        self.assertEqual((only["folded"], only["columns"]), (1, ["draft"]))
-        self.assertEqual([lane[3] for lane in only["lanes"]], [{"draft": ["o/r#1"]}])
+    def test_every_card_of_every_type_stands_in_one_column_of_the_board(self):
+        self.assertEqual(self.data["none"]["columns"], [["waits", 0], ["open", 1], ["queued", 2], ["laptop", 1], ["remote", 0], ["running", 1], ["draft", 1], ["review", 2], ["changes", 1], ["ready", 1], ["done", 2]])
 
     def test_lanes_group_by_repository_account_type_priority_or_none(self):
         self.assertEqual([lane[:3] for lane in self.data["repo"]["lanes"]], [["o/r", "o/r", 9], ["x/y", "x/y", 2], ["-", "No repository", 1]])
@@ -155,8 +128,8 @@ class TestBoardFlow(unittest.TestCase):
         self.assertEqual(self.data["account"], [["o", "o", 9], ["x", "x", 2], ["-", "No account", 1]])
         self.assertEqual(self.data["type"], [["agents", 2], ["pr", 7], ["issue", 3]])
         priority = {lane: (count, cells) for lane, count, cells in self.data["priority"]}
-        self.assertEqual(priority["p1"], (1, {"running": ["work/run"]}))
-        self.assertEqual(priority["unpinned"][0], 11)
+        self.assertEqual(priority["priority"], (1, {"laptop": ["work/run"]}))
+        self.assertEqual(priority["regular"][0], 11)
         self.assertEqual(self.data["accounts"], ["o", "acme", ""])
 
     def test_the_graph_links_a_pr_to_the_issue_it_closes_and_a_task_to_the_pr_of_its_branch(self):
@@ -185,13 +158,12 @@ class TestBoardFlow(unittest.TestCase):
 
 
 class TestBoardFlowNegativeControls(unittest.TestCase):
-    def test_a_broken_mapping_preset_hidden_count_lane_or_edge_fails_the_checks(self):
+    def test_a_broken_mapping_column_lane_or_edge_fails_the_checks(self):
         cases = {
             "draft": ({"kanban.js": ("    if (row.draft) {", "    if (false) {")}, lambda data: data["columns"]["o/r#1"] == "draft"),
             "issue": ({"kanban.js": ('return (row.prs || []).length ? "running" : "open";', 'return "open";')}, lambda data: data["columns"]["o/r#10"] == "running"),
-            "preset": ({"kanban.js": ('["prs", "PRs", ["draft", "review", "changes", "queued", "ready", "done"]]', '["prs", "PRs", ["draft", "review", "changes", "ready", "done"]]')}, lambda data: data["presets"]["prs"] == ["draft", "review", "changes", "queued", "ready", "done"]),
-            "folded": ({"kanban.js": ("folded: folded.length}", "folded: 0}")}, lambda data: data["hiddenDraft"]["folded"] == 1),
-            "lanes": ({"kanban.js": ('repo: () => String(row.repo || "") || "-",', 'repo: () => "-",')}, lambda data: data["repo"]["lanes"][0][2] == 9),
+            "column": ({"boardrules.js": ("|| held.includes(id));", ");")}, lambda data: ["draft", 1] in data["none"]["columns"]),
+            "lanes": ({"boardrules.js": ('repo: (row) => nameOrDash(row.repo),', 'repo: () => "-",')}, lambda data: data["repo"]["lanes"][0][2] == 9),
             "closes": ({"boardviews.js": ('add(row.task, ref(link), "closes");', "ref(link);")}, lambda data: ["o/r#6", "o/r#10", "closes"] in data["edges"]),
             "age": ({"boardviews.js": ("age(a) - age(b)),", "age(b) - age(a)),")}, lambda data: data["byAge"][:3] == ["o/r#1", "o/r#2", "o/r#3"]),
         }

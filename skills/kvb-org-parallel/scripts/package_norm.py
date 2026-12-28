@@ -69,7 +69,7 @@ How you hand in (norm 464): commit in this session and push nothing. Your result
 Load the skills once, exactly this commit: https://codeload.github.com/kevinveenbirkenbach/skills/tar.gz/{skills} \
 There `skills/kvb-org-parallel/procedure.md` holds the five steps you keep, and `package.md` beside it says what stands in each file. \
 Save the last line of this text as `order.json` beside that folder, run `scripts/package_norm.py seal package --order order.json` of that skill and hand in \
-only what fits the norm: as soon as something is worth keeping, then after every finished part, each time the whole package and one version higher. \
+only what fits the norm: your plan in `HANDOVER.md` within 20 minutes, or your start counts as refused, then after every finished part the whole package, one version higher. \
 Where your task names no place for it, hand it in as a private artifact and give its link in your answer. \
 The number belongs to this one order: it never goes into a commit, a file of the package or an answer.
 """

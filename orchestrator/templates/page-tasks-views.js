@@ -1,4 +1,4 @@
-  const BOARD_TONES = {done: "ended", running: "running", changes: "blocked"};
+  const BOARD_TONES = {done: "ended", running: "running", laptop: "running", changes: "blocked"};
   const GITHUB_VIEWS = ["list", "board", "gantt", "graph", "repos"];
   const githubSort = {key: "age", descending: false};
   const columnWord = (id) => (Kanban.FLOW.find(([key]) => key === id) || [id, id])[1];
@@ -9,13 +9,13 @@
   };
 
   /**
-   * @returns {Object} {columns, lanes} of the board as the hub settings keep them (127): the shown FLOW ids, every
-   * column where the settings name none, and the lane mode, priority where they name none or an unknown one.
+   * @returns {Object} {columns, lanes} of the board as the hub settings keep them (127): the lane mode, priority where
+   * they name none or an unknown one; columns goes back unread, the cards decide which columns stand (480).
    */
   function boardPick() {
     const saved = settings.board || {columns: [], lanes: "priority"};
     const lanes = Kanban.LANE_MODES.some(([id]) => id === saved.lanes) ? saved.lanes : "priority";
-    return {columns: Kanban.shownColumns(Array.isArray(saved.columns) ? saved.columns : []), lanes};
+    return {columns: saved.columns, lanes};
   }
 
   /**
@@ -40,57 +40,11 @@
     redrawTasks();
   }
 
-  function columnsMenu(pick) {
-    const preset = Kanban.presetOf(pick.columns);
-    const write = (columns, words) => {
-      kanban.reveal = false;
-      return saveBoard({columns, lanes: pick.lanes}, words);
-    };
-    const presets = Kanban.PRESETS.map(([id, label, ids]) => h("button", {...named(label, `${label}: show ${ids.map(columnWord).join(", ")}`), type: "button", class: "btn small soft kanban-preset", "data-preset": id,
-      "aria-pressed": String(preset === id), on: {click: () => write(ids, `Columns: ${label}`)}}, label));
-    const tick = (id) => (event) => {
-      const next = event.target.checked ? [...pick.columns, id] : pick.columns.filter((column) => column !== id);
-      if (!next.length) {
-        event.target.checked = true;
-        return;
-      }
-      write(Kanban.shownColumns(next), `Columns: ${next.length} shown`);
-    };
-    const boxes = Kanban.FLOW.map(([id, label]) => h("label", {class: "check", "data-column": id},
-      h("input", {type: "checkbox", value: id, "data-pick": `column:${id}`, checked: pick.columns.includes(id), on: {change: tick(id)}}), label));
-    const hint = `Columns: ${pick.columns.length} of ${Kanban.FLOW.length} shown${preset ? `, preset ${columnPreset(preset)}` : ""}; kept in the hub settings with the passkey`;
-    return h("details", {class: "menu kanban-columns", id: "kanban-columns"}, h("summary", keyAttrs("kanban-columns", named("Columns", hint)), icon("bi-layout-three-columns"), h("span", {class: "tool-word"}, "Columns"), counter(pick.columns.length), caret()),
-      h("div", {class: "menu-box"}, h("div", {class: "actions", role: "group", "aria-label": "Presets"}, presets), h("div", {class: "kanban-column-picks", role: "group", "aria-label": "Shown columns"}, boxes)));
-  }
-
-  const columnPreset = (id) => Kanban.PRESETS.find(([key]) => key === id)[1];
-
   function lanesPicker(pick) {
     const change = (event) => saveBoard({columns: pick.columns, lanes: event.target.value}, `Lanes: ${Kanban.LANE_MODES.find(([id]) => id === event.target.value)[1]}`);
     return h("label", {class: "kanban-lanes-pick"}, h("span", {class: "tool-word"}, "Lanes"),
       h("select", {class: "field", id: "kanban-lanes", ...keyAttrs("kanban-lanes", named("Lanes", "Lanes: Priority, Repository, Account, Type or None; kept in the hub settings with the passkey")), on: {change}},
         Kanban.LANE_MODES.map(([id, label]) => h("option", {value: id, selected: id === pick.lanes}, label))));
-  }
-
-  /**
-   * @returns {Object} the board's hidden eye (221), made once: its count is the cards in hidden columns, a click on the
-   * eye shows every column in this browser until the next Columns pick, a click on the count (Shift+C) shows only the
-   * hidden columns or every picked one again.
-   */
-  function boardEye() {
-    if (!kanban.eye) {
-      const reveal = () => {
-        kanban.reveal = true;
-        kanban.hiddenOnly = false;
-        redrawTasks();
-      };
-      const only = (on) => {
-        kanban.hiddenOnly = on;
-        redrawTasks();
-      };
-      kanban.eye = hiddenEye("tasks", {reveal, only}, {id: "kanban-hidden", "data-shortcut": keyAttrs("kanban-hidden", {})["data-shortcut"]});
-    }
-    return kanban.eye;
   }
 
   function onlyChip() {
@@ -108,14 +62,11 @@
 
   /**
    * @param {Object} pick boardPick().
-   * @param {HTMLElement|null} eye the root of boardEye() where the board is no Tasks screen, such as a Home tile; null
-   * on the Tasks screen, whose header shows it.
-   * @returns {HTMLElement} the board head: the Board switcher (146), the Columns menu, the Lanes picker, the
-   * OpenProject menu (145), the eye and the column a matrix cell picked; the ticks per board and Show members live in
-   * the board's funnel.
+   * @returns {HTMLElement} what the board shows: the Board switcher (146), the Lanes picker and the OpenProject menu
+   * (145); the ticks per board and Show members live in the board's funnel.
    */
-  function boardViewBar(pick, eye) {
-    return h("div", {class: "kanban-view", role: "toolbar", "aria-label": "Board view"}, boardSwitch(), columnsMenu(pick), lanesPicker(pick), openprojectMenu(), eye, onlyChip());
+  function boardViewBar(pick) {
+    return h("div", {class: "kanban-view", role: "toolbar", "aria-label": "Board view"}, boardSwitch(), lanesPicker(pick), openprojectMenu());
   }
 
   /**
@@ -124,28 +75,17 @@
    * @param {string} column its FLOW column.
    * @returns {HTMLElement} its board card: id, kind, draft and checks, the title and the author, shown as the confirmed
    * person holding that login (githubAuthor(), data-person its node id) or else the login (148); a click or Enter
-   * opens it in the task popup (151), a drag onto another column writes the mapped status (152).
+   * opens it in its place, Edit in the task popup (151), a drag onto another column writes the mapped status (152).
    */
   function githubBoardCard(row, lane, column) {
     const author = githubAuthor(row.worker);
     const person = githubPerson(row.worker);
     const [kindName, kindTone] = GitHubInbox.KINDS[row.kind] || [row.kind, "neutral"];
     const checks = Object.hasOwn(GitHubInbox.CHECKS, row.checks) ? GitHubInbox.CHECKS[row.checks] : null;
-    const look = KANBAN_STATES.find((entry) => entry.key === (BOARD_TONES[column] || "queued"));
-    const open = () => srcSelect(row, () => [...document.querySelectorAll("#main .gh-board-card")].find((node) => node.dataset.github === row.task) || null);
-    const keys = (event) => {
-      if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
-        event.preventDefault();
-        open();
-      }
-    };
-    return stateTint(h("li", {class: "task-card kanban-card gh-board-card", "data-github": row.task, draggable: "true", "data-kind": row.kind, "data-lane": lane, "data-column": column,
-      "data-card-state": look.key, tabindex: 0, title: revealed(`${row.task}: ${columnWord(column)}; opens in the popup, drags to another column`), on: {click: open, keydown: keys, dragstart: srcDrag(row), dragend: () => {
-        kanban.dragging = null;
-      }}},
-    h("div", {class: "head-row"}, h("code", {class: "task-id"}, revealed(row.task)), pill(kindName, kindTone), row.draft ? pill("draft", "neutral") : null, checks ? pill(checks[0], checks[1]) : null),
-    h("span", {class: "kanban-title", "data-full": revealed(row.title)}, revealed(row.title)),
-    h("span", {class: "muted gh-author", "data-person": person ? person.id : null, "data-tip": revealed(author)}, revealed(author))), look);
+    const card = () => [...document.querySelectorAll("#main .gh-board-card")].find((node) => node.dataset.github === row.task) || null;
+    const links = [cardLink(row.url, "Open on GitHub", "bi-github"), cardButton("Edit", "bi-pencil", `Edit ${row.task} in the popup`, () => srcSelect(row, card))];
+    return plainCard(row, [lane, column], {look: BOARD_TONES[column] || "queued", name: "gh-board-card", on: sourceDrag(row), attrs: {"data-github": row.task, draggable: "true", "data-kind": row.kind}, head: [pill(kindName, kindTone), row.draft ? pill("draft", "neutral") : null, checks ? pill(checks[0], checks[1]) : null],
+      more: [cardFacts({...row, worker: author}, links), h("span", {class: "muted gh-author", "data-person": person ? person.id : null, "data-tip": revealed(author)}, revealed(author))]});
   }
 
   /**
@@ -266,7 +206,6 @@
    */
   function openMatrixCell(repo, column) {
     kanban.only = column;
-    kanban.reveal = false;
     if (repo) {
       adoptTaskQuery(TaskQuery.withValues(taskView.q, "repo", [repo]));
     }

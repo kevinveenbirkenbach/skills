@@ -46,7 +46,8 @@ class AgentStarting:
             (task row, prompt, item, why it may not start or None): the
             register's row of the task in the hub's tree, the prompt
             agentstart.prompt_of() builds from it and the note, its
-            start_item() and agentstart.item_problem() of that item now.
+            start_item() and agentstart.item_problem() of that item now, else
+            laptop_hold() of the task.
 
         Raises:
             Missing for a task the register does not hold; ToolError for a
@@ -67,7 +68,7 @@ class AgentStarting:
         except ValueError as error:
             raise ToolError(str(error)) from None
         item = agentstart.start_item(row, prompt, agentstart.RUNTIMES[0])
-        return row, prompt, item, agentstart.item_problem(item, row, prompt, len(self.hub_agents()))
+        return row, prompt, item, agentstart.item_problem(item, row, prompt, len(self.hub_agents())) or self.laptop_hold(stored)
 
     def running_view(self) -> dict | None:
         found = self.hub_agents()

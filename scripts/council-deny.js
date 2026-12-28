@@ -4,7 +4,7 @@
 const fs = require("fs");
 const path = require("path");
 
-const COUNCIL_DENY = ["Edit(~/.claude/agents-council/**)", "Edit(~/.local/state/agents-council/**)"];
+const COUNCIL_DENY = ["Edit(~/.claude/agents-council/**)", "Edit(~/.local/state/agents-council/**)", "Edit(~/.local/state/kvb-orchestrator/**)"];
 
 function withCouncilDeny(data) {
   data.permissions = data.permissions || {};
@@ -71,7 +71,7 @@ function main(settingsPath) {
     return 2;
   }
   const code = edit(settingsPath, withCouncilDeny);
-  if (code === 0) console.log(`skills: Edit and Write on ${COUNCIL_DENY.length} council paths denied in ${settingsPath}`);
+  if (code === 0) console.log(`skills: Edit and Write on ${COUNCIL_DENY.length} paths of the council and the hub denied in ${settingsPath}`);
   return code;
 }
 

@@ -107,7 +107,7 @@
   }
 
   /**
-   * @returns {Object[]} the board's rows besides the agent tasks (146): GitHub, work packages and their collector
+   * @returns {Object[]} the board's rows besides the agent tasks (146): remote agents, GitHub, work packages and their collector
    * cards, Gantt versions and artifacts, each through the Tasks filter, the switcher and the ticks; keeps the
    * switcher's choices with their counts for the menus. Reads the artifact tree once when the page has none.
    */
@@ -116,14 +116,27 @@
     if (!tree.data && !tree.busy) {
       fetchTree().then(redrawTasks);
     }
-    const groups = {github: boardGithub(), openproject: shownSource(op.rows), gantt: shownSource(op.versions), artifact: shownSource(BoardSources.artifactRows(tree.data))};
+    const remote = shownSource(boardRemote());
+    const groups = {remote, github: boardGithub(), openproject: shownSource(op.rows), gantt: shownSource(op.versions), artifact: shownSource(BoardSources.artifactRows(tree.data))};
     const agents = state.tasks.filter(Kanban.onBoard);
-    const every = [...agents, ...groups.github, ...groups.openproject, ...groups.gantt, ...groups.artifact];
+    const every = [...agents, ...remote, ...groups.github, ...groups.openproject, ...groups.gantt, ...groups.artifact];
     opView.choices = BoardSources.choices(every, opView.data ? opView.data.discovered : null).map((choice) => ({...choice, count: every.filter((row) => choice.id === BoardSources.MERGED || BoardSources.boardsOf(row).includes(choice.id)).length}));
     const saved = ViewStore.get(BOARD_CHOICE);
     opView.view = opView.choices.some((choice) => choice.id === saved) ? saved : BoardSources.MERGED;
     const {out, members} = boardFunnel();
     return BoardSources.merge(groups, {view: opView.view, out, members});
+  }
+
+  /**
+   * @returns {Object[]} a card per remote agent of the list the host's GitHub timer wrote (464); asks the hub for it anew
+   * once it is CLOUD_POLL seconds old, and draws again for a newer one only.
+   */
+  function boardRemote() {
+    if (nowSeconds() - cloudBoard.at >= CLOUD_POLL) {
+      const before = cloudBoard.data.t;
+      fetchCloudAgents().then(() => cloudBoard.data.t !== before && boardHost().redraw());
+    }
+    return BoardRules.remoteCards(cloudBoard.data, state.tasks);
   }
 
   /**
@@ -158,31 +171,20 @@
    * @param {string} lane its lane id.
    * @param {string} column its FLOW column.
    * @returns {HTMLElement} its board card: id, source, status and the title; a collector lists its members as chips
-   * with their own state. A click or Enter opens a work package or collector in the task popup (151), a Gantt
-   * version or artifact at its source; a drag of a work package or collector writes the mapped status (152).
+   * with their own state. A click or Enter opens it in its place, Edit a work package or collector in the task popup
+   * (151); a drag of a work package or collector writes the mapped status (152).
    */
   function sourceCard(row, lane, column) {
     const source = Kanban.sourceOf(row);
     const sourceName = (BoardSources.SOURCES.find(([id]) => id === source) || [source, source])[1];
-    const look = KANBAN_STATES.find((entry) => entry.key === (BOARD_TONES[column] || "queued"));
     const editable = Boolean(SourceEdit.sourceOf(row));
-    const open = () => (editable ? srcSelect(row, () => [...document.querySelectorAll("#main .source-card")].find((node) => node.dataset.sourceTask === row.task) || null) : row.url && window.open(row.url, "_blank", "noopener,noreferrer"));
-    const keys = (event) => {
-      if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
-        event.preventDefault();
-        open();
-      }
-    };
+    const card = () => [...document.querySelectorAll("#main .source-card")].find((node) => node.dataset.sourceTask === row.task) || null;
+    const links = [cardLink(row.url, `Open ${sourceName}`, "bi-box-arrow-up-right"), editable ? cardButton("Edit", "bi-pencil", `Edit ${row.task} in the popup`, () => srcSelect(row, card)) : null];
     const members = row.collector ? h("ul", {class: "collector-members", "aria-label": revealed(`Linked to ${row.task}`)}, row.members.map(memberChip)) : null;
-    return stateTint(h("li", {class: `task-card kanban-card source-card${row.collector ? " collector-card" : ""}`, "data-source": source, "data-source-task": row.task, "data-kind": row.kind, "data-lane": lane, "data-column": column,
-      "data-collector": row.collector ? String(row.members.length) : null, "data-card-state": look.key, tabindex: 0, draggable: editable ? "true" : null,
-      title: revealed(`${row.task}: ${columnWord(column)}${editable ? "; opens in the popup, drags to another column" : row.url ? "; opens at its source" : ""}`), on: {click: open, keydown: keys, dragstart: editable ? srcDrag(row) : null, dragend: () => {
-        kanban.dragging = null;
-      }}},
-    h("div", {class: "head-row"}, h("code", {class: "task-id"}, revealed(row.task)), pill(sourceName, SOURCE_TONES[source] || "neutral"), row.status && source !== "artifact" ? pill(revealed(row.status), "neutral") : null,
-      row.collector ? pill(`${row.members.length} linked`, "violet") : null),
-    h("span", {class: "kanban-title", "data-full": revealed(row.title)}, revealed(row.title)),
-    row.worker && row.worker !== "-" ? h("span", {class: "muted"}, revealed(row.worker)) : null, members), look);
+    return plainCard(row, [lane, column], {look: BOARD_TONES[column] || "queued", name: `source-card${row.collector ? " collector-card" : ""}`, on: editable ? sourceDrag(row) : null,
+      attrs: {"data-source": source, "data-source-task": row.task, "data-kind": row.kind, "data-collector": row.collector ? String(row.members.length) : null, draggable: editable ? "true" : null},
+      head: [pill(sourceName, SOURCE_TONES[source] || "neutral"), row.status && source !== "artifact" ? pill(revealed(row.status), "neutral") : null, row.collector ? pill(`${row.members.length} linked`, "violet") : null],
+      more: [cardFacts(row, links), members]});
   }
 
   /**
@@ -213,25 +215,24 @@
 
   /**
    * @param {Object} status a served status.
-   * @param {Object} columns the mapping in force.
+   * @param {Object} columns OpenProjectInbox.standing().
    * @returns {HTMLElement} its row of the mapping table: the status, a column picker and whether the operator edited it.
    */
   function mappingRow(status, columns) {
     const id = String(status.id);
     const edited = Object.hasOwn(opOverrides(), id);
     const change = async (event) => {
-      const next = {...opOverrides(), [id]: event.target.value};
-      if (event.target.value === OpenProjectInbox.defaultColumn(status)) {
-        delete next[id];
-      }
-      if (await saveSettings({...settings, openproject: {statuses: next}})) {
-        toast(`${status.name}: ${columnWord(event.target.value)}`, ["Kept in the hub settings for every browser."], true);
+      const statuses = OpenProjectInbox.overriding(status, event.target.value, opOverrides());
+      if (await saveSettings({...settings, openproject: {statuses}})) {
+        toast(revealed(`${status.name}: ${columnWord(event.target.value)}`), ["Kept in the hub settings for every browser."], true);
       }
       redrawTasks();
     };
+    const own = OpenProjectInbox.ownStatus(status, {});
+    const choices = [...(own ? [[own, "A column of its own"]] : []), ...Kanban.FLOW];
     return h("tr", {"data-status": id}, h("th", {scope: "row"}, revealed(status.name)),
       h("td", {}, h("select", {class: "field", "data-status-column": id, ...named(`${revealed(status.name)} column`, `${revealed(status.name)}: the board column its work packages land in`), on: {change}},
-        Kanban.FLOW.map(([column, label]) => h("option", {value: column, selected: column === columns[id]}, label)))),
+        choices.map(([column, label]) => h("option", {value: column, selected: column === columns[id]}, label)))),
       h("td", {class: "muted"}, edited ? "edited" : "generated"));
   }
 
@@ -271,7 +272,7 @@
     const errors = data ? data.sources.filter((entry) => entry.error).length + (data.error ? 1 : 0) : 0;
     const sources = data && data.sources.length ? h("ul", {class: "op-sources"}, data.sources.map((entry) => h("li", {"data-op-source": entry.id, "data-error": entry.error ? "true" : "false"},
       h("span", {}, revealed(entry.name || entry.id)), entry.error ? pill(revealed(entry.error), "bad") : pill(`${entry.count} items`, "ok")))) : h("p", {class: "muted"}, "No ticked project or board yet.");
-    const columns = data ? OpenProjectInbox.mapping(data.statuses, opOverrides()) : {};
+    const columns = data ? OpenProjectInbox.standing(data.statuses, opOverrides()) : {};
     const table = data && data.statuses.length ? h("table", {class: "matrix op-mapping", "aria-label": "Status to board column"}, h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Status"), h("th", {scope: "col"}, "Column"), h("th", {scope: "col"}, "Mapping"))),
       h("tbody", {}, data.statuses.map((status) => mappingRow(status, columns)))) : null;
     const store = host ? h("div", {class: "op-store"}, h("p", {class: "muted"}, "The API token lives in your keyring only; store it once on the host:"), commandChip(host.store), copyButton(host.store)) : null;

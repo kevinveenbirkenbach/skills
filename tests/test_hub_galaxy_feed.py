@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import hashlib
 import json
+import shutil
 import socket
 import time
 from pathlib import Path
@@ -35,7 +36,6 @@ WALLS = "# 101 - Walls\n\n## Acceptance Criteria\n\n- [ ] one\n- [x] two\n- [ ] 
 DOORS = "# 102 - Doors\n\n## Acceptance Criteria\n\n- [ ] one\n- [ ] two\n"
 ROOF = "# 103 - Roof\n\n## Acceptance Criteria\n\n- [x] one\n"
 TAGS = 5
-SURFACE_SECONDS = 0.5
 LOOPBACK = "127.0.0.1"
 
 
@@ -181,24 +181,18 @@ class TestGalaxyFeed(GalaxyHubCase):
         cases = {f"planet={quote('github.com/alpha/nine')}": 404, f"planet={quote(ONE + '/extra')}": 400, f"moon={quote(ONE + '@gone')}": 404, f"moon={quote(ONE)}": 400, "": 400}
         self.assertEqual({query: self.get(f"{world.SURFACE_ROUTE}?{query}")[0] for query in cases}, cases)
 
-    def test_the_surface_of_the_real_skills_checkout_answers_within_half_a_second_once_its_facts_are_posted(self):
-        head = run_git(hub_support.REPO_ROOT, ["rev-parse", "HEAD"], int(time.time()))
-        name = "/".join(hub_support.REPO_ROOT.parts[-3:])
-        repos = [entry(hub_support.REPO_ROOT, [hub_support.scan_item("main", str(hub_support.REPO_ROOT), "unmerged", head)])]
-        self.tree_file.write_text(json.dumps({"generated_at": hub_support.iso(time.time()), "delete_ready": False, "delete_reason": "", "repos": repos}), encoding="utf-8")
-        started = time.perf_counter()
-        self.assertEqual(self.posted(), [name])
-        client = time.perf_counter() - started
-        timings = []
-        for _ in range(2):
-            started = time.perf_counter()
-            status, _, body = self.get(f"{world.SURFACE_ROUTE}?planet={quote(name)}")
-            timings.append(time.perf_counter() - started)
-        found = json.loads(body)
-        print(f"galaxy facts of {name}: client {client * 1000:.0f} ms; surface cold {timings[0] * 1000:.0f} ms, warm {timings[1] * 1000:.0f} ms, {len(body)} bytes, {len(found['requirements'])} requirements, {len(found['sites'])} sites")
-        self.assertEqual(status, 200, body[:300])
-        self.assertTrue(found["checkout"])
-        self.assertLess(timings[1], SURFACE_SECONDS, timings)
+    def surface(self) -> dict:
+        found = self.read(f"{world.SURFACE_ROUTE}?planet={quote(ONE)}")
+        return {name: value for name, value in found.items() if name != "read_at"}
+
+    def test_the_surface_answers_from_the_posted_facts_alone_once_the_checkout_is_gone(self):
+        one, worktree = self.world()
+        self.assertIn(ONE, self.posted())
+        first = self.surface()
+        self.assertEqual((first["checkout"], len(first["requirements"]), len(first["tags"])), (True, 3, TAGS))
+        for place in (one, worktree):
+            shutil.rmtree(place)
+        self.assertEqual(self.surface(), first)
 
 
 if __name__ == "__main__":

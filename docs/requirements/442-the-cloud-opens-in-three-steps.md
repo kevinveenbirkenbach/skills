@@ -72,7 +72,8 @@ flowchart TD
 ### The door
 
 - [x] While the step is one, `cloud_round.py` refuses a second agent and names
-      the step; with five it refuses the sixth; with all it refuses none.
+      the step; with five it refuses the sixth; with all it refuses the 26th, since
+      [480](480-the-board-steers-all-work.md) allows 25 at once.
 - [ ] Only a signed act of the operator changes the step.
 - [x] The page of 438 shows the current step.
 

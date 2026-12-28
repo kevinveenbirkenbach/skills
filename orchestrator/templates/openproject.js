@@ -2,6 +2,7 @@ const OpenProjectInbox = (() => {
   "use strict";
   const {FLOW} = typeof Kanban === "object" ? Kanban : require("./kanban.js");
   const COLUMNS = FLOW.map(([id]) => id);
+  const PLACES = ["waits", "laptop", "remote"];
   const PREFIX = "op.";
   const SLUG = 40;
   const DAY = 86400;
@@ -30,6 +31,17 @@ const OpenProjectInbox = (() => {
   }
 
   /**
+   * @param {Object} status a served status {id, name, closed, default}.
+   * @param {Object} overrides the openproject.statuses of the hub settings: status id to column.
+   * @returns {string} its name when no column stands for it, so that it becomes a column of its own (480), else "", also
+   * for the name of a column whose cards a program works on. The hub counts by the same rule (package_column()).
+   */
+  function ownStatus(status, overrides) {
+    const told = PLACES.includes(status.name) || COLUMNS.includes((overrides || {})[String(status.id)]) || status.closed || status.default || WORDS.some(([pattern]) => pattern.test(String(status.name || "")));
+    return told ? "" : String(status.name || "");
+  }
+
+  /**
    * @param {Object[]} statuses the served statuses.
    * @param {Object} overrides the openproject.statuses of the hub settings: status id to column.
    * @returns {Object} status id (a string) to its board column: the operator's override where it names a known column,
@@ -41,6 +53,28 @@ const OpenProjectInbox = (() => {
       const id = String(status.id);
       return [id, COLUMNS.includes(own[id]) ? own[id] : defaultColumn(status)];
     }));
+  }
+
+  /**
+   * @param {Object[]} statuses the served statuses.
+   * @param {Object} overrides the openproject.statuses of the hub settings: status id to column.
+   * @returns {Object} status id (a string) to the column its cards stand in: ownStatus(), else mapping().
+   */
+  function standing(statuses, overrides) {
+    const own = Object.fromEntries(statuses.map((status) => [String(status.id), ownStatus(status, overrides)]).filter(([, name]) => name));
+    return {...mapping(statuses, overrides), ...own};
+  }
+
+  /**
+   * @param {Object} status a served status.
+   * @param {string} column the column the operator picks for it.
+   * @param {Object} overrides the openproject.statuses of the hub settings: status id to column.
+   * @returns {Object} the overrides to save: without the status where column is the one it has by itself.
+   */
+  function overriding(status, column, overrides) {
+    const id = String(status.id);
+    const others = Object.fromEntries(Object.entries(overrides).filter(([key]) => key !== id));
+    return column === standing([status], {})[id] ? others : {...others, [id]: column};
   }
 
   /**
@@ -143,21 +177,22 @@ const OpenProjectInbox = (() => {
    * @param {Object|null} view the /api/openproject answer; null before the first.
    * @param {Object} overrides the openproject.statuses of the hub settings.
    * @param {number} now epoch seconds.
-   * @returns {Object} {rows, versions, columns}: rowOf() of every work package, versionRow() of every version with the
-   * project names filled in, and the status mapping used.
+   * @returns {Object} {rows, versions, columns, statuses}: rowOf() of every work package with own_status, versionRow() of
+   * every version with the project names filled in, the status mapping used, and the ownStatus() names in their order.
    */
   function rowsOf(view, overrides, now) {
     if (!view) {
-      return {rows: [], versions: [], columns: {}};
+      return {rows: [], versions: [], columns: {}, statuses: []};
     }
     const columns = mapping(view.statuses, overrides);
+    const own = new Map((Array.isArray(view.statuses) ? view.statuses : []).map((status) => [String(status.id), ownStatus(status, overrides)]).filter(([, name]) => name));
     const names = new Map(((view.discovered || {}).projects || []).map((project) => [project.id, project.name]));
-    const rows = (Array.isArray(view.work_packages) ? view.work_packages : []).filter((wp) => wp && Number.isInteger(wp.id)).map((wp) => rowOf(wp, columns));
+    const rows = (Array.isArray(view.work_packages) ? view.work_packages : []).filter((wp) => wp && Number.isInteger(wp.id)).map((wp) => rowOf(wp, columns)).map((row) => ({...row, own_status: own.get(String(row.status_id)) || ""}));
     const versions = (Array.isArray(view.versions) ? view.versions : []).filter((entry) => entry && Number.isInteger(entry.id)).map((entry) => {
       const row = versionRow(entry, now);
       return {...row, repo: names.get(entry.project) || "", project: {id: entry.project, name: names.get(entry.project) || ""}};
     });
-    return {rows, versions, columns};
+    return {rows, versions, columns, statuses: [...own.values()]};
   }
 
   /**
@@ -201,7 +236,7 @@ const OpenProjectInbox = (() => {
     return ["python3", host.script, "pick", "--file", host.file, "--url", url, ...(projects.length ? ["--projects", ...projects] : []), ...(boards.length ? ["--boards", ...boards] : [])].join(" ");
   }
 
-  return {PREFIX, pickCommand, defaultColumn, mapping, dayEpoch, slug, filterKeys, rowOf, versionRow, rowsOf, valueCounts, ganttBars};
+  return {PREFIX, pickCommand, defaultColumn, ownStatus, mapping, standing, overriding, dayEpoch, slug, filterKeys, rowOf, versionRow, rowsOf, valueCounts, ganttBars};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = OpenProjectInbox;

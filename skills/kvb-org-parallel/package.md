@@ -56,6 +56,9 @@ python3 <this skill>/scripts/package_norm.py seal package --order order.json
 - `claims:` a line of a requirement speaks of a decision of the operator
   without its number, or a criterion has other words. Name where the decision
   stands. An answer of a line is the word of an agent, never such a decision.
+- Hand in the first version within 20 minutes, `HANDOVER.md` with your plan is
+  enough: a start without a sign of life shows as silent, and the operator may
+  withdraw it and give the task to another session.
 - Each version is the whole package; leave no file of an older one in it.
 - Set `private` to true once there is a `PRIVATE.md`. Where others can read the
   store, seal once with it in the folder, which looks for its places in the

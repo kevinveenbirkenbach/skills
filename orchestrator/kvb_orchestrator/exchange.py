@@ -71,10 +71,13 @@ class Exchange(BaseHTTPRequestHandler):
             self.send_header(timing.HEADER, self.phases.header())
         super().end_headers()
 
-    def send(self, status: HTTPStatus, content_type: str, body: bytes, headers: dict[str, str]) -> None:
+    def dropped(self) -> None:
         if self.mutating:
             self.mutating = False
             self.server.hub.live_state.invalidate()
+
+    def send(self, status: HTTPStatus, content_type: str, body: bytes, headers: dict[str, str]) -> None:
+        self.dropped()
         self.send_response(status)
         common = {
             "Content-Type": content_type,

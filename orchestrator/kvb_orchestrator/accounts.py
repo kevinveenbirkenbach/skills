@@ -10,6 +10,7 @@ from pathlib import Path
 from .calibration import CALIBRATION, Calibrations, estimate, last_reset, valid_share
 from .errors import Missing, ToolError
 from .fields import FIELDS, decode, visible
+from .frozen import frozen
 from .ledger import Ledger
 from .records import read_json, read_jsonl, write_atomic
 from .resources import HOUR, RESOURCES, TOKENS, rows_between
@@ -162,7 +163,7 @@ class AccountLedger(Ledger):
     def __init__(self, file: Path) -> None:
         super().__init__(file)
         self.items = {
-            item_id: {name: value for name, value in record.items() if name not in RETIRED}
+            item_id: frozen({name: value for name, value in record.items() if name not in RETIRED})
             for item_id, record in self.items.items()
         }
 

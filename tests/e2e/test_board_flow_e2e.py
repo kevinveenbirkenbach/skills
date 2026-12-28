@@ -19,7 +19,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-boar
 NOW = "2026-11-29T10:00:00Z"
 ROWS = {"work/alpha": {"roles": {"Main": "RA"}, "status": "running", "title": "agent work", "worker": "Main"}}
 REPO = "o/r"
-NO_DRAFT = ["open", "review", "changes", "queued", "running", "ready", "done"]
+SHOWN = ["waits", "laptop", "remote", "running", "draft", "review", "changes", "done"]
 
 
 def item(kind: str, number: int, fields: dict) -> dict:
@@ -54,59 +54,25 @@ PROBE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   const columns = () => all("#main .kanban-head .task-column").map((node) => node.dataset.column);
-  const preset = async (id, shown) => {
-    document.querySelector("#kanban-columns > summary").click();
-    await sleep(150);
-    document.querySelector(`#kanban-columns [data-preset="${id}"]`).click();
-    return until(() => columns().join() === shown, 15000);
-  };
   const lanesTo = async (mode) => {
     const pick = document.getElementById("kanban-lanes");
     pick.value = mode;
     pick.dispatchEvent(new Event("change", {bubbles: true}));
     return until(() => board() && board().dataset.lanes === mode, 15000);
   };
-  const every = "waits,open,draft,review,changes,queued,running,ready,done";
-  if (columns().join() !== every) {
-    await preset("all", every);
-  }
-  if (board().dataset.lanes !== "priority") {
-    await lanesTo("priority");
-  }
   const seen = Object.assign({}, ...(await boardPages(() => Object.fromEntries([...all("#main .kanban-card[data-github]").map((node) => [node.dataset.github, node.dataset.column]),
     ...all('#main .kanban-card[data-task="work/alpha"]').map((node) => ["work/alpha", node.dataset.column])]))));
   const placed = {draft: seen["o/r#1"] || "", changes: seen["o/r#2"] || "", merged: seen["o/r#3"] || "", issue: seen["o/r#5"] || "", task: seen["work/alpha"]};
   const lanesShown = async () => [...new Set((await boardPages(() => all("#main .kanban-lane").map((lane) => lane.dataset.lane))).flat())];
-  await preset("prs", "waits,draft,review,changes,queued,ready,done");
-  const prs = columns();
-  await preset("all", every);
-  document.querySelector("#kanban-columns > summary").click();
-  await sleep(150);
-  document.querySelector('#kanban-columns input[data-pick="column:draft"]').click();
-  const count = () => document.querySelector('#page-hidden .hidden-eye[data-page="tasks"] #kanban-hidden');
-  const drafted = () => Boolean(document.querySelector('#main .kanban-card[data-github="o/r#1"]'));
-  const draftedPaged = async () => (await boardPages(drafted)).some(Boolean);
-  await until(() => count() && !count().hidden, 15000);
-  const hidden = text(count());
-  const drawnBefore = await draftedPaged();
-  count().click();
-  await until(() => columns().join() === "draft", 4000);
-  const only = {columns: columns(), pressed: count().getAttribute("aria-pressed"), drawn: await draftedPaged()};
-  count().click();
-  await until(() => columns().join() !== "draft", 4000);
-  const back = {drawn: await draftedPaged(), pressed: count().getAttribute("aria-pressed")};
-  document.querySelector('#page-hidden .hidden-eye[data-page="tasks"] .hidden-eye-reset').click();
-  await untilAsync(draftedPaged, 4000);
-  const drawnAfter = await draftedPaged();
-  const eyeAfter = document.querySelector('#page-hidden .hidden-eye[data-page="tasks"]').dataset.state;
+  const shown = columns();
   await lanesTo("repo");
   const repoLanes = await lanesShown();
   await lanesTo("none");
   const oneLane = (await lanesShown()).length;
-  return {placed, prs, hidden, drawnBefore, only, back, drawnAfter, eyeAfter, repoLanes, oneLane, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {placed, shown, repoLanes, oneLane, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 RELOADED = """(async () => {@HELPERS@
-  if (!(await until(() => document.querySelector("#main .kanban-head"), 8000))) {
+  if (!(await untilPaged(() => document.querySelector("#main .gh-board-card"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
   return {columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), lanes: document.querySelector("#main .kanban").dataset.lanes};
@@ -162,7 +128,7 @@ class TestBoardFlow(HubCase):
             steps.append({"width": width, "height": height, "url": f"{local}?{width}-views#tasks/list", "wait": 1500, "probe": probe(VIEWS), "shot": str(OUT / f"chromium-{width}-views.png")})
         return steps
 
-    def test_presets_a_hidden_column_lanes_and_views_show_tasks_prs_and_issues_at_three_widths(self):
+    def test_columns_lanes_and_views_show_tasks_prs_and_issues_at_three_widths(self):
         data = self.drive(self.steps(), self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-board-flow.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -171,25 +137,21 @@ class TestBoardFlow(HubCase):
             board, reloaded, views = next(results), next(results), next(results)
             with self.subTest(width=width):
                 self.assertNotIn("error", board, board)
-                self.assertEqual(board["placed"], {"draft": "draft", "changes": "changes", "merged": "done", "issue": "running", "task": "running"})
-                self.assertEqual(board["prs"], ["waits", "draft", "review", "changes", "queued", "ready", "done"])
-                self.assertEqual(board["hidden"], "1")
-                self.assertEqual(board["only"], {"columns": ["draft"], "pressed": "true", "drawn": True})
-                self.assertEqual(board["back"], {"drawn": False, "pressed": "false"})
-                self.assertEqual((board["drawnBefore"], board["drawnAfter"], board["eyeAfter"]), (False, True, "none"))
+                self.assertEqual(board["placed"], {"draft": "draft", "changes": "changes", "merged": "done", "issue": "running", "task": "laptop"})
+                self.assertEqual(board["shown"], SHOWN)
                 self.assertEqual(board["repoLanes"], [REPO, "-"])
                 self.assertEqual(board["oneLane"], 1)
                 self.assertFalse(board["wide"], board)
-                self.assertEqual(reloaded, {"columns": ["waits", *NO_DRAFT], "lanes": "none"})
+                self.assertEqual(reloaded, {"columns": SHOWN, "lanes": "none"})
                 self.assertNotIn("error", views, views)
                 self.assertEqual(views["ages"], ["o/r#5", "o/r#4", "o/r#3", "o/r#2", "o/r#1"])
                 self.assertIn(["o/r#1", "draft"], views["bars"])
                 self.assertIn(["o/r#4", "o/r#5", "closes"], views["edges"])
                 self.assertEqual(views["count"], "1")
                 self.assertIn("repo:o/r", views["filtered"]["hash"])
-                self.assertEqual((views["filtered"]["columns"], views["filtered"]["cards"]), (["review"], ["o/r#4"]))
+                self.assertEqual((views["filtered"]["columns"], views["filtered"]["cards"]), (["waits", "laptop", "remote", "review", "done"], ["o/r#4"]))
                 self.assertFalse(views["wide"], views)
-        self.assertEqual(self.snapshot()["settings"]["board"], {"columns": NO_DRAFT, "lanes": "none"})
+        self.assertEqual(self.snapshot()["settings"]["board"]["lanes"], "none")
 
 
 if __name__ == "__main__":

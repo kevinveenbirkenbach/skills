@@ -20,7 +20,7 @@ HOOK = DREAM / "hooks" / "reminder.sh"
 NOTIFY = DREAM / "hooks" / "notify.sh"
 PATCHER = REPO_ROOT / "scripts" / "enable-plugins.js"
 COUNCIL_DENY = REPO_ROOT / "scripts" / "council-deny.js"
-DENIED = ["Edit(~/.claude/agents-council/**)", "Edit(~/.local/state/agents-council/**)"]
+DENIED = ["Edit(~/.claude/agents-council/**)", "Edit(~/.local/state/agents-council/**)", "Edit(~/.local/state/kvb-orchestrator/**)"]
 PRE_BASH = 'kvb-org-organize/scripts/hooks.py" pre-bash'
 
 

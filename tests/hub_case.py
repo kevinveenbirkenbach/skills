@@ -88,24 +88,7 @@ class HubCase(unittest.TestCase):
         self.engines = write_engines(base)
         httpd = server.HubServer(("127.0.0.1", 0), server.Handler)
         self.port = httpd.server_address[1]
-        httpd.hub = server.open_hub(
-            council=self.council,
-            pages=self.pages,
-            public_port=self.port,
-            state=self.state,
-            host_state=HOST_STATE,
-            transcripts=self.projects,
-            scripts=self.scripts,
-            templates=HUB / "templates",
-            places=server.Places(tree_file=self.tree_file, timers=self.timers, vendor=HUB / "vendor", cleanup=self.cleanup, offices=self.offices, kept=self.kept),
-            model=server.Model(url="", model="", key=""),
-            engines=self.engines,
-            approvers=self.approvers,
-            redirects=self.redirects(),
-            live_ttl=self.live_ttl(),
-        )
-        httpd.hub.host_desk.started -= hostkey.WINDOW + 1
-        httpd.hub.caller_desk.started -= hostkey.WINDOW + 1
+        httpd.hub = self.new_hub()
         self.mcp_signers: dict[str, object] = {}
         self.httpd = httpd
         self.origin = signing.origin_of(self.port)
@@ -116,6 +99,19 @@ class HubCase(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         self.addCleanup(self.stop_batches)
         self.host = f"127.0.0.1:{self.port}"
+
+    def new_hub(self) -> object:
+        hub = server.open_hub(
+            council=self.council, pages=self.pages, public_port=self.port, state=self.state, host_state=HOST_STATE, transcripts=self.projects, scripts=self.scripts,
+            places=server.Places(tree_file=self.tree_file, timers=self.timers, vendor=HUB / "vendor", cleanup=self.cleanup, offices=self.offices, kept=self.kept),
+            model=server.Model(url="", model="", key=""), templates=HUB / "templates", engines=self.engines, approvers=self.approvers, redirects=self.redirects(), live_ttl=self.live_ttl(),
+        )
+        hub.host_desk.started -= hostkey.WINDOW + 1
+        hub.caller_desk.started -= hostkey.WINDOW + 1
+        return hub
+
+    def reopen(self) -> None:
+        self.httpd.hub, self.mcp_signers = self.new_hub(), {}
 
     def stop_batches(self) -> None:
         pending = self.httpd.hub.batches
@@ -517,6 +513,10 @@ class HubCase(unittest.TestCase):
         if path in (SETTINGS_ROUTE, SETTINGS_SIGN_ROUTE) and isinstance(payload, dict) and "base" not in payload:
             payload = {**payload, "base": self.httpd.hub.settings.get()}
         return self.call("POST", path, json.dumps(payload).encode(), {**headers, "Content-Type": "application/json"})
+
+    def route(self, path: str, payload: dict) -> tuple[int, dict]:
+        status, _, body = self.post_json(path, payload, self.guard(self.host))
+        return status, json.loads(body) if body.startswith(b"{") else {"text": body.decode()}
 
     def local(self) -> dict[str, str]:
         return {"Host": self.host, "X-Kvb-Orchestrator": "1"}

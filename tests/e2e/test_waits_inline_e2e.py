@@ -75,9 +75,8 @@ BOARD = """(async () => {@HELPERS@@READ@
   }
   const first = [...new Set((await boardPages(() => all("#main .kanban-cell[data-column=\\"waits\\"] .kanban-card").map((node) => node.dataset.task))).flat())].sort();
   const column = document.querySelector('#main .kanban-head .task-column[data-column="waits"]');
-  const count = column.querySelector(".count");
   await untilPaged(() => document.querySelector("#main .waits-hand"), 8000);
-  return {block: block(), heads: heads(), first, label: text(column).slice(0, count ? -text(count).length : undefined), count: text(count), wave: await waves(), wide: wide()};
+  return {block: block(), heads: heads(), first, label: text(column.querySelector(".column-name")), count: text(column.querySelector(".column-limit")), wave: await waves(), wide: wide()};
 })()"""
 
 
@@ -130,7 +129,7 @@ class TestWaitsInline(HubCase):
                 self.assertNotEqual(listed["edge"], "rgba(0, 0, 0, 0)")
                 self.assertEqual((table["hand"], table["badge"]), (True, "1"))
                 self.assertEqual(board["heads"][0], "waits")
-                self.assertEqual((board["label"], board["count"]), ("🙋 Waits on you", "2"))
+                self.assertEqual((board["label"], board["count"]), ("Waits on you", "2"))
                 self.assertEqual(board["first"], sorted([LONE, PARENT]))
                 for wave in (listed["wave"], board["wave"]):
                     if wave["calm"]:

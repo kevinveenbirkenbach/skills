@@ -61,7 +61,7 @@ KEYS = """(async () => {@HELPERS@@HOME@@TILE@
   const three = await key("+", 3);
   const kept = Math.abs(pinned().querySelector(".home-head").getBoundingClientRect().height - head) <= 0.5;
   const fits = fit();
-  const scrolls = body().scrollHeight > body().clientHeight || body().scrollWidth > body().clientWidth;
+  const holds = body().scrollHeight <= body().clientHeight && body().scrollWidth <= body().clientWidth;
   const reset = await key("0", 1);
   const floor = await key("-", 7);
   const ceiling = await key("+", 16);
@@ -70,7 +70,7 @@ KEYS = """(async () => {@HELPERS@@HOME@@TILE@
   const plain = await wheel(false, 100);
   await key("+", 2);
   const saved = await ViewStore.update("home.zoom", (zooms) => zooms);
-  return {three, kept, fits, scrolls, reset, floor, ceiling, up, plain, stored: saved ? ViewStore.get("home.zoom")["@KEY@"] : null};
+  return {three, kept, fits, holds, reset, floor, ceiling, up, plain, stored: saved ? ViewStore.get("home.zoom")["@KEY@"] : null};
 })()"""
 MENU = """(async () => {@HELPERS@@HOME@@TILE@
   await until(() => pinned() && body().dataset.zoom, 8000);
@@ -142,7 +142,7 @@ class TestWidgetZoom(base.OrchestratorE2ECase):
             _, _, keys, kept, menu, shown = (next(results) for _ in range(6))
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", keys, keys)
-                self.assertEqual((keys["three"], keys["kept"], keys["fits"], keys["scrolls"]), (130, True, True, True), keys)
+                self.assertEqual((keys["three"], keys["kept"], keys["fits"], keys["holds"]), (130, True, True, True), keys)
                 self.assertEqual((keys["reset"], keys["floor"], keys["ceiling"]), (100, 50, 200), keys)
                 self.assertEqual((keys["up"], keys["plain"]), ({"zoom": 110, "prevented": True}, {"zoom": 110, "prevented": False}), keys)
                 self.assertEqual((keys["stored"], kept["zoom"]), (130, 130), (keys, kept))
