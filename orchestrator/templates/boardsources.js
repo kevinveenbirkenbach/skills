@@ -2,7 +2,7 @@ const BoardSources = (() => {
   "use strict";
   const {FLOW, flowColumn, sourceOf} = typeof Kanban === "object" ? Kanban : require("./kanban.js");
   const FLOW_IDS = FLOW.map(([id]) => id);
-  const SOURCES = [["agent", "Agents", "bi-robot"], ["github", "GitHub", "bi-github"], ["openproject", "OpenProject", "bi-kanban"], ["gantt", "Gantt", "bi-bar-chart-steps"], ["artifact", "Artifacts", "bi-box-seam"]];
+  const SOURCES = [["agent", "Agents", "bi-robot"], ["remote", "Remote agents", "bi-cloud"], ["github", "GitHub", "bi-github"], ["openproject", "OpenProject", "bi-kanban"], ["gantt", "Gantt", "bi-bar-chart-steps"], ["artifact", "Artifacts", "bi-box-seam"]];
   const SOURCE_IDS = SOURCES.map(([id]) => id);
   const MERGED = "merged";
   const OP_REF = /\bOP#([0-9]{1,9})\b/g;
@@ -127,7 +127,16 @@ const BoardSources = (() => {
   }
 
   /**
-   * @param {Object} groups {github, openproject, gantt, artifact}: the shown rows of each source other than agent.
+   * @param {Object[]} rows the shown rows of every source.
+   * @returns {Object[]} rows without the pull requests a remote agent's card among them stands for, so no work has two cards.
+   */
+  function withoutTwins(rows) {
+    const held = new Set(rows.filter((row) => row.source === "remote" && row.pull).map((row) => row.pull.url));
+    return rows.filter((row) => row.source !== "github" || !held.has(row.url));
+  }
+
+  /**
+   * @param {Object} groups {remote, github, openproject, gantt, artifact}: the shown rows of each source other than agent.
    * @param {Object} options {view, out: Set of ticked-out boards, members: show the members on the merged board,
    * detect: link detection on}.
    * @returns {Object[]} the rows the board draws besides the agent tasks: work packages as collector cards where linked;
@@ -138,7 +147,8 @@ const BoardSources = (() => {
     const {rows, members} = collect(groups.openproject, groups.github, options.detect !== false);
     const hide = options.view === MERGED && !options.members;
     const github = hide ? groups.github.filter((row) => !members.has(row.task)) : groups.github;
-    return [...github, ...rows, ...groups.gantt, ...groups.artifact].filter((row) => inView(row, options.view, options.out));
+    const shown = [...groups.remote, ...github, ...rows, ...groups.gantt, ...groups.artifact].filter((row) => inView(row, options.view, options.out));
+    return options.view === MERGED ? withoutTwins(shown) : shown;
   }
 
   /**

@@ -22,13 +22,14 @@ DAY = 86400
 WHY = "rasci: work/a: 1 key result(s) open; mark them met or set stopped"
 STAGED = [
     ["work/c", "set work/c --status running"],
-    ["work/c", "set work/c --prio 2"],
+    ["work/c", "set work/c --prio 3"],
     ["work/c", "set work/c --after work/a"],
     ["work/b", "set work/b --drop-after work/a"],
     ["work/d", "set work/d --prio 4"],
     ["work/stale", "set work/stale --status stopped"],
 ]
-COLUMNS = ["waits", "open", "draft", "review", "changes", "queued", "running", "ready", "done"]
+COLUMNS = ["waits", "queued", "laptop", "remote", "done"]
+SIZES = ((1920, 1080), (1366, 420), (390, 844))
 WAITING = {"waits": ["operator/push"]}
 EMPTY = {column: [] for column in COLUMNS}
 BOARD_HELPERS = """
@@ -66,43 +67,10 @@ BOARD_HELPERS = """
     return check();
   };
   const eachPage = async (read) => {
-    const rewind = async (prefix) => {
-      for (let left = 30; left > 0 && boardTurn(prefix, "Previous page"); left -= 1) {
-        boardTurn(prefix, "Previous page").click();
-        await sleep(80);
-      }
-    };
-    const cellKeys = () => all('#main .leaf-pager[data-pager^="board:"]').map((node) => node.dataset.pager);
-    const cells = async () => {
-      for (const key of cellKeys().filter((key) => boardTurn(key, "Previous page"))) {
-        await rewind(key);
-      }
-      await sleep(200);
+    const pages = await boardPages(async () => {
       await drawn();
-      const reads = [read()];
-      const walk = async (key, label) => {
-        for (let left = 30; left > 0 && boardTurn(key, label); left -= 1) {
-          boardTurn(key, label).click();
-          await sleep(300);
-          await drawn();
-          reads.push(read());
-        }
-      };
-      for (const key of cellKeys()) {
-        await walk(key, "Next page");
-        await walk(key, "Previous page");
-      }
-      return reads;
-    };
-    await rewind("board-lanes:");
-    const pages = await cells();
-    for (let left = 30; left > 0 && laneTurn("Next page"); left -= 1) {
-      laneTurn("Next page").click();
-      await sleep(300);
-      pages.push(...(await cells()));
-    }
-    await rewind("board-lanes:");
-    await sleep(200);
+      return read();
+    });
     await drawn();
     return pages;
   };
@@ -136,6 +104,16 @@ BOARD_HELPERS = """
     return {hovers, dropped: Boolean(goal)};
   };
   const shownCard = (task) => untilPaged(() => card(task), 4000);
+  const menuOf = (node) => {
+    const menu = node.querySelector("details.kanban-menu");
+    menu.querySelector("summary").click();
+    return menu;
+  };
+  const follow = (node, task) => {
+    const pick = menuOf(node).querySelector('select[aria-label="Follows"]');
+    pick.value = task;
+    pick.dispatchEvent(new Event("change", {bubbles: true}));
+  };
   const edgeOf = (from, to) => all("#main .kanban-edge").find((node) => node.dataset.from === from && node.dataset.to === to) || null;
   const followEdge = async (from, to) => {
     const marker = edgeOf(from, to);
@@ -202,33 +180,40 @@ BOARD_HELPERS = """
   };
 """
 BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
-  if (!(await until(() => card("work/a") && document.querySelector("#main svg.kanban-lines :is(.kanban-arrow, .kanban-edge-line)"), 8000))) {
+  if (!(await untilPaged(() => card("work/a") && document.querySelector("#main svg.kanban-lines"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
+  const paged = Boolean(laneTurn("Next page") || laneTurn("Previous page"));
   const before = await read();
+  await shownCard("work/a");
   const edge = await followEdge("work/a", "work/p5");
-  const moved = [await drag(await shownCard("work/c"), () => cell("p2", "running"), "Previous page")];
+  const moved = [await drag(await shownCard("work/c"), () => cell("priority", "laptop"), "Previous page")];
   await shownCard("work/c");
   moved.push(await drag((await shownCard("work/a")).querySelector(".kanban-handle"), () => card("work/c"), "Next page"));
+  if (!moved[1].dropped) {
+    follow(await shownCard("work/c"), "work/a");
+    await sleep(400);
+  }
   const accepts = () => {
     const probe = new DragEvent("dragover", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()});
-    document.querySelector('#main .kanban-cell[data-column="running"]').dispatchEvent(probe);
+    document.querySelector('#main .kanban-cell[data-column="queued"]').dispatchEvent(probe);
     return probe.defaultPrevented;
   };
-  const leaving = await shownCard("work/d");
-  leaving.dispatchEvent(new DragEvent("dragstart", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
-  laneTurn("Previous page").dispatchEvent(new DragEvent("dragenter", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
-  await sleep(300);
-  const abandoned = [leaving.isConnected, accepts()];
-  document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true}));
-  abandoned.push(accepts());
+  const abandoned = [];
+  if (paged) {
+    const leaving = await shownCard("work/d");
+    leaving.dispatchEvent(new DragEvent("dragstart", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
+    laneTurn("Previous page").dispatchEvent(new DragEvent("dragenter", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
+    await sleep(300);
+    abandoned.push(leaving.isConnected, accepts());
+    document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true}));
+    abandoned.push(accepts());
+  }
   const arrow = await onLanePage(() => all("#main svg.kanban-lines .kanban-arrow").find((node) => node.dataset.from === "work/a" && node.dataset.to === "work/b"));
   if (arrow) {
     arrow.dispatchEvent(new MouseEvent("click", {bubbles: true}));
   } else {
-    const follows = (await shownCard("work/b")).querySelector("details.kanban-menu");
-    follows.querySelector("summary").click();
-    all('[aria-label="Follows"] button', follows).find((button) => text(button) === "work/a").click();
+    all('[aria-label="Follows"] button', menuOf(await shownCard("work/b"))).find((button) => text(button) === "work/a").click();
   }
   await sleep(400);
   const menu = (await shownCard("work/d")).querySelector("details.kanban-menu");
@@ -241,20 +226,20 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
-  const older = (await read()).lanes.find(([lane]) => lane === "unpinned");
+  const older = (await read()).lanes.find(([lane]) => lane === "regular");
   await openTaskMenu("task-filter", "view");
   document.getElementById("kanban-old").click();
   await sleep(300);
-  (await onLanePage(() => document.querySelector('#main .kanban-lane[data-lane="p4"]'))).querySelector(".lane-toggle").click();
+  (await onLanePage(() => document.querySelector('#main .kanban-lane[data-lane="priority"]'))).querySelector(".lane-toggle").click();
   await sleep(300);
-  const lane = document.querySelector('#main .kanban-lane[data-lane="p4"]');
+  const lane = document.querySelector('#main .kanban-lane[data-lane="priority"]');
   const folded = [lane.querySelector(".lane-toggle").getAttribute("aria-expanded"), lane.querySelector(".kanban-cells").hidden, (await read()).listed];
   lane.querySelector(".lane-toggle").click();
   await sleep(300);
-  (await shownCard("work/b")).querySelector(".kanban-title").click();
+  await shownCard("work/b");
+  cardAction('#main .kanban-card[data-task="work/b"]', "Open task");
   await sleep(400);
-  const popup = document.getElementById("popup");
-  const popped = [popup.open, popup.getAttribute("aria-label")];
+  const popped = text(document.querySelector(".sheet-head .panel-title"));
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await sleep(300);
   const shown = new Set(all("#toasts .toast"));
@@ -262,7 +247,7 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   document.getElementById("kanban-apply").click();
   const toast = await fresh(shown, "Apply 6 changes");
   await sleep(600);
-  return {before, edge, moved, abandoned, removed: arrow ? "arrow" : "menu", staged, older, folded, popped, toast, asked, posted, after: await read()};
+  return {paged, before, edge, moved, abandoned, removed: arrow ? "arrow" : "menu", staged, older, folded, popped, toast, asked, posted, after: await read()};
 })()"""
 FORECAST = """(async () => {@HELPERS@
   const ready = () => document.querySelector("#main svg.burn") && document.querySelector('#task-filter select[aria-label="Trend"]');
@@ -361,48 +346,49 @@ class TestWorkbenchKanban(HubCase):
     def steps(self, browser: str, signs: bool) -> list[dict]:
         local = f"http://localhost:{self.port}/"
         steps = []
-        for width, height in base.WIDTHS:
+        for width, height in SIZES:
             steps += [
                 {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1200, "probe": probe(BOARD, signs), "shot": str(OUT / f"{browser}-{width}-kanban.png")},
                 {"width": width, "height": height, "url": f"{local}?{width}-burn#tasks/burn", "wait": 1200, "probe": probe(FORECAST, signs), "shot": str(OUT / f"{browser}-{width}-forecast.png")},
             ]
         return steps
 
-    def check_board(self, result: dict, signs: bool) -> None:
+    def check_board(self, result: dict, signs: bool, phone: bool) -> None:
+        """Args:
+            result: one window's BOARD probe.
+            signs: whether the operator's passkey answers.
+            phone: whether the window shows one column at a time, which draws no arrow between two columns and lets no card of another one take a handle.
+        """
         self.assertNotIn("error", result, result)
         before, staged, after = result["before"], result["staged"], result["after"]
         self.assertEqual(before["columns"], COLUMNS)
         self.assertEqual(before["lanes"], [
-            ["p1", "true", {**EMPTY, "queued": ["work/a"]}],
-            ["p2", "true", {**EMPTY, "running": ["work/b"]}],
-            ["p3", "true", {**EMPTY, "queued": ["work/blocked"]}],
-            ["p4", "true", {**EMPTY, "queued": ["work/p5"]}],
-            ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["work/d", "work/c", "queue/gate-2"], "running": ["queue/gate-1", "work/stale"], "done": ["work/done", "work/stopped"]}],
+            ["priority", "true", {**EMPTY, "queued": ["work/a", "work/blocked"], "laptop": ["work/b"]}],
+            ["regular", "true", {**EMPTY, **WAITING, "queued": ["work/p5", "work/d", "work/c", "queue/gate-2"], "laptop": ["queue/gate-1", "work/stale"], "done": ["work/done", "work/stopped"]}],
         ])
         self.assertEqual(before["labels"], {"work/blocked": ["blocked"], "work/stale": ["stale"], "work/stopped": ["stopped"]})
-        self.assertEqual((sorted(before["arrows"]), before["solid"]), ([["work/a", "work/b", False], ["work/a", "work/p5", False]], [True, True]))
+        drawn = [["work/a", "work/p5", False]] if phone else [["work/a", "work/b", False], ["work/a", "work/p5", False]]
+        self.assertEqual((sorted(before["arrows"]), before["solid"]), (drawn, [True] * len(drawn)))
         self.assertEqual((before["old"], before["stale"], before["apply"], before["pending"]), (["false", "1"], "1", [True, "Apply 0 changes", "0"], {}))
         self.assertEqual((before["why"], before["partly"], before["listed"]), ({"work/a": WHY}, {"work/a": "1/2"}, []))
         self.assertEqual(staged["lanes"], [
-            ["p1", "true", {**EMPTY, "queued": ["work/a"]}],
-            ["p2", "true", {**EMPTY, "running": ["work/c", "work/b"]}],
-            ["p3", "true", {**EMPTY, "queued": ["work/blocked"]}],
-            ["p4", "true", {**EMPTY, "queued": ["work/d", "work/p5"]}],
-            ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/stale", "work/stopped"]}],
+            ["priority", "true", {**EMPTY, "queued": ["work/a", "work/blocked"], "laptop": ["work/b", "work/c"]}],
+            ["regular", "true", {**EMPTY, **WAITING, "queued": ["work/d", "work/p5", "queue/gate-2"], "laptop": ["queue/gate-1"], "done": ["work/done", "work/stale", "work/stopped"]}],
         ])
-        self.assertEqual(sorted(staged["arrows"]), [["work/a", "work/c", True], ["work/a", "work/p5", False]])
+        self.assertEqual(sorted(staged["arrows"]), drawn if phone else [["work/a", "work/c", True], ["work/a", "work/p5", False]])
         self.assertEqual(staged["queue"], ["work/b work/c", True] if staged["together"] else None)
+        self.assertEqual([moved["dropped"] for moved in result["moved"]], [True, not phone], result["moved"])
         self.check_turns(result)
         self.assertEqual(staged["pending"], {
-            "work/c": "set work/c --status running\nset work/c --prio 2\nset work/c --after work/a",
+            "work/c": "set work/c --status running\nset work/c --prio 3\nset work/c --after work/a",
             "work/b": "set work/b --drop-after work/a",
             "work/d": "set work/d --prio 4",
             "work/stale": "set work/stale --status stopped",
         })
         self.assertEqual((staged["apply"], staged["stale"], staged["labels"]["work/stale"]), ([False, "Apply 6 changes", "6"], None, ["stopped"]))
-        self.assertEqual(result["older"], ["unpinned", "true", {**EMPTY, **WAITING, "queued": ["queue/gate-2"], "running": ["queue/gate-1"], "done": ["work/done", "work/old", "work/stale", "work/stopped"]}])
+        self.assertEqual(result["older"], ["regular", "true", {**EMPTY, **WAITING, "queued": ["work/d", "work/p5", "queue/gate-2"], "laptop": ["queue/gate-1"], "done": ["work/done", "work/old", "work/stale", "work/stopped"]}])
         listed = [[task, f"rasci.py {argv}"] for task, argv in STAGED]
-        self.assertEqual((staged["listed"], result["folded"], result["popped"]), (listed, ["false", True, listed], [True, "work/b"]))
+        self.assertEqual((staged["listed"], result["folded"], result["popped"]), (listed, ["false", True, listed], "work/b"))
         self.assertTrue(result["toast"].startswith(f"Apply 6 changes: {'handed to the runner' if signs else 'not signed'}"), result["toast"])
         signed = [["/api/sign", STAGED]]
         self.assertEqual((result["asked"], result["posted"]), (1, [*signed, ["/api/tasks", STAGED]] if signs else signed))
@@ -412,13 +398,15 @@ class TestWorkbenchKanban(HubCase):
 
     def check_turns(self, result: dict) -> None:
         """Args:
-            result: one width's BOARD probe: moved holds the two drags, each with the lane page before, right after
+            result: one window's BOARD probe: moved holds the two drags, each with the lane page before, right after
                 and after a second dragenter of one hover over the pager's turn; edge the work/a → work/p5 edge
-                marker, whose cards sit on different lane pages at every width.
+                marker, whose cards sit on different lane pages where the window holds one lane.
         """
-        for (drop, step), moved in zip((("c onto P2", -1), ("a onto c", 1)), result["moved"]):
+        if not result["paged"]:
+            self.assertEqual(([moved["hovers"] for moved in result["moved"]], result["abandoned"], result["edge"]), ([[], []], [], None))
+            return
+        for (drop, step), moved in zip((("c onto Priority", -1), ("a onto c", 1)), result["moved"]):
             with self.subTest(drag=drop):
-                self.assertTrue(moved["dropped"], moved)
                 for start, turned, again in moved["hovers"]:
                     self.assertEqual((turned - start, again), (step, turned), moved)
         self.assertTrue(result["moved"][0]["hovers"], result["moved"])
@@ -456,19 +444,20 @@ class TestWorkbenchKanban(HubCase):
     def check(self, data: dict, browser: str, signs: bool) -> None:
         results = iter(data["results"])
         boards = []
-        for width, _ in base.WIDTHS:
+        for width, _ in SIZES:
             board, forecast = next(results), next(results)
             boards.append(board)
             with self.subTest(browser=browser, width=width):
-                self.check_board(board, signs)
+                self.check_board(board, signs, width <= 640)
                 self.check_forecast(forecast)
         self.assertIn("arrow", [board.get("removed") for board in boards])
+        self.assertEqual([board["paged"] for board in boards], [False, True, False])
         self.assertTrue(any(board["staged"]["together"] for board in boards), "no width showed work/b and work/c on one page: the queue line went unread")
         self.assertEqual(self.scripts.calls[self.told:], [])
         if not signs:
             return
         self.run_runner()
-        stage = f"{tasking.TOLD}: rasci.py set work/c --status running; rasci.py set work/c --prio 2; rasci.py set work/c --after work/a; rasci.py set work/stale --status stopped"
+        stage = f"{tasking.TOLD}: rasci.py set work/c --status running; rasci.py set work/c --prio 3; rasci.py set work/c --after work/a; rasci.py set work/stale --status stopped"
         batch = [
             (skill_scripts.RADIO, ["post", "--to", "Stage", "--session", "Operator", stage]),
             (skill_scripts.RADIO, ["post", "--to", "Docs", "--session", "Operator", f"{tasking.TOLD}: rasci.py set work/b --drop-after work/a"]),
@@ -476,7 +465,7 @@ class TestWorkbenchKanban(HubCase):
         ]
         self.assertEqual(self.scripts.calls[self.told:], batch * len(base.WIDTHS))
         stored = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
-        self.assertEqual((stored["work/c"]["status"], stored["work/c"]["prio"], stored["work/c"]["after"], "after" in stored["work/b"]), ("running", 2, ["work/a"], False))
+        self.assertEqual((stored["work/c"]["status"], stored["work/c"]["prio"], stored["work/c"]["after"], "after" in stored["work/b"]), ("running", 3, ["work/a"], False))
         self.assertEqual((stored["work/d"]["prio"], stored["work/stale"]["status"], stored["work/a"]["status"]), (4, "stopped", "queued"))
 
     def test_chromium_stages_drags_signs_one_batch_and_draws_both_forecasts_at_three_widths(self):

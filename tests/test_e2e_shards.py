@@ -5,10 +5,12 @@ from __future__ import annotations
 import os
 import shlex
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test.yml"
@@ -28,6 +30,29 @@ class TestE2eShards(unittest.TestCase):
             with self.subTest(result=result):
                 ran = subprocess.run(["bash", "-e", "-c", step["run"]], env={"PATH": os.environ["PATH"], "RESULT": result}, timeout=60, check=False)
                 self.assertEqual(ran.returncode == 0, passed)
+
+    def without_xdist(self, *params: str) -> subprocess.CompletedProcess:
+        """
+        Args:
+            params: the variables of a make e2e whose python3 has no pytest-xdist and runs no test.
+        """
+        with tempfile.TemporaryDirectory() as folder:
+            stub("e2e/python3-without-xdist.sh", Path(folder) / "python3")
+            env = {"PATH": f"{folder}{os.pathsep}{os.environ['PATH']}", "LC_ALL": "C"}
+            return subprocess.run(["make", "--no-print-directory", "-C", str(REPO_ROOT), "-o", "vendor", "e2e", *params], env=env, capture_output=True, text=True, timeout=60, check=False)
+
+    def test_one_part_without_pytest_xdist_runs_nothing_and_says_in_one_line_what_is_missing(self):
+        ran = self.without_xdist("SHARD=2/8")
+        self.assertNotEqual(ran.returncode, 0)
+        said = [line for line in ran.stderr.splitlines() if not line.startswith("make: ***")]
+        self.assertEqual((ran.stdout, len(said)), ("", 1), ran)
+        self.assertIn("SHARD=2/8", said[0])
+        self.assertIn("pytest-xdist", said[0])
+
+    def test_negative_control_all_parts_without_pytest_xdist_still_go_to_unittest(self):
+        ran = self.without_xdist()
+        self.assertIn("Error 97", ran.stderr)
+        self.assertNotIn("pytest-xdist", ran.stderr)
 
     def specs(self, shard: str) -> list[str]:
         """

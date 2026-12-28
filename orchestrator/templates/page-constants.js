@@ -77,6 +77,8 @@
     drafts: "kvb-orchestrator.drafts",
     cloudFolded: "kvb-orchestrator.cloud-folded",
     cloudShown: "kvb-orchestrator.cloud-shown",
+    boardFold: "kvb-orchestrator.board-fold",
+    boardHelpers: "kvb-orchestrator.board-helpers",
   };
   const PRESENCE = {
     working: ["Working", "bi-gear-fill", "info"],

@@ -103,8 +103,6 @@ const Shortcuts = (() => {
     {id: "kanban-apply", page: "tasks", keys: ["y"], label: "Board: apply the staged moves with one passkey", kind: "press"},
     {id: "kanban-discard", page: "tasks", keys: ["x"], label: "Board: discard the staged moves", kind: "press"},
     {id: "kanban-prune", page: "tasks", keys: ["z"], label: "Board: the prune dialog with every stale task ticked", kind: "press"},
-    {id: "kanban-columns", page: "tasks", keys: ["c"], label: "Board: the Columns menu, its presets Agents, PRs, Issues and All", kind: "press"},
-    {id: "kanban-hidden", page: "tasks", keys: ["Shift+c"], label: "Board: only the cards in hidden columns, or every card again", kind: "press"},
     {id: "kanban-lanes", page: "tasks", keys: ["l"], label: "Board: the Lanes picker: Priority, Repository, Account, Type or None", kind: "press"},
     {id: "inbox-chip", page: "inbox", keys: ["c"], label: "Next request kind: Open, Expired, Stale, Failed, All"},
     {id: "inbox-pick-all", page: "inbox", keys: ["Shift+x"], label: "Select every request the kind lists", kind: "press"},

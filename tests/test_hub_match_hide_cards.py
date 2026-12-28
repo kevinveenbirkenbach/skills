@@ -42,7 +42,7 @@ sandbox.keep = (key, value) => {
 sandbox.drawMatch = () => {
   sandbox.draws += 1;
 };
-vm.runInNewContext(process.argv[1], sandbox);
+vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
 vm.runInNewContext(`
   const card = (id, hash) => ({id, kind: "ask", title: id, hash, blocked: "", stale: false});
   const deck = [card("ask:1", "h1"), card("ask:2", "h2"), card("ask:3", "h3")];
@@ -106,7 +106,7 @@ def probed(old: str = "", new: str = "") -> dict:
             raise AssertionError(f"page-match.js lost {old!r}")
         source = source.replace(old, new, 1)
     modules = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES)
-    done = subprocess.run(["node", "-e", PROBE, f"{modules}\n{extracted(source)}"], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE], input=f"{modules}\n{extracted(source)}", capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)

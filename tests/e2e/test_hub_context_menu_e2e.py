@@ -90,7 +90,7 @@ FILTER = """(async () => {@HELPERS@@MENU@
 })()"""
 KEYED = """(async () => {@HELPERS@@MENU@
   await screenShown(8000);
-  const card = await until(cardOf, 10000);
+  const card = await untilPaged(cardOf, 10000);
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }

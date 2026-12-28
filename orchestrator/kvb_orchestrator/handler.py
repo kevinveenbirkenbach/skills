@@ -24,6 +24,7 @@ from . import (
 from .accounts_io import Transfer
 from .admitting import ADMISSION_ROUTE, ADMISSIONS_ROUTE
 from .agentstarting import START_ACTIONS
+from .boardlimits import BOARD_ACTIONS, BOARD_ROUTE
 from .cloudagents import CLOUD_ROUTE
 from .cloudordering import ORDER_ACTIONS, ORDERS_ROUTE
 from .connections import (
@@ -179,8 +180,9 @@ QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", 
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
 CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
+VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
-ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *galaxy.ANSWERS)
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *galaxy.ANSWERS)
 
 
 class Handler(Exchange):
@@ -450,14 +452,10 @@ class Handler(Exchange):
             self.answer(lambda: hub.accounts.view(time.time()), HTTPStatus.OK)
         elif path == ACCOUNTS_EXPORT:
             self.export_accounts()
-        elif path == HUMANS_ROUTE:
-            self.answer(hub.humans_page, HTTPStatus.OK)
-        elif path == FLOWS_ROUTE:
-            self.answer(hub.flows_view, HTTPStatus.OK)
+        elif path in VIEWS:
+            self.answer(getattr(hub, VIEWS[path]), HTTPStatus.OK)
         elif path == FLOW_ROUTE:
             self.answer(lambda: hub.flow_view(self.query()), HTTPStatus.OK)
-        elif path == WIP_ROUTE:
-            self.answer(hub.wip_view, HTTPStatus.OK)
         elif AVATAR_ROUTE.fullmatch(path):
             self.avatar(AVATAR_ROUTE.fullmatch(path).group(1))
         elif path == CONNECTIONS_ROUTE:
@@ -551,7 +549,7 @@ class Handler(Exchange):
             return self.sso_logout
         if path in galaxy.ANSWERS:
             return lambda body: galaxy.ANSWERS[path](self, path, body)
-        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS}
+        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS}
         if path in guarded:
             method = getattr(hub, guarded[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
@@ -772,8 +770,7 @@ class Handler(Exchange):
             try:
                 receive(self.rfile.read(length))
             finally:
-                if path not in QUIET_POSTS:
-                    self.server.hub.live_state.invalidate()
+                self.dropped()
 
     def do_PATCH(self) -> None:
         path = urlsplit(self.path).path
@@ -791,8 +788,10 @@ class Handler(Exchange):
             if length is not None:
                 body = self.rfile.read(length)
                 self.mutating = True
-                self.answer(lambda: self.server.hub.view_store.patch(body), HTTPStatus.OK)
-                self.server.hub.live_state.invalidate()
+                try:
+                    self.answer(lambda: self.server.hub.view_store.patch(body), HTTPStatus.OK)
+                finally:
+                    self.dropped()
 
     def index(self) -> None:
         nonce = secrets.token_urlsafe(18)
@@ -845,6 +844,7 @@ class Handler(Exchange):
         if reply is not None:
             self.send(status, "application/json", json.dumps(reply).encode(), {"Content-Security-Policy": PLAIN_CSP, **({"Mcp-Session-Id": opened} if opened else {})})
             return
+        self.dropped()
         self.send_response(status)
         self.send_header("Content-Length", "0")
         self.end_headers()

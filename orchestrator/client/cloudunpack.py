@@ -32,7 +32,7 @@ END = struct.Struct("<4s4H2LH")
 END_MARK = b"PK\x05\x06"
 LARGE_MARK = b"PK\x06\x07"
 LARGE_BYTES = 20
-FOUND, MISSING = "200", "404"
+FOUND, MISSING = ("200", "207"), "404"
 TOO_LARGE = 63
 UNREADABLE = (zipfile.BadZipFile, zlib.error, EOFError, NotImplementedError, RuntimeError, ValueError, OverflowError)
 
@@ -62,21 +62,21 @@ def named(topic: str, handover: dict) -> None:
         raise Refused("its status names no size up to 100 MB")
 
 
-def load(url: str, access: str, handover: dict, file: Path) -> None:
+def fetch(address: str, access: str, how: list[str], file: Path) -> None:
     """Args:
-        url: the https folder of the packages.
+        address: what curl asks for, below the https folder of the packages.
         access: the path of curl's own settings with the password; only curl
             opens it, and what curl says is never repeated. -q must be the
             first option, or curl also reads ~/.curlrc.
-        handover: the package as the status names it, checked by named().
-        file: where the package goes.
+        how: more options of curl.
+        file: where the answer goes.
 
     Raises:
-        Missing: the folder does not hold it yet.
+        Missing: the folder does not hold it.
         Silent: the folder gave no answer.
-        Refused: the file is not the one the status names.
+        Refused: the answer is larger than LIMIT.
     """
-    argv = ["curl", "-q", "-K", access, "--silent", "--proto", "=https", "--max-time", str(SECONDS), "--max-filesize", str(LIMIT), "--output", str(file), "--write-out", "%{http_code}", url + handover["name"]]
+    argv = ["curl", "-q", "-K", access, "--silent", "--proto", "=https", "--max-time", str(SECONDS), "--max-filesize", str(LIMIT), *how, "--output", str(file), "--write-out", "%{http_code}", address]
     try:
         done = subprocess.run(argv, capture_output=True, text=True, timeout=SECONDS + 5, check=False)
     except (OSError, subprocess.SubprocessError) as error:
@@ -85,8 +85,22 @@ def load(url: str, access: str, handover: dict, file: Path) -> None:
         raise Missing
     if done.returncode == TOO_LARGE:
         raise Refused("it holds more than 100 MB")
-    if done.returncode or done.stdout != FOUND:
+    if done.returncode or done.stdout not in FOUND:
         raise Silent(f"curl exit {done.returncode}, HTTP {done.stdout[:3] if done.stdout else 'none'}")
+
+
+def load(url: str, access: str, handover: dict, file: Path) -> None:
+    """Args:
+        url: the https folder of the packages.
+        access: as fetch() takes it.
+        handover: the package as the status names it, checked by named().
+        file: where the package goes.
+
+    Raises:
+        Missing, Silent: as fetch().
+        Refused: the file is not the one the status names.
+    """
+    fetch(url + handover["name"], access, [], file)
     if file.stat().st_size != handover["bytes"]:
         raise Refused("its size is not the one in the status")
     with file.open("rb") as held:

@@ -71,6 +71,9 @@
 
   function paintCloudBoard() {
     const {data, dom} = cloudBoard;
+    if (dom === null) {
+      return;
+    }
     const lanes = data.lanes || [];
     const bare = !lanes.length && data.rules === null;
     const folded = stored(STORE.cloudFolded, false) === true || bare;

@@ -11,13 +11,14 @@ from pathlib import Path
 from hub_support import HUB, template_files
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "ambience.js", "github.js", "taskquery.js", "waits.js", "page-waits.js")
+MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "ambience.js", "github.js", "taskquery.js", "waits.js", "page-waits.js")
 PROBE = r"""
 const vm = require("vm");
 const dir = process.argv[1];
 const fs = require("fs");
 const W = require(`${dir}/waits.js`);
 const K = require(`${dir}/kanban.js`);
+const B = require(`${dir}/boardrules.js`);
 const Q = require(`${dir}/taskquery.js`);
 const D = 86400, now = 1000 * D;
 const task = (id, fields) => ({task: id, kind: "task", status: "queued", ended: false, start: null, end: null, prio: null, wsjf: null, after: [], repo: "", branch: "-", worktree_branch: "", workdir: "-", worktree: "",
@@ -56,9 +57,9 @@ const parents = tasks.filter(K.onBoard);
 const laid = W.arrange(found, parents, tasks, tasks, every);
 const counted = parents.map((row) => W.withCount(row, (laid.under[row.task] || []).length));
 const loose = laid.rows.filter((row) => Object.hasOwn(laid.loose, row.task)).map((row) => W.cardOf(row, laid.loose[row.task]));
-const shape = (options) => {
-  const flow = K.flowBoard(counted, loose, {now, old: false, columns: ["queued", "running", "done"], lanes: "priority", reveal: false, hiddenOnly: false, ...options});
-  return {columns: flow.columns.map(([id]) => id), folded: flow.folded, waits: flow.lanes.flatMap((lane) => lane.cells.waits || []).map((row) => row.task).sort()};
+const shape = (rows, others) => {
+  const flow = B.layout(rows, others, {now, old: false, lanes: "priority", statuses: []});
+  return {columns: flow.columns.map(({id}) => id), waits: flow.lanes.flatMap((lane) => lane.cells.waits || []).map((row) => row.task).sort()};
 };
 const hands = (calm) => [0, 1, 2, 3].map((tick) => W.hand(tick, calm));
 
@@ -115,8 +116,8 @@ console.log(JSON.stringify({
   parentless: [Object.keys(parentless.loose).sort(), parentless.rows.map((row) => row.task).includes("operator/main-step")],
   filtered: W.arrange(found, tasks, tasks, tasks, () => false).rows.filter((row) => !tasks.includes(row)).length,
   kept, blind, error: Q.parse("waits:nobody").errors.map((entry) => entry.error),
-  board: shape({}), hiddenOnly: shape({hiddenOnly: true}), reveal: shape({reveal: true}), mapped: [K.flowColumn(counted.find((row) => row.task === "work/main")), K.flowColumn(counted.find((row) => row.task === "work/two-a"))],
-  typeLane: K.laneKey(loose[0], "type"),
+  board: shape(counted, loose), calmBoard: shape([], []), mapped: [K.flowColumn(counted.find((row) => row.task === "work/main")), K.flowColumn(counted.find((row) => row.task === "work/two-a"))],
+  typeLane: B.layout([], [loose[0]], {now, old: false, lanes: "type", statuses: []}).lanes.map((lane) => lane.id),
   hands: hands(false), calmHands: hands(true),
   entry: {cls: entry.attrs.class, operator: entry.attrs["data-operator"], pill: walk(entry).filter((node) => node.attrs.class === "pill").map((node) => [textOf(node), node.attrs["data-tone"]]), chip: chip ? [textOf(chip), chip.attrs["data-full"]] : null, went},
   decision: walk(decision).some((node) => String(node.attrs.class).includes("cmd-chip")) ? "chip" : walk(decision).find((node) => node.attrs.class === "waits-question") ? textOf(walk(decision).find((node) => node.attrs.class === "waits-question")) : "none",
@@ -214,15 +215,13 @@ class TestBoard(unittest.TestCase):
 
     def test_the_first_column_holds_every_task_with_a_waiting_row_and_every_row_without_one(self):
         board = self.data["board"]
-        self.assertEqual(board["columns"], ["waits", "queued", "running", "done"])
+        self.assertEqual(board["columns"], ["waits", "queued", "laptop", "remote", "done"])
         self.assertEqual(board["waits"], sorted(["work/main", "work/follows", "work/slug", "operator/lonely", "operator/two-step", "operator/ended-agent", "operator/decide"]))
-        self.assertEqual(board["folded"], 0)
         self.assertEqual(self.data["mapped"], ["waits", "queued"])
-        self.assertEqual(self.data["typeLane"], "agents")
+        self.assertEqual(self.data["typeLane"], ["agents"])
 
-    def test_the_waits_column_never_folds_and_hidden_only_leaves_it_out(self):
-        self.assertEqual(self.data["hiddenOnly"]["columns"], [])
-        self.assertEqual(self.data["reveal"]["columns"][0], "waits")
+    def test_the_waits_column_stands_first_also_while_nothing_waits(self):
+        self.assertEqual((self.data["calmBoard"]["columns"][0], self.data["calmBoard"]["waits"]), ("waits", []))
 
 
 class TestPage(unittest.TestCase):

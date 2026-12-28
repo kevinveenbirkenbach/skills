@@ -21,12 +21,12 @@ LEDGERS = {"sfull0001": [{"units": 1.0, "family": "opus"}] * 4, "shalf0002": [{"
 PROBE = """(async () => {@HELPERS@
   await unfiltered();
   const hub = () => document.querySelector('#page-tools .task-status [data-wip="hub"]');
-  const running = () => document.querySelector('#main .kanban-head .task-column[data-column="running"]');
-  if (!(await until(() => hub() && running() && running().querySelectorAll("[data-wip]").length === 2, 20000))) {
+  const cards = () => all("#main .kanban-card [data-wip]");
+  if (!(await untilPaged(() => hub() && cards().length === 2, 20000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const sessions = [...running().querySelectorAll("[data-wip]")].map((node) => [node.dataset.wip, text(node), node.dataset.wipFull, Boolean(node.querySelector('use[href="#bi-cone-striped"]'))]);
-  return {hub: [text(hub()), hub().dataset.wipFull], sessions, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const sessions = cards().map((node) => [node.dataset.wip, text(node), node.dataset.wipFull, Boolean(node.querySelector('use[href="#bi-cone-striped"]'))]);
+  return {hub: [text(hub()), hub().dataset.wipFull], sessions: sessions.sort(), head: all("#main .kanban-head [data-wip]").length, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()""".replace("@HELPERS@", base.HELPERS)
 
 
@@ -47,7 +47,7 @@ class TestWipBoard(HubCase):
         payload = {**self.snapshot()["settings"], "board": {"columns": ["open", "queued", "running", "done"], "lanes": "none"}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
 
-    def test_chromium_shows_n_of_limit_per_session_beside_running_the_hub_sum_in_the_bar_and_the_wip_mark_at_the_limit(self):
+    def test_chromium_shows_n_of_limit_on_the_card_of_each_session_the_hub_sum_in_the_bar_and_the_wip_mark_at_the_limit(self):
         local = f"http://localhost:{self.port}/"
         steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": PROBE, "shot": str(OUT / f"chromium-{width}-wip.png")}
                  for width, height in base.WIDTHS]
@@ -58,7 +58,8 @@ class TestWipBoard(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
                 self.assertEqual(found["hub"], ["WIP 4.5 of 12", "false"])
-                self.assertEqual(found["sessions"], [["sfull0001", "sfull000 4 of 4", "true", True], ["shalf0002", "shalf000 0.5 of 4", "false", False]])
+                self.assertEqual(found["sessions"], [["sfull0001", "4· 4 of 4", "true", True], ["shalf0002", "1· 0.5 of 4", "false", False]])
+                self.assertEqual(found["head"], 0, "the marks of the sessions left the head")
                 self.assertFalse(found["wide"], found)
 
 

@@ -18,12 +18,15 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "tend-tri
 DEAF = "agent not listening: Skills did not ack within 30 minutes"
 PROBE = """(async () => {@HELPERS@
   const card = (task) => all("#main .kanban-card").find((node) => node.dataset.task === task) || null;
-  if (!(await until(() => card("tend/o/deaf") && card("tend/o/live"), 12000))) {
+  const listed = await untilPaged(() => card("tend/o/deaf"), 12000) ? await boardTasks() : [];
+  if (!listed.includes("tend/o/live")) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  const why = (task) => all(".kanban-blocked-why", card(task)).map((node) => text(node));
+  const why = async (task) => all(".kanban-blocked-why", await untilPaged(() => card(task), 4000)).map((node) => text(node));
+  const live = await why("tend/o/live");
+  const deaf = await why("tend/o/deaf");
   card("tend/o/deaf").scrollIntoView({block: "center"});
-  return {deaf: why("tend/o/deaf"), live: why("tend/o/live"), state: card("tend/o/deaf").dataset.cardState, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
+  return {deaf, live, state: card("tend/o/deaf").dataset.cardState, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""
 
 

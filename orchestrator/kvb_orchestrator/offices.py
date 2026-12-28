@@ -74,6 +74,7 @@ class Offices:
         proof = self.covered(payload["proof"], items, time.time())
         job_id = secrets.token_hex(8)
         job = {"v": JOB_VERSION, "id": job_id, "created": stamp(), "items": [{name: item[name] for name in signing.OFFICE_KEYS} for item in items], "proof": proof}
+        self.keep_chair(job_id, job["items"], proof)
         self.office_spool.put(job_id, job)
         names = ", ".join(f"{item['office']} {LABELS[item['action']]}" for item in items)
         lines = "\n".join(f"{item['action']} {item['office']}: {item['holder'] or '-'} -> {item['session'] or '-'}" for item in items)

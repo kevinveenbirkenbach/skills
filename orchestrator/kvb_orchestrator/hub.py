@@ -22,8 +22,11 @@ from .audit import AUDIT_DB, Audit, Auditing
 from .batches import Pending
 from .belts import BeltBook
 from .beltsigning import BeltSigning
+from .boardcolumns import BoardColumns
+from .boardlimits import BOARD_FILE, BoardSteering, BoardStore
 from .bundles import Bundles, built
 from .callers import CallerDesk, Callers
+from .chairman import ORDERS_FILE, Chairman, ChairOrders
 from .choosing import Choosing
 from .cleanup import Cleaning, Spool
 from .cloudasking import CloudAsking, CloudDesk
@@ -162,7 +165,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -231,6 +234,8 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     flows: Flows
     flow_spool: Spool
     leaks: Ledger
+    board_store: BoardStore
+    chair_orders: ChairOrders
     log_grants: LogGrants = field(default_factory=LogGrants)
     source_details: SourceDetails = field(default_factory=SourceDetails)
     galaxy_checkouts: Checkouts = field(default_factory=Checkouts)
@@ -371,6 +376,8 @@ def ledgers(state: Path) -> dict:
         "humans": People(state / PEOPLE_DB, state / "humans.json"),
         "matrix": Ledger(state / "matrix.json"),
         "leaks": Ledger(state / LEAKS_FILE),
+        "board_store": BoardStore(state / BOARD_FILE),
+        "chair_orders": ChairOrders(state / ORDERS_FILE),
         "replay": state / "replay" / "messages.json",
     }
 
@@ -435,7 +442,7 @@ def open_hub(council: Path, pages: Path, public_port: int, state: Path, host_sta
         schedule_settings=Schedules(council),
         log=Log(state / "log.jsonl", audit),
         audit=audit,
-        batches=Pending(lambda: settings.undo()),
+        batches=Pending(lambda: settings.undo(), tracked["live_state"].invalidate),
         settings=settings,
         redirects=redirects,
         model=model,

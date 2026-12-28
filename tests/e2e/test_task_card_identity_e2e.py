@@ -65,16 +65,14 @@ READ = """
     }
     return [...seen];
   };
+  const legendRead = () => all("#task-filter .kanban-legend .kanban-key").map((key) => {
+    const look = getComputedStyle(key.querySelector(".kanban-swatch"));
+    return [key.dataset.cardState, text(key), look.borderTopStyle, look.borderTopColor];
+  });
   const read = async () => {
-    const toggle = document.querySelector("#dock-filter details#task-filter") ? Funnel.items("tasks/board", "legend").find((item) => item.id === "legend") : null;
     return {
       cards: Object.fromEntries((await boardPages(() => all("#main .kanban-card").map((node) => [node.dataset.task, cardRead(node)]))).flat()),
       tones: Object.fromEntries(@TONES@.map((tone) => [tone, color(`--${tone}`)])),
-      legend: all("#main .kanban-legend .kanban-key").map((key) => {
-        const look = getComputedStyle(key.querySelector(".kanban-swatch"));
-        return [key.dataset.cardState, text(key), look.borderTopStyle, look.borderTopColor];
-      }),
-      toggle: toggle ? [toggle.label, String(toggle.on)] : null,
       beat: await sample(await untilPaged(() => card("work/run"), 4000)),
       mode: document.documentElement.dataset.mode || "",
       wide: document.documentElement.scrollWidth > window.innerWidth + 1,
@@ -88,8 +86,10 @@ BOARD = """(async () => {@HELPERS@@READ@
     return {error: text(document.getElementById("main")).slice(0, 400), cards: listed};
   }
   await sleep(400);
-  document.querySelector("#main .kanban-legend").scrollIntoView({block: "start"});
-  return read();
+  await openTaskMenu("task-filter", "view");
+  const legend = legendRead();
+  document.querySelector("#task-filter > summary").click();
+  return {...(await read()), legend};
 })()"""
 
 
@@ -181,7 +181,6 @@ class TestTaskCardIdentity(HubCase):
             with self.subTest(legend=key):
                 self.assertTrue(words, read["legend"])
                 self.assertEqual((line, colour), ("dashed" if key == "stale" else "solid", read["tones"][TONES[key]]))
-        self.assertEqual(read["toggle"], ["Legend", "true"], read["toggle"])
 
     def test_chromium_each_state_has_its_own_border_glow_and_owner_avatar_in_light_and_dark_at_three_widths(self):
         seen = {}

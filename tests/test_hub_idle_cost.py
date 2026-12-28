@@ -100,8 +100,10 @@ class TestBuildMemos(unittest.TestCase):
                 listed = store.listed()
                 self.assertEqual(store.listed(), listed)
                 self.assertEqual(sorts.call_count, 1)
-                listed[0]["status"] = "changed in a copy"
-                self.assertEqual(store.listed()[0]["status"], "pending")
+                with self.assertRaises(TypeError):
+                    listed[0]["status"] = "changed by a reader"
+                listed.clear()
+                self.assertEqual([record["status"] for record in store.listed()], ["pending"])
                 second = store.add({"status": "pending"})
                 self.assertEqual([record["id"] for record in store.listed()], [record["id"] for record in sorted((first, second), key=lambda record: (record["created"], record["id"]))])
                 self.assertEqual(sorts.call_count, 2)

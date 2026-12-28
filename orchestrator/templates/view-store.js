@@ -202,14 +202,24 @@ const ViewStore = (() => {
     return update(path, () => clone(value));
   }
 
+  const reloaded = () => typeof performance === "object" && performance.getEntriesByType("navigation").some((entry) => entry.type === "reload");
+
+  /**
+   * @param {Object} event the pageshow: a page from the back-forward cache, or one loaded again, may hold a view older
+   * than the change leave() sent as the page went, so it reads the view anew and draws what differs, unless the hub
+   * answered a change of this page meanwhile.
+   */
   async function restore(event) {
-    if (!event.persisted) {
+    if (!event.persisted && !reloaded()) {
       return;
     }
+    current();
+    const held = store.saved;
     try {
       const response = await fetch(ROUTE, {method: "GET", cache: "no-store"});
-      if (response.ok) {
-        adopt(await response.json());
+      const doc = response.ok ? await response.json() : null;
+      if (doc && store.saved === held && JSON.stringify(doc) !== JSON.stringify(held)) {
+        adopt(doc);
       }
     } catch (error) {
       store.error = String(error && error.message ? error.message : error);

@@ -139,10 +139,12 @@ const SourceEdit = (() => {
     return found.length ? found[0] : null;
   }
 
+  const standsIn = (row) => row.own_status || (row.collector ? row.own_column : row.column);
+
   /**
    * @param {Object} row the dropped board row.
    * @param {string} column the FLOW column it was dropped on.
-   * @param {Object} context {columns: the status mapping, statuses, words: column id to name, now, undo: seconds}.
+   * @param {Object} context {columns: OpenProjectInbox.standing(), statuses, words: column id to name, now, undo: seconds}.
    * @returns {Object} {item, reason, allow}: the status item the drop signs, held back by the undo window, or the
    * reason the drop is refused: a source or column without a write path (Done of a PR is one-way), a work package
    * column no status maps to; allow names a write that waits for the host Allow (closing an issue).
@@ -156,13 +158,12 @@ const SourceEdit = (() => {
       return refuse(`${row.task}: its source has no write path; a drop changes nothing.`);
     }
     const target = targetOf(row);
-    const own = row.collector ? row.own_column : row.column;
     if (source === "openproject") {
       const status = statusFor(context.columns, context.statuses, column);
       if (!status) {
         return refuse(`No OpenProject status maps to ${word}: map one in the OpenProject menu.`);
       }
-      if (status.id === row.status_id || own === column) {
+      if (status.id === row.status_id || standsIn(row) === column) {
         return refuse(`${row.task} is in ${word} already.`);
       }
       return {item: item("status", source, target, "", {status: status.id}, held), reason: "", allow: false, status};

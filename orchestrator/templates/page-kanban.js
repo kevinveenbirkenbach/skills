@@ -1,6 +1,5 @@
   const KANBAN_LABELS = {blocked: "Blocked", stopped: "Stopped"};
-  const KANBAN_COLUMN_ICONS = {open: "bi-record-circle", draft: "bi-pencil-square", review: "bi-chat-left-dots", changes: "bi-arrow-repeat", queued: "bi-hourglass", running: "bi-play-circle", ready: "bi-check2-square", done: "bi-check2-circle"};
-  const KANBAN_TASK_COLUMNS = Kanban.COLUMNS.map(([id]) => id);
+  const KANBAN_COLUMN_ICONS = {waits: "bi-person-raised-hand", open: "bi-record-circle", draft: "bi-pencil-square", review: "bi-chat-left-dots", changes: "bi-arrow-repeat", queued: "bi-hourglass", laptop: "bi-laptop", remote: "bi-cloud", running: "bi-play-circle", ready: "bi-check2-square", done: "bi-check2-circle"};
   const KANBAN_DRAG = "application/x-kvb-task";
   const KANBAN_LAYERS = "kanban.hidden";
   const KANBAN_JOBS_SHOWN = 3;
@@ -13,7 +12,7 @@
     {key: "stale", tone: "faint", line: "dashed", label: `Stale: no register change for ${Plan.STALE_DAYS} days`, states: ["stale"]},
     {key: "ended", tone: "line-strong", line: "solid", label: "Ended: done or stopped", states: ["done", "stopped"]},
   ];
-  const kanban = {staged: [], collapsed: new Set(), old: false, running: false, stale: false, reveal: false, hiddenOnly: false, eye: null, only: "", marks: {}, waiting: new Set(), under: {}, dragging: null, queue: {marks: {}, line: true, jobs: true}, bound: false, dragBound: false, bar: null};
+  const kanban = {staged: [], old: false, running: false, stale: false, without: new Set(), known: {}, counts: Object.fromEntries(BoardRules.WORKERS.map(([id]) => [id, 0])), helpers: {}, models: {}, github: [], relink: null, focus: null, only: "", marks: {}, waiting: new Set(), under: {}, dragging: null, queue: {marks: {}, line: true, jobs: true}, bound: false, dragBound: false, bar: null};
 
   const KANBAN_WIP_MS = 15000;
   const kanbanWip = {view: null, at: 0, sig: ""};
@@ -52,20 +51,6 @@
     const hint = `Live subagents on the host: ${wip.hub} units of the hub-wide WIP limit (opus 1, sonnet 0.5, haiku 0.25)`;
     return h("span", {class: "pill kanban-wip", "data-wip": "hub", "data-wip-full": String(wip.full), "data-tone": wip.full ? "bad" : null, role: "img", ...named(`WIP ${wip.hub}`, hint)},
       icon("bi-people"), `WIP ${wip.hub}`);
-  }
-
-  /**
-   * @param {Object|null} wip wipMarks().
-   * @returns {HTMLElement|null} per session holding a live subagent its "n of limit", beside the Running column's
-   * head; a session at its limit carries the WIP mark (data-wip-full, a cone).
-   */
-  function wipSessions(wip) {
-    if (!wip || !wip.sessions.length) {
-      return null;
-    }
-    return h("span", {class: "kanban-wip-sessions"}, wip.sessions.map((row) => h("span", {class: "pill kanban-wip", "data-wip": row.session, "data-wip-full": String(row.full),
-      "data-tone": row.full ? "bad" : null, role: "img", ...named(`${row.name} ${row.text}`, `${row.name}: ${row.live} live subagents, ${row.text} units of the per-session WIP limit${row.full ? "; at its limit, the next spawn waits" : ""}`)},
-    row.full ? icon("bi-cone-striped") : null, `${row.name} ${row.text}`)));
   }
 
   /**
@@ -152,13 +137,13 @@
   }
 
   function kanbanMenu(row, cards) {
-    const columns = TASK_COLUMNS.map(([id, label]) => menuItem(KANBAN_COLUMN_ICONS[id], label, () => stageMove(row.task, [{column: id}]), `Move ${row.task} to ${label}`));
+    const columns = Object.entries(TASK_DROPS).map(([id, status]) => menuItem(KANBAN_COLUMN_ICONS[id], BoardRules.nameOf(id), () => stageMove(row.task, [{column: status}]), `Move ${row.task} to ${BoardRules.nameOf(id)}`));
     const lanes = row.editable ? Kanban.LANES.map(([id, label]) => menuItem("bi-pin-angle", label, () => stageMove(row.task, [{lane: id}]), `Move ${row.task} to ${label}`)) : [];
     const others = cards.filter((other) => other.task !== row.task && !row.after.includes(other.task));
     const follow = row.editable && others.length ? h("select", {class: "field", ...named("Follows", `${row.task} follows the chosen task`), on: {change: (event) => stageMove(row.task, [{after: event.target.value}])}},
       h("option", {value: "", selected: true, disabled: true}, "…"), others.map((other) => h("option", {value: other.task}, other.task))) : null;
     const drops = row.editable ? row.after.map((task) => menuItem("bi-x-lg", task, () => stageMove(row.task, [{drop: task}]), `Remove: ${row.task} no longer follows ${task}`)) : [];
-    return h("details", {class: "menu kanban-menu", on: {click: (event) => event.stopPropagation(), keydown: (event) => event.stopPropagation()}},
+    return h("details", {class: "menu kanban-menu", on: {toggle: floatMenu, click: (event) => event.stopPropagation(), keydown: (event) => event.stopPropagation()}},
       h("summary", named("Move", `Move ${row.task}: column, lane and dependencies by keyboard`), icon("bi-three-dots-vertical")),
       h("div", {class: "menu-box"}, h("div", {class: "actions", role: "group", "aria-label": "Column"}, columns), lanes.length ? h("div", {class: "actions", role: "group", "aria-label": "Lane"}, lanes) : null, follow, drops.length ? h("div", {class: "actions", role: "group", "aria-label": "Follows"}, drops) : null,
         kanbanAssign(row), agentStartEntry(row), packageRouting(row.editable ? row.task : "")));
@@ -295,8 +280,8 @@
   }
 
   function kanbanCard(row, lane, column, cards) {
-    const open = () => taskSelect(row.task, cardOf(row.task));
-    const own = (event) => !event.target.closest("button, summary, details, select, .kanban-handle");
+    const open = openAttrs(row);
+    const helpers = helperMark(row, kanban.helpers[row.task]);
     const after = () => kanban.dragging && kanban.dragging.mode === "after" && kanban.dragging.task !== row.task;
     const found = kanban.marks[row.task];
     const working = taskWorking(row, found);
@@ -307,18 +292,12 @@
     const under = waitsUnder(row.task, kanban.under[row.task]);
     const compact = row.kind === "queue";
     return stateTint(h("li", {
-      class: ["task-card", "kanban-card", row.pending ? "pending" : "", working ? "is-working" : ""].filter(Boolean).join(" "), "data-task": row.task, "data-item": `task:${row.task}`, "data-lane": lane, "data-column": column, tabindex: 0,
+      class: ["task-card", "kanban-card", row.pending ? "pending" : "", working ? "is-working" : ""].filter(Boolean).join(" "), "data-task": row.task, "data-item": `task:${row.task}`, "data-lane": lane, "data-column": column, tabindex: 0, "data-open": open["data-open"], "data-focus": open["data-focus"],
       "data-card-state": look.key, "data-stale-actions": actions.length ? actions.join(" ") : null, title: `${row.task}: ${look.label}`,
       "data-mark": found.length ? found[0].key : null, "data-marks": found.length ? found.map((mark) => mark.key).join(" ") : null,
       "data-pending": row.pending ? row.pending.map((argv) => argv.join(" ")).join("\n") : null, draggable: row.movable ? "true" : null,
       on: {
-        click: (event) => own(event) && open(),
-        keydown: (event) => {
-          if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
-            event.preventDefault();
-            open();
-          }
-        },
+        ...open.on,
         dragstart: dragFrom(row.task, "card"),
         dragend: () => {
           kanban.dragging = null;
@@ -336,7 +315,7 @@
       },
     },
     ownerFace(row, owner),
-    h("div", {class: "head-row"}, queuePlace(row), h("code", {class: "task-id", "data-full": row.task}, row.task), under.badge, cardLabels(row, stale), h("span", {class: "spacer"}),
+    h("div", {class: "head-row"}, workerSign(row), queuePlace(row), h("code", {class: "task-id", "data-full": row.task}, row.task), helpers.mark, under.badge, cardLabels(row, stale), h("span", {class: "spacer"}),
       row.pending ? h("span", {class: "kanban-pending", role: "img", ...named("Staged", row.pending.map(shownArgv).join("\n"))}, icon("bi-pencil")) : null,
       openJobs(row.task).length ? h("span", {class: "kanban-wait", role: "img", ...named("At the runner", `${row.task}: a signed change waits for the runner`)}, icon("bi-hourglass-split")) : null,
       row.editable ? h("span", {class: "kanban-handle", role: "img", draggable: "true", ...named("Follows", `Drag onto the card that waits for ${row.task}`), on: {dragstart: dragFrom(row.task, "after"), dragend: () => {
@@ -345,92 +324,22 @@
       actions.includes("prune") ? broomButton(row.task) : null,
       row.movable ? kanbanMenu(row, cards) : null),
     h("span", {class: "kanban-title", "data-full": titleOf(row)}, titleOf(row)),
-    compact ? null : jobCommand(row),
-    markChips(row, found),
-    !compact && row.worker !== "-" ? h("span", {class: "muted"}, row.worker) : null,
-    queueJobs(row, compact),
-    row.status === "blocked" && row.why && row.why !== "-" ? h("p", {class: "task-why kanban-blocked-why", title: row.why}, icon("bi-slash-circle"), row.why) : null,
-    compact ? null : cardWhy(row.task), under.list), look);
+    h("div", {class: "kanban-more", hidden: open["data-open"] === "false"}, cardFacts(row, taskLinks(row)), helpers.list, compact ? null : jobCommand(row), markChips(row, found), queueJobs(row, compact),
+      row.status === "blocked" && row.why && row.why !== "-" ? h("p", {class: "task-why kanban-blocked-why", title: row.why}, icon("bi-slash-circle"), row.why) : null, compact ? null : cardWhy(row.task), under.list)), look);
   }
 
   /**
    * @param {Object} row a Waits.cardOf() row: an operator row that waits without a task here.
    * @param {string} lane its lane id.
-   * @param {string} column its column, Kanban.WAITS.
-   * @returns {HTMLElement} its card (234): the waving hand, the orange Waits on you pill, its id, what it asks and its
-   * agent; a click or Enter opens Waits on Operator, where it is acted on.
+   * @param {string} column its column.
+   * @returns {HTMLElement} its card (234): the waving hand and its id; opened, what it asks, its agent and the way to
+   * Waits on Operator, where it is acted on.
    */
   function waitsCard(row, lane, column) {
     const item = row.operator;
-    const open = () => go("inbox", null);
-    return stateTint(h("li", {class: "task-card kanban-card waits-card", "data-operator": item.id, "data-task": item.id, "data-lane": lane, "data-column": column, "data-card-state": "operator", tabindex: 0,
-      title: `${item.id}: waits on you; opens Waits on Operator${item.blocked ? `. ${item.blocked}` : ""}`, on: {click: open, keydown: (event) => {
-        if ((event.key === "Enter" || event.key === " ") && event.target === event.currentTarget) {
-          event.preventDefault();
-          open();
-        }
-      }}},
-    h("div", {class: "head-row"}, wavingHand(`${item.id} waits on you`), pill("Waits on you", "warn"), h("code", {class: "task-id", "data-full": revealed(item.id)}, revealed(item.id))),
-    waitsWhat(item),
-    item.agent ? h("span", {class: "muted"}, revealed(item.agent)) : null), KANBAN_STATES.find((entry) => entry.key === "operator"));
-  }
-
-  /**
-   * @param {Object} lane a Kanban.flowBoard() lane.
-   * @param {string} column a FLOW column id.
-   * @param {string} label its name.
-   * @param {Object[]} cards the shown task rows, for the Follows menu.
-   * @param {string} mode the lane mode: a drop sets the pin only under priority, and only the task columns take a task drop;
-   * a GitHub or work package card takes every column, dropSrc() writes its mapped status or names why the column refuses it.
-   * @returns {HTMLElement} the cell, its cards drawn by source: task cards, GitHub cards and sourceCard() for the rest.
-   */
-  function kanbanCell(lane, column, label, cards, mode) {
-    const card = () => kanban.dragging && kanban.dragging.mode === "card" && KANBAN_TASK_COLUMNS.includes(column);
-    const source = () => kanban.dragging && kanban.dragging.mode === "source";
-    const host = boardHost();
-    const paged = pagedRows(`${host.prefix}board:${lane.id}:${column}`, lane.cells[column], host.redraw, host.paging);
-    return h("ol", {class: "kanban-cell task-cards", "data-lane": lane.id, "data-column": column, "aria-label": `${lane.label} · ${label}`, on: {
-      dragover: (event) => (card() || source()) && event.preventDefault(),
-      drop: (event) => {
-        if (source()) {
-          event.preventDefault();
-          const row = kanban.dragging.row;
-          kanban.dragging = null;
-          dropSrc(row, column);
-        } else if (card()) {
-          event.preventDefault();
-          const task = kanban.dragging.task;
-          kanban.dragging = null;
-          stageMove(task, mode === "priority" ? [{column}, {lane: lane.id}] : [{column}]);
-        }
-      },
-    }}, paged.shown.map((row) => ({agent: () => kanbanCard(row, lane.id, column, cards), github: () => githubBoardCard(row, lane.id, column), [Waits.SOURCE]: () => waitsCard(row, lane.id, column)}[Kanban.sourceOf(row)] || (() => sourceCard(row, lane.id, column)))()),
-    paged.pager ? h("li", {class: "kanban-pager"}, paged.pager) : null);
-  }
-
-  /**
-   * @param {Object} lane a Kanban.flowBoard() lane.
-   * @param {Object[]} cards the shown task rows.
-   * @param {Array[]} columns the drawn [[id, label]].
-   * @param {string} mode the lane mode; a lane folds per mode, its DOM id counts from index.
-   * @param {number} index its place on the board.
-   * @returns {HTMLElement} the lane with its toggle and one cell per drawn column.
-   */
-  function kanbanLane(lane, cards, columns, mode, index) {
-    const key = `${mode}:${lane.id}`;
-    const open = !kanban.collapsed.has(key);
-    const id = `kanban-lane-${index}`;
-    const toggle = h("button", {type: "button", class: "lane-toggle", "aria-expanded": String(open), "aria-controls": id, title: `${lane.label}: ${open ? "collapse" : "expand"}`, on: {click: () => {
-      if (open) {
-        kanban.collapsed.add(key);
-      } else {
-        kanban.collapsed.delete(key);
-      }
-      taskView.sig = "";
-      drawTasks();
-    }}}, icon(open ? "bi-chevron-down" : "bi-chevron-right"), revealed(lane.label), counter(lane.count));
-    return h("section", {class: "kanban-lane", "data-lane": lane.id, "data-open": String(open)}, toggle,
-      h("div", {class: "kanban-cells", id, hidden: !open}, columns.map(([column, label]) => kanbanCell(lane, column, label, cards, mode))));
+    const links = [cardButton("Answer", "bi-box-arrow-up-right", `Open ${item.id} in Waits on Operator`, () => go("inbox", null))];
+    return plainCard({...row, task: item.id}, [lane, column], {look: "operator", name: "waits-card", on: null, attrs: {"data-operator": item.id, "data-task": item.id}, head: [wavingHand(`${item.id} waits on you`)],
+      more: [cardFacts({...row, task: item.id, worker: item.agent}, links), waitsWhat(item), item.blocked ? h("p", {class: "task-why"}, revealed(item.blocked)) : null]});
   }
 
   /**
@@ -438,8 +347,9 @@
    * @param {number} stale the shown cards Plan.stale counts.
    * @param {number} marked the shown cards with a running mark.
    * @returns {Object} bar: the board's controls in three groups by data-tools:
-   * "status" (the stale count while there is one, the prune countdown while one waits), "filters" (Running, Stale,
-   * Older Done, the queue layers) and "actions" (Apply, Discard, Prune stale); a Home tile shows the bar in its head,
+   * "status" (the stale count while there is one, the prune countdown while one waits, the column a matrix cell picked),
+   * "filters" (Running, Stale, Older Done, the queue layers, the kinds of workers, and on the Tasks page boardViewBar()
+   * and the card colours, which leave the whole page to the board) and "actions" (Apply, Discard, Prune stale, on the Tasks page boardHistory()); a Home tile shows the bar in its head,
    * the Tasks toolbar moves each group into its place. listed: the staged moves, null without any.
    */
   function kanbanBar(hidden, stale, marked) {
@@ -467,8 +377,8 @@
     const tools = (key, label, nodes) => h("div", {class: "kanban-tools", "data-tools": key, role: "group", "aria-label": label}, nodes);
     const listed = count ? h("ol", {class: "kanban-staged", id: "kanban-staged", "aria-label": `${words}: the passkey signs exactly these`},
       kanban.staged.map(({task, argv}) => h("li", {"data-task": task}, h("code", {}, shownArgv(argv))))) : null;
-    const bar = h("div", {class: "kanban-bar", role: "toolbar", "aria-label": "Board"}, tools("status", "Board status", [wipHub(wipMarks()), stalled, prune.chip]),
-      tools("filters", "Board filters", [runningToggle(marked), only, older, queueLegend()]), tools("actions", "Board actions", [apply, discard, prune.open]));
+    const bar = h("div", {class: "kanban-bar", role: "toolbar", "aria-label": "Board"}, tools("status", "Board status", [onlyChip(), wipHub(wipMarks()), stalled, prune.chip]),
+      tools("filters", "Board filters", [ui.screen === "tasks" ? boardViewBar(boardPick()) : null, runningToggle(marked), only, older, queueLegend(), workerFilter(), ui.screen === "tasks" ? stateLegend() : null]), tools("actions", "Board actions", [apply, discard, prune.open, ui.screen === "tasks" ? boardHistory() : null]));
     return {bar, listed};
   }
 
@@ -505,15 +415,23 @@
   }
 
   /**
+   * @param {Element|null} node an edge marker of kanbanLines(), or any other element.
+   * @returns {string|null} the arrow it stands for, null for any other element.
+   */
+  const edgeOf = (node) => (node && node.matches(".kanban-edge") ? JSON.stringify([node.dataset.from, node.dataset.to]) : null);
+
+  /**
    * @param {HTMLElement} box the drawn .kanban board.
    * @param {Object[]} rows the task rows of every lane, shown or on another lane page.
    * @param {Object|null} away {page, pageOf, open} of the lane pages while there are several, else null: page is the
    * shown one, pageOf(task) the page of the lane holding it, -1 for none, open(index) turns there.
+   * @param {string|null} kept edgeOf() the marker that had the focus as the board before this one left the page: its
+   * successor takes the focus unless something else has it.
    * Draws each dependency arrow between two shown cards and, for one whose other card is on another lane page, a line
    * from the shown card to the board's top or bottom edge with a focusable marker there that turns to that page
    * (decision 76a6d0c7), then the queue line.
    */
-  function kanbanLines(box, rows, away) {
+  function kanbanLines(box, rows, away, kept) {
     const svg = box.querySelector("svg.kanban-lines");
     const layer = box.querySelector(".kanban-edges");
     const base = box.getBoundingClientRect();
@@ -563,8 +481,9 @@
           const edge = {x: centre(a || b).x, y: up ? 0 : base.height};
           const d = a ? path(rim(a, edge), edge) : path(edge, rim(b, edge));
           marks.push(s("g", {class: `kanban-edge-line${staged ? " pending" : ""}`, "data-from": from, "data-to": to}, s("path", {class: "kanban-link", d, "marker-end": "url(#kanban-tip)"})));
-          const turn = () => {
+          const turn = async () => {
             away.open(at);
+            await taskView.swapped;
             const card = [...document.querySelectorAll("#main .kanban-card")].find((node) => node.dataset.task === far);
             if (card) {
               card.focus();
@@ -575,11 +494,11 @@
         }
       }
     }
-    const focused = layer.contains(document.activeElement) ? [document.activeElement.dataset.from, document.activeElement.dataset.to] : null;
+    const focused = layer.contains(document.activeElement) ? edgeOf(document.activeElement) : document.activeElement === document.body ? kept : null;
     layer.replaceChildren(...edges);
-    const again = focused ? edges.find((node) => node.dataset.from === focused[0] && node.dataset.to === focused[1]) : null;
+    const again = focused ? edges.find((node) => edgeOf(node) === focused) : null;
     if (again) {
-      again.focus();
+      again.focus({preventScroll: true});
     }
     const stops = queue.map(stopOf).filter(Boolean).map(centre);
     if (stops.length > 1) {
@@ -589,38 +508,48 @@
   }
 
   /**
-   * @param {Object[]} lanes the Kanban.flowBoard() lanes.
-   * @param {string} mode the lane mode, whose page survives redraws.
-   * @returns {Object} pagedRows()'s {shown, pager} of the lanes (127 decision 6, pick 6a49bc23) and their key: as many
-   * lanes per page as the leaf holds, each lane weighed by its head and its fullest cell so a tall lane takes a page of
-   * its own, paged before any cell, one dot per page named by its lanes; while the lanes take more than one page, the
-   * lanes without a card leave the pages, so no page shows only empty lanes; a card dragged over ◀ or ▶ turns the page,
-   * so it drops into any lane (decision 76a6d0c7).
+   * @returns {HTMLElement} the filter by the kind of worker (480): one switch per kind with its cards, all on at first,
+   * and the switch that turns the helpers of the sessions into cards.
    */
-  function boardLanes(lanes, mode) {
-    const host = boardHost();
-    const key = `${host.prefix}board-lanes:${mode}`;
-    const weight = (lane) => 1 + Math.max(0, ...Object.values(lane.cells).map((cell) => cell.length));
-    const spare = (lane) => !Object.values(lane.cells).some((cell) => cell.length);
-    const drag = () => Boolean(kanban.dragging);
-    return {key, ...pagedRows(key, lanes, host.redraw, {...host.paging, first: true, weight, spare, drag, label: (page) => page.map((lane) => lane.label).join(", ")})};
+  function workerFilter() {
+    const flip = (id) => () => {
+      kanban.without[kanban.without.has(id) ? "delete" : "add"](id);
+      redrawBoard();
+    };
+    const kinds = BoardRules.WORKERS.map(([id, word, glyph]) => {
+      const on = !kanban.without.has(id);
+      return h("button", {type: "button", class: "btn small worker-pick", id: `worker-${id}`, "data-worker": id, "aria-pressed": String(on), ...named(word, `${word}: ${kanban.counts[id]} cards, ${on ? "shown" : "hidden"}`), on: {click: flip(id)}}, icon(glyph), h("span", {class: "tool-word"}, word), counter(kanban.counts[id]));
+    });
+    const cards = stored(STORE.boardHelpers, false) === true;
+    const turn = () => {
+      keep(STORE.boardHelpers, !cards);
+      redrawBoard();
+    };
+    const helpers = h("button", {type: "button", class: "btn small", id: "kanban-helpers", "aria-pressed": String(cards), ...named("Subagents as cards", `Subagents as cards: ${cards ? "each one beside the session it works for" : "only as a number on the card of their session"}; the numbers of the columns count none twice`), on: {click: turn}}, icon("bi-diagram-3"), h("span", {class: "tool-word"}, "Subagents as cards"));
+    return h("div", {class: "worker-filter", role: "group", "aria-label": "Workers"}, kinds, helpers);
   }
 
   /**
-   * @returns {Object} {prefix, redraw, paging} for the board's paged lists where it is drawn now: on the Tasks page
-   * their keys carry no prefix and the leaf's fit sizes them; anywhere else, such as a Home tile, the keys carry the
-   * screen as prefix and a fixed page of the window's page size, redrawn with that screen, so a tile and the page never
-   * share a page, a size or a fit mark.
+   * @returns {Object} the Sets of names BoardRules.workerOf() asks: the operator with the login GitHub reads as, every
+   * external principal, and every agent the graph knows.
    */
-  function boardHost() {
-    return ui.screen === "tasks" ? {prefix: "", redraw: redrawTasks, paging: {}} : {prefix: `${ui.screen}:`, redraw: drawHome, paging: {fixed: Nav.pageSize(window.innerHeight)}};
+  function knownWorkers() {
+    const lower = (names) => new Set(names.filter(Boolean).map((name) => String(name).toLowerCase()));
+    const everyone = state.graph.everyone || state.graph.nodes;
+    const namesOf = (fits) => lower(everyone.filter(fits).flatMap((node) => [node.label, ...(node.names || [])]));
+    const operator = namesOf((node) => node.kind === "operator");
+    for (const name of lower([HUMAN, githubView.data && githubView.data.viewer])) {
+      operator.add(name);
+    }
+    return {operator, external: namesOf((node) => HumanAgents.scopeOf(node) === HumanAgents.EXTERNAL), agents: namesOf((node) => ["chair", "session", "subagent"].includes(node.kind))};
   }
 
-  function kanbanBoard(shown) {
-    const known = new Set(state.tasks.filter((row) => row.movable).map((row) => row.task));
-    if (kanban.staged.some((change) => !known.has(change.task))) {
-      kanban.staged = kanban.staged.filter((change) => known.has(change.task));
-    }
+  /**
+   * @param {Object[]} shown the rows the Tasks filter lets through.
+   * @returns {Object} {rows, stale, marked, hidden}: the task rows of the board, staged moves applied, those without a
+   * change and those that run, and how many old Done ones it leaves out; keeps the marks each card shows.
+   */
+  function boardTasks(shown) {
     const ids = new Set(shown.map((row) => row.task));
     const placed = Kanban.pending(state.tasks, kanban.staged).filter((row) => ids.has(row.task) && Kanban.onBoard(row) && !sweepHidden(row) && boardShows(row));
     const sources = markSources();
@@ -630,53 +559,81 @@
     const running = kanban.running ? marked : placed;
     const stale = running.filter((row) => Plan.stale(row, state.now));
     const rows = kanban.stale ? stale : running;
+    kanban.queue = {marks: Kanban.queued(rows, state.queue_line, state.queue_jobs), ...Kanban.layers(ViewStore.get(KANBAN_LAYERS))};
+    return {rows, stale, marked, hidden: Kanban.board(rows, {now: state.now, old: false}).hidden};
+  }
+
+  /**
+   * @returns {Object[]} the cards of the sessions with helpers but without a task of their own; keeps the helpers per
+   * card in kanban.helpers, each session on one card only.
+   */
+  function boardSessions() {
+    const wip = wipMarks();
+    const all = Kanban.board(Kanban.pending(state.tasks, kanban.staged), {now: state.now, old: false}).rows;
+    const found = BoardRules.seated(all, wip ? wip.sessions : [], agentKey);
+    kanban.helpers = found.marks;
+    kanban.models = Object.fromEntries((wip ? wip.sessions : []).map((one) => [one.session, one.model]));
+    return ["agent", BoardSources.MERGED].includes(opView.view) ? shownSource(found.rows) : [];
+  }
+
+  /**
+   * @param {Object[]} rows every shown card but the helpers.
+   * @returns {Object[]} a card per helper of them while the switch is on, else none.
+   */
+  function boardHelpers(rows) {
+    if (stored(STORE.boardHelpers, false) !== true) {
+      return [];
+    }
+    return rows.flatMap((row) => BoardRules.helperCards(row, row.remote ? row.helpers : Object.hasOwn(kanban.helpers, row.task) ? kanban.helpers[row.task].helpers : []));
+  }
+
+  /**
+   * @param {Object[]} rows the task rows of the board.
+   * @param {Object[]} shown the rows the Tasks filter lets through.
+   * @returns {Object} {tasks, others}: the cards of the board after the matrix pick and the filter by worker, whose
+   * numbers it keeps; a row that waits on the operator hangs under its task or is a card of its own.
+   */
+  function boardCards(rows, shown) {
+    const laid = waitsLaid(rows, shown);
+    kanban.under = laid.under;
+    kanban.known = knownWorkers();
+    kanban.github = githubView.data ? shownGithub() : [];
+    const whole = kanban.running || kanban.stale;
+    const picked = (row) => !kanban.only || Kanban.flowColumn(row) === kanban.only;
+    const tasks = (kanban.only ? rows : rows.map((row) => Waits.withCount(row, (laid.under[row.task] || []).length))).filter(picked);
+    const loose = kanban.only ? [] : laid.rows.filter((row) => Object.hasOwn(laid.loose, row.task)).map((row) => Waits.cardOf(row, laid.loose[row.task]));
+    const seats = boardSessions();
+    const others = whole ? [] : [...loose, ...[...seats, ...boardOthers()].filter(picked)];
+    const cards = [...tasks, ...others];
+    const every = [...cards, ...boardHelpers(cards)];
+    const kindOf = new Map(every.map((row) => [row, BoardRules.workerOf(row, kanban.known)]));
+    kanban.counts = Object.fromEntries(BoardRules.WORKERS.map(([id]) => [id, [...kindOf.values()].filter((kind) => kind === id).length]));
+    const kept = every.filter((row) => !kanban.without.has(kindOf.get(row)));
+    return {tasks: kept.filter((row) => Kanban.sourceOf(row) === "agent"), others: kept.filter((row) => Kanban.sourceOf(row) !== "agent")};
+  }
+
+  /**
+   * @param {Object[]} shown the rows the Tasks filter lets through.
+   * @returns {HTMLElement} the board (480) in the whole room of the page: BoardRules.layout() of every task of every
+   * worker as boardGrid(), above it the staged moves, below it the pager of the lanes while they take several pages.
+   */
+  function kanbanBoard(shown) {
+    const known = new Set(state.tasks.filter((row) => row.movable).map((row) => row.task));
+    kanban.staged = kanban.staged.filter((change) => known.has(change.task));
+    const {rows, stale, marked, hidden} = boardTasks(shown);
     if (!rows.length && (kanban.running || kanban.stale)) {
       const {bar, listed} = kanbanBar(0, stale.length, marked.length);
       kanban.bar = bar;
-      kanban.hiddenOnly = false;
-      boardEye().paint(0, false, 0, false);
       return h("div", {class: "kanban-box"}, listed, noTaskState(taskView.dom));
     }
     bindLayers();
     bindDragEnd();
-    kanban.queue = {marks: Kanban.queued(rows, state.queue_line, state.queue_jobs), ...Kanban.layers(ViewStore.get(KANBAN_LAYERS))};
     const pick = boardPick();
-    const laid = waitsLaid(rows, shown);
-    kanban.under = laid.under;
-    const counted = kanban.only ? rows : rows.map((row) => Waits.withCount(row, (laid.under[row.task] || []).length));
-    const loose = kanban.only ? [] : laid.rows.filter((row) => Object.hasOwn(laid.loose, row.task)).map((row) => Waits.cardOf(row, laid.loose[row.task]));
-    const others = kanban.running || kanban.stale ? [] : [...loose, ...boardOthers()];
-    const columns = kanban.only ? [kanban.only] : pick.columns;
-    const look = {now: state.now, old: kanban.old, columns, lanes: pick.lanes, reveal: kanban.reveal, waits: !kanban.only};
-    const asked = Kanban.flowBoard(counted, others, {...look, hiddenOnly: kanban.hiddenOnly});
-    const folded = kanban.reveal ? 0 : asked.folded;
-    const flow = kanban.hiddenOnly && !folded ? Kanban.flowBoard(counted, others, look) : asked;
-    kanban.hiddenOnly = kanban.hiddenOnly && folded > 0;
-    const eye = boardEye();
-    eye.paint(folded, kanban.hiddenOnly, 0, false);
-    const cards = flow.lanes.flatMap((lane) => Object.values(lane.cells).flat());
-    const tasks = cards.filter((row) => Kanban.sourceOf(row) === "agent");
-    const wip = wipMarks();
-    const head = h("div", {class: "kanban-head"}, flow.columns.map(([id, label]) => h("h3", {class: "task-column group-title", "data-column": id}, Object.hasOwn(KANBAN_COLUMN_ICONS, id) ? icon(KANBAN_COLUMN_ICONS[id]) : null, label,
-      counter(cards.filter((row) => Kanban.flowColumn(row) === id).length), id === "running" ? wipSessions(wip) : null)));
-    const paged = boardLanes(flow.lanes, pick.lanes);
-    const lanes = h("div", {class: "kanban", "data-columns": String(flow.columns.length), "data-lanes": pick.lanes, "data-paged": paged.key}, head,
-      paged.shown.map((lane) => kanbanLane(lane, tasks, flow.columns, pick.lanes, flow.lanes.indexOf(lane))), s("svg", {class: "kanban-lines", "aria-hidden": "true"}), h("div", {class: "kanban-edges"}));
-    const laneOf = new Map(flow.lanes.flatMap((lane) => Object.values(lane.cells).flat().map((row) => [row.task, lane])));
-    const away = paged.pageOf ? {page: paged.page, open: paged.open, pageOf: (task) => (laneOf.has(task) ? paged.pageOf(laneOf.get(task)) : -1)} : null;
-    let attached = false;
-    // fadeSwap() inserts the board after a view transition starts, and Chrome first reports it unplaced at 0×0: only a board that was in the page and left it stops watching.
-    const watch = new ResizeObserver(() => {
-      if (lanes.isConnected) {
-        attached = true;
-        kanbanLines(lanes, tasks, away);
-      } else if (attached) {
-        watch.disconnect();
-      }
-    });
-    watch.observe(lanes);
-    const {bar, listed} = kanbanBar(Kanban.board(rows, {now: state.now, old: false}).hidden, stale.length, marked.length);
+    const cards = boardCards(rows, shown);
+    const flow = BoardRules.layout(cards.tasks, cards.others, {now: state.now, old: kanban.old, lanes: pick.lanes, statuses: opSourceRows().statuses});
+    const {bar, listed} = kanbanBar(hidden, stale.length, marked.length);
     kanban.bar = bar;
-    const box = h("div", {class: "kanban-scroll"}, lanes);
-    return h("div", {class: "kanban-box"}, listed, boardViewBar(pick, ui.screen === "tasks" ? null : eye.root), stateLegend(), box, paged.pager ? h("div", {class: "kanban-pager"}, paged.pager) : null);
+    const {frame, pager} = boardGrid(flow, cards.tasks, pick.lanes);
+    const away = ui.screen === "tasks" ? null : boardViewBar(pick);
+    return h("div", {class: "kanban-box"}, listed, away, frame, pager ? h("div", {class: "kanban-pager"}, pager) : null);
   }

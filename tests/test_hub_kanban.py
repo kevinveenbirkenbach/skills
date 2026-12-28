@@ -29,7 +29,7 @@ const context = vm.createContext({
   counter: (value) => h("span", {class: "count"}, String(value)), shownArgv: (argv) => argv.join(" "),
   Kanban: {COLUMNS: [], QUEUE_LAYERS: [], wipBoard: () => null}, Plan: {STALE_DAYS: 14}, LegendChips: {render: () => null},
   state: {queue_jobs: [], queue_line: [], claims: []}, pruneControls: () => ({chip: null, open: null}), runningToggle: () => null,
-  getJson: () => Promise.resolve({ok: false}), taskView: {sig: ""}, drawTasks: () => null, openPrune: () => null,
+  getJson: () => Promise.resolve({ok: false}), ui: {screen: "home"}, STORE: {}, stored: (key, fallback) => fallback, BoardRules: {WORKERS: [["operator", "Operator", "bi-person-fill"], ["remote", "Remote", "bi-cloud"]]}, onlyChip: () => null, taskView: {sig: ""}, drawTasks: () => null, openPrune: () => null,
 });
 vm.runInContext(`${source}
 globalThis.probe = {kanbanBar, kanban};`, context);
@@ -72,7 +72,10 @@ const rows = [
 const hub = (task) => rows.find((entry) => entry.task === task);
 const place = (old) => {
   const found = K.board(rows, {now, old});
-  return {hidden: found.hidden, lanes: found.lanes.map((lane) => [lane.id, lane.label, lane.count, Object.fromEntries(Object.entries(lane.cells).map(([column, cards]) => [column, cards.map((entry) => entry.task)]))])};
+  return {hidden: found.hidden, lanes: K.LANES.map(([id, label]) => {
+    const own = found.rows.filter((entry) => K.laneOf(entry.prio) === id);
+    return [id, label, own.length, Object.fromEntries(K.COLUMNS.map(([column]) => [column, own.filter((entry) => K.columnOf(entry) === column).map((entry) => entry.task)]))];
+  })};
 };
 const shown = (staged) => staged.map((change) => [change.task, change.argv.join(" ")]);
 let staged = [];
@@ -108,7 +111,7 @@ console.log(JSON.stringify({
   sorted: [["running", null], ["blocked", null], ["blocked", 5], ["queued", null], ["done", 1], ["stopped", 1], ["awaiting", null]].map(([status, start]) => K.columnOf(row("x", {status, start}))),
   labels: rows.slice(0, 5).map(K.labelOf),
   lanesOf: [null, 0, -1, 1, 2, 3, 4, 9].map(K.laneOf),
-  belowOne: K.board([row("work/zero", {prio: 0}), row("work/minus", {prio: -3})], {now, old: false}).lanes.map((lane) => [lane.id, lane.count]),
+  belowOne: K.board([row("work/zero", {prio: 0}), row("work/minus", {prio: -3})], {now, old: false}).rows.map((entry) => K.laneOf(entry.prio)),
   why: Object.fromEntries(["work/x", "work/y", "work/z", "work/w", "work/v", "work/none"].map((task) => [task, reasons(K.why(jobs, task))])),
   onBoard: rows.filter(K.onBoard).length,
   hidden: place(false), shown: place(true),
@@ -184,7 +187,7 @@ class TestKanbanModule(unittest.TestCase):
     def test_lanes_are_p1_to_p3_p4_plus_and_unpinned_by_wsjf_rank_and_old_done_cards_hide(self):
         self.assertEqual((self.data["lanes"], self.data["freeFrom"]), ([["p1", "P1"], ["p2", "P2"], ["p3", "P3"], ["p4", "P4+"], ["unpinned", "Unpinned"]], 4))
         self.assertEqual(self.data["lanesOf"], ["unpinned", "p1", "p1", "p1", "p2", "p3", "p4", "p4"])
-        self.assertEqual(self.data["belowOne"], [["p1", 2], ["p2", 0], ["p3", 0], ["p4", 0], ["unpinned", 0]])
+        self.assertEqual(self.data["belowOne"], ["p1", "p1"])
         empty = {"queued": [], "running": [], "done": []}
         self.assertEqual(self.data["hidden"], {"hidden": 1, "lanes": [
             ["p1", "P1", 1, {**empty, "running": ["work/p1"]}],

@@ -108,8 +108,8 @@
   /**
    * @returns {Promise<void>} settled once the hub's count of closed cards (/api/match/closed) is read; the first read,
    * taken at start beside the page's own first loads, only sets the baseline; when the count moved since the last
-   * read, an open Match deck fetches its cards and the state reloads at once instead of at their next interval, so a
-   * card answered in Claude or another browser leaves within one CLOSED_POLL.
+   * read, an open Match deck fetches its cards, once more after a read under way, and the state reloads at once instead of at their next interval, so a card answered in Claude or another browser leaves within
+   * one CLOSED_POLL.
    */
   async function watchClosed() {
     if (closedWatch.busy) {
@@ -124,7 +124,7 @@
         Object.assign(closedWatch, {seen: data.closed, primed: true});
       }
       if (moved && matchShown()) {
-        fetchMatch();
+        fetchMatch(true);
       }
       if (moved) {
         refresh();

@@ -200,7 +200,7 @@ MAYDAY = """(async () => {@HELPERS@
     return {error: "no mayday banner", hidden: banner.hidden};
   }
   const tint = document.createElement("i");
-  tint.style.color = "var(--alarm)";
+  tint.style.color = "var(--alarm-fill)";
   document.body.append(tint);
   const red = getComputedStyle(tint).color;
   tint.remove();

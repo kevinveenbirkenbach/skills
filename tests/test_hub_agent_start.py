@@ -44,10 +44,6 @@ class StartCase(HubCase):
         self.tasks[task] = {**ROW, "workdir": self.worktree, **fields}
         self.write_council({"rasci.json": self.tasks})
 
-    def route(self, path: str, payload: dict) -> tuple[int, dict]:
-        status, _, body = self.post_json(path, payload, self.guard(self.host))
-        return status, json.loads(body) if body.startswith(b"{") else {"text": body.decode()}
-
     def proof(self, task: str = TASK, note: str = "", signer=None) -> dict:
         status, data = self.route(SIGN_ROUTE, {"task": task, "note": note})
         self.assertEqual(status, 200, data)

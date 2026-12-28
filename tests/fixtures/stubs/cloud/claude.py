@@ -5,7 +5,7 @@ Args:
     the brief says how it behaves: ASK <question> shows that question, or
     SILENT shows nothing, and both then wait for an answer; ENDS <words> ends
     at once with those words and a token as its error, or with nothing for no
-    words; otherwise it prints a session address. A folder its configuration
+    words; LEAVES ends well with an address of another form; otherwise it prints a session address. A folder its configuration
     does not trust makes it ask about trust first.
 """
 
@@ -46,5 +46,7 @@ if "SILENT" in brief:
 if "ENDS" in brief:
     words = brief.partition("ENDS")[2].strip()
     sys.exit(f"starting\n\x1b[31mError: {words}\x1b[39m {os.environ['FAKE_TOKEN']}\n" if words else 1)
+if "LEAVES" in brief:
+    sys.exit(print("View: https://claude.ai/remote/start0000"))
 print(f"Created cloud session: fake {count}")
 print(f"View: https://claude.ai/code/session_start{count:04}?from=cli&m=0")

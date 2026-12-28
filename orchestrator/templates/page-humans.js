@@ -445,8 +445,9 @@
         return;
       }
       send.disabled = true;
-      if (await matrixSend(key, text.value.trim())) {
-        text.value = "";
+      const sent = text.value;
+      if (await matrixSend(key, sent.trim())) {
+        text.value = unsent(text.value, sent);
       }
       send.disabled = false;
     });

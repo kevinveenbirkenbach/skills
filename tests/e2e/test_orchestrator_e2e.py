@@ -143,8 +143,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
             with self.subTest(url=step["url"], width=step["width"]):
                 self.assertNotIn("error", probe)
                 self.assertEqual((probe["title"], probe["h1"]), ("(2) Orchestrator", None))
-                hidden = ["kanban-hidden"] if probe["hash"] == "#tasks/board" else []
-                self.assertEqual(probe["header"], ["grant-select", "bubbles-toggle", "master-open", "palette-open", "settings-open", *hidden, "operator-avatar"])
+                self.assertEqual(probe["header"], ["grant-select", "bubbles-toggle", "master-open", "palette-open", "settings-open", "operator-avatar"])
                 self.assertEqual((probe["tabs"], probe["subs"]), (TABS, SUBS))
                 self.assertEqual(probe["badges"], {f"tab-{tab}": BADGES.get(tab) for tab, _ in NAV_TABS})
                 self.assertEqual(probe["banner"], "MAYDAY · Docs: disk full")
@@ -203,7 +202,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertTrue(all(entry[2].isdigit() for entry in filters[4:]), filters)
         self.assertEqual(listed["taskRows"], [[task, task not in ("work/old", "operator/push")] for task in order])
         self.assertEqual(listed["flows"], ["file", "file"])
-        self.assertEqual(by_hash["#tasks/board"]["columns"], [["waits", []], ["open", []], ["draft", []], ["review", []], ["changes", []], ["queued", ["work/docs", "queue/gate-3"]], ["running", ["work/feature", "work/stage"]], ["ready", []], ["done", []]])
+        self.assertEqual(by_hash["#tasks/board"]["columns"], [["waits", []], ["queued", ["work/docs", "queue/gate-3"]], ["laptop", ["work/feature", "work/stage"]], ["remote", []], ["done", []]])
         self.assertEqual(by_hash["#tasks/rasci"]["matrix"], [6, 6, "CIRARASRARAR"])
         self.assertEqual([probe["taskFilters"][2][1] for probe in probes if probe["hash"] == "#tasks/operator"], ["true"] * len(WIDTHS))
         extra = data["results"][len(probes) :]

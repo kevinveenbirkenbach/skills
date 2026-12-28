@@ -373,8 +373,9 @@
         return;
       }
       button.disabled = true;
+      const sent = text.value;
       if (await message(name, mentionWire(text), "", picked(classes))) {
-        text.value = "";
+        text.value = unsent(text.value, sent);
         text.dispatchEvent(new Event("input", {bubbles: true}));
       }
       button.disabled = false;

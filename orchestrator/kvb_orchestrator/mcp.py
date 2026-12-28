@@ -6,6 +6,7 @@ from collections.abc import Callable
 from http import HTTPStatus
 
 from . import NAME
+from .boardlimits import LANES, LIMIT_MOST, STEER_TOOL
 from .callers import (
     BIND_TOOL,
     CALLER_SECONDS,
@@ -74,6 +75,20 @@ def cloud_tool() -> dict:
             "answers": text_property("For an answer the id of the question, such as q1."),
         },
         optional=("answers",),
+    )
+
+
+def steer_tool() -> dict:
+    return tool(
+        STEER_TOOL,
+        "Only for the chairman: change the limit of a column of the board, or move a task to another lane. The hub takes it only while your key is bound to the name in the claim of the chair "
+        "and the operator's newest signed order for the chair names your session; it refuses every other session. Name either column and limit, or task and lane. A lowered limit stops nobody "
+        "who works; the hub starts nothing further in a column at its limit. The change stands in the history with your name, and the operator can take it back. Returns the limits, what works per column and the history; only laptop and remote count places at work, the other numbers can differ from the cards of the page.",
+        {
+            "column": text_property("The column, such as laptop or remote."), "limit": {"type": ["integer", "null"], "minimum": 0, "maximum": LIMIT_MOST, "description": "How many may work in it at once; null for no limit."},
+            "task": text_property("An open task of the register."), "lane": {"type": "string", "enum": list(LANES), "description": "P1 to P3 for the Priority lane, regular for the Regular lane."},
+        },
+        optional=("column", "limit", "task", "lane"),
     )
 
 
@@ -256,6 +271,7 @@ class Mcp:
             ),
             visible_tool(),
             cloud_tool(),
+            steer_tool(),
             tool("credential_leak_list", "List the rows of the Leaked credentials tab: id, name, class, owner, where, when, script, status (open, rotated, not-needed) and the job or card that closed it; never a value.", {}),
             tool(
                 "operator_message",
@@ -327,6 +343,7 @@ class Mcp:
             "credential_leak_list": self.credential_leak_list,
             "match_visible": self.match_visible,
             MESSAGE_TOOL: lambda arguments: self.cloud_message(arguments, caller),
+            STEER_TOOL: lambda arguments: self.board_steer(arguments, caller),
         }
         name = params.get("name")
         arguments = params.get("arguments")

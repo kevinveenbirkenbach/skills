@@ -114,6 +114,8 @@ const SignItems = (() => {
     needsAnswer: (job, answer) => ({kind: "needs-you", job, answer}),
     jobCancel: (job) => ({kind: "job-cancel", job}),
     leakClose: (leak, kind, ref) => ({kind: "leak-close", leak, job: kind === "job" ? ref : "", decision: kind === "decision" ? ref : ""}),
+    boardLimit: (change) => ({kind: "board-limit", column: change.column, old: change.old, new: change.new}),
+    boardBack: (change) => ({kind: "board-back", id: change.id, what: change.what, old: change.old, new: change.new}),
     board: (action, agents) => (agents.length ? {kind: "board", action, agents: pySorted(agents)} : {kind: "board", action}),
     order: (planet, title, intent) => ({kind: "build-order", planet, title, intent}),
     message,

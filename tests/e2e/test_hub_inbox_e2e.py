@@ -251,7 +251,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
                     self.assertIn(fit["rows"], (1, 2) if width == 390 else (1,), fit)
                     self.assertEqual(fit["layout"], ["body"], fit)
                     if name == "board":
-                        self.assertEqual(fit["columns"], ["waits", "open", "draft", "review", "changes", "queued", "running", "ready", "done"])
+                        self.assertEqual(fit["columns"], ["waits", "queued", "laptop", "remote", "done"])
         hub = self.httpd.hub
         if not signs:
             self.assertEqual((self.scripts.calls, hub.messages.listed()), ([], []))

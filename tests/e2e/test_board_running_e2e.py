@@ -44,7 +44,8 @@ READ = """
     const host = node.closest(".kanban-card").getBoundingClientRect();
     return own.right > host.right + 1 || own.left < host.left - 1;
   };
-  const read = () => {
+  const read = async () => {
+    await openCards();
     const cards = all("#main .kanban-card");
     const button = toggle();
     return {

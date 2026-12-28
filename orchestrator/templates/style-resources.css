@@ -47,7 +47,7 @@ body.fit .graph.resources, body.fit .graph.resources > .res-panels { flex: 1 0 a
 .acc-table tr.acc-inactive td { color: var(--muted); opacity: 0.6; }
 .acc-table tr.acc-inactive:focus-within td { opacity: 1; }
 .acc-cell { cursor: text; }
-.acc-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.acc-cell:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
 .acc-cell[data-editing] { padding-block: 1px; }
 .acc-cell[data-error] { box-shadow: inset 0 -2px 0 var(--bad); }
 .acc-cell[data-saving] { opacity: 0.6; }

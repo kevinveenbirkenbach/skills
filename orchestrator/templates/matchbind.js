@@ -153,13 +153,16 @@
   }
 
   /**
-   * @param {string[]} gone the fingerprints the hub bound or unbound: their Bind cards leave the deck at once, a read
-   * still under way is read again (matchView.epoch) and the deck is read anew; none only redraws the deck.
+   * @param {string[]} gone the fingerprints the hub bound or unbound: their Bind cards leave the deck at once and
+   * the others sign only what still waits, a read still under way is read again (matchView.epoch) and the deck is read
+   * anew; none only redraws the deck.
    */
   function bindsLeft(gone) {
     if (gone.length) {
       matchView.epoch += 1;
-      matchView.cards = matchView.cards.filter((card) => card.kind !== "bind" || !gone.includes(card.fingerprint));
+      const bindings = matchFeed.served.bindings.filter((row) => !gone.includes(row.fingerprint));
+      matchFeed.served = {...matchFeed.served, bindings};
+      matchView.cards = [...bindCards(bindings), ...matchView.cards.filter((card) => card.kind !== "bind")];
       fetchMatch();
     }
     drawMatch(true);

@@ -36,7 +36,22 @@
     return `Exit code ${job.code} after ${lasting(job.finished - job.started)}`;
   }
 
+  /**
+   * @param {Object} view a console: keeps how far it is scrolled and whether it follows its end. A box outside the page
+   * always reads 0, which is no place anybody scrolled to.
+   */
+  function noteScroll(view) {
+    const {out} = view;
+    if (out.clientHeight) {
+      view.top = out.scrollTop;
+      view.follow = out.scrollHeight - out.scrollTop - out.clientHeight <= FOLLOW_SLACK;
+    }
+  }
+
   function paintConsole(view, job) {
+    if (view.out.scrollTop && view.out.scrollTop !== view.top) {
+      noteScroll(view);
+    }
     const text = job.output || (jobOpen(job) ? "No output yet." : "No output.");
     if (view.out.textContent !== text) {
       showText(view.out, text);
@@ -52,10 +67,7 @@
       const out = h("pre", {class: "console-out", tabindex: "0", "aria-label": "Command output", "data-job": job.id});
       const line = h("div", {class: "console-status"});
       view = {box: h("div", {class: "console", "data-job": job.id}, line, out), out, line, follow: true, top: 0};
-      out.addEventListener("scroll", () => {
-        view.top = out.scrollTop;
-        view.follow = out.scrollHeight - out.scrollTop - out.clientHeight <= FOLLOW_SLACK;
-      });
+      out.addEventListener("scroll", () => noteScroll(view));
       consoles.set(job.id, view);
       consoleSizes.observe(out);
     }

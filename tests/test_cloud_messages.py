@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import stat
 import threading
 import unittest
 import unittest.mock
@@ -43,6 +44,19 @@ class TestMessage(MessageCase):
         self.assertEqual(self.say("Store 2.0", kind="answer", answers="q1"), {"status": "sent", "reason": ""})
         self.assertEqual(self.sender.sent, [("o/r#7", "say", "Skills", TEXT), ("o/r#7", "answer", "Store 2.0", TEXT)])
         self.assertEqual(self.view()["orders"], [])
+
+    def test_the_text_of_a_sent_answer_stays_in_a_file_of_its_topic_and_that_of_a_refused_one_does_not(self):
+        self.say("Store 2.0", kind="answer", answers="q1")
+        self.say("Store 2.0", text=f"{SECRET} is the login")
+        (file,) = (self.httpd.hub.own_state / cloudordering.ANSWERS_FOLDER / "walle-tv").iterdir()
+        self.assertEqual(file.read_text(encoding="utf-8"), f"# answer of Store 2.0 to o/r#7, question q1\n\n{TEXT}\n")
+        self.assertEqual(stat.S_IMODE(file.stat().st_mode), 0o600)
+
+    def test_a_disk_that_keeps_no_copy_loses_neither_the_message_nor_the_word_that_it_was_sent(self):
+        with unittest.mock.patch.object(cloudordering, "write_atomic", side_effect=OSError(28, "No space left on device")):
+            self.assertEqual(self.say("Store 2.0", kind="answer", answers="q1"), {"status": "sent", "reason": ""})
+        self.assertEqual(len(self.sender.sent), 1)
+        self.settle(lambda: TEXT not in (self.httpd.hub.own_state / "jobs.json").read_text(encoding="utf-8"))
 
     def test_no_call_speaks_as_the_operator_or_as_another_agent(self):
         for name, changes in {"from": {"from": "Operator"}, "sender": {"sender": "Operator"}, "agent": {"agent": "EOC"}}.items():

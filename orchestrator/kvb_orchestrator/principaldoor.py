@@ -24,7 +24,7 @@ class PrincipalDoor(Exchange):
             try:
                 receive(self.rfile.read(length))
             finally:
-                self.server.hub.live_state.invalidate()
+                self.dropped()
 
     def refuse(self) -> None:
         self.send_text(HTTPStatus.NOT_FOUND, "not found")

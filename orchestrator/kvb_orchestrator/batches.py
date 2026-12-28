@@ -11,12 +11,15 @@ UNDO = 3
 
 
 class Pending:
-    def __init__(self, window: Callable[[], float]) -> None:
+    def __init__(self, window: Callable[[], float], settled: Callable[[], None]) -> None:
         """Args:
             window: returns the undo window in seconds the operator set, read
                 anew for every batch; a running batch keeps its due time.
+            settled: called once a batch was applied and holds its items no
+                longer, long after the request that added it was answered.
         """
         self.window = window
+        self.settled = settled
         self.lock = threading.Lock()
         self.batches: dict[str, dict] = {}
         self.applied: set[str] = set()
@@ -53,6 +56,7 @@ class Pending:
         finally:
             with self.lock:
                 self.batches.pop(batch_id, None)
+            self.settled()
 
     def undo(self, batch_id: str) -> dict:
         with self.lock:

@@ -110,7 +110,7 @@ const context = vm.createContext({
   people: () => ({s1: {name: "Skills", now: "Skills", names: ["Skills"]}}), agentKey: (who) => (who === "Skills" ? "s1" : who),
   ringedFace: (key) => h("span", {"data-face": key}), AvatarBadge: {CHIP: 25}, openAgent: () => null, toFront: (key) => fronted.push(key), setWindow: () => null, go: () => null,
   stampOf: (ts) => new Date(ts * 1000), nowSeconds: () => 1700000100,
-  document: {getElementById: () => null, querySelector: () => null},
+  document: {getElementById: () => null, querySelector: () => null}, keepFocus: (box, swap) => swap(),
   window: {setTimeout: (run) => timers.push(run), clearTimeout: () => null, setInterval: () => 0, clearInterval: () => null, addEventListener: () => null, location: {hash}},
   getJson: async (url) => {
     asked.push(url);

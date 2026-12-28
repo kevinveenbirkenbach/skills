@@ -37,7 +37,7 @@ EDIT = """(async () => {@HELPERS@@MEMBERS@
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }
-  card.click();
+  cardAction('#main .gh-board-card[data-github="o/r#4"]', "Edit");
   const popup = await until(() => document.querySelector('#popup .src-popup[data-src="github:o/r#4"]'), 8000);
   await until(() => !text(popup.querySelector(".src-wait")), 15000);
   const field = (key) => popup.querySelector(`[data-source-field="${key}"]`);
@@ -89,7 +89,7 @@ LINK = """(async () => {@HELPERS@
   if (!card) {
     return {error: text(document.getElementById("main"))};
   }
-  card.click();
+  cardAction('#main .gh-board-card[data-github="o/r#6"]', "Edit");
   const popup = await until(() => document.querySelector('#popup .src-popup[data-src="github:o/r#6"]'), 8000);
   const pick = popup.querySelector("[data-src-link]");
   pick.value = "OP#123";

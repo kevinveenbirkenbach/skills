@@ -221,7 +221,7 @@
     }
     node.scrollIntoView({block: "center"});
     node.classList.add("data-landed");
-    window.setTimeout(() => node.classList.remove("data-landed"), DATA_LANDED);
+    window.setTimeout(() => node.classList.toggle("data-landed", node.dataset.key === dataView.landed), DATA_LANDED);
   }
 
   function targetNode(found, known) {
@@ -365,8 +365,8 @@
     drawHead();
     drawCount();
     const filtered = dataView.q.trim() || Object.values(dataView.filters).some((text) => text.trim());
-    dataView.dom.body.replaceChildren(...(rows.length ? rows.map((row, at) => dataRow(columns, page.keys[at], row, at, known, dataSwitches(), open))
-      : [h("tr", {}, h("td", {class: "muted", colspan: Math.max(columns.length, 1)}, page ? (filtered ? "No rows match." : "No rows.") : "…"))]));
+    keepFocus(dataView.dom.body, () => dataView.dom.body.replaceChildren(...(rows.length ? rows.map((row, at) => dataRow(columns, page.keys[at], row, at, known, dataSwitches(), open))
+      : [h("tr", {}, h("td", {class: "muted", colspan: Math.max(columns.length, 1)}, page ? (filtered ? "No rows match." : "No rows.") : "…"))])));
     drawDrawer();
     drawPill();
   }

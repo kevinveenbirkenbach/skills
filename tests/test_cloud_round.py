@@ -46,6 +46,7 @@ class CloudRoundCase(unittest.TestCase):
         stub("cloud/git.py", self.home / "bin" / "git")
         self.calls = self.home / "calls.jsonl"
         self.keep("cloud-step.json", {"v": 1, "step": "all"})
+        self.keep("cloud-agents.json", {"version": 1, "checked": time.time(), "lanes": [], "over": {}})
 
     def keep(self, name: str, data: dict) -> None:
         """Writes one file of the host-only root the door reads."""
@@ -87,6 +88,12 @@ class CloudRoundCase(unittest.TestCase):
 
     def log(self, topic: str) -> str:
         return (self.folder / "logs" / f"{topic}.log").read_text(encoding="utf-8")
+
+    def wait_for(self, met) -> None:
+        until = time.monotonic() + PATIENCE
+        while not met():
+            self.assertLess(time.monotonic(), until, "nothing happened")
+            time.sleep(0.05)
 
     def assert_clean(self):
         self.assertEqual(list((self.home / ".cache").glob("*")), [])
@@ -163,12 +170,6 @@ class TestStart(CloudRoundCase):
         self.assertEqual((running.returncode, said), (0, ""))
         self.assert_clean()
 
-    def wait_for(self, met) -> None:
-        until = time.monotonic() + PATIENCE
-        while not met():
-            self.assertLess(time.monotonic(), until, "nothing happened")
-            time.sleep(0.05)
-
     def test_a_stopped_row_ends_its_session_and_cleans_up(self):
         with subprocess.Popen(**self.command([self.lane("fix-a", "SILENT")], "account-1", PATIENCE), stdout=subprocess.PIPE, stderr=subprocess.PIPE) as running:
             self.addCleanup(running.kill)
@@ -194,6 +195,14 @@ class TestReasons(CloudRoundCase):
         self.assertNotIn("theme loaded", self.log("fix-a"))
         self.assert_clean()
 
+    def test_no_lane_starts_in_a_clone_that_brings_its_own_settings_folder(self):
+        done = self.start(self.lane("fix-a", "one", base="linked"), self.lane("fix-b", "two", base="linked", repository="o/other"))
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        for repository in ("o/r", "o/other"):
+            self.assertIn(f"{repository} linked keeps .claude as a file or a link, so its clone is not trusted", done.stderr)
+        self.assertEqual(self.recorded("claude"), [])
+        self.assert_clean()
+
     def test_every_other_cause_is_named_too(self):
         cases = {
             "Claude does not trust the clone of o/r": (self.lane("trust", "ASK Trust this folder?"), PATIENCE),
@@ -208,6 +217,7 @@ class TestReasons(CloudRoundCase):
                 done = self.start_as("account-1", seconds, lane)
                 self.assertEqual((done.returncode, done.stdout), (1, ""))
                 self.assertIn(reason, done.stderr)
+                self.assertNotIn(TOKEN, done.stderr)
                 self.assertIn(f"failed: {reason}", self.log(lane["topic"]))
                 self.assert_clean()
 
@@ -276,7 +286,7 @@ class TestDoor(CloudRoundCase):
         self.listed_since(-600, {"fix-a": "done"})
         self.assertEqual(self.start(first, second).returncode, 0)
 
-    def test_step_five_refuses_the_sixth_and_all_none(self):
+    def test_step_five_refuses_the_sixth_and_all_the_twenty_sixth(self):
         states = {"a": "working", "b": "quiet", "c": "needs you", "d": "stopped", "e": "start failed", "f": "closed", "g": "done"}
         lanes = [self.lane("fix-a", "one"), self.lane("fix-b", "two")]
         self.listed(states)
@@ -284,9 +294,18 @@ class TestDoor(CloudRoundCase):
         done = self.start(*lanes)
         self.assertEqual((done.returncode, len(self.recorded("claude"))), (1, 1))
         self.assertIn("step five, which allows 5, and 5 open already", done.stderr)
-        self.listed({f"n{number}": "working" for number in range(40)})
         self.step("all")
-        self.assertEqual(self.start(*lanes).returncode, 0)
+        limit = self.home / DOOR / "cloud-limit.json"
+        for started, text in enumerate((None, "", "[]", '{"limit": 25}', '{"limit": 25, "places": NaN, "at": 1}', '{"limit": 25, "places": "x", "at": 1}', '{"limit": 25, "places": 25, "at": 1}'), 1):
+            with self.subTest(limit=text):
+                limit.unlink(missing_ok=True)
+                if text is not None:
+                    limit.write_text(text, encoding="utf-8")
+                next_one = self.lane(f"fix-c{started}", "three")
+                self.listed({f"n{number}": "working" for number in range(25 - started)})
+                self.assertIn("and 25 open already", self.start(next_one).stderr)
+                self.listed({f"n{number}": "working" for number in range(24 - started)})
+                self.assertEqual(self.start(next_one).returncode, 0)
 
     def test_a_missing_or_broken_step_counts_as_one_and_an_unknown_number_of_agents_keeps_the_door_shut(self):
         lane = self.lane("fix-a", "one")

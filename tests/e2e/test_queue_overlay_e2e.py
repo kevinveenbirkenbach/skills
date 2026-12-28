@@ -38,7 +38,8 @@ READ = """
     const box = node.getBoundingClientRect();
     return [box.left + box.width / 2 - at.left, box.top + box.height / 2 - at.top];
   };
-  const read = () => {
+  const read = async () => {
+    await openCards();
     beatsAtRest();
     const at = document.querySelector("#main .kanban").getBoundingClientRect();
     const line = document.querySelector("#main svg.kanban-lines .kanban-queue");
@@ -72,7 +73,7 @@ READ = """
   };
 """
 BOARD = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => card("work/alpha") && document.querySelector("#main .queue-job") && document.querySelector("#main .queue-place"), 10000))) {
+  if (!(await untilPaged(() => card("work/alpha") && document.querySelector("#main .queue-job") && document.querySelector("#main .queue-place"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
@@ -82,6 +83,7 @@ BOARD = """(async () => {@HELPERS@@READ@
   }
   const before = await readLanes();
   await sleep(800);
+  await untilPaged(() => card("work/alpha"), 4000);
   const why = card("work/alpha").querySelector(".queue-why");
   why.scrollIntoView({block: "center"});
   why.focus();
@@ -114,7 +116,7 @@ LAYERS = """(async () => {@HELPERS@@READ@
   return {closed, off: await readLanes()};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => card("work/alpha") && chip("line"), 10000))) {
+  if (!(await untilPaged(() => card("work/alpha") && chip("line"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);
@@ -128,7 +130,7 @@ KEPT = """(async () => {@HELPERS@@READ@
   return {kept, back: await readLanes()};
 })()"""
 ORDER_ONLY = """(async () => {@HELPERS@@READ@
-  if (!(await until(() => card("work/alpha") && document.querySelector("#main .queue-place") && document.getElementById("kanban-queue-order"), 10000))) {
+  if (!(await untilPaged(() => card("work/alpha") && document.querySelector("#main .queue-place") && document.getElementById("kanban-queue-order"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
   await sleep(400);

@@ -283,7 +283,7 @@ class TestMatchRelease(MatchCase):
         self.assertEqual(self.cards(), before)
 
     def test_a_batch_holds_its_items_until_apply_returns_and_refuses_an_undo_meanwhile(self):
-        pending = batches.Pending(lambda: 0.05)
+        pending = batches.Pending(lambda: 0.05, settled := mock.Mock())
         applying, finish = threading.Event(), threading.Event()
 
         def apply(_batch: dict) -> None:
@@ -292,11 +292,10 @@ class TestMatchRelease(MatchCase):
 
         batch = pending.add([{"kind": "review", "id": "r1"}], "operator", None, apply)
         self.assertTrue(applying.wait(10))
-        self.assertEqual((pending.holds("review", "r1"), pending.listed()), (True, []))
-        with self.assertRaises(Conflict):
-            pending.undo(batch["id"])
+        self.assertEqual((pending.holds("review", "r1"), pending.listed(), settled.called), (True, [], False))
+        self.assertRaises(Conflict, pending.undo, batch["id"])
         finish.set()
-        self.settle(lambda: not pending.holds("review", "r1"))
+        self.settle(lambda: not pending.holds("review", "r1") and settled.call_count == 1)
 
     def test_a_commit_card_lists_its_score_line_as_metric_chips_and_a_command_card_none(self):
         _, review = self.stack()
@@ -658,6 +657,7 @@ class TestMatchRelease(MatchCase):
             body.write_text("# Release, changed after the release\n", encoding="utf-8")
             files_read(self)
             self.settle(lambda: any("payload file changed" in row["text"] for row in self.events("kinds=approval")["events"]))
+            self.drained()
         self.assertEqual(self.httpd.hub.jobs.listed(), [])
         body.write_text("# Release\n", encoding="utf-8")
         files_read(self)

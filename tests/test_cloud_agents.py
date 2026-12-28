@@ -184,14 +184,15 @@ class TestServed(unittest.TestCase):
         return self.served(cloudagents.CLOUD_FILE, json.dumps({"version": 2, "t": NOW, "checked": NOW, "error": "", "lanes": [self.GOOD], **top}))
 
     def test_a_missing_broken_or_foreign_file_serves_no_list(self):
-        none = {"t": None, "checked": None, "error": "", "lanes": None, "more": 0, "accounts": [], "rules": None, "step": "one"}
+        none = {"t": None, "checked": None, "error": "", "lanes": None, "more": 0, "accounts": [], "rules": None, "step": "one", "waiting": [], "use": [], "queue": {"at": None, "limit": None, "places": None, "reason": ""}}
         self.assertEqual(cloudagents.served(Path("/nowhere")), none)
         for text in ("", "{", "[]", json.dumps({"version": 1, "lanes": []}), json.dumps({"version": 2, "lanes": {}})):
             with self.subTest(text=text):
                 self.assertEqual(self.served(cloudagents.CLOUD_FILE, text), none)
 
     def test_a_field_of_another_form_is_empty_and_a_lane_without_topic_or_state_is_gone(self):
-        self.assertEqual(self.whole()["lanes"], [self.GOOD])
+        card = {"task": self.GOOD["topic"], "worker": "remote", "column": "remote", "lane": "regular", "title": self.GOOD["goal"], "session": self.GOOD["url"], "seen": self.GOOD["beat"], "queue": None, "handed": False}
+        self.assertEqual(self.whole()["lanes"], [{**self.GOOD, **card}])
         cases = {
             "url": ("javascript:alert(1)", ""), "account": ("someone@example.org", ""), "repository": ("o/r/../../x", ""), "goal": ("a\nb", ""), "branch": ("x" * 121, ""),
             "start": ("soon", None), "pushed": (True, None), "beat": (-1, None), "silent": ("yes", False), "answerable": (1, False), "step": ({"done": 3, "total": 2, "text": ""}, None),

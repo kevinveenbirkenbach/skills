@@ -62,7 +62,7 @@ PROBE = """(async () => {@HELPERS@
     })(),
     taskRows: all("#main .task-row").length ? await pagedAll(() => all("#main .task-row").map((row) => [row.dataset.task, row.classList.contains("open-work")])) : [],
     columns: await (async () => {
-      const cards = all("#main .kanban-cell").length ? await pagedAll(() => all("#main .kanban-cell .task-card[data-task]").map((card) => [card.closest(".kanban-cell").dataset.column, card.dataset.task])) : [];
+      const cards = all("#main .kanban-cell").length ? [...new Map((await boardPages(() => all("#main .kanban-cell .task-card[data-task]").map((card) => [card.closest(".kanban-cell").dataset.column, card.dataset.task]))).flat().map((item) => [item.join(), item])).values()] : [];
       return all("#main .task-column").map((column) => [column.dataset.column, cards.filter(([at]) => at === column.dataset.column).map(([, task]) => task)]);
     })(),
     matrix: [all("#main table.matrix thead th").length, all("#main table.matrix tbody tr").length, all("#main table.matrix td .letter").map(text).join("")],

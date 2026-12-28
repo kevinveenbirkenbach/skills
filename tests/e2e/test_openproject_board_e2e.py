@@ -140,7 +140,7 @@ class TestOpenProjectBoard(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", board, board)
                 merged = {task: (source, column) for source, task, column in board["merged"]}
-                self.assertEqual(merged["work/alpha"], ("agent", "running"))
+                self.assertEqual(merged["work/alpha"], ("agent", "laptop"))
                 self.assertEqual((merged["OP#123"], merged["OP#125"], merged["OP#201"]), (("openproject", "running"), ("openproject", "done"), ("openproject", "queued")))
                 self.assertEqual(merged["OP-version#5"][0], "gantt")
                 self.assertEqual(merged["OP#124"], ("openproject", "draft"))

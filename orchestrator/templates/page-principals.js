@@ -1,7 +1,17 @@
-  const principalsDom = {view: null, error: ""};
+  const principalsDom = {view: null, error: "", asked: 0, read: 0};
 
+  /**
+   * @returns {Promise<void>} settled once /api/principals answered; an answer older than the one principalsDom holds
+   * changes nothing.
+   */
   async function readPrincipals() {
+    principalsDom.asked += 1;
+    const ticket = principalsDom.asked;
     const result = await getJson("/api/principals");
+    if (ticket < principalsDom.read) {
+      return;
+    }
+    principalsDom.read = ticket;
     principalsDom.view = result.ok && result.data ? result.data : null;
     principalsDom.error = principalsDom.view ? "" : Connections.failure(result);
   }

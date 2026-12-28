@@ -11,13 +11,15 @@ from .errors import Conflict, ToolError
 from .fields import decode, expect
 from .github import GITHUB
 from .jobs import CLOUD_MESSAGE, CLOUD_ORDER, JOB_OPEN
-from .records import read_json
+from .records import read_json, write_atomic
 from .signed import signing
 
 ORDERS_ROUTE = "/api/cloud/orders"
 ORDER_ACTIONS = {ORDERS_ROUTE: "order_cloud"}
 MESSAGE_TOOL = "cloud_message"
 MESSAGE_FIELDS = ("repo", "number", "text", "kind", "answers")
+ANSWERS_FOLDER = "cloud-answers"
+SENT = "sent"
 RULES_FILE = "cloud-rules.json"
 TASK = "cloud"
 STOP = signing.CLOUD_SWITCHES[0]
@@ -199,7 +201,21 @@ class CloudOrdering:
 
     def message_told(self, job: dict) -> None:
         """Args:
-            job: a message that left the runner; its text goes from the hub,
-                since a refused one can hold a secret.
+            job: a message that left the runner; its text goes from the
+                ledger, since a refused one can hold a secret. One that was
+                sent passed the check for secrets and stays as a file; a disk
+                that takes no file is told in the log and stops nothing.
         """
+        if any(row["state"] == SENT for row in rows_of(job["output"])):
+            try:
+                self.message_kept(job["id"], job["message"])
+            except OSError as error:
+                self.unkept(f"Message of {job['message']['sender']} was sent, its copy was not kept", job, error)
         self.jobs.change(job["id"], {"message": {**job["message"], "text": ""}})
+
+    def message_kept(self, job_id: str, message: dict) -> None:
+        """Writes a sent message to ANSWERS_FOLDER/<topic>/<job>.md of the hub's own state."""
+        folder = self.own_state / ANSWERS_FOLDER / message["topic"]
+        folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        head = f"{message['kind']} of {message['sender']} to {message['repo']}#{message['number']}" + (f", question {message['answers']}" if message["answers"] else "")
+        write_atomic(folder / f"{job_id}.md", f"# {head}\n\n{message['text']}\n".encode())

@@ -10,7 +10,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ("kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "boardviews.js", "humanagents.js", "page-humans.js", "page-tasks-views.js")
+MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "boardviews.js", "humanagents.js", "page-humans.js", "page-boardcard.js", "page-tasks-views.js")
 BOARD = {"columns": ["queued", "running", "done"], "lanes": "priority"}
 PROBE = r"""
 const vm = require("vm");
@@ -34,9 +34,8 @@ const context = {
   pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String, emptyState: (title, text) => make("div", {class: "empty"}, [title, text]),
   stateTint: (node) => node, KANBAN_STATES: [{key: "running"}, {key: "queued"}, {key: "blocked"}, {key: "ended"}],
   GANTT: {label: 240, right: 28, top: 34, lane: 30, width: 1180, bar: 16}, ganttAxis: () => null, cut: (text) => text, fixed: (value) => value.toFixed(1),
-  absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => now, state: {task_edges: []},
-  settings: {board: input.board}, kanban: {reveal: false, hiddenOnly: false, eye: null, only: ""}, taskView: {q: "status:open", sig: "x"},
-  hiddenEye: (page, on, countAttrs) => ({page, on, countAttrs, root: make("span", {class: "hidden-eye"}, [])}),
+  absolute: {format: () => "d"}, stampOf: (t) => new Date(t * 1000), nowSeconds: () => now, state: {task_edges: [], beats: {}, now}, agentKey: String, STORE: {}, stored: (key, fallback) => fallback, meta: (pairs) => make("dl", {}, pairs.map((pair) => pair.join(" "))),
+  settings: {board: input.board}, kanban: {only: "", known: {operator: new Set(), external: new Set(), agents: new Set()}, helpers: {}, models: {}, github: []}, taskView: {q: "status:open", sig: "x"},
   saveSettings: async (next) => { log.saved.push(next.board); return true; }, toast: () => null, drawTasks: () => { log.drawn += 1; },
   adoptTaskQuery: (text) => log.adopted.push(text), go: (screen, view) => log.went.push([screen, view]),
   githubSection: (rows) => make("section", {class: "gh-rows"}, rows.map((row) => make("li", {"data-github": row.task}, []))),
@@ -45,7 +44,7 @@ const context = {
   srcSelect: (row) => log.popups.push(row.task), srcDrag: () => () => null, faceArts: [],
 };
 vm.createContext(context);
-vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {Kanban, GitHubInbox, boardPick, boardViewBar, boardEye, githubBoardCard, githubList, githubTimeline, taskGraph, repoMatrix, githubSort};", context);
+vm.runInContext(input.sources.join("\n") + "\nglobalThis.probe = {Kanban, GitHubInbox, boardPick, boardViewBar, githubBoardCard, githubList, githubTimeline, taskGraph, repoMatrix, githubSort};", context);
 const P = context.probe;
 const iso = (t) => new Date(t * 1000).toISOString();
 const url = (n) => `https://github.com/o/r/pull/${n}`;
@@ -57,24 +56,16 @@ const github = [
 const out = {};
 const pick = P.boardPick();
 out.pick = pick;
-const bar = P.boardViewBar(pick, null);
-const eye = P.boardEye();
-out.eye = [eye.page, eye.countAttrs.id, eye.countAttrs["data-shortcut"], P.boardEye() === eye];
-eye.on.only(true);
-out.only = [context.kanban.hiddenOnly, log.drawn];
-eye.on.reveal(true);
-out.reveal = [context.kanban.reveal, context.kanban.hiddenOnly, log.drawn];
-out.placed = [walk(bar).some((node) => node.attrs.class === "hidden-eye"), walk(P.boardViewBar(pick, eye.root)).some((node) => node.attrs.class === "hidden-eye")];
-const presets = walk(bar).filter((node) => node.attrs["data-preset"]);
-out.presets = presets.map((node) => [node.attrs["data-preset"], node.attrs["aria-pressed"]]);
-presets.find((node) => node.attrs["data-preset"] === "prs").listeners.click();
-out.repicked = context.kanban.reveal;
+const bar = P.boardViewBar(pick);
 const lanes = walk(bar).find((node) => node.attrs.id === "kanban-lanes");
 lanes.listeners.change({target: {value: "repo"}});
 out.shortcuts = walk(bar).map((node) => node.attrs["data-shortcut"]).filter(Boolean);
 const card = P.githubBoardCard(github[0], "unpinned", "draft");
 out.card = [card.attrs["data-github"], card.attrs["data-column"], card.attrs.draggable || null, card.attrs.class.includes("is-working")];
-card.listeners.click();
+out.sign = walk(card).find((node) => node.attrs["data-worker"]).attrs["data-worker"];
+out.folded = [card.attrs["data-open"], walk(card).find((node) => node.attrs.class === "kanban-more").attrs.hidden];
+walk(card).find((node) => node.tag === "button" && textOf(node) === "Edit").listeners.click();
+out.links = walk(card).filter((node) => node.tag === "a").map((node) => node.attrs.href);
 const list = P.githubList(github);
 out.list = walk(list).filter((node) => node.attrs["data-github"]).map((node) => node.attrs["data-github"]);
 walk(list).find((node) => node.attrs.id === "gh-sort-flip").listeners.click();
@@ -130,27 +121,15 @@ class TestBoardViewsPage(unittest.TestCase):
     def setUpClass(cls):
         cls.data = probed(BOARD, {})
 
-    def test_the_hidden_eye_shows_only_the_hidden_columns_or_unhides_them_until_the_next_columns_pick(self):
-        self.assertEqual(self.data["eye"], ["tasks", "kanban-hidden", "kanban-hidden", True])
-        self.assertEqual(self.data["only"], [True, 1])
-        self.assertEqual(self.data["reveal"], [True, False, 2])
-        self.assertFalse(self.data["repicked"])
-
-    def test_the_eye_sits_in_the_board_head_only_off_the_tasks_screen(self):
-        self.assertEqual(self.data["placed"], [False, True])
-        self.assertEqual(sorted(self.data["shortcuts"]), ["kanban-columns", "kanban-lanes"])
-
-    def test_presets_and_lanes_save_to_the_hub_settings(self):
+    def test_the_lanes_picker_saves_to_the_hub_settings_and_leaves_the_kept_columns_alone(self):
         self.assertEqual(self.data["pick"], {"columns": ["queued", "running", "done"], "lanes": "priority"})
-        self.assertEqual(self.data["presets"], [["agents", "true"], ["prs", "false"], ["issues", "false"], ["all", "false"]])
-        self.assertEqual(self.data["saved"], [
-            {"columns": ["draft", "review", "changes", "queued", "ready", "done"], "lanes": "priority"},
-            {"columns": ["queued", "running", "done"], "lanes": "repo"},
-        ])
+        self.assertEqual(self.data["shortcuts"], ["kanban-lanes"])
+        self.assertEqual(self.data["saved"], [{"columns": ["queued", "running", "done"], "lanes": "repo"}])
 
-    def test_a_github_card_opens_the_task_popup_drags_and_never_glows(self):
+    def test_a_github_card_starts_folded_names_its_worker_links_to_github_edits_in_the_popup_and_never_glows(self):
         self.assertEqual(self.data["card"], ["o/r#1", "draft", "true", False])
-        self.assertEqual(self.data["popups"], ["o/r#1"])
+        self.assertEqual((self.data["folded"], self.data["sign"]), (["false", True], "operator"))
+        self.assertEqual((self.data["popups"], self.data["links"]), (["o/r#1"], ["https://github.com/o/r/pull/1"]))
         self.assertNotIn("https://github.com/o/r/pull/1", self.data["opened"])
 
     def test_the_list_sorts_by_age_and_flips(self):
@@ -164,9 +143,8 @@ class TestBoardViewsPage(unittest.TestCase):
         self.assertEqual(self.data["cell"], "1")
         self.assertEqual(self.data["after"], {"only": "review", "adopted": ["status:open repo:o/r"], "went": [["tasks", "board"]]})
 
-    def test_a_broken_hidden_count_sort_flip_or_matrix_filter_fails_the_checks(self):
+    def test_a_broken_sort_flip_lane_pick_or_matrix_filter_fails_the_checks(self):
         cases = {
-            "hidden": ("        kanban.reveal = true;", "        kanban.reveal = false;", lambda data: data["reveal"][0] is True),
             "flip": ("githubSort.descending = !githubSort.descending;", "githubSort.descending = false;", lambda data: data["flipped"] == ["o/r#9", "o/r#2", "o/r#1"]),
             "only": ("    kanban.only = column;", "    kanban.only = \"\";", lambda data: data["after"]["only"] == "review"),
             "lanes": ("saveBoard({columns: pick.columns, lanes: event.target.value}", "saveBoard({columns: pick.columns, lanes: pick.lanes}", lambda data: data["saved"][-1]["lanes"] == "repo"),
