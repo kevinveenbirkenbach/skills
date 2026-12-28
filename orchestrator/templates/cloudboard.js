@@ -129,6 +129,29 @@ const CloudBoard = (() => {
   }
 
   /**
+   * @param {Object} data the payload of /api/cloud-agents.
+   * @returns {boolean} whether the board has nothing to show: no agent, no look at the rules and no postbox.
+   */
+  const isBare = (data) => !(data.lanes || []).length && !data.rules && !data.postbox;
+
+  /**
+   * @param {Object|null} postbox the sealed postbox of /api/cloud-agents.
+   * @param {number} now the time now in epoch seconds.
+   * @returns {Object|null} {words, failed}: how far the agents are that were invited, and what went wrong in the last
+   * run; null on a host without a postbox.
+   */
+  function postboxTold(postbox, now) {
+    if (postbox === null) {
+      return null;
+    }
+    const names = (some) => some.map((one) => one.topic).join(", ");
+    const steps = [["not joined yet", (one) => !one.joined && !one.sent], ["waits for its order", (one) => one.joined && !one.sent], ["order sent", (one) => one.sent]];
+    const told = steps.map(([words, holds]) => [words, postbox.agents.filter(holds)]).filter(([, some]) => some.length).map(([words, some]) => `${words}: ${names(some)}`);
+    const looked = postbox.at === null ? "never looked" : `looked ${age(postbox.at, now)} ago`;
+    return {words: ["sealed postbox", ...(told.length ? told : ["nobody invited"]), looked, postbox.error].filter(Boolean).join(" · "), failed: Boolean(postbox.error)};
+  }
+
+  /**
    * @param {Object} account an account of /api/cloud-agents.
    * @param {number} now the time now in epoch seconds.
    * @returns {string} the share of its week its agents measured, with its age and the reset, never a guess, and with the
@@ -188,7 +211,7 @@ const CloudBoard = (() => {
    */
   const pullWords = (pull) => [`#${pull.number}${pull.draft ? " draft" : ""}`, CHECKS[pull.checks]].filter(Boolean).join(", ");
 
-  return {ICONS, KINDS, LIMIT, LOUD, OPERATOR, PACKAGES, STEPS, UNDER_WAY, age, count, epochOf, groups, life, markOf, ownerOf, pullWords, rulesTold, runs, share, silence, slots, stateOf, summary, talk};
+  return {ICONS, KINDS, LIMIT, LOUD, OPERATOR, PACKAGES, STEPS, UNDER_WAY, age, count, epochOf, groups, isBare, life, markOf, ownerOf, postboxTold, pullWords, rulesTold, runs, share, silence, slots, stateOf, summary, talk};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = CloudBoard;

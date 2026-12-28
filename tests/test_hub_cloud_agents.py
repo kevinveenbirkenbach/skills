@@ -81,6 +81,13 @@ class TestList(CloudCase):
         self.write(listed("answered", read=since), listed("silent", unread=True, read=since), listed("never", unread=True), listed("broken", unread=True, read="soon"))
         self.assertEqual({topic: lane["read"] for topic, lane in self.served().items()}, {"answered": None, "silent": since, "never": None, "broken": None})
 
+    def test_the_sealed_postbox_is_served_field_by_field_and_not_at_all_on_a_host_without_one(self):
+        self.write(listed("one"))
+        self.assertIsNone(json.loads(self.get(CLOUD_ROUTE)[2])["postbox"])
+        held = {"on": True, "at": 5.0, "error": "two\nlines", "told": ["x"], "agents": [{"topic": "one", "joined": True, "sent": "yes"}, {"topic": "../x"}, "y"]}
+        (self.kept / "github" / "cloud-postbox.json").write_text(json.dumps(held), encoding="utf-8")
+        self.assertEqual(json.loads(self.get(CLOUD_ROUTE)[2])["postbox"], {"at": 5.0, "error": "an error the page cannot show", "agents": [{"topic": "one", "joined": True, "sent": False}]})
+
     def test_the_page_comes_with_the_list_of_the_route_whose_text_stays_data_there_and_a_broken_file_stops_no_page(self):
         self.write(self.asking(asks("</script><script>alert(1)</script>")), listed("two"))
         for name, broken in (("whole", None), ("broken", "{")):

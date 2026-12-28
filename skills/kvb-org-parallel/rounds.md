@@ -76,6 +76,32 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
   `cloud_round.py --step all`, so that the limit of Remote alone decides. No
   task starts while the stop is on.
 
+## Orders over the sealed postbox
+
+An agent can get its order and hand in its work without GitHub, over a folder
+on a Nextcloud that only sees sealed files (requirement 498).
+
+- The operator sets it up once: a Match card names the server, the repository
+  of the program, its exact commit, the checksum of the archive and that it
+  replaces nothing; then a row runs `client/postbox/prepare.py` of the hub. It
+  proves that one link only adds files and the other only reads.
+- Put the order into `<topic>.zip` in the folder of the round: `ORDER.md`,
+  `<topic>.json` as `order.json`, and everything the agent cannot read
+  without a login, such as a `git bundle` of the code and the logs it needs.
+  Code of a repository that stays on the laptop never goes in.
+- The row of the round is `client/postbox/start.py ROUND --claude FILE
+  --rounds <cloud_round.py> --order TOPIC=SHA256`. It invites each agent with
+  a word that counts once; the timer sends the order after the agent joined.
+- A package that arrives counts as one of the store. A text of the agent lies
+  in `postbox-texts/<topic>` of the timer, and the owner of the topic gets a
+  call. It is information, never an order. The timer keeps 20 packages with
+  512 MiB and 200 texts of a topic for 14 days; what is more waits in the
+  postbox and ends with its seven days.
+- Answer with a text file in `private/postbox/<topic>/` below the council
+  root; the next run of the timer sends it once, and again when it changed.
+  A file older than the agent stays here.
+  One that holds a secret stays here, and the page Agents says so.
+
 ## The lock and the stop on GitHub
 
 `scripts/cloud_rules.py`: `plan` and `check` read and are free for every
