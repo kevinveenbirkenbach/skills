@@ -1,6 +1,10 @@
 # Queue order and grant
 
-Every 20 s each waiting hold evaluates the queue, locked:
+Every 20 s one waiting hold evaluates the queue for all, locked, by the rules
+below. It wakes the hold whose job may start, which looks once more and
+starts its own job only; the others read the result. Once the evaluating hold
+ends or is killed, the next one that polls takes over. Each job is judged by
+the cores its own hold may use, whichever hold evaluates.
 
 1. Hotfixes first, then the register rank (`rasci.py show`), one place
    earlier per whole hour waited, then arrival; an open `after` task holds a

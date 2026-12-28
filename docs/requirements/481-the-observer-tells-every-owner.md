@@ -50,6 +50,15 @@ first message to Skills named five open points in one line.
 8. **The programs of EOC run on** until this is installed, then they go, so that nobody is
    told twice.
 
+## Added on 27 December 2026 (by EOC, not yet confirmed by the operator)
+
+1. **One repository, one call per round.** However many notices a repository has, a round
+   sends at most one bundled call for it, with the counts by class and the command that lists
+   them. On 27 December the first full scan of this repository brought 7045 notices, and the
+   timer of 206 sent about 700 calls in four minutes, which pushed the messages of the other
+   agents out of the radio.
+2. **A style rule wakes nobody.** Notices of style rules count on the page only.
+
 ## Approach
 
 ```mermaid
@@ -91,6 +100,9 @@ flowchart TD
 - [ ] A point without an owner reaches the session that holds the office of chairman.
 - [ ] The most urgent class stands first, and one round sends at most one message per owner.
 - [ ] No message and no line of the page holds words from a comment, a title or a notice.
+- [ ] A repository with several thousand new notices causes one call in a round, and the call
+      names how many there are.
+- [ ] A round that is stopped halfway tells nobody the same point again in the next round.
 
 ### Page
 

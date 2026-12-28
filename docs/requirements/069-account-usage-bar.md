@@ -16,6 +16,7 @@ each plan is left.
    `account-calibration.json` (state dir, mode 0600), and the bar shows
    calibration plus the tokens counted since `at`. Keyboard: arrows move 1 %,
    PageUp and PageDown 10 %. Rejected: manual only (loses the count).
+   **Replaced by [484](484-the-hub-reads-the-use-of-each-account.md).**
 3. **Auto reset**: at the account's reset moment the calibration is dropped
    and the count starts at zero.
 4. **Flowing colour** (operator): the fill colour follows the share
@@ -25,6 +26,7 @@ each plan is left.
    Accounts head, stored in the hub settings. When on, a marker shows the
    share expected at the reset time from the rate of the last 24 h, with the
    tooltip "100 % at <day time>" when that comes before the reset.
+   [484](484-the-hub-reads-the-use-of-each-account.md) proposes to change one point, not yet confirmed: no count of tokens.
 
 ## Approach
 

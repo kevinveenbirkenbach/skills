@@ -48,7 +48,10 @@ import quality
     "env": sorted(os.environ),
 }))
 response = json.loads((state / "response.json").read_text())
-print(json.dumps(response["document"]))
+if "refusal" in response:
+    print(response["refusal"], file=sys.stderr)
+else:
+    print(json.dumps(response["document"]))
 sys.exit(response["exit"])
 """
 FAKE_PKGMGR = """#!{python}
@@ -258,6 +261,12 @@ class Fixture(unittest.TestCase):
 
     def respond(self, document: dict, code: int) -> None:
         (self.state / "response.json").write_text(json.dumps({"document": document, "exit": code}), encoding="utf-8")
+
+    def refuse(self, words: str) -> None:
+        """Args:
+            words: what the fake audit writes to stderr, ending with exit 2 and no document.
+        """
+        (self.state / "response.json").write_text(json.dumps({"refusal": words, "exit": 2}), encoding="utf-8")
 
     def ran(self) -> dict | None:
         marker = self.state / "ran.json"

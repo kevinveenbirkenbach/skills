@@ -203,8 +203,8 @@ def waiting_rows(entries: list[dict], verdicts: dict[str, str | None], steps: di
                  signatures: dict[tuple[str, str], dict], now: float) -> list[tuple]:
     """Returns:
         (position, entry, ETA minutes or None, reason, trace) per entry of
-        verdicts in its order: the reason and trace the holder saw at its
-        last poll, while it polls, else the pass's.
+        verdicts in its order: the reason and trace the last poll found for
+        it, while its holder polls, else the pass's.
     """
     by_id = {e["id"]: e for e in entries}
     running = [(key_of(e), e["granted"]) for e in entries if e["status"] == "active"]

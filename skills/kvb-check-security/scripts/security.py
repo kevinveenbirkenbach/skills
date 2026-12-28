@@ -32,7 +32,7 @@ Scan:
     to shared_cpus() (confined()), HOME pointing into the temporary
     directory because medusa creates ~/.medusa on start, KNOB set to
     --timeout (a medusa that ignores KNOB keeps its own cap) and nothing else
-    of this environment but what surroundings() of launch.py keeps, read from
+    of this environment but what surroundings() of launch.py keeps and, for trivy, what trivydb.py sets, read from
     `<dir>/medusa-scan-*.json` without the ASIDE file, which only repeats
     texts medusa blanked in the report: a `findings` list whose entries carry
     `severity` (critical, high, medium, low or info), `rule_id`, `file` and `line`.
@@ -188,6 +188,7 @@ NEUTRAL = "kvb-scan"
 MUTES = re.compile(r"(^|/)\.?(bandit|eslint|gitleaks|golangci|hadolint|htmlhint|kube-linter|luacheck|markdownlint|perlcritic|phpstan|rubocop|semgrep|shellcheck|solhint|sqlfluff|stylelint|swiftlint|tflint|trivy|yamllint)[^/]*$")
 SHELF = Path(__file__).resolve().with_name("shelf.py")
 LAUNCH = SHELF.with_name("launch.py")
+TRIVYDB = SHELF.with_name("trivydb.py")
 WAIVED = {"MEDUSA-MM-SCAN-058": "PLA", "MEDUSA-WM-SCAN-354": "ELS"}
 SHA1 = re.compile(r"[0-9a-f]{40}")
 TIMED = re.compile(r"scanner error\(s\)/timeout\(s\) during scan")
@@ -938,22 +939,21 @@ def run_over(change: Change) -> list[dict]:
     """
     tree, reports = change.work / "tree", change.work / "reports"
     await_band()
-    code, out, lasted = medusa_run(
-        [change.medusa, "scan", str(tree), "--format", "json", "-o", str(reports), "--no-cache",
-         "--workers", str(host_workers())],
-        change.work, change.env, change.deadline,
-    )
+    trivydb = imported("kvb_security_trivydb", TRIVYDB)
+    with trivydb.shared(change.work / "trivy", change.env) as env:
+        if trivydb.blind(change.work / "planted", env):
+            raise Incomplete(trivydb.BLIND)
+        code, out, lasted = medusa_run([change.medusa, "scan", str(tree), "--format", "json", "-o", str(reports), "--no-cache",
+                                        "--workers", str(host_workers())], change.work, env, change.deadline)
     try:
         found, summary = findings(reports, tree, change.names)
     except Unreadable as error:
         raise Unreadable(f"{error} (medusa exit {code})") from None
     said = [line.replace(f"{tree}/", "").strip(" \t!⚠️") for line in out.splitlines()]
     left = {change.names[scratch]: size for scratch, size in change.sizes.items() if (tree / scratch).exists()}
-    never = uncovered(said, summary, left)
-    if never:
+    if never := uncovered(said, summary, left):
         raise Uncovered(never)
-    short = cut(code, said, summary, left)
-    if short:
+    if short := cut(code, said, summary, left):
         raise Incomplete(f"{advice(short, capped(change.folder), lasted)}: {short}")
     return found
 

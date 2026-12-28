@@ -17,8 +17,8 @@ SKILLS = HERE.parents[1]
 SCRIPT = HERE / "queue.py"
 DESCRIPTION = ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).splitlines()[0]
 PART_NAMES = (
-    "heat", "settings", "signatures", "learning", "overrides", "load", "store", "joblog", "reasons", "backfill", "order",
-    "grant", "decision", "escalation", "block", "widen", "hold", "poll", "holder", "commands", "controls", "configure",
+    "heat", "settings", "signatures", "learning", "overrides", "store", "load", "joblog", "reasons", "backfill", "order",
+    "grant", "decision", "escalation", "block", "widen", "turns", "hold", "poll", "holder", "commands", "controls", "configure",
 )
 SIBLINGS = {
     "watch": SKILLS / "kvb-org-organize" / "scripts" / "watch.py",
@@ -219,6 +219,10 @@ LESSON_LAG = 60.0
 LOCK = watch.ROOT / "queue.lock"
 HOLDS = watch.ROOT / "holds"
 TAG = re.compile(r"\d+-\d+")
+BELL = ".bell"
+LEASE = watch.ROOT / "queue-evaluate.lock"
+EVALUATED = "evaluated"
+AFFINITY = "affinity"
 SILENCE = watch.ROOT / "radio-silence.json"
 LOGS = watch.ROOT / "logs"
 LOG = "log"

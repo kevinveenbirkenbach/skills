@@ -10,7 +10,7 @@ fingerprint.
 ```bash
 tend_security.py secret <owner/repo> <number> --fp <fp>
 tend_security.py fix <owner/repo> dependabot|code-scanning <number> --fp <fp> --evidence "<call chain>" --dir <clone> --base <ref> --path <dir>
-tend_security.py dismiss-card <owner/repo> dependabot|code-scanning|secret-scanning <number> --fp <fp> --reason <r> --evidence "<text>" --dir <dir>
+tend_security.py dismiss-card <owner/repo> dependabot|code-scanning|secret-scanning <number> --fp <fp> --reason <r> --evidence "<text>" --dir <dir> --title "<question>" --keep-label "<answer>" --dismiss-label "<answer>"
 ```
 
 ## Secret alerts first
@@ -36,8 +36,14 @@ dependency tree.
   met, sets the task running and acks. Fix it there as a `kvb-org-parallel` sidetree; a
   version pin only with its proven cause, never a patch pin. The fix leaves
   only through `kvb-git-push`.
-- **False positive or unreachable**: `dismiss-card`, a decision card with
-  the evidence whose recommended first option keeps the alert open. Only
-  the operator's answer dismisses it; never dismiss an alert yourself.
+- **False positive or unreachable**: `dismiss-card`, a decision card that
+  links the alert. Write `--title` and both answer labels in the operator's
+  language, each label naming what it does, never Yes and No. The question
+  says what the evidence shows, such as a false alarm or unreachable code;
+  the card always recommends keeping the alert open. Other words, labels or
+  evidence make a new card. Only the operator's signed
+  dismiss answer dismisses the alert: then run the command the output of
+  `dismiss-card` names, which also stands on that answer of the card. Never
+  dismiss an alert yourself.
 
 Each command acks the fingerprint.

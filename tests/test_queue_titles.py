@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import shlex
 import stat
 import subprocess
@@ -14,6 +13,7 @@ import unittest
 from pathlib import Path
 
 from kvb_org_queue.support import OPEN_MEMORY, QUEUE
+from stubs import queue_env
 from test_council_root import load
 
 TITLES = QUEUE.parent / "titles.py"
@@ -153,11 +153,7 @@ class TestHookAndHold(unittest.TestCase):
             "heavy_commands": ["^make compose-deploy"], "never_block": [],
         }), encoding="utf-8")
         (self.root / "rasci.json").write_text(json.dumps({"work/a": {"roles": {}, "status": "running"}}), encoding="utf-8")
-        self.env = {
-            "PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
-            "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"),
-            "KVB_QUEUE_SYS": str(self.base / "cool-sys"),
-        }
+        self.env = queue_env(self.base, self.root, self.config)
         self.store = self.root / "queue-titles.json"
         self.held = ["--kind", "test", "--task", "work/a", "--", "cat", str(self.root / "queue.json")]
 

@@ -69,6 +69,7 @@ all; the coordinator drew a board of its own for them (`kanban.js`, `page-kanban
 ## Added on 25 December 2026 (operator-confirmed 2026-12-25, answer `44428e1eb4b72e97` checked by EOC; do not re-litigate)
 
 1. **At most 25 remote agents at once.** This replaces the 30 of decision 11.
+   **Replaced by [496](496-the-board-knows-every-account.md):** the number grows by the hour up to a highest one, all set in the hub.
 2. **Two lanes on this board, no second one** (answer `0f7a09dfebd0d63f`): the queue of the
    laptop and the remote agents show in the same lanes, Priority above Regular.
 3. **One click per round**: free places fill from the approved list.

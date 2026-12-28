@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-from stubs import stub
+from stubs import free_memory, stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
@@ -256,6 +256,7 @@ class TestInstalledHooks(Scratch):
             "heavy_commands": [],
             "never_block": [],
         }), encoding="utf-8")
+        self.env |= free_memory(self.base)
         self.council.mkdir()
         (self.council / "rasci.json").write_text(json.dumps({
             "work/gate": {"roles": {}, "status": "running", "branch": "main"},

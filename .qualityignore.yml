@@ -93,6 +93,9 @@
   paths: ["skills/kvb-check-security/scripts/security.py"]
   reason: main was too long before the cloud skills; it is taken apart together with the functions of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
 - rule: clean.folder-items
+  paths: ["skills/kvb-org-queue/scripts/core"]
+  reason: turns.py is one file too many; it is a concern of its own, and the folder is regrouped together with the folders of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-28)
+- rule: clean.folder-items
   paths: ["skills/kvb-org-parallel/scripts"]
   reason: cloud_brief.py is one file too many; hub and rows name the others by path, so they move into subfolders together with the folders of decision 8e496e92 (the operator decides it with the approval card of this commit, 2026-12-23)
 - rule: clean.clones

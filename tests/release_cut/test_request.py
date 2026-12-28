@@ -266,6 +266,16 @@ class TestAttestation(Fixture):
         self.assertEqual(argv[argv.index("--range") + 1], f"{self.start()}..HEAD")
         self.assertEqual(argv[argv.index("--profile") + 1], "quick")
 
+    def test_a_long_refusal_of_the_audit_arrives_whole_up_to_the_number_at_its_end(self):
+        refusal = "\n".join([*(f"audit.py: skipped unit {number} of the plan" for number in range(40)),
+                             "audit.py: --budget 20 is too small, the smallest budget that is enough is 27"])
+        for command, extra in (("prepare", ()), ("attest", ("--invocations", "4", "--tokens", "1", "--minutes", "1"))):
+            with self.subTest(command=command):
+                self.refuse(refusal)
+                code, document = self.run_cut(command, *extra)
+                self.assertEqual((code, document["state"]), (1, "refused"))
+                self.assertIn(refusal, document["reason"])
+
     def test_a_plan_with_exit_0_is_no_pass(self):
         self.respond(self.plan(), 0)
         code, document = self.run_cut("prepare")

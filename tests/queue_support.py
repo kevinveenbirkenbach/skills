@@ -89,7 +89,7 @@ class Polls:
         caught: list[int] = []
         paused: list[int] = []
 
-        def pause(_wake: int) -> None:
+        def pause(_wake: int, _spent: float) -> None:
             paused.append(1)
             if len(paused) == polls:
                 caught.append(signal.SIGTERM)

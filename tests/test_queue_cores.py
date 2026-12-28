@@ -15,6 +15,7 @@ from pathlib import Path
 from unittest import mock
 
 from kvb_org_queue.support import everywhere
+from stubs import free_memory
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "kvb-org-queue" / "scripts"
 CORES = SCRIPTS / "cores.py"
@@ -182,7 +183,7 @@ class TestQueueWiring(unittest.TestCase):
 
     def test_a_declared_cpus_books_its_share_of_the_online_cores(self):
         share = self.queue.footprint(self.waiting(cpus=2), {}, {})
-        self.assertAlmostEqual(share["cpu"], 200 / len(os.sched_getaffinity(0)))
+        self.assertAlmostEqual(share["cpu"], 200 / os.cpu_count())
 
     def test_negative_control_without_cpus_an_unlearned_kind_books_nothing(self):
         self.assertIsNone(self.queue.footprint(self.waiting(), {}, {}))
@@ -191,7 +192,7 @@ class TestQueueWiring(unittest.TestCase):
         cfg = {"load_limits": {"band_low": 80, "band_high": 90, **(sizing or {})}}
         mine = {"id": "me", "status": "waiting", "kind": kind, self.queue.ALIASES: ["w: x"]}
         with mock.patch.object(self.queue.cores, "online", return_value=ONLINE):
-            return self.queue.granted_cores(cfg, [*others, mine], mine, {e["id"]: e.get("reason") for e in others}, self.queue.budget_of(cfg, {}))
+            return self.queue.granted_cores(cfg, [*others, mine], mine, {e["id"]: e.get("reason") for e in others}, self.queue.budget_of(cfg, {}, ONLINE))
 
     def gate(self) -> dict:
         return {"id": "g", "status": "waiting", "kind": "quality-high", self.queue.ALIASES: ["w: g"], "reason": "needs 12 free cores, 9 of the 17 budget cores are free"}
@@ -300,7 +301,7 @@ class TestGrantedJob(unittest.TestCase):
         self.env = {
             "PATH": os.environ["PATH"], "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
             "AGENTS_COUNCIL_ROOT": str(root), "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"),
-            "KVB_QUEUE_SYS": str(self.base / "no-sys"),
+            "KVB_QUEUE_SYS": str(self.base / "no-sys"), **free_memory(self.base),
         }
 
     def seen(self, sizing: dict) -> list:

@@ -38,8 +38,8 @@ Environment:
         settings.local.json there, next to the managed and user settings.
 
 Args:
-    hold: enqueue CMD, then every POLL_SECONDS evaluate the whole queue under
-        the lock until this entry is granted (a raising poll or job keeps the
+    hold: enqueue CMD, then have the whole queue evaluated under the lock every
+        POLL_SECONDS, by one hold for all (core/turns.py), until this entry is granted (a raising poll or job keeps the
         entry: wait(), cmd_hold(), failsafe.py); while the head waits blocked,
         that poll escalates over kvb-org-radio by ESCALATION, starts the
         watch.py low-risk cleanup once per head when disk alone (its stage
@@ -122,8 +122,8 @@ Args:
         trees (outside_of(); `-` while a reading is missing), then one line per entry: position (run for active jobs),
         id, status, kind, task, need GB, minutes waited, ETA minutes (until a
         running job ends or a waiting one starts, from learned medians; - while
-        one is unknown), workdir, reason (the one the holder saw at its last
-        poll, host load included, such as `waits in line behind <id>`,
+        one is unknown), workdir, reason (the one the last poll found for
+        it, host load included, such as `waits in line behind <id>`,
         `load 72 % RAM >= 70 % band`, `would reach 93 % RAM > target 84.0 %`,
         `settles: the last grant was 2 s ago, one grant per 5 s`,
         `reserved for <id>` or `drained for <id>`, the head's after `escalated <step>: ` once the

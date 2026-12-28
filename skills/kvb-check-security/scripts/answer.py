@@ -39,7 +39,6 @@ DEADLINE = 5 * 3600
 FIELDS = {"norm": int, "head": str, "scanner": str, "scans": dict}
 PROBES = {
     "semgrep": (("scan", "--config", "p/security-audit", "--json", "--quiet"), "run.py", "exec(input())\n", '"check_id"'),
-    "trivy": (("fs", "--format", "json", "--quiet", "--scanners", "vuln"), "requirements.txt", "django==1.2\n", '"VulnerabilityID"'),
 }
 PROBE_SECONDS = 900
 

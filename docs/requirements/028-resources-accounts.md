@@ -19,6 +19,7 @@ to work on and when the next one resets.
    the council; the hub maps each session's token rows to its account.
    Rejected: mounting `~/.claude.json` into the hub (it holds more than the
    email); a provider usage API (subscriptions have none).
+   [484](484-the-hub-reads-the-use-of-each-account.md) proposes to change one point, not yet confirmed: the hub asks for the usage.
 4. **Usage**: per account: since the last weekly reset, today, total;
    remaining = limit minus used since reset, only with a limit; unmapped
    sessions count as "unassigned".
