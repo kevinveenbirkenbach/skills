@@ -14,6 +14,7 @@ from types import ModuleType
 from kvbq_common import (
     HELD_RAM,
     HELD_STEP,
+    LOG_CHUNK,
     NOT_RUN,
     OVERRIDE,
     POLL_SECONDS,
@@ -41,8 +42,18 @@ from kvbq_store import log_path, store, update
 from kvbq_widen import widen
 
 
-def pause(wake: int) -> None:
-    select.select([wake], [], [], POLL_SECONDS)
+def pause(wake: int, spent: float) -> bool:
+    """Args:
+        wake: a descriptor that a caught signal or a ring makes readable.
+        spent: the seconds of this POLL_SECONDS that are over already.
+
+    Returns:
+        Whether one of them ended the pause early; wake is emptied then.
+    """
+    ready = select.select([wake], [], [], min(POLL_SECONDS, max(0.0, POLL_SECONDS - spent)))[0]
+    if ready:
+        os.read(wake, LOG_CHUNK)
+    return bool(ready)
 
 
 def send(child: subprocess.Popen, signum: int) -> None:

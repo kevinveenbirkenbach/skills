@@ -1,3 +1,4 @@
+import os
 import shutil
 from pathlib import Path
 
@@ -21,6 +22,22 @@ def stub(name: str, target: Path) -> Path:
     return target
 
 
+def free_memory(base: Path) -> dict[str, str]:
+    """Args:
+        base: directory that receives proc/, a /proc stand-in with three
+            quarters of the RAM available and no swap.
+
+    Returns:
+        The environment that points a queue under test at it and at a cgroup
+        root without a container or an editor, so its answer never depends
+        on the swap, the memory pressure or the containers of the host.
+    """
+    proc = base / "proc"
+    proc.mkdir(parents=True, exist_ok=True)
+    (proc / "meminfo").write_text("MemTotal: 16000000 kB\nMemAvailable: 12000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", encoding="utf-8")
+    return {"KVB_PROC_ROOT": str(proc), "KVB_CGROUP_ROOT": str(base / "cgroup")}
+
+
 def cool_sys(base: Path) -> Path:
     """Args:
         base: directory that receives cool-sys/, a /sys stand-in for KVB_QUEUE_SYS.
@@ -39,3 +56,20 @@ def cool_sys(base: Path) -> Path:
         (sensor / f"temp{index}_label").write_text(f"{label}\n", encoding="utf-8")
         (sensor / f"temp{index}_input").write_text("40000\n", encoding="utf-8")
     return base / "cool-sys"
+
+
+def queue_env(base: Path, root: Path, config: Path) -> dict[str, str]:
+    """Args:
+        base: the folder of the test; its home/ becomes HOME.
+        root: the council directory.
+        config: the config of the queue.
+
+    Returns:
+        The environment of a queue under test with temperatures and a memory
+        state of its own.
+    """
+    return {
+        "PATH": os.environ["PATH"], "HOME": str(base / "home"), "GIT_CEILING_DIRECTORIES": str(base.parent),
+        "AGENTS_COUNCIL_ROOT": str(root), "AGENTS_COUNCIL_CONFIG": str(config), "CLAUDE_PROJECT_DIR": str(base / "project"),
+        "KVB_QUEUE_SYS": str(cool_sys(base)), **free_memory(base),
+    }

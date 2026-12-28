@@ -41,7 +41,7 @@ class TestClaimed(unittest.TestCase):
         kinds = self.queue.steered({}, records, cfg["load_limits"])
         mine = entries[-1]
         with mock.patch.object(self.queue.cores, "online", return_value=HOST):
-            budget = self.queue.budget_of(cfg, kinds)
+            budget = self.queue.budget_of(cfg, kinds, HOST)
             return self.queue.claimed(cfg, entries, mine, {e["id"]: e.get("verdict") for e in entries[:-1]}, budget)
 
     def test_a_gate_first_in_line_shrinks_a_test_job_at_8_and_starts_on_its_floor(self):

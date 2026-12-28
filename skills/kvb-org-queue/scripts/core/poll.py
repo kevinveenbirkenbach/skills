@@ -6,12 +6,14 @@ import functools
 import itertools
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 
 from kvbq_backfill import (
     resting,
 )
 from kvbq_common import (
+    AFFINITY,
     ALIASES,
     BARRIER,
     CANCELLED,
@@ -19,6 +21,7 @@ from kvbq_common import (
     CODE,
     DRAIN,
     DRAINED,
+    EVALUATED,
     FITS_SINCE,
     FROZEN,
     GRANTED,
@@ -66,7 +69,8 @@ from kvbq_load import (
 from kvbq_overrides import kept_overrides, steered
 from kvbq_reasons import rejoin
 from kvbq_settings import band, fresh
-from kvbq_store import drop_log, living, store
+from kvbq_store import drop_log, living, seen_by, store
+from kvbq_turns import Share, explain, heard, publish, ring
 from kvbq_widen import budget_of, claimed, retarget_tree
 
 
@@ -87,6 +91,9 @@ class Outcome:
         reason: why it waits.
         shrunk: reclaim()'s (pid, cores until now, cores kept) of the
             running jobs the pass shrank, retargeted once it is stored.
+        evaluated: what the pass left for the holds that follow (publish()),
+            None after a failure.
+        bell: the lock tag of the entry whose turn comes next, else None.
     """
 
     session: str
@@ -102,23 +109,26 @@ class Outcome:
     position: int | None = None
     reason: str | None = None
     shrunk: list[tuple[int, list[int], list[int]]] = field(default_factory=list)
+    evaluated: dict | None = None
+    bell: str | None = None
 
 
 def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | None, int, bool, dict | None, list[int]]:
     """Poll until the grant.
 
     Args:
-      cfg: the config at the hold's start; every poll reads it anew.
+      cfg: the config at the hold's start; every pass reads it anew. A poll
+        that Share.followed() answers has no pass.
       entry_id: this hold's entry.
       caught: signals the caller caught; the first ends the wait.
-      wake: the read end of the signal wakeup pipe, readable once a signal
-        is caught (pause()).
+      wake: the hold's bell (belled()), readable once a signal is caught or
+        another hold's pass gives this one its turn (pause()).
 
     Returns:
       (None, other active jobs at the grant, whether the entry carries
       OVERRIDE, the footprint the grant booked or None, the cores
       granted_cores() gave it) once granted, else (the exit code, 0, False,
-      None, []). Each poll puts a quarantine.stand_in() in place of each
+      None, []). Each pass puts a quarantine.stand_in() in place of each
       broken entry and posts it once, steps the AIMD target (aimed()) and
       decides on a copy of the store, which replaces the store, the target,
       the job logs of gone entries and a cleanup start only when nothing
@@ -130,29 +140,46 @@ def wait(cfg: dict, entry_id: str, caught: list[int], wake: int) -> tuple[int | 
     """
     shown = None
     seen: set[str] = set()
-    while not caught:
-        host = code_of(HOST_SKILLS)
-        if host not in (None, CODE):
-            raise Stale(host, caught)
-        cfg = fresh(cfg)
-        outcome = polled(cfg, entry_id, seen)
-        if isinstance(outcome, tuple):
-            return outcome
-        if outcome.told:
-            sibling("quarantine").sent(act(outcome.told, [], outcome.session), store)
-        for e in outcome.gone:
-            drop_log(e)
-        if outcome.granted is not None:
-            if shown is not None:
-                print(f"queue: {entry_id} granted after waiting; running {outcome.cmd}", file=sys.stderr, flush=True)
-            return outcome.granted
-        reported(outcome)
-        if (outcome.position, outcome.reason) != shown:
-            where = "" if outcome.position is None else f" at position {outcome.position}"
-            print(f"queue: {entry_id} waits{where}: {outcome.reason}", file=sys.stderr, flush=True)
-            shown = (outcome.position, outcome.reason)
-        pause(wake)
+    with contextlib.closing(Share(entry_id)) as share:
+        while not caught:
+            host = code_of(HOST_SKILLS)
+            if host not in (None, CODE):
+                raise Stale(host, caught)
+            window = cfg["load_limits"]["sample_seconds"]
+            place = share.followed(window)
+            if place is None:
+                cfg = fresh(cfg)
+                outcome = polled(cfg, entry_id, seen, share.sample)
+                if isinstance(outcome, tuple):
+                    return outcome
+                share.decided(outcome.evaluated if outcome.granted is None else None)
+                stored(outcome)
+                if outcome.granted is not None:
+                    say(None if shown is None else f"{entry_id} granted after waiting; running {outcome.cmd}")
+                    return outcome.granted
+                reported(outcome)
+                place = outcome.position, outcome.reason
+            say(None if place == shown else f"{entry_id} waits{'' if place[0] is None else f' at position {place[0]}'}: {place[1]}")
+            shown = place
+            share.rung = pause(wake, share.spent(window))
     return 128 + caught[0], 0, False, None, []
+
+
+def say(line: str | None) -> None:
+    if line is not None:
+        print(f"queue: {line}", file=sys.stderr, flush=True)
+
+
+def stored(outcome: Outcome) -> None:
+    """Args:
+        outcome: of a pass the store holds now; its bell rings, its
+            quarantine posts go out and the logs of its gone entries go.
+    """
+    ring(outcome.bell)
+    if outcome.told:
+        sibling("quarantine").sent(act(outcome.told, [], outcome.session), store)
+    for e in outcome.gone:
+        drop_log(e)
 
 
 def reported(outcome: Outcome) -> None:
@@ -172,11 +199,19 @@ def reported(outcome: Outcome) -> None:
             failsafe.release(data, outcome.failure, SKILLS)
 
 
-def polled(cfg: dict, entry_id: str, seen: set[str]) -> tuple | Outcome:
+def measured(cfg: dict) -> dict:
+    before = watch.core_times()
+    cpu, mem = watch.load(cfg)
+    return {"cpu": cpu, "mem": mem, "busy": watch.core_busy(before, watch.core_times())}
+
+
+def polled(cfg: dict, entry_id: str, seen: set[str], given: dict | None) -> tuple | Outcome:
     """Args:
         cfg: the config of this poll.
         entry_id: this hold's entry.
         seen: the failure lines logged before (failsafe.logged()).
+        given: the sampled() of the pass that gave this hold its turn; None
+            measures the load anew.
 
     Returns:
         wait()'s result once the entry was cancelled, else the Outcome of
@@ -184,13 +219,11 @@ def polled(cfg: dict, entry_id: str, seen: set[str]) -> tuple | Outcome:
         failed() when it raises).
     """
     taught = failsafe.attempted(lambda: learned(cfg, time.time(), LESSON_LAG))
-    before = watch.core_times()
-    cpu, mem = watch.load(cfg)
-    busy = watch.core_busy(before, watch.core_times())
-    sample = {"cpu": cpu, "mem": mem, "busy": busy, "pressure": watch.memory(), "free": watch.disk(cfg)[0], "learned": taught}
+    sample = {**(measured(cfg) if given is None else given), "pressure": watch.memory(), "free": watch.disk(cfg)[0], "learned": taught}
     sample["swapped"] = swapgate.read(watch.ROOT, cfg, time.time())
     with store() as data:
         now = sample["now"] = time.time()
+        sample.setdefault("at", now)
         sibling("quarantine").sound(data, now, ALIASES)
         mine = [e for e in data["entries"] if e["id"] == entry_id]
         if not mine:
@@ -220,7 +253,8 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
         sample: {cpu, mem, busy, pressure, free, swapped} measured this
             poll, learned, what failsafe.attempted() of learned() read
             before the store lock, and now, taken under it: a poll that
-            waited for the lock still counts from the moment it decides.
+            waited for the lock still counts from the moment it decides; at
+            is now, or the time of the pass whose sample this one took over.
         outcome: filled with what the pass found.
         granting: gets True once the pass grants the entry.
 
@@ -235,12 +269,8 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     now = sample["now"]
     cpu, mem, free = sample["cpu"], sample["mem"], sample["free"]
     signatures, kinds = sample["learned"]()
-    outcome.gone = [e for e in view["entries"] if not living(e)]
-    view["entries"] = [e for e in view["entries"] if e not in outcome.gone]
-    [own] = [e for e in view["entries"] if e["id"] == entry_id]
-    rejoin(own, now)
-    own.pop(failsafe.UNGRANTED, None)
-    view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": now}
+    own, outcome.gone = present(view, entry_id, now)
+    view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": sample["at"], "busy": {str(core): share for core, share in sample["busy"].items()}}
     kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
     taken = cores.committed(view["entries"], sample["busy"], core_shares(view["entries"], signatures, len(sample["busy"])))
     policy = strategies.policy(cfg)
@@ -263,24 +293,69 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     view[DRAIN] = latched(view, drain, now)
     fitting(view, verdicts, hubrows.light_kinds(cfg), now)
     own["trace"] = steps[entry_id]
+    claims = functools.partial(claiming, cfg, dict(verdicts), kinds)
     if verdicts[entry_id] is None:
         granting.append(True)
-        ahead = dict(itertools.takewhile(lambda told: told[0] != entry_id, verdicts.items()))
-        given, verdicts[entry_id], outcome.shrunk = claimed(cfg, view["entries"], own, ahead, budget_of(cfg, kinds))
+        given, verdicts[entry_id], outcome.shrunk = claims(view["entries"], own)
         if verdicts[entry_id] is not None:
             granting.clear()
     if verdicts[entry_id] is None:
         unmark(own)
         outcome.granted = mark_granted(view, own, labelled(verdicts, [])[entry_id], live, (footprint(own, signatures, kinds), given))
+        published(view, own, verdicts, claims, outcome)
         return state
+    fired = None
     if halt is None:
         disk = DiskState(cfg["thresholds_gb"]["stop"], free, functools.partial(cleanup_outcome, now), now)
         outcome.sends, outcome.logs, outcome.clean = stall_logs(view, order, verdicts, disk, policy["idle_minutes"] * 60)
         outcome.head = (view.get(CLEANUP) or {}).get("head")
-    shown = verdicts if halt is not None else labelled(verdicts, view[STALL]["fired"] if STALL in view else [])
-    outcome.reason = own["reason"] = shown[entry_id]
+        fired = view[STALL]["fired"] if STALL in view else []
+    outcome.reason = explain(view, own, verdicts | published(view, own, verdicts, claims, outcome), steps, fired)
     outcome.position = list(verdicts).index(entry_id) + 1
     return state
+
+
+def present(view: dict, entry_id: str, now: float) -> tuple[dict, list[dict]]:
+    """Returns:
+        (the entry of entry_id, marked polled at now, with the cores its
+        hold may run on now and free of the mark of a failed grant; the
+        entries of dead holders, dropped from view). Every other hold that
+        follows is marked polled at its sign of life (heard()).
+    """
+    gone = [e for e in view["entries"] if not living(e)]
+    view["entries"] = [e for e in view["entries"] if e not in gone]
+    [own] = [e for e in view["entries"] if e["id"] == entry_id]
+    rejoin(own, now)
+    own[AFFINITY] = cores.online()
+    heard(view["entries"], own)
+    own.pop(failsafe.UNGRANTED, None)
+    return own, gone
+
+
+def claiming(cfg: dict, verdicts: dict[str, str | None], kinds: dict[str, dict], entries: list[dict], entry: dict) -> tuple[list[int], str | None, list]:
+    """Returns:
+        claimed() of entry among entries, behind those verdicts names before
+        it, on the cores its own hold sees, whichever hold evaluates.
+    """
+    ahead = dict(itertools.takewhile(lambda one: one[0] != entry["id"], verdicts.items()))
+    return claimed(cfg, entries, entry, ahead, budget_of(cfg, kinds, seen_by(entry)))
+
+
+def published(view: dict, own: dict, verdicts: dict[str, str | None], claims: Callable[[list[dict], dict], tuple], outcome: Outcome) -> dict[str, str]:
+    """Args:
+        view: the store data of the pass.
+        own: this hold's entry in it, granted or not.
+        verdicts: decide()'s.
+        claims: claiming() of the pass.
+        outcome: gets what publish() left and the bell of the next turn.
+
+    Returns:
+        publish()'s entries that lack cores.
+    """
+    lacking = publish(view, own, verdicts, lambda entries, entry: claims(entries, entry)[1])
+    outcome.evaluated = view[EVALUATED]
+    outcome.bell = next((e.get("lock") for e in view["entries"] if e["id"] == outcome.evaluated["turn"]), None)
+    return lacking
 
 
 def heads_of(view: dict, verdicts: dict[str, str | None]) -> list[dict]:
@@ -323,6 +398,7 @@ def failed(data: dict, entry: dict, error: BaseException, outcome: Outcome, when
     reason = failsafe.reason(error)
     forget()
     outcome.failure, outcome.gone, outcome.granted, outcome.clean, outcome.head, outcome.shrunk = error, [], None, False, None, []
+    outcome.evaluated = outcome.bell = None
     outcome.sends, outcome.logs = failsafe.posted(data, error, PREFIX, SKILLS, now), failsafe.logged(error, seen, SKILLS)
     outcome.reason, outcome.position = reason, None
     with contextlib.suppress(Exception):

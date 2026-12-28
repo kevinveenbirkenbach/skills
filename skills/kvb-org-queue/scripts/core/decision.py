@@ -312,8 +312,9 @@ def aimed(cfg: dict, load: dict[str, float], pressure: dict[str, float | None], 
 
 
 def keep_target(state: dict) -> None:
-    with contextlib.suppress(OSError):
-        nofollow.replace(watch.ROOT, TARGET, json.dumps(state), 0o600)
+    if state != watch.read_json(TARGET):
+        with contextlib.suppress(OSError):
+            nofollow.replace(watch.ROOT, TARGET, json.dumps(state), 0o600)
 
 
 def stored_target(cfg: dict) -> dict[str, float]:

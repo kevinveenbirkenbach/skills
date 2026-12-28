@@ -75,14 +75,37 @@ class TestSecurityFlow(unittest.TestCase):
         self.assertIn(LINK, calls[0]["text"])
         self.assertNotIn(VALUE, json.dumps(rows) + done.stdout + done.stderr)
 
-    def test_a_false_positive_reaches_its_decision_card_with_keep_recommended(self):
-        done = self.script(SECURITY, "dismiss-card", "o/r", "code-scanning", "4", "--fp", self.fingerprint(), "--reason", "false positive",
-                           "--evidence", "input sanitized at app.py:12", "--dir", str(self.base), "--session", "s-sec")
+    def dismiss_card(self, fp: str, number: str, *extra: str) -> tuple[subprocess.CompletedProcess, dict]:
+        done = self.script(SECURITY, "dismiss-card", "o/r", "code-scanning", number, "--fp", fp, "--reason", "false positive",
+                           "--evidence", "input sanitized at app.py:12", "--dir", str(self.base), "--session", "s-sec",
+                           "--title", "Dismiss this alert?", "--keep-label", "Keep open", "--dismiss-label", "Dismiss", *extra)
         self.assertEqual(done.returncode, 0, done.stderr)
-        row = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))["operator/dismiss-code-scanning-o-r-4"]
-        self.assertEqual([option["label"] for option in row["options"]], ["Keep open: fix it", "Dismiss as false positive"])
-        self.assertEqual(row["recommended"], "Keep open: fix it")
-        self.assertIn("app.py:12", row["description"])
+        return done, json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
+
+    def rows(self, register: dict, number: int) -> list[dict]:
+        return [row for task, row in sorted(register.items()) if task.startswith(f"operator/dismiss-code-scanning-o/r-r/{number}-false-positive-")]
+
+    def test_a_false_positive_reaches_its_decision_card_with_keeping_it_recommended(self):
+        done, register = self.dismiss_card(self.fingerprint(), "4")
+        (row,) = self.rows(register, 4)
+        self.assertEqual([option["label"] for option in row["options"]], ["Keep open", "Dismiss"])
+        self.assertEqual(row["recommended"], "Keep open")
+        self.assertRegex(row["title"], r"\ADismiss this alert\? \(o/r code-scanning 4, false positive, [0-9a-f]{10}\)\Z")
+        self.assertEqual(row["description"], "https://github.com/o/r/security/code-scanning/4 input sanitized at app.py:12")
+        self.assertIn(row["options"][1]["description"], done.stdout)
+        self.assertIn("dismissed_reason=false positive", row["options"][1]["description"])
+
+    def test_two_alerts_asked_in_the_same_words_keep_two_cards(self):
+        fp = self.fingerprint()
+        self.dismiss_card(fp, "4")
+        _, register = self.dismiss_card(fp, "6")
+        self.assertEqual([len(self.rows(register, number)) for number in (4, 6)], [1, 1])
+
+    def test_a_relabelled_card_of_another_session_is_a_card_of_its_own(self):
+        fp = self.fingerprint()
+        self.dismiss_card(fp, "4")
+        done, register = self.dismiss_card(fp, "4", "--session", "s-next", "--keep-label", "Dismiss", "--dismiss-label", "Keep open")
+        self.assertEqual(sorted(row["recommended"] for row in self.rows(register, 4)), ["Dismiss", "Keep open"], done.stdout)
 
     def git(self, cwd: Path, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=cwd, env={**self.env, **GIT_ENV}, capture_output=True, text=True, check=True).stdout.strip()

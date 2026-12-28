@@ -14,7 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
 
-from stubs import cool_sys
+from stubs import cool_sys, free_memory
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 MULTILINE_COMMANDS = json.loads((REPO_ROOT / "tests" / "fixtures" / "queue" / "multiline-commands.json").read_text(encoding="utf-8"))
@@ -156,9 +156,7 @@ class Commands:
         self.kept = home / ".local" / "state" / "agents-council" / "queue-history.jsonl"
         self.config = self.base / "config.json"
         self.proc = self.base / "proc"
-        self.proc.mkdir()
-        (self.proc / "meminfo").write_text("MemTotal: 16000000 kB\nMemAvailable: 12000000 kB\nSwapTotal: 0 kB\nSwapFree: 0 kB\n", encoding="utf-8")
-        quiet = {"KVB_PROC_ROOT": str(self.proc), "KVB_CGROUP_ROOT": str(self.base / "cgroup")}
+        quiet = free_memory(self.base)
         self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config), **quiet}))
         self.cfg = {
             "disk": str(self.base),

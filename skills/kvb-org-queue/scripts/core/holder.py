@@ -15,6 +15,7 @@ from types import ModuleType
 
 from kvbq_block import title_of
 from kvbq_common import (
+    AFFINITY,
     ALIASES,
     CAP_RAM,
     CLAIMS,
@@ -75,6 +76,7 @@ from kvbq_store import (
     read_store,
     update,
 )
+from kvbq_turns import belled
 from kvbq_widen import ceiling
 
 
@@ -426,19 +428,19 @@ def cmd_hold(args: argparse.Namespace) -> int:
             holder.caught.append(signum)
 
     wake = armed(forward)
-    with holding() as (tag, lock_fd):
+    with holding() as (tag, lock_fd), belled(tag, wake) as bell:
         entry = enqueue({
             "kind": args.kind, "task": args.task, "need_gb": need, "hotfix": args.hotfix,
             "workdir": here, "session": session, "name": council.live_sessions().get(session) or session,
             "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
             "child_start": None, "status": "waiting", "enqueued": called, "granted": None,
             "cmd": shlex.join(args.command), "title": title, ALIASES: list(names), CLAIMS: claims_for(here, shlex.join(args.command)),
-            cores.CPUS: args.cpus, history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
+            cores.CPUS: args.cpus, AFFINITY: cores.online(), history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
             history.REPOSITORY: (origin if args.kind == REVIEW_KIND else repository)(here), history.BRANCH: branch(here), **({hubrows.ROW: True} if row is not None else {}), **ram_bounds(args.seed_gb, args.max_gb),
             **target_field(args.command),
         })
         try:
-            code = granted_run(holder, entry, wake, lock_fd)
+            code = granted_run(holder, entry, bell, lock_fd)
         finally:
             leave(entry["id"])
         teach(holder)

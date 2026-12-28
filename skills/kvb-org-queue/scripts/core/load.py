@@ -75,7 +75,7 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         layer of its own subkind, the SEED too never above the kind's
         ram_cap (history.capped()) nor what the hold lets the job take
         (bounded()), its CPU share replaced by the declared
-        `cpus` of the online cores when hold got --cpus. Each with the
+        `cpus` of the machine's cores when hold got --cpus. Each with the
         operator's RAM and CPU overrides on top (ridden()). A waiting
         entry with MARGIN_LEFT books its RAM at the eased margins (eased()),
         its CPU at the full ones. A waiting review learns from its own
@@ -98,7 +98,7 @@ def footprint(entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[
         share = bounded(share, entry)
     if not entry.get(cores.CPUS):
         return ridden(share, entry, kinds)
-    return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(cores.online())}, entry, kinds)
+    return ridden({**(share or {"ram": history.seed_ram(kinds)}), "cpu": 100 * entry[cores.CPUS] / len(watch.core_times())}, entry, kinds)
 
 
 def bounded(share: dict[str, float], entry: dict) -> dict[str, float]:

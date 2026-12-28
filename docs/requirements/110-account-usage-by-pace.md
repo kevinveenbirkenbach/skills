@@ -17,6 +17,7 @@ account I can still spend.
    counted between both calibrations divided by the difference of their
    shares. From the estimate on, the bar counts on. An explicit limit
    still wins. Rejected: a manual value without counting on.
+   **Replaced by [484](484-the-hub-reads-the-use-of-each-account.md).**
 2. **Used or remaining**: one `Used | Remaining` switch in the Accounts
    head, default Used, kept in the hub settings; the colour is the same in
    both modes. Rejected: a switch per account.

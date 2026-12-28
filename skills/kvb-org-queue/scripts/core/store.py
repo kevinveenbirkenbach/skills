@@ -8,8 +8,11 @@ import stat
 import time
 from collections.abc import Iterator
 from pathlib import Path
+from typing import NoReturn
 
 from kvbq_common import (
+    AFFINITY,
+    BELL,
     CLAIM_SECONDS,
     HANDOVER,
     HOLDS,
@@ -24,6 +27,7 @@ from kvbq_common import (
     STORE,
     TAG,
     TEMP_SECONDS,
+    cores,
     fail,
     nofollow,
     sibling,
@@ -58,6 +62,25 @@ def alive(pid: int | None, start: str | None) -> bool:
     return pid is not None and start is not None and identity(pid) == start
 
 
+def seen_by(entry: dict) -> list[int]:
+    """Returns:
+        The cores the hold of entry may run on, fewer than the machine has
+        where a pinned job started it: those of its process now, else, for a
+        hold this process cannot tell by its pid, as in another PID
+        namespace, the AFFINITY it stored, and every core of the machine for
+        one that stored none. cores.online() for a job without a hold.
+    """
+    if "pid" not in entry:
+        return cores.online()
+    if alive(entry["pid"], entry["pid_start"]):
+        with contextlib.suppress(ProcessLookupError):
+            its = os.sched_getaffinity(entry["pid"])
+            return cores.online() if its == os.sched_getaffinity(0) else sorted(its)
+    kept = entry.get(AFFINITY)
+    told = isinstance(kept, list) and kept and all(isinstance(core, int) for core in kept)
+    return kept if told else sorted(watch.core_times())
+
+
 def held(tag: object) -> bool:
     if not isinstance(tag, str) or not TAG.fullmatch(tag):
         return False
@@ -71,8 +94,9 @@ def held(tag: object) -> bool:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return True
-    with contextlib.suppress(FileNotFoundError):
-        nofollow.unlink(watch.ROOT, path)
+    for left in (path, HOLDS / f"{tag}{BELL}"):
+        with contextlib.suppress(FileNotFoundError):
+            nofollow.unlink(watch.ROOT, left)
     return False
 
 
@@ -167,22 +191,42 @@ def swept(fd: int, file: str, named: set, now: float, age: float) -> bool:
     return False
 
 
-def read_store() -> dict:
+def unreadable() -> NoReturn:
+    fail(f"{STORE} is not valid JSON; move it aside to start over")
+
+
+def store_text() -> str | None:
     try:
-        return json.loads(STORE.read_text(encoding="utf-8"))
+        return STORE.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return {"seq": 0, "entries": []}
+        return None
     except ValueError:
-        fail(f"{STORE} is not valid JSON; move it aside to start over")
+        unreadable()
+
+
+def parsed(text: str | None) -> dict:
+    if text is None:
+        return {"seq": 0, "entries": []}
+    try:
+        return json.loads(text)
+    except ValueError:
+        unreadable()
+
+
+def read_store() -> dict:
+    return parsed(store_text())
 
 
 @contextlib.contextmanager
 def store() -> Iterator[dict]:
     watch.ROOT.mkdir(parents=True, exist_ok=True)
     with nofollow.locked(watch.ROOT, LOCK, 0o600, None):
-        data = read_store()
+        kept = store_text()
+        data = parsed(kept)
         yield data
-        nofollow.replace(watch.ROOT, STORE, json.dumps(data, indent=1, sort_keys=True), 0o600)
+        text = json.dumps(data, indent=1, sort_keys=True)
+        if text != kept:
+            nofollow.replace(watch.ROOT, STORE, text, 0o600)
 
 
 def enqueue(fields: dict) -> dict:

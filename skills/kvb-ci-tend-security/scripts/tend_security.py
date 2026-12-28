@@ -23,10 +23,22 @@ Args:
         code-scanning. Nothing reaches GitHub but pkgmgr's fetch; the fix
         lands later through the push row of kvb-git-push.
     dismiss-card <owner/repo> <kind> <number> --fp <fingerprint> --reason
-        <r> --evidence <text> --dir <dir> [--session <id>]: a decision row
-        whose first and recommended option keeps the alert open, the other
-        dismisses it with the reason by the row's command; kind is
-        dependabot, code-scanning or secret-scanning. Then the ack.
+        <r> --evidence <text> --dir <dir> --title <question> --keep-label
+        <text> --dismiss-label <text> [--session <id>]: a decision row whose
+        title is the question, with the alert's repository, kind, number,
+        dismiss reason and a digest of repository, question, labels and
+        evidence. Its task name holds them too, so two alerts never share one row and no
+        signed answer, which names the task, counts for another reason, other
+        labels or new evidence.
+        Its reason is the alert's page on GitHub and the evidence. The two
+        labels are never Yes and No.
+        The first option keeps the alert open and is the recommended one; the
+        second holds in its description the command that dismisses it with
+        the reason, which the output names too. What the evidence shows is
+        said in the question. Title and labels are written in the operator's
+        language. No text may hold <owner>/<repo>#<number>,
+        which the Orchestrator reads as a pull request. kind is dependabot,
+        code-scanning or secret-scanning. Then the ack.
 
 Exit codes:
     0 done; 1 a gh, pkgmgr, register, radio, operator or ack step failed,
@@ -37,9 +49,11 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
+import re
 import shlex
 import subprocess
 import sys
@@ -57,7 +71,8 @@ KINDS = {
     "code-scanning": ("code-scanning/alerts", "dismissed", "dismissed_reason", ("false positive", "won't fix", "used in tests")),
     "secret-scanning": ("secret-scanning/alerts", "resolved", "resolution", ("false_positive", "wont_fix", "used_in_tests")),
 }
-KEEP = "Keep open: fix it"
+ALERT_PAGE = "https://github.com/{repo}/security/{kind}/{number}"
+SHORT_REF = re.compile(r"(?<![A-Za-z0-9_./:-])[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+#[1-9]")
 SECRET_FIELDS = "{type: .secret_type_display_name, url: .html_url}"
 FIXED = ("dependabot", "code-scanning")
 SIDETREE = "fix/security/{kind}-{number}"
@@ -65,6 +80,8 @@ NEW_FROM = "new from "
 HOOK_FAILED = 1
 BAR = "kvb-check-score block meets the kvb-org-parallel bar (90/5)"
 INIT_HOOK = "worktree-init"
+ASKED_DIGITS = 10
+PART_CHARS = 100
 
 
 class Failed(Exception):
@@ -78,13 +95,48 @@ def dismiss_command(repo: str, kind: str, number: int, reason: str) -> str:
     return shlex.join(["gh", "api", "-X", "PATCH", f"repos/{repo}/{path}/{number}", "-f", f"state={state}", "-f", f"{field}={reason}"])
 
 
-def card_argv(repo: str, kind: str, number: int, reason: str, evidence: str, directory: str) -> list[str]:
-    if not evidence.strip():
-        raise ValueError("a dismiss card needs its evidence")
-    return [sys.executable, str(OPERATOR), "add", f"dismiss-{kind}-{repo.replace('/', '-')}-{number}", "--dir", directory,
-            "--command", dismiss_command(repo, kind, number, reason), "--check", "decision",
-            "--reason", f"{kind} alert {repo}#{number}: {evidence.strip()}",
-            "--option", KEEP, "--option", f"Dismiss as {reason}", "--recommended", KEEP]
+def card_text(flag: str, text: str) -> str:
+    """Args:
+        flag: the option the text came with, named when it is refused.
+        text: what the caller wrote for the card.
+
+    Returns:
+        text without outer blanks; ValueError when nothing is left or it
+        holds <owner>/<repo>#<number>.
+    """
+    words = text.strip()
+    if not words:
+        raise ValueError(f"a dismiss card needs its {flag}")
+    if SHORT_REF.search(words):
+        raise ValueError(f"{flag} holds <owner>/<repo>#<number>, which the card reads as a pull request: write the page's address")
+    return words
+
+
+def card_argv(args: argparse.Namespace) -> list[str]:
+    """Args:
+        args: the parsed options of dismiss-card.
+
+    Returns:
+        The operator.py add call of its decision row; ValueError for a wrong
+        reason or a text the card cannot hold.
+    """
+    command = dismiss_command(args.repo, args.kind, args.number, args.reason)
+    evidence = card_text("--evidence", args.evidence)
+    title = card_text("--title", args.title)
+    labels = {"keep": card_text("--keep-label", args.keep_label), "dismiss": card_text("--dismiss-label", args.dismiss_label)}
+    if any("=" in label for label in labels.values()):
+        raise ValueError("an answer's label holds no =, which starts its description")
+    if {label.lower() for label in labels.values()} == {"yes", "no"}:
+        raise ValueError("the Orchestrator accepts a Yes/No card as Yes and hides its answers: name what each label does")
+    said = re.sub(r"[^a-z0-9]+", "-", args.reason.lower()).strip("-")
+    asked = hashlib.sha256(json.dumps([args.repo.lower(), title, labels["keep"], labels["dismiss"], evidence]).encode()).hexdigest()[:ASKED_DIGITS]
+    owner, _, name = args.repo.lower().partition("/")
+    part = f"r-{name}"[:PART_CHARS]
+    slug = f"dismiss-{args.kind}-{owner}/{part}/{args.number}-{said}-{asked}"
+    return [sys.executable, str(OPERATOR), "add", slug, "--dir", args.dir,
+            "--command", f"{title} ({args.repo} {args.kind} {args.number}, {args.reason}, {asked})", "--check", "decision",
+            "--reason", f"{ALERT_PAGE.format(repo=args.repo, kind=args.kind, number=args.number)} {evidence}",
+            "--option", labels["keep"], "--option", f"{labels['dismiss']}={command}", "--recommended", labels["keep"]]
 
 
 def secret_text(repo: str, number: int, alert: dict) -> str:
@@ -186,9 +238,9 @@ def cmd_secret(args: argparse.Namespace) -> str:
 
 
 def cmd_dismiss_card(args: argparse.Namespace) -> str:
-    out = run([*card_argv(args.repo, args.kind, args.number, args.reason, args.evidence, args.dir), *(["--session", args.session] if args.session else [])], None)
+    out = run([*card_argv(args), *(["--session", args.session] if args.session else [])], None)
     acked(args.fp, f"dismiss card: {args.reason}")
-    return out.strip()
+    return f"{out.strip()}\non the signed dismiss answer run: {dismiss_command(args.repo, args.kind, args.number, args.reason)}"
 
 
 def sidetree(clone: str, branch: str, base: str, path: str) -> tuple[dict, bool]:
@@ -262,6 +314,9 @@ def main() -> int:
     p.add_argument("--reason", required=True)
     p.add_argument("--evidence", required=True)
     p.add_argument("--dir", required=True)
+    p.add_argument("--title", required=True)
+    p.add_argument("--keep-label", required=True)
+    p.add_argument("--dismiss-label", required=True)
     p.add_argument("--session")
     args = parser.parse_args()
     if not TEND.REPO.fullmatch(args.repo):

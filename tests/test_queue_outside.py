@@ -17,6 +17,7 @@ from hub_case import HubCase
 from hub_support import HUB
 from kvb_orchestrator import queue_order
 from kvb_org_queue.support import everywhere
+from stubs import free_memory
 from test_hub_queue_overlay import NEW_QUEUE, ROWS, board_council, fake_queue
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "skills" / "kvb-org-queue" / "scripts"
@@ -133,6 +134,7 @@ class TestListShowsOutside(unittest.TestCase):
         self.env = {
             "PATH": os.environ["PATH"], "HOME": str(self.base / "home"), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
             "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(config), "CLAUDE_PROJECT_DIR": str(self.base / "project"),
+            **free_memory(self.base),
         }
         queue = _load(QUEUE)
         me, mine = os.getpid(), queue.identity(os.getpid())

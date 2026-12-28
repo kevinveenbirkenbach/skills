@@ -1,21 +1,42 @@
 from __future__ import annotations
 
+import contextlib
+import functools
+import importlib.util
 import json
 import math
 import os
 import time
 from pathlib import Path
+from types import ModuleType
 from typing import NamedTuple
+
+NOFOLLOW = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "nofollow.py"
 
 CORES = "cores"
 CPUS = "cpus"
 HISTORY = "load-history.jsonl"
+HISTORY_BYTES = 4 << 20
+HISTORY_LOCK = "load-history.lock"
+HISTORY_LOCK_SECONDS = 1.0
 WINDOW = "job_window"
 TAIL_BYTES = 1 << 16
 WORKER_VARIABLES = ("INFINITO_WORKER_CPU", "OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "PYTEST_XDIST_AUTO_NUM_WORKERS")
 JOB = "KVB_QUEUE_JOB"
 SHARE = 85
 FLOOR = 2
+
+
+@functools.cache
+def nofollow() -> ModuleType:
+    """Returns:
+        kvb-org-organize's nofollow.py, loaded at the first append(), so
+        kvb-code-review reads the names of this file without it.
+    """
+    spec = importlib.util.spec_from_file_location("kvb_queue_cores_nofollow", NOFOLLOW)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 def online() -> list[int]:
@@ -219,11 +240,11 @@ def append(root: Path, row: dict) -> None:
         root: the shared state root.
         row: line(); appended to <root>/load-history.jsonl, never through a
             symbolic link, and dropped when the write fails, so the job keeps
-            running.
+            running. Above HISTORY_BYTES the file keeps the newest lines of
+            half that size.
     """
-    try:
-        fd = os.open(root / HISTORY, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-        with os.fdopen(fd, "a") as fh:
-            fh.write(json.dumps(row) + "\n")
-    except OSError:
-        return
+    path, files = root / HISTORY, nofollow()
+    with contextlib.suppress(OSError), files.locked(root, root / HISTORY_LOCK, 0o600, HISTORY_LOCK_SECONDS):
+        files.append(root, path, json.dumps(row) + "\n", 0o600)
+        if path.lstat().st_size > HISTORY_BYTES:
+            files.replace(root, path, files.read_tail(root, path, HISTORY_BYTES // 2), 0o600)

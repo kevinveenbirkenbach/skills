@@ -13,7 +13,7 @@ from kvbq_store import read_store, store
 
 class Budget(NamedTuple):
     """Args:
-        online: cores.online() at the grant.
+        online: the cores the hold of the entry sees at the grant.
         size: cores.capped() of them under sizing().
         span: core_span() of an entry under the pass's overrides.
     """
@@ -23,12 +23,14 @@ class Budget(NamedTuple):
     span: Callable[[dict], tuple[int, int]]
 
 
-def budget_of(cfg: dict, kinds: dict[str, dict]) -> Budget:
-    """Returns:
+def budget_of(cfg: dict, kinds: dict[str, dict], online: list[int]) -> Budget:
+    """Args:
+        online: seen_by() of the entry the grant is for.
+
+    Returns:
         The Budget of a grant under cfg, each entry's span from the
         OVERRIDES steered() put on its kind.
     """
-    online = cores.online()
     size = cores.capped(len(online), *sizing(cfg))
     return Budget(online, size, lambda e: core_span(kinds.get(e["kind"], {}).get(OVERRIDES, []), e, size))
 

@@ -32,7 +32,8 @@ sheet streams after a passkey; the queue cleanup removes it.
   its max, widens while it runs and gives surplus back to a floor first in
   line; read `cores.md` before changing spans, pins or worker counts. Its
   worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
-  poll appends its load line to `<council>/load-history.jsonl`.
+  poll appends its load line to `<council>/load-history.jsonl` (newest
+  4 MiB at most).
 - The Bash call's description becomes the job's hub title; describe it well.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
@@ -46,9 +47,9 @@ upper edge, at nice `load_limits.light_nice` (default 19) above the lower.
 
 ## Order and grant
 
-Every 20 s each waiting hold evaluates the queue, locked: hotfixes first,
-then absolute and flexible priority jobs (`controls.md` Priority), then the
-register rank. Read `order.md` before explaining a position or wait
+Every 20 s one waiting hold evaluates the queue for all, locked: hotfixes
+first, then absolute and flexible priority jobs (`controls.md` Priority),
+then the register rank. Read `order.md` before explaining a position or wait
 reason, or changing an order rule.
 
 ## History and learning

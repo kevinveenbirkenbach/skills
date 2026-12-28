@@ -701,7 +701,7 @@ def audited(quality: Path, pin: dict, argv: list[str], root: Path) -> dict:
     try:
         document = json.loads(result.stdout)
     except ValueError:
-        raise Refused(f"audit.py printed no document (exit {result.returncode}): {result.stderr.strip()[:REASON_CHARS]}") from None
+        raise Refused(f"audit.py printed no document (exit {result.returncode}): {result.stderr.strip()}") from None
     if not isinstance(document, dict):
         raise Refused("audit.py printed no JSON object")
     return document
