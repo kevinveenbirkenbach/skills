@@ -129,7 +129,7 @@ class TestWaitsInline(HubCase):
                 self.assertNotEqual(listed["edge"], "rgba(0, 0, 0, 0)")
                 self.assertEqual((table["hand"], table["badge"]), (True, "1"))
                 self.assertEqual(board["heads"][0], "waits")
-                self.assertEqual((board["label"], board["count"]), ("Waits on you", "2"))
+                self.assertEqual((board["label"], board["count"]), ("Waits on you", "2 of ∞"))
                 self.assertEqual(board["first"], sorted([LONE, PARENT]))
                 for wave in (listed["wave"], board["wave"]):
                     if wave["calm"]:

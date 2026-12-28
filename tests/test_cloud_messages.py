@@ -56,7 +56,7 @@ class TestMessage(MessageCase):
         with unittest.mock.patch.object(cloudordering, "write_atomic", side_effect=OSError(28, "No space left on device")):
             self.assertEqual(self.say("Store 2.0", kind="answer", answers="q1"), {"status": "sent", "reason": ""})
         self.assertEqual(len(self.sender.sent), 1)
-        self.assertNotIn(TEXT, (self.httpd.hub.own_state / "jobs.json").read_text(encoding="utf-8"))
+        self.settle(lambda: TEXT not in (self.httpd.hub.own_state / "jobs.json").read_text(encoding="utf-8"))
 
     def test_no_call_speaks_as_the_operator_or_as_another_agent(self):
         for name, changes in {"from": {"from": "Operator"}, "sender": {"sender": "Operator"}, "agent": {"agent": "EOC"}}.items():

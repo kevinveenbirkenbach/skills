@@ -1,6 +1,7 @@
 .kanban-box { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 body.fit .shell:has(> main > .graph.tasks .kanban-box) { padding-block: var(--sp-1); }
 body.fit main:has(> .graph.tasks .kanban-box) { --main-pad: var(--sp-1); padding-bottom: 0; }
+body.fit main > .graph.tasks > .tasks-body:has(> .kanban-box) { margin: calc(-1 * var(--main-pad)) calc(-1 * var(--main-pad)) 0; padding: var(--main-pad); }
 body.fit .tasks-body > .kanban-box, .home-body > .kanban-box { height: 100%; min-height: 0; }
 .kanban-box > * { flex: none; }
 .kanban-box > .kanban-scroll { flex: 1 1 0; min-height: 0; min-width: 0; overflow: hidden auto; }

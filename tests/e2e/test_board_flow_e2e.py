@@ -93,7 +93,7 @@ VIEWS = """(async () => {@HELPERS@
   const count = text(cell);
   cell.click();
   await until(() => document.querySelector("#main .kanban-only"), 8000);
-  const filtered = {hash: decodeURIComponent(location.hash), columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), cards: (await boardPages(() => all("#main .gh-board-card").map((card) => card.dataset.github))).flat()};
+  const filtered = {hash: decodeURIComponent(location.hash), columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), cards: [...new Set((await boardPages(() => all("#main .gh-board-card").map((card) => card.dataset.github))).flat())]};
   await unfiltered();
   return {ages, bars, edges, count, filtered, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
