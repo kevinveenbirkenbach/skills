@@ -39,6 +39,7 @@ DECK = """(async () => {@HELPERS@
   const panel = all('#dock-filter details#task-filter [data-funnel-widget="tasks/match"] .funnel-group').map((group) => [group.getAttribute("aria-label"), all("[data-funnel-item]", group).map((item) => item.dataset.funnelItem)]);
   document.querySelector('#dock-filter details#task-filter [data-funnel-widget="tasks/match"][data-funnel-item="prs"]').click();
   await until(() => !deck().some((id) => /^gh:.*#(301|303|63)$/.test(id)), 4000);
+  await rest();
   const noPrs = deck();
   return {front: front.dataset.card, cards, pills, actions, dots, panel, noPrs, wide: wide()};
 })()"""
@@ -50,6 +51,7 @@ RELOADED = """(async () => {@HELPERS@
   const pressed = item().getAttribute("aria-pressed");
   const deck = [...all("#main .match-deck .match-card.front"), ...all('#main .match-deck-dot:not([data-turn="0"])').sort((a, b) => a.dataset.turn - b.dataset.turn)].map((node) => node.dataset.card);
   item().click();
+  await rest();
   return {pressed, deck};
 })()"""
 TASKS = """(async () => {@HELPERS@
@@ -111,11 +113,11 @@ class TestMatchGithub(HubCase):
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe(DECK), "shot": str(OUT / f"chromium-{width}-deck.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-again#tasks/match", "wait": 1500, "probe": probe(RELOADED), "shot": str(OUT / f"chromium-{width}-reloaded.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "wait": 1200, "probe": probe(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")})
-        steps.append({"width": 1366, "height": 900, "url": f"{local}?rule#rules/rules/skips","wait": 1500, "probe": probe(RULE), "shot": str(OUT / "chromium-rule.png")})
-        steps.append({"width": 1366, "height": 900, "url": f"{local}?after#tasks/match", "wait": 1500, "probe": probe(AFTER_RULE), "shot": str(OUT / "chromium-after-rule.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "probe": probe(DECK), "shot": str(OUT / f"chromium-{width}-deck.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-again#tasks/match", "probe": probe(RELOADED), "shot": str(OUT / f"chromium-{width}-reloaded.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "probe": probe(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")})
+        steps.append({"width": 1366, "height": 900, "url": f"{local}?rule#rules/rules/skips", "probe": probe(RULE), "shot": str(OUT / "chromium-rule.png")})
+        steps.append({"width": 1366, "height": 900, "url": f"{local}?after#tasks/match", "probe": probe(AFTER_RULE), "shot": str(OUT / "chromium-after-rule.png")})
         return steps
 
     def test_chromium_shows_github_cards_skips_their_noise_and_filters_their_source_at_three_widths(self):
@@ -147,7 +149,7 @@ class TestMatchGithub(HubCase):
 
     def test_chromium_brings_a_bot_pr_back_once_its_checks_turn_green(self):
         local = f"http://localhost:{self.port}/"
-        step = {"width": 1366, "height": 900, "url": f"{local}?green#tasks/match", "wait": 1500, "probe": probe(AFTER_RULE), "shot": str(OUT / "chromium-green.png")}
+        step = {"width": 1366, "height": 900, "url": f"{local}?green#tasks/match", "probe": probe(AFTER_RULE), "shot": str(OUT / "chromium-green.png")}
         OUT.mkdir(parents=True, exist_ok=True)
         red = self.drive([step], self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         self.write("SUCCESS")

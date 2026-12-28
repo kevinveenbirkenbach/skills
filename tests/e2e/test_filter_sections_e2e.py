@@ -33,7 +33,7 @@ PROBE = """(async () => {@HELPERS@
       panel.querySelector("summary").click();
     }
     await until(() => panel.querySelector(".funnel-cat"), 4000);
-    await sleep(300);
+    await rest();
     const page = panel.querySelector('.funnel-cat-group[data-group="page"]');
     const view = page ? page.querySelector('.funnel-cat[data-cat="view"]') : null;
     const summary = panel.querySelector(":scope > summary");
@@ -64,6 +64,7 @@ PROBE = """(async () => {@HELPERS@
   if (!(await controlsTab("rules/skips"))) {
     return {error: "no Controls › Rules › GitHub skip rules"};
   }
+  await rest();
   const skips = await read();
   location.hash = "#stream";
   await screenShown(8000);
@@ -88,7 +89,7 @@ class TestFilterSections(HubCase):
         kinds = {f"class:{row['class']}" for row in rows if row.get("class")}
         agents = {f"agent:{row['agent']}" for row in rows if row.get("agent")}
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-filter-sections.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-filter-sections.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-filter-sections.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

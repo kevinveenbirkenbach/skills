@@ -38,6 +38,12 @@ GALAXY = """
     const box = node.getBoundingClientRect();
     return {clientX: box.left + box.width / 2, clientY: box.top + box.height / 2};
   };
+  const landed = () => need("the end of the flight", async () => {
+    const places = () => all("#main .galaxy-spot").map((node) => node.style.transform).join();
+    const before = places();
+    await painted(6);
+    return before && places() === before;
+  });
 """
 LEVELS = """(async () => {@HELPERS@@GALAXY@
   if (!(await ready())) {
@@ -46,19 +52,19 @@ LEVELS = """(async () => {@HELPERS@@GALAXY@
   const wheel = async (deltaY, wanted, at) => {
     for (let turn = 0; turn < 60 && screen().dataset.level !== wanted; turn += 1) {
       stage().dispatchEvent(new WheelEvent("wheel", {deltaY, ...centre(at()), bubbles: true, cancelable: true}));
-      await sleep(150);
+      await painted(2);
     }
     return {level: screen().dataset.level, sun: screen().dataset.sun};
   };
   for (let turn = 0; turn < 20 && spot(MINE).hidden; turn += 1) {
     stage().dispatchEvent(new WheelEvent("wheel", {deltaY: 100, ...centre(stage()), bubbles: true, cancelable: true}));
-    await sleep(150);
+    await painted(2);
   }
   const zoomedIn = await wheel(-100, "z1", () => spot(MINE));
   const zoomedOut = await wheel(100, "z0", stage);
   spot(MINE).dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
   const doubled = await until(() => screen().dataset.level === "z1" && screen().dataset.sun, 10000);
-  await sleep(1200);
+  await landed();
   const frame = stage().getBoundingClientRect();
   stage().dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true, shiftKey: true, clientX: frame.left + 4, clientY: frame.top + 4}));
   return {zoomedIn, zoomedOut, doubled, shifted: await level("z0", 10000)};
@@ -71,10 +77,10 @@ TOGGLE = """(async () => {@HELPERS@@GALAXY@
   if (!(await until(() => screen().dataset.level === "z1" && spot(SKILLS), 10000))) {
     return {error: "no planet at z1"};
   }
-  await sleep(1200);
+  await rest();
   const toMap = async (id) => {
     spot(id).click();
-    await sleep(600);
+    await rest();
     press(stage());
     return until(() => location.hash === "#harbour/bay" && map() && map().dataset.focus, 15000);
   };
@@ -82,13 +88,13 @@ TOGGLE = """(async () => {@HELPERS@@GALAXY@
   press(mapStage());
   const back = (await ready()) ? await until(() => location.hash === "#harbour/galaxy" && screen().dataset.focus, 10000) : null;
   await until(() => spot(MOON), 10000);
-  await sleep(1200);
+  await rest();
   return {planet, back, moon: spot(MOON) ? await toMap(MOON) : null};
 })()"""
 LANDED = """(async () => {@HELPERS@@GALAXY@
   await screenShown(8000);
   await until(() => location.hash === "#harbour/bay" || (screen() && screen().dataset.ready === "true"), 20000);
-  await sleep(800);
+  await rest();
   const titles = all(".notice.toast .notice-title").map(text);
   return {hash: location.hash, notices: titles.filter((title) => title.includes("3D galaxy"))};
 })()"""
@@ -116,18 +122,25 @@ CALM = """(async () => {@HELPERS@@GALAXY@
     return mix(...args);
   };
   let built = false;
+  let release = null;
+  const clicked = new Promise((resolve) => {
+    release = resolve;
+  });
   const attach = HarbourGalaxySteps.attach;
   HarbourGalaxySteps.attach = (...args) => {
     const steps = attach(...args);
     const build = steps.build;
     steps.build = async (...parts) => {
-      await sleep(3000);
+      if (screen().dataset.ready === "true") {
+        document.dispatchEvent(new Event("visibilitychange"));
+        await clicked;
+      }
       built = await build(...parts);
       return built;
     };
     return steps;
   };
-  await sleep(600);
+  await rest();
   press(mapStage());
   if (!(await ready())) {
     return {error: "galaxy not ready after V", hash: location.hash};
@@ -135,8 +148,10 @@ CALM = """(async () => {@HELPERS@@GALAXY@
   spot(MINE).click();
   const early = !built;
   const reached = await level("z1", 10000);
+  release();
   await until(() => built, 20000);
-  await sleep(1500);
+  await painted(30, "a late scene would draw itself over the level now");
+  await rest();
   return {hash: location.hash, early, reached, kept: screen().dataset.level, mixed, posed: seen.size, turning: [...seen].filter(([, poses]) => poses.size > 1).map(([id]) => id)};
 })()"""
 SHOWN = """(async () => {@HELPERS@@GALAXY@
@@ -146,7 +161,8 @@ SHOWN = """(async () => {@HELPERS@@GALAXY@
   spot(MINE).click();
   await level("z1", 10000);
   await until(() => spot(SKILLS), 10000);
-  await sleep(1500);
+  await landed();
+  await rest();
   window.tabbed = [];
   document.addEventListener("focusin", (event) => window.tabbed.push(event.target.getAttribute("data-id")));
   stage().focus();
@@ -166,7 +182,7 @@ class TestHarbourGalaxyToggle(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def step(self, name: str, script: str, **extra) -> dict:
-        return {**SIZE, "wait": 2000, "probe": script, "shot": str(OUT / f"chromium-galaxy-{name}.png"), **extra}
+        return {**SIZE, "probe": script, "shot": str(OUT / f"chromium-galaxy-{name}.png"), **extra}
 
     def results(self, name: str, steps: list[dict]) -> list:
         data = self.drive(steps, None, init=init(""))
@@ -204,7 +220,7 @@ class TestHarbourGalaxyToggle(base.OrchestratorE2ECase):
         self.assertNotEqual(moving["turning"], [], moving)
 
     def test_tab_reaches_every_spot_of_the_shown_level_and_each_names_its_kind_and_label(self):
-        steps = [self.step("tab", probe(SHOWN), url=f"{self.base}?395-tab#harbour/galaxy"), self.step("tab-walk", "window.tabbed", wait=200, keys=["Tab"] * TABS)]
+        steps = [self.step("tab", probe(SHOWN), url=f"{self.base}?395-tab#harbour/galaxy"), self.step("tab-walk", "window.tabbed", keys=["Tab"] * TABS)]
         shown, tabbed = self.results("tab", steps)
         self.assertNotIn("error", shown, shown)
         self.assertEqual(shown["level"], "z1", shown)

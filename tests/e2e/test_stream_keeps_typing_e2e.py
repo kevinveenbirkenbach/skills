@@ -90,7 +90,7 @@ class TestStreamKeepsTyping(HubCase):
 
     def check(self, browser: str, driver: str, binary: str) -> None:
         script = PROBE.replace("@HELPERS@", base.HELPERS).replace("@COMMAND@", json.dumps(COMMAND)).replace("@QUESTION@", json.dumps(QUESTION)).replace("@TYPED@", json.dumps(TYPED))
-        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?1366#stream", "wait": 1500, "probe": script, "shot": str(OUT / f"{browser}-1366-stream.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?1366#stream", "probe": script, "shot": str(OUT / f"{browser}-1366-stream.png")}]
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-stream.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

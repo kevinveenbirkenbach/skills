@@ -46,7 +46,7 @@ STRIP = """(async () => {@HELPERS@
     return {...result, error: "no popover"};
   }
   await until(() => !text(box.querySelector(".strip-sentence")).includes("loading"), 8000);
-  await sleep(400);
+  await rest();
   const rect = box.getBoundingClientRect();
   const anchor = field("cpu").getBoundingClientRect();
   result.pop = {
@@ -57,7 +57,7 @@ STRIP = """(async () => {@HELPERS@
   box.querySelector("button.strip-details").click();
   const card = await until(() => document.querySelector('#main .res-metric:not([hidden])[data-metric="cpu"]'), 8000);
   const chart = await until(() => card && card.querySelector('svg.res-chart[data-metric="cpu"] path.res-line'), 8000);
-  await sleep(900);
+  await rest();
   const top = card ? card.getBoundingClientRect() : null;
   result.details = {
     hash: location.hash, card: Boolean(card), chart: Boolean(chart), visible: Boolean(top) && top.top < innerHeight && top.bottom > 0,
@@ -97,7 +97,7 @@ DOCK = """
 SWEEP = """(async () => {@HELPERS@@DOCK@
   await screenShown(8000);
   await settled();
-  await sleep(900);
+  await rest();
   const strip = document.getElementById("strip");
   const live = document.getElementById("updated");
   const look = getComputedStyle(live);
@@ -156,7 +156,7 @@ class TestStatusStrip(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_chromium_shows_separate_fields_a_popover_inside_the_window_and_details_on_the_metric_chart(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-strip#home", "wait": 1500,
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-strip#home",
                   "probe": STRIP.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-strip.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-status-strip.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -183,7 +183,7 @@ class TestStatusStrip(HubCase):
                 self.assertFalse(found["wide"], found)
 
     def test_chromium_from_640_to_1920_the_tools_keep_one_row_no_strip_field_overlaps_and_a_strip_crowds_only_where_it_must_with_the_live_field_announced(self):
-        steps = [{"width": width, "height": 900, "url": f"{self.page_url}?dock-{width}{route}", "wait": 1500, "probe": dock_probe(SWEEP), "shot": str(OUT / f"chromium-{width}-dock-{route[1:].replace('/', '-')}.png")}
+        steps = [{"width": width, "height": 900, "url": f"{self.page_url}?dock-{width}{route}", "probe": dock_probe(SWEEP), "shot": str(OUT / f"chromium-{width}-dock-{route[1:].replace('/', '-')}.png")}
                  for width in SWEEP_WIDTHS for route in SWEEP_ROUTES]
         data = self.drive(steps, None)
         (OUT / "chromium-dock-sweep.json").write_text(json.dumps([[step["url"], found] for step, found in zip(steps, data["results"], strict=True)], indent=1), encoding="utf-8")
@@ -197,7 +197,7 @@ class TestStatusStrip(HubCase):
         self.assertTrue(any(found["crowded"] for found in data["results"]), data["results"])
 
     def check_sun(self, browser: str, *driver: str) -> None:
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?sun{route}", "wait": 1500, "probe": dock_probe(YIELDS), "shot": str(OUT / f"{browser}-1366-sun-{route[1:].replace('/', '-')}.png")} for route in SUN_ROUTES]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?sun{route}", "probe": dock_probe(YIELDS), "shot": str(OUT / f"{browser}-1366-sun-{route[1:].replace('/', '-')}.png")} for route in SUN_ROUTES]
         for route, found in zip(SUN_ROUTES, self.drive(steps, None, *driver)["results"], strict=True):
             with self.subTest(browser=browser, route=route):
                 self.assertEqual(found, {"folded": 0, "below": 0, "over": 0, "sun": True, "wide": False}, found)

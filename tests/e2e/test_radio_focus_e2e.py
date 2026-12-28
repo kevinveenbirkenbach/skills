@@ -40,7 +40,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
         self.stations()
         tiles = json.dumps([f'#main .home-tile[data-pin="panel:{part}"]' for part in ("radio-device", "radio")])
         places = (("device", "#radio", "[]", '[".radio-device-box"]', "true"), ("home", "#home", json.dumps(HOME_RADIO), tiles, "false"))
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-pop#radio" if name == "device" else None, "wait": 1500 if name == "device" else 0,
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-pop#radio" if name == "device" else None,
                  "probe": probe(POP.replace("@VIEW@", view).replace("@PINS@", pins).replace("@ROOTS@", roots).replace("@SPOT@", spot)), "shot": str(OUT / f"{browser}-{width}-pop-{name}.png")}
                 for width, height in POPOVER_SIZES for name, view, pins, roots, spot in places]
 
@@ -72,7 +72,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
 
     def focus_steps(self, browser: str) -> list[dict]:
         self.stations()
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-focus#stream", "wait": 1500, "probe": probe(FOCUS), "shot": str(OUT / f"{browser}-{width}-focus.png")}
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-focus#stream", "probe": probe(FOCUS), "shot": str(OUT / f"{browser}-{width}-focus.png")}
                 for width, height in FOCUS_SIZES]
 
     def check_focus(self, data: dict, browser: str) -> None:
@@ -88,7 +88,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
 
     def watch(self, browser: str, kind: str, template: str) -> dict:
         width, height = FOCUS_SIZES[0]
-        step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{kind}#stream", "wait": 1500, "probe": probe(template), "shot": str(OUT / f"{browser}-{width}-{kind}.png")}
+        step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{kind}#stream", "probe": probe(template), "shot": str(OUT / f"{browser}-{width}-{kind}.png")}
         driver = ("bidi.mjs", os.environ.get("FIREFOX", "firefox")) if browser == "firefox" else ()
         data = self.drive([step], None, *driver)
         (OUT / f"{browser}-radio-{kind}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -182,7 +182,7 @@ class TestRadioFocus(kit.RadioLayoutCase):
         for width, height in ((1366, 768), (390, 844)):
             shot = str(OUT / f"chromium-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-copies#stream", "wait": 1500, "probe": probe(COMPOSE_HOME), "shot": f"{shot}-home-composers.png", "gesture": True},
+                {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-copies#stream", "probe": probe(COMPOSE_HOME), "shot": f"{shot}-home-composers.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REPLY_HOME), "shot": f"{shot}-home-reply.png"},
             ]
         data = self.drive(steps, self.authenticator())

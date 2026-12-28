@@ -10,7 +10,7 @@ from pathlib import Path
 
 import hub_support  # noqa: F401
 import sessions as client
-from kvb_orchestrator.presence import SNAPSHOT_STALE, presence, read_snapshot
+from kvb_orchestrator.presence import SNAPSHOT_STALE, Reading, presence, read_snapshot
 from kvb_orchestrator.view import named_claims
 
 NOW = 1_800_000_000.0
@@ -28,7 +28,7 @@ def claim(session: str, name: str, beat: float | None) -> dict:
 
 class TestPresence(unittest.TestCase):
     def states(self, sessions: dict[str, dict], parts: dict[str, str], mode: str, claims: list[dict], news: list[dict]) -> dict[str, str]:
-        return presence(sessions, parts, mode, claims, news, NOW)
+        return presence(Reading(sessions, parts, mode, claims, news, NOW))
 
     def test_each_state_by_day_and_by_night(self):
         sessions = {sid: record(sid, status, updated, name) for sid, status, updated, name in (

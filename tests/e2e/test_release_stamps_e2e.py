@@ -38,7 +38,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "D", shiftKey: true, bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   const ids = all(".match-release-card .match-decision").map((row) => row.dataset.card);
   window.e2eJobs = {"@COMMAND@": {status: "running"}};
   const chips = () => all(".match-release-card .match-decision[data-release]").map((row) => row.dataset.release);
@@ -62,20 +62,22 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
       last[id] = stamp(id) || last[id] || null;
     });
   }, 100);
+  let [frames, keyed, left] = [0, null, null];
+  const frame = () => {
+    frames += 1;
+    window.requestAnimationFrame(frame);
+  };
+  window.requestAnimationFrame(frame);
+  new MutationObserver(() => {
+    const now = {ms: Math.round(performance.now()), frames};
+    keyed = keyed || (chips().length && !chips().includes("key") ? now : null);
+    left = left || (keyed && card() && !releasing() ? {ms: now.ms - keyed.ms, frames: now.frames - keyed.frames} : null);
+  }).observe(document.getElementById("main"), {childList: true, subtree: true});
   document.querySelector("#main .match-release").click();
-  let keyed = null;
-  for (let tries = 0; tries < 400 && !keyed; tries += 1) {
-    keyed = chips().length && !chips().includes("key") ? performance.now() : null;
-    await sleep(50);
-  }
-  if (!keyed) {
+  if (!(await e2eWaits.until(() => keyed, 20000))) {
     return {error: `the key never answered: ${chips().join(",")}`};
   }
-  let left = null;
-  for (let tries = 0; tries < 100 && left === null; tries += 1) {
-    left = card() && !releasing() ? Math.round(performance.now() - keyed) : null;
-    await sleep(50);
-  }
+  await e2eWaits.until(() => left, 5000);
   const front = card() ? card().dataset.card : null;
   const walked = ids.map((id) => [id, last[id] || null]);
   await until(() => walk.includes("runs"), 15000);
@@ -88,14 +90,15 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     const found = stamp("@COMMAND@");
     return found && found[0] === "failed" ? found : null;
   }, 20000);
-  await sleep(5000);
+  await dwell(5000, "a failed row has to outlive the 4 seconds after which a done row fades");
+  await need("the done rows to leave the release card", () => ids.every((id) => id === "@COMMAND@" || !stamp(id)));
   window.clearInterval(sampler);
   const kept = ids.map((id) => [id, stamp(id)]);
   const held = card() ? card().dataset.card : null;
   const dismiss = document.querySelector('#main .match-release-card .match-decision[data-card="@COMMAND@"] .match-release-dismiss');
   if (dismiss) {
     dismiss.click();
-    await sleep(400);
+    await rest();
   }
   return {ids, left, front, walked, walk, failed, kept, held, dismissed: dismiss ? !stamp("@COMMAND@") : null, released: !document.querySelector("#main .match-release-card"), submits: window.e2eSubmits.length};
 })()"""
@@ -106,7 +109,7 @@ class TestReleaseStamps(deck.ReleaseDeck):
     def test_chromium_the_release_card_leaves_after_the_key_and_the_stamps_walk_to_done_or_keep_the_exit(self):
         self.assertNotEqual(JOBS, deck.INIT)
         command = "operator:operator/issue"
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?stamps#tasks/match", "wait": 1500, "probe": deck.probe(PROBE, command=command), "shot": str(OUT / "chromium-release-stamps.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?stamps#tasks/match", "probe": deck.probe(PROBE, command=command), "shot": str(OUT / "chromium-release-stamps.png")}
         OUT.mkdir(parents=True, exist_ok=True)
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=JOBS)
@@ -116,7 +119,8 @@ class TestReleaseStamps(deck.ReleaseDeck):
         self.assertEqual(len(found["ids"]), 3, found)
         self.assertIn(command, found["ids"], found)
         self.assertIsNotNone(found["left"], found)
-        self.assertTrue(900 <= found["left"] <= 2500, found)
+        self.assertGreaterEqual(found["left"]["ms"], 900, found)
+        self.assertLessEqual(found["left"]["frames"], 150, found)
         self.assertNotEqual(found["front"], "release", found)
         walked = dict(found["walked"])
         self.assertIsNotNone(walked[command], found)

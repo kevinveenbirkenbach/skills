@@ -87,6 +87,7 @@ MASTER_APPLY_UNIT="${NAME}-master-apply"
 INSTALLED_SKILLS="${HOME}/.claude/skills"
 QUEUE_CONFIG="${AGENTS_COUNCIL_CONFIG:-${HOME}/.claude/agents-council/config.json}"
 HOST_SCRIPTS=(kvb-org-organize/scripts/council.py kvb-org-organize/scripts/nofollow.py kvb-org-organize/scripts/councilroot.py kvb-org-rasci/scripts/rasci.py kvb-org-rasci/scripts/core/setoptions.py kvb-org-operator/scripts/operator.py kvb-org-radio/scripts/radio.py)
+FLOW_SCRIPTS=(kvb-git-flow/scripts/flow.py kvb-git-flow/scripts/merging.py kvb-git-flow/scripts/reference-transaction.sh)
 TREE_DIR="${HOME}/.local/state/pkgmgr/tree"
 PKGMGR_REPO="${PKGMGR_REPO:-https://github.com/kevinveenbirkenbach/package-manager.git}"
 IMAGE="${NAME}:local"
@@ -415,6 +416,7 @@ flows_units() {
 		warn "skills: no systemd user session; the branch flows of kvb-git-flow merge only when flow.py apply runs by hand."
 		return 0
 	fi
+	skills_current "${FLOWS_UNIT}.timer ${FLOWS_UNIT}.path" "${FLOW_SCRIPTS[@]}" || return 0
 	cp -f "${HUB}/systemd/${FLOWS_UNIT}.service" "${HUB}/systemd/${FLOWS_UNIT}.timer" "${HUB}/systemd/${FLOWS_UNIT}.path" "${UNITS}/"
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path"
@@ -423,9 +425,14 @@ flows_units() {
 }
 
 skills_current() {
-	local script
-	for script in "${HOST_SCRIPTS[@]}"; do
-		cmp -s "${REPO_ROOT}/skills/${script}" "${INSTALLED_SKILLS}/${script}" || return 1
+	local units="$1" script unit problem
+	for script in "${@:2}"; do
+		if cmp -s "${REPO_ROOT}/skills/${script}" "${INSTALLED_SKILLS}/${script}"; then continue; fi
+		for unit in ${units}; do
+			problem="$(systemctl --user disable --now "${unit}" 2>&1)" || warn "skills: ${unit}: ${problem}"
+		done
+		warn "skills: ${INSTALLED_SKILLS} holds another ${script} than this tree; run 'make install' to enable ${units}."
+		return 1
 	done
 }
 
@@ -434,11 +441,7 @@ offices_unit() {
 		warn "skills: no systemd user session; the office changes signed in the Hierarchy view wait."
 		return 0
 	fi
-	if ! skills_current; then
-		systemctl --user disable --now "${OFFICES_UNIT}.path" >/dev/null 2>&1 || true
-		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, setoptions.py, operator.py or radio.py than this tree; run 'make install' to enable ${OFFICES_UNIT}.path."
-		return 0
-	fi
+	skills_current "${OFFICES_UNIT}.path" "${HOST_SCRIPTS[@]}" || return 0
 	cp -f "${HUB}/systemd/${OFFICES_UNIT}.service" "${HUB}/systemd/${OFFICES_UNIT}.path" "${UNITS}/"
 	systemctl --user daemon-reload
 	systemctl --user enable --now "${OFFICES_UNIT}.path"
@@ -550,11 +553,7 @@ runner() {
 		warn "skills: no systemd user session; the runner is off and approved operator commands wait."
 		return 1
 	fi
-	if ! skills_current; then
-		systemctl --user disable --now "${RUNNER}" >/dev/null 2>&1 || true
-		warn "skills: ${INSTALLED_SKILLS} holds other council.py, nofollow.py, councilroot.py, rasci.py, setoptions.py, operator.py or radio.py than this tree; run 'make install' to enable ${RUNNER}."
-		return 1
-	fi
+	skills_current "${RUNNER}" "${HOST_SCRIPTS[@]}" || return 1
 	runner_unit
 	systemctl --user enable "${RUNNER}"
 	if ! ((DRAINED)) || [[ "$(systemctl --user is-active "${RUNNER}" 2>/dev/null)" != active ]] || ! drain swap; then systemctl --user restart "${RUNNER}"; fi

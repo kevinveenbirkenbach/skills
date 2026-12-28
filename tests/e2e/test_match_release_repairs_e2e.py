@@ -59,7 +59,7 @@ FLOW = """(async () => {@HELPERS@
       card().querySelector(".match-options button.option:not(.recommended)").click();
     }
     decided.push(id);
-    await until(() => front() !== id, 3000);
+    await e2eWaits.until(() => front() && front() !== id, 3000);
   }
   if (front() !== "release") {
     return {error: `release card not reached: ${front()}`, decided};
@@ -128,7 +128,7 @@ class TestMatchReleaseRepairs(HubCase):
     def test_chromium_reddens_an_expired_accept_cancels_it_changes_a_verdict_and_names_a_refused_card(self):
         OUT.mkdir(parents=True, exist_ok=True)
         flow = FLOW.replace("@HELPERS@", base.HELPERS + deck_kit.ASK_OPENED).replace("@PICK@", PICK).replace("@MARK@", MARK)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?092#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-1366-refused.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?092#tasks/match", "probe": flow, "shot": str(OUT / "chromium-1366-refused.png")}
         with mock.patch.object(batches, "UNDO", 0.3), deck_kit.on_opened_ask(self.httpd.hub, MARK, self.expire_ask):
             data = self.drive([step], self.authenticator())
         (OUT / "chromium-release-repairs.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

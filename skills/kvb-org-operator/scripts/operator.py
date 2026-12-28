@@ -19,7 +19,7 @@ Args:
         [--recommended <label>] [--session <id>] [--sid <id>] [--cli]
         [--not-before <ISO time> | --in <N>{s,m,h,d}] [--not-after <ISO time>]
         [--after-check <kind>:<arg>] [--after <slug>]
-        [--pin <abs path>=<sha256> ...] [--kind <queue kind>]
+        [--pin <abs path>=<sha256> ...] [--kind <queue kind>] [--need-gb <GB>]
         [--handover review:<id>|decision:<id>]: record a command, or update
         the row of that slug, as queued with Operator R and the adder A, its
         session id under `sessions`. --sid names that session id where
@@ -57,7 +57,11 @@ Args:
         watch config's slot_need_gb names and no light kind; a row without
         --kind that is not light is refused with the reason, never guessed.
         A decision or terminal row, which the hub runner never runs, needs
-        no --kind. A command running approval.py commit is refused unless
+        no --kind. --need-gb stores `need_gb` (requirement 476), the disk the
+        row takes: the queue books it where it is more than the learned or
+        default need; a value that is no number from 0 is refused, and the
+        row keeps no need without the flag.
+        A command running approval.py commit is refused unless
         --handover names review:<id> of the one review its --review flags
         name: the marker the Orchestrator passes when an approved commit
         card hands its row over (requirement 383); --handover names the
@@ -713,6 +717,22 @@ def queue_kind_of(command: str, directory: str, kind: str | None, exempt: bool) 
     return kind
 
 
+def need_of(stated: str | None) -> float | None:
+    """Args:
+        stated: the --need-gb value, None without it.
+
+    Returns:
+        It in GB, None without it; fails for a value HUBROWS.stated_gb()
+        refuses.
+    """
+    if stated is None:
+        return None
+    try:
+        return HUBROWS.stated_gb({HUBROWS.NEED: float(stated)})
+    except ValueError:
+        fail(f"--need-gb {visible(stated, '')!r} is no number of GB from 0")
+
+
 def recorded_repo() -> Path | None:
     try:
         return Path(json.loads(SOURCE.read_text(encoding="utf-8"))["repo"])
@@ -835,6 +855,25 @@ def checked_runnable(command: str, args: argparse.Namespace, scripted: dict | No
     refuse(HANDING.commit_refusal(command, args.handover), f"--command {command!r}")
 
 
+def need_field(need: float | None) -> dict[str, float]:
+    return {} if need is None else {HUBROWS.NEED: need}
+
+
+def need_kept(need: float | None, twin: dict) -> str:
+    """Args:
+        need: need_of() of the row that joins, None without one.
+        twin: the row it joins.
+
+    Returns:
+        That the row keeps the need it states, "" when the joining one
+        states no other.
+    """
+    held = twin.get(HUBROWS.NEED)
+    if need is None or need == held:
+        return ""
+    return f"; --need-gb {need:g} is not taken, the row states {'no need' if held is None else f'{held:g} GB'}"
+
+
 def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
     scripted = None if args.script is None else script_row(args.script, args.param or [])
@@ -863,7 +902,7 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     options = choices(args.option, args.recommended, args.check)
     terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).shell_texts(pinned)))
     kind = None if scripted else queue_kind_of(command, args.dir, args.kind, args.check == "decision" or terminal)
-    now = time.time()
+    need, now = need_of(args.need_gb), time.time()
     gate = gate_of(args, now)
     if args.dry_run:
         refuse(HANDING.foreign_refusal(rasci.load().get(task), command, args.dir, args.handover, CLOSED), task)
@@ -883,16 +922,16 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
         twin = twin_of(tasks, task, args.dir, command, sid) if HANDING.joinable(gate, args.handover) else None
         if twin is not None:
             join(rasci, tasks[twin], party, sid)
-            print(f"joined {twin}: it holds the same command in the same directory")
+            print(f"joined {twin}: it holds the same command in the same directory{need_kept(need, tasks[twin])}")
             return 0
         # Trip-wire: the register is dumped with sort_keys, so insertion order needs its own field.
         seq = max((e.get("seq", 0) for t, e in tasks.items() if t.startswith(PREFIX)), default=0) + 1
         entry = tasks.setdefault(task, {})
         entry.setdefault("seq", seq)
         entry.update(title=command, workdir=args.dir, description=reason, check=args.check)
-        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover"):
+        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", HUBROWS.NEED):
             entry.pop(name, None)
-        entry.update(HANDING.marker(args.handover))
+        entry.update(**HANDING.marker(args.handover), **need_field(need))
         if scripted:
             entry.update(script=scripted["script"], params=scripted["params"])
         if pinned:
@@ -1439,7 +1478,8 @@ def feedback_of(outcome: str, row: dict, code: int | None, note: str, full: str,
     """
     found = feedback().settings()[outcome]
     slug = visible(row["task"].removeprefix(PREFIX), "")
-    return feedback().line(outcome, slug, code, visible(note, ""), full, content or found["content"]), found["channel"]
+    texts = feedback().Message(visible(note, ""), full, content or found["content"])
+    return feedback().line(outcome, slug, code, texts), found["channel"]
 
 
 def feedback() -> ModuleType:
@@ -1905,7 +1945,7 @@ def main() -> int:
     # Exception: the review hook reads the full names of the flags, so a row with --comm would go past it.
     p = sub.add_parser("add", allow_abbrev=False)
     p.add_argument("slug")
-    for flag in ("--dir", "--reason", "--check", "--recommended", "--session", "--sid", "--not-before", "--not-after", "--after-check", "--after", "--kind", "--handover"):
+    for flag in ("--dir", "--reason", "--check", "--recommended", "--session", "--sid", "--not-before", "--not-after", "--after-check", "--after", "--kind", "--handover", "--need-gb"):
         p.add_argument(flag)
     chosen = p.add_mutually_exclusive_group(required=True)
     chosen.add_argument("--command")

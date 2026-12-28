@@ -28,7 +28,7 @@ PROBE = """(async () => {@HELPERS@
     const dd = await until(() => all("#sheet dd").find((node) => text(node).startsWith("Accept the front card")), 3000);
     const keys = dd ? text(dd.previousElementSibling) : null;
     press("Escape");
-    await sleep(300);
+    await rest();
     return keys;
   };
   const profile = (id) => document.querySelector(`#sheet [role="tabpanel"][data-tab="controls"] .keyprofile[data-profile="${id}"] .keyprofile-on`);
@@ -39,10 +39,10 @@ PROBE = """(async () => {@HELPERS@
   const flip = async (id) => {
     await steer();
     profile(id).click();
-    await sleep(600);
+    await rest();
     const clashes = Boolean(document.querySelector("#sheet .keyprofile-clashes"));
     press("Escape");
-    await sleep(300);
+    await rest();
     return clashes;
   };
   if (!(await untilPaged(() => row("match-accept"), 15000))) {
@@ -55,18 +55,16 @@ PROBE = """(async () => {@HELPERS@
   const switches = ["standard", "left", "right", "xbox360"].map((id) => profile(id).checked);
   const tab = document.querySelector('#sheet .settings-tab[aria-selected="true"]').textContent;
   press("Escape");
-  await sleep(300);
+  await rest();
   await flip("right");
   const off = {chips: await chips("match-accept"), sheet: await sheetKeys(), github: await chips("match-github"), kept: JSON.parse(localStorage.getItem("kvb-orchestrator.key-profiles")).active};
   (await untilPaged(() => row("match-accept"), 15000)).querySelector(".keymap-add").click();
-  await sleep(200);
   press("j");
-  await sleep(800);
+  await rest();
   const rebound = {chips: await chips("match-accept"), sheet: await sheetKeys()};
   (await untilPaged(() => row("match-reject"), 15000)).querySelector(".keymap-add").click();
-  await sleep(200);
   press("j");
-  await sleep(800);
+  await rest();
   const clash = {note: text(document.querySelector("#main .keymap-note")), reject: await chips("match-reject"), accept: await chips("match-accept")};
   const clashes = await flip("right");
   const on = {chips: await chips("match-accept"), sheet: await sheetKeys(), clashes};
@@ -81,7 +79,7 @@ class TestKeyProfilesE2E(HubCase):
 
     def test_chromium_switches_the_right_mirror_and_shows_a_rebound_accept_in_the_help_sheet(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {**SIZE, "url": f"http://localhost:{self.port}/#rules/keys", "wait": 2500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-profiles.png")}
+        step = {**SIZE, "url": f"http://localhost:{self.port}/#rules/keys", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-profiles.png")}
         data = self.drive([step], self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-1366-profiles.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

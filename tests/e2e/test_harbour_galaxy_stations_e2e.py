@@ -82,7 +82,7 @@ class TestHostStations(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def docked(self) -> dict:
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?406-dock#harbour/galaxy", "wait": 2000, "probe": probe(), "shot": str(OUT / "chromium-station-deck.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?406-dock#harbour/galaxy", "probe": probe(), "shot": str(OUT / "chromium-station-deck.png")}
         data = self.drive([step], None, init=init())
         (OUT / "chromium-station-deck.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

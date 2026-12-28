@@ -40,7 +40,7 @@ class TestRadioLayout(kit.RadioLayoutCase):
         for width, height in WIDTHS:
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream", "wait": 1500, "probe": probe(LAYOUT), "shot": f"{shot}-radio.png"},
+                {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream", "probe": probe(LAYOUT), "shot": f"{shot}-radio.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(POPUP), "shot": f"{shot}-popup.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(CLOSE_REPLY), "shot": f"{shot}-reply.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(HOME), "shot": f"{shot}-home.png"},
@@ -137,7 +137,7 @@ class TestRadioLayout(kit.RadioLayoutCase):
             self.assertGreaterEqual(fit["list"], 60, fit)
 
     def laptop_steps(self, browser: str, states: list[str]) -> list[dict]:
-        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}x{height}-{states[-1]}#radio", "wait": 1500, "gesture": True,
+        return [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}x{height}-{states[-1]}#radio", "gesture": True,
                  "probe": probe(SPOT.replace("@STATES@", json.dumps(states)).replace("@CUE@", f"layout-cue-{index}")),
                  "shot": str(OUT / f"{browser}-{width}x{height}-radio-{states[-1]}.png")} for index, (width, height) in enumerate(LAPTOPS)]
 

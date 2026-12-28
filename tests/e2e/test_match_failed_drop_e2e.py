@@ -49,7 +49,7 @@ FLOW = """(async () => {@HELPERS@
   const found = {stamp: stamp ? [text(stamp), stamp.dataset.stamp] : null};
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "a", bubbles: true, cancelable: true}));
   await until(() => front() !== "@CARD@", 3000);
-  await sleep(300);
+  await rest();
   found.sheet = opened;
   found.rows = all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict, text(row.querySelector(".match-verdict"))]);
   const shown = new Set(all("#toasts .toast"));
@@ -88,11 +88,11 @@ class TestMatchFailedDrop(HubCase):
 
     def test_chromium_reject_drops_a_failed_card_and_the_release_takes_it_off_for_good(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        flow = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?183#tasks/match", "wait": 1500, "probe": FLOW.replace("@HELPERS@", base.HELPERS).replace("@CARD@", CARD), "shot": str(OUT / "chromium-1366-dropped.png")}
+        flow = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?183#tasks/match", "probe": FLOW.replace("@HELPERS@", base.HELPERS).replace("@CARD@", CARD), "shot": str(OUT / "chromium-1366-dropped.png")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([flow], self.authenticator())
             self.settle(lambda: not self.still_failed())
-        again = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?183-again#tasks/match", "wait": 1500, "probe": AGAIN.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-again.png")}], None)
+        again = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?183-again#tasks/match", "probe": AGAIN.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-again.png")}], None)
         (OUT / "chromium-failed-drop.json").write_text(json.dumps({"release": data, "again": again}, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         found = data["results"][0]

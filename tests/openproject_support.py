@@ -24,6 +24,7 @@ sys.path.insert(0, str(CLIENT))
 SPEC = importlib.util.spec_from_file_location("kvb_openproject_client", CLIENT / "openproject.py")
 client = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(client)
+halclient = importlib.import_module("halclient")
 
 BASE = "https://op.example.org"
 TOKEN = "op-token-4f1c9e2a7b"

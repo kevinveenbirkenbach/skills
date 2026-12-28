@@ -56,12 +56,12 @@ BOARD_HELPERS = """
   const onLanePage = async (check) => {
     for (let left = 30; left > 0 && laneTurn("Previous page"); left -= 1) {
       laneTurn("Previous page").click();
-      await sleep(300);
+      await rest();
     }
     await drawn();
     for (let left = 30; left > 0 && !check() && laneTurn("Next page"); left -= 1) {
       laneTurn("Next page").click();
-      await sleep(300);
+      await rest();
       await drawn();
     }
     return check();
@@ -84,14 +84,14 @@ BOARD_HELPERS = """
       const from = lanePage();
       hover("dragenter");
       hover("dragover");
-      await sleep(150);
+      await need("the lane page the hover turns to", () => lanePage() !== from);
       const turned = lanePage();
       hover("dragenter");
       hover("dragover");
-      await sleep(150);
+      await rest();
       hovers.push([from, turned, lanePage()]);
       hover("dragleave");
-      await sleep(900);
+      await dwell(900, "the hub turns no second page for a hover within 800 ms");
     }
     const goal = target();
     if (goal) {
@@ -100,7 +100,7 @@ BOARD_HELPERS = """
       fire(goal, "drop");
     }
     fire(source, "dragend");
-    await sleep(400);
+    await rest();
     return {hovers, dropped: Boolean(goal)};
   };
   const shownCard = (task) => untilPaged(() => card(task), 4000);
@@ -192,7 +192,7 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   moved.push(await drag((await shownCard("work/a")).querySelector(".kanban-handle"), () => card("work/c"), "Next page"));
   if (!moved[1].dropped) {
     follow(await shownCard("work/c"), "work/a");
-    await sleep(400);
+    await rest();
   }
   const accepts = () => {
     const probe = new DragEvent("dragover", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()});
@@ -204,7 +204,8 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
     const leaving = await shownCard("work/d");
     leaving.dispatchEvent(new DragEvent("dragstart", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
     laneTurn("Previous page").dispatchEvent(new DragEvent("dragenter", {bubbles: true, cancelable: true, dataTransfer: new DataTransfer()}));
-    await sleep(300);
+    await need("the lane page the abandoned drag turns to", () => !leaving.isConnected);
+    await rest();
     abandoned.push(leaving.isConnected, accepts());
     document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true}));
     abandoned.push(accepts());
@@ -215,38 +216,41 @@ BOARD = """(async () => {@HELPERS@@BOARD_HELPERS@
   } else {
     all('[aria-label="Follows"] button', menuOf(await shownCard("work/b"))).find((button) => text(button) === "work/a").click();
   }
-  await sleep(400);
+  await rest();
   const menu = (await shownCard("work/d")).querySelector("details.kanban-menu");
   menu.querySelector("summary").click();
   all("button", menu).find((button) => text(button) === "P4+").click();
-  await sleep(400);
+  await rest();
   (await shownCard("work/stale")).querySelector(".kanban-stop").click();
-  await sleep(400);
+  await rest();
   const staged = await read();
   await openTaskMenu("task-filter", "view");
+  await rest();
   document.getElementById("kanban-old").click();
-  await sleep(300);
+  await rest();
   const older = (await read()).lanes.find(([lane]) => lane === "regular");
   await openTaskMenu("task-filter", "view");
+  await rest();
   document.getElementById("kanban-old").click();
-  await sleep(300);
+  await rest();
   (await onLanePage(() => document.querySelector('#main .kanban-lane[data-lane="priority"]'))).querySelector(".lane-toggle").click();
-  await sleep(300);
+  await rest();
   const lane = document.querySelector('#main .kanban-lane[data-lane="priority"]');
   const folded = [lane.querySelector(".lane-toggle").getAttribute("aria-expanded"), lane.querySelector(".kanban-cells").hidden, (await read()).listed];
   lane.querySelector(".lane-toggle").click();
-  await sleep(300);
+  await rest();
   await shownCard("work/b");
   cardAction('#main .kanban-card[data-task="work/b"]', "Open task");
-  await sleep(400);
+  await rest();
   const popped = text(document.querySelector(".sheet-head .panel-title"));
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   const shown = new Set(all("#toasts .toast"));
   await openTaskMenu("task-actions");
+  await rest();
   document.getElementById("kanban-apply").click();
   const toast = await fresh(shown, "Apply 6 changes");
-  await sleep(600);
+  await rest();
   return {paged, before, edge, moved, abandoned, removed: arrow ? "arrow" : "menu", staged, older, folded, popped, toast, asked, posted, after: await read()};
 })()"""
 FORECAST = """(async () => {@HELPERS@
@@ -259,7 +263,7 @@ FORECAST = """(async () => {@HELPERS@
     const select = document.querySelector(`#task-filter select[aria-label="${label}"]`);
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
-    await sleep(600);
+    await rest();
   };
   const read = () => ({
     points: Object.fromEntries(["scope", "done", "remaining"].map((name) => [name, all(`#main svg.burn circle.burn-point[data-series="${name}"]`).map((dot) => [Number(dot.dataset.t), Number(dot.dataset.value)])])),
@@ -348,8 +352,8 @@ class TestWorkbenchKanban(HubCase):
         steps = []
         for width, height in SIZES:
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1200, "probe": probe(BOARD, signs), "shot": str(OUT / f"{browser}-{width}-kanban.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-burn#tasks/burn", "wait": 1200, "probe": probe(FORECAST, signs), "shot": str(OUT / f"{browser}-{width}-forecast.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(BOARD, signs), "shot": str(OUT / f"{browser}-{width}-kanban.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-burn#tasks/burn", "probe": probe(FORECAST, signs), "shot": str(OUT / f"{browser}-{width}-forecast.png")},
             ]
         return steps
 

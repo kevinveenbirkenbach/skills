@@ -54,7 +54,10 @@ or a running job exits 2: a running job is never cut short.
 
 `queue.py learned --json` prints per kind the runs, shares, slot limit and
 caps, per signature the learned values, the settings and the last 20 history
-rows; it writes nothing.
+rows; it writes nothing. `late_waits` compares the share of jobs that waited
+more than 10 minutes in the 30 days before the first start in the short lane
+(`order.md`) with the share since, from a day after it; parked time counts
+not.
 
 `queue.py config set <key> <value>` changes one of `budget_percent.ram|cpu`,
 `load_limits.cpu_percent|mem_percent|sample_seconds|band_low|band_high|light_nice|core_ceiling|core_floor`

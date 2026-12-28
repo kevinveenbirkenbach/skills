@@ -27,7 +27,7 @@ PROBE = """(async () => {@HELPERS@
   const type = async (value) => {
     field.value = value;
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(200);
+    await rest();
   };
   const empty = () => document.querySelector("#main .task-empty");
   await type("@SEARCH@");
@@ -36,14 +36,16 @@ PROBE = """(async () => {@HELPERS@
   const button = searched ? searched.querySelector("#task-empty-clear") : null;
   const label = name(button);
   await openTaskMenu("task-filter", "status");
+  await rest();
   const ended = document.querySelector('#task-filter [aria-label="Task filters"] input[value="ended"]');
   ended.checked = true;
   ended.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(200);
+  await need("the words of the Ended filter", () => empty() && text(empty().querySelector("p")).endsWith("Filter: Ended"));
+  await rest();
   const filtered = text(empty() ? empty().querySelector("p") : null);
   document.getElementById("task-empty-clear").click();
   await until(() => !empty(), 8000);
-  await sleep(200);
+  await rest();
   const checked = [...document.querySelectorAll('#task-filter [aria-label="Task filters"] input:checked')].map((input) => input.value);
   return {before, note, label, filtered, after: items(), field: document.querySelector("#page-tools .task-bar input[type=search]").value, filter: checked.length ? checked.join(",") : "all", gone: !empty(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -64,7 +66,7 @@ class TestTasksEmptyClear(HubCase):
 
     def step(self, width: int, height: int) -> dict:
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@COUNT@", str(len(TASKS))).replace("@SEARCH@", SEARCH)
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-empty#tasks/list", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-tasks-empty.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-empty#tasks/list", "probe": probe, "shot": str(OUT / f"chromium-{width}-tasks-empty.png")}
 
     def test_the_empty_state_names_search_and_filter_and_clear_brings_every_task_back(self):
         data = self.drive([self.step(width, height) for width, height in base.WIDTHS], None)

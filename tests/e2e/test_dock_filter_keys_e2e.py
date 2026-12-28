@@ -23,10 +23,10 @@ SHIFT_F = """(async () => {@HELPERS@
   const chord = () => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "F", shiftKey: true, bubbles: true, cancelable: true}));
   const before = shell.open;
   chord();
-  await sleep(300);
+  await rest();
   const opened = shell.open;
   chord();
-  await sleep(300);
+  await rest();
   return {before, opened, closed: !shell.open, filters: all("#task-filter").length, elsewhere: all('#main [data-shortcut="task-filter"], #page-tools [data-shortcut="task-filter"]').length};
 })()"""
 VIEW_TOOL = """(async () => {@HELPERS@
@@ -38,7 +38,7 @@ VIEW_TOOL = """(async () => {@HELPERS@
   const where = control().closest("#dock-filter") ? "dock" : control().closest("#main") ? "main" : "other";
   const before = control().getAttribute("aria-pressed");
   await pressKey("n");
-  await sleep(400);
+  await rest();
   return {where, before, after: control() ? control().getAttribute("aria-pressed") : null, copies: all('[data-shortcut="kanban-running"]').length};
 })()"""
 
@@ -47,7 +47,7 @@ VIEW_TOOL = """(async () => {@HELPERS@
 class TestDockFilterKeys(base.OrchestratorE2ECase):
     def run_probe(self, name: str, source: str, route: str) -> dict:
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#{route}", "wait": 1500, "probe": source.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{name}.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#{route}", "probe": source.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{name}.png")}
         data = self.drive([step], None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

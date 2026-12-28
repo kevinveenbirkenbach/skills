@@ -67,12 +67,12 @@ LOOK = """(async () => {@HELPERS@@BIND@
   if (!(await until(() => binds().length === @COUNT@ && (front() || "").startsWith("bind:") && card().querySelector(".match-head .match-title"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400), order: order()};
   }
-  await sleep(600);
+  await rest();
   return look();
 })()"""
 REJECT = """(async () => {@HELPERS@@BIND@
   const left = await until(() => binds().length === @COUNT@ && binds(), 10000);
-  await sleep(300);
+  await rest();
   return {binds: left || binds(), order: order(), unbinds: sent("/api/callers/unbind"), asserts: window.e2eAsserts};
 })()"""
 ACCEPT = """(async () => {@HELPERS@@BIND@
@@ -80,7 +80,7 @@ ACCEPT = """(async () => {@HELPERS@@BIND@
   key("d");
   const gone = await until(() => !binds().length, 20000);
   await until(() => front(), 5000);
-  await sleep(400);
+  await rest();
   return {before, gone: gone !== null, order: order(), front: front(), asserts: window.e2eAsserts, challenges: sent("/api/callers/bind/sign").length,
     bound: sent("/api/callers/bind").map((body) => body.bindings.map((row) => row.fingerprint).sort())};
 })()"""
@@ -88,7 +88,7 @@ AGAIN = """(async () => {@HELPERS@@BIND@
   if (!(await until(() => binds().length === 1 && (front() || "").startsWith("bind:") && card().querySelector(".match-bind-key"), 30000))) {
     return {error: text(document.getElementById("main")).slice(0, 400), order: order()};
   }
-  await sleep(600);
+  await rest();
   return look();
 })()"""
 
@@ -116,7 +116,7 @@ class TestMatchBindCards(HubCase):
     def step(self, size: tuple[int, int], query: str | None, probed: str, shot: str | None) -> dict:
         width, height = size
         url = f"http://localhost:{self.port}/?{query}#tasks/match" if query else None
-        return {"width": width, "height": height, "url": url, "wait": 1500 if url else 0, "probe": probed, "shot": str(OUT / f"chromium-{width}-{shot}.png") if shot else None}
+        return {"width": width, "height": height, "url": url, "probe": probed, "shot": str(OUT / f"chromium-{width}-{shot}.png") if shot else None}
 
     def assert_looks(self, found: dict, count: int, keys: dict[str, str]) -> None:
         """Args:
@@ -150,14 +150,16 @@ class TestMatchBindCards(HubCase):
         self.assert_looks(measured, len(AGENTS), self.keys)
         rejected = measured["agent"]
         asked: list[str] = []
-        thread = threading.Thread(target=self.ask_after_signing, args=(rejected, asked), daemon=True)
-        thread.start()
         steps = [
             self.step(size, "385-bind-swipe", probe(LOOK, len(AGENTS)), None),
             {**self.step(size, None, probe(REJECT, len(AGENTS) - 1), None), "drag": swiped.sideways(measured["point"], size[0], -1)},
             self.step(size, None, probe(ACCEPT, 0), "bind-accepted"),
             self.step(size, None, probe(AGAIN, 1), "bind-asks-again"),
         ]
+        accepted = Path(steps[2]["shot"])
+        accepted.unlink(missing_ok=True)
+        thread = threading.Thread(target=self.ask_after_signing, args=(rejected, accepted, asked), daemon=True)
+        thread.start()
         data = self.drive(steps, self.authenticator(), init=WATCH)
         thread.join(5)
         (OUT / "chromium-bind-verdicts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -176,14 +178,16 @@ class TestMatchBindCards(HubCase):
         self.assert_looks(again, 1, {rejected: asked[0]})
         self.assertNotIn(asked[0], self.keys.values())
 
-    def ask_after_signing(self, name: str, asked: list[str]) -> None:
+    def ask_after_signing(self, name: str, accepted: Path, asked: list[str]) -> None:
         """Args:
             name: the agent whose key the operator rejected.
+            accepted: the picture the browser takes once it read the deck
+                without any Bind card, after the other sessions are bound.
             asked: gets the fingerprint of the new key that agent asks with
-                once the other sessions are bound.
+                from then on, so the new card never hides that deck.
         """
         deadline = time.monotonic() + 300
-        while time.monotonic() < deadline and len(self.httpd.hub.callers_view()["bound"]) < len(AGENTS) - 1:
+        while time.monotonic() < deadline and not accepted.is_file():
             time.sleep(0.2)
         if time.monotonic() < deadline:
             asked.append(callers.shown(self.asking(name).public()))

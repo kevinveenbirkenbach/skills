@@ -21,7 +21,7 @@ TOP = """(async () => {@HELPERS@
   if (!page) {
     return {error: "no Radio tab", hash: location.hash};
   }
-  await sleep(600);
+  await rest();
   const top = document.querySelector("header.top");
   const avatar = document.getElementById("operator-avatar").getBoundingClientRect();
   const [speak, history] = [...page.children];
@@ -44,7 +44,7 @@ DEVICE = """(async () => {@HELPERS@
     return {error: "no device menu in the Radio toolbar"};
   }
   menu.querySelector("summary").click();
-  await sleep(500);
+  await rest();
   const box = menu.querySelector(".radio-device-box");
   const edge = box.getBoundingClientRect();
   return {
@@ -71,7 +71,7 @@ class TestTopBarAndRadioTab(HubCase):
         steps = []
         for width, height in WIDTHS:
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#stream/radio", "wait": 1500, "probe": TOP.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-radio-tab.png")},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#stream/radio", "probe": TOP.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-radio-tab.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": DEVICE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-radio-device.png")},
             ]
         data = self.drive(steps, None)

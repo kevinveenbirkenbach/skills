@@ -78,12 +78,13 @@ SLICE = """(async () => {@HELPERS@
   spot(MINE).click();
   const z1 = await until(() => screen().dataset.level === "z1" && screen().dataset.sun, 8000);
   await until(() => spot(SKILLS), 8000);
-  await sleep(1200);
+  await rest();
   const system = all("#main .galaxy-spot").map((node) => node.dataset.id);
   const named = all("#main .galaxy-spot").map((node) => node.getAttribute("aria-label") || "");
   spot(SKILLS).dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
   const z2 = await until(() => screen().dataset.level === "z2" && screen().dataset.planet, 10000);
-  await sleep(1500);
+  await need("the building sites of the surface", () => all('#main .galaxy-spot[data-kind="site"]').length && spot("requirement-library"));
+  await rest();
   const sites = all('#main .galaxy-spot[data-kind="site"]').map((node) => node.getAttribute("aria-label"));
   const buildings = all('#main .galaxy-spot[data-kind="building"]').map((node) => node.dataset.id).sort();
   const frame = stage().getBoundingClientRect();
@@ -99,7 +100,7 @@ SLICE = """(async () => {@HELPERS@
   if (!form) {
     return {error: "no build order form", z0, z1, z2, sites, buildings};
   }
-  await sleep(600);
+  await rest();
   const title = form.querySelector(".galaxy-order-title");
   const accept = form.querySelector(".galaxy-order-accept");
   const fields = {title: Boolean(title), intent: Boolean(form.querySelector(".galaxy-order-intent")), mics: all("button.mic", form).length, focused: document.activeElement === title};
@@ -109,7 +110,7 @@ SLICE = """(async () => {@HELPERS@
   for (const name of ["w", "a", "s", "d", "q", "e", "v"]) {
     key(name);
   }
-  await sleep(600);
+  await rest();
   const still = {moved: building.style.transform !== parked, level: screen().dataset.level, hash: location.hash};
   title.value = "Harbour galaxy slice";
   title.dispatchEvent(new Event("input", {bubbles: true}));
@@ -124,25 +125,29 @@ SLICE = """(async () => {@HELPERS@
   const asked = window.galaxyRequests.slice();
   const kept = {open: Boolean(document.querySelector("#main .galaxy-order")), accept: !accept.disabled};
   key("Escape", document.querySelector("#main .galaxy-order"));
-  await sleep(900);
+  await rest();
   const closed = !document.querySelector("#main .galaxy-order");
   key("h");
   const home = await until(() => screen().dataset.level === "z0" && screen().dataset.planet === "" && "z0", 8000);
-  await sleep(1500);
+  await need("the end of the flight home", async () => {
+    const at = !spot("citadel").hidden && centre(spot("citadel")).join();
+    await painted(6);
+    return at && centre(spot("citadel")).join() === at;
+  });
   const middle = spot("citadel") ? centre(spot("citadel")) : null;
   const three = performance.getEntriesByType("resource").filter((entry) => entry.name.includes("three.module.js")).length;
   return {z0, z1, system, named, z2, sites, buildings, fields, before, still, titled, after, told, asked, kept, closed, home, middle, size: [frame.width, frame.height], three};
 })()"""
 HOME = """(async () => {@HELPERS@
   await screenShown(8000);
-  await sleep(1500);
+  await rest();
   const asked = performance.getEntriesByType("resource").map((entry) => entry.name);
   return {three: asked.filter((name) => name.includes("three.module.js")).length, models: asked.filter((name) => name.endsWith(".glb")).length, canvas: all(".galaxy-canvas").length};
 })()"""
 FALLBACK = """(async () => {@HELPERS@
   await screenShown(8000);
   const landed = await until(() => location.hash === "#harbour/bay" && document.querySelector("#main .harbour-screen:not(.harbour-galaxy)") && location.hash, 15000);
-  await sleep(800);
+  await rest();
   const notices = all(".notice.toast").map((node) => [node.querySelector(".notice-title").textContent, (node.querySelector(".notice-lines") || {textContent: ""}).textContent]);
   return {landed, notices: notices.filter(([title]) => title.includes("3D galaxy"))};
 })()"""
@@ -174,7 +179,7 @@ LAND = """
     if (!(await until(() => screen().dataset.level === "z1" && spot(SKILLS), 10000))) {
       return `no planet at ${screen().dataset.level}`;
     }
-    await sleep(1200);
+    await rest();
     spot(SKILLS).dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
     return (await until(() => screen().dataset.level === "z2" && screen().dataset.planet === SKILLS, 10000)) ? "" : `not landed: ${screen().dataset.level}`;
   };"""
@@ -229,12 +234,12 @@ TOWN = """(async () => {@HELPERS@@LAND@
     return {error: missed || "no town made through HarbourGalaxyTown"};
   }
   await until(() => window.galaxyRequests.some((url) => url.startsWith("/api/galaxy/surface?")), 8000);
-  await sleep(600);
+  await rest();
   const names = new Set(HarbourGalaxyLoader.names());
   const town = towns[towns.length - 1];
   const holders = () => town.group.children.filter((child) => child.name !== "plate");
   const models = (holder) => holder.children.filter((child) => names.has(child.name));
-  await until(() => holders().every((holder) => models(holder).length), 60000);
+  await e2eWaits.until(() => holders().length && holders().every((holder) => models(holder).length), 60000);
   const triangles = (model) => {
     let count = 0;
     model.traverse((node) => {
@@ -268,8 +273,8 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
 
     def test_chromium_walks_from_the_galaxy_to_the_build_order_on_the_skills_planet(self):
         probe = SLICE.replace("@HELPERS@", base.HELPERS).replace("@MINE@", json.dumps(MINE)).replace("@SKILLS@", json.dumps(SKILLS))
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-galaxy#harbour/galaxy", "wait": 2000, "probe": probe, "shot": str(OUT / "chromium-galaxy.png")}
-        home = {"width": 1366, "height": 768, "url": f"{self.base}?394-home#home", "wait": 2000, "probe": HOME.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-home.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-galaxy#harbour/galaxy", "probe": probe, "shot": str(OUT / "chromium-galaxy.png")}
+        home = {"width": 1366, "height": 768, "url": f"{self.base}?394-home#home", "probe": HOME.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-home.png")}
         data = self.drive([step, home], None, init=init(""))
         (OUT / "chromium-galaxy.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -300,7 +305,7 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
         self.assertEqual(left, {"three": 0, "models": 0, "canvas": 0}, left)
 
     def test_chromium_without_webgl_opens_the_map_with_one_notice_naming_the_reason(self):
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-nowebgl#harbour/galaxy", "wait": 2000, "probe": FALLBACK.replace("@HELPERS@", base.HELPERS),
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-nowebgl#harbour/galaxy", "probe": FALLBACK.replace("@HELPERS@", base.HELPERS),
                 "shot": str(OUT / "chromium-no-webgl.png")}
         data = self.drive([step], None, init=init(NO_WEBGL))
         found = data["results"][0]
@@ -315,7 +320,7 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
         runs = patch.start()
         self.addCleanup(patch.stop)
         before = set(read_register(self.council / REGISTER))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?394-order#harbour/galaxy", "wait": 2000, "probe": walk(SIGNED), "shot": str(OUT / "chromium-galaxy-order.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?394-order#harbour/galaxy", "probe": walk(SIGNED), "shot": str(OUT / "chromium-galaxy-order.png")}
         data = self.drive([step], self.authenticator(), init=init(LIVE))
         (OUT / "chromium-galaxy-order.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -335,7 +340,7 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
 
     def test_the_town_draws_the_models_of_407(self):
         listed = {model["name"]: model for model in json.loads(MANIFEST.read_text(encoding="utf-8"))["models"]}
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-town#home", "wait": 2000, "probe": walk(TOWN), "shot": str(OUT / "chromium-galaxy-town.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?394-town#home", "probe": walk(TOWN), "shot": str(OUT / "chromium-galaxy-town.png")}
         data = self.drive([step], None, init=init(LIVE))
         (OUT / "chromium-galaxy-town.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

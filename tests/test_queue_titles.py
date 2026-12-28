@@ -84,7 +84,7 @@ class TestStore(unittest.TestCase):
     def test_one_entry_with_two_holds_titles_each_hold_once(self):
         both = self.mod.entry("s1", "x", DESCRIPTION, [*held("a", None), *held("b", None)], NOW)
         title, kept = self.claim([both], "s1", "a", "/w", NOW)
-        self.assertEqual((title, [row["holds"] for row in kept]), (DESCRIPTION, [held("b", None)]))
+        self.assertEqual((title, [row["holds"] for row in kept]), (DESCRIPTION, [both["holds"][1:]]))
         self.assertEqual(self.claim(kept, "s1", "a", "/w", NOW)[0], None)
 
     def test_negative_control_another_session_or_argv_finds_nothing(self):
@@ -103,7 +103,7 @@ class TestStore(unittest.TestCase):
         for n in range(self.mod.ENTRY_CAP + 10):
             kept = self.mod.recorded(kept, self.entry("s1", f"cmd {n}", NOW + n * 0.001), NOW + 1)
         self.assertEqual(len(kept), self.mod.ENTRY_CAP)
-        self.assertEqual(kept[0]["holds"][0]["argv"][-1], "cmd 10")
+        self.assertEqual(kept[0]["key"], self.mod.key_of("cmd 10"))
 
     def test_the_store_stays_under_its_byte_cap(self):
         kept: list[dict] = []
@@ -131,7 +131,7 @@ class TestStore(unittest.TestCase):
         good = self.entry("s1", "true", NOW)
         self.assertEqual(self.mod.entries_of("{not json"), [])
         self.assertEqual(self.mod.entries_of(json.dumps([good])), [])
-        bad = [{"session": 1}, "x", {**good, "holds": [[1]]}, {**good, "holds": [["true"]]}, {**good, "holds": [{"argv": ["a"], "cwd": 3}]}, {**good, "holds": []}]
+        bad = [{"session": 1}, "x", {**good, "holds": [[1]]}, {**good, "holds": [["true"]]}, {**good, "holds": [{"words": "a", "cwd": 3}]}, {**good, "holds": [{"words": ["a"], "cwd": None}]}, {**good, "holds": []}]
         self.assertEqual(self.mod.entries_of(json.dumps({"entries": [good, *bad]})), [good])
 
 
@@ -216,6 +216,13 @@ class TestHookAndHold(unittest.TestCase):
         self.hook_in(self.base, "sess-1", self.line_of(shlex.join(start) + " ~/q.json ${HOME}/q.json $HOME/q.json"), "Expanded")
         self.assertEqual(self.hold_in(self.base, [*start, *[str(target)] * 3], self.mine())["title"], "Expanded")
 
+    def test_no_word_of_a_command_and_no_value_of_a_variable_is_stored(self):
+        self.env["CREDENTIAL"] = "value-of-the-variable"
+        self.hook("sess-1", self.line_of("--kind test --task work/a -- bash -c 'curl -u me:$CREDENTIAL word-of-the-command'"), DESCRIPTION)
+        stored = self.store.read_text(encoding="utf-8")
+        self.assertIn(DESCRIPTION, stored)
+        self.assertNotRegex(stored, "value-of-the-variable|word-of-the-command")
+
     def test_negative_control_a_glob_stays_unmatched(self):
         target = Path(self.env["HOME"]) / "q.json"
         target.write_text("", encoding="utf-8")
@@ -259,7 +266,7 @@ class TestHookAndHold(unittest.TestCase):
 
     def test_a_linked_store_is_never_followed(self):
         outside = self.base / "outside.json"
-        outside.write_text(json.dumps({"entries": [{"session": "sess-1", "key": "k", "title": "planted", "holds": [{"argv": self.held, "cwd": None}], "at": time.time()}]}), encoding="utf-8")
+        outside.write_text(json.dumps({"entries": [{"session": "sess-1", "key": "k", "title": "planted", "holds": [{"words": titles().words_key(self.held), "cwd": None}], "at": time.time()}]}), encoding="utf-8")
         self.store.symlink_to(outside)
         self.assertIsNone(self.hold({**self.env, "CLAUDE_CODE_SESSION_ID": "sess-1"})["title"])
         self.assertEqual(self.hook("sess-1", self.agent_line(), DESCRIPTION).returncode, 0)

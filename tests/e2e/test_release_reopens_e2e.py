@@ -22,7 +22,7 @@ INIT = """() => {
   window.e2eSubmits = [];
   window.e2eExtra = [];
   window.e2eHold = false;
-  const held = () => (window.e2eHold ? new Promise((resolve) => setTimeout(resolve, 100)).then(held) : Promise.resolve());
+  const held = () => window.e2eWaits.until(() => !window.e2eHold, 60000);
   window.fetch = async (input, options) => {
     const url = String(input && input.url ? input.url : input);
     if (url === "/api/match" && window.e2eExtra.length) {
@@ -45,7 +45,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "D", shiftKey: true, bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   const template = (await served()).find((one) => one.id === "@COMMIT@");
   if (!template) {
     return {error: "no commit card to copy"};
@@ -69,7 +69,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     }
     await walkCard("d");
     await until(() => !card() || card().dataset.card !== "@NEW@", 4000);
-    await sleep(200);
+    await rest();
     return toRelease();
   };
   if (@DURING_KEY@) {
@@ -79,7 +79,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
       return {error: "no key state", look: look()};
     }
     const decided = await decideNew();
-    await sleep(400);
+    await rest();
     const keyed = {look: look(), chips: chips(), rows: rows()};
     window.e2eHold = false;
     return {decided, keyed};
@@ -90,7 +90,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   }
   const settled = {look: look(), chips: chips()};
   const decided = await decideNew();
-  await sleep(400);
+  await rest();
   return {settled, decided, reopened: {look: look(), chips: chips(), rows: rows()}, submits: window.e2eSubmits.length};
 })()"""
 
@@ -107,7 +107,7 @@ class TestReleaseReopens(deck.ReleaseDeck):
         """
         OUT.mkdir(parents=True, exist_ok=True)
         probe = deck.probe(PROBE, commit=f"review:{self.commit}", new=NEW, during_key="true" if during_key else "false")
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?{name}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{name}.png")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=INIT)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

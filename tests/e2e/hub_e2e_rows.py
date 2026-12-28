@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
@@ -45,13 +47,26 @@ def seed_rows(case, entries: int, audits: int) -> None:
         with mock.patch("kvb_orchestrator.audit.time", SimpleNamespace(time=mock.Mock(return_value=start + at * AUDIT_STEP))):
             audit.append(AUDIT_KINDS[at % len(AUDIT_KINDS)], AGENTS[at % len(AGENTS)], f"item-{at}", {"n": at})
 
+
+def after_step(case, shot: str, change: Callable[[], None]) -> None:
+    """Args:
+        case: a hub test case.
+        shot: the path of the picture of a step, which the driver takes once the probe of that step has ended.
+        change: runs once as soon as that picture is there, while the browser goes on with the next step.
+    """
+    taken = Path(shot)
+    taken.unlink(missing_ok=True)
+    left = [change]
+    case.beside(lambda: left and taken.exists() and left.pop()())
+
+
 ROWS_JS = """
   const rowsBox = () => document.querySelector("#main .rows-box");
   const turnOf = (pager, label) => (pager ? pager.querySelector(`.leaf-pager-turn[aria-label="${label}"]:not(:disabled)`) : null);
   const rewound = async (pagerOf) => {
     for (let left = 600; left > 0 && turnOf(pagerOf(), "Previous page"); left -= 1) {
       turnOf(pagerOf(), "Previous page").click();
-      await sleep(20);
+      await painted(1);
     }
   };
   const walked = async (pagerOf, read) => {
@@ -59,7 +74,7 @@ ROWS_JS = """
     const found = new Set(read());
     for (let left = 600; left > 0 && turnOf(pagerOf(), "Next page"); left -= 1) {
       turnOf(pagerOf(), "Next page").click();
-      await sleep(20);
+      await painted(1);
       read().forEach((key) => found.add(key));
     }
     return found;
@@ -97,11 +112,11 @@ ROWS_JS = """
       await rewound(footPager);
       for (let left = 600; left > 0 && !head(); left -= 1) {
         turnOf(footPager(), "Next page").click();
-        await sleep(20);
+        await painted(1);
       }
       if (head().getAttribute("aria-expanded") !== "true") {
         head().click();
-        await sleep(40);
+        await painted(1);
       }
       (await walked(footPager, () => shownKeys())).forEach((key) => found.add(key));
     }
@@ -120,7 +135,7 @@ ROWS_JS = """
     await take();
     for (let left = 600; left > 0 && turnOf(footPager(), "Next page"); left -= 1) {
       turnOf(footPager(), "Next page").click();
-      await sleep(20);
+      await painted(1);
       await take();
     }
     return found;

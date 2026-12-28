@@ -23,7 +23,7 @@ KIT = """
   const arrived = async () => {
     const had = total();
     const more = await until(() => total() > had, 30000);
-    await sleep(400);
+    await rest();
     return more ? total() - had : 0;
   };
   const over = (node) => node.dispatchEvent(new PointerEvent("pointerover", {bubbles: true}));
@@ -33,25 +33,25 @@ KIT = """
 """
 TURNED = """(async () => {@HELPERS@@ROWS@@KIT@
   await rowView("@VIEW@");
-  await sleep(600);
+  await rest();
   for (let left = 2; left > 0; left -= 1) {
     const next = turnOf(footPager(), "Next page");
     next.focus();
     next.click();
-    await sleep(200);
+    await rest();
   }
   const before = shown();
   const news = await arrived();
   const after = shown();
   const focus = Boolean(document.activeElement.closest(".rows-foot"));
   turnOf(footPager(), "Previous page").click();
-  await sleep(200);
+  await rest();
   const back = shown();
   return {news, before, after, focus, back, page: text(footPager())};
 })()"""
 FOCUSED = """(async () => {@HELPERS@@ROWS@@KIT@
   await rowView("@VIEW@");
-  await sleep(600);
+  await rest();
   const before = shown();
   const last = all("[data-stop][data-row]", rowsBox())[before.length - 1];
   last.focus();
@@ -65,13 +65,13 @@ FOCUSED = """(async () => {@HELPERS@@ROWS@@KIT@
 })()"""
 COLUMN = """(async () => {@HELPERS@@ROWS@@KIT@
   await rowView("columns");
-  await sleep(600);
+  await rest();
   const own = () => all("#main .rows-column").find((node) => node.dataset.who === who);
   const {who} = all("#main .rows-column").filter((node) => turnOf(node.querySelector(".leaf-pager"), "Next page")).pop().dataset;
   const next = turnOf(own().querySelector(".leaf-pager"), "Next page");
   next.focus();
   next.click();
-  await sleep(200);
+  await rest();
   const places = () => all("#main .rows-column").map((node) => node.dataset.who);
   const [before, order] = [shown(own()), places()];
   const news = await arrived();
@@ -83,11 +83,11 @@ COLUMN = """(async () => {@HELPERS@@ROWS@@KIT@
 })()"""
 COLUMNS = """(async () => {@HELPERS@@ROWS@@KIT@
   await rowView("columns");
-  await sleep(600);
+  await rest();
   const next = turnOf(footPager(), "Next page");
   next.focus();
   next.click();
-  await sleep(200);
+  await rest();
   const places = () => all("#main .rows-column").map((node) => node.dataset.who);
   const before = places();
   let news = 0;
@@ -100,14 +100,14 @@ POINTED = """(async () => {@HELPERS@@ROWS@@KIT@
   const found = {};
   for (const view of @VIEWS@) {
     await rowView(view);
-    await sleep(600);
+    await rest();
     if (view === "grouped") {
       all("#main [data-group]").find((node) => node.querySelector(".row-wait")).click();
-      await sleep(300);
+      await rest();
     }
     if (view === "timeline") {
       document.querySelector("#main .rows-mark.waiting").click();
-      await sleep(300);
+      await rest();
     }
     const spots = () => all("[data-stop], .row-pane", rowsBox()).map((node) => {
       const {left, top} = node.getBoundingClientRect();
@@ -119,7 +119,7 @@ POINTED = """(async () => {@HELPERS@@ROWS@@KIT@
     const news = await arrived();
     const during = {same: before.join() === spots().join(), says: text(document.querySelector("#main .rows-news"))};
     over(document.querySelector("#main .rows-foot"));
-    await sleep(300);
+    await rest();
     found[view] = {news, ...during, after: before.join() !== spots().join(), left: Boolean(document.querySelector("#main .rows-news"))};
   }
   return found;
@@ -138,7 +138,7 @@ class TestRowsPlace(base.OrchestratorE2ECase):
         said = [{**row, "text": f"{row['text']}{LONG if at % 3 else ''}"} for at, row in enumerate(rows.radio_rows(150, now, 72))]
         self.write_council({"news.jsonl": self.jsonl([*said, *told])})
         script = probe.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@KIT@", KIT).replace("@VIEWS@", json.dumps(rows.VIEWS))
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?place-{label}#stream", "wait": 1500, "probe": script, "shot": self.shot(f"1366-rows-place-{label}")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?place-{label}#stream", "probe": script, "shot": self.shot(f"1366-rows-place-{label}")}], None)
         self.assertEqual(data["errors"], [], data)
         (found,) = data["results"]
         self.assertNotIn("error", found, found)

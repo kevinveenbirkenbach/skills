@@ -21,52 +21,52 @@ KEYS = """(async () => {@HELPERS@@CARD@@STEPS@
     all(".match-file", card()).forEach((file, at) => {
       file.open = at === index;
     });
-    await sleep(200);
+    await rest();
   };
   await screenShown(8000);
   if (!(await until(card, 8000)) || (card().dataset.card !== "@COMMIT@" && !(await pick("@COMMIT@")))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const found = {files: all(".match-file", card()).map((file) => file.dataset.path), tally: tally()};
   await only(1);
   press("ArrowRight", false);
-  await sleep(400);
+  await rest();
   found.next = opened();
   await only(1);
   press("ArrowLeft", false);
-  await sleep(400);
+  await rest();
   found.previous = opened();
   press("Tab", false);
-  await sleep(300);
+  await rest();
   found.closed = opened();
   press("Tab", true);
-  await sleep(300);
+  await rest();
   found.reopened = opened();
   body().scrollTop = 0;
   press("ArrowDown", false);
-  await sleep(700);
+  await rest();
   found.down = body().scrollTop;
   press("ArrowUp", false);
-  await sleep(700);
+  await rest();
   found.up = body().scrollTop;
   press("D", true);
-  await sleep(400);
+  await rest();
   found.stayed = [card().dataset.card, tally(), window.e2eSubmits.length];
   if (!(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const risk = () => document.querySelector('#main .match-decision[data-card="@RED@"] .match-accept-risk');
   const release = () => document.querySelector("#main .match-release");
   found.before = [risk().getAttribute("aria-pressed"), release().disabled];
   press("ArrowRight", false);
   press("ArrowLeft", false);
-  await sleep(600);
+  await rest();
   found.arrows = [releasing(), window.e2eSubmits.length];
   press("D", true);
   await until(() => risk() && risk().getAttribute("aria-pressed") === "true", 4000);
-  await sleep(1500);
+  await rest();
   found.after = [risk().getAttribute("aria-pressed"), release().disabled, releasing(), window.e2eSubmits.length];
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
   return found;
@@ -77,7 +77,7 @@ KEYS = """(async () => {@HELPERS@@CARD@@STEPS@
 class TestMatchKeys(released.ReleaseDeck):
     def test_chromium_arrows_scroll_and_switch_files_tab_closes_and_shift_d_accepts_only_on_the_release_card(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-keys#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{width}-keys.png"),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-keys#tasks/match", "shot": str(OUT / f"chromium-{width}-keys.png"),
                   "probe": released.probe(KEYS, commit=f"review:{self.commit}", red=f"review:{self.red}")} for width, height in ((390, 844), (1920, 1080))]
         data = self.drive(steps, None, init=released.INIT)
         (OUT / "chromium-keys.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

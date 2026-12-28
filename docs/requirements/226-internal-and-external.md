@@ -47,7 +47,8 @@ flowchart TD
 - [x] Every principal carries `scope` (`internal` or `external`) and roles;
       existing people and agents migrate to `internal`, unknown outside
       accounts to `external` (`people.py` PRINCIPAL_COLUMNS, People.migrated,
-      roles_problem; `graph.py` nodes; `humans.py` participants, node_of;
+      roles_problem; `graph.py` nodes; `participants.py` participants;
+      `humans.py` node_of;
       a newly confirmed principal starts external, the signed
       `/api/humans/principal` changes scope and roles).
 - [x] No view filters, groups or labels by human versus AI; the Agents

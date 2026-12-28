@@ -141,7 +141,7 @@ class TestExternalAgents(ExternalCase):
 
     def test_chromium_registers_the_agent_with_one_signature_and_the_radio_shows_only_its_allowed_post(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": 1366, "height": 768, "url": f"{local}?register#agents/orbit", "wait": 1500, "probe": self.probe(REGISTER), "shot": str(OUT / "chromium-1366-register.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{local}?register#agents/orbit", "probe": self.probe(REGISTER), "shot": str(OUT / "chromium-1366-register.png")}]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-register.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(self.errors(data), [])
@@ -160,9 +160,9 @@ class TestExternalAgents(ExternalCase):
         plain = self.httpd.hub.scripts.run(skill_scripts.RADIO, ["post", "--session", "Stage", "--", PLAIN])
         self.assertEqual(plain["code"], 0, plain)
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}?radio#radio", "wait": 1500, "probe": self.probe(RADIO), "shot": str(OUT / "chromium-1366-radio.png")},
-            {"width": 1366, "height": 768, "url": f"{local}?pins#stream", "wait": 900, "probe": self.probe(PINS), "shot": None},
-            {"width": 1366, "height": 768, "url": f"{local}?ring#home", "wait": 1500, "probe": self.probe(RING), "shot": str(OUT / "chromium-1366-ring.png")},
+            {"width": 1366, "height": 768, "url": f"{local}?radio#radio", "probe": self.probe(RADIO), "shot": str(OUT / "chromium-1366-radio.png")},
+            {"width": 1366, "height": 768, "url": f"{local}?pins#stream", "probe": self.probe(PINS), "shot": None},
+            {"width": 1366, "height": 768, "url": f"{local}?ring#home", "probe": self.probe(RING), "shot": str(OUT / "chromium-1366-ring.png")},
         ]
         data = self.drive(steps, None)
         (OUT / "chromium-radio-ring.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -172,7 +172,7 @@ class TestExternalAgents(ExternalCase):
         self.assertTrue(radio["principal"] and radio["principal"]["label"] and radio["principal"]["tip"], radio)
         self.assertEqual(radio["popup"], {"principal": True, "plain": False}, radio)
         self.assertEqual(ring["isolation"], "external", ring)
-        step = {"width": 1366, "height": 768, "url": f"{local}?gallery#harbour", "wait": 2000, "probe": self.probe(GALLERY), "shot": str(OUT / "chromium-1366-gallery.png")}
+        step = {"width": 1366, "height": 768, "url": f"{local}?gallery#harbour", "probe": self.probe(GALLERY), "shot": str(OUT / "chromium-1366-gallery.png")}
         data = self.drive([step], None, init=harbour_kit.INIT.replace("@LENS@", json.dumps(QUIET)).replace("@EXTRA@", ""))
         (OUT / "chromium-gallery.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(self.errors(data), [])

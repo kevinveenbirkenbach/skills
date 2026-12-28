@@ -21,17 +21,19 @@ FILES = """(async () => {@HELPERS@@CARD@@STEPS@
   const requests = (part) => performance.getEntriesByType("resource").map((entry) => entry.name).filter((name) => name.includes(part)).length;
   const ran = [];
   window.addEventListener("message", (event) => ran.push(event.data));
+  const framed = [];
+  document.addEventListener("load", (event) => event.target.tagName === "IFRAME" && framed.push(event.target), true);
   await screenShown(8000);
   if (!(await until(card, 8000)) || (card().dataset.card !== "@COMMIT@" && !(await pick("@COMMIT@")))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const file = (path) => card().querySelector(`.match-file[data-path="${path}"]`);
   const press = async (path, label) => {
     const target = file(path);
     target.open = true;
     target.querySelector(`.file-modes button[aria-label="${label}"]`).click();
-    await sleep(700);
+    await rest();
   };
   const found = {before: [requests("/api/files/"), requests("/vendor/mermaid")], pressed: all(".file-modes", card()).map((bar) => bar.querySelector('[aria-pressed="true"]').getAttribute("aria-label"))};
   await press("src/app.py", "File");
@@ -44,7 +46,8 @@ FILES = """(async () => {@HELPERS@@CARD@@STEPS@
     mermaid: (file("docs/read.md").querySelector(".md-mermaid") || {dataset: {}}).dataset.state, svg: all(".md-mermaid svg", file("docs/read.md")).length, loads: requests("/vendor/mermaid")};
   await press("site/page.html", "File");
   const frame = file("site/page.html").querySelector("iframe");
-  await sleep(800);
+  await need("the load of the framed page", () => framed.length);
+  await rest();
   found.html = {sandbox: frame && frame.getAttribute("sandbox"), src: frame && frame.getAttribute("src"), ran: ran.slice(), outside: requests("example.org")};
   found.files = requests("/api/files/");
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
@@ -69,7 +72,7 @@ class TestFileMode(released.ReleaseDeck):
 
     def test_chromium_file_mode_highlights_renders_and_frames_lazily_without_running_a_script(self):
         sizes = ((390, 844), (1366, 768), (1920, 1080))
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-files#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{width}-files.png"),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-files#tasks/match", "shot": str(OUT / f"chromium-{width}-files.png"),
                   "probe": released.probe(FILES, commit=f"review:{self.commit}")} for width, height in sizes]
         OUT.mkdir(parents=True, exist_ok=True)
         data = self.drive(steps, None, init=released.INIT)

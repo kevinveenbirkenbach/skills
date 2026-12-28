@@ -44,7 +44,7 @@ CLICK = """(async () => {@HELPERS@@BADGE@
   location.hash = "stream";
   await screenShown(8000);
   tasks().click();
-  await sleep(400);
+  await rest();
   found.icon_hash = location.hash;
   return found;
 })()"""
@@ -55,7 +55,7 @@ FOCUS = """(async () => {@HELPERS@@BADGE@
   return {focused: document.activeElement === count};
 })()"""
 READ = """(async () => {@HELPERS@
-  await sleep(400);
+  await need("the Match view behind the count", () => location.hash === "#tasks/match");
   return {hash: location.hash};
 })()"""
 
@@ -82,8 +82,8 @@ class TestBadgeToMatch(HubCase):
         for width, height in WIDTHS:
             at = {"width": width, "height": height}
             steps += [
-                {**at, "url": f"{self.page_url}?{width}-click#stream", "wait": 1200, "probe": probe(CLICK), "shot": str(OUT / f"chromium-{width}-badge-match.png")},
-                {**at, "url": f"{self.page_url}?{width}-key#stream", "wait": 1200, "probe": probe(FOCUS), "shot": None},
+                {**at, "url": f"{self.page_url}?{width}-click#stream", "probe": probe(CLICK), "shot": str(OUT / f"chromium-{width}-badge-match.png")},
+                {**at, "url": f"{self.page_url}?{width}-key#stream", "probe": probe(FOCUS), "shot": None},
                 {**at, "url": None, "wait": 0, "keys": ["Enter"], "probe": probe(READ), "shot": None},
             ]
         data = self.drive(steps, None)

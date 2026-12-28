@@ -35,6 +35,7 @@ PROBE = """(async () => {@HELPERS@
   if (!(await until(tier, 8000))) {
     return {error: "no models form"};
   }
+  await rest();
   const initial = tier().value;
   const staged = initial === "gpt-5" ? "gpt-5-mini" : "gpt-5";
   const fast = form().elements["model-codex-fast"].value;
@@ -42,7 +43,7 @@ PROBE = """(async () => {@HELPERS@
   form().elements["model-codex-fast"].value = "bad name";
   form().requestSubmit();
   await until(() => statuses.length === 1, 8000);
-  await until(() => !tier() || tier().value !== staged, 1500);
+  await rest();
   const kept = [tier().value, form().elements["model-codex-fast"].value];
   const control = await tierOf();
   form().elements["model-codex-fast"].value = fast;
@@ -62,7 +63,7 @@ class TestSettingsStale(HubCase):
 
     def test_chromium_keeps_staged_values_on_a_refused_save_and_drops_them_on_a_stale_one(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"http://{self.host}/#rules", "wait": 0, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-settings-stale.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://{self.host}/#rules", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-settings-stale.png")}
         data = self.drive([step], None)
         (OUT / "chromium-settings-stale.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

@@ -52,6 +52,10 @@ from kvb_orchestrator import skill_scripts
 
 SPEAK_CHANNELS = [channel for channel in CHOICE_CHANNELS if channel != "mayday"]
 PRESSED = ["Cancel mayday", "true", True]
+LOADED = [
+    "the first try of the loaded page to play the station",
+    'JSON.parse(sessionStorage.getItem("e2e-media") || "[]").some((entry) => entry.play && entry.page === Math.round(performance.timeOrigin))',
+]
 SEND_GROUP = [
     ["PTT", "PTT: a click sends the typed message, your passkey signs it; hold it to talk, releasing sends the voice message, sliding off or Esc drops it"],
     ["More send options", "More: send a test message only you hear"],
@@ -109,14 +113,14 @@ class TestHubRadio(base.OrchestratorE2ECase):
         browser = f"{browser}-dlf" if redirected else browser
         signs = driver == "cdp.mjs" and not redirected
         if signs:
-            first = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "wait": 900, "probe": ADD_STATION.replace("@STATION@", station).replace("@NAME@", STATION_NAME), "shot": None, "gesture": True}
+            first = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream", "probe": ADD_STATION.replace("@STATION@", station).replace("@NAME@", STATION_NAME), "shot": None, "gesture": True}
         else:
             hub = self.httpd.hub
             hub.settings.put({**hub.settings.get(), "streams": [{"name": STATION_NAME, "url": station, "from": "00:00", "to": "24:00", "days": list(range(7)), "on": True, "via": via}]}, hub.settings.get())
-            first = {"width": 1366, "height": 768, "url": f"{self.base}#stream", "wait": 900, "probe": None, "shot": None}
+            first = {"width": 1366, "height": 768, "url": f"{self.base}#stream", "probe": None, "shot": None}
         steps = [
             first,
-            {"width": 390, "height": 844, "url": None, "wait": 3000, "probe": RADIO_VIEW, "shot": str(OUT / f"{browser}-390-radio-station.png")},
+            {"width": 390, "height": 844, "url": None, "until": LOADED, "probe": RADIO_VIEW, "shot": str(OUT / f"{browser}-390-radio-station.png")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RADIO_CLICK, "shot": str(OUT / f"{browser}-1366-radio-playing.png"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": RADIO_STOP, "shot": str(OUT / f"{browser}-1366-radio-stopped.png")},
         ]
@@ -178,7 +182,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
 
         self.beside(answer)
         local = f"http://localhost:{self.port}/"
-        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#stream", "wait": 900, "probe": CALL, "shot": self.shot("1366-call-receipt")}], self.authenticator())
+        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#stream", "probe": CALL, "shot": self.shot("1366-call-receipt")}], self.authenticator())
         self.assertEqual(data["errors"], [])
         result = data["results"][0]
         self.assertNotIn("error", result)
@@ -188,7 +192,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
 
     def test_chromium_sends_a_call_over_the_radio_limit_as_numbered_parts_under_one_passkey(self):
         local = f"http://localhost:{self.port}/"
-        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#stream", "wait": 900, "probe": LONG_CALL, "shot": None}], self.authenticator())
+        data = self.drive([{"width": 1366, "height": 768, "url": f"{local}#stream", "probe": LONG_CALL, "shot": None}], self.authenticator())
         self.assertEqual(data["errors"], [])
         result = data["results"][0]
         self.assertNotIn("error", result)
@@ -201,7 +205,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_shows_who_speaks_while_a_message_is_read(self):
         self.speaks(("e2e-cue-1", "e2e-cue-2"))
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": self.shot("1366-radio-speaking"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": self.shot("1366-radio-speaking"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_GRAPH, "shot": self.shot("1366-agents-speaking")},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_END, "shot": None},
             {"width": 390, "height": 844, "url": None, "wait": 0, "probe": SPEAK.replace("@CUE@", "e2e-cue-2"), "shot": self.shot("390-radio-speaking-reduced-motion"), "gesture": True, "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
@@ -218,7 +222,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_firefox_shows_who_speaks_and_moves_only_the_speakers_mouth(self):
         self.speaks(("e2e-cue-1",))
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "wait": 900, "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": str(OUT / "firefox-1366-radio-speaking.png"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{self.base}#radio", "probe": SPEAK.replace("@CUE@", "e2e-cue-1"), "shot": str(OUT / "firefox-1366-radio-speaking.png"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": SPEAK_GRAPH, "shot": str(OUT / "firefox-1366-agents-speaking.png")},
         ]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
@@ -239,7 +243,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_ptt_hold_sends_one_signed_voice_call_a_click_sends_the_text_and_sliding_off_or_esc_sends_nothing(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "wait": 1200, "probe": PTT_HOLD.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-tab-ptt-hold"), "gesture": True},
+            {"width": 1366, "height": 768, "url": f"{local}#agents/orbit", "probe": PTT_HOLD.replace("@TO@", "Stage"), "shot": self.shot("1366-radio-tab-ptt-hold"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CLICK, "shot": self.shot("1366-radio-tab-ptt-click"), "gesture": True},
             {"width": 1366, "height": 768, "url": None, "wait": 0, "probe": PTT_CANCEL, "shot": self.shot("1366-radio-tab-ptt-cancel"), "gesture": True},
         ]
@@ -273,7 +277,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
 
     def test_chromium_clears_the_mayday_from_the_radio_spot_only_after_confirmation_and_passkey_at_three_widths(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": CLEAR_MAYDAY, "shot": self.shot(f"{width}-radio-tab-mayday-cleared")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "probe": CLEAR_MAYDAY, "shot": self.shot(f"{width}-radio-tab-mayday-cleared")} for width, height in WIDTHS]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-mayday.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -291,14 +295,14 @@ class TestHubRadio(base.OrchestratorE2ECase):
     def test_chromium_sends_every_class_from_the_radio_spot_and_keeps_its_bells_through_a_reload_at_three_widths(self):
         local = f"http://localhost:{self.port}/"
         values = {1920: ("0.35", "off", "speak"), 1366: ("0.45", "speak", "tone"), 390: ("0.55", "tone", "speak")}
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}-jump#stream/radio", "wait": 1200, "probe": RADIO_JUMP, "shot": self.shot(f"{width}-radio-header-spot-every-tab")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}-jump#stream/radio", "probe": RADIO_JUMP, "shot": self.shot(f"{width}-radio-header-spot-every-tab")} for width, height in WIDTHS]
         for width, height in WIDTHS:
             squelch, radio_bell, post = values[width]
             bells = BELL_SAVE.replace("@SQUELCH@", squelch).replace("@RADIO@", radio_bell).replace("@POST@", post)
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": self.shot(f"{width}-radio-tab-sent")},
+                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": self.shot(f"{width}-radio-tab-sent")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": bells, "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#agents/orbit", "wait": 1200, "probe": BELL_READ, "shot": self.shot(f"{width}-radio-tab-bells")},
+                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#agents/orbit", "probe": BELL_READ, "shot": self.shot(f"{width}-radio-tab-bells")},
             ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-radio-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -347,9 +351,9 @@ class TestHubRadio(base.OrchestratorE2ECase):
         for width, height in WIDTHS:
             shot = str(OUT / f"firefox-{width}-radio-tab")
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}-jump#stream/radio", "wait": 1200, "probe": RADIO_JUMP, "shot": f"{shot}-every-tab.png"},
-                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "wait": 1200, "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": f"{shot}-unsigned.png"},
-                {"width": width, "height": height, "url": f"{local}?{width}-mayday#agents/orbit", "wait": 1200, "probe": CLEAR_MAYDAY, "shot": f"{shot}-mayday-kept.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-jump#stream/radio", "probe": RADIO_JUMP, "shot": f"{shot}-every-tab.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}#agents/orbit", "probe": SPOT_SEND.replace("@TEXT@", f"spot {width}"), "shot": f"{shot}-unsigned.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-mayday#agents/orbit", "probe": CLEAR_MAYDAY, "shot": f"{shot}-mayday-kept.png"},
             ]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), CANCELED)
         (OUT / "firefox-radio-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -34,7 +34,7 @@ WHY = """(async () => {@HELPERS@@UNLABELLED@
   const select = document.querySelector(".sheet-box .deny-recipient select");
   select.value = "Skills";
   select.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(100);
+  await rest();
   return {split, off, on: look(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -53,7 +53,7 @@ class TestWhyDeny(base.OrchestratorE2ECase):
 
     def test_chromium_names_why_deny_is_off_on_hover_and_for_keyboard_users_until_a_recipient_is_picked(self):
         probe = WHY.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@REVIEW@", f"review:{self.review}")
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?why#stream/inbox", "wait": 1200, "probe": probe, "shot": self.shot("1366-why-deny")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?why#stream/inbox", "probe": probe, "shot": self.shot("1366-why-deny")}
         data = self.drive([step], None)
         Path(self.shot("1366-why-deny")).with_suffix(".json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

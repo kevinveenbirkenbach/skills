@@ -29,7 +29,7 @@ FLOW = """(async () => {@HELPERS@
     blocked: text(card().querySelector(".match-blocked")), greyed: card().hasAttribute("data-blocked"), body: getComputedStyle(card().querySelector(".match-body")).filter,
     noteBox: note ? note.getBoundingClientRect().width : 0, stampBox: stamp ? stamp.getBoundingClientRect().width : 0};
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   const refused = {card: card() ? card().dataset.card : null, tally: tally(), toast: text(document.querySelector("#toasts .toast"))};
   return {looked, refused, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""
@@ -51,7 +51,7 @@ class TestMatchCliStamp(HubCase):
     def test_chromium_stamps_a_row_running_in_cli_and_refuses_its_release(self):
         OUT.mkdir(parents=True, exist_ok=True)
         flow = FLOW.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-{width}-cli-stamp.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-{width}-cli-stamp.png")} for width, height in WIDTHS]
         data = self.drive(steps, None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-cli-stamp.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

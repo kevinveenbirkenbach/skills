@@ -51,7 +51,7 @@ class TestStreamViews(base.OrchestratorE2ECase):
 
     def test_chromium_stream_opens_on_all_audit_is_a_view_with_rows_and_the_navigation_has_no_audit_button(self):
         steps = [
-            {"width": width, "height": height, "url": f"http://localhost:{self.port}/?views{width}#stream", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": self.shot(f"chromium-{width}-stream-views")}
+            {"width": width, "height": height, "url": f"http://localhost:{self.port}/?views{width}#stream", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": self.shot(f"chromium-{width}-stream-views")}
             for width, height in ((1366, 768), (390, 844))
         ]
         data = self.drive(steps, None)

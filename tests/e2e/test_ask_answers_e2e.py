@@ -44,7 +44,7 @@ ANSWER = """(async () => {@HELPERS@
 class TestAskAnswers(base.OrchestratorE2ECase):
     def step(self, command: str, typed: str) -> dict:
         script = ANSWER.replace("@HELPERS@", base.HELPERS).replace("@COMMAND@", json.dumps(command)).replace("@TYPED@", json.dumps(typed))
-        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream/inbox", "wait": 1200, "probe": script, "shot": self.shot(f"1366-ask-answer-{'typed' if typed else 'no'}")}
+        return {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#stream/inbox", "probe": script, "shot": self.shot(f"1366-ask-answer-{'typed' if typed else 'no'}")}
 
     def test_chromium_deny_and_deny_via_with_a_reason_deny_the_boolean_ask_and_tell_its_requester(self):
         self.create_ask({**ASK, "command": "make clean", "timeout": 3600})
@@ -56,6 +56,7 @@ class TestAskAnswers(base.OrchestratorE2ECase):
                 self.assertEqual(found["options"], 0, found)
                 self.assertTrue(found["toast"].startswith("Denial (Post): Bash: make"), found)
             self.settle(lambda: all(ask["status"] == "denied" for ask in self.httpd.hub.asks.listed()))
+            self.drained()
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         asks = {ask["command"]: (ask["status"], ask["channel"], ask["reason"]) for ask in self.httpd.hub.asks.listed()}
         self.assertEqual(asks, {"make deploy": ("denied", "post", ""), "make clean": ("denied", "post", TYPED)})

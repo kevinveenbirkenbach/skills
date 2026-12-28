@@ -78,14 +78,10 @@ PAIR = """(async () => {@HELPERS@@OPEN@
 })()"""
 SEAL = """(async () => {@HELPERS@@WATCH@@SEND@
   const pin = JSON.parse(localStorage.getItem("kvb-host-pin") || "null");
-  let swapped = false;
-  for (let tries = 0; tries < 100 && !swapped; tries += 1) {
+  const swapped = Boolean(await e2eWaits.until(async () => {
     const view = await (await real("/api/connections", {cache: "no-store"})).json();
-    swapped = Boolean(pin && view.host && view.host.paired && view.host.fingerprint !== pin.fingerprint);
-    if (!swapped) {
-      await sleep(250);
-    }
-  }
+    return pin && view.host && view.host.paired && view.host.fingerprint !== pin.fingerprint;
+  }, 25000));
   return {sent, refusal, tokenPosts: tokenPosts(), swapped};
 })()"""
 CALLBACK = """(async () => {@HELPERS@
@@ -148,11 +144,11 @@ class TestHostPairingSeal(base.OrchestratorE2ECase):
         local = f"http://localhost:{self.port}/"
         size = {"width": 1366, "height": 768}
         steps = [
-            {**size, "url": f"{local}?unpinned#home", "wait": 1500, "probe": self.probe(REFUSED), "shot": str(OUT / "chromium-1366-unpinned.png")},
-            {**size, "url": f"{local}?pair#home", "wait": 1500, "probe": self.probe(PAIR), "shot": str(OUT / "chromium-1366-paired.png")},
+            {**size, "url": f"{local}?unpinned#home", "probe": self.probe(REFUSED), "shot": str(OUT / "chromium-1366-unpinned.png")},
+            {**size, "url": f"{local}?pair#home", "probe": self.probe(PAIR), "shot": str(OUT / "chromium-1366-paired.png")},
             {**size, "wait": 0, "probe": self.probe(SEAL), "shot": str(OUT / "chromium-1366-sealed.png")},
-            {**size, "url": f"{local}?changed#home", "wait": 1500, "probe": self.probe(REFUSED), "shot": str(OUT / "chromium-1366-key-changed.png")},
-            {**size, "url": f"{local}api/connect/openproject/callback?state={self.flow}&code={OAUTH_CODE}", "wait": 1000, "probe": self.probe(CALLBACK), "shot": str(OUT / "chromium-1366-callback-key-changed.png")},
+            {**size, "url": f"{local}?changed#home", "probe": self.probe(REFUSED), "shot": str(OUT / "chromium-1366-key-changed.png")},
+            {**size, "url": f"{local}api/connect/openproject/callback?state={self.flow}&code={OAUTH_CODE}", "probe": self.probe(CALLBACK), "shot": str(OUT / "chromium-1366-callback-key-changed.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-host-pairing-seal.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

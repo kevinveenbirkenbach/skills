@@ -155,7 +155,7 @@ flowchart TD
       the digest of its sealing, bound to a single-use nonce the page draws
       and the proven setup spends, never a digest of the secret itself
       (`connections.py` fresh_nonce, spend_nonce, spent_item; `hostpair.py`
-      sealed_secret; `client/connections.py` opened_job, sealed_matches;
+      sealed_secret; `client/connections.py` opened_job; `client/jobchecks.py` sealed_matches;
       negative controls for another seal, the plain sha256, another nonce, a
       reused nonce and an expired approval:
       test_negative_control_a_digest_of_another_seal_or_the_plain_sha256_is_never_queued,

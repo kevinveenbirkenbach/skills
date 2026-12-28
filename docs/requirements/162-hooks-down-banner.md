@@ -64,7 +64,7 @@ flowchart TD
 
 - Unit:
   - [x] `test_hub_hooks_down.py`: hook detection and both banner texts.
-  - [x] `test_settings_writer.py`: the view's `ask_hook` per file.
+  - [x] `test_settings_writer_view.py`: the view's `ask_hook` per file.
 - Integration:
   - [x] `test_hub_connect.py`: the restore row and the page's banner.
 - E2E:

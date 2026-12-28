@@ -18,7 +18,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-199-
 PROBE = """(async () => {@HELPERS@
   location.hash = "@SCREEN@";
   await screenShown(8000);
-  await sleep(400);
+  await rest();
   const dock = document.getElementById("dock").getBoundingClientRect();
   const top = document.querySelector("header.top");
   const controls = ["page-tools", "strip", "rates", "updated", "strip-date", "sky-note"];
@@ -44,7 +44,7 @@ FOLD = """(async () => {@HELPERS@
   if (!bar) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(600);
+  await rest();
   const more = bar.querySelector(":scope > details.tool-more");
   const folded = more ? [...more.querySelector(":scope > .menu-box").children] : [];
   const summary = more ? more.querySelector(":scope > summary") : null;
@@ -56,13 +56,13 @@ FOLD = """(async () => {@HELPERS@
   };
   if (shown) {
     summary.click();
-    await sleep(250);
+    await rest();
     result.reached = folded.map((node) => {
       const box = node.getBoundingClientRect();
       return node.checkVisibility() && box.width > 0 && box.left >= -1 && box.right <= innerWidth + 1 && box.top >= -1 && box.bottom <= innerHeight + 1;
     });
     more.open = false;
-    await sleep(150);
+    await rest();
   }
   return result;
 })()"""
@@ -80,7 +80,7 @@ class TestBottomDock(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_chromium_docks_every_control_at_the_bottom_and_keeps_one_top_row_without_a_main_box(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{screen}#{screen}", "wait": 1200,
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{screen}#{screen}",
                   "probe": PROBE.replace("@HELPERS@", base.HELPERS).replace("@SCREEN@", screen), "shot": str(OUT / f"chromium-{width}-{screen}.png")}
                  for width, height in ((1280, 800), (1920, 1080)) for screen in SCREENS]
         data = self.drive(steps, None)
@@ -97,7 +97,7 @@ class TestBottomDock(HubCase):
     def test_chromium_folds_the_tools_without_room_into_a_more_menu_that_reaches_each_and_unfolds_them_on_resize(self):
         probe = FOLD.replace("@HELPERS@", base.HELPERS.replace(BAR_IN_MAIN, BAR_IN_DOCK)).replace("@BAR@", BAR_IN_DOCK)
         sizes = ((900, 900, f"{self.page_url}?fold#tasks/3d"), (1366, 768, None), (1920, 1080, None), (900, 900, None), (390, 844, None))
-        steps = [{"width": width, "height": height, "url": url, "wait": 1200 if url else 600, "probe": probe, "shot": str(OUT / f"chromium-{width}-fold-{index}.png")}
+        steps = [{"width": width, "height": height, "url": url, "probe": probe, "shot": str(OUT / f"chromium-{width}-fold-{index}.png")}
                  for index, (width, height, url) in enumerate(sizes)]
         data = self.drive(steps, None)
         (OUT / "chromium-bottom-dock-fold.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -184,7 +184,7 @@
       h("div", {class: "queue-card-head"}, h("span", {class: "queue-part", "data-mini": "face"}, stampFace(parts.face, agentFace)), h("strong", {class: "queue-headline", "data-mini": "title"}, revealed(parts.title)),
         h("span", {class: "queue-dot", "data-mini": "dot", "data-state": parts.dot.state, ...(parts.dot.priority ? {"data-priority": parts.dot.priority} : {}), role: "img", ...named(parts.dot.label)})),
       h("div", {class: "queue-part", "data-mini": "bar"}, queueTimeBar(job, now)),
-      h("div", {class: "queue-card-line"}, h("p", {class: "queue-reason", "data-mini": "reason", title: parts.reason.full}, parts.reason.text), start ? h("span", {class: "queue-part", "data-mini": "start"}, start) : null));
+      h("div", {class: "queue-card-line"}, h("p", {class: "queue-reason", "data-mini": "reason", title: parts.reason.full}, queueAwaited(job) || parts.reason.text), start ? h("span", {class: "queue-part", "data-mini": "start"}, start) : null));
   }
 
   /**

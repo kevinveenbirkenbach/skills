@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import shutil
 import sys
@@ -12,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import match_deck_kit as deck_kit
 import test_match_release_card_e2e as deck
 from hub_case import HubCase
 from hub_support import REPO_ROOT
@@ -24,28 +26,33 @@ COMMAND = "python3 approval.py commit --port 8737 --review {review} --gate pass"
 SHIPPED = [{"path": "x.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n x = 1\n+y = 2\n", "note": ""}]
 HOLD = 5.0
 SHA = "ab" * 20
+SEEN = {status: hashlib.sha256(f"one confirmation {status}".encode()).hexdigest() for status in ("queued", "running")}
 FAILURE = "verify\nrefused: the staged tree moved"
 STAMP = """
   const stamp = () => document.querySelector('#main .match-card[data-card="review:@REVIEW@"] .match-stamp[data-progress]');
   const at = (state) => () => stamp() && stamp().dataset.progress === state;
   const operatorCards = async () => (await served()).map((card) => card.id).filter((id) => id.startsWith("operator:"));
   const seen = () => (stamp() ? {progress: stamp().dataset.progress, words: text(stamp()), wide: stamp().getBoundingClientRect().width > stamp().closest(".match-card").getBoundingClientRect().width} : null);
-"""
+  const mine = () => document.querySelector('#main .match-card[data-card="review:@REVIEW@"]');
+""" + deck_kit.ASK_OPENED
 RELEASED = """(async () => {@HELPERS@@CARD@@STEPS@@STAMP@
   await screenShown(8000);
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   key("d");
   return {reached: Boolean(await until(at("@STATE@"), 20000)), stamp: seen(), operator: await operatorCards()};
 })()"""
 WAITED = """(async () => {@HELPERS@@CARD@@STEPS@@STAMP@
+  new MutationObserver(() => {
+    window.e2eFading = window.e2eFading || Boolean(mine() && mine().dataset.fading === "true");
+  }).observe(document.getElementById("main"), {subtree: true, childList: true, attributeFilter: ["data-fading"]});
+  await askOpened("@SEEN@");
   return {reached: Boolean(await until(at("@STATE@"), 20000)), stamp: seen(), operator: await operatorCards()};
 })()"""
 FADED = """(async () => {@HELPERS@@CARD@@STEPS@@STAMP@
-  const mine = () => document.querySelector('#main .match-card[data-card="review:@REVIEW@"]');
-  const fading = Boolean(await until(() => mine() && mine().dataset.fading === "true", 8000));
+  const fading = Boolean(await e2eWaits.until(() => window.e2eFading, 8000));
   return {fading, gone: Boolean(await until(() => !mine(), 8000))};
 })()"""
 FAILED = """(async () => {@HELPERS@@CARD@@STEPS@@STAMP@
@@ -53,7 +60,7 @@ FAILED = """(async () => {@HELPERS@@CARD@@STEPS@@STAMP@
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   key("d");
   const reached = Boolean(await until(at("failed"), 30000));
   const tail = stamp() && stamp().querySelector(".match-stamp-tail");
@@ -81,19 +88,25 @@ class TestOneConfirmation(HubCase):
         self.base = f"http://localhost:{self.port}/"
         self.since: dict[str, float] = {}
         self.failed: set[str] = set()
+        self.shown: set[str] = set()
         self.beside(self.runner)
 
-    def runner(self) -> None:
+    def due(self, job: dict) -> bool:
+        """Returns:
+            Whether the stand-in for the runner takes the job on: its state stood for HOLD and the page has shown it.
+        """
+        if not job.get("source") or job["status"] not in ("queued", "running") or job["task"] in self.failed:
+            return False
         now = time.monotonic()
-        for job in self.httpd.hub.jobs.listed():
-            if not job.get("source") or job["status"] not in ("queued", "running") or job["task"] in self.failed:
-                continue
-            if now - self.since.setdefault(f"{job['id']}:{job['status']}", now) < HOLD:
-                continue
+        held = now - self.since.setdefault(f"{job['id']}:{job['status']}", now) >= HOLD
+        return held and (job["task"].startswith("operator/bad-") or job["status"] in self.shown)
+
+    def runner(self) -> None:
+        for job in filter(self.due, self.httpd.hub.jobs.listed()):
+            bad = job["task"].startswith("operator/bad-")
             if job["status"] == "queued":
                 self.httpd.hub.claim(job["id"], b'{"shown": true}')
                 continue
-            bad = job["task"].startswith("operator/bad-")
             if bad:
                 self.failed.add(job["task"])
             output = {"output": FAILURE if bad else f"committed {SHA}: tree x on main", "code": 1 if bad else 0, "refused": False, "checked": True}
@@ -107,7 +120,7 @@ class TestOneConfirmation(HubCase):
         return result["structuredContent"]["id"]
 
     def step(self, template: str, shot: str, url: str = "", **names: str) -> dict:
-        step = {"width": 1280, "height": 900, "wait": 1500 if url else 0, "probe": deck.probe(template, stamp=STAMP, **names), "shot": str(OUT / f"chromium-{shot}.png")}
+        step = {"width": 1280, "height": 900, "probe": deck.probe(template, stamp=STAMP, **names), "shot": str(OUT / f"chromium-{shot}.png")}
         return {**step, "url": url} if url else step
 
     def jobs_of(self, task: str) -> list[dict]:
@@ -116,10 +129,11 @@ class TestOneConfirmation(HubCase):
     def test_chromium_one_confirmation_walks_approved_running_done_then_fades(self):
         review = self.requested("ok-commit")
         steps = [self.step(RELEASED, "approved", f"{self.base}?ok#tasks/match", review=review, state="handed"),
-                 self.step(WAITED, "running", review=review, state="running"),
-                 self.step(WAITED, "done", review=review, state="done"),
+                 self.step(WAITED, "running", review=review, state="running", seen=SEEN["queued"]),
+                 self.step(WAITED, "done", review=review, state="done", seen=SEEN["running"]),
                  self.step(FADED, "faded", review=review)]
-        with mock.patch.object(batches, "UNDO", 0.3):
+        shown = lambda status: deck_kit.on_opened_ask(self.httpd.hub, SEEN[status], lambda: self.shown.add(status))
+        with mock.patch.object(batches, "UNDO", 0.3), shown("queued"), shown("running"):
             found = self.drive(steps, self.authenticator(), init=deck.INIT)["results"]
         approved, running, done, faded = found
         self.assertNotIn("error", approved, approved)

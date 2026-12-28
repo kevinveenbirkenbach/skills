@@ -30,7 +30,7 @@ RESOURCES = ("cpu_percent", "ram_bytes", "disk_bytes")
 LEARNED_ARGS = ("learned", "--json")
 LEARNED_KEYS = {"kinds": dict, "signatures": list, "budget_percent": dict, "ram_cap_percent": dict, "load_limits": dict, "slot_limits": dict, "history": list}
 LEARNED_LAYER_KEYS = {"table": list, "overrides": list}
-LEARNED_CONTROL_KEYS = {"strategy": dict, "policy": dict, "policy_bounds": dict, "priority_profiles": list, "priority_ladder": list, "pause": dict, "paused": dict, "swap": dict, "thermal_gate": dict}
+LEARNED_CONTROL_KEYS = {"strategy": dict, "policy": dict, "policy_bounds": dict, "priority_profiles": list, "priority_ladder": list, "pause": dict, "paused": dict, "swap": dict, "thermal_gate": dict, "late_waits": dict}
 PROFILE_MODE = re.compile(r"(?![- ])[A-Za-z0-9 _-]{1,32}(?<! )")
 RING_KEYS = {"colour": str, "style": str, "width": int}
 SPREAD_KEYS = ("p85_s", "p95_s")
@@ -193,7 +193,9 @@ def queue_job(raw: object) -> dict | None:
         (215) only for a row naming them; moved, the id a `queue.py move`
         placed it before, and needs and free (240), resources_of() each,
         only for a row naming them; jump and barrier, true, only for a row
-        queue.py pinned so (265); learning (270) only for a row naming it
+        queue.py pinned so (265), lane, true, for one that runs in the lane
+        for short jobs (454); need_stated, true, for a hub row that states
+        its disk need (476); learning (270) only for a row naming it
         (learning_of()); outside_cpu (259), the host CPU outside the
         queue, only for a row naming it as an amount(); timing_of() (248)
         only for a row naming enqueued; priority (285) only for a row
@@ -227,7 +229,7 @@ def queue_job(raw: object) -> dict | None:
         **({"log": text(raw["log"])} if isinstance(raw.get("log"), str) and raw["log"] else {}),
         **({"moved": bounded(raw["moved"])} if isinstance(raw.get("moved"), str) else {}),
         **{key: resources_of(raw[key]) for key in ("needs", "free") if isinstance(raw.get(key), dict)},
-        **{pin: True for pin in ("jump", "barrier") if raw.get(pin) is True},
+        **{pin: True for pin in ("jump", "barrier", "lane", "need_stated") if raw.get(pin) is True},
         **({"learning": learning_of(raw["learning"])} if learning_of(raw.get("learning")) is not None else {}),
         **({"outside_cpu": amount(raw["outside_cpu"])} if amount(raw.get("outside_cpu")) is not None else {}),
         **(timing_of(raw) if "enqueued" in raw else {}),
@@ -326,8 +328,8 @@ def learned_of(stdout: str | None) -> dict | None:
         What `queue.py learned --json` printed when it is an object holding
         every key of LEARNED_KEYS with its type, else None; with each key
         of LEARNED_LAYER_KEYS (requirement 270) and LEARNED_CONTROL_KEYS
-        (the strategy, policy, profiles, ladder, pause, swap and thermal gate
-        of 334, 285, 335, 322, 327 and 410) it holds with its type; paused is
+        (the strategy, policy, profiles, ladder, pause, swap, thermal gate and
+        late jobs of 334, 285, 335, 322, 327, 410 and 454) it holds with its type; paused is
         None while the queue runs.
     """
     data = None if stdout is None else parsed(stdout)

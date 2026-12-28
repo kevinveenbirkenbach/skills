@@ -27,7 +27,7 @@ CARD = """(async () => {@HELPERS@
   if (!(await until(() => card() && card().querySelector(".match-command-box .match-env"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const box = card().querySelector(".match-command-box");
   const [env, command] = [box.querySelector(".match-env"), box.querySelector(".match-command")];
   const wand = box.querySelector("[data-allow-similar]");
@@ -44,7 +44,7 @@ WIZARD = """(async () => {@HELPERS@
   if (!(await until(() => card() && card().querySelector("[data-allow-similar]"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   card().querySelector("[data-allow-similar]").click();
   const form = await until(() => document.querySelector("#sheet .allow-form"), 6000);
   const field = () => document.querySelector('#sheet .allow-env [data-env="LANG"]');
@@ -90,9 +90,9 @@ class TestAllowLikeThis(HubCase):
     def steps(self, browser: str, submit: bool) -> list[dict]:
         card = CARD.replace("@HELPERS@", base.HELPERS)
         wizard = WIZARD.replace("@HELPERS@", base.HELPERS).replace("@WIDER@", WIDER)
-        cards = [{"width": width, "height": height, "url": f"{self.page_url}?card{width}#tasks/match", "wait": 1500, "probe": card, "shot": str(OUT / f"{browser}-{width}-ask-card-env.png")} for width, height in ((1366, 900), (390, 844))]
-        look = {"width": 1366, "height": 900, "url": f"{self.page_url}?look#tasks/match", "wait": 1500, "probe": wizard.replace("@SUBMIT@", "false"), "shot": str(OUT / f"{browser}-1366-allow-like-this.png")}
-        signed = [{"width": 1920, "height": 1080, "url": f"{self.page_url}?sign#tasks/match", "wait": 1500, "probe": wizard.replace("@SUBMIT@", "true"), "shot": str(OUT / f"{browser}-1920-allow-like-this-signed.png")}] if submit else []
+        cards = [{"width": width, "height": height, "url": f"{self.page_url}?card{width}#tasks/match", "probe": card, "shot": str(OUT / f"{browser}-{width}-ask-card-env.png")} for width, height in ((1366, 900), (390, 844))]
+        look = {"width": 1366, "height": 900, "url": f"{self.page_url}?look#tasks/match", "probe": wizard.replace("@SUBMIT@", "false"), "shot": str(OUT / f"{browser}-1366-allow-like-this.png")}
+        signed = [{"width": 1920, "height": 1080, "url": f"{self.page_url}?sign#tasks/match", "probe": wizard.replace("@SUBMIT@", "true"), "shot": str(OUT / f"{browser}-1920-allow-like-this-signed.png")}] if submit else []
         return [*cards, look, *signed]
 
     def check(self, data: dict, browser: str, signed: bool) -> None:

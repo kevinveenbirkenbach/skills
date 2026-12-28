@@ -65,7 +65,7 @@ class TestDockerAdmissionQueueTab(HubCase):
     def test_chromium_shows_the_held_docker_job_with_its_task_and_kind_at_every_width(self):
         local = f"http://localhost:{self.port}/"
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ENTRY@", ENTRY)
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-docker-slot.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-docker-slot.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

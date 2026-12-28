@@ -11,7 +11,7 @@ from pathlib import Path
 from hub_support import HUB, QUEUE_PAGES
 
 TEMPLATES = HUB / "templates"
-PAGE_FILES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-face.js", "fulltext.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES]
+PAGE_FILES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-face.js", "fulltext.js", "queueshares.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES]
 FIREWALL_CSS = TEMPLATES / "style-firewall.css"
 UI_CSS = TEMPLATES / "style-ui.css"
 MINI = ["face", "title", "dot", "bar", "reason", "start"]

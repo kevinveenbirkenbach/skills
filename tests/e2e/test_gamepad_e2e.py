@@ -30,9 +30,9 @@ PAD = """() => {
 PROBE = """(async () => {@HELPERS@
   const padPress = async (index) => {
     window.__pad.buttons[index] = {pressed: true, value: 1};
-    await sleep(200);
+    await painted(2);
     window.__pad.buttons[index] = {pressed: false, value: 0};
-    await sleep(300);
+    await rest();
   };
   const centre = (node) => {
     const box = node.getBoundingClientRect();
@@ -44,7 +44,7 @@ PROBE = """(async () => {@HELPERS@
   }
   const rows = all(".pad-map dt", map).length;
   map.querySelector(".pad-map-load").click();
-  await sleep(600);
+  await rest();
   const loaded = {closed: !document.querySelector(".pad-map"), chip: Boolean(document.querySelector('#main .keymap-action[data-action="palette"] .keymap-chip[data-key="pad:Home"][data-profile="true"]')), kept: JSON.parse(localStorage.getItem("kvb-orchestrator.key-profiles")).active};
   const start = document.getElementById("tab-home");
   start.focus();
@@ -56,7 +56,7 @@ PROBE = """(async () => {@HELPERS@
   await padPress(10);
   const l3 = {stub: [...new Set(window.__l3)], ring: Boolean(ring())};
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   const spot = document.querySelector("#main .keymap-label");
   const box = spot.getBoundingClientRect();
   spot.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, button: 2, clientX: box.left + 4, clientY: box.top + 4}));
@@ -67,7 +67,8 @@ PROBE = """(async () => {@HELPERS@
     l3, menu: Boolean(menu), kept, screen: location.hash};
 })()"""
 AGAIN = """(async () => {@HELPERS@
-  await sleep(1500);
+  await need("the page of the keys", () => document.querySelector("#main .keymap-label"));
+  await rest();
   return {map: Boolean(document.querySelector(".pad-map"))};
 })()"""
 
@@ -78,7 +79,7 @@ class TestGamepadE2E(HubCase):
     authenticator = base.OrchestratorE2ECase.authenticator
 
     def step(self, probe: str, name: str) -> dict:
-        return {**SIZE, "url": f"http://localhost:{self.port}/?{name}#rules/keys", "wait": 2500, "probe": probe.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-1366-gamepad-{name}.png")}
+        return {**SIZE, "url": f"http://localhost:{self.port}/?{name}#rules/keys", "probe": probe.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-1366-gamepad-{name}.png")}
 
     def test_chromium_greets_a_stubbed_pad_once_moves_the_focus_right_and_feeds_ctx_pad(self):
         OUT.mkdir(parents=True, exist_ok=True)

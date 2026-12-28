@@ -21,7 +21,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const front = () => (card() ? card().dataset.card : null);
   const tally = () => text(document.querySelector("#page-tools .match-tally"));
   const press = async (name) => {
@@ -35,7 +35,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
       key(name);
       await until(() => front() !== was, 3000);
     }
-    await sleep(250);
+    await rest();
     return front();
   };
   const seen = [front()];
@@ -57,7 +57,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
     const was = front();
     field.focus();
     field.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
-    await sleep(500);
+    await rest();
     typed = {front: front() === was, tally: tally()};
     card().querySelector('.match-comment button[aria-label="Cancel"]').click();
     await until(() => !card().querySelector(".match-comment"), 2000);
@@ -65,7 +65,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
   if (card().dataset.focus === "true") {
     key("Escape");
     await until(() => card() && card().dataset.focus !== "true", 3000);
-    await sleep(250);
+    await rest();
   }
   key("a");
   const sheet = Boolean(await until(() => document.querySelector(".sheet-box .match-feedback"), 3000));
@@ -73,7 +73,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: "no reject sheet", front: front(), toasts: all("#toasts .toast").map(text), active: document.activeElement ? document.activeElement.outerHTML.slice(0, 120) : null};
   }
   document.querySelector('.sheet-box button[aria-label="Cancel"], .sheet-box .actions .btn.ghost').click();
-  await sleep(300);
+  await rest();
   for (let tries = 0; tries < 4 && (front() === "@RED@" || card().dataset.stale === "true"); tries += 1) {
     await press("q");
   }
@@ -105,7 +105,7 @@ WASD = """(async () => {@HELPERS@@CARD@@STEPS@
 class TestMatchWasd(deck.ReleaseDeck):
     def test_chromium_runs_the_deck_with_wasd_undoes_step_by_step_and_brings_the_release_card_once_a_lap(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1920, "height": 1080, "url": f"{self.base}?wasd#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-wasd.png"), "probe": deck.probe(WASD, red=f"review:{self.red}")}
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?wasd#tasks/match", "shot": str(OUT / "chromium-wasd.png"), "probe": deck.probe(WASD, red=f"review:{self.red}")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=deck.INIT)
         (OUT / "chromium-wasd.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

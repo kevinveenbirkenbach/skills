@@ -56,7 +56,7 @@ KIT = """
     const input = await until(() => document.querySelector("#palette input, #palette textarea"), 4000);
     input.value = "zz notice 137";
     input.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(200);
+    await rest();
     input.dispatchEvent(new KeyboardEvent("keydown", {key: "Tab", bubbles: true, cancelable: true}));
     const shown = await until(() => titled("@AI_OFF@")[0], 4000);
     esc();
@@ -78,7 +78,7 @@ STACKED = """(async () => {@HELPERS@@KIT@
   const merged = await bookmark(2);
   const twins = titled("@BOOKMARK@").length;
   const ai = await aiOff();
-  await sleep(400);
+  await rest();
   const inside = open().every((node) => {
     const box = node.getBoundingClientRect();
     return box.left >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1;
@@ -116,14 +116,14 @@ BUBBLE = """(async () => {@HELPERS@@KIT@
   if (!(await until(() => toggle.getAttribute("aria-pressed") === "true" && !layer.hidden, 8000))) {
     return {error: "bubbles stay off"};
   }
-  await sleep(1500);
+  await rest();
   await fetch("/api/tts", {method: "POST", headers: {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"}, body: JSON.stringify({text: "@CUE@", voice: ""}), cache: "no-store"});
   poll();
   const bubble = await until(() => anchored()[0], 20000);
   if (!bubble) {
     return {error: "no anchored bubble"};
   }
-  await sleep(800);
+  await rest();
   const who = bubble.dataset.who;
   const shown = {notice: bubble.classList.contains("notice"), face: Boolean(bubble.querySelector(".notice-head .avatar[data-face]")), look: look(bubble)};
   bubble.querySelector(".notice-close").click();
@@ -136,7 +136,7 @@ TIMER = """(async () => {@HELPERS@@KIT@
     return {error: "no undo notice or no bookmark button"};
   }
   const toasted = await bookmark(1);
-  await sleep(300);
+  await rest();
   const shown = {tone: timer.dataset.tone, look: look(timer), toast: toasted ? look(toasted) : null, all: Boolean(closeAll())};
   if (@ALL@) {
     closeAll().click();
@@ -186,7 +186,7 @@ class TestNoticeClose(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             found += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/list", "wait": 1200, "probe": probe(STACKED), "shot": f"{shot}-notices.png", "gesture": True},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#tasks/list", "probe": probe(STACKED), "shot": f"{shot}-notices.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(CLOSING), "shot": f"{shot}-closed.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLE), "shot": f"{shot}-bubble-closed.png"},
             ]
@@ -230,7 +230,7 @@ class TestNoticeClose(HubCase):
             shot = OUT / f"chromium-{width}"
             for closer in ("x", "all"):
                 url = f"{self.base}?{width}-{closer}#tasks/list"
-                steps.append({"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(TIMER).replace("@ALL@", "true" if closer == "all" else "false"), "shot": f"{shot}-timer-{closer}.png", "gesture": True})
+                steps.append({"width": width, "height": height, "url": url, "probe": probe(TIMER).replace("@ALL@", "true" if closer == "all" else "false"), "shot": f"{shot}-timer-{closer}.png", "gesture": True})
         data = self.drive(steps, None, init=SILENT)
         (OUT / "chromium-notice-timer.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

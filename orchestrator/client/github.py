@@ -14,6 +14,9 @@
         installed kvb-org-parallel; with both each run also writes the list
         of the cloud agents (cloud_agents.sync(), requirement 423) into
         cloud-agents.json beside github.json, then runs cloudparts.sync().
+        With --council alone each run counts the jobs of the runs and pull
+        requests the hub's rows wait for (github_waits.sync(), requirement
+        474) into waits.json beside github.json.
 
 Returns:
     Runs on the host every 5 minutes through kvb-orchestrator-github.timer
@@ -74,6 +77,7 @@ import github_ci
 import github_diffs
 import github_owners
 import github_sources
+import github_waits
 
 VERSION = 1
 OUTPUT = "github.json"
@@ -1055,13 +1059,18 @@ def main() -> int:
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
-    github_belts.sync(args.out, sample(args.out, args.sources, gh_graphql, time.time())["repos"], gh_graphql, time.time(), read_json, replace)
+    github_belts.sync(github_belts.Sampler(out=args.out, repos=sample(args.out, args.sources, gh_graphql, time.time())["repos"], run=gh_graphql, now=time.time(), read=read_json, write=replace))
     if args.port is not None:
         pr_diffs(args.out, args.port)
     if args.council is not None and args.cloudstat is not None:
         paths = (args.out, args.council, args.cloudstat)
         cloud_agents.sync(paths, time.time(), read_json, cloudparts.packed(read_json, replace))
         cloudparts.sync(paths, time.time(), read_json, replace)
+    if args.council is not None:
+        github_waits.sync(github_waits.Sync(
+            out=args.out, council=args.council, run=gh_rest, now=time.time(), read=read_json,
+            write=lambda path, data: replace(path, json.dumps(data, sort_keys=True, separators=(",", ":"))),
+        ))
     return 0
 
 

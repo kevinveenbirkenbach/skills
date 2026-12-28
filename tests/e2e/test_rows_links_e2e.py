@@ -38,18 +38,18 @@ LINKED = """(async () => {@HELPERS@@ROWS@
   const pressed = async (link) => {
     const [before, had] = [state(), opened.length];
     link.click();
-    await sleep(150);
+    await rest();
     return {way: opened.slice(had), prevented: prevented.splice(0).length, same: before === state()};
   };
   const mine = (selector) => all(selector).find((node) => links(node).length);
   const found = {};
   for (const view of @VIEWS@) {
     await rowView(view);
-    await sleep(400);
+    await rest();
     if (view === "timeline") {
       const mark = await until(() => all("#main .rows-mark").find((node) => node.dataset.mark.split("\\u0001").some((key) => key.split("/")[0] === "@KEY@")), 12000);
       mark.click();
-      await sleep(300);
+      await rest();
     }
     const closed = await until(() => mine("#main [data-stop]"), 5000);
     if (!closed) {
@@ -58,13 +58,13 @@ LINKED = """(async () => {@HELPERS@@ROWS@
     found[view] = {closed: await pressed(links(closed)[0])};
     if (view === "grouped") {
       closed.querySelector(":scope > .row-head > .count").click();
-      await sleep(300);
+      await rest();
     }
     const row = () => mine("#main [data-stop][data-row]");
     const turned = async () => {
       if (view !== "cards") {
         row().querySelector("time").click();
-        await sleep(300);
+        await rest();
       }
     };
     await turned();
@@ -81,7 +81,7 @@ class TestRowsLinks(base.OrchestratorE2ECase):
     def checked(self, name: str, key: str) -> None:
         route, _ = rows.PAGES[name]
         probe = LINKED.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@VIEWS@", json.dumps(rows.VIEWS)).replace("@ADDRESS@", ADDRESS).replace("@KEY@", key)
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?links{route}", "wait": 1500, "probe": probe, "shot": self.shot(f"1366-rows-links-{name}")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?links{route}", "probe": probe, "shot": self.shot(f"1366-rows-links-{name}")}], None)
         self.assertEqual(data["errors"], [], data)
         (found,) = data["results"]
         self.assertNotIn("error", found, found)

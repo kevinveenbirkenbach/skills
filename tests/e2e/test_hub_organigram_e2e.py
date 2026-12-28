@@ -26,7 +26,7 @@ CHART = """(async () => {@HELPERS@
   if (!canvas) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   canvas.closest(".org-chart").scrollIntoView({block: "start"});
   const scroll = canvas.closest(".org-scroll");
   const rect = (node) => node.getBoundingClientRect();
@@ -55,13 +55,13 @@ CHART = """(async () => {@HELPERS@
 FOLD = """(async () => {@HELPERS@
   const toggle = all("#main .org-toggle").find((button) => name(button) === "Collapse: identity");
   toggle.click();
-  await sleep(300);
+  await rest();
   return {label: name(toggle), dashed: all("#main .org-links path.org-dashed").map((path) => `${path.dataset.from} > ${path.dataset.to}`), seen: all("#main .org-box[data-office]").filter((node) => node.offsetParent !== null).map((node) => node.dataset.office)};
 })()""".replace("@HELPERS@", base.HELPERS)
 UNFOLD = """(async () => {@HELPERS@
   const toggle = all("#main .org-toggle").find((button) => name(button) === "Expand: identity");
   toggle.click();
-  await sleep(300);
+  await rest();
   return {label: name(toggle), dashed: all("#main .org-links path.org-dashed").map((path) => `${path.dataset.from} > ${path.dataset.to}`)};
 })()""".replace("@HELPERS@", base.HELPERS)
 UNITS = """(async () => {@HELPERS@
@@ -69,7 +69,7 @@ UNITS = """(async () => {@HELPERS@
   const scroll = unit.closest(".org-scroll");
   const before = scroll.scrollLeft;
   unit.scrollIntoView({block: "start", inline: "start"});
-  await sleep(300);
+  await rest();
   const box = unit.querySelector(".org-unit-box").getBoundingClientRect();
   const frame = scroll.getBoundingClientRect();
   return {moved: scroll.scrollLeft > before, seen: box.left >= frame.left - 1 && box.right <= frame.right + 1, wide: document.documentElement.scrollWidth > window.innerWidth + 1, page: window.scrollX};
@@ -121,7 +121,7 @@ class TestOrganigramE2E(HubCase):
     def test_chromium_draws_the_organigram_with_staff_beside_the_chair_and_dashed_superiors_at_three_widths(self):
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}#agents/hierarchy", "wait": 1200, "probe": CHART, "shot": str(OUT / f"chromium-{width}-organigram.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}#agents/hierarchy", "probe": CHART, "shot": str(OUT / f"chromium-{width}-organigram.png")})
             if width == 1366:
                 steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": FOLD, "shot": str(OUT / f"chromium-{width}-organigram-folded.png")})
                 steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": UNFOLD, "shot": None})

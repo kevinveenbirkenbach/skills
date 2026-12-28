@@ -47,17 +47,18 @@ OPEN = """
   if (!(await until(() => card("q-1") && card("q-3"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
+  await rest();
   const sample = async (nodes, ms) => {
     const rows = [];
     const end = performance.now() + ms;
-    while (performance.now() < end) {
+    do {
       rows.push(nodes().map((node) => {
         const look = getComputedStyle(node);
         const box = node.getBoundingClientRect();
         return node.isConnected ? {x: box.left, top: box.top, opacity: Number(look.opacity), transform: look.transform, filter: look.filter, shadow: look.boxShadow} : null;
       }));
       await new Promise((done) => requestAnimationFrame(done));
-    }
+    } while (performance.now() < end);
     return rows;
   };
   const inside = (rows) => rows.every((row) => row.every((one) => !one || ((one.shadow === "none" || one.shadow.includes("inset")) && one.transform === "none")));
@@ -154,7 +155,7 @@ FLOW = """(async () => {@HELPERS@@OPEN@
   field.value = "frees the slot";
   field.dispatchEvent(new Event("input", {bubbles: true}));
   fold.querySelector("[data-cancel]").click();
-  const ghost = await until(() => document.querySelector('#main .queue-cards [data-job="q-3"].is-leaving'), 45000);
+  const ghost = await e2eWaits.untilTurned(() => document.querySelector('#main .queue-cards [data-job="q-3"].is-leaving'), 45000, () => painted(1));
   if (!ghost) {
     return {error: "no leaving card", order: order()};
   }
@@ -163,6 +164,8 @@ FLOW = """(async () => {@HELPERS@@OPEN@
   const right = before[index + 1];
   const tracked = () => [card("q-3"), card(right), card("@ARRIVING@")].map((node) => node || document.createElement("i"));
   const rows = await sample(tracked, 1400);
+  await need("the row at rest without the cancelled card", () => !card("q-3") && !card("@ARRIVING@").classList.contains("is-arriving"));
+  rows.push(...(await sample(tracked, 0)));
   const at = (step, n) => rows[step][n];
   const last = rows.length - 1;
   const plain = document.createElement("li");
@@ -342,7 +345,7 @@ class TestQueueMini(HubCase):
         self.httpd.hub.queue_order.stale()
 
     def step(self, name: str, source: str, hash_: str = "rules") -> dict:
-        return {"width": 1366, "height": 768, "url": f"{self.page_url}?{name}#{hash_}", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-1366-queue-{name}.png")}
+        return {"width": 1366, "height": 768, "url": f"{self.page_url}?{name}#{hash_}", "probe": source, "shot": str(OUT / f"chromium-1366-queue-{name}.png")}
 
     def test_a_mini_card_holds_its_six_parts_inside_its_frame_and_the_rest_in_its_tooltip_and_sheet(self):
         found = self.drive([self.step("mini", probe(MINI))], None)["results"][0]

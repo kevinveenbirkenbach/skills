@@ -51,10 +51,10 @@ HOME = """(async () => {@HELPERS@@HOME_KIT@
   const peeks = [[Boolean(await until(below, 6000)), toggle && toggle.getAttribute("aria-pressed")]];
   if (toggle) {
     toggle.click();
-    await sleep(200);
+    await rest();
     peeks.push([below() || Boolean(matchTile.querySelector(".match-deck-dots")), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
     toggle.click();
-    await sleep(200);
+    await rest();
     peeks.push([below(), toggle.getAttribute("aria-pressed"), localStorage.getItem("kvb-orchestrator.match-home-peeks")]);
   }
   return {peeks, slot: slot ? text(slot.querySelector(".muted")) : null, overview: Boolean(slot && slot.querySelector(".match-open-overview")),
@@ -98,6 +98,7 @@ FLOW = """(async () => {@HELPERS@
       document.querySelector(".sheet-box .match-feedback-reject").click();
     }
     await until(() => !card() || card().dataset.card !== id, 3000);
+    await rest();
   }
   const overview = await until(() => document.querySelector("#main .match-overview"), 3000);
   const rows = overview ? all("#main .match-decision").map((item) => [item.dataset.card, item.dataset.verdict, text(item.querySelector(".match-verdict"))]) : [];
@@ -144,9 +145,9 @@ class TestMatchWaiting(HubCase):
             front = FRONT.replace("@HELPERS@", base.HELPERS).replace("@PICK@", PICK)
             flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@SEE_FILES@", matched.SEE_FILES).replace("@RELEASE@", "true" if width == RELEASE_AT else "false")
             home = HOME.replace("@HELPERS@", base.HELPERS).replace("@HOME_KIT@", dash.HOME)
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-home#stream", "wait": 1500, "probe": home, "shot": str(OUT / f"chromium-{width}-home.png")})
-            steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": front, "shot": str(OUT / f"chromium-{width}-decision.png")})
-            steps.append({"width": width, "height": height, "url": url, "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-{width}-overview.png")})
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-home#stream", "probe": home, "shot": str(OUT / f"chromium-{width}-home.png")})
+            steps.append({"width": width, "height": height, "url": url, "probe": front, "shot": str(OUT / f"chromium-{width}-decision.png")})
+            steps.append({"width": width, "height": height, "url": url, "probe": flow, "shot": str(OUT / f"chromium-{width}-overview.png")})
         return steps
 
     def check_flow(self, found: dict) -> None:

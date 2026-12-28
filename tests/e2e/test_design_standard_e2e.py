@@ -152,7 +152,7 @@ FIXTURE = """
   fixture.querySelector('[data-fixture="wrapped-name"]').style.cssText = "display:inline-block;width:80px;white-space:normal;overflow:visible";
   fixture.querySelector('[data-fixture="overflow-row"]').style.cssText = "width:4000px;height:4px";
   document.getElementById("main").prepend(fixture);
-  await sleep(150);
+  await rest();
 """
 PROBE = """(async () => {@HELPERS@@DESIGN@
   const shown = Boolean(await until(() => {
@@ -171,7 +171,7 @@ PROBE = """(async () => {@HELPERS@@DESIGN@
     return !route.view || document.querySelector(panel);
   }, 3000);
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
-  await sleep(800);
+  await rest();
   @FIXTURE@
   return {shown, hash: location.hash, findings: await pagedAll(designFindings), revealed: window.e2eRevealed || null};
 })()"""
@@ -192,7 +192,7 @@ REVEAL = """
       details.click();
     }
     await until(() => document.querySelector("#main .res-metric:not([hidden])") && !document.querySelector("#main .res-panels > section.res-panel:not(.res-metric)[hidden]"), 4000);
-    await sleep(600);
+    await rest();
     window.e2eRevealed = {picks: picks().map((box) => [box.dataset.pick, box.checked]), metric: Boolean(document.querySelector("#main .res-metric:not([hidden])"))};
   }
 """
@@ -203,7 +203,7 @@ STEER_FIXTURE = """
   steering.setAttribute("aria-label", "Fixture band");
   steering.setAttribute("data-tip", "Fixture band");
   document.getElementById("main").prepend(steering);
-  await sleep(150);
+  await rest();
 """
 NAME_LINK = "deliberate: a name link reads as the agent or task name it opens"
 CMD_CHIP = "deliberate: the command chip of 215 shows the command itself, whole on hover and click"
@@ -283,7 +283,7 @@ class TestDesignStandard(base.OrchestratorE2ECase):
         OUT.mkdir(parents=True, exist_ok=True)
 
     def walk(self, width: int, height: int, routes: list[str], fixture: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-{slug(route)}{route}", "wait": 1500, "probe": probe(fixture),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-{slug(route)}{route}", "probe": probe(fixture),
                   "shot": str(OUT / f"chromium-306-{width}-{slug(route)}{'-fixture' if fixture else ''}.png")} for route in routes]
         data = self.drive(steps, None)
         (OUT / f"chromium-306-{width}{'-fixture' if fixture else ''}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

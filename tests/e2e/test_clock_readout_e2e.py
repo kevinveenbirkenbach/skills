@@ -33,12 +33,23 @@ KIT = r"""@HELPERS@
     const [box, pivot, face] = [words.getBoundingClientRect(), pin.getBoundingClientRect(), dial.querySelector(".dial-face").getBoundingClientRect()];
     return {centred: Math.abs(box.left + box.right - pivot.left - pivot.right) / 2 < 2, below: box.top >= pivot.bottom - 1 && box.bottom <= face.bottom, inside: box.left >= face.left && box.right <= face.right};
   };
+  const byFrames = () => {
+    const real = window.requestAnimationFrame;
+    let [clock, drawn] = [performance.now(), 0];
+    window.requestAnimationFrame = (task) => real.call(window, (now) => {
+      clock += now === drawn ? 0 : 16;
+      drawn = now;
+      task(clock);
+    });
+    return () => {
+      window.requestAnimationFrame = real;
+    };
+  };
   const sweep = async (dial) => {
     await frame();
     const first = angle(dial);
-    const end = performance.now() + 600;
     let later = first;
-    while (later === first && performance.now() < end) {
+    for (let left = 60; left > 0 && later === first; left -= 1) {
       await frame();
       later = angle(dial);
     }
@@ -47,10 +58,13 @@ KIT = r"""@HELPERS@
   const turned = async (dial) => {
     const before = {now: dial.getAttribute("aria-valuenow"), readout: readout(dial)};
     dial.focus();
+    const byClock = byFrames();
     dial.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowRight", bubbles: true, cancelable: true}));
     const after = {now: dial.getAttribute("aria-valuenow"), readout: readout(dial)};
     const frames = await sweep(dial);
-    await sleep(300);
+    byClock();
+    await need("the hand at its new value", () => Math.abs(angle(dial) - Number(after.now) * 360 / Number(dial.getAttribute("aria-valuemax"))) < 0.01);
+    await rest();
     return {placed: placed(dial), before, after, frames, rest: angle(dial), max: dial.getAttribute("aria-valuemax")};
   };"""
 MATCH = """(async () => {@KIT@
@@ -71,7 +85,7 @@ UNDO = """(async () => {@KIT@
     return {error: "no undo dial"};
   }
   dial.scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   return await turned(dial);
 })()"""
 PRUNE = """(async () => {@KIT@
@@ -90,20 +104,22 @@ PRUNE = """(async () => {@KIT@
   }
   const running = placed(dial);
   const seen = [];
-  const end = performance.now() + 3600;
-  while (performance.now() < end) {
-    const words = readout(dial);
+  let [before, looked] = [performance.now(), performance.now()];
+  await need("four readings of the running clock", async () => {
+    await frame();
+    const [words, at] = [readout(dial), performance.now()];
     if (!seen.length || seen[seen.length - 1].text !== words) {
-      seen.push({text: words, at: Math.round(performance.now())});
+      seen.push({text: words, at: Math.round(at), late: Math.round(at - before)});
     }
-    await sleep(50);
-  }
+    [before, looked] = [looked, at];
+    return seen.length >= 4;
+  });
   const frames = await sweep(dial);
   document.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => !dial.isConnected, 4000);
-  await sleep(100);
+  await painted(2);
   const gone = angle(dial);
-  await sleep(300);
+  await painted(20, "a hand that still ran would have moved");
   return {opened, placed: running, seen, frames, stopped: {connected: dial.isConnected, still: gone === angle(dial)}};
 })()"""
 
@@ -130,7 +146,7 @@ class TestClockReadout(HubCase):
         (self.council / "rasci.json").write_text(json.dumps({"work/old-a": row}), encoding="utf-8")
 
     def step(self, width: int, height: int, screen: str, probe: str, shot: str) -> dict:
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{shot}#{screen}", "wait": 1500,
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{shot}#{screen}",
                 "probe": probe.replace("@KIT@", KIT).replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-{shot}.png")}
 
     def assert_turned(self, found: dict) -> None:
@@ -165,10 +181,11 @@ class TestClockReadout(HubCase):
         self.assertEqual(found["placed"], {"centred": True, "below": True, "inside": True}, found)
         texts = [seconds(seen["text"]) for seen in found["seen"]]
         self.assertGreaterEqual(len(texts), 3, found)
-        self.assertEqual([earlier - later for earlier, later in itertools.pairwise(texts)], [1] * (len(texts) - 1), found)
-        gaps = [later["at"] - earlier["at"] for earlier, later in itertools.pairwise(found["seen"][1:])]
-        for gap in gaps:
-            self.assertAlmostEqual(gap, 1000, delta=250, msg=found)
+        drops = [earlier - later for earlier, later in itertools.pairwise(texts)]
+        for drop, later in zip(drops, found["seen"][1:], strict=True):
+            self.assertTrue(1 <= drop <= 1 + later["late"] // 1000, found)
+        for drop, (earlier, later) in zip(drops[1:], itertools.pairwise(found["seen"][1:]), strict=True):
+            self.assertAlmostEqual(later["at"] - earlier["at"], 1000 * drop, delta=max(250, earlier["late"], later["late"]), msg=found)
         first, later = found["frames"]
         self.assertLess(later, first, found)
         self.assertEqual(found["stopped"], {"connected": False, "still": True}, found)

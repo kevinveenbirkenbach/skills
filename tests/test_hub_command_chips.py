@@ -11,7 +11,7 @@ from pathlib import Path
 from hub_support import HUB, QUEUE_PAGES, signing, template_files
 
 TEMPLATES = HUB / "templates"
-PAGE_FILES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-badge.js", "fulltext.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES]
+PAGE_FILES = ["page-constants.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-badge.js", "fulltext.js", "queueshares.js", "queuetab.js", "queueclock.js", *QUEUE_PAGES]
 RAW = re.compile(r'\bh\("(?:code|pre|kbd|samp)", \{([^{}]*)\}, ([^\n]*)')
 NAMED = re.compile(r'class: "[^"]*\b(?:\w*command\w*|\w*cmd\w*)\b', re.IGNORECASE)
 FED = re.compile(r"^(?:revealed(?:Lines)?\()?[\w.]*?\b\w*(?:command|cmd)\w*\b", re.IGNORECASE)

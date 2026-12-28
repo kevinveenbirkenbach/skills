@@ -13,7 +13,7 @@ from pathlib import Path
 from .errors import ToolError
 from .fields import LINE, decode, expect, visible
 from .openproject import sources
-from .people import AGENT_ROLE, EXTERNAL, OPERATOR_ROLE
+from .people import AGENT_ROLE, EXTERNAL, OPERATOR_ROLE, CredentialState
 from .records import read_json, write_atomic
 from .signed import client_module, signing
 
@@ -455,7 +455,7 @@ class Principals:
             self.dropped(self.principal_desk.drop(item["principal"], item["service"], None), "refused: the credential was replaced before the host client ran it")
             self.change_pending("clears", {"item": clear, "proof": proof}, [])
         self.connects.add({"service": item["service"], "method": "token", "item": item, "proof": proof, "sealed": sealed}, now)
-        self.humans.keep_credential(item["principal"], item["service"], item["url"], "queued", "", now)
+        self.humans.keep_credential(CredentialState(principal=item["principal"], service=item["service"], url=item["url"], state="queued", reason="", ts=now))
         name = self.humans.get(item["principal"])["name"]
         self.log.add({"kind": "approval", "title": f"Credential signed: {name} · {LABELS[item['service']]}", "text": item["url"], "ref": {"principal": item["principal"], "service": item["service"]}})
         return {"principal": item["principal"], "service": item["service"], "status": "queued"}
@@ -489,7 +489,7 @@ class Principals:
         item = self.revoke_change(payload)
         proof = self.operator_proven(payload["proof"], item)
         self.change_pending("clears", {"item": item, "proof": proof}, [])
-        self.humans.keep_credential(item["principal"], item["service"], item["url"], REVOKING, "revoked by the operator; the host client clears it within a minute", time.time())
+        self.humans.keep_credential(CredentialState(principal=item["principal"], service=item["service"], url=item["url"], state=REVOKING, reason="revoked by the operator; the host client clears it within a minute", ts=time.time()))
         self.dropped(self.principal_desk.drop(item["principal"], item["service"], None), "refused: the credential was revoked before the host client ran it")
         name = self.humans.get(item["principal"])["name"]
         self.log.add({"kind": "approval", "title": f"Credential revoked: {name} · {LABELS[item['service']]}", "text": item["url"], "ref": {"principal": item["principal"], "service": item["service"]}})
@@ -673,8 +673,8 @@ class Principals:
             current = self.humans.credential(item["principal"], item["service"])
             if current is not None and current["state"] == REVOKING and current["url"] == item["url"]:
                 cleared = row["outcome"] == "done"
-                self.humans.keep_credential(item["principal"], item["service"], item["url"], REVOKED if cleared else REVOKING,
-                                            "cleared from the Secret Service by the host client" if cleared else f"the host client did not clear it: {detail}", now)
+                self.humans.keep_credential(CredentialState(principal=item["principal"], service=item["service"], url=item["url"], state=REVOKED if cleared else REVOKING,
+                                                            reason="cleared from the Secret Service by the host client" if cleared else f"the host client did not clear it: {detail}", ts=now))
             self.audit.append("principal.credential", "host client", f"credential:{item['principal']}:{item['service']}", {"cleared": row["outcome"] == "done", "reason": detail})
         return len(settled)
 
@@ -717,7 +717,7 @@ class Principals:
             current = self.humans.credential(row.get("principal"), row.get("service")) if isinstance(row.get("principal"), str) and isinstance(row.get("service"), str) else None
             if current is None or current["state"] != "queued" or current["url"] != row.get("url"):
                 continue
-            self.humans.keep_credential(current["principal"], current["service"], current["url"], "stored" if row["stored"] else "failed", row["reason"][:DETAIL_LIMIT], now)
+            self.humans.keep_credential(CredentialState(principal=current["principal"], service=current["service"], url=current["url"], state="stored" if row["stored"] else "failed", reason=row["reason"][:DETAIL_LIMIT], ts=now))
             self.audit.append("principal.credential", "host client", f"credential:{current['principal']}:{current['service']}", {"stored": row["stored"], "reason": row["reason"][:DETAIL_LIMIT]})
             kept += 1
         return {"acts": done, "credentials": kept, "clears": cleared, "revocations": revoked}

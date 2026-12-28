@@ -24,7 +24,7 @@ HEAD = """(async () => {@HELPERS@
   if (!head) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const items = (node) => (getComputedStyle(node).display === "contents" ? [...node.children].flatMap(items) : [node]);
   const shown = [...head.children].flatMap(items).filter((child) => child.getClientRects().length);
   const boxes = shown.map((child) => child.getBoundingClientRect()).sort((a, b) => a.top - b.top);
@@ -50,7 +50,7 @@ HEAD = """(async () => {@HELPERS@
   };
   const protruding = all(".segmented > button", head).filter((node) => node.getClientRects().length && !inside(node)).map((node) => node.getAttribute("aria-label") || text(node));
   head.querySelector(".art-summary").open = true;
-  await sleep(100);
+  await rest();
   return {
     zones: [...head.children].map((node) => node.className), heights: [...new Set(controls.map((node) => Math.round(node.getBoundingClientRect().height)))],
     tally: all(".art-tally dt", head).map(text), more: all(".art-more .task-menu-section h3", head).map(text),
@@ -76,7 +76,7 @@ class TestArtifactsHead(HubCase):
         self.tree_file.write_text(json.dumps(data), encoding="utf-8")
 
     def test_chromium_keeps_the_artifacts_head_on_one_line_from_1024_px_and_moves_delete_blocked_into_a_chip(self):
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "wait": 1500, "probe": HEAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-artifacts-head.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "probe": HEAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-artifacts-head.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-artifacts-head.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

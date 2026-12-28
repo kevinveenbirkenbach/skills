@@ -14,7 +14,7 @@ from pathlib import Path
 
 import hub_e2e_kit as base
 from hub_support import server
-from test_leaf_pages_e2e import IDLE, IDLE_MS, QUIET_FRAMES, TRACK
+from test_leaf_pages_e2e import IDLE
 
 OUT = Path(os.environ.get("E2E_OUT") or Path(tempfile.gettempdir()) / "hub-293-requests")
 OPENS = "/e2e-open/"
@@ -23,7 +23,7 @@ PLANT = "/e2e-planted"
 HOME = "home"
 CONTROL = "control"
 LEAF = "leaf-"
-INIT = "() => {\n  window.setInterval = () => 0;\n  const arm = window.setTimeout;\n  window.setTimeout = (task, ...rest) => (task && task.name === \"fetchMatch\" ? 0 : arm(task, ...rest));\n  (" + TRACK + ")();\n}"
+INIT = "() => {\n  window.setInterval = () => 0;\n  const arm = window.setTimeout;\n  window.setTimeout = (task, ...rest) => (task && task.name === \"fetchMatch\" ? 0 : arm(task, ...rest));\n}"
 OPEN = """(async () => {@HELPERS@@IDLE@
   const edge = (prefix, name) => fetch(`${prefix}${name}`, {cache: "no-store"}).catch(() => null);
   const settled = [await idle()];
@@ -86,11 +86,11 @@ class TestLeafRequests(base.OrchestratorE2ECase):
 
     def test_opening_home_requests_nothing_a_controls_leaf_requests_once_it_opens(self):
         source = OPEN.replace("@HELPERS@", base.HELPERS).replace("@IDLE@", IDLE)
-        marks = {"OPENS": OPENS, "CLOSES": CLOSES, "PLANT": PLANT, "HOME": HOME, "CONTROL": CONTROL, "LEAF": LEAF, "IDLE_MS": str(IDLE_MS), "QUIET": str(QUIET_FRAMES)}
+        marks = {"OPENS": OPENS, "CLOSES": CLOSES, "PLANT": PLANT, "HOME": HOME, "CONTROL": CONTROL, "LEAF": LEAF}
         for mark, value in marks.items():
             source = source.replace(f"@{mark}@", value)
         before = len(self.logged())
-        data = self.drive([{"width": 1366, "height": 768, "url": f"{self.base}?requests#{HOME}", "wait": 1500, "probe": source, "shot": str(OUT / "chromium-requests.png")}], None, init=INIT)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"{self.base}?requests#{HOME}", "probe": source, "shot": str(OUT / "chromium-requests.png")}], None, init=INIT)
         found, stray = windows(self.logged()[before:])
         (OUT / "chromium-requests.json").write_text(json.dumps({**data, "windows": {mark: sorted(paths) for mark, paths in found.items()}, "stray": sorted(stray)}, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

@@ -43,6 +43,7 @@ OPEN = """
   if (!(await until(() => card("q-1") && card("q-3"), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
+  await rest();
 """
 DRAG = """(async () => {@HELPERS@@OPEN@
   const before = order();
@@ -57,12 +58,12 @@ TAIL = """(async () => {@HELPERS@@OPEN@
   card("q-1").click();
   const box = await until(() => document.querySelector("#sheet .queue-tail"), 8000);
   const shown = await until(() => box && box.textContent.includes("token=") && box.textContent, 8000);
-  await sleep(4500);
+  await need("a second read of the tail while the sheet is open", () => tails.length >= 2);
   const open = tails.length;
   const cancel = Boolean(document.querySelector("#sheet .queue-cancel"));
   const badge = text(document.querySelector("#sheet .queue-badge"));
   document.querySelector('#sheet [aria-label="Close"]').click();
-  await sleep(4500);
+  await dwell(4500, "a tail that went on would be read twice more, once every 2 s");
   return {shown, open, closed: tails.length - open, cancel, badge};
 })()"""
 CANCEL = """(async () => {@HELPERS@@OPEN@
@@ -95,7 +96,7 @@ ROW = """(async () => {@HELPERS@@OPEN@
       break;
     }
     beyond.click();
-    await sleep(500);
+    await rest();
   }
   const list = document.querySelector("#main .queue-tab .queue-cards");
   const shown = all(":scope > .queue-card", list);
@@ -114,9 +115,11 @@ CAROUSEL = """(async () => {@HELPERS@@OPEN@
   }
   const list = document.querySelector("#main .queue-tab .queue-cards");
   list.dispatchEvent(new PointerEvent("pointerenter"));
-  const held = list.scrollLeft;
-  await sleep(@HOLD@);
-  const still = list.scrollLeft === held;
+  await rest();
+  const left = () => document.querySelector("#main .queue-tab .queue-cards").scrollLeft;
+  const held = left();
+  await dwell(@HOLD@, "a row nothing holds glides one card on every 3 s");
+  const still = left() === held;
   list.dispatchEvent(new PointerEvent("pointerleave"));
   return {first, picked: checked(), still};
 })()"""
@@ -172,7 +175,7 @@ class TestQueueCards(HubCase):
         self.httpd.hub.queue_order.stale()
 
     def step(self, width: int, height: int, name: str, source: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#rules", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-{width}-queue-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#rules", "probe": source, "shot": str(OUT / f"chromium-{width}-queue-{name}.png")}
 
     def test_a_drop_inside_the_band_signs_one_move_and_the_new_order_shows_after_the_refresh(self):
         def moved() -> None:

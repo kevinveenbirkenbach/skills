@@ -20,7 +20,7 @@ from kvb_orchestrator import batches, skill_scripts
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-093-stale-shots")))
 LONG = "\n".join(f"echo line {number}" for number in range(1, 41))
-UNDO = 4
+UNDO = 8
 FLOW = """(async () => {@HELPERS@
   const posted = [];
   const send = window.fetch.bind(window);
@@ -38,6 +38,7 @@ FLOW = """(async () => {@HELPERS@
   const phase = "@PHASE@";
   if (phase === "stream") {
     await streamShowsAll();
+    await rest();
     const foot = () => document.querySelector("#main details.stale-footer");
     if (!(await until(foot, 8000))) {
       return {error: text(document.getElementById("main")).slice(0, 300)};
@@ -50,7 +51,7 @@ FLOW = """(async () => {@HELPERS@
     const code = body.querySelector(".command code");
     const scrolls = [body.scrollHeight > body.clientHeight + 1, getComputedStyle(body).overflowY];
     body.scrollTop = body.scrollHeight;
-    await sleep(150);
+    await rest();
     const entry = body.closest("li");
     const actions = body.closest(".code-box").querySelector(".code-foot").getBoundingClientRect();
     const long = {scrolls, bottom: body.scrollTop + body.clientHeight >= body.scrollHeight - 1, lines: code.textContent.split("\\n").length, last: code.textContent.endsWith("echo line 40"),
@@ -58,7 +59,7 @@ FLOW = """(async () => {@HELPERS@
     const turn = (label) => document.querySelector(`#main .leaf-pager .leaf-pager-turn[aria-label="${label}"]:not(:disabled)`);
     for (let left = 50; left > 0 && turn("Previous page"); left -= 1) {
       turn("Previous page").click();
-      await sleep(100);
+      await rest();
     }
     const feed = [];
     for (let left = 50; left > 0; left -= 1) {
@@ -67,7 +68,7 @@ FLOW = """(async () => {@HELPERS@
         break;
       }
       turn("Next page").click();
-      await sleep(150);
+      await rest();
     }
     const summary = text(foot().querySelector("summary"));
     const closed = !foot().open;
@@ -99,7 +100,7 @@ FLOW = """(async () => {@HELPERS@
   for (const id of ["open", "expired", "stale", "failed", "all"]) {
     chip(id).click();
     await until(() => chip(id).getAttribute("aria-pressed") === "true", 3000);
-    await sleep(200);
+    await rest();
     lists[id] = all("#main .inbox-list > li").map((li) => li.dataset.ref).sort();
   }
   chip("expired").click();
@@ -111,7 +112,7 @@ FLOW = """(async () => {@HELPERS@
   const toast = await undoToast();
   const gone = Boolean(await until(() => !document.querySelector('#main .inbox-list > li[data-ref="@EXPIRED@"]'), 8000));
   const settled = Boolean(await until(() => !all('#toasts .notice[data-tone="wait"]').length, 20000));
-  await sleep(1500);
+  await rest();
   return {before, lists, label, toast: Boolean(toast), gone, settled, after: counts(), posted, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -140,7 +141,7 @@ class TestStaleRequests(HubCase):
     def step(self, phase: str, width: int, height: int) -> dict:
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@PHASE@", phase).replace("@LONG@", f"ask:{self.long}").replace("@EXPIRED@", f"ask:{self.expired}")
         screen = "stream" if phase == "stream" else "tasks/operator"
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{phase}-{width}#{screen}", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-{width}-{phase}.png")}
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{phase}-{width}#{screen}", "probe": flow, "shot": str(OUT / f"chromium-{width}-{phase}.png")}
 
     def test_chromium_hides_stale_requests_behind_the_footer_and_deletes_them_by_chip_with_undo(self):
         OUT.mkdir(parents=True, exist_ok=True)

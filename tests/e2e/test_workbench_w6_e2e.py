@@ -80,6 +80,7 @@ BUBBLES_ON = """(async () => {@HELPERS@@READ@
     leaving: node.classList.contains("leaving"), read: node.dataset.read === undefined ? null : Number(node.dataset.read), removed: !node.isConnected,
   });
   window.e2eFades = [];
+  window.e2eSpoken = {};
   const watched = new Map();
   const fading = (node) => {
     const css = getComputedStyle(node);
@@ -98,6 +99,9 @@ BUBBLES_ON = """(async () => {@HELPERS@@READ@
       if (record.type === "attributes" && record.target.matches(".speech-bubble.leaving") && !watched.has(record.target)) {
         fading(record.target);
       }
+      if (record.type === "attributes" && record.target.isConnected && record.target.matches('.speech-bubble[data-state="speaking"]:not(.leaving)')) {
+        window.e2eSpoken[record.target.dataset.who] = read(record.target);
+      }
       gone.filter((node) => watched.has(node)).forEach((node) => {
         const fade = watched.get(node);
         fade.removed = Math.round(performance.now() - fade.start);
@@ -110,7 +114,7 @@ BUBBLES_ON = """(async () => {@HELPERS@@READ@
   if (!(await until(() => speaking() && ringed().length, 25000))) {
     return {before, on, error: "no speaker with a waiting agent in the ring", bubbles: live().map(read), ring: ringed(), toasts: all("#toasts .toast").map(text)};
   }
-  await sleep(400);
+  await need("the bubble that is read, beside its agent", () => speaking() && speaking().dataset.anchored === "true" && Number(speaking().dataset.words));
   return {before, on, first: read(speaking()), bubbles: live().length, ring: ringed(), layer: frame()};
 })()"""
 BUBBLES_GROW = """(async () => {@HELPERS@@READ@
@@ -120,8 +124,7 @@ BUBBLES_GROW = """(async () => {@HELPERS@@READ@
   const left = await until(() => mine().find((entry) => entry.leaving), 15000);
   let grown = null;
   if (left) {
-    await Promise.all((speaking() ? speaking().getAnimations() : []).map((animation) => animation.finished.catch(() => null)));
-    grown = read(await until(speaking, 4000));
+    grown = await e2eWaits.until(() => Object.values(window.e2eSpoken || {}).find((seen) => seen.who !== who), 4000);
     await until(() => mine().some((entry) => entry.removed), 4000);
     await until(() => (window.e2eFades || []).some((entry) => entry.who === who && entry.removed !== null && entry.reference !== null), 2000);
   }
@@ -153,7 +156,7 @@ BUBBLES_LONG = """(async () => {@HELPERS@@READ@
   const end = Date.now() + 30000;
   while (node.isConnected && Date.now() < end) {
     samples.push({top: words.scrollTop, client: words.clientHeight, full: words.scrollHeight, count: Number(node.dataset.words), text: text(words)});
-    await sleep(40);
+    await painted(1);
   }
   const total = Math.max(...samples.map((sample) => sample.count));
   const final = samples.filter((sample) => sample.count === total);
@@ -186,12 +189,12 @@ BUBBLES_3D = """(async () => {@HELPERS@@READ@
   const first = await track();
   const camera = scene.cameraPosition();
   scene.cameraPosition({x: camera.z, y: camera.y, z: -camera.x});
-  await sleep(300);
+  await painted(5);
   const later = await track();
   return {canvas, first, later, mode: text(document.querySelector("#main .space-note"))};
 })()"""
 BUBBLES_KEPT = """(async () => {@HELPERS@@READ@@UNLABELLED@
-  await sleep(300);
+  await rest();
   const kept = [toggle.getAttribute("aria-pressed"), layer.hidden, toggle.title, toggle.getAttribute("aria-label")];
   const control = [Boolean(toggle.querySelector('svg.bi use[href="#bi-chat-quote"]')), text(toggle)];
   const head = document.querySelector("header.top");
@@ -261,20 +264,20 @@ class TestWorkbenchBubbles(HubCase):
             cue = f"{CUE}-docs" if SECOND_FROM[width] == "Docs" else CUE
             shot = str(OUT / f"{browser}-{width}-bubbles")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "wait": 1200, "probe": probe(BUBBLES_ON, cue), "shot": f"{shot}-pair.png", "media": media},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#{view}", "probe": probe(BUBBLES_ON, cue), "shot": f"{shot}-pair.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_GROW), "shot": f"{shot}-grown.png", "media": media},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
             ]
             if width == 1366:
                 steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_LONG), "shot": None, "media": media})
             if three and width == 1366:
-                steps.append({"width": width, "height": height, "url": f"{self.base}?3d#agents/3d", "wait": 1500, "probe": probe(BUBBLES_3D), "shot": f"{shot}-3d.png"})
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#{view}", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": f"{shot}-off.png", "media": media})
+                steps.append({"width": width, "height": height, "url": f"{self.base}?3d#agents/3d", "probe": probe(BUBBLES_3D), "shot": f"{shot}-3d.png"})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#{view}", "probe": probe(BUBBLES_KEPT), "shot": f"{shot}-off.png", "media": media})
             if width == 1366:
                 steps += [
-                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "wait": 1200, "probe": probe(BUBBLES_ON), "shot": f"{shot}-stream.png", "media": media},
+                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream#stream", "probe": probe(BUBBLES_ON), "shot": f"{shot}-stream.png", "media": media},
                     {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BUBBLES_DONE), "shot": None, "media": media},
-                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream-reloaded#stream", "wait": 1200, "probe": probe(BUBBLES_KEPT), "shot": None, "media": media},
+                    {"width": width, "height": height, "url": f"{self.base}?{width}-stream-reloaded#stream", "probe": probe(BUBBLES_KEPT), "shot": None, "media": media},
                 ]
         return steps
 

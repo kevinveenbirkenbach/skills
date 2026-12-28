@@ -66,10 +66,11 @@ PICK = """(async () => {@HELPERS@
   select().value = "performance";
   select().dispatchEvent(new Event("change", {bubbles: true}));
   await until(() => front() && command().endsWith("epp=performance"), 4000);
+  await rest();
   const after = {chosen: select().value, command: command()};
   const hold = document.querySelector("#main .match-actions .match-accept");
   hold.dispatchEvent(new PointerEvent("pointerdown", {button: 0, bubbles: true}));
-  await sleep(1400);
+  await dwell(1400, "Accept of a sudo card wants the button held for 1 s");
   hold.dispatchEvent(new PointerEvent("pointerup", {button: 0, bubbles: true}));
   const token = await until(() => document.querySelector("#main .match-deck-key"), 6000);
   if (token) {
@@ -82,7 +83,7 @@ PICK = """(async () => {@HELPERS@
   const shown = new Set(all("#toasts .toast"));
   release.click();
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith("Release")), 20000);
-  await sleep(500);
+  await rest();
   return {options, before, after, toast, signs: signs.length, posted, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -116,7 +117,7 @@ class TestOperatorScripts(HubCase):
         self.assertEqual((card["blocked"], card["script"], card["params"], card["command"]), ("", "set_epp", {"epp": "power"}, COMMAND))
         inbox = {item["id"]: item for item in self.snapshot()["inbox"]}
         self.assertTrue(inbox[INSTALLED]["runnable"])
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-scripts#tasks/match", "wait": 1500, "probe": MATCH.replace("@HELPERS@", base.HELPERS).replace("@TASK@", INSTALLED),
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-scripts#tasks/match", "probe": MATCH.replace("@HELPERS@", base.HELPERS).replace("@TASK@", INSTALLED),
                   "shot": str(OUT / f"chromium-{width}-scripts.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-scripts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -134,7 +135,7 @@ class TestOperatorScripts(HubCase):
         self.scripts.run = Scripts(REPO_ROOT / "skills", self.council, home).run
         enum = next(entry for entry in MANIFEST["scripts"] if entry["name"] == "set_epp")["params"]["properties"]["epp"]["enum"]
         picked = f"sudo -n {FOLDER}/kvb-opscript set_epp {SHA} epp=performance"
-        step = {"width": 1366, "height": 900, "url": f"{self.page_url}?pick#tasks/match", "wait": 1500, "probe": PICK.replace("@HELPERS@", base.HELPERS).replace("@TASK@", INSTALLED), "shot": str(OUT / "chromium-1366-pick.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.page_url}?pick#tasks/match", "probe": PICK.replace("@HELPERS@", base.HELPERS).replace("@TASK@", INSTALLED), "shot": str(OUT / "chromium-1366-pick.png")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator())
             self.settle(lambda: any(job["task"] == INSTALLED for job in self.runner_jobs()))

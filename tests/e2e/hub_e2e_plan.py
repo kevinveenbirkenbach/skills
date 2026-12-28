@@ -14,7 +14,7 @@ PLAN_HELPERS = """
   const choose = async (select, value) => {
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
-    await sleep(300);
+    await rest();
   };
   const fresh = async (shown, prefix) => until(() => all("#toasts .toast").filter((box) => !shown.has(box)).map(text).find((entry) => entry.startsWith(prefix)), 20000);
   const viewPane = () => openTaskMenu("task-filter", "view");
@@ -77,6 +77,7 @@ REQUEST = """(async () => {@HELPERS@@PLAN_HELPERS@
   const series = all("#main svg.burn path.burn-line").map((path) => [path.dataset.series, Number(path.dataset.last)]);
   const shown = new Set(all("#toasts .toast"));
   await openTaskMenu("task-actions");
+  await rest();
   document.getElementById("request-estimates").click();
   const toast = await fresh(shown, "Request estimates");
   return {modes: mode, series, toast, ...fits()};
@@ -109,16 +110,17 @@ BULK = """(async () => {@HELPERS@@PLAN_HELPERS@
   await choose(sort(), "status");
   found.status = await rows();
   direction().click();
-  await sleep(300);
+  await rest();
   found.statusDown = [await rows(), name(direction())];
   direction().click();
-  await sleep(300);
+  await rest();
   await choose(sort(), "prio");
   found.picks = await pagedAll(() => all("#main .task-row input.task-pick").map((box) => box.closest(".task-row").dataset.task));
   for (const task of ["work/next", "work/child"]) {
     (await untilPaged(() => all("#main .task-row").find((row) => row.dataset.task === task), 8000)).querySelector("input.task-pick").click();
   }
   await openTaskMenu("task-actions");
+  await rest();
   const button = document.getElementById("bulk-value");
   found.armed = [button.disabled, text(button.querySelector(".count"))];
   await choose(document.querySelector('#task-actions select[aria-label="Business value of the selection"]'), "@VALUE@");
@@ -153,7 +155,7 @@ ETA_LIST = """(async () => {@HELPERS@@PLAN_HELPERS@
     const before = JSON.stringify(shown());
     all('#task-filter [aria-label="Estimation"] button').find((button) => button.dataset.estimation === mode).click();
     await until(() => JSON.stringify(shown()) !== before, 8000);
-    await sleep(300);
+    await rest();
     return read();
   };
   await viewPane();
@@ -187,8 +189,8 @@ TREND_SET = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
   }
   const before = trendOf();
   const shown = new Set(all("#toasts .toast"));
-  await choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "@MODE@");
-  const toasts = [await fresh(shown, "Trend: ")];
+  const [chosen] = await Promise.all([fresh(shown, "Trend: "), choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "@MODE@")]);
+  const toasts = [chosen];
   if ("@MODE@" === "velocity") {
     const days = document.querySelector('#task-filter input[aria-label="Velocity days"]');
     const again = new Set(all("#toasts .toast"));
@@ -196,14 +198,14 @@ TREND_SET = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
     days.dispatchEvent(new Event("change", {bubbles: true}));
     toasts.push(await fresh(again, "Trend: velocity over @DAYS@ days"));
   }
-  await sleep(400);
+  await rest();
   return {before, after: trendOf(), toasts, ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS).replace("@TREND_READ@", TREND_READ)
 TREND_RELOADED = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
   if (!(await chart())) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   return {...trendOf(), ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS).replace("@TREND_READ@", TREND_READ)
 STEP_TIPS = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
@@ -215,9 +217,8 @@ STEP_TIPS = """(async () => {@HELPERS@@PLAN_HELPERS@@TREND_READ@
     series: all(`#main svg.burn circle.burn-point[data-step="${circle.dataset.step}"]`).map((mark) => mark.dataset.series),
   }));
   const shown = new Set(all("#toasts .toast"));
-  await choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "off");
-  const reset = await fresh(shown, "Trend: off");
-  await sleep(300);
+  const [reset] = await Promise.all([fresh(shown, "Trend: off"), choose(document.querySelector('#task-filter select[aria-label="Trend"]'), "off")]);
+  await rest();
   return {steps, reset, note: Boolean(document.querySelector("#main .burn-forecast")), lines: all("#main svg.burn path.burn-trend").length, ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS).replace("@TREND_READ@", TREND_READ)
 TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
@@ -244,7 +245,7 @@ TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
   const layout = async (mode, word) => {
     all('#page-tools [aria-label="Layout"] button').find((button) => button.dataset.layout === mode).click();
     await until(() => note().endsWith(word), 8000);
-    await sleep(400);
+    await rest();
     return look();
   };
   const css = getComputedStyle(document.documentElement);
@@ -254,24 +255,23 @@ TASKS_3D = """(async () => {@HELPERS@@PLAN_HELPERS@
   const field = document.querySelector('#page-tools input[aria-label="Find a node"]');
   field.value = "work/t5";
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
-  const chip = all("#page-tools .hits .chip").find((node) => node.dataset.hit === "work/t5");
+  const chip = await e2eWaits.until(() => all("#page-tools .hits .chip").find((node) => node.dataset.hit === "work/t5"), 8000);
   if (!chip) {
     return {error: "no search hit", force, time};
   }
   chip.click();
-  await sleep(600);
   const dialog = document.getElementById("popup");
+  await rest();
+  await e2eWaits.until(() => dialog.open && dialog.querySelector(".leader line").getAttribute("display") !== "none", 8000);
   const eta = dialog.querySelector(".task-eta");
   const popup = {
     open: dialog.open, title: text(dialog.querySelector(".popup-box .panel-title")), id: text(dialog.querySelector(".popup-head .task-id")), picked: document.querySelector("#main .graph3d").dataset.picked || null,
     eta: eta ? eta.dataset.eta : null, open_button: name(dialog.querySelector(".popup-body .actions button")), line: dialog.querySelector(".leader line").getAttribute("display") !== "none",
   };
   (document.activeElement || document.body).dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   popup.closed = [dialog.open, document.querySelector("#main .graph3d").dataset.picked || null];
   const back = await layout("none", "Force");
-  await sleep(1200);
   return {palette, force, time, popup, back: back.note, ...fits()};
 })()""".replace("@HELPERS@", HELPERS).replace("@PLAN_HELPERS@", PLAN_HELPERS)
 PLAN_VALUES = {1920: "13", 1366: "21", 390: "34"}

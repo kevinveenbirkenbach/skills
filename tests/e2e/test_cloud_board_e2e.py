@@ -33,7 +33,7 @@ SHOWN = """
   if (!board) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
 """
 LOOK = """(async () => {@HELPERS@@DESIGN@@SHOWN@
   const shown = (node) => node.checkVisibility();
@@ -129,7 +129,7 @@ FIND = """(async () => {@HELPERS@@SHOWN@
 SWITCH = """(async () => {@HELPERS@@SHOWN@
   const button = all("button", board).find((node) => name(node) === "Cloud agents in every view");
   const read = () => [button.getAttribute("aria-pressed"), all("#main svg .node.k-cloud").length];
-  await sleep(1500);
+  await rest();
   const before = read();
   button.click();
   return {before, after: read()};
@@ -147,7 +147,7 @@ READ = """(async () => {@HELPERS@@SHOWN@
   const next = async (count) => {
     window.dispatchEvent(new Event("focus"));
     await until(() => asked === count, 5000);
-    await sleep(800);
+    await rest();
     return [asked, all(".cloud-lane", board).length];
   };
   const came = [asked, all(".cloud-lane", board).length];
@@ -256,7 +256,7 @@ class TestCloudBoard(base.OrchestratorE2ECase):
         return data["results"]
 
     def look(self, width: int, height: int, name: str, media: list[dict]) -> dict:
-        return {"width": width, "height": height, "url": f"{self.base}?{name}-{width}#agents/orbit", "wait": 1500, "probe": probe(LOOK), "shot": str(OUT / f"chromium-{width}-{name}.png"), "media": media}
+        return {"width": width, "height": height, "url": f"{self.base}?{name}-{width}#agents/orbit", "probe": probe(LOOK), "shot": str(OUT / f"chromium-{width}-{name}.png"), "media": media}
 
     def fits(self, found: dict) -> None:
         self.assertNotIn("error", found, found)
@@ -311,10 +311,10 @@ class TestCloudBoard(base.OrchestratorE2ECase):
                     self.assertEqual(found["findings"], [f'worded-button: li button.linkish "{owner}"' for owner in ("Skills", "Stage")])
 
     def test_chromium_keyboard_folds_the_board_for_good_and_opens_a_lane_without_losing_the_focus(self):
-        here = {"width": 1366, "height": 768, "wait": 300, "shot": None}
+        here = {"width": 1366, "height": 768, "shot": None}
         take, read, past_orders = (probe(FOCUS).replace("@TAKE@", value) for value in ("head", "null", LAST_ORDER))
         started, folded, again, _, inside, opened, asked = self.driven([
-            {**here, "url": f"{self.base}?keys#agents/orbit", "wait": 1500, "probe": take}, {**here, "keys": ["Enter"], "probe": read}, {**here, "url": f"{self.base}?again#agents/orbit", "wait": 1500, "probe": take},
+            {**here, "url": f"{self.base}?keys#agents/orbit", "probe": take}, {**here, "keys": ["Enter"], "probe": read}, {**here, "url": f"{self.base}?again#agents/orbit", "probe": take},
             {**here, "keys": ["Enter"], "probe": past_orders}, {**here, "keys": ["Tab", "Tab"], "probe": read}, {**here, "keys": ["Enter"], "probe": read, "shot": str(OUT / "chromium-1366-opened.png")}, {**here, "keys": ["Tab"] * 5, "probe": read},
         ], "keys")
         self.assertEqual([(one["open"], one["tree"]) for one in (started, folded, again, inside)], [("true", True), ("false", False), ("false", False), ("true", True)])
@@ -328,12 +328,12 @@ class TestCloudBoard(base.OrchestratorE2ECase):
         folder = self.projects / "-repo" / "s1" / "subagents"
         for number, suffix in itertools.product(range(40), ("meta.json", "jsonl")):
             shutil.copy(folder / f"agent-def.{suffix}", folder / f"agent-more{number}.{suffix}")
-        here = {"width": 1366, "height": 768, "wait": 300, "shot": None}
+        here = {"width": 1366, "height": 768, "shot": None}
         take, read = (probe(FOCUS).replace("@TAKE@", value) for value in ("head", "null"))
         for view in ("hierarchy", "tree"):
             with self.subTest(view=view):
                 look = {**self.look(1366, 768, view, []), "url": f"{self.base}?{view}#agents/{view}"}
-                opened, _, _, folded = self.driven([look, {**here, "probe": take}, {**here, "keys": ["Enter"], "probe": read}, {**here, "wait": 1500, "probe": look["probe"]}], view)
+                opened, _, _, folded = self.driven([look, {**here, "probe": take}, {**here, "keys": ["Enter"], "probe": read}, {**here, "probe": look["probe"]}], view)
                 self.assertNotIn("error", opened, opened)
                 self.assertEqual([(one["tall"], one["wide"]) for one in (opened, folded)], [(False, False)] * 2)
                 self.assertGreater(folded["stage"], opened["stage"])
@@ -357,8 +357,8 @@ class TestCloudBoard(base.OrchestratorE2ECase):
         self.assertEqual(found, {"clouds": len(lanes()), "label": "stage-login · Cloud agent of Stage, needs you", "at": "stage-login, details", "expanded": "true"})
 
     def test_chromium_enter_on_a_cloud_agent_in_a_view_unfolds_the_board_on_its_lane(self):
-        here = {"width": 1366, "height": 768, "wait": 300, "shot": None}
-        mark, opened = self.driven([{**here, "url": f"{self.base}?pick#agents/orbit", "wait": 1500, "probe": probe(PICK)}, {**here, "keys": ["Enter"], "probe": probe(FOCUS).replace("@TAKE@", "null")}], "pick")
+        here = {"width": 1366, "height": 768, "shot": None}
+        mark, opened = self.driven([{**here, "url": f"{self.base}?pick#agents/orbit", "probe": probe(PICK)}, {**here, "keys": ["Enter"], "probe": probe(FOCUS).replace("@TAKE@", "null")}], "pick")
         self.assertEqual(mark, {"at": "stage-login, Cloud agent of Stage, needs you", "tree": False})
         self.assertEqual((opened["open"], opened["tree"], opened["at"], opened["expanded"]), ("true", True, "stage-login, details", "true"))
 
@@ -413,7 +413,7 @@ class TestCloudAnswer(HubCase):
         self.write_council({accounts.SESSION_ACCOUNTS: json.dumps({"session": "s1", "email": "one@example.org"}) + "\n"})
         write_list(self.kept, [listed("stage-login", state="needs you", questions=[asks(QUESTION)])], 180, "")
         (card,) = [item for item in self.snapshot()["inbox"] if item["kind"] == "decision"]
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?answer#agents/orbit", "wait": 1500, "probe": probe(ANSWER).replace("@ID@", card["id"]), "shot": str(OUT / "chromium-1366-answer.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?answer#agents/orbit", "probe": probe(ANSWER).replace("@ID@", card["id"]), "shot": str(OUT / "chromium-1366-answer.png")}
         with unittest.mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator())
             self.settle(lambda: any(job.get("kind") == CLOUD_JOB for job in self.httpd.hub.jobs.listed()))

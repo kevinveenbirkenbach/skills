@@ -25,6 +25,7 @@ DATA = """(async () => {@HELPERS@
   const names = await pagedAll(() => all("#main .data-store").map((node) => node.dataset.store));
   const stores = all("#main .data-store");
   stores.find((node) => node.dataset.store === "audit").click();
+  await rest();
   const row = await until(() => document.querySelector("#main .data-row"), 5000);
   if (!row) {
     return {error: "no audit row"};
@@ -114,6 +115,7 @@ SURFACES = """(async () => {@HELPERS@
   }
   (await until(() => document.getElementById("tab-data"), 10000)).click();
   (await until(() => all("#main .data-store").find((node) => node.dataset.store === "audit"), 10000)).click();
+  await rest();
   (await until(() => document.querySelector("#main .data-row"), 5000)).click();
   await until(() => document.querySelector("#main .data-drawer:not([hidden])"), 5000);
   const menu = document.querySelector("#page-tools details.data-filter-menu");
@@ -149,8 +151,8 @@ class TestDataTab(base.OrchestratorE2ECase):
     def test_chromium_the_data_tab_opens_a_store_folds_columns_opens_a_row_drawer_and_never_shows_null_and_stream_has_three_sub_tabs(self):
         steps = []
         for width, height in ((1366, 768), (390, 844)):
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?d{width}#home", "wait": 1500, "probe": DATA.replace("@HELPERS@", base.HELPERS), "shot": self.shot(f"chromium-{width}-data-tab")})
-        steps.append({"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?s#stream/audit", "wait": 1500, "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-stream-sub-tabs")})
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?d{width}#home", "probe": DATA.replace("@HELPERS@", base.HELPERS), "shot": self.shot(f"chromium-{width}-data-tab")})
+        steps.append({"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?s#stream/audit", "probe": STREAM.replace("@HELPERS@", base.HELPERS), "shot": self.shot("chromium-stream-sub-tabs")})
         data = self.drive(steps, None)
         (base.OUT / "chromium-data-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         *tabs, stream = data["results"]
@@ -186,7 +188,7 @@ class TestDataTab(base.OrchestratorE2ECase):
         self.assertFalse(stream["nulls"], stream)
 
     def test_chromium_the_data_surfaces_are_solid_in_the_panel_colour_and_links_take_the_accent_in_both_modes(self):
-        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{mode}#home", "wait": 1500, "probe": SURFACES.replace("@HELPERS@", base.HELPERS).replace("@MODE@", mode), "shot": self.shot(f"chromium-data-surfaces-{mode}")} for mode in ("light", "dark")]
+        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{mode}#home", "probe": SURFACES.replace("@HELPERS@", base.HELPERS).replace("@MODE@", mode), "shot": self.shot(f"chromium-data-surfaces-{mode}")} for mode in ("light", "dark")]
         for mode, found in zip(("light", "dark"), self.drive(steps, None)["results"]):
             with self.subTest(mode=mode):
                 self.assertNotIn("error", found, found)

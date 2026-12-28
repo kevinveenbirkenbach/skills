@@ -125,7 +125,7 @@ class TestBulkAccept(unittest.TestCase):
         commit = git(repo, "rev-parse", "main").strip()
         self.assertTrue(done.startswith(f"committed {commit}"), done)
         self.assertEqual(committing.recorded_commits(self.ledger)[commit]["tree"], card["tree"])
-        pushing.push(repo, commit, card["tree"], str(target), "main", card["parent"], False, ("file",), config, self.ledger)
+        pushing.push(pushing.Push(repo, commit, card["tree"], str(target), "main", card["parent"], False, ("file",), config, self.ledger))
         self.assertEqual(git(target, "rev-parse", "main").strip(), commit)
 
 

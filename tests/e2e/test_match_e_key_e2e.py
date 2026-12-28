@@ -27,7 +27,7 @@ FLOW = """(async () => {@HELPERS@@HOME_KIT@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const stack = () => document.querySelector("#main .match-stack");
   const key = (word) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: word, bubbles: true, cancelable: true}));
   const words = () => (card() && card().querySelector(".match-page-words") ? text(card().querySelector(".match-page-words")) : null);
@@ -35,7 +35,7 @@ FLOW = """(async () => {@HELPERS@@HOME_KIT@
   const mode = () => ({focus: stack().dataset.focus, front: card() ? card().dataset.card : null, words: words()});
   const stroke = async (word) => {
     key(word);
-    await sleep(350);
+    await rest();
     return mode();
   };
   document.activeElement.blur();
@@ -147,7 +147,7 @@ class TestMatchEKey(HubCase):
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@HOME_KIT@", dash.HOME)
         for width, height in ((1366, 768), (390, 844)):
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?ekey{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-e-key-{width}.png")}
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?ekey{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-e-key-{width}.png")}
                 data = self.drive([step], None)
                 (OUT / f"chromium-e-key-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

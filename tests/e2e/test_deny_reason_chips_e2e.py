@@ -108,8 +108,8 @@ class TestReasonChips(HubCase):
         ref = f"ask:{self.ask}"
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "wait": 1200, "probe": probe(INBOX, ref), "shot": str(OUT / f"chromium-{width}-inbox.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "wait": 1200, "probe": probe(MATCH, ref), "shot": str(OUT / f"chromium-{width}-match.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "probe": probe(INBOX, ref), "shot": str(OUT / f"chromium-{width}-inbox.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-match#tasks/match", "probe": probe(MATCH, ref), "shot": str(OUT / f"chromium-{width}-match.png")})
         return steps
 
     def test_chromium_offers_the_last_reasons_in_every_deny_sheet_and_the_reject_cloud_at_three_widths(self):

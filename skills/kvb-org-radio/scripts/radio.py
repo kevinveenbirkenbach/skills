@@ -12,7 +12,7 @@ Environment:
         ~/.claude/agents-council/config.json unless set.
     CLAUDE_CODE_SESSION_ID: the calling session; hooks read the payload's
         session_id first, other runtimes pass --session.
-    PATH: filtered to the directories the kvb-org-organize hookpath.py
+    PATH: filtered to the directories the kvb-org-organize parts/hookpath.py
         trusts before the notify argv runs.
 
 Args:
@@ -962,7 +962,7 @@ def cmd_feedback_send(args: argparse.Namespace) -> int:
 
 
 def guarded(args: argparse.Namespace) -> int:
-    os.environ["PATH"] = organize("hookpath").trusted(os.environ.get("PATH", ""))
+    os.environ["PATH"] = organize("parts/hookpath").trusted(os.environ.get("PATH", ""))
     refused = organize("councilroot").guard(ROOT, hook=args.command in HOOKS)
     if refused is not None:
         return refused

@@ -43,16 +43,16 @@ flowchart TD
 - [ ] A row whose newest line is `KVB-WAITS` and the address of a run shows the number of green, running and red jobs of that run.
 - [ ] The same line with the address of a pull request shows the numbers of the checks on its newest commit.
 - [ ] The numbers link to the run or the pull request in a new tab.
-- [ ] Next to the numbers stands how old they are; when GitHub gave no answer, the old numbers stay and their age grows.
-- [ ] Two open browsers cause no more requests to GitHub than one.
-- [ ] A line without an address, or with one that is not on github.com, shows its words without a link.
-- [ ] The words of the row are shown as text: markup in them has no effect.
-- [ ] A repeated waiting line keeps the numbers; after the first other line of the row they are gone.
+- [x] Next to the numbers stands how old they are; when GitHub gave no answer, the old numbers stay and their age grows.
+- [x] Two open browsers cause no more requests to GitHub than one.
+- [x] A line without an address, or with one that is not on github.com, shows its words without a link.
+- [x] The words of the row are shown as text: markup in them has no effect.
+- [x] A repeated waiting line keeps the numbers; after the first other line of the row they are gone.
 
 ### Tests
 
 - Unit:
-  - [ ] which addresses count, the numbers from a stored answer of GitHub, the age.
+  - [x] which addresses count, the numbers from a stored answer of GitHub, the age: `tests/test_hub_queue_awaits.py`, `tests/test_hub_queue_waits.py`.
 - Integration:
   - [ ] a real row in the runner that waits, then goes on; a sync without an answer in between.
 - E2E:

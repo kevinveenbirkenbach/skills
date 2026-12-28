@@ -22,7 +22,7 @@ PROBE = """(async () => {@HELPERS@
   if (!ready) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const restored = {badge: text(panelOf().querySelector(".funnel-count")), stored: JSON.parse(localStorage.getItem("artifacts-filter"))};
   const showType = async (kind) => {
     document.querySelector(`#page-tools .art-kinds button[data-kind="${kind}"]`).click();
@@ -45,7 +45,7 @@ PROBE = """(async () => {@HELPERS@
     const box = panel.querySelector(`.funnel-pane[data-cat="here:${cat}"] ${selector}`);
     if (box && !box.checked) {
       box.click();
-      await sleep(400);
+      await rest();
     }
     return box ? box.dataset.pick : "";
   };
@@ -78,17 +78,17 @@ PROBE = """(async () => {@HELPERS@
   const search = document.querySelector("#page-tools .art-head input[type=search]");
   search.value = "no-such-branch-anywhere";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(300);
+  await rest();
   const searched = rows("ref").length;
   search.value = "";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(300);
+  await rest();
   const stored = JSON.parse(localStorage.getItem("artifacts-filter"));
   let cleared = null;
   if (Object.keys(restored.stored || {}).length) {
     panel = await openPanel();
     panel.querySelector(".funnel-reset").click();
-    await sleep(400);
+    await rest();
     cleared = {badge: text(panel.querySelector(".funnel-count")), stored: JSON.parse(localStorage.getItem("artifacts-filter")), rows: rows("ref").length, all: branches.length};
   }
   return {restored, cleared, dirty, worker, worktrees, branches: branchesFound, searched, stored,
@@ -111,7 +111,7 @@ class TestArtifactsFilter(HubCase):
 
     def test_chromium_holds_the_filter_across_types_with_matching_counts_at_1366_and_390(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-artifacts-filter.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "probe": probe, "shot": str(OUT / f"chromium-{width}-artifacts-filter.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-artifacts-filter.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

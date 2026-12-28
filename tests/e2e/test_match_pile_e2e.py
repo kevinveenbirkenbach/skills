@@ -34,7 +34,7 @@ DECK = """
   const press = (name) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
   const keys = async () => {
     await pick("@COMMIT@");
-    await sleep(300);
+    await rest();
     const id = card().dataset.card;
     press("d");
     const accept = Boolean(await until(() => card() && card().dataset.focus === "true", 3000));
@@ -47,7 +47,7 @@ DECK = """
       shut.click();
     }
     const closed = Boolean(await until(() => !document.querySelector(".match-feedback-reject"), 2000));
-    await sleep(200);
+    await rest();
     return {accept, reject: sheet && closed, kept: card().dataset.card === id, later: await later()};
   };
   const flip = async (wide) => {
@@ -57,7 +57,7 @@ DECK = """
       widen().click();
       await until(() => widen() && widen().dataset.mode !== before, 4000);
     }
-    await sleep(200);
+    await rest();
   };
   const drag = (moves) => {
     const head = card().querySelector(".match-head");
@@ -76,11 +76,11 @@ DECK = """
     const id = card().dataset.card;
     const share = card().getBoundingClientRect().width * 0.3;
     const leans = drag([[share, 0], [-share, 0], [0, -90], [0, 0]]);
-    await sleep(300);
+    await rest();
     const stayed = card().dataset.card === id;
     drag([[0, -100], [0, -200]]);
     const moved = Boolean(await until(() => card() && card().dataset.card !== id, 4000));
-    await sleep(300);
+    await rest();
     return {leans, stayed, moved};
   };
 """
@@ -89,7 +89,7 @@ WIDE = """(async () => {@HELPERS@@CARD@@DECK@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   if (document.querySelector("#main .match-stack").dataset.wide === "true") {
     await flip(false);
   }
@@ -107,7 +107,7 @@ KEPT = """(async () => {@HELPERS@@CARD@@DECK@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const kept = {wide: document.querySelector("#main .match-stack").dataset.wide, width: width(), area: Math.round(area())};
   await flip(false);
   const narrow = {width: width(), label: widen().getAttribute("aria-label"), swipes: await swipes(), keys: await keys()};
@@ -119,7 +119,7 @@ PILE = """(async () => {@HELPERS@@CARD@@DECK@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const open = () => Number((text(document.querySelector("#page-tools .task-toolbar .muted")) || "").split(" ")[0]);
   const pile = () => {
     const front = card();
@@ -142,7 +142,7 @@ PILE = """(async () => {@HELPERS@@CARD@@DECK@
     }
     confirm.click();
     if (await until(() => open() === count - 1 && card(), 4000)) {
-      await sleep(500);
+      await rest();
       seen.push(pile());
     }
   }
@@ -174,10 +174,10 @@ class TestMatchPile(HubCase):
         for width, height in base.WIDTHS:
             at = {"width": width, "height": height}
             shot = OUT / f"chromium-{width}"
-            steps.append({**at, "url": f"{self.base}?{width}-wide#tasks/match", "wait": 1500, "probe": probe(WIDE, f"review:{self.commit}"), "shot": f"{shot}-match-wide.png"})
+            steps.append({**at, "url": f"{self.base}?{width}-wide#tasks/match", "probe": probe(WIDE, f"review:{self.commit}"), "shot": f"{shot}-match-wide.png"})
             if width > 640:
-                steps.append({**at, "url": f"{self.base}?{width}-kept#tasks/match", "wait": 1500, "probe": probe(KEPT, f"review:{self.commit}"), "shot": f"{shot}-match-narrow.png"})
-            steps.append({**at, "url": f"{self.base}?{width}-pile#tasks/match", "wait": 1500, "probe": probe(PILE), "shot": f"{shot}-match-pile.png"})
+                steps.append({**at, "url": f"{self.base}?{width}-kept#tasks/match", "probe": probe(KEPT, f"review:{self.commit}"), "shot": f"{shot}-match-narrow.png"})
+            steps.append({**at, "url": f"{self.base}?{width}-pile#tasks/match", "probe": probe(PILE), "shot": f"{shot}-match-pile.png"})
         return steps
 
     def test_chromium_widens_a_match_card_keeps_the_choice_and_piles_the_waiting_cards_behind_it(self):

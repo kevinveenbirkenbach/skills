@@ -212,6 +212,9 @@
 .queue-next-mark { display: inline-flex; flex: none; color: var(--muted); }
 .queue-tail { max-height: 18rem; margin: 0; padding: 6px 8px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius); font-size: var(--fs-2xs, 0.8em); white-space: pre-wrap; overflow-wrap: anywhere; }
 .queue-tail-status { margin: 0; }
+.queue-card-line .queue-reason:has(.queue-awaited) { white-space: normal; }
+.queue-awaited-age { font-size: inherit; }
+.queue-awaited-clock { font-size: 0.85em; }
 .queue-cancel > summary { display: inline-flex; list-style: none; cursor: pointer; }
 .queue-cancel-form { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .queue-cancel-form .field { flex: 1 1 14rem; min-width: 0; }

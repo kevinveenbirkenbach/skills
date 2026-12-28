@@ -49,12 +49,11 @@ ORDER = """(async () => {@HELPERS@
     before: avatar().dataset.priority,
   };
   avatar().click();
-  await sleep(300);
   avatar().click();
   found.pending = avatar().dataset.priority;
   found.signedEarly = signs.length;
   await until(() => signs.length, 8000);
-  await sleep(2500);
+  await rest();
   found.signs = signs;
   const orders = [];
   const board = window.fetch.bind(window);
@@ -67,7 +66,7 @@ ORDER = """(async () => {@HELPERS@
   found.first = all("#agent-order .order-list li").map((row) => row.dataset.name);
   all("#agent-order .order-list li")[1].querySelector('[data-focus^="name:"]').focus();
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}));
-  await sleep(250);
+  await rest();
   found.actionsMoved = all('#agent-order [data-focus^="order:"]').map((node) => node.dataset.focus);
   found.movedRows = all("#agent-order .order-list li[data-moved]").map((row) => row.dataset.name);
   found.unsaved = document.querySelector("#agent-order .order-list").hasAttribute("data-unsaved");
@@ -75,15 +74,15 @@ ORDER = """(async () => {@HELPERS@
   window.__echoJoins = true;
   window.dispatchEvent(new Event("focus"));
   await until(() => window.__echoJoined, 4000);
-  await sleep(100);
+  await rest();
   found.joinedLoad = Boolean(window.__echoJoined);
   found.joined = all("#agent-order .order-list li").map((row) => row.dataset.name);
-  await sleep(4000);
+  await dwell(4000, "an unsaved order goes out only with its button, however long it waits");
   found.ordersWaiting = orders.length;
   document.querySelector('#agent-order [data-focus="order:save"]').click();
   await until(() => orders.length, 8000);
   await until(() => !document.querySelector('#agent-order [data-focus="order:save"]'), 8000);
-  await sleep(500);
+  await rest();
   found.orders = orders;
   found.actionsSaved = all('#agent-order [data-focus^="order:"]').map((node) => node.dataset.focus);
   found.movedSaved = all("#agent-order .order-list li[data-moved]").length;
@@ -107,21 +106,21 @@ UNSAVED = """(async () => {@HELPERS@
   const move = async () => {
     all("#agent-order .order-list li")[1].querySelector('[data-focus^="name:"]').focus();
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}));
-    await sleep(250);
+    await rest();
     return names();
   };
   const found = {signed: names()};
   found.moved = await move();
   document.querySelector('#agent-order [data-focus="order:reset"]').click();
-  await sleep(250);
+  await rest();
   found.reset = {rows: names(), save: Boolean(document.querySelector('#agent-order [data-focus="order:save"]'))};
   found.movedAgain = await move();
   location.hash = "#tasks";
   await until(() => !document.getElementById("agent-order"), 8000);
-  await sleep(500);
+  await rest();
   location.hash = "#agents/hierarchy";
   await until(listed, 8000);
-  await sleep(500);
+  await rest();
   found.back = {rows: names(), save: Boolean(document.querySelector('#agent-order [data-focus="order:save"]')), moved: all("#agent-order .order-list li[data-moved]").length};
   found.movedLast = await move();
   found.orders = orders;
@@ -132,7 +131,7 @@ RELOADED = """(async () => {@HELPERS@
   if (!(await until(listed, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(500);
+  await rest();
   return {rows: all("#agent-order .order-list li").map((row) => row.dataset.name), save: Boolean(document.querySelector('#agent-order [data-focus="order:save"]')), moved: all("#agent-order .order-list li[data-moved]").length};
 })()"""
 JOINS = """() => {
@@ -166,7 +165,7 @@ RIGHT_CLICK = """(async () => {@HELPERS@
   item.click();
   const early = signs.length;
   await until(() => signs.length, 8000);
-  await sleep(2500);
+  await dwell(2500, "a second signature would come within 1.5 s of the last step");
   return {early, signs};
 })()"""
 RINGS = """(async () => {@HELPERS@
@@ -175,6 +174,7 @@ RINGS = """(async () => {@HELPERS@
     .filter(Boolean).map((face) => face.dataset.face));
   const mine = (box) => [...keys()].some((key) => box.querySelector(`[data-face="${CSS.escape(key)}"]`));
   const ringed = await until(() => all('#main .avatar-rings[data-priority="flexible"]').find(mine), 15000);
+  await rest();
   const boxes = all('#main .avatar-rings').filter(mine);
   return {
     count: boxes.length,
@@ -207,8 +207,8 @@ class TestAgentPriorityCycle(HubCase):
         register.write_text(json.dumps({**tasks, "work/echo": {"title": "Echo", "status": "queued", "worker": "Echo"}}), encoding="utf-8")
         base.land_orders(self)
         steps = [
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?order#agents/hierarchy", "wait": 1500, "probe": self.probe(ORDER), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority.png")},
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?menu#tasks", "wait": 1500, "probe": self.probe(RIGHT_CLICK), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-menu.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?order#agents/hierarchy", "probe": self.probe(ORDER), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?menu#tasks", "probe": self.probe(RIGHT_CLICK), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-menu.png")},
         ]
         order, menu = self.drive(steps, self.authenticator(), init=JOINS)["results"]
         self.assertNotIn("error", order, order)
@@ -236,8 +236,8 @@ class TestAgentPriorityCycle(HubCase):
 
     def test_reset_leaving_and_reloading_each_drop_an_unsaved_order_unsigned(self):
         steps = [
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?unsaved#agents/hierarchy", "wait": 1500, "probe": self.probe(UNSAVED), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-unsaved.png")},
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?reloaded#agents/hierarchy", "wait": 1500, "probe": self.probe(RELOADED), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-reloaded.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?unsaved#agents/hierarchy", "probe": self.probe(UNSAVED), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-unsaved.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?reloaded#agents/hierarchy", "probe": self.probe(RELOADED), "shot": str(OUT / f"chromium-{WIDTH}-agent-priority-reloaded.png")},
         ]
         unsaved, reloaded = self.drive(steps, self.authenticator())["results"]
         self.assertNotIn("error", unsaved, unsaved)
@@ -253,8 +253,8 @@ class TestAgentPriorityCycle(HubCase):
     def test_a_flexible_agent_wears_the_outer_ring_in_the_agent_order_and_the_task_list(self):
         (self.httpd.hub.queue_order.script.parent / "priority.json").write_text(json.dumps([{"agent": AGENT, "mode": "flexible"}]), encoding="utf-8")
         steps = [
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?rings#agents/hierarchy", "wait": 1500, "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{WIDTH}-agent-rings-order.png")},
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?rings#tasks", "wait": 1500, "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{WIDTH}-agent-rings-tasks.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?rings#agents/hierarchy", "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{WIDTH}-agent-rings-order.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.page_url}?rings#tasks", "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{WIDTH}-agent-rings-tasks.png")},
         ]
         order, tasks = self.drive(steps, self.authenticator())["results"]
         for found in (order, tasks):

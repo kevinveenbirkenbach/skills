@@ -69,7 +69,7 @@ FIRST = """(async () => {@HELPERS@@WALK@
   if (missed) {
     return {error: missed};
   }
-  await sleep(1500);
+  await rest();
   const frame = stage().getBoundingClientRect();
   return {level: screen().dataset.level, middle: centre(spot("citadel")), size: [frame.width, frame.height], kept: Object.keys(window.localStorage)};
 })()"""
@@ -79,7 +79,7 @@ ISLAND = """(async () => {@HELPERS@@WALK@
     return {error: missed};
   }
   await until(() => window.galaxyRequests.includes(@ROUTE@), 8000);
-  await sleep(1500);
+  await rest();
   return {
     spots: all('#main .galaxy-spot[data-kind="building"]').map((node) => ({id: node.dataset.id, name: node.getAttribute("aria-label"), button: node.tagName === "BUTTON" && !node.disabled})),
     labels: HarbourGalaxyCitadel.BUILDINGS.map((spec) => [spec.id, spec.label]),
@@ -112,11 +112,13 @@ INTERIOR = """(async () => {@HELPERS@@WALK@
   }
   double(spot("archive"), false);
   const inside = await until(() => screen().dataset.level === "z3" && screen().dataset.building, 8000);
-  await sleep(1200);
+  await need("the things of the archive", () => all('#main .galaxy-spot[data-kind="object"]').length);
+  await rest();
   const objects = all('#main .galaxy-spot[data-kind="object"]').map((node) => node.getAttribute("aria-label"));
   double(stage(), true);
   const outside = await until(() => screen().dataset.level === "z2" && screen().dataset.building === "" && "z2", 8000);
-  await sleep(1200);
+  await need("the spot of the archive on the island", () => spot("archive") && !spot("archive").hidden);
+  await rest();
   const frame = stage().getBoundingClientRect();
   const archive = spot("archive");
   return {inside, objects, outside, planet: screen().dataset.planet, door: archive && !archive.hidden ? centre(archive) : null, size: [frame.width, frame.height]};
@@ -130,7 +132,7 @@ ENGINE_ROOM = """(async () => {@HELPERS@@WALK@
   const inside = await until(() => screen().dataset.level === "z3" && screen().dataset.building, 8000);
   const from = performance.now();
   const before = window.galaxyRequests.length;
-  await sleep(@WINDOW_MS@);
+  await dwell(@WINDOW_MS@, "the read cycle has to run for a whole minute");
   const machine = performance.getEntriesByType("resource").filter((entry) => entry.startTime >= from && /[/]api[/](machine|resources|containers)/.test(entry.name)).map((entry) => entry.name);
   return {inside, asked: window.galaxyRequests.slice(before), machine, furnaces: all('#main .galaxy-spot[data-kind="object"]').filter((node) => node.dataset.id.includes(":furnace-")).length};
 })()"""
@@ -159,7 +161,7 @@ class TestHarbourCitadel(base.OrchestratorE2ECase):
         Returns:
             The probe's answer, after asserting the page raised no error.
         """
-        step = {"width": 1366, "height": 768, "url": f"{self.base}?396-{name}#harbour/galaxy", "wait": 2000, "probe": probe(template), "shot": str(OUT / f"chromium-citadel-{name}.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.base}?396-{name}#harbour/galaxy", "probe": probe(template), "shot": str(OUT / f"chromium-citadel-{name}.png")}
         data = self.drive([step], None, init=init())
         (OUT / f"chromium-citadel-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

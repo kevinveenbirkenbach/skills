@@ -24,7 +24,7 @@ class TestTarget(unittest.TestCase):
         cls.aimd = fixtures._load(AIMD)
 
     def poll(self, state: dict, at: float, load: dict[str, float], pressure: dict[str, float | None]) -> tuple[dict, dict]:
-        state = self.aimd.stepped(state, BAND, load, pressure, 1.0, at, EVERY)
+        state = self.aimd.stepped(state, BAND, load, pressure, self.aimd.Pace(1.0, at, EVERY))
         return state, self.aimd.target(state, BAND)
 
     def test_a_fresh_target_starts_at_the_upper_limit_and_a_stored_one_stays_inside_the_band(self):
@@ -102,7 +102,7 @@ class TestSelfTuningPass(fixtures.Passes, unittest.TestCase):
         state = {"ram": 70, "cpu": 90}
         for n, (load, pressure, reason) in enumerate(series):
             with self.subTest(poll=n):
-                state = aimd.stepped(state, BAND, load, pressure, 1.0, NOW + n * EVERY, EVERY)
+                state = aimd.stepped(state, BAND, load, pressure, aimd.Pace(1.0, NOW + n * EVERY, EVERY))
                 aimed = {**BAND, "target": aimd.target(state, BAND)}
                 self.assertEqual(self.decide([running, waiting], footprints=shares, band=aimed, load=load), {"j2": reason})
         self.assertEqual(aimd.target(state, BAND)["ram"], 71)

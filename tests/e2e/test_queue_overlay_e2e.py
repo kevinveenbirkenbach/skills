@@ -76,14 +76,21 @@ BOARD = """(async () => {@HELPERS@@READ@
   if (!(await untilPaged(() => card("work/alpha") && document.querySelector("#main .queue-job") && document.querySelector("#main .queue-place"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
-  const into = Date.now() % 60000;
-  if (into > 45000) {
-    await sleep(61000 - into);
-  }
+  await rest();
+  const earlyInMinute = async () => {
+    const into = Date.now() % 60000;
+    if (into > 45000) {
+      const old = card("work/alpha");
+      await dwell(61000 - into, "the first read of the state in a new minute draws the board anew, which takes the focus from its button");
+      await needWithin(12000, "the board of the new minute, drawn with the read of the state every 10 s", () => card("work/alpha") && card("work/alpha") !== old);
+      await rest();
+    }
+  };
+  await earlyInMinute();
   const before = await readLanes();
-  await sleep(800);
+  await rest();
   await untilPaged(() => card("work/alpha"), 4000);
+  await earlyInMinute();
   const why = card("work/alpha").querySelector(".queue-why");
   why.scrollIntoView({block: "center"});
   why.focus();
@@ -94,7 +101,7 @@ POPUP = """(async () => {@HELPERS@
   if (!dialog) {
     return {error: "no popup after Enter", focused: document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : null};
   }
-  await sleep(300);
+  await rest();
   const box = dialog.querySelector(".popup-box").getBoundingClientRect();
   return {
     label: dialog.getAttribute("aria-label"), steps: all("#popup .queue-trace li").map(text), now: text(dialog.querySelector(".queue-reason")),
@@ -104,36 +111,38 @@ POPUP = """(async () => {@HELPERS@
 })()"""
 LAYERS = """(async () => {@HELPERS@@READ@
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(300);
+  await rest();
   const back = document.activeElement;
   const closed = [document.getElementById("popup").open, back && back.closest(".kanban-card") ? [back.closest(".kanban-card").dataset.task, back.dataset.job] : null];
   await openTaskMenu("task-filter", "view");
+  await rest();
   chip("jobs").click();
   await until(() => !document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
   await until(() => !document.querySelector("#main .queue-place"), 4000);
-  await sleep(1200);
+  await rest();
   return {closed, off: await readLanes()};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
   if (!(await untilPaged(() => card("work/alpha") && chip("line"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   const kept = await readLanes();
   await openTaskMenu("task-filter", "view");
+  await rest();
   chip("jobs").click();
   await until(() => document.querySelector("#main .queue-job"), 4000);
   chip("line").click();
   await until(() => document.querySelector("#main .queue-place"), 4000);
-  await sleep(1200);
+  await rest();
   return {kept, back: await readLanes()};
 })()"""
 ORDER_ONLY = """(async () => {@HELPERS@@READ@
   if (!(await untilPaged(() => card("work/alpha") && document.querySelector("#main .queue-place") && document.getElementById("kanban-queue-order"), 10000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   return readLanes();
 })()"""
 
@@ -171,10 +180,10 @@ class TestQueueOverlay(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-queue-board.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(BOARD), "shot": str(OUT / f"chromium-{width}-queue-board.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "keys": ["Enter"], "probe": probe(POPUP), "shot": str(OUT / f"chromium-{width}-queue-why.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(LAYERS), "shot": str(OUT / f"chromium-{width}-queue-layers-off.png")},
-                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#tasks/board", "wait": 1500, "probe": probe(KEPT), "shot": str(OUT / f"chromium-{width}-queue-layers-back.png")},
+                {"width": width, "height": height, "url": f"{local}?{width}-reloaded#tasks/board", "probe": probe(KEPT), "shot": str(OUT / f"chromium-{width}-queue-layers-back.png")},
             ]
         return steps
 
@@ -229,7 +238,7 @@ class TestQueueOverlay(HubCase):
         order = self.httpd.hub.queue_order
         order.script, order.live = fake_queue(self.fakes / "old", OLD_QUEUE, ROWS), None
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}-old#tasks/board", "wait": 1500, "probe": probe(ORDER_ONLY), "shot": str(OUT / f"chromium-{width}-queue-order-only.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}-old#tasks/board", "probe": probe(ORDER_ONLY), "shot": str(OUT / f"chromium-{width}-queue-order-only.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-queue-order-only.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

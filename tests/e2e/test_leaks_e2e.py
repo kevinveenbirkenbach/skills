@@ -29,7 +29,7 @@ TAB = """(async () => {@HELPERS@
   const moving = getComputedStyle(key).animationName;
   const red = getComputedStyle(tab).color;
   document.documentElement.classList.add("calm");
-  await sleep(100);
+  await rest();
   const calm = [getComputedStyle(key).animationName, getComputedStyle(tab).color];
   document.documentElement.classList.remove("calm");
   return {
@@ -74,7 +74,7 @@ class TestLeakedCredentials(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def run_steps(self, name: str, source: str) -> list[dict]:
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#leaks", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#leaks", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

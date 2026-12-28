@@ -26,13 +26,13 @@ READ = """
   const now = () => ({panels: visible(), label: label()});
   const press = async (name) => {
     document.querySelector(`#page-tools .res-step[data-step="${name}"]`).click();
-    await sleep(200);
+    await rest();
     return now();
   };
   const arrow = async (target, name) => {
     const event = new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true});
     target.dispatchEvent(event);
-    await sleep(200);
+    await rest();
     return {...now(), prevented: event.defaultPrevented};
   };
 """
@@ -59,22 +59,22 @@ SWITCH = """(async () => {@HELPERS@@READ@
   field.focus();
   const typed = await arrow(field, "ArrowRight");
   panels.querySelector('input[data-pick="tokens"]').click();
-  await sleep(200);
+  await rest();
   const unpicked = now();
   panels.open = false;
-  await sleep(800);
+  await rest();
   return {overview, single, steps, right, left, typed, unpicked, wide: document.documentElement.scrollWidth > innerWidth + 1, violations: window.e2eViolations || null};
 })()"""
 RELOAD = """(async () => {@HELPERS@@READ@
   if (!(await until(() => toggle() && visible().length === 1, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(500);
+  await rest();
   const kept = {...now(), pressed: toggle().getAttribute("aria-pressed")};
   toggle().click();
   await until(() => visible().length > 1, 4000);
   const back = {...now(), pressed: toggle().getAttribute("aria-pressed")};
-  await sleep(800);
+  await rest();
   return {kept, back};
 })()"""
 
@@ -100,10 +100,10 @@ class TestResourcesSwitcher(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, width: int, height: int, name: str, source: str) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#resources", "wait": 1200, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#resources", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
     def test_overview_off_shows_one_panel_the_buttons_and_keys_step_with_wrap_a_field_keeps_its_keys_and_a_reload_keeps_the_mode(self):
-        first, second = self.drive([self.step(1366, 768, "switch", SWITCH), {**self.step(1366, 768, "switch-kept", RELOAD), "wait": 1500}], None, init=w4.GUARD)["results"]
+        first, second = self.drive([self.step(1366, 768, "switch", SWITCH), self.step(1366, 768, "switch-kept", RELOAD)], None, init=w4.GUARD)["results"]
         self.assertNotIn("error", first, first)
         self.assertEqual(first["overview"], {"panels": ["resources-hardware", "resources-tokens", "resources-accounts"], "label": None, "pressed": "true", "back": True})
         self.assertEqual(first["single"], {"panels": ["resources-hardware"], "label": "Hardware 1/3", "pressed": "false"})

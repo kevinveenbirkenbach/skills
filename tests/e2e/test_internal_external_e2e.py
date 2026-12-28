@@ -23,7 +23,7 @@ ORBIT = """(async () => {@HELPERS@
   if (!(await until(() => bob() && alma(), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(1200);
+  await rest();
   const distance = (node) => {
     const [x, y] = node.getAttribute("transform").match(/-?[0-9.]+/g).map(Number);
     return Math.hypot(x, y);
@@ -39,7 +39,7 @@ ORBIT = """(async () => {@HELPERS@
   };
   const shown = async (mode) => {
     document.querySelector(`.scope-switch [data-scope-filter="${mode}"]`).click();
-    await sleep(400);
+    await rest();
     return all("#main [data-pick]").map((node) => node.dataset.pick).filter((id) => id === "@BOB@" || id === "person:@ALMA@");
   };
   found.modes = {internal: await shown("internal"), external: await shown("external"), all: await shown("all")};
@@ -70,9 +70,9 @@ class TestInternalExternal(base.OrchestratorE2ECase):
     def test_chromium_groups_internal_and_external_with_the_named_mark_and_no_human_switch(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1920, "height": 1080, "url": f"{local}?1920#agents/orbit", "wait": 1500, "probe": self.probe(ORBIT), "shot": str(OUT / "chromium-1920-orbit.png")},
-            {"width": 390, "height": 844, "url": f"{local}?390#agents/orbit", "wait": 1500, "probe": self.probe(ORBIT), "shot": str(OUT / "chromium-390-orbit.png")},
-            {"width": 1920, "height": 1080, "url": f"{local}?lanes#agents/swimlane", "wait": 1500, "probe": self.probe(LANES), "shot": str(OUT / "chromium-1920-swimlane.png")},
+            {"width": 1920, "height": 1080, "url": f"{local}?1920#agents/orbit", "probe": self.probe(ORBIT), "shot": str(OUT / "chromium-1920-orbit.png")},
+            {"width": 390, "height": 844, "url": f"{local}?390#agents/orbit", "probe": self.probe(ORBIT), "shot": str(OUT / "chromium-390-orbit.png")},
+            {"width": 1920, "height": 1080, "url": f"{local}?lanes#agents/swimlane", "probe": self.probe(LANES), "shot": str(OUT / "chromium-1920-swimlane.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-internal-external.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

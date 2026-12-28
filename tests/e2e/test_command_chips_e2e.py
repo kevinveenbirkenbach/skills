@@ -45,7 +45,7 @@ WALK = """(async () => {@HELPERS@
   const frame = sheet.getBoundingClientRect();
   const line = {height: box.height, lineHeight: parseFloat(getComputedStyle(chip()).lineHeight) || parseFloat(getComputedStyle(chip()).fontSize) * 1.6,
     cut: chip().scrollWidth > chip().clientWidth, insideCard: box.right <= frame.right + 1, insideRow: frame.right <= innerWidth + 1, full: chip().dataset.full};
-  await sleep(300);
+  await rest();
   chip().dispatchEvent(new PointerEvent("pointerover", {bubbles: true, pointerType: "mouse"}));
   const tip = await until(() => {
     const node = document.getElementById("fulltext");
@@ -53,7 +53,7 @@ WALK = """(async () => {@HELPERS@
   }, 3000);
   const hover = tip ? tip.querySelector(".fulltext-body").textContent : null;
   chip().dispatchEvent(new PointerEvent("pointerout", {bubbles: true, pointerType: "mouse", relatedTarget: document.body}));
-  await sleep(400);
+  await rest();
   chip().click();
   const shown = await until(() => {
     const node = document.getElementById("cmd-highlight");
@@ -61,7 +61,7 @@ WALK = """(async () => {@HELPERS@
   }, 3000);
   const highlight = shown ? {text: shown.querySelector(".cmd-highlight-body").textContent, sheet: sheetOpen(), inside: shown.getBoundingClientRect().right <= innerWidth + 1} : null;
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(200);
+  await rest();
   const closed = document.getElementById("cmd-highlight").hidden;
   const details = {terms: all("dd[data-term]", sheet).map((node) => [node.dataset.term, text(node)]), full: sheet.querySelector(".cmd-chip").dataset.full,
     start: Boolean(sheet.querySelector('[data-start="@JOB@"]')), tip: (card().getAttribute("data-tip") || card().getAttribute("title") || "").includes(chip().dataset.full.slice(0, 40))};
@@ -84,7 +84,7 @@ class TestCommandChips(HubCase):
 
     def test_chromium_keeps_a_600_character_command_on_one_line_and_routes_chip_face_and_card_at_1366_and_390(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "wait": 1500, "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING),
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules", "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING),
                   "shot": str(OUT / f"chromium-command-chips-{width}.png")} for width, height in base.WIDTHS[1:]]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-command-chips.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

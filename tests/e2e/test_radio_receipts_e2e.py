@@ -39,7 +39,7 @@ PROBE = """(async () => {@HELPERS@
   const route = text(call.querySelector(".route"));
   found.stream = {route, sender: route.split("Skills").length - 1, readers: readers(call), read: pills(document.getElementById("main")), entries: all("#main .entry.k-radio").length, fits: fits()};
   call.scrollIntoView({block: "center"});
-  await sleep(200);
+  await rest();
   const spot = await radioPage();
   spot.querySelector('.radio-tabs [data-tab="all"]').click();
   const row = await until(() => all(".radio-row[data-class=call]", spot).find((item) => item.textContent.includes("gate red on main")), 8000);
@@ -57,7 +57,7 @@ PROBE = """(async () => {@HELPERS@
   const mine = await until(() => all("#popup .bubble.mine").find((item) => item.textContent.includes("ping")), 8000);
   found.agent = {readers: readers(bubble), mine: readers(mine), read: pills(document.getElementById("popup")), bubbles: all("#popup .bubble").length};
   document.querySelector("#popup").close();
-  await sleep(200);
+  await rest();
   const later = () => all("#main .entry.k-radio").find((entry) => entry.textContent.includes("which gate"));
   await wholeEntry(await untilPaged(later, 8000));
   window.dispatchEvent(new Event("focus"));
@@ -68,7 +68,7 @@ PROBE = """(async () => {@HELPERS@
   const shown = await until(() => readers(later()).length ? readers(later()) : null, 20000);
   found.after = {readers: shown, reloaded: performance.getEntriesByType("navigation").length !== loads};
   call.scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   return found;
 })()"""
 
@@ -144,7 +144,7 @@ class TestRadioReceipts(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             steps.append({
-                "width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream", "wait": 1200,
+                "width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream",
                 "probe": PROBE.replace("@HELPERS@", base.HELPERS).replace("@ADVANCE@", ADVANCE).replace("@RESET@", RESET), "shot": str(OUT / f"{browser}-{width}-receipts.png"),
             })
         return steps

@@ -24,7 +24,7 @@ SEND = """(async () => {@HELPERS@
   if (!card) {
     return {error: "no composer"};
   }
-  const recipient = all("select", card).find((select) => [...select.options].some((option) => option.value.startsWith("person:")));
+  const recipient = await need("the recipient Alice in the composer", () => all("select", card).find((select) => [...select.options].some((option) => option.value.startsWith("person:"))));
   const channel = card.querySelector(".composer-channel select");
   channel.value = "post";
   channel.dispatchEvent(new Event("change", {bubbles: true}));
@@ -46,7 +46,7 @@ UNSET = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   const card = await until(() => document.querySelector(".radio-speak form.composer"), 8000);
-  const recipient = all("select", card).find((select) => [...select.options].some((option) => option.value.startsWith("person:")));
+  const recipient = await need("the recipient Alice in the composer", () => all("select", card).find((select) => [...select.options].some((option) => option.value.startsWith("person:"))));
   recipient.value = [...recipient.options].find((entry) => entry.value.startsWith("person:")).value;
   recipient.dispatchEvent(new Event("change", {bubbles: true}));
   return {status: text(card.querySelector(".composer-status"))};
@@ -77,7 +77,7 @@ class TestMatrixMessaging(base.OrchestratorE2ECase):
         self.ready(True)
         self.beside(self.answer_jobs)
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#radio", "wait": 1500, "probe": SEND.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-matrix.png")} for width, height in ((1920, 1080), (390, 844))]
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#radio", "probe": SEND.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-matrix.png")} for width, height in ((1920, 1080), (390, 844))]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-matrix.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -88,12 +88,16 @@ class TestMatrixMessaging(base.OrchestratorE2ECase):
                 self.assertTrue(row["queued"], row)
                 self.assertTrue(row["reply"], row)
                 self.assertFalse(row["wide"], row)
-        sent = [record for record in self.httpd.hub.matrix.listed() if record["direction"] == "out"]
-        self.assertEqual({(record["text"], record["status"]) for record in sent}, {("Please review PR 301", "sent")})
+
+        def sent() -> set[tuple[str, str]]:
+            return {(record["text"], record["status"]) for record in self.httpd.hub.matrix.listed() if record["direction"] == "out"}
+
+        self.settle(lambda: all(status == "sent" for _, status in sent()))
+        self.assertEqual(sent(), {("Please review PR 301", "sent")})
 
     def test_chromium_says_matrix_is_not_set_up_without_a_token(self):
         self.ready(False)
-        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/#radio", "wait": 1500, "probe": UNSET.replace("@HELPERS@", base.HELPERS), "shot": None}], None)
+        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/#radio", "probe": UNSET.replace("@HELPERS@", base.HELPERS), "shot": None}], None)
         self.assertEqual(data["errors"], [])
         self.assertIn("Matrix is not set up", data["results"][0]["status"])
 

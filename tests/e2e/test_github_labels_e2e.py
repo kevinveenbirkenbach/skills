@@ -67,8 +67,8 @@ class TestGithubLabels(HubCase):
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe(CARD), "shot": str(OUT / f"chromium-{width}-card.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "wait": 1200, "probe": probe(LIST), "shot": str(OUT / f"chromium-{width}-list.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "probe": probe(CARD), "shot": str(OUT / f"chromium-{width}-card.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "probe": probe(LIST), "shot": str(OUT / f"chromium-{width}-list.png")})
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-github-labels.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

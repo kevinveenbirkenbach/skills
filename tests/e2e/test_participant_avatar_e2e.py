@@ -48,7 +48,7 @@ class TestParticipantAvatar(base.OrchestratorE2ECase):
 
     def test_chromium_draws_the_kept_picture_of_one_participant_and_initials_for_another(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@BOB@", BOB).replace("@CAROL@", CAROL)
-        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#agents/orbit", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-participant-avatar.png")}], None)
+        data = self.drive([{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#agents/orbit", "probe": probe, "shot": str(OUT / "chromium-participant-avatar.png")}], None)
         (OUT / "chromium-participant-avatar.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]

@@ -33,7 +33,7 @@ FRAME = """(async () => {@HELPERS@
   if (!(await screenShown(8000))) {
     return {error: "no screen"};
   }
-  await sleep(600);
+  await rest();
   const seen = (node) => Boolean(node) && node.getClientRects().length > 0;
   const top = document.querySelector("header.top");
   const main = document.getElementById("main");
@@ -85,7 +85,7 @@ class TestAppFrame(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_chromium_draws_the_avatar_and_actions_on_top_and_each_page_toolbar_and_the_strip_in_the_bottom_bar(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{page.replace('/', '-')}#{page}", "wait": 1500,
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{page.replace('/', '-')}#{page}",
                   "probe": FRAME.replace("@HELPERS@", base.HELPERS).replace("@PAGE@", page), "shot": str(OUT / f"chromium-{width}-{page.replace('/', '-')}.png")}
                  for width, height in WIDTHS for page in PAGES]
         data = self.drive(steps, None)

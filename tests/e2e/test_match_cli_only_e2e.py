@@ -32,11 +32,11 @@ FLOW = """(async () => {@HELPERS@
     copy: stamp ? Boolean(stamp.querySelector("button")) : false, greyed: card().hasAttribute("data-blocked"), accept: accept ? accept.disabled : null,
     badge: [text(badge()), badge().getAttribute("data-tip"), badge().className]};
   await Funnel.flip("tasks/match", "show", "greyed", true);
-  await sleep(600);
+  await rest();
   const greyedOff = card() ? card().dataset.card : null;
   await Funnel.flip("tasks/match", "show", "greyed", false);
   await ViewStore.set("filter.query", "agent:zz-nobody");
-  await sleep(600);
+  await rest();
   const otherAgent = card() ? card().dataset.card : null;
   await ViewStore.set("filter.query", "");
   await Funnel.flip("tasks/match", "show", "cli", true);
@@ -62,7 +62,7 @@ class TestMatchCliOnly(HubCase):
     def test_chromium_shows_a_cli_only_card_counted_in_the_tasks_badge_and_hidden_only_by_its_own_state(self):
         OUT.mkdir(parents=True, exist_ok=True)
         flow = FLOW.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-{width}-cli-only.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-{width}-cli-only.png")} for width, height in WIDTHS]
         data = self.drive(steps, None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-cli-only.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])

@@ -28,10 +28,10 @@ FLOW = """(async () => {@HELPERS@
   const visits = [];
   for (const [id] of tiles) {
     tile(id).click();
-    await sleep(100);
+    await rest();
     const shown = selected();
     document.getElementById("sub-rules-overview").click();
-    await sleep(100);
+    await rest();
     visits.push([id, shown, selected()]);
   }
   return {start, expected, tiles, visits, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -46,7 +46,7 @@ class TestControlsOverview(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         for width, height in ((1366, 900), (390, 844)):
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?o{width}#rules", "wait": 1500, "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-controls-overview.png")}
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?o{width}#rules", "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-controls-overview.png")}
                 data = self.drive([step], None)
                 (OUT / f"chromium-{width}-controls-overview.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 found = data["results"][0]

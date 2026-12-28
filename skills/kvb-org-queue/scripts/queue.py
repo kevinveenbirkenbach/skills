@@ -8,6 +8,8 @@ Usage:
     queue.py history
     queue.py cancel ID [--session ID]
     queue.py cancel ID --operator --reason TEXT
+    queue.py park ID --reason TEXT [--session ID]
+    queue.py unpark ID [--session ID]
     queue.py move ID --before ID
     queue.py override ID...
     queue.py jump ID...
@@ -38,8 +40,10 @@ Environment:
         settings.local.json there, next to the managed and user settings.
 
 Args:
-    hold: enqueue CMD, then have the whole queue evaluated under the lock every
-        POLL_SECONDS, by one hold for all (core/turns.py), until this entry is granted (a raising poll or job keeps the
+    hold: say the expected wait of a job that will wait on stderr
+        (foretold(), told_held()), enqueue CMD, then have the whole queue
+        evaluated under the lock every POLL_SECONDS, by one hold for all
+        (core/waiting/turns.py), until this entry is granted (a raising poll or job keeps the
         entry: wait(), cmd_hold(), failsafe.py); while the head waits blocked,
         that poll escalates over kvb-org-radio by ESCALATION, starts the
         watch.py low-risk cleanup once per head when disk alone (its stage
@@ -91,9 +95,10 @@ Args:
             entry waits with `waits for <task>` (the reason names the
             `rasci.py set --drop-after` that lifts it), after every other
             entry, and reserves nothing.
-        --need-gb: disk the job takes, in GB; when omitted the need learned
-            for the command's signature, for an operator row else that of
-            its kind, else slot_need_gb[kind].
+        --need-gb: disk the job takes, in GB; when omitted the need
+            learned for the command's signature, for an operator row else
+            that of its kind, else slot_need_gb[kind], raised to the need a
+            hub row states in the register (row_need(), requirement 476).
         --max-gb: the most resident GiB the command's process tree may
             hold (memcap.py); the first poll past it prints and logs the
             reason, sets it as the entry's reason, ends the tree like a hung
@@ -150,6 +155,11 @@ Args:
             agent a radio call with --reason (operator_cancel()); the
             operator runs it, through the hub's signed Cancel. A running
             job is never cut short.
+    park ID: set the caller's waiting entry ID aside for the event --reason
+        names (PARKED, parked_waits()): it keeps polling, holds no line,
+        reserves nothing and shows `parked: <reason>`, after every other
+        entry; unpark ID ends it, and the entry waits in its old place.
+        A Start now ends it too. Its parked seconds go on its history row.
     move ID --before ID: pin the waiting entry ID right before the waiting
         entry --before (MOVED, moved_order()) when job_class() puts both in
         one band; no entry without --hotfix lands above one with it, and
@@ -194,7 +204,10 @@ Args:
         override beats every learned layer; learning goes on underneath.
     overrides reset ID... | --all: drop overrides; the learned values
         apply at the next poll.
-    learned --json: print what learnings() lists, writing nothing.
+    learned --json: print what learnings() lists and late_waits, the share
+        of jobs that waited more than ten minutes before the lane for short
+        jobs first let one start and since (shortlane.late_waits()),
+        writing nothing.
     config set KEY VALUE [KEY VALUE ...]: set one setting of the config
         file (SETTINGS, KIND_SETTINGS) or one or more load_limits.thermal
         values at once (config_change()) to the number VALUE, or
@@ -292,6 +305,14 @@ grant at memory stage stop), heavy_commands and never_block are used as
 watch.py documents them. A signature is `<repository>: <command signature>`
 (aliases()).
 
+Short jobs (requirement 454): a waiting job whose command shortlane.proven()
+measured as short starts past every job before it through the lane of
+core/waiting/lane.py, at most shortlane.PLACES at once, while every limit of the host
+and the line of its worktree allow (through()); its reason and trace name the
+lane. The lane stays shut while a longer job waits for it alone
+(kept_waiting()) and rests shortlane.REST_SECONDS after every OPEN_SECONDS
+while one waits (resting()), so no longer job starves.
+
 Self-tuning (requirement 083): the limits file <root>/limits.json of the
 kvb-org-organize limits.py, while in force, sets the band from cpu and ram
 lower and upper and the live guard from their stop. Every poll steps the
@@ -317,6 +338,9 @@ Exit codes:
     cancel: 0 removed, 2 no waiting entry of the caller with that id;
         with --operator 2 for an empty reason or an entry that is not
         waiting, the queue unchanged.
+    park, unpark: 0 done, 2 no waiting entry of the caller with that id, an
+        empty reason, an entry the operator starts now or one that is not
+        parked; the queue stays unchanged.
     move: 0 pinned, 2 the same id twice, an id that waits nowhere or two
         bands; the queue stays unchanged.
     override, jump, barrier: 0 marked, 2 an id named twice or no waiting
@@ -333,7 +357,7 @@ Exit codes:
         that watch.py refuses; 2 refuse the tool call; every other error allows.
     gate: 0 always; a deny, nice rewrite or note travels as printed JSON, and
         an error prints its cause to stderr and leaves the call untouched.
-    list, history, cancel, move, override, learned, config, hold: 2 on a council
+    list, history, cancel, park, unpark, move, override, learned, config, hold: 2 on a council
         root that watch.py refuses.
 """
 
@@ -354,13 +378,14 @@ CORE = Path(__file__).resolve().parent / "core"
 
 def part(name: str) -> ModuleType:
     """Args:
-        name: a module under CORE, loaded fresh and registered as kvbq_<name>,
-            so every part loaded after it imports this very instance.
+        name: a module under CORE, <folder>/<name> for one in a subfolder,
+            loaded fresh and registered as kvbq_<name>, so every part loaded
+            after it imports this very instance.
 
     Returns:
         The loaded part.
     """
-    spec = importlib.util.spec_from_file_location(f"kvbq_{name}", CORE / f"{name}.py")
+    spec = importlib.util.spec_from_file_location(f"kvbq_{Path(name).name}", CORE / f"{name}.py")
     loaded = importlib.util.module_from_spec(spec)
     sys.modules[spec.name] = loaded
     spec.loader.exec_module(loaded)
@@ -368,7 +393,7 @@ def part(name: str) -> ModuleType:
 
 
 common = part("common")
-parts = {"common": common, **{name: part(name) for name in common.PART_NAMES}}
+parts = {"common": common, **{Path(name).name: part(name) for name in common.PART_NAMES}}
 globals().update({key: value for loaded in parts.values() for key, value in vars(loaded).items() if not key.startswith("__")})
 
 from kvbq_block import cli, cmd_block, cmd_gate
@@ -382,8 +407,10 @@ from kvbq_controls import (
     cmd_move,
     cmd_override,
     cmd_overrides,
+    cmd_park,
     cmd_pause,
     cmd_resume,
+    cmd_unpark,
 )
 from kvbq_holder import cmd_hold
 from kvbq_joblog import forwarded
@@ -411,7 +438,7 @@ def main() -> int:
     commands = {
         "hold": cmd_hold, "list": cmd_list, "history": cmd_history, "cancel": cmd_cancel, "move": cmd_move, "override": cmd_override,
         "jump": cmd_jump, "barrier": cmd_barrier, "overrides": cmd_overrides, "learned": cmd_learned, "config": cmd_config,
-        "priority": cmd_priority, "pause": cmd_pause, "resume": cmd_resume,
+        "priority": cmd_priority, "pause": cmd_pause, "resume": cmd_resume, "park": cmd_park, "unpark": cmd_unpark,
     }
     try:
         return commands[args.cmd](args)

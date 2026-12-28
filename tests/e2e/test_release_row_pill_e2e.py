@@ -29,7 +29,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
     return {error: `no command card or no release card: ${text(document.getElementById("main")).slice(0, 300)}`};
   }
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "D", shiftKey: true, bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   window.e2eJobs = {"@COMMAND@": {status: "running"}};
   const chips = () => all(".match-release-card .match-decision[data-release]").map((row) => row.dataset.release);
   document.querySelector("#main .match-release").click();
@@ -62,10 +62,10 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   pill.click();
   pill.dispatchEvent(new KeyboardEvent("keydown", {key: "Enter", bubbles: true, cancelable: true}));
   pill.dispatchEvent(new KeyboardEvent("keydown", {key: " ", bubbles: true, cancelable: true}));
-  await sleep(600);
+  await rest();
   const inert = {submits: window.e2eSubmits.length === submits, still: Boolean(row('[data-release="runs"]')), front: releasing(), focused: document.activeElement === pill};
   document.documentElement.classList.add("calm");
-  await sleep(100);
+  await rest();
   const calmSand = pill.isConnected ? pill.querySelector(".release-glass .match-glass-top") : row('[data-release="runs"] .release-glass .match-glass-top');
   const calm = calmSand ? getComputedStyle(calmSand).animationName : null;
   document.documentElement.classList.remove("calm");
@@ -82,7 +82,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
 class TestReleaseRowPill(deck.ReleaseDeck):
     def measure(self, width: int, height: int) -> dict:
         command = "operator:operator/issue"
-        step = {"width": width, "height": height, "url": f"{self.base}?pill-{width}#tasks/match", "wait": 1500, "probe": deck.probe(PROBE, command=command), "shot": str(OUT / f"chromium-{width}-release-pill.png")}
+        step = {"width": width, "height": height, "url": f"{self.base}?pill-{width}#tasks/match", "probe": deck.probe(PROBE, command=command), "shot": str(OUT / f"chromium-{width}-release-pill.png")}
         OUT.mkdir(parents=True, exist_ok=True)
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=stamps.JOBS)
@@ -117,14 +117,14 @@ REOPEN = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const rows = () => all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict]);
   const front = () => (releasing() ? "release" : card() && card().dataset.card);
   const overview = async () => {
     if (!releasing()) {
       document.querySelector("#page-tools .match-open-overview").click();
       await until(releasing, 4000);
-      await sleep(400);
+      await rest();
     }
     return rows();
   };
@@ -147,7 +147,7 @@ REOPEN = """(async () => {@HELPERS@@CARD@@STEPS@
   if (act === "control") {
     found.control = card().dataset.card;
     key("@KEY@");
-    await sleep(900);
+    await rest();
     found.controlFront = front();
     found.controlRows = rows();
     return found;
@@ -157,7 +157,7 @@ REOPEN = """(async () => {@HELPERS@@CARD@@STEPS@
   } else {
     found.closed = Boolean(await until(() => !releasing(), 4000));
   }
-  await sleep(500);
+  await rest();
   found.front = front();
   found.overview = Boolean(document.querySelector("#main .match-overview"));
   const keyName = "@KEY@";
@@ -176,7 +176,7 @@ REOPEN = """(async () => {@HELPERS@@CARD@@STEPS@
         confirm.click();
       }
     }
-    await sleep(900);
+    await rest();
     found.keyFront = front();
     found.dotted = Boolean(document.querySelector(`#main .match-deck-dot[data-card="${target}"]`));
     found.keyRows = await overview();
@@ -185,11 +185,11 @@ REOPEN = """(async () => {@HELPERS@@CARD@@STEPS@
 })()"""
 REOPEN_ENTER = """(async () => {@HELPERS@@CARD@@STEPS@
   await until(() => !releasing(), 4000);
-  await sleep(500);
+  await rest();
   const front = releasing() ? "release" : card() && card().dataset.card;
   document.querySelector("#page-tools .match-open-overview").click();
   await until(releasing, 4000);
-  await sleep(400);
+  await rest();
   return {front, after: all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.verdict])};
 })()"""
 try:
@@ -205,7 +205,6 @@ class TestReleaseReopen(deck.ReleaseDeck):
             "width": 1920,
             "height": 1080,
             "url": f"{self.base}?386-{name}#tasks/match",
-            "wait": 1500,
             "shot": str(OUT / f"chromium-386-{name}.png"),
             "probe": deck.probe(REOPEN, act=act, key=key),
             **more,
@@ -229,7 +228,6 @@ class TestReleaseReopen(deck.ReleaseDeck):
             {
                 "width": 1920,
                 "height": 1080,
-                "wait": 300,
                 "keys": ["Enter"],
                 "shot": str(OUT / "chromium-386-enter.png"),
                 "probe": deck.probe(REOPEN_ENTER),

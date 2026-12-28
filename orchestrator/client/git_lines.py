@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import re
 
@@ -25,6 +26,76 @@ ENV_JOINED = ("--unset=", "--chdir=")
 RUNNING = (*hub_limits.LAUNCHING, *hub_limits.SHELLS, "evaluators")
 
 
+@dataclasses.dataclass(slots=True)
+class Splitting:
+    """Args:
+        commands: the simple commands shell_commands() has read so far, the
+            last one still open.
+        raw: the characters of the open word as written, [] while none is
+            open.
+        decoded: those after quote removal and backslash escapes.
+        quote: the quote the open word stands in, "" outside of one.
+        redirected: whether an unquoted REDIRECTS character appeared.
+        substituted: whether an expansion or substitution may run.
+    """
+
+    commands: list[list[tuple[str, str]]]
+    raw: list[str] = dataclasses.field(default_factory=list)
+    decoded: list[str] = dataclasses.field(default_factory=list)
+    quote: str = ""
+    redirected: bool = False
+    substituted: bool = False
+
+    def end_word(self) -> None:
+        if self.raw:
+            self.commands[-1].append(("".join(self.raw), "".join(self.decoded)))
+        self.raw, self.decoded = [], []
+
+    def separator(self, char: str) -> None:
+        """Args:
+            char: an unquoted one of BLANKS or CONTROLS.
+        """
+        if char == "(" and self.raw and self.raw[-1] in REDIRECTS:
+            self.substituted = True
+        self.end_word()
+        if char in CONTROLS:
+            self.commands.append([])
+
+    def escaped(self, following: str) -> None:
+        """Args:
+            following: the character after a backslash outside single
+                quotes; inside double quotes the backslash stays as text
+                before all but ", \\, $ and a backtick.
+        """
+        self.raw += ("\\", following)
+        if following in EXPANDING:
+            self.substituted = True
+        if self.quote and following not in '"\\$`\n':
+            self.decoded.append("\\")
+        if following != "\n":
+            self.decoded.append(following)
+
+    def quoted(self, char: str) -> None:
+        self.raw.append(char)
+        if char == self.quote:
+            self.quote = ""
+            return
+        if self.quote == '"' and char in EXPANDING:
+            self.substituted = True
+        self.decoded.append(char)
+
+    def plain(self, char: str) -> None:
+        self.raw.append(char)
+        if char in "'\"":
+            self.quote = char
+            return
+        if char in REDIRECTS:
+            self.redirected = True
+        if char in EXPANDING:
+            self.substituted = True
+        self.decoded.append(char)
+
+
 def shell_commands(command: str) -> tuple[list[list[tuple[str, str]]], bool, bool] | None:
     """Returns:
         The simple commands of command as a POSIX shell splits it at
@@ -38,49 +109,24 @@ def shell_commands(command: str) -> tuple[list[list[tuple[str, str]]], bool, boo
         trailing backslash. page-inbox.js shellCommands() splits the same
         way.
     """
-    commands: list[list[tuple[str, str]]] = [[]]
-    raw, decoded, quote, started, redirected, substituted = "", "", "", False, False, False
+    line = Splitting([[]])
     chars = iter(command)
     for char in chars:
-        if quote:
-            substituted = substituted or (quote == '"' and char in EXPANDING)
-            raw += char
-            if char == quote:
-                quote = ""
-            elif quote == '"' and char == "\\":
-                following = next(chars, None)
-                if following is None:
-                    return None
-                raw, substituted = raw + following, substituted or following in EXPANDING
-                decoded += "" if following == "\n" else following if following in '"\\$`' else char + following
-            else:
-                decoded += char
+        if char == "\\" and line.quote != "'":
+            following = next(chars, None)
+            if following is None:
+                return None
+            line.escaped(following)
+        elif line.quote:
+            line.quoted(char)
         elif char in shell_segments.BLANKS or char in CONTROLS:
-            substituted = substituted or (char == "(" and raw != "" and raw[-1] in REDIRECTS)
-            if started:
-                commands[-1].append((raw, decoded))
-            raw, decoded, started = "", "", False
-            if char in CONTROLS:
-                commands.append([])
+            line.separator(char)
         else:
-            started, raw = True, raw + char
-            if char in "'\"":
-                quote = char
-            elif char == "\\":
-                following = next(chars, None)
-                if following is None:
-                    return None
-                raw, decoded = raw + following, decoded + ("" if following == "\n" else following)
-                substituted = substituted or following in EXPANDING
-            else:
-                redirected = redirected or char in REDIRECTS
-                substituted = substituted or char in EXPANDING
-                decoded += char
-    if quote:
+            line.plain(char)
+    if line.quote:
         return None
-    if started:
-        commands[-1].append((raw, decoded))
-    return commands, redirected, substituted
+    line.end_word()
+    return line.commands, line.redirected, line.substituted
 
 
 def clean_word(raw: str) -> bool:
@@ -166,6 +212,10 @@ def refused_option(word: str) -> bool:
     return word.startswith("-") and any(letter in word[1:] for letter in GRANTS["refused_short"])
 
 
+def listed_option(options: list[str], word: str) -> bool:
+    return word in options or any(option.endswith("=") and word.startswith(option) for option in options)
+
+
 def fits(spec: dict, words: list[str]) -> bool:
     """Args:
         spec: a GRANTS verbs entry or one of its forms.
@@ -177,8 +227,7 @@ def fits(spec: dict, words: list[str]) -> bool:
     if "options" not in spec:
         return True
     operands = spec["operands"] is True or (isinstance(spec["operands"], list) and any(word in spec["operands"] for word in words))
-    listed = spec["options"]
-    return all((word in listed or any(option.endswith("=") and word.startswith(option) for option in listed)) if word.startswith("-") else operands for word in words)
+    return all(listed_option(spec["options"], word) if word.startswith("-") else operands for word in words)
 
 
 def granted_verb(words: list[str]) -> str | None:
@@ -207,15 +256,22 @@ def granted_verb(words: list[str]) -> str | None:
     return verb
 
 
+def written_verb(words: list[tuple[str, str]]) -> str | None:
+    """Returns:
+        granted_verb() of one simple command, its words (as written,
+        decoded); None unless every word is a clean_word().
+    """
+    return granted_verb([decoded for _, decoded in words]) if all(clean_word(raw) for raw, _ in words) else None
+
+
 def line_grant(command: str) -> str | None:
     """Returns:
         command_grant() of a line the one parser refuses, which no rule allows:
         None when an expansion or substitution may run or a simple command
         is not launch_plain(); "" for a line that does not reach git (no
         GIT_TOKEN as written or decoded), which only the operator may
-        grant; for one that does, granted_verb() of its only simple command
-        when every word is a clean_word(), no redirect appears and no
-        variable is assigned, else None.
+        grant; for one that does, written_verb() of its only simple command
+        when no redirect appears and no variable is assigned, else None.
     """
     found = shell_commands(command)
     if found is None or found[2] or not all(launch_plain(words) for words in found[0]):
@@ -223,9 +279,7 @@ def line_grant(command: str) -> str | None:
     commands, redirected, _ = found
     if not reaches_git(command, commands):
         return ""
-    if redirected or len(commands) != 1 or not all(clean_word(raw) for raw, _ in commands[0]):
-        return None
-    return granted_verb([decoded for _, decoded in commands[0]])
+    return None if redirected or len(commands) != 1 else written_verb(commands[0])
 
 
 def segment_grant(part: shell_segments.Segment) -> str | None:
@@ -233,19 +287,16 @@ def segment_grant(part: shell_segments.Segment) -> str | None:
         command_grant() of one segment as the program past its plain env
         prefix (shell_segments.program()) runs: None for such a prefix on a
         segment that reaches git, and unless plain_segment(), so for env
-        behind env too; "" when it does not reach git; else granted_verb()
-        of it when every word is a clean_word(), None otherwise.
+        behind env too; "" when it does not reach git; else written_verb()
+        of it.
     """
     run = shell_segments.program(part)
     if run is not part and reaches_git(part.text, [list(zip(part.words, part.values, strict=True))]):
         return None
     if not plain_segment(run):
         return None
-    if not reaches_git(run.text, [list(zip(run.words, run.values, strict=True))]):
-        return ""
-    if not all(clean_word(raw) for raw in run.words):
-        return None
-    return granted_verb(list(run.values))
+    words = list(zip(run.words, run.values, strict=True))
+    return written_verb(words) if reaches_git(run.text, [words]) else ""
 
 
 def command_grant(command: str) -> str | None:

@@ -58,9 +58,10 @@ STREAM = """(async () => {@HELPERS@@KIT@
   await screenShown(8000);
   location.hash = "#stream";
   await streamShowsAll();
+  await rest();
   await rowView("cards");
   await until(() => shown("#main .entry button.agent-link"), 10000);
-  await sleep(400);
+  await rest();
   const found = {
     audit: await audit(document.getElementById("main")),
     entry: await opens(shown("#main .entry button.agent-link")),
@@ -73,20 +74,20 @@ STREAM = """(async () => {@HELPERS@@KIT@
 TASKS = """(async () => {@HELPERS@@KIT@
   location.hash = "#tasks";
   await until(() => shown("#main .who button.agent-link"), 10000);
-  await sleep(400);
+  await rest();
   return {audit: await audit(document.getElementById("main")), worker: await opens(shown("#main .who button.agent-link"))};
 })()"""
 RADIO = """(async () => {@HELPERS@@KIT@
   location.hash = "#radio";
   const spot = await until(() => shown("#main .radio-page .radio-row .radio-sender") && document.querySelector("#main .radio-page"), 10000);
-  await sleep(400);
+  await rest();
   return {audit: spot ? await audit(spot.querySelector(".radio-log")) : null, sender: await opens(shown("#main .radio-page .radio-row .radio-sender"))};
 })()"""
 BUBBLES = """(async () => {@HELPERS@@KIT@
   const everything = document.querySelector('#main .radio-page .radio-tabs [data-tab="all"]');
   if (everything && everything.getAttribute("aria-selected") !== "true") {
     everything.click();
-    await sleep(400);
+    await rest();
   }
   const row = await until(() => all("#main .radio-page .radio-row").find((node) => node.querySelector(".radio-sender") && node.querySelector(".radio-route") && text(node.querySelector(".radio-route")).startsWith("Stage ")), 10000);
   if (!row) {
@@ -101,29 +102,24 @@ BUBBLES = """(async () => {@HELPERS@@KIT@
   const toggle = () => group.querySelector('[data-switch="bubbles"]');
   toggle().click();
   const pressed = Boolean(await until(() => toggle().getAttribute("aria-pressed") === "false", 6000));
-  const end = Date.now() + 6000;
-  let stored = null;
-  while (Date.now() < end) {
-    stored = ((await fresh()).settings.agents || {})[agent] || null;
-    if (stored && stored.bubbles === false) {
-      break;
-    }
-    await sleep(200);
-  }
+  const stored = await e2eWaits.until(async () => {
+    const row = ((await fresh()).settings.agents || {})[agent] || null;
+    return row && row.bubbles === false && row;
+  }, 6000);
   await closePopup();
   const other = await until(() => document.querySelector('.speech-bubble:not([data-who="' + agent + '"])'), 15000);
   const seen = new Set();
   const watchUntil = Date.now() + 3000;
   while (Date.now() < watchUntil) {
     all(".speech-bubble").forEach((node) => seen.add(node.dataset.who));
-    await sleep(100);
+    await dwell(100, "one look each 100 ms for 3 s, a muted bubble must not come late either");
   }
   const quiet = await until(() => all("#main .radio-page .radio-row").find((node) => text(node.querySelector(".radio-route") || node).startsWith("Stage ") && node.querySelector(".radio-sender")), 4000);
   quiet.querySelector(".radio-sender").click();
   const again = await until(() => document.getElementById("popup").open && document.querySelector("#popup .agent-settings[data-agent]"), 4000);
   again.querySelector('[data-switch="bubbles"]').click();
   await until(() => again.querySelector('[data-switch="bubbles"]').getAttribute("aria-pressed") === "true", 6000);
-  await sleep(600);
+  await rest();
   const back = ((await fresh()).settings.agents || {})[agent] || null;
   await closePopup();
   return {agent, pressed, stored, other: other ? other.dataset.who : null, seen: [...seen], back};
@@ -174,7 +170,7 @@ class TestAgentSettings(base.OrchestratorE2ECase):
 
     def test_chromium_opens_every_agent_from_its_face_or_name_and_switches_its_own_bubbles(self):
         steps = [
-            {"width": WIDTH, "height": HEIGHT, "url": f"{self.base}?agents#stream", "wait": 1200, "probe": fill(STREAM), "shot": str(OUT / "chromium-stream.png")},
+            {"width": WIDTH, "height": HEIGHT, "url": f"{self.base}?agents#stream", "probe": fill(STREAM), "shot": str(OUT / "chromium-stream.png")},
             {"width": WIDTH, "height": HEIGHT, "url": None, "wait": 0, "probe": fill(TASKS), "shot": str(OUT / "chromium-tasks.png")},
             {"width": WIDTH, "height": HEIGHT, "url": None, "wait": 0, "probe": fill(RADIO), "shot": str(OUT / "chromium-radio.png")},
             {"width": WIDTH, "height": HEIGHT, "url": None, "wait": 0, "probe": fill(BUBBLES), "shot": str(OUT / "chromium-bubbles.png")},

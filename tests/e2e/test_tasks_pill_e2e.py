@@ -82,7 +82,7 @@ class TestTasksPill(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_five_cards_and_five_running_jobs_show_one_split_pill_whose_halves_open_match_and_the_queue(self):
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?pill#stream", "wait": 1500, "probe": PILL.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-tasks-pill.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?pill#stream", "probe": PILL.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-tasks-pill.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-tasks-pill.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

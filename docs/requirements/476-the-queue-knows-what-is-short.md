@@ -41,18 +41,19 @@ flowchart TD
 ## Acceptance Criteria
 
 - [ ] On a disk above its limit a row with a stated need of 0 starts, one with a stated need of 5 GB waits.
-- [ ] On the same disk a row without a stated need waits as today.
+- [x] On the same disk a row without a stated need waits as today.
 - [ ] A row with a need of 0 still waits for memory and for the processor.
 - [ ] The card of a row shows a stated need, and none when nothing was stated.
-- [ ] `operator.py add` refuses a negative need and one that is no number.
-- [ ] While a job waits for the processor, the page of the queue shows the same five names and shares as the panel Machine.
-- [ ] Nothing on the page ends a program.
+- [x] Until the card shows it, a stated need only raises what the queue books, so nobody passes the rule unseen.
+- [x] `operator.py add` refuses a negative need and one that is no number.
+- [x] While a job waits for the processor, the page of the queue shows the same five names and shares as the panel Machine.
+- [x] Nothing on the page ends a program.
 
 ### Tests
 
 - Unit:
-  - [ ] a stated need of 0, of 5, none, a wrong one.
+  - [x] a stated need of 0, of 5, none, a wrong one: `tests/kvb_org_queue/test_stated_need.py`, `tests/test_operator_kind.py`; the five names and the need on the queue page: `tests/test_hub_queue_waits.py`.
 - Integration:
-  - [ ] a queue on a full disk with the three rows.
+  - [x] a queue on a full disk where all three rows wait: `tests/kvb_org_queue/test_stated_need.py`.
 - E2E:
   - [ ] the five names beside a waiting job, on a wide and a narrow screen.

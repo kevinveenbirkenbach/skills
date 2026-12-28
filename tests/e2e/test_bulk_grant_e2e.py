@@ -32,22 +32,12 @@ COMMON = """
       menu().querySelector("summary").click();
     }
     await until(() => menu().open, 2000);
-    await sleep(100);
+    await rest();
   };
   const grantOf = (ref) => row(ref) && (row(ref).querySelector(":is(.item-actions, .code-foot) button.primary") || all(".options.dialog > button.option", row(ref)).find((button) => text(button.querySelector("strong")) === "Yes"));
   const wide = () => document.documentElement.scrollWidth > innerWidth + 1;
   const switchState = () => [name(main()), count(), document.querySelector("#grant-bar #grant-direct") ? "select" : "direct"];
-  const storedMode = async (mode) => {
-    const end = Date.now() + 6000;
-    while (Date.now() < end) {
-      const view = await (await fetch("/api/view", {cache: "no-store"})).json();
-      if (view.approval.mode === mode) {
-        return true;
-      }
-      await sleep(200);
-    }
-    return false;
-  };
+  const storedMode = async (mode) => Boolean(await e2eWaits.until(async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).approval.mode === mode, 6000));
   const key = (value) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: value, bubbles: true}));
 """
 DIFF = """(async () => {@HELPERS@@COMMON@
@@ -68,14 +58,14 @@ DIFF = """(async () => {@HELPERS@@COMMON@
   const [one, two] = files();
   stack.scrollTop = one.offsetTop + one.offsetHeight - stack.clientHeight + 4;
   await until(() => files()[1].open, 4000);
-  await sleep(300);
+  await rest();
   const ended = state();
   stack.scrollTop = two.offsetTop;
   await until(() => state().marked[0] === 1, 4000);
-  await sleep(200);
+  await rest();
   const second = state();
   document.querySelector('#sheet .file-entry[data-index="2"]').click();
-  await sleep(400);
+  await rest();
   const three = files()[2];
   const atTop = Math.abs(three.getBoundingClientRect().top - stack.getBoundingClientRect().top) <= 2 || stack.scrollTop >= stack.scrollHeight - stack.clientHeight - 1;
   return {first, ended, second, jumped: {...state(), atTop}, wide: wide()};
@@ -105,6 +95,7 @@ COLLECT = """(async () => {@HELPERS@@COMMON@
   const counts = [];
   const settle = async (expected) => {
     await until(() => count() === expected, 3000);
+    await rest();
     counts.push(count());
   };
   grantOf("@REVIEW@").click();
@@ -123,10 +114,11 @@ COLLECT = """(async () => {@HELPERS@@COMMON@
   for (let step = 0; step < 40 && !row("@RUN@").classList.contains("cursor"); step += 1) {
     const cursor = document.querySelector("#main .inbox-list > li.cursor");
     key(cursor && Number(cursor.dataset.index) > Number(row("@RUN@").dataset.index) ? "k" : "j");
-    await sleep(60);
+    await rest();
   }
   key("a");
   await until(() => count() === "3 selected", 3000);
+  await rest();
   counts.push(count());
   const pressed = ["@REVIEW@", "@ASK@", "@RUN@"].map((ref) => [grantOf(ref).getAttribute("aria-pressed"), grantOf(ref).disabled]);
   await openMenu();
@@ -152,7 +144,7 @@ CONFIRM = """(async () => {@HELPERS@@COMMON@
   const shown = new Set(all("#toasts .toast"));
   all(".sheet-box .actions button:not(.open-count)").find((button) => text(button).startsWith("Grant ")).click();
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith("Grant selection")), 15000);
-  await sleep(@SIGNS@ ? 2500 : 300);
+  await rest();
   return {posted, toast, count: count(), wide: wide()};
 })()"""
 DIRECT = """(async () => {@HELPERS@@COMMON@
@@ -169,6 +161,7 @@ DIRECT = """(async () => {@HELPERS@@COMMON@
   document.querySelector("#grant-bar #grant-direct").click();
   const kept = await storedMode("direct");
   await until(() => switchState()[2] === "direct", 4000);
+  await rest();
   const spare = await until(() => grantOf("@SPARE@"), 4000);
   const pressed = spare.getAttribute("aria-pressed");
   spare.click();
@@ -231,9 +224,9 @@ class TestBulkGrant(base.OrchestratorE2ECase):
             ids = self.sets[width]
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "wait": 1200, "probe": probe(DIFF, **ids), "shot": f"{shot}-continuous-diff.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "probe": probe(DIFF, **ids), "shot": f"{shot}-continuous-diff.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(MODE), "shot": None},
-                {"width": width, "height": height, "url": f"{local}?{width}-kept#stream/inbox", "wait": 1200, "probe": probe(COLLECT, **ids), "shot": f"{shot}-select-tray.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-kept#stream/inbox", "probe": probe(COLLECT, **ids), "shot": f"{shot}-select-tray.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SHEET), "shot": f"{shot}-grant-sheet.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(CONFIRM, SIGNS=flag), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(DIRECT, SPARE=self.spare), "shot": f"{shot}-direct.png"},
@@ -277,6 +270,7 @@ class TestBulkGrant(base.OrchestratorE2ECase):
         reviews = [ids["REVIEW"].split(":", 1)[1] for ids in self.sets.values()]
         asks = [ids["ASK"].split(":", 1)[1] for ids in self.sets.values()]
         self.settle(lambda: all(self.status(review) == "approved" for review in reviews))
+        self.drained()
         self.assertEqual([self.ask_status(ask, "0") for ask in asks], ["allowed"] * len(asks))
         self.assertEqual(self.status(self.spare.split(":", 1)[1]), "pending")
 

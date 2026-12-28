@@ -31,7 +31,7 @@ WIZARD = """(async () => {@HELPERS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
   const box = card().querySelector(".match-title").getBoundingClientRect();
   const found = {command: text(card().querySelector(".match-command")), tooltip: card().querySelector("[data-allow-similar]") ? card().querySelector("[data-allow-similar]").title : null};
@@ -56,7 +56,7 @@ WIZARD = """(async () => {@HELPERS@
   found.tabs = all("#sheet .allow-tab").map((node) => [text(node), node.getAttribute("role"), node.getAttribute("aria-selected")]);
   found.adjustClosed = !document.querySelector("#sheet .allow-adjust").open;
   document.querySelector("#sheet .allow-adjust").open = true;
-  await sleep(100);
+  await rest();
   found.wordSelects = all("#sheet .allow-words select").length;
   found.experts = {open: experts().open, holds: ["[data-regex]", 'input[aria-label="Tool"]', 'input[aria-label="Scope"]'].every((selector) => experts().querySelector(selector))};
   found.expiry = all("#sheet .allow-expiry").filter((node) => node.getAttribute("aria-pressed") === "true").map(text);
@@ -74,9 +74,10 @@ WIZARD = """(async () => {@HELPERS@
   pick(6, "word");
   found.updated = Boolean(await until(() => regex() === "@REGEX@" && live().dataset.matched === "2", 3000));
   found.ms = performance.now() - started;
+  await rest();
   found.live = text(live());
   found.fresh = all("#sheet [data-new] code").map(text).sort();
-  await sleep(200);
+  await rest();
   found.sentence = {line: text(document.querySelector("#sheet .allow-sentence-line")), allowed: all("#sheet .allow-allowed li").length, refused: all("#sheet .allow-refused li").length};
   const sheetBox = document.querySelector("#sheet .sheet-box");
   const outer = sheetBox.getBoundingClientRect();
@@ -85,6 +86,7 @@ WIZARD = """(async () => {@HELPERS@
     return box.width > 0 && (box.left < outer.left - 1 || box.right > outer.right + 1);
   }).map((node) => node.className || node.tagName).slice(0, 5);
   if (@SUBMIT@) {
+    await need("the hub's verdict that lets the rule be signed", () => !form.querySelector("[data-sign]").disabled);
     form.requestSubmit();
     found.closed = Boolean(await until(() => document.getElementById("sheet").hidden, 15000));
   }
@@ -94,11 +96,12 @@ WIZARD = """(async () => {@HELPERS@
 GROUPS = """(async () => {@HELPERS@
   await screenShown(8000);
   await controlsTab("rules");
+  await rest();
   const fold = (id) => document.querySelector(`#main details[data-fold="${id}"]`);
   if (!(await until(() => fold("claude") && fold("claude").querySelector(".claude-rule"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const claude = await pagedAll(() => all("#main .claude-rule").map((node) => [text(node.querySelector(".pill")), text(node.querySelector(".claude-rule-entry")), text(node.querySelector(".claude-rule-file"))]));
   const row = (await untilPaged(() => all("#main li.hub-rule").find((node) => text(node.querySelector(".hub-rule-pattern")) === "@REGEX@"), 4000)) || null;
   return {
@@ -130,9 +133,9 @@ class TestRulesRegexWizard(HubCase):
 
     def steps(self) -> list[dict]:
         probe = WIZARD.replace("@HELPERS@", base.HELPERS).replace("@REGEX@", REGEX)
-        looks = [{"width": width, "height": height, "url": f"{self.page_url}?look{width}#tasks/match", "wait": 1500, "probe": probe.replace("@SUBMIT@", "false"), "shot": str(OUT / f"chromium-{width}-wizard-look.png")} for width, height in ((1366, 900), (390, 844))]
-        wizard = {"width": 1920, "height": 1080, "url": f"{self.page_url}?wizard#tasks/match", "wait": 1500, "probe": probe.replace("@SUBMIT@", "true"), "shot": str(OUT / "chromium-1920-wizard.png")}
-        groups = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": GROUPS.replace("@HELPERS@", base.HELPERS).replace("@REGEX@", REGEX), "shot": str(OUT / f"chromium-{width}-rules-groups.png")} for width, height in base.WIDTHS]
+        looks = [{"width": width, "height": height, "url": f"{self.page_url}?look{width}#tasks/match", "probe": probe.replace("@SUBMIT@", "false"), "shot": str(OUT / f"chromium-{width}-wizard-look.png")} for width, height in ((1366, 900), (390, 844))]
+        wizard = {"width": 1920, "height": 1080, "url": f"{self.page_url}?wizard#tasks/match", "probe": probe.replace("@SUBMIT@", "true"), "shot": str(OUT / "chromium-1920-wizard.png")}
+        groups = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": GROUPS.replace("@HELPERS@", base.HELPERS).replace("@REGEX@", REGEX), "shot": str(OUT / f"chromium-{width}-rules-groups.png")} for width, height in base.WIDTHS]
         return [*looks, wizard, *groups]
 
     def test_chromium_builds_a_regex_rule_from_an_ask_card_and_lists_the_claude_and_operator_rules_at_three_widths(self):

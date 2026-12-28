@@ -18,6 +18,7 @@ PROBE = """(async () => {@HELPERS@
   if (peek && peek.classList.contains("match-deck-dot")) {
     peek.click();
   }
+  await rest();
   const card = await until(() => document.querySelector('#main .match-card.front[data-card="@REF@"]'), 10000);
   const ring = card ? await until(() => card.querySelector(".score-ring"), 5000) : null;
   if (!ring) {
@@ -39,23 +40,23 @@ PROBE = """(async () => {@HELPERS@
   const detail = ring.querySelector(".score-detail");
   const point = (metric) => ring.querySelector(`.score-point[data-metric="${metric}"]`);
   const turns = async () => {
-    await sleep(100);
+    await painted(2);
     const start = getComputedStyle(orbit).transform;
-    await sleep(600);
+    await dwell(600, "an orbit that rests has to stand still for that long, and one that turns has moved by then");
     return getComputedStyle(orbit).transform !== start;
   };
   const before = opacity();
   const turning = {idle: await turns()};
   ring.dispatchEvent(new MouseEvent("mouseenter"));
-  await sleep(800);
+  await need("the orbit at full opacity", () => opacity() === 1);
   const shown = opacity();
   turning.pointer = await turns();
   const points = [...ring.querySelectorAll(".score-point")].map((one) => ({metric: one.dataset.metric, tag: one.tagName, label: one.getAttribute("aria-label")}));
   ring.dispatchEvent(new MouseEvent("mouseleave"));
-  await sleep(1000);
+  await dwell(1000, "the orbit lingers after the pointer left: its fade starts 3000 ms later, so this timer always ends first");
   const lingering = opacity();
   turning.left = await turns();
-  await sleep(2600);
+  await need("the end of the orbit's fade", () => opacity() === 0);
   const faded = opacity();
   point("fix").focus();
   turning.focus = await turns();
@@ -95,7 +96,7 @@ class TestScoreRing(base.OrchestratorE2ECase):
 
     def test_chromium_the_ring_rests_while_held_and_its_detail_closes_by_button_escape_and_a_press_beside_it(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@REF@", f"decision:{self.decision}")
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?ring{width}#tasks/match", "wait": 1500, "probe": probe,
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?ring{width}#tasks/match", "probe": probe,
                   "shot": self.shot(f"chromium-{width}-score-ring")} for width, height in ((1366, 768), (390, 844))]
         data = self.drive(steps, None)
         (base.OUT / "chromium-score-ring.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

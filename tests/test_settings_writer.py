@@ -1,106 +1,21 @@
 from __future__ import annotations
 
-import contextlib
 import errno
-import hashlib
-import importlib.util
-import io
 import json
 import os
 import secrets
 import stat
-import subprocess
-import sys
-import tempfile
 import time
 import unittest
 from pathlib import Path
 from unittest import mock
 
 import test_hub_spool_links as spool_links
-from hub_support import HUB, ORIGIN, key, signing, verifier
-
-WRITER = HUB / "client" / "settings_writer.py"
-WRITER_SPEC = importlib.util.spec_from_file_location("kvb_orchestrator_settings_writer", WRITER)
-host = importlib.util.module_from_spec(WRITER_SPEC)
-WRITER_SPEC.loader.exec_module(host)
-ORIGINAL = {
-    "model": "x",
-    "env": {"EXAMPLE_FLAG": "fixture-value-not-a-secret"},
-    "hooks": {"Stop": [{"matcher": "", "hooks": [{"type": "command", "command": "true"}]}]},
-    "permissions": {"allow": ["Bash(make test:*)", "Bash(git status:*)"], "deny": ["Read(~/.ssh/**)"]},
-    "sandbox": {"enabled": True, "filesystem": {"allowWrite": ["/tmp"]}},
-}
-ADD_LINT = {"list": "permissions.allow", "op": "add", "entry": "Bash(make lint:*)"}
+from _settings_writer_support import ADD_LINT, ORIGINAL, WriterCase, host, sha
+from hub_support import ORIGIN, key, signing, verifier
 
 
-def sha(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-class TestSettingsWriter(unittest.TestCase):
-    def setUp(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        self.base = Path(tmp.name)
-        self.home = self.base / "home"
-        self.settings = self.home / ".claude" / "settings.json"
-        self.project = self.base / "repo"
-        self.project_settings = self.project / ".claude" / "settings.json"
-        self.elsewhere = self.base / "elsewhere" / ".claude" / "settings.json"
-        for path in (self.settings, self.elsewhere):
-            path.parent.mkdir(parents=True)
-            path.write_text(json.dumps(ORIGINAL, indent=2) + "\n", encoding="utf-8")
-            path.chmod(0o640)
-        self.project_settings.parent.mkdir(parents=True)
-        self.tree = self.base / "tree" / "branch-tree.json"
-        self.tree.parent.mkdir()
-        self.tree.write_text(json.dumps({"repos": [{"path": str(self.project), "known": True, "default": "main"}, {"path": str(self.elsewhere.parent.parent), "known": False}]}), encoding="utf-8")
-        self.jobs, self.results = self.base / "jobs", self.base / "results"
-        self.jobs.mkdir(mode=0o700)
-        self.results.mkdir(mode=0o700)
-        self.approvers = self.base / "config" / "approvers.json"
-        self.trust = verifier.Trust(approvers=self.approvers, replay=self.base / "replay" / "firewall.json", origin=ORIGIN)
-        self.signer = key(-7, "main")
-        self.signer.pin(self.approvers, ORIGIN)
-        self.writer = host.Writer(self.trust, self.home, self.tree)
-
-    def item(self, path: Path, changes: list[dict]) -> dict:
-        return {"file": str(path), "base": sha(path.read_bytes()) if path.exists() else "", "changes": changes}
-
-    def proof(self, items: list[dict], signer) -> dict:
-        hashes = [signing.item_hash(signing.settings_item(**item)) for item in items]
-        return signer.proof(signing.approval_payload(hashes, secrets.token_hex(16), int(time.time()) + 600), ORIGIN)
-
-    def write_job(self, job_id: str, items: list[dict], proof: object) -> None:
-        (self.jobs / f"{job_id}.json").write_text(json.dumps({"v": 1, "id": job_id, "created": "x", "items": items, "proof": proof}), encoding="utf-8")
-
-    def result(self, job_id: str) -> dict:
-        return json.loads((self.results / f"{job_id}.json").read_text(encoding="utf-8"))
-
-    def run_job(self, items: list[dict], proof: object) -> dict:
-        job_id = secrets.token_hex(8)
-        self.write_job(job_id, items, proof)
-        self.assertEqual(host.cycle(self.jobs, self.results, self.writer), 1)
-        self.assertEqual(list(self.jobs.iterdir()), [])
-        return self.result(job_id)
-
-    def unit(self, view: Path, marker: dict[str, str]) -> subprocess.CompletedProcess:
-        trust = ["--approvers", str(self.approvers), "--replay", str(self.trust.replay)]
-        command = [sys.executable, str(WRITER), "--port", ORIGIN.rsplit(":", 1)[1], "--jobs", str(self.jobs), "--results", str(self.results), "--view", str(view), *trust, "--tree", str(self.tree)]
-        return subprocess.run(command, capture_output=True, text=True, timeout=60, check=False, env={"PATH": "/usr/bin:/bin", "HOME": str(self.home), **marker})
-
-    def signed(self, item: dict) -> dict:
-        return self.run_job([item], self.proof([item], self.signer))["items"][0]
-
-    def files(self) -> dict[str, tuple[int, str]]:
-        found = {}
-        for root in (self.home, self.project, self.elsewhere.parent.parent):
-            for path in sorted(root.rglob("*")):
-                if path.is_file() or path.is_symlink():
-                    found[str(path)] = (path.lstat().st_mode, sha(path.read_bytes()) if path.is_file() else os.readlink(path))
-        return found
-
+class TestSettingsWriter(WriterCase):
     def test_a_signed_change_writes_exactly_it_keeps_every_other_key_and_a_backup_with_the_mode(self):
         before = self.settings.read_bytes()
         changes = [ADD_LINT, {"list": "permissions.deny", "op": "remove", "entry": "Read(~/.ssh/**)"}, {"list": "sandbox.network.allowedDomains", "op": "add", "entry": "example.org"}]
@@ -266,79 +181,6 @@ class TestSettingsWriter(unittest.TestCase):
                 shown = self.writer.view()["files"][0]
                 self.assertEqual((reason in shown["error"], shown["settings"]), (True, {}), shown)
 
-    def test_a_poisoned_file_fails_only_its_job_and_the_unit_applies_the_next_and_rewrites_the_view(self):
-        second = self.base / "second" / ".claude" / "settings.json"
-        second.parent.mkdir(parents=True)
-        self.tree.write_text(json.dumps({"repos": [{"path": str(self.project), "known": True, "default": "main"}, {"path": str(second.parent.parent), "known": True, "default": "main"}]}), encoding="utf-8")
-        self.project_settings.write_text('{"model": "\\ud800"}\n', encoding="utf-8")
-        second.write_text('{"model": ' + "[" * 600 + "]" * 600 + "}\n", encoding="utf-8")
-        poisoned = {path: path.read_bytes() for path in (self.project_settings, second)}
-        jobs = {"0" * 16: self.item(self.project_settings, [ADD_LINT]), "1" * 16: self.item(second, [ADD_LINT]), "f" * 16: self.item(self.settings, [ADD_LINT])}
-        for job_id, item in jobs.items():
-            self.write_job(job_id, [item], self.proof([item], self.signer))
-        view = self.base / "state" / "view.json"
-        done = self.unit(view, {})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual(list(self.jobs.iterdir()), [])
-        found = [(self.result(job_id)["items"][0]["status"], self.result(job_id)["items"][0]["reason"]) for job_id in jobs]
-        self.assertEqual([status for status, _ in found], ["failed", "failed", "done"], found)
-        self.assertIn("lone surrogate", found[0][1])
-        self.assertIn("nests deeper than 64", found[1][1])
-        self.assertEqual({path: path.read_bytes() for path in poisoned}, poisoned)
-        self.assertEqual([sorted(child.name for child in path.parent.iterdir()) for path in poisoned], [["settings.json"], ["settings.json"]])
-        self.assertIn("Bash(make lint:*)", json.loads(self.settings.read_text(encoding="utf-8"))["permissions"]["allow"])
-        shown = {entry["path"]: entry for entry in json.loads(view.read_text(encoding="utf-8"))["files"]}
-        self.assertEqual(shown[str(self.settings)]["sha256"], sha(self.settings.read_bytes()))
-        self.assertIn("lone surrogate", shown[str(self.project_settings)]["error"])
-        self.assertIn("nests deeper than 64", shown[str(second)]["error"])
-
-    def test_a_bad_tree_path_or_a_deep_tree_marks_only_itself_and_the_unit_still_applies_and_rewrites_the_view(self):
-        nul, surrogate = f"{self.base}/nul\x00dir", f"{self.base}/\ud800dir"
-        for name, text, bad, error in (
-            ("NUL in a path", json.dumps({"repos": [{"path": nul, "known": True}]}), f"{nul}{signing.SETTINGS_FILE}", "unreadable: ValueError"),
-            ("lone surrogate in a path", json.dumps({"repos": [{"path": surrogate, "known": True}]}), f"{surrogate}{signing.SETTINGS_FILE}", "unreadable: UnicodeEncodeError"),
-            ("tree nested 100000 levels", '{"repos": ' + "[" * 100000 + "]" * 100000 + "}", None, None),
-        ):
-            with self.subTest(name=name):
-                self.tree.write_text(text, encoding="utf-8")
-                self.settings.write_text(json.dumps(ORIGINAL, indent=2) + "\n", encoding="utf-8")
-                item = self.item(self.settings, [ADD_LINT])
-                job_id = secrets.token_hex(8)
-                self.write_job(job_id, [item], self.proof([item], self.signer))
-                view = self.base / "state" / f"{job_id}.json"
-                done = self.unit(view, {})
-                self.assertEqual(done.returncode, 0, done.stderr)
-                self.assertEqual(self.result(job_id)["items"][0]["status"], "done")
-                shown = {entry["path"]: entry for entry in json.loads(view.read_text(encoding="utf-8"))["files"]}
-                self.assertEqual(sorted(shown), sorted([str(self.settings), *([bad] if bad else [])]))
-                self.assertEqual((shown[str(self.settings)]["sha256"], shown[str(self.settings)]["error"]), (sha(self.settings.read_bytes()), ""))
-                if bad:
-                    self.assertEqual((shown[bad]["error"], shown[bad]["settings"]), (error, {}))
-
-    def test_the_view_is_rewritten_even_when_a_result_cannot_be_written(self):
-        item = self.item(self.settings, [ADD_LINT])
-        job_id = secrets.token_hex(8)
-        self.write_job(job_id, [item], self.proof([item], self.signer))
-        self.results.chmod(0o500)
-        self.addCleanup(self.results.chmod, 0o700)
-        view = self.base / "state" / "view.json"
-        done = self.unit(view, {})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn(f"no result for {job_id}.json", done.stderr)
-        self.assertEqual((list(self.jobs.iterdir()), list(self.results.iterdir())), ([], []))
-        self.assertEqual(json.loads(view.read_text(encoding="utf-8"))["files"][0]["sha256"], sha(self.settings.read_bytes()))
-
-    def test_a_view_that_cannot_be_written_ends_the_unit_with_one_line_and_keeps_the_results(self):
-        item = self.item(self.settings, [ADD_LINT])
-        job_id = secrets.token_hex(8)
-        self.write_job(job_id, [item], self.proof([item], self.signer))
-        view = self.base / "state" / "view.json"
-        view.mkdir(mode=0o700, parents=True)
-        done = self.unit(view, {})
-        self.assertEqual((done.returncode, "Traceback" in done.stderr), (0, False), done.stderr)
-        self.assertIn("view not written", done.stderr)
-        self.assertEqual((self.result(job_id)["items"][0]["status"], view.is_dir()), ("done", True))
-
     def test_a_directory_sync_failing_after_the_replace_reports_the_written_change(self):
         real = os.fsync
 
@@ -353,38 +195,6 @@ class TestSettingsWriter(unittest.TestCase):
         self.assertIn("written, but its directory sync failed: Input/output error", result["reason"])
         self.assertIn("Bash(make lint:*)", json.loads(self.settings.read_text(encoding="utf-8"))["permissions"]["allow"])
         self.assertEqual(result["sha256"], sha(self.settings.read_bytes()))
-
-    def test_the_unit_makes_no_directory_and_writes_nothing_through_a_linked_spool(self):
-        victim = self.base / "victim"
-        victim.mkdir(mode=0o700)
-        spool = self.base / "spool"
-        spool.symlink_to(victim)
-        self.jobs, self.results = spool / "jobs", spool / "results"
-        done = self.unit(spool / "view.json", {})
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("refused, nothing done", done.stderr)
-        self.assertIn("view not written", done.stderr)
-        self.assertEqual(list(victim.iterdir()), [])
-
-    def test_a_view_in_a_linked_or_foreign_spool_is_refused_and_a_linked_view_file_replaced(self):
-        victim = self.base / "victim"
-        victim.mkdir(mode=0o700)
-        (victim / "view.json").write_text("victim", encoding="utf-8")
-        linked, shared, real = self.base / "linked", self.base / "shared", self.base / "real"
-        linked.symlink_to(victim)
-        shared.mkdir()
-        shared.chmod(0o770)
-        real.mkdir(mode=0o700)
-        (real / "view.json").symlink_to(victim / "view.json")
-        for folder in (linked, shared, real):
-            stderr = io.StringIO()
-            with contextlib.redirect_stderr(stderr):
-                host.write_view(folder / "view.json", self.writer.view())
-            with self.subTest(folder=folder.name):
-                self.assertEqual("view not written" in stderr.getvalue(), folder != real, stderr.getvalue())
-        self.assertEqual(([path.name for path in victim.iterdir()], (victim / "view.json").read_text(encoding="utf-8"), list(shared.iterdir())), (["view.json"], "victim", []))
-        self.assertFalse((real / "view.json").is_symlink())
-        self.assertEqual(json.loads((real / "view.json").read_text(encoding="utf-8"))["files"][0]["path"], str(self.settings))
 
     def test_an_unexpected_crash_fails_only_its_job_or_item_and_names_only_its_kind(self):
         apply, problem = signing.apply_changes, signing.settings_problem
@@ -452,21 +262,6 @@ class TestSettingsWriter(unittest.TestCase):
         self.assertIn("no regular file", result["reason"])
         self.assertTrue(stat.S_ISFIFO(self.project_settings.lstat().st_mode))
 
-    def test_the_view_lists_the_fixed_files_with_only_permissions_and_sandbox(self):
-        view = self.writer.view()
-        self.assertEqual([entry["path"] for entry in view["files"]], [str(self.settings), str(self.project_settings)])
-        own, project = view["files"]
-        self.assertEqual((own["exists"], own["sha256"], own["error"]), (True, sha(self.settings.read_bytes()), ""))
-        self.assertEqual(own["settings"], {"permissions": ORIGINAL["permissions"], "sandbox": ORIGINAL["sandbox"]})
-        self.assertEqual((project["exists"], project["sha256"], project["settings"]), (False, "", {}))
-        self.assertNotIn("fixture-value-not-a-secret", json.dumps(view))
-        self.assertEqual((own["ask_hook"], project["ask_hook"]), (False, False))
-        hook = {"matcher": "*", "hooks": [{"type": "command", "command": f"python3 /h/.local/share/{signing.ASK_HOOK} --port 1"}]}
-        self.settings.write_text(json.dumps({**ORIGINAL, "hooks": {"PermissionRequest": [hook]}}), encoding="utf-8")
-        own = self.writer.view()["files"][0]
-        self.assertTrue(own["ask_hook"])
-        self.assertNotIn("hooks", own["settings"])
-
     def test_a_signed_tool_switch_changes_only_its_key_of_the_own_file_and_never_a_project_file(self):
         url = {"serverUrl": "https://mcp.example.org/fixture-token-not-a-secret"}
         self.settings.write_text(json.dumps({**ORIGINAL, "deniedMcpServers": [url], "enabledPlugins": {"a@m": True, "b@m": False}}), encoding="utf-8")
@@ -491,31 +286,6 @@ class TestSettingsWriter(unittest.TestCase):
             with self.subTest(name=name):
                 self.assertEqual(self.run_job([self.item(self.settings, [change])], None)["error"], "malformed job: refused, nothing changed")
 
-    def test_the_view_marks_the_own_file_and_names_known_servers_and_plugins_but_no_value(self):
-        config = {
-            "mcpServers": {"user-server": {"env": {"TOKEN": "fixture-secret-one"}}},
-            "projects": {"/p": {"mcpServers": {"project-server": {"command": "run --token fixture-secret-two"}}}, "/q": "junk"},
-            "claudeAiMcpEverConnected": ["claude.ai Google Drive", "hid\u200bden", 5],
-            "oauthAccount": {"key": "fixture-secret-three"},
-        }
-        (self.home / ".claude.json").write_text(json.dumps(config), encoding="utf-8")
-        (self.home / ".claude" / "plugins").mkdir()
-        (self.home / ".claude" / "plugins" / "installed_plugins.json").write_text(json.dumps({"plugins": {"caveman@caveman": [{"installPath": "/x"}], "no id": []}}), encoding="utf-8")
-        capabilities = {"deniedMcpServers": [{"serverName": "blender"}, {"serverUrl": "https://h/fixture-secret-four"}], "enabledPlugins": {"caveman@caveman": True, "x@y": "yes"}, "enableArtifact": False}
-        self.settings.write_text(json.dumps({**ORIGINAL, **capabilities}), encoding="utf-8")
-        view = self.writer.view()
-        self.assertEqual(view["known"], {"servers": ["claude.ai Google Drive", "project-server", "user-server"], "plugins": ["caveman@caveman"]})
-        self.assertEqual([entry["own"] for entry in view["files"]], [True, False])
-        shown = view["files"][0]["settings"]
-        self.assertEqual({name: shown[name] for name in capabilities}, {"deniedMcpServers": [{"serverName": "blender"}], "enabledPlugins": {"caveman@caveman": True, "x@y": None}, "enableArtifact": False})
-        self.assertNotIn("fixture-secret", json.dumps(view))
-        config_file = self.home / ".claude.json"
-        for name, make in (("no json", lambda: config_file.write_text("{not json", encoding="utf-8")), ("fifo", lambda: os.mkfifo(config_file)), ("link to /dev/zero", lambda: config_file.symlink_to("/dev/zero"))):
-            with self.subTest(name=name):
-                config_file.unlink()
-                make()
-                self.assertEqual(self.writer.view()["known"]["servers"], [])
-
     def test_a_tool_value_of_the_wrong_type_is_refused_in_the_view_as_in_the_file_and_an_unblock_drops_every_copy(self):
         for name, value, change in (
             ("plugins null", {"enabledPlugins": None}, {"list": "enabledPlugins", "op": "add", "entry": "a@m"}),
@@ -537,17 +307,6 @@ class TestSettingsWriter(unittest.TestCase):
         for entry in ("https://u:tok@h/p", "a  b", "a ", "x" * 129):
             with self.subTest(entry=entry):
                 self.assertIsNotNone(signing.change_problem({"list": "deniedMcpServers", "op": "add", "entry": entry}))
-
-    def test_a_missing_directory_shows_in_the_view_as_the_writer_handles_it(self):
-        self.project_settings.parent.rmdir()
-        shown = self.writer.view()["files"][1]
-        self.assertEqual((shown["exists"], shown["folder"], shown["error"]), (False, False, host.MISSING_DIRECTORY))
-        self.assertTrue(self.writer.view()["files"][0]["folder"])
-        result = self.signed({"file": str(self.project_settings), "base": "", "changes": [ADD_LINT]})
-        self.assertEqual((result["status"], self.project_settings.parent.exists()), ("refused", False), result)
-        self.project_settings.parent.mkdir()
-        self.assertEqual((self.writer.view()["files"][1]["error"], self.writer.view()["files"][1]["folder"]), ("", True))
-        self.assertEqual(self.signed({"file": str(self.project_settings), "base": "", "changes": [ADD_LINT]})["status"], "done")
 
     def test_the_unit_runs_once_outside_any_agent_and_refuses_inside_one(self):
         item = self.item(self.settings, [ADD_LINT])

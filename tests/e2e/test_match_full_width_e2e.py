@@ -22,11 +22,11 @@ MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await until(() => front() === "@COMMIT@" && toggle(), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   if (full() !== "true") {
     await flip("true");
   }
-  await sleep(800);
+  await rest();
   const measure = () => {
     const header = card().querySelector(".match-head");
     const bar = header.querySelector(".match-bar") || header;
@@ -44,7 +44,7 @@ MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
   const whole = measure();
   await pressKey("e");
   await until(() => card() && card().dataset.focus === "true", 3000);
-  await sleep(800);
+  await rest();
   return {full: full(), view: [innerWidth, innerHeight], whole, focus: measure()};
 })()"""
 
@@ -69,7 +69,6 @@ class TestMatchFullWidth(HubCase):
                 "width": width,
                 "height": height,
                 "url": f"{self.base}?{width}-width#tasks/match",
-                "wait": 1500,
                 "probe": probe,
                 "shot": str(OUT / f"chromium-{width}-width.png"),
             }

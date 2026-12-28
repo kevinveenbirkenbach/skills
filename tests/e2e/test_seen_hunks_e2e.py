@@ -60,7 +60,7 @@ PROBE = """(async () => {@HELPERS@@UNLABELLED@
   const button = fold.querySelector("button");
   const before = {hidden: all("tr[hidden]", body).length, shows: text(button), tip: button.title, unlabelled: unlabelled(fold)};
   fold.querySelector("button").click();
-  await sleep(300);
+  await rest();
   return {before, hidden: all("tr[hidden]:not(.seen-hunk)", body).length, shown: all("tr.add td.code", body).map(text), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -103,7 +103,7 @@ class TestSeenHunks(base.OrchestratorE2ECase):
         views = (("tasks", "#stream/inbox", f'#main .inbox-list > li[data-ref="{ref}"]', False, False),
                  ("match", "#tasks/match", f'#main .match-card.front[data-card="{ref}"]', False, True),
                  ("review", "#stream/inbox", "#sheet", True, False))
-        return [{"width": width, "height": height, "url": f"{local}?{view}{width}{hash_}", "wait": 1500, "probe": self.probe(scope, opens, peeks), "shot": self.shot(f"chromium-{width}-seen-hunks-{view}")}
+        return [{"width": width, "height": height, "url": f"{local}?{view}{width}{hash_}", "probe": self.probe(scope, opens, peeks), "shot": self.shot(f"chromium-{width}-seen-hunks-{view}")}
                 for view, hash_, scope, opens, peeks in views for width, height in WIDTHS]
 
     def test_chromium_folds_only_the_hunk_this_browser_signed_in_tasks_match_and_the_review_page(self):
@@ -147,7 +147,7 @@ class TestAllSeen(base.OrchestratorE2ECase):
     def match_step(self, name: str) -> dict:
         local = f"http://localhost:{self.port}/"
         probe = ALL_SEEN_PROBE.replace("@HELPERS@", base.HELPERS).replace("@FRONT@", FRONT).replace("@REF@", f"review:{self.review}")
-        return {"width": 1366, "height": 768, "url": f"{local}?{name}#tasks/match", "wait": 1500, "probe": probe, "shot": self.shot(f"chromium-1366-{name}-match")}
+        return {"width": 1366, "height": 768, "url": f"{local}?{name}#tasks/match", "probe": probe, "shot": self.shot(f"chromium-1366-{name}-match")}
 
     def test_chromium_collapses_a_file_whose_whole_patch_this_browser_signed_under_the_receipt_alone(self):
         data = self.drive([self.match_step("all-seen")], None, init=signed_in_browser(SHARED_HUNK, ONLY_B_HUNK, WHOLE_PATCH))
@@ -186,7 +186,7 @@ class TestFoldMarks(base.OrchestratorE2ECase):
     def test_chromium_card_b_folds_the_hunk_card_a_approved_under_the_eye_and_keeps_the_new_one_open(self):
         local = f"http://localhost:{self.port}/"
         probe = FOLD_MARKS_PROBE.replace("@HELPERS@", base.HELPERS).replace("@FRONT@", FRONT).replace("@REF@", f"review:{self.review}")
-        step = {"width": 1366, "height": 768, "url": f"{local}?fold-marks#tasks/match", "wait": 1500, "probe": probe, "shot": self.shot("chromium-1366-fold-marks-match")}
+        step = {"width": 1366, "height": 768, "url": f"{local}?fold-marks#tasks/match", "probe": probe, "shot": self.shot("chromium-1366-fold-marks-match")}
         found = self.drive([step], None, init=signed_in_browser(SHARED_HUNK))["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual((found["open"], found["fold"][0], found["back"][0], found["shown"], found["hidden"]), (True, "👁", "↩️", ["only-b"], ["new"]))

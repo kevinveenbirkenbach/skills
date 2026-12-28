@@ -54,7 +54,7 @@ class TestReviewModels(HubCase):
         preset = DEFAULTS["harnesses"]["claude-code"]["lenses"]
         for width, height in WIDTHS:
             with self.subTest(width=width):
-                steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules/rules/dialogs", "wait": 1200, "probe": EDIT.replace("@HELPERS@", base.HELPERS),
+                steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules/rules/dialogs", "probe": EDIT.replace("@HELPERS@", base.HELPERS),
                           "shot": str(OUT / f"chromium-{width}-review-models.png")}]
                 data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                 (OUT / f"chromium-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

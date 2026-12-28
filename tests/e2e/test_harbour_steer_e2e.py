@@ -127,6 +127,7 @@ KIT = kit.FRAME + """
   };
   const posts = async (path, count) => {
     const found = await until(() => (sent(path).length >= count ? sent(path) : null), 15000);
+    await rest();
     return found ? {posts: found.map((one) => ({status: one.status, body: one.body, answer: one.answer}))} : {error: `fewer than ${count} posts to ${path}`};
   };
 """
@@ -279,7 +280,7 @@ def step(name: str, template: str, **extra: object) -> dict:
     Returns:
         One step of the CDP driver.
     """
-    return {"width": 1366, "height": 768, "wait": 300, "probe": template, "shot": str(OUT / f"chromium-steer-{name}.png"), "gesture": True, **extra}
+    return {"width": 1366, "height": 768, "probe": template, "shot": str(OUT / f"chromium-steer-{name}.png"), "gesture": True, **extra}
 
 
 def through(name: str, spot: str, label: str, outcome: str) -> list[dict]:
@@ -310,7 +311,7 @@ class SteerCase(base.OrchestratorE2ECase):
         self.scripts.run = lambda script, args: real.run(script, args) if (script, args[:1]) == (OPERATOR_SCRIPT, ["add"]) else fake(script, args)
 
     def results(self, name: str, steps: list[dict]) -> list[dict]:
-        first = {**steps[0], "url": f"{self.page_url}?317-steer-{name}#harbour", "wait": 2000}
+        first = {**steps[0], "url": f"{self.page_url}?317-steer-{name}#harbour"}
         data = self.drive([first, *steps[1:]], self.authenticator(), init=INIT.replace("@LENS@", json.dumps(self.lens)))
         (OUT / f"chromium-steer-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

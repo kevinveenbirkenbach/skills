@@ -1,11 +1,13 @@
 from __future__ import annotations
 
+import math
 import os
 import pwd
 import re
 import shlex
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 WRAPPER = "runner-row"
 COMMAND = "KVB_ROW_COMMAND"
@@ -13,10 +15,26 @@ UNIT = "kvb-orchestrator-runner.service"
 CGROUP = Path("/proc/self/cgroup")
 UNIFIED = "0::"
 ROW = "row"
+NEED = "need_gb"
+STATED = "need_stated"
 OPERATOR_KIND = "operator"
 APPROVAL = "approval.py"
 INTERPRETER = "python3"
 STEPS = frozenset({"request", "commit", "verify"})
+
+
+class Learned(NamedTuple):
+    """Args:
+        signatures: the signature map of history.learn().
+        kinds: the kind map of history.learn().
+        history: the kvb-org-queue history module.
+        light: watch.LIGHT_KIND.
+    """
+
+    signatures: dict
+    kinds: dict
+    history: ModuleType
+    light: str
 
 
 def home() -> Path:
@@ -98,6 +116,23 @@ def approval_steps(command: str, watch: ModuleType) -> bool:
         return False
 
 
+def stated_gb(row: dict) -> float | None:
+    """Args:
+        row: a row of the kvb-org-rasci register.
+
+    Returns:
+        The disk need in GB `operator.py add --need-gb` stated for it, None
+        without one; raises ValueError for a value that is no number from 0
+        (requirement 476).
+    """
+    need = row.get(NEED)
+    if need is None:
+        return None
+    if isinstance(need, bool) or not isinstance(need, int | float) or not math.isfinite(need) or need < 0:
+        raise ValueError(f"its stated disk need {need!r} is no number of GB from 0")
+    return need
+
+
 def learned_gb(kind: str, kinds: dict[str, dict]) -> int | None:
     """Args:
         kinds: the kind map of history.learn().
@@ -110,15 +145,12 @@ def learned_gb(kind: str, kinds: dict[str, dict]) -> int | None:
     return kinds[kind]["need_gb"] if kind == OPERATOR_KIND and kind in kinds else None
 
 
-def seeded(entry: dict, aliases: tuple[str, ...], signatures: dict, kinds: dict, history: ModuleType, light: str) -> dict[str, float] | None:
+def seeded(entry: dict, aliases: tuple[str, ...], learned: Learned) -> dict[str, float] | None:
     """Args:
         entry: a waiting queue entry whose kind history.footprint() does not
             know yet.
         aliases: its aliases.
-        signatures: the signature map of history.learn().
-        kinds: the kind map of history.learn().
-        history: the kvb-org-queue history module.
-        light: watch.LIGHT_KIND.
+        learned: what the history learned so far.
 
     Returns:
         For a row (ROW) of OPERATOR_KIND, history.footprint() under light
@@ -128,4 +160,4 @@ def seeded(entry: dict, aliases: tuple[str, ...], signatures: dict, kinds: dict,
     """
     if not entry.get(ROW) or entry["kind"] != OPERATOR_KIND:
         return None
-    return history.footprint(light, aliases, signatures, kinds)
+    return learned.history.footprint(learned.light, aliases, learned.signatures, learned.kinds)

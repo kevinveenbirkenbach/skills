@@ -30,7 +30,7 @@ FLOW = """(async () => {@HELPERS@
   const key = (word) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key: word, bubbles: true, cancelable: true}));
   const words = () => text(card().querySelector(".match-page-words"));
   const dots = () => all(".match-dot", card()).map((dot) => dot.dataset.verdict);
-  const settle = () => sleep(350);
+  const settle = () => rest();
   const found = {first: card().dataset.card};
   document.activeElement.blur();
   key("Enter");
@@ -110,6 +110,7 @@ FLOW = """(async () => {@HELPERS@
   }
   const release = await until(() => document.querySelector('#main .match-decision[data-verdict="reject"]'), 6000);
   found.sent = release ? text(release.querySelector(".match-decision-feedback")) : null;
+  await rest();
   found.after = stack().dataset.focus;
   return found;
 })()"""
@@ -178,7 +179,7 @@ class TestMatchFocus(HubCase):
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@WITHHELD@", WITHHELD)
         for width, height in ((1366, 768), (390, 844)):
             with self.subTest(width=width):
-                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?focus{width}#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / f"chromium-focus-{width}.png")}
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?focus{width}#tasks/match", "probe": flow, "shot": str(OUT / f"chromium-focus-{width}.png")}
                 self.httpd.hub.seen_hunks.marks.cards.clear()
                 data = self.drive([step], None)
                 (OUT / f"chromium-focus-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

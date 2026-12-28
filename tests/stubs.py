@@ -1,5 +1,6 @@
 import os
 import shutil
+import sys
 from pathlib import Path
 
 STUBS = Path(__file__).resolve().parent / "fixtures" / "stubs"
@@ -20,6 +21,16 @@ def stub(name: str, target: Path) -> Path:
     shutil.copyfile(STUBS / name, target)
     target.chmod(0o755)
     return target
+
+
+def own_python(name: str) -> str:
+    """Args:
+        name: path of a Python stub relative to tests/fixtures/stubs.
+
+    Returns:
+        Its text, to be started by the interpreter of the tests, whatever PATH the caller has.
+    """
+    return (STUBS / name).read_text(encoding="utf-8").replace("/usr/bin/env python3", sys.executable, 1)
 
 
 def free_memory(base: Path) -> dict[str, str]:

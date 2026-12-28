@@ -33,25 +33,25 @@ EYE = """(async () => {@HELPERS@@CARD@@STEPS@
     await until(() => front() && front().dataset.card !== id, 4000);
     hid.push(id);
   }
-  await sleep(300);
+  await rest();
   const box = eye().getBoundingClientRect();
   const gear = document.getElementById("settings-open").getBoundingClientRect();
   const hidden = {...read(), waits: waits(), besideGear: box.left >= gear.right - 0.5 && Math.abs((box.top + box.bottom) / 2 - (gear.top + gear.bottom) / 2) <= 2};
   count().click();
   await until(() => eye().dataset.state === "only", 4000);
-  await sleep(300);
+  await rest();
   const only = {...read(), waits: waits(), front: front().dataset.card};
   count().click();
   await until(() => eye().dataset.state === "hidden", 4000);
-  await sleep(300);
+  await rest();
   const back = {...read(), waits: waits(), front: front().dataset.card};
   reset().click();
   await until(() => eye().dataset.state === "shown", 4000);
-  await sleep(300);
+  await rest();
   const unhidden = {...read(), waits: waits(), eyePressed: reset().getAttribute("aria-pressed")};
   reset().click();
   await until(() => eye().dataset.state === "hidden", 4000);
-  await sleep(300);
+  await rest();
   const again = {...read(), waits: waits()};
   return {start, hid, hidden, only, back, unhidden, again, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -61,7 +61,7 @@ EYE = """(async () => {@HELPERS@@CARD@@STEPS@
 class TestHiddenEye(deck.ReleaseDeck):
     def test_chromium_hides_two_cards_counts_two_shows_only_them_and_the_eye_shows_and_hides_them(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?eye#tasks/match", "wait": 1500, "probe": deck.probe(EYE), "shot": str(OUT / "chromium-1366-eye.png")}
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?eye#tasks/match", "probe": deck.probe(EYE), "shot": str(OUT / "chromium-1366-eye.png")}
         data = self.drive([step], None, init=deck.INIT)
         (OUT / "chromium-hidden-eye.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

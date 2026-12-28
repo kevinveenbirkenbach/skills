@@ -18,6 +18,7 @@ from kvb_orchestrator import routing
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-332-shots")))
 PROBE = """(async () => {@HELPERS@
   if (!(await controlsTab("rules/routing"))) return {error: "no routing leaf"};
+  await rest();
   const form = () => document.querySelector("#main form.routing-form");
   if (!(await until(form, 8000))) return {error: "no routing form"};
   const weights = () => Object.fromEntries([...form().querySelectorAll(".routing-weights output")].map((node) => [node.name.replace("weight-", ""), Number(node.textContent)]));
@@ -62,13 +63,14 @@ PROBE = """(async () => {@HELPERS@
   const edited = form();
   edited.requestSubmit();
   const stored = async () => (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).setting;
-  let setting = await stored();
-  for (let tries = 0; tries < 60 && !Object.keys(setting.agents).length; tries += 1) {
-    await sleep(250);
-    setting = await stored();
-  }
-  await until(() => form() && form() !== edited && form().querySelector('tr[data-agent="Stage"]'), 30000);
-  const lanes = form().querySelector('input[name="agent-lanes-Stage"]').placeholder;
+  const setting = await needWithin(15000, "the stored setting of Stage", async () => {
+    const kept = await stored();
+    return Object.keys(kept.agents).length && kept;
+  });
+  const lanes = await needWithin(30000, "the form drawn again with the lanes Stage inherits from the saved setting", () => {
+    const {placeholder} = form().querySelector('input[name="agent-lanes-Stage"]');
+    return form() !== edited && placeholder !== "- (general)" && placeholder;
+  });
   const packageMode = form().querySelector('select[name="package-mode-t1"] option[value=""]').textContent;
   return {before, corner, dragged, matrix, columns, kept, refused, setting, lanes, packageMode, lookupPlace, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()""".replace("@HELPERS@", base.HELPERS)
@@ -81,7 +83,7 @@ class TestRoutingTab(HubCase):
 
     def test_chromium_drags_the_point_edits_cells_keeps_one_set_to_its_default_sets_agent_and_package_overrides_signs_and_reads_the_effective_source(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?routing#rules", "wait": 1500, "probe": PROBE, "shot": str(OUT / "chromium-routing-tab.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?routing#rules", "probe": PROBE, "shot": str(OUT / "chromium-routing-tab.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-routing-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

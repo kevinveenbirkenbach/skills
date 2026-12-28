@@ -20,7 +20,7 @@ MUTE = """(async () => {@HELPERS@
   const press = async () => {
     const event = new KeyboardEvent("keydown", {key: "M", shiftKey: true, bubbles: true, cancelable: true});
     document.body.dispatchEvent(event);
-    await sleep(250);
+    await rest();
     const opener = document.getElementById("tab-radio");
     const kept = JSON.parse(localStorage.getItem("kvb-orchestrator.radio") || "{}");
     return {prevented: event.defaultPrevented, muted: opener.dataset.muted, mode: kept.mode, back: localStorage.getItem("kvb-orchestrator.radio-unmute"), dim: getComputedStyle(opener).opacity};
@@ -47,7 +47,7 @@ KEPT = """
       document.activeElement.blur();
     }
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "M", shiftKey: true, bubbles: true, cancelable: true}));
-    await sleep(250);
+    await rest();
     return read();
   };
   const ready = () => until(() => document.querySelector("#page-tools .res-overview") && document.getElementById("tab-radio"), 15000);
@@ -69,7 +69,7 @@ RELOADED = """(async () => {@HELPERS@@KEPT@
   if (!(await ready())) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   return {reloaded: read(), unmuted: await shiftM(), violations: window.e2eViolations || null};
 })()"""
 
@@ -91,7 +91,7 @@ class TestRadioMute(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_shift_m_mutes_to_silence_and_back(self):
-        step = {"width": 1366, "height": 768, "url": f"{self.page_url}?mute#resources", "wait": 1200, "probe": MUTE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-mute.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.page_url}?mute#resources", "probe": MUTE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-mute.png")}
         found = self.drive([step], None, init=w4.GUARD)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual(found["before"], "false")
@@ -102,9 +102,9 @@ class TestRadioMute(HubCase):
 
     def test_shift_m_mute_survives_a_reload_and_a_second_press_restores_the_mode_before_it(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-seed#resources", "wait": 1200, "probe": QUIET.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT)},
-            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-on#resources", "wait": 1200, "probe": MUTED.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT), "shot": str(OUT / "chromium-1366-muted.png")},
-            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-reloaded#resources", "wait": 1200, "probe": RELOADED.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT), "shot": str(OUT / "chromium-1366-muted-reloaded.png")},
+            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-seed#resources", "probe": QUIET.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT)},
+            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-on#resources", "probe": MUTED.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT), "shot": str(OUT / "chromium-1366-muted.png")},
+            {"width": 1366, "height": 768, "url": f"{self.page_url}?mute-reloaded#resources", "probe": RELOADED.replace("@HELPERS@", base.HELPERS).replace("@KEPT@", KEPT), "shot": str(OUT / "chromium-1366-muted-reloaded.png")},
         ]
         seeded, muted, reloaded = self.drive(steps, None, init=w4.GUARD)["results"]
         for found in (seeded, muted, reloaded):

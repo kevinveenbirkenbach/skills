@@ -49,6 +49,7 @@ SAMPLE = {
 }
 PROBE = """(async () => {@HELPERS@
   await unfiltered();
+  await rest();
   const board = () => document.querySelector("#main .kanban");
   if (!(await untilPaged(() => board() && all("#main .gh-board-card").length > 0, 8000))) {
     return {error: text(document.getElementById("main"))};
@@ -95,6 +96,7 @@ VIEWS = """(async () => {@HELPERS@
   await until(() => document.querySelector("#main .kanban-only"), 8000);
   const filtered = {hash: decodeURIComponent(location.hash), columns: all("#main .kanban-head .task-column").map((node) => node.dataset.column), cards: [...new Set((await boardPages(() => all("#main .gh-board-card").map((card) => card.dataset.github))).flat())]};
   await unfiltered();
+  await rest();
   return {ages, bars, edges, count, filtered, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -123,9 +125,9 @@ class TestBoardFlow(HubCase):
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": probe(PROBE), "shot": str(OUT / f"chromium-{width}-board.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-again#tasks/board", "wait": 1500, "probe": probe(RELOADED), "shot": str(OUT / f"chromium-{width}-reloaded.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-views#tasks/list", "wait": 1500, "probe": probe(VIEWS), "shot": str(OUT / f"chromium-{width}-views.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": probe(PROBE), "shot": str(OUT / f"chromium-{width}-board.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-again#tasks/board", "probe": probe(RELOADED), "shot": str(OUT / f"chromium-{width}-reloaded.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-views#tasks/list", "probe": probe(VIEWS), "shot": str(OUT / f"chromium-{width}-views.png")})
         return steps
 
     def test_columns_lanes_and_views_show_tasks_prs_and_issues_at_three_widths(self):

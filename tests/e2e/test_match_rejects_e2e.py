@@ -21,9 +21,11 @@ INIT = """() => {
   document.addEventListener("securitypolicyviolation", (event) => window.e2eViolations.push(`${event.violatedDirective} ${event.blockedURI}`));
   const real = window.fetch.bind(window);
   window.e2eSent = [];
+  window.e2eServed = 0;
   window.fetch = (input, options) => {
     const url = String(input && input.url ? input.url : input);
     if (url === "/api/match" && window.e2eMatch) {
+      window.e2eServed += 1;
       return Promise.resolve(new Response(JSON.stringify({cards: window.e2eMatch}), {headers: {"Content-Type": "application/json"}}));
     }
     if (url === "/api/messages" && options && options.method === "POST") {
@@ -38,7 +40,7 @@ STEPS = """
   const actionable = async () => {
     for (let tries = 0; tries < 6 && card() && card().querySelector(".match-stale-note, [data-stale='true']"); tries += 1) {
       key("q");
-      await sleep(600);
+      await rest();
     }
     return card() && card().dataset.card;
   };
@@ -62,8 +64,10 @@ STEPS = """
     return until(() => document.querySelector("#main .match-overview"), 8000);
   };
   const serve = async (cards) => {
+    const read = window.e2eServed;
     window.e2eMatch = cards;
-    await sleep(2600);
+    await need("the read of the changed cards", () => window.e2eServed > read);
+    await rest();
     window.dispatchEvent(new Event("focus"));
   };
 """
@@ -72,7 +76,7 @@ CHANGED = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const cards = await served();
   const id = await reject("fix the probe");
   await serve(cards.map((one) => (one.id === id ? {...one, hash: `${one.hash}0`} : one)));
@@ -86,7 +90,7 @@ ACCEPTED = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const cards = await served();
   const id = await actionable();
   const title = (cards.find((one) => one.id === id) || {}).title;
@@ -104,13 +108,14 @@ WITHDRAWN = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const cards = await served();
   const id = await reject("withdrawn probe");
   const title = (cards.find((one) => one.id === id) || {}).title;
   await serve(cards.filter((one) => one.id !== id));
   await release();
   const row = await until(() => document.querySelector(`#main .match-decision[data-card="${id}"][data-withdrawn="true"]`), 8000);
+  await rest();
   const button = document.querySelector("#main .match-release");
   if (!row || !button) {
     return {id, row: Boolean(row), button: Boolean(button)};
@@ -142,9 +147,9 @@ class TestMatchRejects(HubCase):
     def test_chromium_keeps_a_reject_across_a_changed_or_withdrawn_card_and_drops_a_changed_accept_with_a_toast(self):
         at = {"width": 1366, "height": 900}
         steps = [
-            {**at, "url": f"{self.base}?changed#tasks/match", "wait": 1500, "probe": probe(CHANGED), "shot": str(OUT / "chromium-changed.png")},
-            {**at, "url": f"{self.base}?accepted#tasks/match", "wait": 1500, "probe": probe(ACCEPTED), "shot": str(OUT / "chromium-accepted.png")},
-            {**at, "url": f"{self.base}?withdrawn#tasks/match", "wait": 1500, "probe": probe(WITHDRAWN), "shot": str(OUT / "chromium-withdrawn.png")},
+            {**at, "url": f"{self.base}?changed#tasks/match", "probe": probe(CHANGED), "shot": str(OUT / "chromium-changed.png")},
+            {**at, "url": f"{self.base}?accepted#tasks/match", "probe": probe(ACCEPTED), "shot": str(OUT / "chromium-accepted.png")},
+            {**at, "url": f"{self.base}?withdrawn#tasks/match", "probe": probe(WITHDRAWN), "shot": str(OUT / "chromium-withdrawn.png")},
         ]
         data = self.drive(steps, self.authenticator(), init=INIT)
         (OUT / "chromium-match-rejects.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

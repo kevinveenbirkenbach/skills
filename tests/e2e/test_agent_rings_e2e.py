@@ -58,7 +58,6 @@ KIT = r"""
     const at = pointOf(ring);
     const node = document.elementFromPoint(at.x, at.y);
     document.dispatchEvent(new PointerEvent("pointermove", {bubbles: true, pointerType: "mouse", clientX: at.x + 6, clientY: at.y + 6}));
-    await sleep(25);
     node.dispatchEvent(new PointerEvent("pointerover", {bubbles: true, pointerType: "mouse", clientX: at.x, clientY: at.y}));
     const shown = await until(() => shownTip() && document.querySelector('[aria-describedby="fulltext"]') === node, 3000);
     return shown ? shownTip() : null;
@@ -69,7 +68,7 @@ KIT = r"""
       node.dispatchEvent(new PointerEvent("pointerout", {bubbles: true, pointerType: "mouse", relatedTarget: document.body}));
     }
     await until(() => !shownTip(), 2000);
-    await sleep(250);
+    await rest();
   };
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
   const labelOf = (node) => (node ? text(node.querySelector(".ctx-label")) : null);
@@ -115,7 +114,7 @@ TIPS = """(async () => {@HELPERS@@KIT@
   if (!ready) {
     return {error: "no ringed agent cover"};
   }
-  await sleep(600);
+  await rest();
   const hits = Object.fromEntries(Object.keys(REACH).map((place) => [place, ringAt(place)]));
   const tips = {};
   for (const ring of RINGS) {
@@ -233,7 +232,7 @@ class TestAgentRingsE2E(HubCase):
         steps = []
         for width, height in SIZES:
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?rings-{width}#agents/hierarchy", "wait": 1200, "probe": probe(TIPS), "shot": str(OUT / f"chromium-{width}-tooltip.png")},
+                {"width": width, "height": height, "url": f"{self.base}?rings-{width}#agents/hierarchy", "probe": probe(TIPS), "shot": str(OUT / f"chromium-{width}-tooltip.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(MENUS), "shot": str(OUT / f"chromium-{width}-ring-menu.png")},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PICKS), "shot": None},
             ]

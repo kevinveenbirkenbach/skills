@@ -22,11 +22,11 @@ TYPE = """
     field.value = words;
     field.setSelectionRange(words.length, words.length);
     field.dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(200);
+    await rest();
   };
   const press = async (field, key) => {
     field.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
-    await sleep(120);
+    await rest();
   };
   const listed = () => {
     const box = document.querySelector(".slash-list");
@@ -63,6 +63,7 @@ COMPOSE = """(async () => {@HELPERS@@SPOT_OPEN@@TYPE@
   const before = new Set(all("#toasts .toast").map(text));
   form.querySelector('button[type="submit"]').click();
   const sent = await until(() => all("#toasts .toast").map(text).find((toast) => !before.has(toast) && toast.startsWith("Call to")), 20000);
+  await rest();
   return {ma, down, up, closed, agent, feat, task, sent, left: field.value};
 })()"""
 HOVER = """(async () => {@HELPERS@
@@ -84,7 +85,7 @@ HOVER = """(async () => {@HELPERS@
   const settings = Boolean(popup.querySelector(".agent-settings"));
   const focusKept = !popup.contains(document.activeElement);
   popup.querySelector('button[aria-label="Close"]').click();
-  await sleep(200);
+  await rest();
   const taskCard = task ? await hover(task) : null;
   return {shown, agentMenu, settings, focusKept, taskCard};
 })()"""
@@ -117,8 +118,8 @@ class TestAgentTaskMentions(base.OrchestratorE2ECase):
     def test_chromium_picks_an_agent_and_a_task_sends_their_ids_and_hovers_them_in_the_stream(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1366, "height": 768, "url": f"{local}#radio", "wait": 1500, "probe": probe(COMPOSE), "shot": self.shot("1366-mentions-composer")},
-            {"width": 1366, "height": 768, "url": f"{local}#stream", "wait": 1500, "probe": probe(HOVER), "shot": self.shot("1366-mentions-hover")},
+            {"width": 1366, "height": 768, "url": f"{local}#radio", "probe": probe(COMPOSE), "shot": self.shot("1366-mentions-composer")},
+            {"width": 1366, "height": 768, "url": f"{local}#stream", "probe": probe(HOVER), "shot": self.shot("1366-mentions-hover")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-mentions.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -34,6 +34,7 @@ PROBE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   await openTaskMenu("task-filter", "view");
+  await rest();
   const staleOnly = Boolean(document.querySelector("#task-filter #kanban-stale-only"));
   document.getElementById("task-filter").open = false;
   const badge = document.getElementById("kanban-stale");
@@ -47,7 +48,7 @@ PROBE = """(async () => {@HELPERS@
   await until(() => document.querySelector(".prune-dialog li[data-task] input"), 4000);
   const dialog = all(".prune-dialog li[data-task]").map((item) => [item.dataset.task, item.querySelector("input").checked]);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(400);
+  await rest();
   (await untilPaged(() => card("work/stale-a"), 4000)).querySelector(".kanban-broom").click();
   await until(() => !card("work/stale-a"), 8000);
   const swept = {gone: !card("work/stale-a"), toast: Boolean(document.querySelector('#toasts .toast[data-undo="prune:work/stale-a"] .undo-glass'))};
@@ -55,10 +56,11 @@ PROBE = """(async () => {@HELPERS@
   const undone = {back: Boolean(await untilPaged(() => card("work/stale-a"), 4000)), posted: posted.length};
   const target = (await untilPaged(() => card("work/stale-b"), 4000)).querySelector(".task-id");
   target.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: 40, clientY: 40}));
-  await sleep(300);
+  await need("the context menu of the task", () => document.querySelector(".ctx-menu:not([hidden]) .ctx-item[data-scope='element']"));
   const menu = all(".ctx-menu .ctx-item[data-scope='element']").map((node) => text(node.querySelector(".ctx-label")));
   all(".ctx-menu .ctx-item").find((node) => text(node.querySelector(".ctx-label")) === "Keep").click();
   await until(() => posted.length, 8000);
+  await rest();
   return {before, dialog, swept, undone, menu, posted};
 })()"""
 
@@ -80,7 +82,7 @@ class TestPruneWhereShown(HubCase):
 
     def test_chromium_opens_the_dialog_from_the_badge_prunes_and_undoes_a_card_and_keeps_one_by_right_click(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": 1366, "height": 768, "url": f"{local}#tasks/board", "wait": 1200, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-prune-where-shown.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{local}#tasks/board", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-prune-where-shown.png")}]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-prune-where-shown.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

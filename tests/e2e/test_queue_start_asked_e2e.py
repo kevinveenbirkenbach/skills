@@ -67,7 +67,7 @@ class TestQueueStartAskedAndWhyHere(HubCase):
     def test_start_now_turns_start_asked_at_once_and_the_sheet_opens_the_agent_rank(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
         widths = ((1366, 768), (390, 844))
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-start-asked.png")}
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-start-asked.png")}
                  for width, height in widths]
         for (width, _), found in zip(widths, self.drive(steps, self.authenticator())["results"], strict=True):
             with self.subTest(width=width):

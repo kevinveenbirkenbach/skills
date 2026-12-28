@@ -19,7 +19,7 @@ WALKED = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(() => card() && card().dataset.card === "@COMMIT@", 8000)) && !(await pick("@COMMIT@"))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const accept = () => document.querySelector("#main .match-stack > .match-actions .match-accept");
   const before = {disabled: accept().disabled, patches: all(".match-file[data-mode='files']", card()).length};
   deckKey("e");
@@ -28,7 +28,7 @@ WALKED = """(async () => {@HELPERS@@CARD@@STEPS@
   deckKey("e");
   await until(() => filePage() === null && card(), 3000);
   const pages = await seeFiles();
-  await sleep(300);
+  await rest();
   return {before, drawn, pages, marks: all(".file-seen", card()).map((mark) => mark.dataset.seen), after: accept().disabled};
 })()"""
 
@@ -40,7 +40,7 @@ class TestMatchFilesOnly(deck.ReleaseDeck):
         settings = self.snapshot()["settings"]
         payload = {**settings, "diffs": {**settings["diffs"], "commit": "files"}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
-        step = {"width": 1366, "height": 900, "url": f"{self.base}?files-only#tasks/match", "wait": 1500, "shot": str(OUT / "chromium-1366-files-only.png"),
+        step = {"width": 1366, "height": 900, "url": f"{self.base}?files-only#tasks/match", "shot": str(OUT / "chromium-1366-files-only.png"),
                 "probe": deck.probe(WALKED, commit=f"review:{self.commit}")}
         data = self.drive([step], None, init=deck.INIT)
         (OUT / "chromium-files-only.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

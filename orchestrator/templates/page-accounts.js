@@ -9,7 +9,7 @@
     today: (row) => row.used.today, total: (row) => row.used.total, usage: (row) => row.bar.share, note: (row) => row.account.note || null,
   };
   const ACCOUNT_PAGE = "resources-accounts";
-  const accountsView = {data: null, busy: false, body: null, toggle: null, show: null, chip: null, chipToggle: null, viewSwitch: null, held: new Map(), at: -Infinity, draft: null, sort: null};
+  const accountsView = {data: null, busy: false, again: false, body: null, toggle: null, show: null, chip: null, chipToggle: null, viewSwitch: null, held: new Map(), at: -Infinity, draft: null, sort: null};
   const momentText = (moment) => `${ACCOUNT_DAYS[moment.day]} ${moment.time}`;
 
   function accountsPanel() {
@@ -51,6 +51,7 @@
 
   async function fetchAccounts() {
     if (accountsView.busy) {
+      accountsView.again = true;
       return;
     }
     accountsView.busy = true;
@@ -65,6 +66,10 @@
     }
     accountsView.busy = false;
     drawAccounts();
+    if (accountsView.again) {
+      accountsView.again = false;
+      await fetchAccounts();
+    }
   }
 
   /**

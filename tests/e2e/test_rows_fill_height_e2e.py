@@ -20,7 +20,7 @@ FILL = """(async () => {@HELPERS@
   if (!(await until(() => shownRows().length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(800);
+  await rest();
   const edge = (node) => node.getBoundingClientRect();
   const dock = edge(document.getElementById("dock"));
   const head = edge(document.querySelector(".head")).bottom;
@@ -41,12 +41,12 @@ FILL = """(async () => {@HELPERS@
   const pages = [look()];
   for (let left = 80; left > 0 && turn(); left -= 1) {
     turn().click();
-    await sleep(120);
+    await rest();
     if (pages.length < 2) {
       pages.push(look());
     }
   }
-  await sleep(300);
+  await rest();
   return {first: pages[0], second: pages[1] || null, last: look(), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -60,7 +60,7 @@ class TestRowsFillHeight(base.OrchestratorE2ECase):
     def found(self, name: str, sizes: tuple[tuple[int, int], ...]) -> list[tuple[int, int, dict]]:
         route, row = rows.PAGES[name]
         probe = FILL.replace("@HELPERS@", base.HELPERS).replace("@ROW@", row)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?fill{width}x{height}{route}", "wait": 1500, "probe": probe, "shot": self.shot(f"{width}-{height}-rows-fill-{name}")} for width, height in sizes]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?fill{width}x{height}{route}", "probe": probe, "shot": self.shot(f"{width}-{height}-rows-fill-{name}")} for width, height in sizes]
         data = self.drive(steps, None)
         (base.OUT / f"chromium-rows-fill-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [], data)

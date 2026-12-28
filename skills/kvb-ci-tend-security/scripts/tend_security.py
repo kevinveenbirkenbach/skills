@@ -58,6 +58,7 @@ import shlex
 import subprocess
 import sys
 from pathlib import Path
+from typing import NamedTuple
 
 SKILLS = Path(__file__).resolve().parents[2]
 OPERATOR = SKILLS / "kvb-org-operator" / "scripts" / "operator.py"
@@ -86,6 +87,18 @@ PART_CHARS = 100
 
 class Failed(Exception):
     pass
+
+
+class Alert(NamedTuple):
+    """Args:
+        repo: owner/repo.
+        kind: one of KINDS.
+        number: the alert's number at the forge.
+    """
+
+    repo: str
+    kind: str
+    number: int
 
 
 def dismiss_command(repo: str, kind: str, number: int, reason: str) -> str:
@@ -157,12 +170,27 @@ def base_of(made: dict) -> str | None:
     return made["origin"].removeprefix(NEW_FROM) if made["origin"].startswith(NEW_FROM) else None
 
 
-def register(repo: str, kind: str, number: int, made: dict, evidence: str, ready: bool) -> None:
+def close_hooks(task: str, results: list[dict], path: str) -> None:
+    """Args:
+        task: the alert's register task.
+        results: the task's key results before this run, in the register's
+            order. The open hook_result() of path is met; one left for
+            another path goes, the last one first, so each place stays that
+            of the register.
+        path: the worktree its init hook ran at now.
+    """
+    hooks = [(place, result["text"]) for place, result in enumerate(results, 1) if not result.get("met") and str(result.get("text")).startswith(hook_result(""))]
+    for place, text in reversed(hooks):
+        registered("close the hook's key result", "kr", task, "met" if text == hook_result(path) else "rm", str(place))
+
+
+def register(alert: Alert, made: dict, evidence: str, ready: bool) -> None:
     """Args:
         made: `pkgmgr worktree up --json`'s answer, with path, branch and
             origin.
         ready: whether pkgmgr's worktree-init hook ran.
     """
+    repo, kind, number = alert
     task = f"{TEND.task_of(repo)}/{kind}-{number}"
     base = base_of(made)
     found = recorded(task)
@@ -174,9 +202,7 @@ def register(repo: str, kind: str, number: int, made: dict, evidence: str, ready
     if not ready:
         registered("add the hook's key result", "kr", task, "add", hook_result(made["path"]))
         return
-    hooks = [(place, result["text"]) for place, result in enumerate(found.get("key_results", []), 1) if not result.get("met") and str(result.get("text")).startswith(hook_result(""))]
-    for place, text in reversed(hooks):
-        registered("close the hook's key result", "kr", task, "met" if text == hook_result(made["path"]) else "rm", str(place))
+    close_hooks(task, found.get("key_results", []), made["path"])
     registered("set the task running", "set", task, "--status", "running")
 
 
@@ -279,7 +305,7 @@ def cmd_fix(args: argparse.Namespace) -> str:
         raise ValueError(f"--path must be an absolute directory, got {args.path!r}")
     made, ready = sidetree(args.dir, sidetree_branch(args.kind, args.number), args.base, os.path.normpath(args.path))
     try:
-        register(args.repo, args.kind, args.number, made, args.evidence.strip(), ready)
+        register(Alert(args.repo, args.kind, args.number), made, args.evidence.strip(), ready)
     except Failed as error:
         raise Failed(f"{error}; the sidetree stays at {made['path']} and the alert stays unacked; remove that worktree before you run fix again") from None
     if not ready:

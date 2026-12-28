@@ -51,6 +51,7 @@ PROBE = """(async () => {@HELPERS@
       return {error: `no filter panel in ${view}`};
     }
     await screenShown(8000);
+    await rest();
     const box = panel.querySelector(".funnel-panes");
     const bar = panel.closest("#dock-filter");
     const before = rect(box);
@@ -66,7 +67,7 @@ PROBE = """(async () => {@HELPERS@
       agent = first ? first.dataset.pick : "";
       if (first && !first.checked) {
         first.click();
-        await sleep(400);
+        await rest();
       }
       await pick(panel, "agent");
     }
@@ -102,7 +103,7 @@ class TestFilterPanel(HubCase):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@VIEWS@", json.dumps(VIEWS))
         for width, height in WIDTHS:
             with self.subTest(width=width):
-                steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-filter-panel.png")}]
+                steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{width}-filter-panel.png")}]
                 data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                 (OUT / f"chromium-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

@@ -48,8 +48,10 @@ WALK = """(async () => {@HELPERS@
   const low = await untilPaged(() => document.querySelector('#main [data-setting="load_limits.band_low"] input'), 4000);
   low.value = "61";
   low.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(300);
-  const bar = document.querySelector("#main .queue-tab .apply-bar");
+  const bar = await need("the bar with the staged setting", () => {
+    const found = document.querySelector("#main .queue-tab .apply-bar");
+    return !found.hidden && found.querySelector("[data-queue-apply]") && found;
+  });
   settings.apply = [bar.hidden, text(bar.querySelector("[data-queue-apply]"))];
   return {now, signs, settings, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -82,8 +84,8 @@ class TestQueueSubTabs(HubCase):
     def test_chromium_walks_now_and_settings_starts_a_waiting_job_and_keeps_the_sub_tab_on_reload(self):
         width, height = base.WIDTHS[0]
         steps = [
-            {"width": width, "height": height, "url": f"{self.local}?{width}#rules", "wait": 1500, "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING), "shot": str(OUT / "chromium-queue-subtabs.png")},
-            {"width": width, "height": height, "url": f"{self.local}?{width}-again#rules", "wait": 1500, "probe": RELOAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-reload.png")},
+            {"width": width, "height": height, "url": f"{self.local}?{width}#rules", "probe": WALK.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING), "shot": str(OUT / "chromium-queue-subtabs.png")},
+            {"width": width, "height": height, "url": f"{self.local}?{width}-again#rules", "probe": RELOAD.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-reload.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-queue-subtabs.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -108,7 +110,7 @@ class TestQueueSubTabs(HubCase):
         (self.script.parent / "rows.json").write_text("[]", encoding="utf-8")
         self.httpd.hub.queue_order.stale()
         width, height = base.WIDTHS[0]
-        step = {"width": width, "height": height, "url": f"{self.local}?{width}-empty#tasks", "wait": 1500, "probe": EMPTY.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-empty.png")}
+        step = {"width": width, "height": height, "url": f"{self.local}?{width}-empty#tasks", "probe": EMPTY.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-queue-empty.png")}
         data = self.drive([step], None)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         self.assertEqual(data["results"][0], {"selected": ["now"], "cards": 0, "none": True})

@@ -60,11 +60,11 @@ PANEL = """(async () => {@HELPERS@
   const start = field.value;
   field.value = String(Number(start) - 1);
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
+  await rest();
   const after = save.hidden;
   field.value = start;
   field.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
+  await rest();
   return {names, outside, tips, bands, before, after, back: save.hidden, gauges: all("#main .mach-gauge").length,
     fields: all('#main [data-control="thermal"] input').map((node) => [node.dataset.path, node.getAttribute("aria-label")]),
     controls: all("#main .mach-controls > [data-control]").map((node) => node.dataset.control), wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -82,7 +82,7 @@ SHOWS = """(async () => {@HELPERS@@DESIGN@
   if (!(await until(() => reading() && text(reading()) !== "–", 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(300);
+  await rest();
   const temp = document.querySelector('#main .mach-gauge[data-gauge="temp"]');
   const steering = all('#main input:not([type="hidden"]), #main select, #main textarea, #main [role="slider"], #main .mach-save, #page-tools .mach-save').map((node) => node.tagName.toLowerCase());
   const link = document.querySelector("#page-tools .mach-steer, #main .mach-steer");
@@ -111,14 +111,20 @@ KIT = """
   const typed = async (path, value) => {
     field(path).value = String(value);
     field(path).dispatchEvent(new Event("input", {bubbles: true}));
-    await sleep(150);
+    await rest();
   };
   const values = () => Object.fromEntries(Object.keys(@RAISED@).map((path) => [path, field(path) ? field(path).value : null]));
 """
+READY = [
+    "the page at rest with the CPU band and the thermal steps filled",
+    """window.e2eWaits.rest().then(() => document.querySelector('#main [data-control="thermal"] input[data-path="hold.upper.median"]').value !== ""
+      && document.querySelector('#main [data-control="cpu"] .mach-thumb.upper').getAttribute("aria-disabled") === "false")""",
+]
 COORDS = """(async () => {@HELPERS@@KIT@
   if (!(await ready())) {
     return {error: text(document.getElementById("main"))};
   }
+  await rest();
   const track = document.querySelector('#main [data-control="cpu"] .mach-band').getBoundingClientRect();
   const grip = thumb("upper").getBoundingClientRect();
   return {from: [Math.round(grip.left + grip.width / 2), Math.round(grip.top + grip.height / 2)], to: [Math.round(track.left + track.width * @UPPER@ / 100), Math.round(grip.top + grip.height / 2)], band: bandText()};
@@ -149,7 +155,7 @@ SAVE = """(async () => {@HELPERS@@KIT@
   const staged = values();
   save.click();
   const after = await until(() => posts.length === 2 && document.querySelector("#main .mach-save").hidden, 15000);
-  await sleep(300);
+  await rest();
   return {dragged, staged, asked: asked.length, after: Boolean(after), posts};
 })()"""
 HOLD = """(async () => {@HELPERS@@KIT@
@@ -168,10 +174,10 @@ HOLD = """(async () => {@HELPERS@@KIT@
   await typed("hold.upper.median", 88);
   thumb("upper").focus();
   thumb("upper").dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}));
-  await sleep(150);
+  await rest();
   const staged = polls;
   const polled = await until(() => polls > staged, 20000);
-  await sleep(300);
+  await rest();
   return {polled: Boolean(polled), band: bandText(), field: field("hold.upper.median").value, save: document.querySelector("#main .mach-save").hidden};
 })()"""
 RELOAD = """(async () => {@HELPERS@@KIT@
@@ -230,7 +236,7 @@ class TestMachinePanel(HubCase):
         Returns:
             The driver step.
         """
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}{place}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}{place}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
     def learned(self, script: Path, steps: dict) -> None:
         gate = {"reading": READING, "values": READING, "step": "none", "reason": "package 94 °C reaches the hold step 85 °C", "steps": steps, "polls": 3,
@@ -293,7 +299,7 @@ class TestMachinePanel(HubCase):
         coords = self.drive([self.step(1366, 900, "coords", COORDS, CONTROLS)], None, init=INIT)["results"][0]
         self.assertNotIn("error", coords, coords)
         self.assertEqual(coords["band"], "70–80 %")
-        save = {**self.step(1366, 900, "save", SAVE, CONTROLS), "wait": 3000, "drag": [coords["from"], coords["to"]]}
+        save = {**self.step(1366, 900, "save", SAVE, CONTROLS), "until": READY, "drag": [coords["from"], coords["to"]]}
         found = self.drive([save], self.authenticator(), init=INIT)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual(found["dragged"], {"band": f"70–{UPPER} %", "staged": True, "upper": str(UPPER), "lower": "70", "focused": True}, found)

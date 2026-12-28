@@ -94,21 +94,21 @@ flowchart TD
 
 - [x] `flow.py apply` merges each edge whose source has commits the target
       lacks, in topological order, so IAM → Store → further branches arrive
-      in one run (`flow.py` apply and apply_edge, `flows.py` ordered;
+      in one run (`flow.py` apply, `merging.py` apply_edge, `flows.py` ordered;
       `tests/test_flow.py` TestApply
       test_one_run_merges_iam_through_store_and_ha_into_further_and_pushes_nothing).
 - [x] A target with uncommitted changes, an unfinished merge or a running
-      queue job in its worktree is skipped and stays grey (`flow.py` busy;
+      queue job in its worktree is skipped and stays grey (`merging.py` busy;
       `tests/test_flow.py` TestBusy, test_a_dirty_target_waits_and_merges_once_clean).
 - [x] A conflict leaves the target unchanged (`git merge --abort`), marks
       the edge red with the files, raises a hub card and sends a radio call
-      to the agent working there (`flow.py` merge_in, conflict_notices: a
+      to the agent working there (`merging.py` merge_in, `flow.py` conflict_notices: a
       `kvb-org-operator` decision row `flow-<id>` and `radio.py send call`
       to the register's worker of that worktree, once per pair of heads;
       `tests/test_flow.py` TestApply
       test_a_conflict_leaves_the_target_unchanged_turns_the_edge_red_and_raises_card_and_call_once).
 - [x] A target without a worktree merges in a temporary worktree that is
-      removed afterwards, also after a failure (`flow.py` scratch_worktree;
+      removed afterwards, also after a failure (`merging.py` scratch_worktree;
       `tests/test_flow.py` TestApply
       test_a_temporary_worktree_is_removed_after_a_merge_and_after_a_failure).
 - [x] Nothing is pushed (`flow.py` runs no push; the same test compares the
@@ -116,7 +116,8 @@ flowchart TD
 - [x] The timer runs `flow.py apply` every 2 minutes; the hook nudges it
       when a source ref moves and is installed only where no
       `reference-transaction` hook exists (`kvb-orchestrator-flows.timer`,
-      `.service`, `.path`, `scripts/orchestrator.sh` flows_units; `flow.py`
+      `.service`, `.path`, `scripts/orchestrator.sh` flows_units, only beside
+      the installed skill scripts of the same tree; `flow.py`
       hook_state and HOOK_TEXT; `tests/test_flow.py` TestScript
       test_the_hook_nudges_only_for_a_source_branch_and_never_replaces_a_hook_of_the_repository).
 

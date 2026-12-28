@@ -49,7 +49,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
     def check_overlaps(self, browser: str, driver: str, binary: str) -> None:
         steps = []
         for width, height in WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}#rules/rules", "wait": 900, "probe": RULES_OVERLAP, "shot": str(OUT / f"{browser}-{width}-rules-form.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}#rules/rules", "probe": RULES_OVERLAP, "shot": str(OUT / f"{browser}-{width}-rules-form.png")})
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": SETTINGS_OVERLAP, "shot": str(OUT / f"{browser}-{width}-settings-form.png")})
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-overlap.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -80,10 +80,10 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
     def check_popups(self, browser: str, driver: str, binary: str) -> None:
         steps = []
         for width, height in WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{self.base}#agents/orbit", "wait": 1200, "probe": POPUP_ORBIT, "shot": str(OUT / f"{browser}-{width}-agents-orbit-popup.png")})
-            steps.append({"width": width, "height": height, "url": f"{self.base}#artifacts/orbit", "wait": 1200, "probe": POPUP_ARTIFACT, "shot": str(OUT / f"{browser}-{width}-artifacts-orbit-popup.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}#agents/orbit", "probe": POPUP_ORBIT, "shot": str(OUT / f"{browser}-{width}-agents-orbit-popup.png")})
+            steps.append({"width": width, "height": height, "url": f"{self.base}#artifacts/orbit", "probe": POPUP_ARTIFACT, "shot": str(OUT / f"{browser}-{width}-artifacts-orbit-popup.png")})
         for tab, query, prefix in (("artifacts", "feature", "branch:"), ("agents", "sta", "s2")):
-            steps.append({"width": 1366, "height": 768, "url": f"{self.base}#{tab}/3d", "wait": 900, "probe": PICK_3D.replace("@QUERY@", query).replace("@PREFIX@", prefix), "shot": str(OUT / f"{browser}-1366-{tab}-3d-picked.png")})
+            steps.append({"width": 1366, "height": 768, "url": f"{self.base}#{tab}/3d", "probe": PICK_3D.replace("@QUERY@", query).replace("@PREFIX@", prefix), "shot": str(OUT / f"{browser}-1366-{tab}-3d-picked.png")})
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-popups.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -130,11 +130,11 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.check_overlaps("firefox", "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
 
     def test_chromium_walks_every_screen_at_three_widths(self):
-        steps = [{"width": width, "height": height, "url": f"{self.base}#{screen}", "wait": 900, "probe": PROBE, "shot": self.shot(f"{width}-{screen.replace('/', '-')}")} for width, height in WIDTHS for screen in SCREENS]
-        steps += [{"width": 1366, "height": 768, "url": f"{self.base}#{old}", "wait": 600, "probe": PROBE, "shot": None} for old in ("graph", "graph/chord", "tree")]
-        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#stream", "wait": 900, "probe": ACTIONS, "shot": None})
-        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#artifacts/3d", "wait": 900, "probe": PROBE, "shot": self.shot("1366-artifacts-3d-reduced-motion"), "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
-        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#tasks/list", "wait": 900, "probe": INBOX_CHIP, "shot": self.shot("1366-tasks-grant")})
+        steps = [{"width": width, "height": height, "url": f"{self.base}#{screen}", "probe": PROBE, "shot": self.shot(f"{width}-{screen.replace('/', '-')}")} for width, height in WIDTHS for screen in SCREENS]
+        steps += [{"width": 1366, "height": 768, "url": f"{self.base}#{old}", "probe": PROBE, "shot": None} for old in ("graph", "graph/chord", "tree")]
+        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#stream", "probe": ACTIONS, "shot": None})
+        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#artifacts/3d", "probe": PROBE, "shot": self.shot("1366-artifacts-3d-reduced-motion"), "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+        steps.append({"width": 1366, "height": 768, "url": f"{self.base}#tasks/list", "probe": INBOX_CHIP, "shot": self.shot("1366-tasks-grant")})
         data = self.drive(steps, None)
         (OUT / "chromium-walk.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -225,7 +225,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual(chips["back"], {"hash": "#tasks/list?q=status:waiting,held", "rows": [["queue/gate-3", "Queue job"]]})
 
     def test_chromium_keeps_the_3d_camera_through_two_state_refreshes_at_three_widths(self):
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#agents/3d", "wait": 900, "probe": CAMERA, "shot": self.shot(f"{width}-agents-3d-steady-camera")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}#agents/3d", "probe": CAMERA, "shot": self.shot(f"{width}-agents-3d-steady-camera")} for width, height in WIDTHS]
         data = self.drive(steps, None, init=GRAPH_HOOK)
         (OUT / "chromium-camera.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
@@ -250,8 +250,8 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         steps = []
         for width, height in WIDTHS:
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#agents/orbit", "wait": 1200, "probe": PRESENCE_WALK, "shot": str(OUT / f"{browser}-{width}-agents-presence.png")},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#agents/orbit", "wait": 1200, "probe": PRESENCE_READ, "shot": str(OUT / f"{browser}-{width}-agents-presence-3d.png")},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#agents/orbit", "probe": PRESENCE_WALK, "shot": str(OUT / f"{browser}-{width}-agents-presence.png")},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#agents/orbit", "probe": PRESENCE_READ, "shot": str(OUT / f"{browser}-{width}-agents-presence-3d.png")},
             ]
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-presence.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -282,7 +282,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         shots = [(width, height, screen, OUT / f"firefox-{width}-{screen.replace('/', '-')}.png") for width, height in WIDTHS for screen in SCREENS]
         for *_, shot in shots:
             shot.unlink(missing_ok=True)
-        steps = [{"width": width, "height": height, "url": f"{self.base}#{screen}", "wait": 900, "probe": PROBE, "shot": str(shot)} for width, height, screen, shot in shots]
+        steps = [{"width": width, "height": height, "url": f"{self.base}#{screen}", "probe": PROBE, "shot": str(shot)} for width, height, screen, shot in shots]
         data = self.drive(steps, None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"))
         (OUT / "firefox-walk.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         blocked = [error for error in data["errors"] if error.startswith("Content-Security-Policy")]

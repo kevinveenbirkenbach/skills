@@ -39,6 +39,10 @@ GIBBER_SPY = """() => {
       captured.push({rate: event.data.rate, frames: event.data.samples.map(encoded)});
     }
   });
+  const buffer = AudioContext.prototype.createBuffer;
+  AudioContext.prototype.createBuffer = function lengthened(channels, length, rate) {
+    return buffer.call(this, channels, length + 60 * rate, rate);
+  };
   const panner = AudioContext.prototype.createStereoPanner;
   AudioContext.prototype.createStereoPanner = function panned() {
     const node = panner.call(this);
@@ -64,24 +68,24 @@ GIBBER_KIT = """
 """
 GIBBER = """(async () => {@HELPERS@@RADIO@@KIT@
   press("quiet");
-  await sleep(200);
+  await rest();
   await modeMenu("quiet", true);
   const before = fallbacks().map((chip) => [text(chip), chip.getAttribute("aria-pressed")]);
   fallbacks().find((chip) => text(chip) === "Morse").click();
-  await sleep(150);
+  await rest();
   const morse = [fallbacks().map((chip) => chip.getAttribute("aria-pressed")), kept()];
   fallbacks().find((chip) => text(chip) === "Gibberlink").click();
-  await sleep(150);
+  await rest();
   const back = [fallbacks().map((chip) => chip.getAttribute("aria-pressed")), kept()];
   const label = text(spot.querySelector(".radio-mode-menu .radio-fallback .chips-label"));
   const gearFits = fits();
   press("gibberlink");
-  await sleep(200);
+  await rest();
   const button = spot.querySelector('.radio-modes button[data-mode="gibberlink"]');
   const mode = [pressed(), field("mode"), button.title, Boolean(button.querySelector("svg.bi")), Boolean(spot.querySelector(".radio-mode-menu:not([hidden])"))];
   const at = {captured: window.e2eGibber.length, pans: window.e2ePans.length};
   const playing = await sent(at.captured);
-  await sleep(300);
+  await painted(2);
   return {
     mode, before, morse, back, label, gearFits, playing, captured: window.e2eGibber.slice(at.captured), pans: window.e2ePans.slice(at.pans).map((node) => node.pan.value),
     lamp: [text(lamp()), lamp().dataset.lit], caption: text(spot.querySelector(".radio-caption strong")), fits: fits(), frames: document.querySelectorAll("iframe.gibberlink-encoder").length,
@@ -93,7 +97,7 @@ STOP = """(async () => {@HELPERS@@RADIO@@KIT@
 })()"""
 QUIET = """(async () => {@HELPERS@@RADIO@@KIT@
   press("quiet");
-  await sleep(200);
+  await rest();
   const at = {captured: window.e2eGibber.length, tts: audio().tts.length};
   const played = await sent(at.captured);
   const quiet = await stopped();
@@ -172,7 +176,7 @@ class TestGibberlink(HubCase):
         for width, height in base.WIDTHS:
             shot = str(OUT / f"{browser}-{width}-radio-gibberlink")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}-gibberlink#stream", "wait": 1200, "probe": kit(GIBBER), "shot": f"{shot}-playing.png", "gesture": True},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-gibberlink#stream", "probe": kit(GIBBER), "shot": f"{shot}-playing.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": kit(STOP), "shot": None, "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": kit(QUIET), "shot": f"{shot}-fallback.png", "gesture": True},
             ]

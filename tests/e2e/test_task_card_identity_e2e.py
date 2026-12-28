@@ -59,10 +59,7 @@ READ = """
   };
   const sample = async (node) => {
     const seen = new Set();
-    for (let at = 0; at < 26; at += 1) {
-      seen.add(getComputedStyle(node).boxShadow);
-      await sleep(50);
-    }
+    await e2eWaits.until(() => seen.add(getComputedStyle(node).boxShadow).size > 1, 8000);
     return [...seen];
   };
   const legendRead = () => all("#task-filter .kanban-legend .kanban-key").map((key) => {
@@ -85,7 +82,7 @@ BOARD = """(async () => {@HELPERS@@READ@
   if (!@TASKS@.every((task) => listed.includes(task))) {
     return {error: text(document.getElementById("main")).slice(0, 400), cards: listed};
   }
-  await sleep(400);
+  await rest();
   await openTaskMenu("task-filter", "view");
   const legend = legendRead();
   document.querySelector("#task-filter > summary").click();
@@ -140,7 +137,7 @@ class TestTaskCardIdentity(HubCase):
         hub = self.httpd.hub
         hub.settings.put({**hub.settings.get(), "theme": theme}, hub.settings.get())
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{theme}-{width}#tasks/board", "wait": 1500, "probe": probe(), "shot": str(OUT / f"chromium-{theme}-{width}-card-identity.png")}
+        steps = [{"width": width, "height": height, "url": f"{local}?{theme}-{width}#tasks/board", "probe": probe(), "shot": str(OUT / f"chromium-{theme}-{width}-card-identity.png")}
                  for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / f"chromium-{theme}-card-identity.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -44,6 +44,7 @@ IMPORT = """(async () => {@HELPERS@@READ@@KIT@
   await until(() => choice(), 5000);
   const statuses = all("[data-import-row]", sheet()).map((row) => row.dataset.importRow);
   changed(choice(), "keep");
+  await rest();
   await until(() => choice() && choice().value === "keep", 5000);
   const ready = !apply().disabled;
   const preview = text(sheet());
@@ -77,7 +78,7 @@ class TestAccountsImport(HubCase):
     def steps(self, browser: str) -> list[dict]:
         last = len(base.WIDTHS) - 1
         return [
-            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(index == last), "shot": f"{OUT / f'{browser}-{width}'}-accounts-import.png"}
+            {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(index == last), "shot": f"{OUT / f'{browser}-{width}'}-accounts-import.png"}
             for index, (width, height) in enumerate(base.WIDTHS)
         ]
 

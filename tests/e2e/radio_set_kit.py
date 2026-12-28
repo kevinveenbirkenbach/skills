@@ -74,7 +74,7 @@ RADIO = """
   const device = await until(() => document.querySelector("#page-tools details.radio-device-menu"), 8000);
   if (!device.open) {
     device.querySelector(":scope > summary").click();
-    await sleep(300);
+    await rest();
   }
   const spot = device.querySelector(".radio-device-box");
   const page = await until(() => document.querySelector("#main .radio-page"), 8000);
@@ -106,7 +106,7 @@ RADIO = """
     }
     refreshNow();
     await until(() => audio().tts.length >= at.tts + count && audio().tts.slice(at.tts).every((entry) => entry.status), 20000);
-    await sleep(1500);
+    await rest();
     await until(() => lamp().dataset.lit === "false", 4000);
     return since(at);
   };
@@ -117,19 +117,19 @@ RADIO = """
     const select = page.querySelector(`.chip-select[data-chip="${name}"] select`);
     select.value = value;
     select.dispatchEvent(new Event("change", {bubbles: true}));
-    await sleep(150);
+    await rest();
   };
   const chips = () => Object.fromEntries(all(".chip-select", page).map((box) => [box.dataset.chip, box.querySelector("select").value]));
   const search = () => page.querySelector('.radio-logbox input[type="search"]');
   const tab = async (id) => {
     page.querySelector(`.radio-tabs [data-tab="${id}"]`).click();
-    await sleep(150);
+    await rest();
   };
   const modeMenu = async (mode, open) => {
     const button = spot.querySelector(`.radio-modes button[data-mode="${mode}"]`);
     if ((button.getAttribute("aria-expanded") === "true") !== open) {
       button.click();
-      await sleep(200);
+      await rest();
     }
   };
   const unlabelled = () => [spot, page].flatMap((root) => all(".radio-face :is(button, select, input), .radio-logbox :is(button, select, input), .radio-station button, form.composer :is(button, summary)", root)).filter((node) => node.getClientRects().length && !node.getAttribute("aria-label") && !text(node)).length;
@@ -155,7 +155,7 @@ FACE = """(async () => {@HELPERS@@RADIO@
   const caret = all(".radio-modes .mode-caret", spot).filter((node) => node.getClientRects().length).map((node) => node.closest("button").dataset.mode);
   const groups = Object.fromEntries(all(".radio-mode-menu .chips", spot).map((group) => [group.getAttribute("aria-label"), all(".chip", group).map((chipNode) => [text(chipNode), chipNode.getAttribute("aria-pressed"), chipNode.disabled])]));
   all('.radio-mode-menu .chips[aria-label="Fallback"] .chip', spot).find((chipNode) => text(chipNode) === "Hiss").click();
-  await sleep(150);
+  await rest();
   const menuFits = fits();
   await modeMenu("auto", false);
   const send = [name(page.querySelector("form.composer .ptt-more")), page.querySelector("form.composer .mayday-toggle").getAttribute("aria-pressed")];
@@ -166,12 +166,12 @@ FACE = """(async () => {@HELPERS@@RADIO@
   await until(() => document.querySelector("#sheet .sheet-box"), 4000);
   const sections = all("#sheet .settings h3").map(text);
   all("#sheet .sheet-head button").find((button) => name(button) === "Close").click();
-  await sleep(200);
+  await rest();
   all(".radio-station button", spot).find((button) => text(button) === "Edit stations").click();
   await until(() => document.querySelector("#sheet .sheet-box"), 4000);
   const stations = [document.querySelector("#sheet .sheet-box").getAttribute("aria-label"), all("#sheet .settings h3").map(text)];
   all("#sheet .sheet-head button").find((button) => name(button) === "Close").click();
-  await sleep(200);
+  await rest();
   return {display, modes, knobs, toneToggles, testButtons, squelch, labels, bells, caret, groups, menuFits, send, stationsHead, ptt: [text(ptt), ptt.title], sections, stations, fits: pageFits, unlabelled: unlabelled(), palette: getComputedStyle(document.documentElement).getPropertyValue("--panel").trim(), violations: window.e2eViolations};
 })()"""
 LOG = """(async () => {@HELPERS@@RADIO@
@@ -189,14 +189,14 @@ LOG = """(async () => {@HELPERS@@RADIO@
   const fromStage = rows();
   search().value = "second";
   search().dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(150);
+  await rest();
   const narrowed = rows();
   search().value = "please";
   search().dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(150);
+  await rest();
   const none = [rows().length, text(page.querySelector(".radio-log li.muted"))];
   all(".radio-filters button", page).find((button) => name(button) === "Clear filters").click();
-  await sleep(150);
+  await rest();
   const clearedChips = [chips(), search().value, rows().length];
   const faceOf = () => page.querySelector(".radio-row:not([data-vanishing]) .radio-sender");
   const sender = name(faceOf());
@@ -217,30 +217,30 @@ LOG = """(async () => {@HELPERS@@RADIO@
   await until(() => faceOf().dataset.quiet === "false", 4000);
   const unmuted = [faceOf().dataset.quiet, await stored()];
   all("#popup .popup-head button").find((button) => name(button) === "Close").click();
-  await sleep(150);
+  await rest();
   page.querySelector(".radio-row:not([data-vanishing]) .radio-pick").click();
   const full = await until(() => document.getElementById("popup").open && document.querySelector("#popup .radio-full"), 4000);
   const opened = [document.getElementById("popup").open, text(full)];
   all("#popup .popup-head button").find((button) => name(button) === "Close").click();
-  await sleep(150);
+  await rest();
   await tab("received");
   await chip("agent", "Stage");
   search().value = "gate";
   search().dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
+  await rest();
   page.querySelector(".radio-logbox").scrollIntoView({block: "start"});
-  await sleep(200);
+  await rest();
   return {counts, sent, received, every, posts, fromStage, narrowed, none, clearedChips, muted, unmuted, opened, kept: rows(), fits: fits()};
 })()"""
 LOG_KEPT = """(async () => {@HELPERS@@RADIO@
   await until(() => page.querySelector(".radio-tabs [role=tab]"), 8000);
-  await sleep(300);
+  await rest();
   const kept = {tab: selected(), chips: chips(), q: search().value, rows: rows()};
   all(".radio-filters button", page).find((button) => name(button) === "Clear filters").click();
   await tab("all");
   const list = page.querySelector(".radio-log");
   list.scrollIntoView({block: "start"});
-  await sleep(300);
+  await rest();
   const top = Math.max(list.getBoundingClientRect().top, page.getBoundingClientRect().top, document.querySelector(".head").getBoundingClientRect().bottom);
   const bottom = Math.min(list.getBoundingClientRect().bottom, page.getBoundingClientRect().bottom, innerHeight);
   const shown = all(".radio-row:not([data-vanishing])", list).filter((item) => item.getBoundingClientRect().top >= top - 1 && item.getBoundingClientRect().bottom <= bottom + 1).length;
@@ -256,7 +256,7 @@ SOUND = """(async () => {@HELPERS@@RADIO@
   await cue("hold");
   found.held = await transmit(["alarm"], 2);
   const heldCount = audio().tts.length;
-  await sleep(2500);
+  await dwell(2500, "a held row must not be asked again in this time");
   found.retries = audio().tts.length - heldCount;
   await cue("free");
   press("quiet");
@@ -268,7 +268,7 @@ SOUND = """(async () => {@HELPERS@@RADIO@
   return found;
 })()"""
 SOUND_KEPT = """(async () => {@HELPERS@@RADIO@
-  await sleep(300);
+  await rest();
   const kept = [pressed(), field("mode")];
   press("auto");
   return {kept, pressed: pressed()};
@@ -280,14 +280,21 @@ BURST = """(async () => {@HELPERS@@RADIO@
   await cue("high");
   const high = await cpuShown("CPU 95 %");
   const at = mark();
+  const look = () => ({lamp: [text(lamp()), lamp().getAttribute("aria-label")], open: spot.querySelector('[data-field="cpu"]').dataset.open, heard: since(at)});
+  let seen = null;
+  new MutationObserver(() => {
+    if (!seen && lamp().dataset.lit === "true" && audio().filters.length > at.filters) {
+      seen = look();
+    }
+  }).observe(lamp(), {attributes: true});
   await cue("alarm");
   refreshNow();
-  const lit = Boolean(await until(() => lamp().dataset.lit === "true" && audio().filters.length > at.filters, 20000));
-  return {high, lit, lamp: [text(lamp()), lamp().getAttribute("aria-label")], open: spot.querySelector('[data-field="cpu"]').dataset.open, heard: since(at)};
+  const lit = Boolean(await e2eWaits.until(() => seen, 20000));
+  return {high, lit, ...(seen || look())};
 })()"""
 BURST_DONE = """(async () => {@HELPERS@@RADIO@
   await until(() => lamp().dataset.lit === "false", 6000);
-  await sleep(800);
+  await rest();
   const squelch = all(".radio-knobs input[type=range]", spot).find((input) => input.getAttribute("aria-label") === "Squelch");
   squelch.value = "1";
   squelch.dispatchEvent(new Event("input", {bubbles: true}));
@@ -300,10 +307,10 @@ THRESHOLD = """(async () => {@HELPERS@@RADIO@
   knob.value = "@VALUE@";
   knob.dispatchEvent(new Event("input", {bubbles: true}));
   knob.dispatchEvent(new Event("change", {bubbles: true}));
-  await until(() => all("#toasts .toast").length, 15000);
-  await sleep(600);
+  await e2eWaits.until(() => all("#toasts .toast strong").map(text).find((title) => ["Speech threshold saved", "Settings: not signed"].includes(title)), 15000);
+  await rest();
   refreshNow();
-  await sleep(800);
+  await rest();
   await cue("dark");
   refreshNow();
   const light = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
@@ -311,13 +318,13 @@ THRESHOLD = """(async () => {@HELPERS@@RADIO@
     const now = getComputedStyle(document.documentElement).getPropertyValue("--panel").trim();
     return now !== light ? now : null;
   }, 12000);
-  await sleep(400);
+  await rest();
   return {before, after: [knob.value, audio().passkeys], shown: text(knob.parentElement.querySelector(".knob-value")), title: spot.querySelector('[data-field="cpu"]').title, toasts: all("#toasts .toast strong").map(text), dark: [light, dark], fits: fits()};
 })()"""
 LIGHT = """(async () => {@HELPERS@@RADIO@
   await cue("light");
   refreshNow();
-  await sleep(1500);
+  await rest();
   return {violations: window.e2eViolations};
 })()"""
 WPMS = {1920: 12, 1366: 25, 390: 40}
@@ -347,7 +354,7 @@ MORSE_KEYED = """
 """
 MORSE = """(async () => {@HELPERS@@RADIO@@KEYED@
   press("morse");
-  await sleep(200);
+  await rest();
   const mode = [pressed(), field("mode"), spot.querySelector('.radio-modes button[data-mode="morse"]').title];
   await modeMenu("morse", true);
   const before = [speed().min, speed().max, speed().step, speed().value, rate()];
@@ -356,7 +363,7 @@ MORSE = """(async () => {@HELPERS@@RADIO@@KEYED@
   const dragged = rate();
   speed().dispatchEvent(new Event("change", {bubbles: true}));
   const toast = await until(() => all("#toasts .toast strong").map(text).includes("Morse speed saved"), 15000);
-  await sleep(300);
+  await rest();
   const saved = [speed().value, rate()];
   const menuFits = fits();
   await modeMenu("morse", false);
@@ -377,7 +384,7 @@ MORSE_STOP = """(async () => {@HELPERS@@RADIO@@KEYED@
   const before = [Boolean(stop), lamp().dataset.lit, last.cut];
   stop.click();
   const quiet = Boolean(await until(() => lamp().dataset.lit === "false", 2000));
-  await sleep(500);
+  await rest();
   return {before, cut: last.cut, quiet, hidden: caption.hidden, later: keyed().filter((entry) => !entry.cut).length};
 })()""".replace("@KEYED@", MORSE_KEYED)
 

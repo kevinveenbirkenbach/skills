@@ -100,7 +100,7 @@ METRIC = """(async () => {@HELPERS@@HOME@@READ@@KIT@
   const others = @HARDWARE@.filter((id) => id !== "@CPU@");
   for (const id of others) {
     chip(id).click();
-    await sleep(120);
+    await painted(1);
   }
   const cpuOnly = Boolean(await until(() => lineIds(document.querySelector(panel("hardware"))).join() === "@CPU@", 5000));
   const hardware = await press(panel("hardware"));
@@ -108,10 +108,10 @@ METRIC = """(async () => {@HELPERS@@HOME@@READ@@KIT@
   const tokens = await press(panel("tokens"));
   for (const id of others) {
     chip(id).click();
-    await sleep(120);
+    await painted(1);
   }
   const back = Boolean(await until(() => lineIds(document.querySelector(panel("hardware"))).length === @COUNT@, 5000));
-  await sleep(200);
+  await rest();
   const allState = await pinState(panel("hardware"));
   await pickPanel("combined", true);
   await pickPanel("hardware", false);
@@ -127,13 +127,13 @@ COMBINED_OFF = """(async () => {@HELPERS@@HOME@@READ@@KIT@
   await pickPanel("tokens", true);
   await pickPanel("combined", false);
   const off = Boolean(await until(() => charts().length === 2 && lines().length === @COUNT@, 8000));
-  await sleep(300);
+  await rest();
   return {off, hardware: await pinState(panel("hardware"))};
 })()"""
 HOME_METRICS = """(async () => {@HELPERS@@HOME@@KIT@
   await go("home");
   await until(() => ["hardware", "tokens", "combined"].every((kind) => tileOf(kind) && tileOf(kind).querySelector("svg.res-chart")), 15000);
-  await sleep(300);
+  await rest();
   const read = (kind) => {
     const found = tileOf(kind);
     return found ? {
@@ -146,20 +146,20 @@ HOME_METRICS = """(async () => {@HELPERS@@HOME@@KIT@
   const overlaps = Object.fromEntries(["hardware", "tokens", "combined"].map((kind) => [kind, tileOf(kind) ? timeOverlaps(tileOf(kind)) : null]));
   const sized = (kind, step) => ViewStore.update("home.pins", (pins) => pins.map((pin) => (pin.kind === "metric" && pin.id.startsWith(`${kind}/`) ? {...pin, h: pin.h + step} : pin)));
   await sized("combined", -1);
-  await sleep(600);
+  await rest();
   const body = tileOf("combined").querySelector(".home-body");
   const scroll = {scrollable: body.scrollHeight > body.clientHeight + 10};
   if (scroll.scrollable) {
     body.scrollTop = body.scrollHeight;
     scroll.before = body.scrollTop;
     await sized("hardware", 1);
-    await sleep(400);
+    await rest();
     await sized("hardware", -1);
-    await sleep(400);
+    await rest();
     scroll.after = body.scrollTop;
   }
   await sized("combined", 1);
-  await sleep(300);
+  await rest();
   return {tiles: tiles(), hardware: read("hardware"), tokens: read("tokens"), combined: read("combined"), errors: all("#main .home-error").map(text), stored: pinOf("hardware"), overlaps, scroll};
 })()"""
 PM = """(async () => {@HELPERS@@HOME@@KIT@
@@ -183,7 +183,7 @@ PM = """(async () => {@HELPERS@@HOME@@KIT@
   }
   await go("home");
   await settled();
-  await sleep(500);
+  await rest();
   const keys = stored();
   const pick = (kind) => keys.find((key) => key.startsWith(`${kind}:`)) || null;
   const shown = (key) => {
@@ -213,7 +213,7 @@ LONG = """(async () => {@HELPERS@@HOME@@KIT@
   await go("home");
   await settled();
   await until(() => Object.values(keys).every((key) => tile(key) && tile(key).querySelector(".home-popup")), 8000);
-  await sleep(300);
+  await rest();
   const shown = Object.fromEntries(Object.entries(keys).map(([key, pin]) => {
     const found = tile(pin);
     return [key, found ? {gone: found.classList.contains("gone"), title: text(found.querySelector(".home-title")), label: text(found.querySelector(".home-body h2.panel-title")), body: text(found.querySelector(".home-body"))} : null];
@@ -226,9 +226,9 @@ LONG = """(async () => {@HELPERS@@HOME@@KIT@
     scroll.before = body.scrollTop;
     const order = (step) => ViewStore.update("home.pins", (pins) => pins.map((pin) => (pin.kind === "panel" && pin.id === "agents/order" ? {...pin, h: pin.h + step} : pin)));
     await order(1);
-    await sleep(400);
+    await rest();
     await order(-1);
-    await sleep(400);
+    await rest();
     scroll.after = body.isConnected ? body.scrollTop : null;
   }
   return {pressed, keys, stored: stored(), shown, scroll, errors: all("#main .home-error").map(text)};
@@ -236,7 +236,7 @@ LONG = """(async () => {@HELPERS@@HOME@@KIT@
 RELOADED = """(async () => {@HELPERS@@HOME@@KIT@
   await screenShown(8000);
   await until(() => tileOf("hardware") && tileOf("hardware").querySelector("svg.res-chart"), 15000);
-  await sleep(300);
+  await rest();
   return {hash: location.hash, lines: lineIds(tileOf("hardware")), title: text(tileOf("hardware").querySelector(".home-title")), stored: pinOf("hardware")};
 })()"""
 GONE = """(async () => {@HELPERS@@HOME@@KIT@
@@ -251,7 +251,7 @@ GONE = """(async () => {@HELPERS@@HOME@@KIT@
   const seconds = Math.round((Date.now() - started) / 1000);
   const words = (key) => (tile(key) ? [text(tile(key).querySelector(".home-gone-word")), name(tile(key).querySelector(".home-gone-unpin"))] : null);
   tile(artifactKeys[0]).scrollIntoView({block: "start"});
-  await sleep(300);
+  await rest();
   return {before, vanished: Boolean(vanished), seconds, agent: words(agentKey), artifacts: artifactKeys.map(words), agentKey, artifactKeys};
 })()"""
 UNPIN = """(async () => {@HELPERS@@HOME@@KIT@
@@ -260,12 +260,12 @@ UNPIN = """(async () => {@HELPERS@@HOME@@KIT@
   const metric = keys.find((key) => key.startsWith("metric:hardware/"));
   const artifacts = keys.filter((key) => key.startsWith("artifact:"));
   tile(metric).querySelector(".home-unpin").click();
-  await sleep(300);
+  await rest();
   for (const key of artifacts) {
     const gone = await until(() => (tile(key) ? tile(key).querySelector(".home-gone-unpin") : null), 3000);
     if (gone) {
       gone.click();
-      await sleep(300);
+      await rest();
     }
   }
   return {metric, artifacts, tiles: tiles(), stored: stored()};
@@ -274,7 +274,7 @@ UNPIN_PLAIN = """(async () => {@HELPERS@@HOME@@KIT@
   await go("home");
   const metric = stored().find((key) => key.startsWith("metric:hardware/"));
   tile(metric).querySelector(".home-unpin").click();
-  await sleep(300);
+  await rest();
   return {metric, artifacts: [], tiles: tiles(), stored: stored()};
 })()"""
 
@@ -358,15 +358,15 @@ class TestHomeBookmarks(HubCase):
             page = f"{self.base}?{width}"
             last = index == len(base.WIDTHS) - 1
             steps += [
-                {"width": width, "height": height, "url": f"{page}-clear#stream", "wait": 600, "probe": CLEAR, "shot": None},
-                {"width": width, "height": height, "url": f"{page}-loaded#resources", "wait": 1200, "probe": probe(LOADED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-clear#stream", "probe": CLEAR, "shot": None},
+                {"width": width, "height": height, "url": f"{page}-loaded#resources", "probe": probe(LOADED), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FOUND), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(dash.OWNERS), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(METRIC), "shot": f"{shot}-combined-pin.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(dash.OWNERS, ["resources"]), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(COMBINED_OFF), "shot": f"{shot}-metric-pin.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(HOME_METRICS), "shot": f"{shot}-home-metrics.png"},
-                {"width": width, "height": height, "url": f"{page}-reloaded#home", "wait": 1500, "probe": probe(RELOADED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-reloaded#home", "probe": probe(RELOADED), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(PM), "shot": f"{shot}-home-bookmarks.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(LONG), "shot": f"{shot}-home-long-paths.png"},
             ]

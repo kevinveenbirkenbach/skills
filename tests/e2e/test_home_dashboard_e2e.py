@@ -52,7 +52,7 @@ HOME = """
   const go = async (hash) => {
     location.hash = hash;
     await screenShown(8000);
-    await sleep(500);
+    await rest();
   };
   const PIN_LABELS = ["Pin to Home", "Unpin from Home"];
   const shownMenu = () => document.querySelector(".ctx-menu:not([hidden])");
@@ -61,7 +61,7 @@ HOME = """
     const menu = shownMenu();
     if (menu) {
       menu.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
-      await sleep(100);
+      await rest();
     }
   };
   const pinItem = async (owner, want) => {
@@ -99,7 +99,7 @@ HOME = """
       return null;
     }
     item.click();
-    await sleep(200);
+    await rest();
     return String((ViewStore.get("home.pins") || []).some((pin) => pin.kind === target.kind && pin.id === target.id));
   };
   const press = async (selector) => {
@@ -119,7 +119,7 @@ HOME = """
     pointer(handle, "pointerdown", from);
     pointer(document, "pointermove", {clientX: from.clientX + dx, clientY: from.clientY + dy});
     pointer(document, "pointerup", {clientX: from.clientX + dx, clientY: from.clientY + dy});
-    await sleep(300);
+    await rest();
   };
   const sizeOf = (key) => {
     const found = tile(key);
@@ -163,7 +163,6 @@ OWNERS = """(async () => {@HELPERS@@HOME@
   };
   for (const hash of @SCREENS@) {
     await go(hash);
-    await sleep(hash.endsWith("3d") || hash.startsWith("artifacts") ? 1500 : 300);
     await count(hash);
   }
   await go("agents/orbit");
@@ -215,7 +214,7 @@ RESIZE = """(async () => {@HELPERS@@HOME@
   handle().focus();
   for (const key of ["ArrowRight", "ArrowRight", "ArrowDown"]) {
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true}));
-    await sleep(100);
+    await rest();
   }
   const keyed = sizeOf(key);
   await dragBy(handle(), column * 5, row * 3);
@@ -235,21 +234,21 @@ REORDER = """(async () => {@HELPERS@@HOME@
   pointer(grip, "pointerdown", centre(grip));
   pointer(document, "pointermove", to);
   pointer(document, "pointerup", to);
-  await sleep(300);
+  await rest();
   const dragged = tiles();
   const moving = tile(dragged[2]);
   moving.focus();
   moving.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowLeft", bubbles: true, cancelable: true}));
-  await sleep(200);
+  await rest();
   const keyed = tiles();
   const focused = document.activeElement === tile(keyed[1]);
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowDown", bubbles: true, cancelable: true}));
-  await sleep(200);
+  await rest();
   return {from: Boolean(from), before, dragged, keyed, focused, down: tiles(), stored: stored()};
 })()"""
 RELOADED = """(async () => {@HELPERS@@HOME@
   await screenShown(8000);
-  await sleep(500);
+  await rest();
   const narrow = all("#main .home-tile").map((node) => Math.round(node.getBoundingClientRect().width));
   return {hash: location.hash, screen: document.getElementById("main").getAttribute("aria-labelledby"), tiles: tiles(), widths: [...new Set(narrow)], grid: Math.round(grid().getBoundingClientRect().width), errors: all("#main .home-error").map(text)};
 })()"""
@@ -273,7 +272,7 @@ GONE_UNPIN = """(async () => {@HELPERS@@HOME@
   await go("home");
   const button = tile("task:work/docs").querySelector(".home-gone-unpin");
   button.click();
-  await sleep(300);
+  await rest();
   return {tiles: tiles(), stored: stored()};
 })()"""
 FULL = """(async () => {@HELPERS@@HOME@
@@ -286,7 +285,7 @@ FULL = """(async () => {@HELPERS@@HOME@
 })()"""
 START_PINNED = """(async () => {@HELPERS@
   await screenShown(8000);
-  await sleep(300);
+  await rest();
   return {hash: location.hash, screen: document.getElementById("main").getAttribute("aria-labelledby")};
 })()"""
 
@@ -330,13 +329,13 @@ class TestHomeDashboard(HubCase):
             shot = str(OUT / f"{browser}-{width}")
             page = f"{self.base}?{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{page}-clear#stream", "wait": 600, "probe": CLEAR, "shot": None},
-                {"width": width, "height": height, "url": f"{page}-empty", "wait": 1500, "probe": probe(START_EMPTY), "shot": f"{shot}-start-empty.png"},
+                {"width": width, "height": height, "url": f"{page}-clear#stream", "probe": CLEAR, "shot": None},
+                {"width": width, "height": height, "url": f"{page}-empty", "probe": probe(START_EMPTY), "shot": f"{shot}-start-empty.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(OWNERS), "shot": f"{shot}-owners.png"},
-                {"width": width, "height": height, "url": f"{page}-pin#stream", "wait": 1200, "probe": probe(PIN), "shot": f"{shot}-pinned.png"},
+                {"width": width, "height": height, "url": f"{page}-pin#stream", "probe": probe(PIN), "shot": f"{shot}-pinned.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(RESIZE), "shot": f"{shot}-resized.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REORDER), "shot": f"{shot}-reordered.png"},
-                {"width": width, "height": height, "url": f"{page}-reloaded", "wait": 1500, "probe": probe(RELOADED), "shot": f"{shot}-reloaded.png"},
+                {"width": width, "height": height, "url": f"{page}-reloaded", "probe": probe(RELOADED), "shot": f"{shot}-reloaded.png"},
             ]
             if index == len(base.WIDTHS) - 1:
                 steps += [
@@ -344,9 +343,9 @@ class TestHomeDashboard(HubCase):
                     {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(GONE_UNPIN), "shot": None},
                 ]
             steps += [
-                {"width": width, "height": height, "url": f"{page}-full#stream", "wait": 1200, "probe": probe(FULL), "shot": f"{shot}-full.png"},
-                {"width": width, "height": height, "url": f"{page}-start-pinned", "wait": 1500, "probe": probe(START_PINNED), "shot": None},
-                {"width": width, "height": height, "url": f"{page}-explicit#tasks", "wait": 1500, "probe": probe(START_PINNED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-full#stream", "probe": probe(FULL), "shot": f"{shot}-full.png"},
+                {"width": width, "height": height, "url": f"{page}-start-pinned", "probe": probe(START_PINNED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-explicit#tasks", "probe": probe(START_PINNED), "shot": None},
             ]
         return steps
 
@@ -423,7 +422,7 @@ class TestHomeDashboard(HubCase):
     @unittest.skipUnless(REAL_STORE, "waits on 007: view-store.js and /api/view are not on this branch yet")
     def test_a_second_browser_shows_the_same_layout(self):
         first = self.drive([step for step in self.steps("chromium")[:6] if step["probe"] != probe(OWNERS)], None)
-        second = self.drive([{"width": 1366, "height": 768, "url": f"{self.base}?second", "wait": 2000, "probe": probe(RELOADED), "shot": str(OUT / "chromium-second.png")}], None)
+        second = self.drive([{"width": 1366, "height": 768, "url": f"{self.base}?second", "probe": probe(RELOADED), "shot": str(OUT / "chromium-second.png")}], None)
         self.assertEqual(second["results"][0]["tiles"], first["results"][-1]["down"])
         self.assertEqual((second["results"][0]["hash"], second["results"][0]["screen"]), ("#home", "tab-home"))
 

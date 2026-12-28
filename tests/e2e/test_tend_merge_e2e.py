@@ -23,7 +23,7 @@ PROBE = """(async () => {@HELPERS@
   if (!card) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   return {
     words: text(card),
     chips: [...card.querySelectorAll("a.match-pr-link")].map((link) => text(link)),
@@ -45,7 +45,7 @@ class TestTendMerge(HubCase):
 
     def test_chromium_the_merge_card_names_each_check_with_its_evidence_at_every_width(self):
         OUT.mkdir(parents=True, exist_ok=True)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?merge-{width}#tasks/match", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS),
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?merge-{width}#tasks/match", "probe": PROBE.replace("@HELPERS@", base.HELPERS),
                   "shot": str(OUT / f"chromium-tend-merge-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-tend-merge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

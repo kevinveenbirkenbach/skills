@@ -115,11 +115,11 @@ class TestRadioSet(HubCase):
             url = f"{self.base}?{width}#stream"
             value = str(THRESHOLDS[width])
             steps += [
-                {"width": width, "height": height, "url": url, "wait": 1200, "probe": probe(FACE), "shot": f"{shot}-faceplate.png", "gesture": True},
+                {"width": width, "height": height, "url": url, "probe": probe(FACE), "shot": f"{shot}-faceplate.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(LOG), "shot": f"{shot}-log-filtered.png"},
-                {"width": width, "height": height, "url": f"{url}-kept", "wait": 1200, "probe": probe(LOG_KEPT), "shot": f"{shot}-log.png"},
+                {"width": width, "height": height, "url": f"{url}-kept", "probe": probe(LOG_KEPT), "shot": f"{shot}-log.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SOUND), "shot": f"{shot}-silence.png", "gesture": True},
-                {"width": width, "height": height, "url": f"{url}-mode", "wait": 1200, "probe": probe(SOUND_KEPT), "shot": None, "gesture": True},
+                {"width": width, "height": height, "url": f"{url}-mode", "probe": probe(SOUND_KEPT), "shot": None, "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BURST), "shot": f"{shot}-burst.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(BURST_DONE), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(THRESHOLD).replace("@VALUE@", value), "shot": f"{shot}-dark.png", "gesture": True},
@@ -244,7 +244,7 @@ class TestRadioSet(HubCase):
         for width, height in base.WIDTHS:
             shot = str(OUT / f"{browser}-{width}-radio-morse")
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}-morse#stream", "wait": 1200, "probe": probe(MORSE).replace("@WPM@", str(WPMS[width])), "shot": f"{shot}-keying.png", "gesture": True},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-morse#stream", "probe": probe(MORSE).replace("@WPM@", str(WPMS[width])), "shot": f"{shot}-keying.png", "gesture": True},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(MORSE_STOP), "shot": f"{shot}-stopped.png", "gesture": True},
             ]
         return steps

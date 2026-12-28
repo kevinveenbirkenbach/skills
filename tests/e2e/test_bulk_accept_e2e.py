@@ -52,10 +52,11 @@ FLOW = """(async () => {@HELPERS@
     seen[id] = {box: Boolean(box), acceptOpen: Boolean(accept) && !accept.disabled};
     if (box && id === "@RISKY_CARD@" && !box.checked) {
       box.click();
-      await sleep(300);
+      await rest();
     }
     key("q");
-    await until(() => front() !== id, 3000);
+    await e2eWaits.until(() => front() && front() !== id, 3000);
+    await rest();
   }
   const bar = document.querySelector(".match-bulk-accept");
   const counted = text(bar);
@@ -73,7 +74,7 @@ FLOW = """(async () => {@HELPERS@
   if (@SIGN@) {
     document.querySelector(".sheet-box .bulk-confirm").click();
     found.toast = await until(() => all("#toasts .toast").map(text).find((entry) => entry.startsWith("Accept selected")), 15000);
-    await sleep(1000);
+    await rest();
     found.posted = posted;
     found.left = all("#main .match-card[data-card]").map((node) => node.dataset.card);
   }
@@ -134,7 +135,7 @@ class TestBulkAcceptE2E(HubCase):
         """
         width, height = size
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@RISKY_CARD@", f"review:{self.risky}").replace("@SIGN@", "true" if signs else "false")
-        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{signs}#tasks/match", "wait": 1500, "probe": flow,
+        return {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-{signs}#tasks/match", "probe": flow,
                 "shot": str(OUT / f"chromium-{width}-bulk-{'signed' if signs else 'sheet'}.png")}
 
     def steps(self) -> list[dict]:

@@ -61,7 +61,7 @@ REVEAL = """(async () => {@HELPERS@@COMMON@
   if (@SIGNS@) {
     await until(() => files("@REF@").filter((file) => file.dataset.hidden === "revealed").length === @COUNT@, 15000);
   } else {
-    await sleep(1500);
+    await rest();
   }
   const view = await (await send("/api/view", {cache: "no-store"})).text();
   let stored = "";
@@ -103,7 +103,7 @@ class TestRevealWithheld(base.OrchestratorE2ECase):
             ids = self.sets[width]
             shot = str(OUT / f"{browser}-{width}")
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "wait": 1200, "probe": probe(SHOW, **ids), "shot": f"{shot}-masked.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}#stream/inbox", "probe": probe(SHOW, **ids), "shot": f"{shot}-masked.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REVEAL, REF=ids["ONE"], BUTTON="Reveal", COUNT="1", SIGNS=flag), "shot": f"{shot}-revealed-file.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(REVEAL, REF=ids["ALL"], BUTTON="Reveal all 2", COUNT="2", SIGNS=flag), "shot": f"{shot}-revealed-all.png"},
             ]

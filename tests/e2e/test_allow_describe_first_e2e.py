@@ -41,7 +41,7 @@ PROBE = """(async () => {@HELPERS@
   if (!(await until(() => document.querySelector("#sheet .allow-tab") && document.querySelector("#sheet .allow-sentence-line"), 8000))) {
     return {error: "no dialog"};
   }
-  await sleep(400);
+  await rest();
   const sheet = document.querySelector("#sheet .sheet-box");
   const outer = sheet.getBoundingClientRect();
   const visible = (node) => {
@@ -64,7 +64,7 @@ PROBE = """(async () => {@HELPERS@
   found.suggestion = {text: text(document.querySelector("#sheet .allow-suggestion")), title: document.querySelector("#sheet .allow-suggestion").title};
   use().click();
   await until(() => document.querySelector('#sheet .allow-tab[aria-selected="true"]') && text(document.querySelector('#sheet .allow-tab[aria-selected="true"]')) === "👁 Read-only", 3000);
-  await sleep(800);
+  await rest();
   found.used = {selected: text(document.querySelector('#sheet .allow-tab[aria-selected="true"]')), regex: text(document.querySelector("#sheet [data-regex]")), matched: document.querySelector("#sheet [data-live-count]").dataset.matched,
     field: document.querySelector("#sheet .allow-describe-text").value, sign: Boolean(document.querySelector("#sheet [data-sign]")), open: !document.getElementById("sheet").hidden};
   found.wide = document.documentElement.scrollWidth > innerWidth + 1;
@@ -101,7 +101,7 @@ class TestAllowDescribeFirst(HubCase):
         self.addCleanup(stop.set)
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@COMMAND@", COMMAND)
         widths = ((1366, 900), (390, 844))
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?describe{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-describe.png")} for width, height in widths]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?describe{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{width}-allow-describe.png")} for width, height in widths]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-allow-describe.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

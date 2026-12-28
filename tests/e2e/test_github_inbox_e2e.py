@@ -29,8 +29,10 @@ TASKS = """(async () => {@HELPERS@
   }
   const before = rows();
   await openTaskMenu("task-filter", "from");
+  await rest();
   document.querySelector('#task-filter .funnel-pane input[data-pick="from:prs"]').click();
   await until(() => rows().length === 3, 4000);
+  await rest();
   const prs = rows();
   const field = document.querySelector('#page-tools .task-toolbar input[type="search"]').value;
   const chips = all("#page-tools .query-chip").map(text);
@@ -40,6 +42,7 @@ TASKS = """(async () => {@HELPERS@
   const inside = all("#main .gh-row").every((row) => row.getBoundingClientRect().right <= innerWidth + 1);
   const hash = location.hash;
   await unfiltered();
+  await rest();
   return {before, prs, field, chips, links, skills, inside, wide: wide(), hash};
 })()"""
 HOME = """(async () => {@HELPERS@
@@ -53,8 +56,10 @@ HOME = """(async () => {@HELPERS@
   document.querySelector('#main .gh-stat[data-stat="issues"]').click();
   await until(() => location.hash.startsWith("#tasks/list"), 4000);
   await until(() => all("#main .gh-row").length === 3, 4000);
+  await rest();
   const found = {stats, sampled, hash: location.hash, rows: all("#main .gh-row").map((row) => row.dataset.kind), wide: document.documentElement.scrollWidth > innerWidth + 1};
   await unfiltered();
+  await rest();
   return found;
 })()"""
 
@@ -85,8 +90,8 @@ class TestGithubInbox(HubCase):
         local = f"http://localhost:{self.port}/"
         steps = []
         for width, height in base.WIDTHS:
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "wait": 1200, "probe": probe(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")})
-            steps.append({"width": width, "height": height, "url": f"{local}?{width}-home#tasks/list", "wait": 1200, "probe": probe(HOME), "shot": str(OUT / f"chromium-{width}-home.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}#tasks/list", "probe": probe(TASKS), "shot": str(OUT / f"chromium-{width}-tasks.png")})
+            steps.append({"width": width, "height": height, "url": f"{local}?{width}-home#tasks/list", "probe": probe(HOME), "shot": str(OUT / f"chromium-{width}-home.png")})
         return steps
 
     def test_chromium_filters_the_tasks_list_by_source_and_opens_an_items_links_at_three_widths(self):

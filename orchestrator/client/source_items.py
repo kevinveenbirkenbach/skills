@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import math
 import re
+from typing import NamedTuple
 
 import signing
 
@@ -51,11 +52,21 @@ GITHUB_EDIT = ("title", "body", "state", "labels", "assignees", "milestone")
 GITHUB_CREATE = ("title", "body", "labels", "assignees")
 OP_EDIT = ("subject", "description", "status", "start", "due", "version", "assignee")
 OP_CREATE = ("subject", "description")
+FIELDS = {("github", "edit"): (GITHUB_EDIT, ()), ("github", "create"): (GITHUB_CREATE, ("title",)), ("openproject", "edit"): (OP_EDIT, ()), ("openproject", "create"): (OP_CREATE, ("subject",))}
 CLOSES = "Closes"
 
 
-def source_item(action: str, source: str, target: dict, base: str, changes: dict, not_before: int | None) -> dict:
-    return {"kind": KIND, "action": action, "source": source, "target": target, "base": base, "changes": changes, "not_before": not_before}
+class SourceWrite(NamedTuple):
+    action: str
+    source: str
+    target: dict
+    base: str
+    changes: dict
+    not_before: int | None
+
+
+def source_item(write: SourceWrite) -> dict:
+    return {"kind": KIND, **write._asdict()}
 
 
 def whole(value: object, low: int) -> bool:
@@ -66,21 +77,28 @@ def text(value: object, low: int, high: int) -> bool:
     return isinstance(value, str) and low <= len(value) <= high and (low == 0 or bool(value.strip()))
 
 
+def github_target(target: object, creating: bool) -> bool:
+    if not isinstance(target, dict) or set(target) != {"repo", "number", "type"}:
+        return False
+    repo, number = target["repo"], target["number"]
+    named = (number, target["type"]) == (0, "issue") if creating else target["type"] in TYPES
+    return named and whole(number, 0 if creating else 1) and isinstance(repo, str) and REPO.fullmatch(repo) is not None
+
+
+def work_package_target(target: object, creating: bool) -> bool:
+    if not isinstance(target, dict) or set(target) != {"id", "project"}:
+        return False
+    return whole(target["id"], 0) and (target["id"] == 0) == creating and whole(target["project"], 1)
+
+
 def target_problem(source: str, target: object, creating: bool) -> str | None:
     """Returns:
         Why target names no PR, issue or work package of source; a create
         names number or id 0, every other action an existing one.
     """
-    low = 0 if creating else 1
     if source == "github":
-        shaped = isinstance(target, dict) and set(target) == {"repo", "number", "type"} and isinstance(target["repo"], str) and bool(REPO.fullmatch(target["repo"]))
-        if not shaped or target["type"] not in TYPES or not whole(target["number"], low) or (creating and (target["number"], target["type"]) != (0, "issue")):
-            return "a GitHub target is {repo, number, type}: owner/name, the PR or issue number and pr or issue; a create names number 0 and type issue"
-        return None
-    shaped = isinstance(target, dict) and set(target) == {"id", "project"} and whole(target["id"], low) and whole(target["project"], 1)
-    if not shaped or (creating and target["id"] != 0):
-        return "a work package target is {id, project}: its id, 0 to create one, and its project id"
-    return None
+        return None if github_target(target, creating) else "a GitHub target is {repo, number, type}: owner/name, the PR or issue number and pr or issue; a create names number 0 and type issue"
+    return None if work_package_target(target, creating) else "a work package target is {id, project}: its id, 0 to create one, and its project id"
 
 
 def scalar(value: object) -> bool:
@@ -114,13 +132,28 @@ def op_field_problem(key: str, value: object) -> str | None:
     return None if scalar(value) else f"{key} holds no plain value of at most {VALUE_LIMIT} characters"
 
 
-def fields_problem(item: dict, allowed: tuple[str, ...], required: tuple[str, ...]) -> str | None:
-    changes, source = item["changes"], item["source"]
-    custom = source == "openproject" and item["action"] == "edit"
-    keys = [key for key in changes if key not in allowed and not (custom and CUSTOM.fullmatch(key))]
-    if keys or not changes or any(key not in changes for key in required):
-        return f"{item['action']} writes {', '.join(allowed)}{' and custom fields' if custom else ''}, at least one{', with ' + ', '.join(required) if required else ''}"
-    check = github_field_problem if source == "github" else op_field_problem
+def takes_custom(item: dict) -> bool:
+    return item["source"] == "openproject" and item["action"] == "edit"
+
+
+def fields_wanted(item: dict) -> str:
+    allowed, required = FIELDS[item["source"], item["action"]]
+    custom = " and custom fields" if takes_custom(item) else ""
+    return f"{item['action']} writes {', '.join(allowed)}{custom}, at least one{', with ' + ', '.join(required) if required else ''}"
+
+
+def fields_problem(item: dict) -> str | None:
+    """Returns:
+        Why the changes of an edit or a create are none of the fields its
+        source takes there, FIELDS and the custom fields of a work package,
+        or hold a value the source refuses.
+    """
+    changes = item["changes"]
+    allowed, required = FIELDS[item["source"], item["action"]]
+    foreign = [key for key in changes if key not in allowed and not (takes_custom(item) and CUSTOM.fullmatch(key))]
+    if foreign or not changes or not set(required) <= set(changes):
+        return fields_wanted(item)
+    check = github_field_problem if item["source"] == "github" else op_field_problem
     return next(filter(None, (check(key, value) for key, value in changes.items())), None)
 
 
@@ -140,24 +173,54 @@ def link_problem(item: dict) -> str | None:
     return "a link names {other}: a work package {id, project}, or an issue {repo, number, type} when the target is a PR"
 
 
+def comment_problem(item: dict) -> str | None:
+    changes = item["changes"]
+    return None if set(changes) == {"body"} and text(changes["body"], 1, BODY_LIMIT) else "a comment holds {body}, text of 1 to 65536 characters"
+
+
+DROPS = {"pr": ("draft", lambda value: isinstance(value, bool)), "issue": ("state", lambda value: value in STATES), "work package": ("status", lambda value: whole(value, 1))}
+
+
+def drop_problem(item: dict) -> str | None:
+    """Returns:
+        Why a board drop writes anything but the one field its target
+        takes: draft of a PR, state of an issue, status of a work package.
+    """
+    dropped = item["target"]["type"] if item["source"] == "github" else "work package"
+    field, takes = DROPS[dropped]
+    return None if set(item["changes"]) == {field} and takes(item["changes"][field]) else f"a drop on a {dropped} writes {field}"
+
+
+def delete_problem(item: dict) -> str | None:
+    return None if item["changes"] == {} else "a delete takes no changes"
+
+
+CHANGES = {"edit": fields_problem, "create": fields_problem, "comment": comment_problem, "status": drop_problem, "link": link_problem, "unlink": link_problem, "delete": delete_problem}
+
+
 def changes_problem(item: dict) -> str | None:
-    action, source, target, changes = item["action"], item["source"], item["target"], item["changes"]
-    if not isinstance(changes, dict):
-        return "changes must be an object"
-    if action == "edit":
-        return fields_problem(item, GITHUB_EDIT if source == "github" else OP_EDIT, ())
-    if action == "create":
-        return fields_problem(item, GITHUB_CREATE if source == "github" else OP_CREATE, ("title",) if source == "github" else ("subject",))
-    if action == "comment":
-        return None if set(changes) == {"body"} and text(changes["body"], 1, BODY_LIMIT) else "a comment holds {body}, text of 1 to 65536 characters"
-    if action == "status":
-        wanted = {"draft"} if source == "github" and target["type"] == "pr" else {"state"} if source == "github" else {"status"}
-        value = changes.get(next(iter(wanted))) if set(changes) == wanted else None
-        valid = isinstance(value, bool) if wanted == {"draft"} else value in STATES if wanted == {"state"} else whole(value, 1)
-        return None if valid else f"a drop on a {target.get('type', 'work package')} writes {next(iter(wanted))}"
-    if action in ("link", "unlink"):
-        return link_problem(item)
-    return None if changes == {} else "a delete takes no changes"
+    return CHANGES[item["action"]](item) if isinstance(item["changes"], dict) else "changes must be an object"
+
+
+def action_problem(item: dict) -> str | None:
+    source, action = item["source"], item["action"]
+    if source not in SOURCES or not isinstance(action, str) or action not in ACTIONS[source]:
+        return f"source is github or openproject, action one of {', '.join(ACTIONS.get(source, ACTIONS['github']))}"
+    return None
+
+
+def base_problem(item: dict) -> str | None:
+    base = item["base"]
+    if not isinstance(base, str) or len(base) > BASE_LIMIT or (item["action"] == "edit" and not base):
+        return f"base is the version the popup showed, at most {BASE_LIMIT} characters, required for an edit"
+    return None
+
+
+def hold_problem(item: dict) -> str | None:
+    held = item["not_before"]
+    if held is None or (isinstance(held, int) and not isinstance(held, bool) and 0 < held < EPOCH_LIMIT):
+        return None
+    return "not_before is null or an epoch in whole seconds"
 
 
 def problem(item: object) -> str | None:
@@ -169,19 +232,10 @@ def problem(item: object) -> str | None:
     """
     if not isinstance(item, dict) or set(item) != set(KEYS) or item.get("kind") != KIND:
         return f"a source write holds exactly {', '.join(KEYS)} with kind {KIND}"
-    source, action = item["source"], item["action"]
-    if source not in SOURCES or not isinstance(action, str) or action not in ACTIONS[source]:
-        return f"source is github or openproject, action one of {', '.join(ACTIONS.get(source, ACTIONS['github']))}"
-    found = target_problem(source, item["target"], action == "create")
-    if found:
-        return found
-    base = item["base"]
-    if not isinstance(base, str) or len(base) > BASE_LIMIT or (action == "edit" and not base):
-        return f"base is the version the popup showed, at most {BASE_LIMIT} characters, required for an edit"
-    held = item["not_before"]
-    if held is not None and not (isinstance(held, int) and not isinstance(held, bool) and 0 < held < EPOCH_LIMIT):
-        return "not_before is null or an epoch in whole seconds"
-    return changes_problem(item) or signing.encoding_problem(item, "source") or signing.hidden_problem(item, "source")
+    return (
+        action_problem(item) or target_problem(item["source"], item["target"], item["action"] == "create") or base_problem(item) or hold_problem(item)
+        or changes_problem(item) or signing.encoding_problem(item, "source") or signing.hidden_problem(item, "source")
+    )
 
 
 def checked(item: object) -> dict:

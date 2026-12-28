@@ -6,11 +6,12 @@ POP = """(async () => {@HELPERS@@PROBES@
   await screenShown(8000);
   if (@SPOT@) {
     await radioDevice();
+    await rest();
   } else {
     await closeSpot();
   }
   await settle();
-  await sleep(500);
+  await rest();
   const outside = (layer) => {
     const edge = box(layer);
     const clips = [["viewport", {top: 0, bottom: innerHeight, left: 0, right: innerWidth}]];
@@ -34,10 +35,10 @@ POP = """(async () => {@HELPERS@@PROBES@
     const summary = fold.querySelector("summary");
     const layer = fold.querySelector(".station-body");
     fold.scrollIntoView({block: "center"});
-    await sleep(200);
+    await rest();
     summary.focus();
     summary.click();
-    await sleep(300);
+    await rest();
     const whole = all(".station", layer).filter((row) => box(row).top >= box(layer).top - 1 && box(row).bottom <= box(layer).bottom + 1).length;
     const cap = Math.min(12 * parseFloat(getComputedStyle(document.documentElement).fontSize), 0.28 * innerHeight);
     let [top, bottom] = [0, innerHeight];
@@ -52,13 +53,13 @@ POP = """(async () => {@HELPERS@@PROBES@
     const opened = {open: fold.open, side: fold.dataset.side, height: Math.round(box(layer).height), cap: Math.ceil(cap), ...room, outside: outside(layer), whole};
     layer.querySelector(".station button").focus();
     document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-    await sleep(200);
+    await rest();
     const escape = [fold.open, document.activeElement === summary];
     summary.click();
-    await sleep(300);
+    await rest();
     const again = {open: fold.open, outside: outside(layer)};
     press(document.getElementById("main"));
-    await sleep(200);
+    await rest();
     out.push({selector, opened, escape, again, click: [fold.open, document.activeElement === summary, document.activeElement === document.body]});
   }
   return out;
@@ -74,7 +75,7 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
   }
   await until(() => device.querySelectorAll(".station").length === 3 && spot.querySelector(".radio-row"), 8000);
   await settle();
-  await sleep(300);
+  await rest();
   const fold = device.querySelector("details.radio-station");
   const label = (node) => (node ? `${node.tagName}.${node.getAttribute("class")}[${node.getAttribute("aria-label") || text(node).slice(0, 24)}]` : "null");
   const tab = () => spot.querySelector('.radio-tabs [role="tab"]:not([aria-selected="true"])');
@@ -82,7 +83,7 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
   const openDevice = async () => {
     if (!device.open) {
       press(device.querySelector(":scope > summary"));
-      await sleep(250);
+      await rest();
     }
   };
   const run = async (key, menu, target) => {
@@ -90,16 +91,16 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
       await openDevice();
     }
     press(menu.querySelector(":scope > summary"));
-    await sleep(250);
+    await rest();
     const opened = menu.open;
     const node = target();
     press(node);
-    await sleep(400);
+    await rest();
     const active = document.activeElement;
     cases[key] = {opened, closed: !menu.open, active: label(active), summary: Boolean(active && active.matches("summary")), history: Boolean(active && active.closest(".radio-logbox")), body: active === document.body};
     menu.open = false;
     device.open = false;
-    await sleep(150);
+    await rest();
   };
   await run("device-tab", device, tab);
   await run("fold-tab", fold, tab);
@@ -107,10 +108,10 @@ FOCUS = """(async () => {@HELPERS@@PROBES@
   await run("fold-main", fold, () => document.getElementById("main"));
   await openDevice();
   press(fold.querySelector(":scope > summary"));
-  await sleep(250);
+  await rest();
   fold.querySelector(".station button").focus();
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(200);
+  await rest();
   cases.escape = {closed: !fold.open, toggle: document.activeElement === fold.querySelector("summary")};
   return cases;
 })()"""
@@ -121,14 +122,14 @@ ROWS = """(async () => {@HELPERS@@PROBES@@LOADS@
   const spot = await openSpot();
   await until(() => spot.querySelectorAll(".radio-row").length > 2, 8000);
   await settle();
-  await sleep(300);
+  await rest();
   const rows = () => spot.querySelectorAll(".radio-row").length;
   const deliver = async () => {
     const before = rows();
     await fetch("/api/voice/@LIVE@", {cache: "no-store"});
     window.dispatchEvent(new Event("focus"));
     const done = await until(() => rows() > before, 20000);
-    await sleep(300);
+    await rest();
     return Boolean(done);
   };
   const row = spot.querySelectorAll(".radio-row")[1];
@@ -164,14 +165,14 @@ KEYS = """(async () => {@HELPERS@@PROBES@
   const dups = () => all(".radio-row", spot).filter((node) => text(node.querySelector(".radio-line")).startsWith("dup "));
   await until(() => dups().length === 2, 8000);
   await settle();
-  await sleep(300);
+  await rest();
   const rows = () => spot.querySelectorAll(".radio-row").length;
   const deliver = async () => {
     const before = rows();
     await fetch("/api/voice/@LIVE@", {cache: "no-store"});
     window.dispatchEvent(new Event("focus"));
     const done = await until(() => rows() > before, 20000);
-    await sleep(300);
+    await rest();
     return Boolean(done);
   };
   const line = (node) => (node && node.closest(".radio-row") ? text(node.closest(".radio-row").querySelector(".radio-line")) : null);
@@ -195,19 +196,19 @@ KEYS = """(async () => {@HELPERS@@PROBES@
   const chip = spot.querySelector('.chip-select[data-chip="class"] select');
   chip.value = "call";
   chip.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(500);
+  await rest();
   const near = document.activeElement;
   out.filtered = {gone: !victim.isConnected, pick: Boolean(near && near.matches(".radio-pick")), class: near && near.closest(".radio-row") ? near.closest(".radio-row").dataset.class : null};
   const search = spot.querySelector('.radio-logbox input[type="search"]');
   search.value = "no radio row says this";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(500);
+  await rest();
   out.emptied = {gone: !spot.querySelector(".radio-row"), list: document.activeElement === spot.querySelector("ul.radio-log")};
   search.value = "";
   search.dispatchEvent(new Event("input", {bubbles: true}));
   chip.value = "";
   chip.dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(300);
+  await rest();
   return out;
 })()"""
 BANNER = """(async () => {@HELPERS@@PROBES@@LOADS@
@@ -217,7 +218,7 @@ BANNER = """(async () => {@HELPERS@@PROBES@@LOADS@
   const banner = document.getElementById("mayday");
   await until(() => !banner.hidden && banner.querySelector("button"), 8000);
   await settle();
-  await sleep(300);
+  await rest();
   const records = [];
   new MutationObserver((list) => records.push(...list)).observe(banner, {childList: true, subtree: true, characterData: true, attributes: true});
   const cancel = banner.querySelector("button");
@@ -248,7 +249,7 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
   location.hash = "#home";
   await screenShown(8000);
   await until(() => tile("radio-speak") && tile("radio-log") && tile("radio") && tile("radio-log").querySelector(".radio-row"), 10000);
-  await sleep(400);
+  await rest();
   const homeSpeak = tile("radio-speak");
   const spot = tile("radio");
   const form = (root) => root.querySelector("form.composer");
@@ -260,7 +261,6 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     point(root, "pointerup");
     ptt(root).click();
   };
-  const recording = (root) => until(() => (text(form(root).querySelector(".composer-status")) || "").startsWith("Recording "), 10000);
   const unsent = (root) => {
     const [channel, recipient] = all("select", form(root));
     channel.value = "call";
@@ -271,25 +271,26 @@ COMPOSE_HOME = """(async () => {@HELPERS@@PROBES@
     const audio = form(root).querySelector(".voice-note audio");
     return audio ? audio.getAttribute("src").replace("/api/voice/", "").replace(".wav", "") : null;
   };
+  const recorded = (root) => {
+    const clock = /^Recording (\\d+):(\\d\\d) /.exec(text(form(root).querySelector(".composer-status")));
+    return clock ? 60 * Number(clock[1]) + Number(clock[2]) : -1;
+  };
   const drafts = [area(page).value, area(homeSpeak).value, area(spot).value];
   unsent(spot);
   unsent(homeSpeak);
   point(spot, "pointerdown");
   const first = await until(() => (look(spot) === "held" ? look(spot) : null), 3000);
-  await recording(spot);
-  await sleep(1200);
+  await need("a recorded second of the whole radio", () => recorded(spot) >= 1);
   release(spot);
   const spotHeard = await until(() => (note(spot) && area(spot).value.includes("hello from the mic") ? area(spot).value : null), 30000);
   const homeBefore = area(homeSpeak).value;
   point(spot, "pointerdown");
   await until(() => look(spot) === "held", 3000);
-  await recording(spot);
-  await sleep(600);
+  await need("the second recording of the whole radio", () => recorded(spot) >= 0);
   point(homeSpeak, "pointerdown");
   const handed = await until(() => (look(homeSpeak) === "held" && look(spot) === "idle" ? [look(spot), look(homeSpeak)] : null), 5000);
   release(spot);
-  await recording(homeSpeak);
-  await sleep(800);
+  await need("a recorded second of the speak tile", () => recorded(homeSpeak) >= 1);
   release(homeSpeak);
   const homeHeard = await until(() => (note(homeSpeak) && area(homeSpeak).value.includes("hello from the mic") ? area(homeSpeak).value : null), 30000);
   const notes = [note(spot), note(homeSpeak)];
@@ -321,10 +322,10 @@ REPLY_HOME = """(async () => {@HELPERS@@PROBES@
   const reply = async (root) => {
     const row = longRow(root);
     row.scrollIntoView({block: "center"});
-    await sleep(200);
+    await rest();
     await openRow(row);
     all(".radio-actions button", popup()).find((button) => text(button) === "Reply").click();
-    await sleep(300);
+    await rest();
   };
   await reply(tile("radio-log"));
   const fromLog = {spot: spotOpen(), popup: popup().open, speak: pick(tile("radio-speak")), whole: pick(tile("radio"))};

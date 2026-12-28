@@ -14,6 +14,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
+from kvb_orchestrator.flows import NewEdge, Run
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-218-shots")))
 FILES = ["app.py", "README.md"]
@@ -52,7 +53,7 @@ SHARED = """
     const files = list ? all("li", list).map(text) : [];
     const actions = all("#sheet .flow-actions button").map(name);
     document.querySelector("#sheet .sheet-head button").click();
-    await sleep(400);
+    await rest();
     return {full, files, actions};
   };
   const toastWith = (words) => until(() => all("#toasts .toast").map(text).find((entry) => entry.includes(words)), 15000);
@@ -61,10 +62,10 @@ WIDE = """(async () => {@HELPERS@@SHARED@
   const before = shown();
   const red = await redFiles();
   const drag = async (from, to) => {
+    nodeOf(from).scrollIntoView({block: "center", inline: "center"});
+    await rest();
     const source = nodeOf(from);
     const target = nodeOf(to);
-    source.scrollIntoView({block: "center", inline: "center"});
-    await sleep(200);
     const at = (node) => {
       const box = node.getBoundingClientRect();
       return {clientX: box.left + box.width / 2, clientY: box.top + box.height / 2};
@@ -117,10 +118,10 @@ class TestArtifactsFlow(HubCase):
         self.repo = f"{root}/repos/github.com/anon/web"
         hub = self.httpd.hub
         now = time.time()
-        merged = hub.flows.add(self.repo, "chore/ancestor-local", "main", "operator", None, now)
-        conflict = hub.flows.add(self.repo, "main", "feature/open", "operator", None, now)
-        hub.flows.record(merged["id"], "merged", "", [], 1, None, now)
-        hub.flows.record(conflict["id"], "conflict", "merge conflict", FILES, 2, "aaaa bbbb", now)
+        merged = hub.flows.add(NewEdge(self.repo, "chore/ancestor-local", "main", "operator", None, now))
+        conflict = hub.flows.add(NewEdge(self.repo, "main", "feature/open", "operator", None, now))
+        hub.flows.record(Run(merged["id"], "merged", "", [], 1, None, now))
+        hub.flows.record(Run(conflict["id"], "conflict", "merge conflict", FILES, 2, "aaaa bbbb", now))
 
     def edges(self) -> list[tuple[str, str]]:
         return [(edge["from"], edge["to"]) for edge in self.httpd.hub.flows.listed()]
@@ -140,7 +141,7 @@ class TestArtifactsFlow(HubCase):
         self.assertEqual(found["red"]["actions"], ["Run now", "Remove"], found)
 
     def test_chromium_at_1366_draws_the_flow_refuses_a_cycle_unsigned_and_adds_a_dragged_edge_signed(self):
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/#artifacts/tree", "wait": 1500, "probe": probe(WIDE), "shot": str(OUT / "chromium-artifacts-flow-1366.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/#artifacts/tree", "probe": probe(WIDE), "shot": str(OUT / "chromium-artifacts-flow-1366.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-artifacts-flow-1366.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -157,7 +158,7 @@ class TestArtifactsFlow(HubCase):
         self.assertNotIn(("feature/open", "chore/ancestor-local"), self.edges())
 
     def test_chromium_at_390_shows_the_flow_and_adds_an_edge_through_the_form(self):
-        step = {"width": 390, "height": 844, "url": f"http://localhost:{self.port}/#artifacts/tree", "wait": 1500, "probe": probe(NARROW), "shot": str(OUT / "chromium-artifacts-flow-390.png")}
+        step = {"width": 390, "height": 844, "url": f"http://localhost:{self.port}/#artifacts/tree", "probe": probe(NARROW), "shot": str(OUT / "chromium-artifacts-flow-390.png")}
         data = self.drive([step], self.authenticator())
         (OUT / "chromium-artifacts-flow-390.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

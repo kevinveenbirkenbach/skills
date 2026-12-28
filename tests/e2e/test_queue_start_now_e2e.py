@@ -61,7 +61,7 @@ CARD = """(async () => {@HELPERS@@WATCH@
     await until(() => window.e2eSigns.length, 8000);
   } else {
     toast = await toastAfter(() => main().click());
-    await sleep(800);
+    await rest();
   }
   return {look, toast, signs: window.e2eSigns, queued: window.e2eQueued, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -74,7 +74,7 @@ TILE = """(async () => {@HELPERS@@HOME@@WATCH@
   }
   start().dataset.e2eOld = "true";
   const toast = await toastAfter(() => start().click());
-  await sleep(300);
+  await rest();
   const now = start();
   return {toast, fresh: Boolean(now) && now.dataset.e2eOld !== "true", disabled: now ? now.getAttribute("aria-disabled") : null, signs: window.e2eSigns, queued: window.e2eQueued};
 })()"""
@@ -100,7 +100,7 @@ class TestQueueStartNow(HubCase):
         (self.script.parent / "rows.json").write_text(json.dumps(rows), encoding="utf-8")
 
     def run_probe(self, name: str, source: str, hash_: str) -> dict:
-        step = {"width": 1366, "height": 768, "url": f"{self.page_url}?{name}#{hash_}", "wait": 1500, "probe": source, "shot": str(OUT / f"chromium-1366-start-now-{name}.png")}
+        step = {"width": 1366, "height": 768, "url": f"{self.page_url}?{name}#{hash_}", "probe": source, "shot": str(OUT / f"chromium-1366-start-now-{name}.png")}
         data = self.drive([step], self.authenticator())
         (OUT / f"chromium-start-now-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         found = data["results"][0]

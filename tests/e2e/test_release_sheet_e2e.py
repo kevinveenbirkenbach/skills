@@ -22,7 +22,7 @@ SHEET = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const sheetBody = card().querySelector(".match-body");
   const rows = all("#main .match-decision").map((item) => {
     const line = item.querySelector(":scope > .row");
@@ -37,7 +37,7 @@ SHEET = """(async () => {@HELPERS@@CARD@@STEPS@
   });
   const menu = document.querySelector("#main .match-verdict-menu");
   menu.querySelector("summary").click();
-  await sleep(200);
+  await rest();
   const entries = all(".menu-box .menu-item", menu).filter((node) => node.getClientRects().length).map((node) => name(node) || text(node));
   menu.open = false;
   return {rows, entries, sheet: sheetBody.scrollWidth > sheetBody.clientWidth + 1, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -49,7 +49,7 @@ class TestReleaseSheet(deck.ReleaseDeck):
     def test_chromium_each_row_is_one_line_with_verdicts_of_one_width_and_the_details_in_the_tooltip(self):
         OUT.mkdir(parents=True, exist_ok=True)
         sizes = ((1920, 1080), (390, 844))
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-sheet#tasks/match", "wait": 1500, "shot": str(OUT / f"chromium-{width}-release-sheet.png"),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-sheet#tasks/match", "shot": str(OUT / f"chromium-{width}-release-sheet.png"),
                   "probe": deck.probe(SHEET)} for width, height in sizes]
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-release-sheet.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

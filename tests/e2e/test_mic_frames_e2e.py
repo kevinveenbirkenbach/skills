@@ -57,9 +57,9 @@ STREAM = """(async () => {@HELPERS@@SCAN@
   await wholeEntry(await untilPaged(() => document.querySelector("#main li.entry.k-decision.waiting"), 8000));
   const other = await until(() => document.querySelector("#main .option.other .mic-frame"), 8000);
   const extra = document.body.appendChild(document.createElement("textarea"));
-  await sleep(100);
+  await rest();
   extra.remove();
-  await sleep(100);
+  await rest();
   const sends = other.closest("form").querySelectorAll("button[type=submit]").length;
   return {mics: scan(), sends, ring: ring(field), wide: wide()};
 })()"""
@@ -67,6 +67,7 @@ RULES = """(async () => {@HELPERS@@SCAN@
   await controlsTab("rules");
   (await until(() => document.querySelector("#main [data-new-rule]"), 4000)).click();
   await until(() => document.querySelector("#sheet .rule-form .mic-frame"), 4000);
+  await rest();
   return {mics: scan(), wide: wide()};
 })()"""
 RADIO = """(async () => {@HELPERS@@SCAN@
@@ -78,12 +79,12 @@ RADIO = """(async () => {@HELPERS@@SCAN@
   const mic = foot.querySelector(":scope > button.mic");
   const idle = getComputedStyle(mic).backgroundColor;
   mic.setAttribute("aria-pressed", "true");
-  await sleep(300);
+  await rest();
   const recording = getComputedStyle(mic).backgroundColor;
   mic.setAttribute("aria-pressed", "false");
-  await sleep(300);
+  await rest();
   area.style.height = "260px";
-  await sleep(100);
+  await rest();
   const after = scan().find((entry) => entry.id === area.id);
   return {mics: scan(), first: first.textContent.trim() || first.getAttribute("aria-label"), records: all("button", foot).filter((button) => button.textContent.trim() === "Record").length, looks: idle !== recording, resized: after, ring: ring(area), wide: wide()};
 })()"""
@@ -92,7 +93,7 @@ MATCH = """(async () => {@HELPERS@@SCAN@
   if (!(await until(() => all("#main button.mic").find(shown), 15000))) {
     return {error: "no mic on Match", main: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   return {mics: scan(), here: all("#main button.mic").filter(shown).length, wide: wide()};
 })()"""
 AGENT = """(async () => {@HELPERS@@SCAN@
@@ -105,7 +106,7 @@ AGENT = """(async () => {@HELPERS@@SCAN@
   if (!(await until(() => document.getElementById("popup").open && document.querySelector("#popup form.popup-form .mic-frame"), 8000))) {
     return {error: "no agent page"};
   }
-  await sleep(300);
+  await rest();
   return {mics: scan(), here: all("#popup button.mic").filter(shown).length, wide: wide()};
 })()"""
 COMMAND = """(async () => {@HELPERS@@SCAN@
@@ -156,12 +157,12 @@ class TestMicFrames(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "wait": 1200, "probe": probe(STREAM), "shot": f"{shot}-stream.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rules#rules", "wait": 1200, "probe": probe(RULES), "shot": f"{shot}-rules.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "wait": 1200, "probe": probe(RADIO), "shot": f"{shot}-radio.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-match#tasks/match", "wait": 1200, "probe": probe(MATCH), "shot": f"{shot}-match.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-agent#stream", "wait": 1200, "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-command#stream", "wait": 1200, "probe": probe(COMMAND), "shot": f"{shot}-command.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}#stream", "probe": probe(STREAM), "shot": f"{shot}-stream.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-rules#rules", "probe": probe(RULES), "shot": f"{shot}-rules.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-radio#radio", "probe": probe(RADIO), "shot": f"{shot}-radio.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-match#tasks/match", "probe": probe(MATCH), "shot": f"{shot}-match.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-agent#stream", "probe": probe(AGENT), "shot": f"{shot}-agent.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-command#stream", "probe": probe(COMMAND), "shot": f"{shot}-command.png"},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-mic-frames.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

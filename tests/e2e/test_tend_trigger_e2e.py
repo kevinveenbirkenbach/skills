@@ -44,7 +44,7 @@ class TestTendTrigger(HubCase):
 
     def test_chromium_an_unacked_repository_card_says_agent_not_listening_at_three_widths(self):
         local = f"http://localhost:{self.port}/"
-        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "wait": 1500, "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-tend.png")}
+        steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/board", "probe": PROBE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{width}-tend.png")}
                  for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-tend.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

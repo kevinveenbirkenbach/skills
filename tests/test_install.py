@@ -35,7 +35,9 @@ HOME_TOOLS = ("bash", "cp", "dirname", "find", "install", "ln", "mkdir", "mktemp
 COUNCIL_PARTS = (
     "scripts/orchestrator.sh", "scripts/tokeneconomizer.sh", "plugins-lock.json",
     "skills/kvb-org-organize/scripts/councilroot.py", "skills/kvb-org-organize/scripts/nofollow.py",
-    "skills/kvb-org-organize/scripts/schedules.py", "skills/kvb-code-review/scripts/review_store.py",
+    "skills/kvb-org-organize/scripts/parts/councilmove.py", "skills/kvb-org-organize/scripts/parts/councilcheck.py",
+    "skills/kvb-org-organize/scripts/schedules.py", "skills/kvb-org-organize/scripts/parts/unitfiles.py",
+    "skills/kvb-org-organize/scripts/parts/taskfiles.py", "skills/kvb-code-review/scripts/review_store.py",
 )
 LEGACY_CACHE = "Repositories/github.com/o/r/.git/kvb-review-cache.json"
 RUNNING_JOB = "0123456789abcdef"

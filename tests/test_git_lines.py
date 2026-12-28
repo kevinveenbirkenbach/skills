@@ -14,6 +14,7 @@ from test_hub_operator_tasks import git, scratch_repo
 
 staged_diff = importlib.import_module("staged_diff")
 staged_tree = importlib.import_module("staged_tree")
+worktrees = importlib.import_module("worktrees")
 EXPECTED = {
     "git log | head -5": "log",
     "git status && ls": "status",
@@ -176,7 +177,7 @@ class TestCommitMessageFiles(unittest.TestCase):
     def planted(self, temp: Path, shared: Path) -> dict[str, str]:
         """Args:
             temp: the folder sandbox_paths.CLAUDE_TEMP names (message_roots()).
-            shared: the folder staged_diff.AGENTS_SHARED names.
+            shared: the folder accounthome.AGENTS_SHARED names.
 
         Returns:
             By case, the path a git commit -F line names: a message file in
@@ -203,7 +204,7 @@ class TestCommitMessageFiles(unittest.TestCase):
     def test_a_message_file_is_read_only_under_the_claude_temp_root_or_agents_shared_and_never_for_lying_in_the_worktree(self):
         temp, shared = message_roots(self, self.root)
         named, message = self.planted(temp, shared), temp / "msg.txt"
-        with mock.patch.object(staged_diff, "denied_roots", lambda top: [str(temp / "secret")]):
+        with mock.patch.object(worktrees, "denied_roots", lambda top: [str(temp / "secret")]):
             found = {name: staged_diff.commit_parts(f"git commit -F {path}", str(self.repo)) for name, path in named.items()}
             pairs = [staged_diff.commit_parts(line, str(self.repo)) for line in (f"git commit -m x -F {message}", f"git commit -F {message} --file={message}", f"git commit -F{message} -s")]
         read = {"claude temp", "agents shared"}

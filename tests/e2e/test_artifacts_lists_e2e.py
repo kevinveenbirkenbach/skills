@@ -27,11 +27,12 @@ PROBE = """(async () => {@HELPERS@
   const shown = (node) => node.getClientRects().length && node.getBoundingClientRect().width > 0;
   const measure = async (kind) => {
     document.querySelector(`#page-tools .art-kinds button[data-kind="${kind}"]`).click();
-    const card = await until(() => document.querySelector(`#main .card.art-list.art-${kind}`), 5000);
-    if (!card) {
+    const list = () => document.querySelector(`#main .card.art-list.art-${kind}`);
+    if (!(await e2eWaits.until(list, 5000))) {
       return {error: `no ${kind} list`};
     }
-    await sleep(300);
+    await rest();
+    const card = list();
     const box = card.getBoundingClientRect();
     const look = getComputedStyle(card);
     const inner = {left: box.left + parseFloat(look.borderLeftWidth), right: box.right - parseFloat(look.borderRightWidth)};
@@ -76,7 +77,7 @@ class TestArtifactsLists(HubCase):
 
     def test_chromium_keeps_room_to_the_card_aligns_the_columns_and_groups_per_repository(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@COLUMNS@", json.dumps(COLUMNS))
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-artifacts-lists.png")} for width, height in WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#artifacts/tree", "probe": probe, "shot": str(OUT / f"chromium-{width}-artifacts-lists.png")} for width, height in WIDTHS]
         data = self.drive(steps, None)
         (OUT / "chromium-artifacts-lists.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

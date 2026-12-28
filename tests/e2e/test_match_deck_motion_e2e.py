@@ -18,29 +18,43 @@ from hub_case import HubCase
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-139-deck-motion-shots")))
 CALM = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 TASKS = ("operator/runs", "operator/waits", "operator/queued")
+CLOCK = """() => {
+  window.e2eArmed = [];
+  const arm = window.setTimeout.bind(window);
+  window.setTimeout = (task, ms, ...given) => {
+    if (["shuffleStep", "shuffleLand"].includes(task.name)) {
+      window.e2eArmed.push([task.name, ms]);
+    }
+    return arm(task, ms, ...given);
+  };
+}"""
+TURN = [["shuffleLand", 1000], ["shuffleStep", 2000]]
+TURNS = "await e2eWaits.until(() => fronts.length > 2, 20000)"
+STILL = 'await dwell(7000, "a deck in motion changes its front twice in this time")'
 MOTION = """(async () => {@HELPERS@
   const card = () => document.querySelector("#main .match-deck > .match-card.front");
   const top = () => (card() ? card().dataset.card : null);
   if (!(await until(top, 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  const started = performance.now();
-  const fronts = [[0, top()]];
+  const fronts = [[window.e2eArmed.splice(0), top()]];
   const durations = new Set();
   let empty = 0;
-  while (performance.now() - started < 7000) {
+  const watching = new MutationObserver(() => {
     const now = top();
     if (!now) {
       empty += 1;
     } else if (now !== fronts[fronts.length - 1][1]) {
-      fronts.push([Math.round(performance.now() - started), now]);
+      fronts.push([window.e2eArmed.splice(0), now]);
     }
     const deck = document.querySelector("#main .match-deck");
     if (deck && deck.dataset.shuffle === "glide" && card()) {
       durations.add(getComputedStyle(card()).transitionDuration);
     }
-    await sleep(50);
-  }
+  });
+  watching.observe(document.getElementById("main"), {subtree: true, childList: true, attributes: true, attributeFilter: ["data-shuffle"]});
+  @WATCH@;
+  watching.disconnect();
   return {fronts, durations: [...durations], empty, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -61,10 +75,10 @@ class TestMatchDeckMotion(HubCase):
         row = {"title": "true", "workdir": work.name, "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}
         self.write_council({"rasci.json": dict.fromkeys(TASKS, row)})
 
-    def run_step(self, name: str, media: list[dict]) -> dict:
+    def run_step(self, name: str, media: list[dict], watch: str) -> dict:
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "wait": 1500, "probe": MOTION.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
-        data = self.drive([step], None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "probe": MOTION.replace("@HELPERS@", base.HELPERS).replace("@WATCH@", watch), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
+        data = self.drive([step], None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), init=CLOCK)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
         found = data["results"][0]
@@ -72,15 +86,14 @@ class TestMatchDeckMotion(HubCase):
         return found
 
     def test_chromium_changes_the_front_of_an_idle_deck_every_three_seconds_with_a_one_second_glide(self):
-        found = self.run_step("motion", [])
+        found = self.run_step("motion", [], TURNS)
         self.assertGreaterEqual(len(found["fronts"]) - 1, 2, found)
-        gaps = [later[0] - earlier[0] for earlier, later in zip(found["fronts"][1:], found["fronts"][2:], strict=False)]
-        self.assertTrue(all(2600 <= gap <= 3400 for gap in gaps), found)
+        self.assertTrue(all(armed == TURN for armed, _ in found["fronts"][2:]), found)
         self.assertIn("1s, 1s, 1s", found["durations"], found)
         self.assertEqual((found["empty"], found["wide"]), (0, False), found)
 
     def test_chromium_keeps_the_deck_still_under_reduced_motion(self):
-        found = self.run_step("motion-calm", CALM)
+        found = self.run_step("motion-calm", CALM, STILL)
         self.assertEqual(len(found["fronts"]), 1, found)
 
 

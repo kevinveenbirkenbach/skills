@@ -50,24 +50,31 @@ ORDER = """(async () => {@HELPERS@@LOOK@
   press("q");
   await until(() => top() === "release", 4000);
   const later = {top: top(), peeks: peeks()};
-  await sleep(8000);
+  await dwell(8000, "a deck that shuffles would have turned twice by now");
   return {first, accepted, later, still: top()};
 })()"""
 SHUFFLE = """(async () => {@HELPERS@@LOOK@
+  const glides = [];
+  new MutationObserver(() => {
+    if (document.querySelector('#main .match-deck[data-shuffle="glide"]')) {
+      glides.push(top());
+    }
+  }).observe(document.getElementById("main"), {subtree: true, attributeFilter: ["data-shuffle"]});
   if (!(await until(() => top() === "@QUEUED@", 20000))) {
     return {error: text(document.getElementById("main"))};
   }
   const first = top();
   press("d");
-  await sleep(300);
-  const refused = {top: top(), tally: tally(), toast: text(document.querySelector("#toasts .toast"))};
-  const started = performance.now();
+  const refused = await need("the notice of the refused accept", () => {
+    const toast = all("#toasts .toast").map(text).find((words) => words.includes("not possible now"));
+    return toast && {top: top(), tally: tally(), toast};
+  });
   await until(() => top() && top() !== first, 10000);
-  const moved = {top: top(), peeks: peeks(), after: Math.round(performance.now() - started)};
+  const moved = {top: top(), peeks: peeks(), glides: [...glides]};
   window.arrive = true;
   await until(() => top() === "@ARRIVING@", 6000);
   const arrived = {top: top(), peeks: peeks()};
-  await sleep(8000);
+  await dwell(8000, "a deck that still shuffles would have turned twice by now");
   return {first, refused, moved, arrived, still: top()};
 })()"""
 STILL = """(async () => {@HELPERS@@LOOK@
@@ -75,7 +82,7 @@ STILL = """(async () => {@HELPERS@@LOOK@
     return {error: text(document.getElementById("main"))};
   }
   const first = {top: top(), peeks: peeks()};
-  await sleep(12000);
+  await dwell(12000, "without reduced motion the deck would have turned four times by now");
   return {first, later: {top: top(), peeks: peeks()}};
 })()"""
 
@@ -107,7 +114,7 @@ class TestMatchNoAction(HubCase):
 
     def run_steps(self, name: str, template: str, media: list[dict]) -> dict:
         OUT.mkdir(parents=True, exist_ok=True)
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "wait": 1500, "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?{name}#tasks/match", "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), "media": media}
         data = self.drive([step], None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), INIT)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -133,7 +140,7 @@ class TestMatchNoAction(HubCase):
         self.assertEqual((found["refused"]["top"], found["refused"]["tally"]), (found["first"], "0"), found)
         self.assertIn("not possible now", found["refused"]["toast"] or "", found)
         self.assertNotEqual(found["moved"]["top"], found["first"], found)
-        self.assertLess(found["moved"]["after"], 10000, found)
+        self.assertIn(found["first"], found["moved"]["glides"], found)
         self.assertEqual(found["moved"]["peeks"][-1], found["first"], found)
         self.assertEqual(found["arrived"]["top"], ARRIVING, found)
         self.assertEqual(sorted(found["arrived"]["peeks"]), sorted(QUEUED), found)

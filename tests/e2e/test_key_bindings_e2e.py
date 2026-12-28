@@ -32,16 +32,16 @@ KIT = """@HELPERS@
   const press = (key, mods = {}) => document.body.dispatchEvent(new KeyboardEvent("keydown", {key, bubbles: true, cancelable: true, ...mods}));
   const record = async (id, key, mods) => {
     (await untilPaged(() => row(id), 15000)).querySelector(".keymap-add").click();
-    await sleep(150);
     press(key, mods);
-    await sleep(600);
+    await rest();
   };
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).keys.bindings;
   const padPress = async (index, hold) => {
     window.__pad.buttons[index] = {pressed: true, value: 1};
-    await sleep(hold);
+    await dwell(hold, "a button held this long still presses once");
+    await painted(2);
     window.__pad.buttons[index] = {pressed: false, value: 0};
-    await sleep(300);
+    await rest();
   };"""
 ADD = """(async () => {@KIT@
   if (!(await untilPaged(() => row("go-resources"), 15000))) {
@@ -53,15 +53,13 @@ ADD = """(async () => {@KIT@
   const added = await chips("go-resources");
   await record("go-resources", "1");
   const clash = {note: note(), refused: document.querySelector("#main .keymap-note").dataset.refused, chips: await chips("go-resources"), move: Boolean(document.querySelector("#main .keymap-move"))};
-  await sleep(500);
   const saved = await stored();
   location.hash = "#home";
-  await until(() => document.querySelector("#main") && location.hash === "#home", 4000);
-  await sleep(800);
+  await rest();
   press("(", {ctrlKey: true, shiftKey: true});
   const ran = await until(() => location.hash === "#resources", 3000);
   location.hash = "#home";
-  await sleep(800);
+  await rest();
   press("6");
   const kept = await until(() => location.hash === "#resources", 3000);
   return {listed, added, clash, saved, ran: Boolean(ran), kept: Boolean(kept)};
@@ -76,7 +74,7 @@ RELOADED = """(async () => {@KIT@
   const sheet = await until(() => all("#sheet dd").find((node) => text(node) === "Go to Resources"), 3000);
   const shown = sheet ? text(sheet.previousElementSibling) : null;
   press("Escape");
-  await sleep(300);
+  await rest();
   const tab = document.getElementById("tab-resources");
   return {keys, pads, shown, tip: tab ? tab.getAttribute("data-tip") || tab.getAttribute("title") : null};
 })()"""
@@ -85,13 +83,12 @@ GAMEPAD = """(async () => {@KIT@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   (await untilPaged(() => row("palette"), 15000)).querySelector(".keymap-add").click();
-  await sleep(200);
   await padPress(0, 200);
   const recorded = await chips("palette");
   const local = JSON.parse(localStorage.getItem("kvb-orchestrator.pad-bindings") || "null");
   const synced = (await stored()).palette || null;
   location.hash = "#home";
-  await sleep(1200);
+  await rest();
   const palette = document.getElementById("palette");
   let flips = 0;
   const watch = new MutationObserver((changes) => {
@@ -115,10 +112,10 @@ RESET = """(async () => {@KIT@
   await record("go-home", "F9");
   const before = [await chips("go-resources"), await chips("go-home")];
   (await untilPaged(() => row("go-resources"), 15000)).querySelector(".keymap-reset").click();
-  await sleep(800);
+  await rest();
   const one = [await chips("go-resources"), await chips("go-home"), await stored()];
   document.querySelector("#main .keymap-reset-all").click();
-  await sleep(800);
+  await rest();
   return {before, one, all: [await chips("go-resources"), await chips("go-home"), await stored()]};
 })()"""
 
@@ -130,7 +127,7 @@ class TestKeyBindingsE2E(HubCase):
 
     def step(self, probe: str, name: str) -> dict:
         kit = KIT.replace("@HELPERS@", base.HELPERS)
-        return {**SIZE, "url": f"http://localhost:{self.port}/?{name}#rules/keys", "wait": 2500, "probe": probe.replace("@KIT@", kit), "shot": str(OUT / f"chromium-1366-keys-{name}.png")}
+        return {**SIZE, "url": f"http://localhost:{self.port}/?{name}#rules/keys", "probe": probe.replace("@KIT@", kit), "shot": str(OUT / f"chromium-1366-keys-{name}.png")}
 
     def run_browser(self, steps: list[dict], name: str, init: str | None = None) -> list[dict]:
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"), init)

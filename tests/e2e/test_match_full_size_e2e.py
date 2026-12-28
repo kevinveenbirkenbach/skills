@@ -27,7 +27,7 @@ SIDE = """
   const full = () => (stack() ? stack().dataset.full : null);
   const shiftF = async () => {
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "F", shiftKey: true, bubbles: true, cancelable: true}));
-    await sleep(60);
+    await rest();
   };
   const front = () => (card() ? card().dataset.card : null);
   const toggle = () => (card() ? card().querySelector(".match-size") : null);
@@ -92,10 +92,10 @@ FULL_ON = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await until(() => front() === "@COMMIT@" && toggle(), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   const before = {full: full(), toggle: name(toggle()), tip: toggle().getAttribute("title"), width: box(stack()).width};
   await flip("true");
-  await sleep(600);
+  await rest();
   return {before, after: layout()};
 })()"""
 SCROLL = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -105,7 +105,7 @@ SCROLL = """(async () => {@HELPERS@@CARD@@SIDE@
   scroller.scrollTop = scroller.scrollHeight;
   scroller.dispatchEvent(new Event("scroll"));
   window.scrollTo(0, 5000);
-  await sleep(500);
+  await rest();
   return {room, scrolled: scroller.scrollTop, page: [scrollX, scrollY], before, after: {left: box(rail(".match-deck-strip")), right: box(rail(".match-actions"))}, inView: inView()};
 })()"""
 RELOADED = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -113,7 +113,7 @@ RELOADED = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await until(() => front() === "@COMMIT@" && full() === "true" && toggle(), 8000))) {
     return {error: [full(), front()]};
   }
-  await sleep(600);
+  await rest();
   return layout();
 })()"""
 KEYS = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -124,13 +124,13 @@ KEYS = """(async () => {@HELPERS@@CARD@@SIDE@
   await pressKey("w");
   await until(() => front() === "@COMMIT@" && card(), 3000);
   steps.before = [front(), full()];
-  await sleep(400);
+  await rest();
   body().scrollTop = 0;
   await pressKey("ArrowDown");
   steps.down = Boolean(await until(() => body().scrollTop > 0, 2000));
   await pressKey("e");
   await until(() => card() && card().dataset.focus === "true", 3000);
-  await sleep(600);
+  await rest();
   const bar = rail(".match-actions.match-focus-bar");
   steps.file = [card().dataset.focus, full(), Boolean(bar) && Math.abs(box(bar).left - box(card()).right) <= 2, Boolean(card().querySelector(".match-focus-head .match-size"))];
   return steps;
@@ -138,19 +138,19 @@ KEYS = """(async () => {@HELPERS@@CARD@@SIDE@
 BACK = """(async () => {@HELPERS@@CARD@@SIDE@
   await pressKey("e");
   await until(() => card() && card().dataset.focus !== "true", 3000);
-  await sleep(400);
+  await rest();
   return [card().dataset.focus || "", full(), front()];
 })()"""
 FULL_OFF = """(async () => {@HELPERS@@CARD@@SIDE@
   await flip("false");
-  await sleep(600);
+  await rest();
   const [strip, acts] = [rail(".match-deck-strip"), rail(".match-actions")];
   return {full: full(), width: box(stack()).width, under: Boolean(strip && acts) && box(strip).top >= box(acts).bottom - 1, toggle: name(toggle()), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 STAYS_OFF = """(async () => {@HELPERS@@CARD@@SIDE@
   await screenShown(8000);
   await until(() => front() === "@COMMIT@" && toggle(), 8000);
-  await sleep(400);
+  await rest();
   return {full: full(), toggle: name(toggle())};
 })()"""
 SHIFT_F = """(async () => {@HELPERS@@CARD@@SIDE@
@@ -158,14 +158,14 @@ SHIFT_F = """(async () => {@HELPERS@@CARD@@SIDE@
   if (!(await until(() => front() === "@COMMIT@" && toggle(), 8000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(400);
+  await rest();
   const before = full();
   for (let press = 0; press < 3 && full() === before; press += 1) {
     const mode = toggle().dataset.mode;
     await shiftF();
     await until(() => toggle() && toggle().dataset.mode !== mode, 4000);
   }
-  await sleep(600);
+  await rest();
   return {before, stored: localStorage.getItem("@KEY@"), layout: layout(), inView: inView()};
 })()"""
 
@@ -219,85 +219,73 @@ class TestMatchFullSize(HubCase):
             {
                 **big,
                 "url": f"{self.base}?{big_width}-on#tasks/match",
-                "wait": 1500,
                 "probe": probe(FULL_ON, **ids),
                 "shot": str(OUT / f"chromium-{big_width}-full.png"),
             },
             {
                 **big,
                 "url": None,
-                "wait": 0,
                 "probe": probe(SCROLL, **ids),
                 "shot": str(OUT / f"chromium-{big_width}-full-scrolled.png"),
             },
             {
                 **big,
                 "url": f"{self.base}?{big_width}-reload#tasks/match",
-                "wait": 1500,
                 "probe": probe(RELOADED, **ids),
                 "shot": None,
             },
             {
                 **small,
                 "url": f"{self.base}?{small_width}-on#tasks/match",
-                "wait": 1500,
                 "probe": probe(RELOADED, **ids),
                 "shot": str(OUT / f"chromium-{small_width}-full.png"),
             },
             {
                 **small,
                 "url": None,
-                "wait": 0,
                 "probe": probe(SCROLL, **ids),
                 "shot": None,
             },
             {
                 **small,
                 "url": None,
-                "wait": 0,
                 "probe": probe(KEYS, **ids),
                 "shot": str(OUT / f"chromium-{small_width}-full-file-mode.png"),
             },
             {
                 **small,
                 "url": None,
-                "wait": 0,
                 "probe": probe(BACK, **ids),
                 "shot": None,
             },
             {
                 **small,
                 "url": None,
-                "wait": 0,
                 "probe": probe(FULL_OFF, **ids),
                 "shot": str(OUT / f"chromium-{small_width}-normal.png"),
             },
             {
                 **small,
                 "url": f"{self.base}?{small_width}-off#tasks/match",
-                "wait": 1500,
                 "probe": probe(STAYS_OFF, **ids),
                 "shot": None,
             },
             {
                 **small,
                 "url": None,
-                "wait": 0,
                 "probe": key,
                 "shot": str(OUT / f"chromium-{small_width}-shift-f.png"),
             },
-            {**small, "url": None, "wait": 0, "probe": key, "shot": None},
+            {**small, "url": None, "probe": key, "shot": None},
             {
                 **phone,
                 "url": f"{self.base}?{PHONE[0]}-key#tasks/match",
-                "wait": 1500,
                 "probe": key,
                 "shot": str(OUT / f"chromium-{PHONE[0]}-full.png"),
             },
             {
                 **phone,
                 "url": None,
-                "wait": 0,
                 "probe": key,
                 "shot": str(OUT / f"chromium-{PHONE[0]}-normal.png"),
             },

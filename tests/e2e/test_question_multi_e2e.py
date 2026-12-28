@@ -45,7 +45,7 @@ MATCH = """(async () => {@HELPERS@@CAPTURE@
   const otherPick = card.querySelector("form.option.other");
   const before = {...look(options(), pick), title: pick.dataset.tip, native: pick.hasAttribute("title"), sends: card.querySelectorAll(".choice-send, .option.other button[type=submit]").length, otherPick: otherPick ? otherPick.getAttribute("aria-pressed") : null};
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "d", bubbles: true, cancelable: true}));
-  await new Promise((done) => setTimeout(done, 300));
+  await rest();
   before.keyed = document.querySelector("#main .match-card.front") === card && !document.querySelector("#main .match-overview");
   [0, 2, 1, 1].forEach((index) => options()[index].click());
   const toggled = {...look(options(), pick), front: document.querySelector("#main .match-card.front") === card, other: Boolean(card.querySelector(`.option.other textarea[maxlength]`))};
@@ -123,7 +123,7 @@ class TestQuestionMulti(HubCase):
             script = probe.replace("@HELPERS@", base.HELPERS).replace("@CAPTURE@", CAPTURE).replace("@SEND@", "true" if width == SENT_AT else "false")
             for name, value in fills.items():
                 script = script.replace(f"@{name}@", value)
-            found.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}{view}", "wait": 1500, "probe": script, "shot": str(OUT / f"chromium-{width}-{view.rsplit('/', 1)[-1]}.png")})
+            found.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}{view}", "probe": script, "shot": str(OUT / f"chromium-{width}-{view.rsplit('/', 1)[-1]}.png")})
         return found
 
     def run_steps(self, probe: str, view: str, decision_id: str, expected: str, question: str = QUESTION) -> list[dict]:

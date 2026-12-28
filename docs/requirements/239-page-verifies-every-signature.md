@@ -258,7 +258,7 @@ Each is fixed and tested with a negative control:
   `test_a_review_shipped_with_a_forged_whole_file_shows_it_and_never_commits`,
   `test_a_forged_whole_file_from_the_first_runner_preview_never_commits` and
   `test_sealed_patches_and_whole_files_forged_on_disk_are_never_served` in
-  `tests/test_hub_match.py`;
+  `tests/test_hub_match_binding.py`;
   `test_a_review_naming_part_digests_its_shipped_parts_do_not_have_is_refused`
   in `tests/test_hub_file_mode.py`;
   `test_the_page_digests_a_commit_card_as_the_hub_binds_its_review` in
@@ -376,7 +376,7 @@ Each is fixed and tested with a negative control:
   `dataFile` (allow-list of data formats), `PLAIN_PAIR`; the view captures
   the revealed files (`revealedKeys`). Test:
   `test_masked_code_must_be_revealed_before_grant_and_only_a_keyed_token_in_a_data_file_may_stay_masked`.
-- Mask shape: `staged_diff.mask_of` writes `••••` only over token-shaped
+- Mask shape: `diffmask.mask_of` writes `••••` only over token-shaped
   clear text and `▒▒▒▒` over anything else, so the page can tell a plain
   secret from masked code without seeing it. Test:
   `test_a_token_shaped_secret_reads_the_mask_and_any_other_masked_span_the_text_mask`.

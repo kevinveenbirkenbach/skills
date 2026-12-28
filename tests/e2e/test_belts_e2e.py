@@ -102,8 +102,8 @@ class TestBelts(HubCase):
         return template.replace("@HELPERS@", base.HELPERS).replace("@HOME@", dash.HOME).replace("@PINS@", json.dumps(self.pins)).replace("@PAUL@", self.plain)
 
     def test_chromium_the_cached_belts_colour_the_outer_ring_and_name_an_override_at_two_widths(self):
-        steps = [{"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "wait": 900, "probe": self.probe(SEED), "shot": None}]
-        steps += [{"width": width, "height": 900, "url": f"{self.base}?{width}-belts#home", "wait": 1500, "probe": self.probe(BELTS), "shot": str(OUT / f"chromium-{width}-belts.png")} for width in (900, 1440)]
+        steps = [{"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "probe": self.probe(SEED), "shot": None}]
+        steps += [{"width": width, "height": 900, "url": f"{self.base}?{width}-belts#home", "probe": self.probe(BELTS), "shot": str(OUT / f"chromium-{width}-belts.png")} for width in (900, 1440)]
         data = self.drive(steps, None)
         (OUT / "chromium-belts.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -128,8 +128,8 @@ class TestBelts(HubCase):
     def test_chromium_a_belt_signed_in_the_principal_sheet_overrides_the_ring_after_one_passkey_prompt(self):
         local = f"http://localhost:{self.port}/"
         steps = [
-            {"width": 1440, "height": 900, "url": f"{local}?seed#stream", "wait": 900, "probe": self.probe(SEED), "shot": None},
-            {"width": 1440, "height": 900, "url": f"{local}?sign#agents/orbit", "wait": 1500, "probe": self.probe(SIGN), "shot": str(OUT / "chromium-1440-belt-signed.png")},
+            {"width": 1440, "height": 900, "url": f"{local}?seed#stream", "probe": self.probe(SEED), "shot": None},
+            {"width": 1440, "height": 900, "url": f"{local}?sign#agents/orbit", "probe": self.probe(SIGN), "shot": str(OUT / "chromium-1440-belt-signed.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-belt-signed.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -148,8 +148,8 @@ class TestBelts(HubCase):
         key = rules.agent_key(AGENT)
         rules.BeltBook(self.state / "belts.json").write({**self.held, key: {**self.held[key], "partial": True}}, time.time(), "")
         steps = [
-            {"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "wait": 900, "probe": self.probe(SEED), "shot": None},
-            {"width": 1440, "height": 900, "url": f"{self.base}?partial#home", "wait": 1500, "probe": self.probe(BELTS), "shot": str(OUT / "chromium-1440-belt-partial.png")},
+            {"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "probe": self.probe(SEED), "shot": None},
+            {"width": 1440, "height": 900, "url": f"{self.base}?partial#home", "probe": self.probe(BELTS), "shot": str(OUT / "chromium-1440-belt-partial.png")},
         ]
         data = self.drive(steps, None)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

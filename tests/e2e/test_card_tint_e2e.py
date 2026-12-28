@@ -26,7 +26,7 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const read = () => {
     const front = card();
     const head = front.querySelector(":scope > .match-head");
@@ -39,7 +39,7 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@
   for (const id of all("#main .match-deck-dot").map((dot) => dot.dataset.card)) {
     if (card().dataset.card !== id) {
       await pick(id);
-      await sleep(200);
+      await rest();
     }
     seen.push(read());
   }
@@ -54,20 +54,20 @@ MATCH = """(async () => {@HELPERS@@CARD@@STEPS@
   await Funnel.flip("tasks/match", "show", seen[0].kind, true);
   await Funnel.flip("tasks/match", "show", "greyed", true);
   await until(() => eye().dataset.state === "hidden", 4000);
-  await sleep(300);
+  await rest();
   const filtered = look();
   reset().click();
   await until(() => eye().dataset.state === "shown", 4000);
-  await sleep(300);
+  await rest();
   const shown = look();
   reset().click();
   await until(() => eye().dataset.state === "hidden", 4000);
-  await sleep(300);
+  await rest();
   const again = look();
   await Funnel.flip("tasks/match", "show", seen[0].kind, false);
   await Funnel.flip("tasks/match", "show", "greyed", false);
   await until(() => eye().dataset.state === "none", 4000);
-  await sleep(300);
+  await rest();
   const swatches = Funnel.items("tasks/match", "show").filter((item) => ["Source", "Kind"].includes(item.group)).map((item) => [item.id, item.swatch]);
   return {seen, start, filtered, shown, again, swatches, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -75,7 +75,7 @@ STREAM = """(async () => {@HELPERS@
   location.hash = "#stream";
   const rows = () => all("#main .feed > li.entry");
   await until(() => rows().length, 8000);
-  await sleep(500);
+  await rest();
   const tinted = rows().filter((row) => row.dataset.tint);
   return {rows: rows().length, tinted: tinted.length, tips: tinted.map(rowHint), image: tinted.length ? getComputedStyle(tinted[0]).backgroundImage : "",
     wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -83,7 +83,7 @@ STREAM = """(async () => {@HELPERS@
 BOARD = """(async () => {@HELPERS@
   location.hash = "#tasks/board";
   await until(() => document.querySelector("#main .kanban-box"), 8000);
-  await sleep(500);
+  await rest();
   return {cards: all("#main .kanban-card").length, tinted: all("#main .kanban-card[data-tint], #main .kanban-box [data-tint]").length};
 })()"""
 
@@ -101,7 +101,7 @@ class TestCardTint(deck.ReleaseDeck):
         """
         name = f"chromium-{width}-{mode}"
         steps = [
-            {"width": width, "height": height, "url": f"{self.base}?{width}-{mode}#tasks/match", "wait": 1500, "probe": deck.probe(MATCH, mode=mode), "shot": str(OUT / f"{name}-match.png")},
+            {"width": width, "height": height, "url": f"{self.base}?{width}-{mode}#tasks/match", "probe": deck.probe(MATCH, mode=mode), "shot": str(OUT / f"{name}-match.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": deck.probe(STREAM), "shot": str(OUT / f"{name}-stream.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": deck.probe(BOARD), "shot": None},
         ]

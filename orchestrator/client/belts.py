@@ -46,6 +46,7 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 import avatars
@@ -75,6 +76,40 @@ ARCHIVE = "rasci-archive.json"
 STALE_DAYS = 2
 NEWS_TAIL = 8 << 20
 PARTIAL = "partial"
+
+
+@dataclass(frozen=True, slots=True)
+class Places:
+    """Args:
+        book: belts.json.
+        council: the council directory.
+        commits: github_belts.OUTPUT.
+        transcripts: the root of the session transcripts.
+        overrides: belts.yml, absent for none.
+    """
+
+    book: Path
+    council: Path
+    commits: Path
+    transcripts: Path
+    overrides: Path
+
+
+@dataclass(frozen=True, slots=True)
+class Work:
+    """Args:
+        claims: claims_of() whose agent has a belt key, each with it as key.
+        done: done_rows().
+        radio: radio_rows().
+        paths: transcript_paths().
+        history: (time, Co-Authored-By lines) of each commit that counts.
+    """
+
+    claims: list[dict]
+    done: list[dict]
+    radio: list[dict]
+    paths: dict[str, Path]
+    history: list[tuple[float, str]]
 
 
 def human(login: str, operator: bool, figures: dict, now: float) -> rules.Member | None:
@@ -210,6 +245,37 @@ def agent_lifetime(sessions: list[tuple[str, float | None]], paths: dict[str, Pa
     return max(0.0, max(end for _born, end in spans) - min(born for born, _end in spans)) if spans else 0.0
 
 
+def recorded_work(council: Path, history: list[tuple[float, str]], transcripts: Path) -> Work:
+    """Raises:
+        SourceFailed while the council directory, its register, its radio
+        log or the transcripts cannot be read.
+    """
+    if not council.is_dir():
+        raise SourceFailed(f"{council.name} is no directory")
+    claims = [{**claim, "key": rules.agent_key(claim["address"])} for claim in claims_of(council)]
+    return Work(claims=[claim for claim in claims if claim["key"]], done=done_rows(council), radio=radio_rows(council), paths=transcript_paths(transcripts), history=history)
+
+
+def rows_of(rows: list[dict], field: str, name: str) -> list[dict]:
+    return [row for row in rows if rules.agent_key(row.get(field)) == name]
+
+
+def agent_member(name: str, work: Work, now: float) -> rules.Member:
+    """Returns:
+        The member of the agent whose belt key is name: its Co-Authored-By
+        commits, its done tasks and agent_lifetime(); its last event the
+        rules.newest() of its commits, done tasks and radio messages.
+    """
+    sessions = [(claim["session"], claim["beat"]) for claim in work.claims if claim["key"] == name]
+    trailed = [ts for ts, lines in work.history if github_belts.trailer_commits([lines], name)]
+    tasks = rows_of(work.done, "worker", name)
+    spoke = [epoch(row.get("ts")) for row in rows_of(work.radio, "from", name)]
+    finished = [iso_epoch(row.get("updated")) for row in tasks]
+    events = [ts for ts in (*trailed, *spoke, *finished) if ts is not None]
+    score = rules.agent_score(len(trailed), len(tasks), agent_lifetime(sessions, work.paths, now))
+    return rules.Member(name, rules.AGENTS, score, rules.newest(events, now))
+
+
 def agent_members(council: Path, history: list[tuple[float, str]], transcripts: Path, now: float) -> list[rules.Member]:
     """Args:
         council: the council directory.
@@ -218,26 +284,10 @@ def agent_members(council: Path, history: list[tuple[float, str]], transcripts: 
         now: epoch seconds.
 
     Returns:
-        One member per agent holding a claim: its Co-Authored-By commits, its
-        done tasks and agent_lifetime(); its last event the rules.newest()
-        of its commits, done tasks and radio messages.
+        agent_member() of each agent holding a claim, by name.
     """
-    if not council.is_dir():
-        raise SourceFailed(f"{council.name} is no directory")
-    claims = [{**claim, "key": rules.agent_key(claim["address"])} for claim in claims_of(council)]
-    claims = [claim for claim in claims if claim["key"]]
-    done = done_rows(council)
-    radio = radio_rows(council)
-    paths = transcript_paths(transcripts)
-    members = []
-    for name in sorted({claim["key"] for claim in claims}):
-        sessions = [(claim["session"], claim["beat"]) for claim in claims if claim["key"] == name]
-        trailed = [ts for ts, lines in history if github_belts.trailer_commits([lines], name)]
-        tasks = [row for row in done if rules.agent_key(row.get("worker")) == name]
-        spoke = [ts for row in radio if rules.agent_key(row.get("from")) == name and (ts := epoch(row.get("ts"))) is not None]
-        events = [*trailed, *spoke, *(ts for row in tasks if (ts := iso_epoch(row.get("updated"))) is not None)]
-        members.append(rules.Member(name, rules.AGENTS, rules.agent_score(len(trailed), len(tasks), agent_lifetime(sessions, paths, now)), rules.newest(events, now)))
-    return members
+    work = recorded_work(council, history, transcripts)
+    return [agent_member(name, work, now) for name in sorted({claim["key"] for claim in work.claims})]
 
 
 def ranked_key(key: str) -> bool:
@@ -291,13 +341,38 @@ def marked(found: dict[str, dict], unknown: list[str]) -> dict[str, dict]:
     return {key: {**entry, PARTIAL: True} if entry["pool"] == rules.AGENTS and not entry["override"] else entry for key, entry in found.items()}
 
 
-def run(book: Path, council: Path, commits: Path, transcripts: Path, overrides: Path, now: float, logins: Callable[[], list[tuple[str, bool]]], get: forge.Get) -> int:
+def filed_belts(overrides: Path) -> tuple[dict[str, str], str]:
+    """Returns:
+        (rules.overrides(), sha256) of belts.yml, a missing one read as
+        empty.
+    """
+    text = overrides.read_text(encoding="utf-8") if overrides.is_file() else ""
+    return rules.overrides(text), hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def current(held: dict | None, now: float) -> bool:
+    return held is not None and now - held["computed_at"] < rules.DAY
+
+
+def due_figures(path: Path, held: dict | None, now: float) -> dict:
     """Args:
-        book: belts.json.
-        council: the council directory.
-        commits: github_belts.OUTPUT.
-        transcripts: the root of the session transcripts.
-        overrides: belts.yml, absent for none.
+        path: beltsforge.FIGURES.
+        held: the last complete belts.json, None without one.
+        now: epoch seconds of the run.
+
+    Returns:
+        beltsforge.held_figures() with its round set: now for the first one
+        and once held is no longer current() and no round began after it.
+    """
+    figures = forge.held_figures(path)
+    if figures["round"] is None or (held is not None and not current(held, now) and held["computed_at"] >= figures["round"]):
+        figures["round"] = now
+    return figures
+
+
+def run(places: Places, now: float, logins: Callable[[], list[tuple[str, bool]]], get: forge.Get) -> int:
+    """Args:
+        places: the files and directories the run reads and writes.
         now: epoch seconds of the run.
         logins: the GitHub logins to rank with their operator flag, logins_of() or a stand-in.
         get: beltsforge.fetch() with its opener, or a stand-in.
@@ -308,34 +383,29 @@ def run(book: Path, council: Path, commits: Path, transcripts: Path, overrides: 
         begins once the last complete belts.json is a day old; a run that
         only applies a changed belts.yml keeps the time of its figures.
     """
-    cache = rules.BeltBook(book)
+    cache = rules.BeltBook(places.book)
     try:
-        text = overrides.read_text(encoding="utf-8") if overrides.is_file() else ""
-        filed = rules.overrides(text)
+        filed, digest = filed_belts(places.overrides)
     except (OSError, UnicodeDecodeError, ToolError) as error:
         print(f"belts: {error}"[:300], file=sys.stderr)
         return 1
-    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     if cache.fresh(now, digest):
         return 0
     held = cache.read()
-    current = held is not None and now - held["computed_at"] < rules.DAY
-    path = book.with_name(forge.FIGURES)
-    figures = forge.held_figures(path)
-    if figures["round"] is None or (held is not None and not current and held["computed_at"] >= figures["round"]):
-        figures["round"] = now
+    path = places.book.with_name(forge.FIGURES)
+    figures = due_figures(path, held, now)
     try:
         known = logins()
         pending = forge.gather(figures, known, now, get, lambda: forge.save_figures(path, figures))
         if pending:
             return waited(held, figures, pending, now)
-        history, unknown = commit_facts(commits, now)
-        agents = agent_members(council, history, transcripts, now)
+        history, unknown = commit_facts(places.commits, now)
+        agents = agent_members(places.council, history, places.transcripts, now)
     except (OSError, ValueError, TypeError, KeyError, SourceFailed) as error:
         print(f"belts: nothing written: {failure(error)}"[:300], file=sys.stderr)
         return 1
     humans = [member for login, operator in known if (member := human(login, operator, figures, now)) is not None]
-    cache.write(marked(rules.belts([*humans, *agents], filed, now), unknown), held["computed_at"] if current else now, digest)
+    cache.write(marked(rules.belts([*humans, *agents], filed, now), unknown), held["computed_at"] if current(held, now) else now, digest)
     return 0
 
 
@@ -349,7 +419,8 @@ def main() -> int:
     parser.add_argument("--overrides", type=Path, required=True)
     args = parser.parse_args()
     opener = forge.github_opener()
-    return run(args.book, args.council, args.commits, args.transcripts, args.overrides, time.time(), lambda: logins_of(args.port), lambda url: forge.fetch(url, opener))
+    places = Places(book=args.book, council=args.council, commits=args.commits, transcripts=args.transcripts, overrides=args.overrides)
+    return run(places, time.time(), lambda: logins_of(args.port), lambda url: forge.fetch(url, opener))
 
 
 if __name__ == "__main__":

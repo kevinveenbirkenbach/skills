@@ -28,7 +28,7 @@ PROBE = """(async () => {@HELPERS@
   if (!(await until(() => card() && card().querySelector(".match-command-box [data-allow-similar]"), 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const box = card().querySelector(".match-command-box");
   const head = box.querySelector(".match-command-head");
   const wand = head.querySelector("[data-allow-similar]");
@@ -47,7 +47,7 @@ PROBE = """(async () => {@HELPERS@
     return {...found, error: "no wizard"};
   }
   await until(() => all("#sheet .allow-line").length, 4000);
-  await sleep(400);
+  await rest();
   const sheetBox = document.querySelector("#sheet .sheet-box").getBoundingClientRect();
   found.lines = all("#sheet .allow-line").map((line) => {
     const [mark, chip] = [line.querySelector(".allow-mark"), line.querySelector(".cmd-chip")];
@@ -71,7 +71,7 @@ class TestCommandBox(HubCase):
         for command in ASKS:
             self.create_ask({**ASK, "command": command, "timeout": 3600})
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?box{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-command-box.png")}
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?box{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-{width}-command-box.png")}
                  for width, height in ((1366, 900), (390, 844))]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-command-box.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

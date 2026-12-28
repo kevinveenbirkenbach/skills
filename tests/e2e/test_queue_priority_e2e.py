@@ -37,8 +37,8 @@ ORDER = """(async () => {@HELPERS@
     return send(path, init);
   };
   toggle().click();
-  await sleep(1800);
   await until(() => signs.length, 8000);
+  await rest();
   const after = await until(() => toggle() && toggle().dataset.priority === "absolute", 20000);
   return {before, signs, after: Boolean(after), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -94,8 +94,8 @@ class TestQueuePriority(HubCase):
         width, height = base.WIDTHS[1]
         order = ORDER.replace("@HELPERS@", base.HELPERS).replace("@AGENT@", AGENT)
         queue = QUEUE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#agents/hierarchy", "wait": 1500, "probe": order, "shot": str(OUT / f"chromium-{width}-priority-order.png")},
-                 {"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": queue, "shot": str(OUT / f"chromium-{width}-priority-queue.png")}]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#agents/hierarchy", "probe": order, "shot": str(OUT / f"chromium-{width}-priority-order.png")},
+                 {"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": queue, "shot": str(OUT / f"chromium-{width}-priority-queue.png")}]
         switched, queued = self.drive(steps, self.authenticator())["results"]
         self.assertNotIn("error", switched, switched)
         self.assertEqual(switched["before"], "normal")

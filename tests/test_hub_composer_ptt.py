@@ -177,6 +177,19 @@ const pointer = async (rigged, ms, finish) => {
   const tapped = await pointer(tap, 200, (r) => r.submit.fire("pointerup"));
   out.tap = tap.result(await tap.click(), tapped);
 
+  out.ahead = [];
+  const [another, more, grown] = [() => "the next words", (sent) => `${sent}and the next words`, (sent) => `${sent}ing all over`];
+  for (const [words, typed] of [["typed words", another], ["typed words ", more], ["typed words?\n", more], ["typed words", grown]]) {
+    const ahead = rig(1000);
+    ahead.made.text.value = words;
+    ahead.sandbox.radioSend = async () => {
+      ahead.made.text.value = typed(ahead.made.text.value);
+      return true;
+    };
+    await ahead.click();
+    out.ahead.push(ahead.made.text.value);
+  }
+
   const hold = rig(1000);
   const held = await pointer(hold, 1500, (r) => r.submit.fire("pointerup"));
   const recorded = hold.log.recorded[0];
@@ -291,6 +304,9 @@ class TestPushToTalk(unittest.TestCase):
         tap = self.data["tap"]
         self.assertEqual((tap["clicked"], tap["media"], tap["stored"], tap["sent"]), (True, 0, [], [TYPED]), tap)
         self.assertEqual(tap["held"]["ptt"], "idle")
+
+    def test_what_is_typed_while_a_message_is_on_its_way_stays_in_the_field(self):
+        self.assertEqual((self.data["tap"]["status"], self.data["ahead"]), ("", ["the next words", "and the next words", "and the next words", "typed wordsing all over"]))
 
     def test_a_1500_ms_press_records_the_held_time_and_sends_one_voice_message_with_its_transcript(self):
         hold = self.data["hold"]

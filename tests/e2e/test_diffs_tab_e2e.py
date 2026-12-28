@@ -33,13 +33,14 @@ FLOW = """(async () => {@HELPERS@
   if (!(await controlsTab("diffs"))) {
     return {error: "no Diffs sub-view", tabs};
   }
+  await rest();
   const button = await until(() => document.querySelector(`.diff-kind[data-kind="${kind}"] button[data-mode="files"]`), 5000);
   const tip = button.title;
   button.click();
   await until(() => document.querySelector(`.diff-kind[data-kind="${kind}"] button[data-mode="files"][aria-pressed="true"]`), 5000);
   location.hash = "#tasks/match";
   await until(card, 8000);
-  await sleep(500);
+  await rest();
   return {kind, before, tip, after: files(), tabs};
 })()"""
 
@@ -61,7 +62,7 @@ class TestDiffsTab(HubCase):
         self.assertFalse(result["isError"], result)
 
     def test_chromium_opens_every_new_file_and_files_only_drops_every_patch_under_the_page_mark(self):
-        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?diffs#tasks/match", "wait": 1500, "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-diffs-tab.png")}
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?diffs#tasks/match", "probe": FLOW.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-diffs-tab.png")}
         data = self.drive([step], None)
         (OUT / "chromium-diffs-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

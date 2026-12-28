@@ -56,18 +56,18 @@ KEEP = """(async () => {@HELPERS@@COMMON@
   await press("s", (now) => now.page === "1");
   await press("s", (now) => now.page === "2");
   const body = () => card().querySelector(".match-focus-body");
-  await sleep(300);
+  await rest();
   body().scrollTop += 240;
-  await sleep(300);
+  await rest();
   found.before = {...view(), top: Math.round(body().scrollTop)};
   window.dispatchEvent(new Event("blur"));
   Object.defineProperty(document, "visibilityState", {configurable: true, get: () => "hidden"});
   document.dispatchEvent(new Event("visibilitychange"));
-  await sleep(800);
+  await rest();
   delete document.visibilityState;
   document.dispatchEvent(new Event("visibilitychange"));
   window.dispatchEvent(new Event("focus"));
-  await sleep(1500);
+  await rest();
   found.after = {...view(), top: Math.round(body().scrollTop)};
   await press("e", (now) => now.focus === "false");
   return found;
@@ -84,7 +84,7 @@ FILES = """(async () => {@HELPERS@@COMMON@
     await press("d", (now) => now.page !== page || now.summary === "true", step > 0);
   }
   found.held = view();
-  await sleep(800);
+  await rest();
   found.stays = view();
   found.hint = text(card().querySelector(".match-space-hint"));
   found.tally = tally();
@@ -93,7 +93,7 @@ FILES = """(async () => {@HELPERS@@COMMON@
 SPACE = """(async () => {@HELPERS@@COMMON@
   const found = {};
   key(" ", true);
-  await sleep(0);
+  await rest();
   found.heldSpace = {tally: tally(), front: view().front};
   found.next = await press(" ", (now) => now.front === "@B@" && now.focus === "true");
   found.tally = tally();
@@ -169,7 +169,7 @@ class TestMatchModes(HubCase):
         ids = {"A": self.a, "B": self.b, "C": self.c}
         shot = str(OUT / f"chromium-{width}")
         return [
-            {"width": width, "height": height, "url": f"http://localhost:{self.port}/?modes{width}#tasks/match", "wait": 1500, "probe": probe(CARDS, **ids), "shot": f"{shot}-card-mode.png"},
+            {"width": width, "height": height, "url": f"http://localhost:{self.port}/?modes{width}#tasks/match", "probe": probe(CARDS, **ids), "shot": f"{shot}-card-mode.png"},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(KEEP, **ids), "shot": f"{shot}-passkey-kept.png"},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FILES, **ids), "shot": f"{shot}-summary.png"},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SPACE, **ids), "shot": f"{shot}-file-mode.png"},

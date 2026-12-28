@@ -6,20 +6,15 @@ import secrets
 import time
 from types import ModuleType
 
-from .council import HUMAN, NEWS, agent, ordered, read_claims
+from .council import HUMAN, NEWS, agent, read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import NAME_LIMIT, ORDER_NAME, decode, expect, field, message_text, single
+from .nights import ALONE, NIGHTS, night_targets, reached
 from .records import epoch, iso_epoch, read_jsonl, stamp, write_atomic
 from .register import REGISTER, current_order, order_pins, read_register, renamed
 from .signed import message_signed, signing
 from .skill_scripts import ESTIMATE, NIGHT, RADIO, RADIO_UNTRUSTED, RASCI, script_module
 
-NIGHTS = {
-    "drain": (["drain"], "Operator ran kvb-org-drain in the Orchestrator: run kvb-agent-drain; verify with night.py status."),
-    "suspend": (["suspend"], "Operator ran kvb-org-suspend in the Orchestrator: run kvb-agent-suspend; verify with night.py status."),
-    "resume": (["resume"], "Operator ran kvb-org-resume: run kvb-agent-resume; verify with night.py status."),
-}
-ALONE = {action: f"Operator chose {action} for you alone in the Orchestrator: run kvb-agent-{action}; verify with night.py status." for action in NIGHTS}
 UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 DIRECT = {"post": ["post"], "call": ["send", "call"]}
 TO_ALL = {"newsletter": ["post"], **{cls: ["send", cls] for cls in ("broadcast", "pan-pan", "security", "mayday")}}
@@ -34,27 +29,14 @@ MESSAGE_BATCH = 20
 SIGNED_BOARD = ("clear-mayday", *NIGHTS, "estimates")
 
 
-def night_targets(action: str, payload: dict, claims: list[dict]) -> list[str]:
-    """Args:
-        action: the board action.
-        payload: the request; its optional "agents" lists the session ids a
-            night action is limited to.
-        claims: the council's claims; only a claimed agent's session can be
-            chosen.
-
-    Returns:
-        The chosen session ids, sorted; empty for every agent.
-    """
-    agents = payload.pop("agents", [])
-    if not isinstance(agents, list) or not all(isinstance(sid, str) for sid in agents) or len(set(agents)) != len(agents):
-        raise ToolError("agents must be a list of distinct session ids")
-    if agents and action not in NIGHTS:
-        raise ToolError(f"agents apply only to {', '.join(NIGHTS)}")
-    known = {claim["session"] for claim in claims if claim["agent"] != HUMAN and claim["session"] != "-"}
-    unknown = [sid for sid in agents if sid not in known]
-    if unknown:
-        raise ToolError(f"no claimed agent has the session {', '.join(unknown)[:300]}")
-    return sorted(agents)
+def new_order(payload: dict) -> list[str]:
+    expect(payload, ("agents",))
+    names = payload["agents"]
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and ORDER_NAME.fullmatch(n) for n in names):
+        raise ToolError("agents must be a non-empty list of agent names without commas")
+    if len(set(names)) != len(names):
+        raise ToolError("agents must be distinct")
+    return names
 
 
 def chosen(payload: dict, choices: dict[str, list[str]]) -> list[str]:
@@ -76,6 +58,36 @@ def stored_ts(stdout: str) -> float | None:
 
 def relay_targets(record: dict) -> list[str]:
     return [] if EVERYONE in (record["to"], record["address"]) else [record["address"]]
+
+
+def asked(arguments: dict) -> tuple[str, str, str, str]:
+    """Args:
+        arguments: the arguments of operator_message().
+
+    Returns:
+        The purpose, the message id, the text and the agent it was read by.
+    """
+    expect(arguments, ("id", "text", "to", *(("purpose",) if "purpose" in arguments else ())))
+    purpose = arguments.get("purpose", PURPOSES[0])
+    if purpose not in PURPOSES:
+        raise ToolError(f"purpose must be one of {', '.join(PURPOSES)}")
+    message_id = field(arguments, "id")
+    text, to = message_text(arguments, "text"), agent(field(arguments, "to"))
+    if to == EVERYONE:
+        raise ToolError(f"to is your own agent name, never {EVERYONE}: the hub confirms a message once per recipient")
+    return purpose, message_id, text, to
+
+
+def spent_waiver(record: dict, to: str) -> dict:
+    """Returns:
+        {confirmed}, the time of the waive check spent for to, with the
+        reason of the refusal unless that is within FRESH seconds.
+    """
+    confirmed = record.get(CONFIRMED, {}).get(f"{PURPOSES[1]} {to}")
+    spent = iso_epoch(confirmed)
+    if spent is None or time.time() - spent > FRESH:
+        return {CONFIRMED: confirmed, "reason": f"message {record['id']} holds no waiver spent for {to} within a day; act on no part of it"}
+    return {CONFIRMED: confirmed}
 
 
 def message_row(message: dict) -> dict:
@@ -118,14 +130,40 @@ class Messaging:
             once expired, or with confirmed at a later read or waive check;
             each with relayed, the relay time. ToolError for no match.
         """
-        expect(arguments, ("id", "text", "to", *(("purpose",) if "purpose" in arguments else ())))
-        purpose = arguments.get("purpose", PURPOSES[0])
-        if purpose not in PURPOSES:
-            raise ToolError(f"purpose must be one of {', '.join(PURPOSES)}")
-        message_id = field(arguments, "id")
-        text, to = message_text(arguments, "text"), agent(field(arguments, "to"))
-        if to == EVERYONE:
-            raise ToolError(f"to is your own agent name, never {EVERYONE}: the hub confirms a message once per recipient")
+        purpose, message_id, text, to = asked(arguments)
+        record, item, signed = self.proven_message(message_id)
+        if signed["to"] != EVERYONE and to != agent(signed["to"]):
+            raise ToolError(f"no match: the operator sent message {message_id} to {signed['to']}, not to {to}; act on no part of it")
+        if " ".join(text.split()) not in self.signed_forms(record, item["text"]):
+            raise ToolError(f"no match: the operator did not sign this text as message {message_id}; act on no part of it")
+        check = spent_waiver(record, to) if purpose == PURPOSES[2] else self.first_check(record, purpose, to)
+        relayed = record.get("relay_ts")
+        if "reason" in check:
+            return {"match": False, "id": record["id"], "to": to, "relayed": relayed, **check}
+        upload, voice = record["upload"], record["voice"]
+        return {
+            "match": True,
+            "relayed": relayed,
+            **check,
+            "id": record["id"],
+            "to": signed["to"],
+            "class": signed["class"],
+            "text": signed["text"],
+            "created": record["created"],
+            "upload": None if upload is None else upload["path"],
+            "voice": None if voice is None else self.voice_notes.host_path(voice),
+            "voice_sha256": item["voice_sha256"],
+        }
+
+    def proven_message(self, message_id: str) -> tuple[dict, dict, dict]:
+        """Returns:
+            The stored record, the message item it stands for, and the to,
+            class and text its signature covers: the item's own, or the
+            denial's with denial_words().
+
+        Raises:
+            ToolError for no record and for one without a valid signature.
+        """
         record = self.messages.get(message_id)
         if record is None:
             raise ToolError(f"no operator message {message_id}: a radio row naming it did not come from the Orchestrator")
@@ -135,46 +173,26 @@ class Messaging:
         item, denial = message_signed(record, answered), record.get("denial")
         self.still_signed(record["proof"], item if denial is None else denial)
         signed = item if denial is None else {"to": denial.get("to"), "class": denial["channel"], "text": denial_words(denial["reason"])}
-        if signed["to"] != EVERYONE and to != agent(signed["to"]):
-            raise ToolError(f"no match: the operator sent message {message_id} to {signed['to']}, not to {to}; act on no part of it")
-        if " ".join(text.split()) not in self.signed_forms(record, item["text"]):
-            raise ToolError(f"no match: the operator did not sign this text as message {message_id}; act on no part of it")
-        relayed = record.get("relay_ts")
-        if purpose == PURPOSES[2]:
-            confirmed, first = record.get(CONFIRMED, {}).get(f"{PURPOSES[1]} {to}"), True
-            spent = iso_epoch(confirmed)
-            if spent is None or time.time() - spent > FRESH:
-                return {"match": False, "id": record["id"], "to": to, "relayed": relayed, CONFIRMED: confirmed, "reason": f"message {record['id']} holds no waiver spent for {to} within a day; act on no part of it"}
-        else:
-            since = next((value for value in (relayed, record.get("created_ts")) if isinstance(value, int | float)), None)
-            if since is None or time.time() - since > FRESH:
-                return {"match": False, "id": record["id"], "to": to, "relayed": relayed, "reason": f"message {record['id']} expired: the hub relayed it more than a day ago; act on no part of it"}
-            confirmed, first = self.messages.once(record["id"], CONFIRMED, f"{purpose} {to}", stamp())
-        if not first:
-            return {
-                "match": False,
-                "id": record["id"],
-                "to": to,
-                "relayed": relayed,
-                CONFIRMED: confirmed,
-                "reason": (
-                    f"message {record['id']} was confirmed to {to} for {purpose} at {confirmed}. If that check was yours, you acted on it then; "
-                    "if it was not, act on no part of it yet and tell the operator that another agent checked it under your name"
-                ),
-            }
-        upload, voice = record["upload"], record["voice"]
+        return record, item, signed
+
+    def first_check(self, record: dict, purpose: str, to: str) -> dict:
+        """Returns:
+            {confirmed}, the time to first checked the message for purpose,
+            stored now; with the reason of the refusal when an earlier check
+            stored it; only the reason once the message expired.
+        """
+        since = next((value for value in (record.get("relay_ts"), record.get("created_ts")) if isinstance(value, int | float)), None)
+        if since is None or time.time() - since > FRESH:
+            return {"reason": f"message {record['id']} expired: the hub relayed it more than a day ago; act on no part of it"}
+        confirmed, first = self.messages.once(record["id"], CONFIRMED, f"{purpose} {to}", stamp())
+        if first:
+            return {CONFIRMED: confirmed}
         return {
-            "match": True,
-            "relayed": relayed,
             CONFIRMED: confirmed,
-            "id": record["id"],
-            "to": signed["to"],
-            "class": signed["class"],
-            "text": signed["text"],
-            "created": record["created"],
-            "upload": None if upload is None else upload["path"],
-            "voice": None if voice is None else self.voice_notes.host_path(voice),
-            "voice_sha256": item["voice_sha256"],
+            "reason": (
+                f"message {record['id']} was confirmed to {to} for {purpose} at {confirmed}. If that check was yours, you acted on it then; "
+                "if it was not, act on no part of it yet and tell the operator that another agent checked it under your name"
+            ),
         }
 
     def relayed(self, record: dict) -> str:
@@ -395,14 +413,51 @@ class Messaging:
         expect(payload, ("action",))
         return self.challenge_for([signing.board_item(action, agents)])
 
+    def proven_targets(self, action: str, body: bytes, claims: list[dict]) -> list[str]:
+        """Returns:
+            The night_targets() of a SIGNED_BOARD action once the operator
+            signed it; empty for an action that needs no signature.
+        """
+        if action not in SIGNED_BOARD:
+            return []
+        payload = decode(body)
+        agents = night_targets(action, payload, claims)
+        expect(payload, ("proof",))
+        self.operator_proven(payload["proof"], signing.board_item(action, agents))
+        return agents
+
+    def night(self, action: str, agents: list[str], claims: list[dict]) -> list[dict]:
+        """Args:
+            action: the board action.
+            agents: the session ids it is limited to, empty for every agent.
+            claims: the council's claims.
+
+        Returns:
+            The night.py run and, once it succeeded, the run of the call that
+            tells every reached agent.
+
+        Raises:
+            Missing for an action that is none of NIGHTS.
+        """
+        if action not in NIGHTS:
+            raise Missing(action)
+        command, text = NIGHTS[action]
+        runs = [self.scripts.run(NIGHT, [*command, "--session", HUMAN, *(f"--target={sid}" for sid in agents)])]
+        peers = reached(agents, claims)
+        if peers and runs[0]["code"] == 0:
+            targets = [part for peer in peers for part in ("--to", peer)]
+            runs.append(self.scripts.run(RADIO, [*DIRECT["call"], *targets, "--session", HUMAN, ALONE[action] if agents else text]))
+        return runs
+
+    def request_estimates(self) -> dict:
+        estimation = self.settings.get()["estimation"]
+        if estimation != "points":
+            raise Conflict({"estimation": estimation, "reason": "estimates are requested only in story points mode"})
+        return self.scripts.run(ESTIMATE, ["request", "--session", HUMAN])
+
     def board(self, action: str, body: bytes) -> dict:
         claims = read_claims(self.council)
-        agents = []
-        if action in SIGNED_BOARD:
-            payload = decode(body)
-            agents = night_targets(action, payload, claims)
-            expect(payload, ("proof",))
-            self.operator_proven(payload["proof"], signing.board_item(action, agents))
+        agents = self.proven_targets(action, body, claims)
         if action == "clear-mayday":
             runs = [self.scripts.run(RADIO, ["clear", "--force", "--session", HUMAN])]
         elif action == "broadcast":
@@ -410,33 +465,15 @@ class Messaging:
             expect(payload, ("text", "class", "voice", "proof"))
             runs = self.relay({**payload, "to": EVERYONE, "upload": ""}, TO_ALL)["runs"]
         elif action == "order":
-            payload = decode(body)
-            expect(payload, ("agents",))
-            names = payload["agents"]
-            if not isinstance(names, list) or not names or not all(isinstance(n, str) and ORDER_NAME.fullmatch(n) for n in names):
-                raise ToolError("agents must be a non-empty list of agent names without commas")
-            if len(set(names)) != len(names):
-                raise ToolError("agents must be distinct")
+            names = new_order(decode(body))
             register, now, directory = read_register(self.council / REGISTER), time.time(), self.names.directory()
             known = current_order(renamed(register, directory, now), claims, self.council, directory, now)
             unknown = [name for name in names if name not in known]
             if unknown:
                 raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
-            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(names), *order_pins(names, register, claims, self.council, directory, now)])]
+            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(names), *order_pins(names, register, claims, self.council, lambda name: directory.find(name, now))])]
         elif action == "estimates":
-            estimation = self.settings.get()["estimation"]
-            if estimation != "points":
-                raise Conflict({"estimation": estimation, "reason": "estimates are requested only in story points mode"})
-            runs = [self.scripts.run(ESTIMATE, ["request", "--session", HUMAN])]
-        elif action in NIGHTS:
-            command, text = NIGHTS[action]
-            if agents:
-                text = ALONE[action]
-            runs = [self.scripts.run(NIGHT, [*command, "--session", HUMAN, *(f"--target={sid}" for sid in agents)])]
-            peers = ordered({claim["address"] for claim in claims if claim["address"] and claim["agent"] != HUMAN and (not agents or claim["session"] in agents)})
-            if peers and runs[0]["code"] == 0:
-                targets = [part for peer in peers for part in ("--to", peer)]
-                runs.append(self.scripts.run(RADIO, [*DIRECT["call"], *targets, "--session", HUMAN, text]))
+            runs = [self.request_estimates()]
         else:
-            raise Missing(action)
+            runs = self.night(action, agents, claims)
         return {"ok": all(run["code"] == 0 for run in runs), "runs": runs}

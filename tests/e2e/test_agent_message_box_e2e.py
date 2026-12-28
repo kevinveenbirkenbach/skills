@@ -30,6 +30,7 @@ KIT = """
   const openAgentBox = async () => {
     location.hash = "#stream";
     await streamShowsAll();
+    await rest();
     const links = () => all("#main button.agent-link").filter(shown);
     if (!(await until(() => links().length, 10000))) {
       return null;
@@ -44,7 +45,7 @@ LAYOUT = """(async () => {@HELPERS@@FIELD@@KIT@
   if (!form) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const frame = form.querySelector(":scope > .mic-frame");
   const foot = frame ? frame.querySelector(":scope > .mic-foot") : null;
   if (!foot) {
@@ -143,7 +144,7 @@ class TestAgentMessageBox(base.OrchestratorE2ECase):
         for width, height in SIZES:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{local}?{width}-agent#stream", "wait": 1200, "probe": probe(LAYOUT, width), "shot": f"{shot}-agent-box.png"},
+                {"width": width, "height": height, "url": f"{local}?{width}-agent#stream", "probe": probe(LAYOUT, width), "shot": f"{shot}-agent-box.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(DELIVER, width), "shot": f"{shot}-agent-box-sent.png"},
             ]
         data = self.drive(steps, self.authenticator())

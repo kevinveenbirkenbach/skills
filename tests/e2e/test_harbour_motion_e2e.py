@@ -89,7 +89,12 @@ KIT = """
   const engine = () => HarbourEngine.page();
   const view = () => HarbourEngine.view(engine(), Date.now() / 1000, {calm: false, detail: HarbourPace.TOP});
   const figure = (key) => (window.harbourSeen ? window.harbourSeen.entities.find((one) => one.kind === "worker" && one.principals[0] === key) || null : null);
-  const quiet = () => until(() => performance.now() - (window.harbourFrameTimes.at(-1) || 0) > 1000 && "settled", 15000);
+  const quiet = () => e2eWaits.until(async () => {
+    const from = window.harbourFrames;
+    await rest();
+    await painted(60, "a harbour that still moved would have painted");
+    return window.harbourFrames === from && "settled";
+  }, 15000);
   const ready = async () => {
     await screenShown(8000);
     const seeded = await until(() => figure("e2e-ann") && figure("e2e-cid") && engine() && engine().anchors && engine().history && view().ships.get(repos.sails), 30000);
@@ -112,10 +117,10 @@ KIT = """
     return item ? {p: item.p, x: item.x, y: item.y, icon: item.icon, ...flight(item.p)} : null;
   };
   const unread = () => (view().mail === null ? "unknown" : view().mail.get("e2e-cid"));
-  const count = async (ms) => {
-    const start = window.harbourFrames;
-    await sleep(ms);
-    return window.harbourFrames - start;
+  const count = async (span) => {
+    const [start, from] = [window.harbourFrames, performance.now()];
+    await painted(span, "the paintings in this span are counted");
+    return {drawn: window.harbourFrames - start, seconds: (performance.now() - from) / 1000};
   };
   const ticks = (left) => new Promise((resolve) => {
     const tick = () => (left <= 1 ? resolve() : ((left -= 1), window.requestAnimationFrame(tick)));
@@ -133,7 +138,7 @@ FROZEN = """(async () => {@HELPERS@@KIT@
   const settled = reread && (await quiet());
   const mark = window.harbourFrames;
   const from = performance.now();
-  await sleep(60000);
+  await dwell(60000, "a fixed state has to stay without a frame for a whole minute");
   const still = window.harbourFrames - mark;
   const at = window.harbourFrameTimes.slice(mark).map((time) => Math.round(time - from));
   const items = view().items.length;
@@ -210,19 +215,19 @@ PACE = """(async () => {@HELPERS@@KIT@
   const spun = window.harbourFrames;
   document.dispatchEvent(new Event("visibilitychange"));
   const moving = await until(() => window.harbourFrames - spun >= 3 && "moving", 5000);
-  const shown = await count(2000);
+  const shown = await count(120);
   Object.defineProperty(document, "hidden", {configurable: true, get: () => true});
   document.dispatchEvent(new Event("visibilitychange"));
   await ticks(3);
   const [asked, drawn] = [window.harbourAsked, window.harbourFrames];
-  await sleep(1000);
+  await painted(60, "a hidden harbour that went on would have asked or painted");
   const hidden = {asked: window.harbourAsked - asked, frames: window.harbourFrames - drawn};
   delete document.hidden;
   document.dispatchEvent(new Event("visibilitychange"));
   const back = await until(() => window.harbourFrames > drawn + hidden.frames && "back", 5000);
   held().cpu = {cpu: 99, upper: 10};
   const hot = await until(() => HarbourPace.page.step === 1000 / HarbourPace.HOT_FPS && "hot", 45000);
-  const throttled = await count(2000);
+  const throttled = await count(120);
   held().cpu = null;
   window.harbourBusy = 60;
   const none = await until(() => HarbourPace.detail(HarbourPace.page, performance.now()) === 0 && "0", 8000);
@@ -250,7 +255,7 @@ class TestHarbourMotion(base.OrchestratorE2ECase):
         Returns:
             One 1366 x 768 step of the CDP driver on #harbour.
         """
-        return {"width": 1366, "height": 768, "url": f"{self.base}?317-motion-{name}#harbour", "wait": 2000, "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png")}
+        return {"width": 1366, "height": 768, "url": f"{self.base}?317-motion-{name}#harbour", "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png")}
 
     def result(self, name: str, template: str) -> dict:
         data = self.drive([self.step(name, template)], None, init=INIT.replace("@LENS@", json.dumps(LENS)).replace("@REPOS@", json.dumps(REPOS)))
@@ -306,12 +311,12 @@ class TestHarbourMotion(base.OrchestratorE2ECase):
     def test_chromium_paces_frames_skips_them_while_hidden_throttles_on_a_hot_cpu_and_drops_detail_over_budget(self):
         found = self.result("pace", PACE)
         self.assertEqual(found["moving"], "moving", found)
-        self.assertGreater(found["shown"], 10, found)
-        self.assertLessEqual(found["shown"], 64, found)
+        self.assertGreater(found["shown"]["drawn"], 10, found)
+        self.assertLessEqual(found["shown"]["drawn"], 32 * found["shown"]["seconds"], found)
         self.assertEqual(found["hidden"], {"asked": 0, "frames": 0}, found)
         self.assertEqual((found["back"], found["hot"]), ("back", "hot"), found)
-        self.assertGreaterEqual(found["throttled"], 5, found)
-        self.assertLessEqual(found["throttled"], 22, found)
+        self.assertGreaterEqual(found["throttled"]["drawn"], 5, found)
+        self.assertLessEqual(found["throttled"]["drawn"], 11 * found["throttled"]["seconds"], found)
         self.assertEqual(found["none"], "0", found)
 
 

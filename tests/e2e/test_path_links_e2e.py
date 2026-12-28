@@ -24,7 +24,7 @@ LINKS = """(async () => {@HELPERS@
   const card = () => document.querySelector("#main .match-card.front");
   await screenShown(8000);
   await until(() => card() && card().querySelector(".match-file .diff-head"), 8000);
-  await sleep(400);
+  await rest();
   const copied = [];
   navigator.clipboard.writeText = (value) => {
     copied.push(value);
@@ -48,10 +48,10 @@ LINKS = """(async () => {@HELPERS@
     head: head ? [head.getAttribute("href"), text(head.querySelector("code.path")), head.title] : null,
   };
   leftClick(chip("worktree"));
-  await sleep(100);
+  await rest();
   const clickCopied = copied.length;
   const prevented = [rightClick(chip("worktree")), rightClick(head)];
-  await sleep(200);
+  await rest();
   return {...facts, clickCopied, prevented, copied, menuShut: menuShut(), wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""
 
@@ -74,7 +74,7 @@ class TestPathLinks(HubCase):
     def steps(self, browser: str) -> list[dict]:
         OUT.mkdir(parents=True, exist_ok=True)
         probe = LINKS.replace("@HELPERS@", base.HELPERS)
-        return [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "wait": 1500, "probe": probe, "shot": str(OUT / f"{browser}-{width}-links.png")} for width, height in base.WIDTHS]
+        return [{"width": width, "height": height, "url": f"{self.base}?{width}#tasks/match", "probe": probe, "shot": str(OUT / f"{browser}-{width}-links.png")} for width, height in base.WIDTHS]
 
     def check(self, data: dict) -> None:
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):

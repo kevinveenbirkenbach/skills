@@ -58,7 +58,7 @@ class TestAgentModes(HubCase):
     def steps(self, worst: str, badges: int) -> list[dict]:
         local = f"http://localhost:{self.port}/"
         probe = READ.replace("@HELPERS@", base.HELPERS).replace("@WANT@", json.dumps({"worst": worst, "badges": badges}))
-        return [{"width": width, "height": height, "url": f"{local}?{width}-{worst}#agents/hierarchy", "wait": 1200, "probe": probe,
+        return [{"width": width, "height": height, "url": f"{local}?{width}-{worst}#agents/hierarchy", "probe": probe,
                  "shot": str(OUT / f"chromium-{width}-{worst}.png")} for width, height in WIDTHS]
 
     def test_chromium_shows_each_badge_and_the_worst_case_symbol_in_green_orange_and_red(self):

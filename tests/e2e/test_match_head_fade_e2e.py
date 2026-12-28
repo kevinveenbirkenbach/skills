@@ -29,7 +29,7 @@ HEAD = """(async () => {@HELPERS@@CARD@
   if (!(await until(() => card() && card().querySelector(".match-head .avatar-rings[data-isolation='sandbox'], .match-head .avatar-rings[data-isolation='none']"), 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(500);
+  await rest();
   const rgba = (value) => {
     const parts = (String(value).match(/-?[\\d.]+/g) || []).map(Number);
     const scale = String(value).startsWith("color(") ? 255 : 1;
@@ -51,7 +51,7 @@ HEAD = """(async () => {@HELPERS@@CARD@
   for (const id of all("#main .match-deck-strip .match-deck-dot").map((token) => token.dataset.card)) {
     if (card().dataset.card !== id) {
       await pick(id);
-      await sleep(400);
+      await rest();
     }
     if (card().querySelector(":scope > .match-head .avatar-rings")) {
       seen.push(read());
@@ -83,11 +83,11 @@ STAMP = """(async () => {@HELPERS@@DRAWN@@CARD@
   if (!(await until(() => slot() && slot().querySelector("svg"), 10000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
+  await rest();
   const held = [card(), face(), slot(), card().querySelector(".match-title")];
   if (@CONTROL@) {
     all("#main .match-head .avatar-stamp > *").forEach((node) => Object.assign(node.style, {position: "absolute", top: "calc(var(--avatar-stamp) / -2)"}));
   }
-  await sleep(400);
   const [frame, top, badge, title] = held.map((node) => node.getBoundingClientRect());
   return {
     stamp: parseFloat(getComputedStyle(card().querySelector(".match-head > .match-bar")).getPropertyValue("--avatar-stamp")),
@@ -161,7 +161,7 @@ class TestMatchHeadFade(HubCase):
     def test_chromium_the_head_fade_covers_an_eighth_the_avatar_sits_on_the_fade_and_the_isolation_shows_as_ring(self):
         OUT.mkdir(parents=True, exist_ok=True)
         shots = [OUT / f"chromium-{width}x{height}-head.png" for width, height in SIZES] + [OUT / "chromium-control-head.png"]
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}x{height}-head#tasks/match", "wait": 1500, "probe": probe(), "shot": str(shot)} for (width, height), shot in zip(SIZES, shots, strict=False)]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}x{height}-head#tasks/match", "probe": probe(), "shot": str(shot)} for (width, height), shot in zip(SIZES, shots, strict=False)]
         steps.append({**steps[0], "url": f"{self.base}?control-head#tasks/match", "probe": probe(True), "shot": str(shots[-1])})
         data = self.drive(steps, None)
         (OUT / "chromium-head.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -194,7 +194,7 @@ class TestMatchHeadFade(HubCase):
     def test_chromium_the_match_stamp_is_32_px_inside_the_head_bar_with_its_badge_bottom_right_and_the_title_clear(self):
         OUT.mkdir(parents=True, exist_ok=True)
         runs = [(width, height, control) for width, height in ((900, 900), (1440, 900)) for control in (False, True)]
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-stamp-{control}#tasks/match", "wait": 1500, "probe": probe(control, STAMP),
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-stamp-{control}#tasks/match", "probe": probe(control, STAMP),
                   "shot": str(OUT / f"chromium-312-{width}-match-stamp-{control}.png")} for width, height, control in runs]
         data = self.drive(steps, None)
         (OUT / "chromium-312-match-stamp.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

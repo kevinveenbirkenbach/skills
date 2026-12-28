@@ -131,7 +131,7 @@ class TestExpandFields(HubCase):
             script = PROBE
             for key, value in values.items():
                 script = script.replace(key, value)
-            found.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "wait": 1500, "probe": script, "shot": str(OUT / f"chromium-{width}-expand-other.png")})
+            found.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#stream/inbox", "probe": script, "shot": str(OUT / f"chromium-{width}-expand-other.png")})
         return found
 
     def test_chromium_the_other_answer_expands_keeps_its_bar_height_and_sends_two_lines_with_ctrl_enter(self):
@@ -155,7 +155,7 @@ class TestExpandFields(HubCase):
         steps = []
         for width, height in base.WIDTHS:
             script = ALLOW.replace("@HELPERS@", base.HELPERS).replace("@UNLABELLED@", base.UNLABELLED).replace("@TYPED@", json.dumps(TYPED))
-            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-allow#tasks/match", "wait": 1500, "probe": script, "shot": str(OUT / f"chromium-{width}-expand-allow.png")})
+            steps.append({"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}-allow#tasks/match", "probe": script, "shot": str(OUT / f"chromium-{width}-expand-allow.png")})
         data = self.drive(steps, None, "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
         (OUT / "chromium-expand-allow.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error and "400" not in error], [])

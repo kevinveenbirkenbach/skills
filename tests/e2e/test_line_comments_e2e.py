@@ -34,7 +34,7 @@ CAPTURE = """
   const rightClick = async (cell) => {
     const box = cell.getBoundingClientRect();
     cell.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
-    await sleep(200);
+    await rest();
     const first = document.querySelector('.ctx-menu:not([hidden]) [role="menuitem"]');
     const label = first ? text(first.querySelector(".ctx-label")) : null;
     if (first) {
@@ -65,7 +65,7 @@ STREAM = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
   const deny = {reason: reason ? reason.value : null, channel: (document.querySelector(".sheet-box .deny-channels input:checked") || {}).value || null, to: (document.querySelector(".sheet-box .deny-recipient select") || {}).value || null};
   all(".sheet-box .actions button").find((button) => text(button) === "Deny").click();
   await until(() => posted.some(([path]) => path === (@SIGNS@ ? "/api/inbox/approve" : "/api/sign")), 8000);
-  await sleep(1200);
+  await rest();
   return {item, sheet, marked, deny, posted, kept: listed(rowOf()), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 OVERLAY = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
@@ -94,13 +94,13 @@ OVERLAY = """(async () => {@HELPERS@@UNLABELLED@@CAPTURE@
   all("#sheet .review-file").forEach((file) => {
     file.open = true;
   });
-  await sleep(200);
+  await rest();
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
   await until(() => document.getElementById("sheet").hidden, 4000);
   const card = listed(row());
   row().querySelector(":is(.item-actions, .code-foot) button.primary").click();
   await until(() => posted.some(([path]) => path === (@SIGNS@ ? "/api/messages" : "/api/sign")), 10000);
-  await sleep(1200);
+  await rest();
   return {item, inline, marked, card, posted, kept: listed(row()), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -140,8 +140,8 @@ class TestLineComments(base.OrchestratorE2ECase):
     def steps(self, browser: str, signs: bool) -> list[dict]:
         local = f"http://localhost:{self.port}/"
         return [
-            {"width": 1366, "height": 768, "url": f"{local}?stream#stream", "wait": 1500, "probe": self.probe(STREAM, signs), "shot": self.shot(f"{browser}-1366-line-comments-stream")},
-            {"width": 1366, "height": 768, "url": f"{local}?overlay#stream/inbox", "wait": 1200, "probe": self.probe(OVERLAY, signs), "shot": self.shot(f"{browser}-1366-line-comments-overlay")},
+            {"width": 1366, "height": 768, "url": f"{local}?stream#stream", "probe": self.probe(STREAM, signs), "shot": self.shot(f"{browser}-1366-line-comments-stream")},
+            {"width": 1366, "height": 768, "url": f"{local}?overlay#stream/inbox", "probe": self.probe(OVERLAY, signs), "shot": self.shot(f"{browser}-1366-line-comments-overlay")},
         ]
 
     def check(self, data: dict, signs: bool) -> None:

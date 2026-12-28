@@ -28,7 +28,7 @@ DIFF = """(async () => {@HELPERS@@CARD@
   await screenShown(8000);
   await until(card, 8000);
   const shown = await pick("@SHOWN@");
-  await sleep(400);
+  await rest();
   if (!shown) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -37,10 +37,10 @@ DIFF = """(async () => {@HELPERS@@CARD@
   const state = () => ({open: box.dataset.open, expanded: eye.getAttribute("aria-expanded")});
   const first = state();
   eye.click();
-  await sleep(250);
+  await rest();
   const hidden = state();
   eye.click();
-  await sleep(250);
+  await rest();
   const line = shown.querySelector(".match-merge");
   return {
     files: all(".match-file", box).map((file) => file.dataset.path), added: all(".match-file tr", box).some((row) => text(row).includes("added = 2")),
@@ -52,7 +52,7 @@ ERROR = """(async () => {@HELPERS@@CARD@
   await screenShown(8000);
   await until(card, 8000);
   const shown = await pick("@BROKEN@");
-  await sleep(400);
+  await rest();
   if (!shown) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -101,8 +101,8 @@ class TestCommitTreeDiff(HubCase):
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {**at, "url": f"{self.base}?{width}-diff#tasks/match", "wait": 1500, "probe": probe(DIFF, shown=SHOWN), "shot": f"{shot}-commit-tree-diff.png"},
-                {**at, "url": f"{self.base}?{width}-error#tasks/match", "wait": 1500, "probe": probe(ERROR, broken=BROKEN), "shot": f"{shot}-commit-tree-error.png"},
+                {**at, "url": f"{self.base}?{width}-diff#tasks/match", "probe": probe(DIFF, shown=SHOWN), "shot": f"{shot}-commit-tree-diff.png"},
+                {**at, "url": f"{self.base}?{width}-error#tasks/match", "probe": probe(ERROR, broken=BROKEN), "shot": f"{shot}-commit-tree-error.png"},
             ]
         return steps
 

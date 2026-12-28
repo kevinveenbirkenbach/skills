@@ -45,14 +45,21 @@ FLOW = """(async () => {@HELPERS@
   await until(() => card() && card().querySelector(".match-stamp") && document.querySelectorAll("#main .match-deck-dot[data-card]").length === 2, 5000);
   const before = await stamps();
   const report = (body) => fetch("/api/asks/ran", {method: "POST", headers: {"Content-Type": "application/json", "X-Kvb-Orchestrator": "1"}, body: JSON.stringify(body)}).then((response) => response.status);
-  const start = Date.now();
+  const asked = [];
+  const send = window.fetch;
+  window.fetch = (input, init) => {
+    asked.push(new URL(String(input && input.url ? input.url : input), location.href).pathname);
+    return send(input, init);
+  };
   const status = await report({event: "SubagentStop", session: "s1", agent_id: "a1", closer: "@CLOSER@"});
+  const answered = asked.length;
   const closed = await until(() => count() === "1 card waits", @CLOSE_MS@ + 1000);
-  const ms = closed ? Date.now() - start : null;
+  const read = asked.indexOf("/api/match");
+  const looks = read < 0 ? null : asked.slice(answered, Math.max(read, answered)).filter((path) => path === "/api/match/closed").length;
   await until(() => card() && card().dataset.card === "@SIBLING@" && card().querySelector(".match-stamp"), 3000);
   const response = await fetch("/api/match", {cache: "no-store"});
   const cards = (await response.json()).cards.map((one) => one.id);
-  return {before, status, ms, front: card() ? card().dataset.card : null, stamp: card() && card().querySelector(".match-stamp") ? text(card().querySelector(".match-stamp")) : null, cards,
+  return {before, status, closed: Boolean(closed), looks, front: card() ? card().dataset.card : null, stamp: card() && card().querySelector(".match-stamp") ? text(card().querySelector(".match-stamp")) : null, cards,
     wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -76,7 +83,7 @@ class TestMatchSubagentStop(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         mine, sibling = f"ask:{self.mine}", f"ask:{self.sibling}"
         flow = FLOW.replace("@HELPERS@", base.HELPERS).replace("@MINE@", mine).replace("@SIBLING@", sibling).replace("@CLOSER@", CLOSER).replace("@CLOSE_MS@", str(CLOSE_MS))
-        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?187#tasks/match", "wait": 1500, "probe": flow, "shot": str(OUT / "chromium-1366-subagent-stop.png")}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?187#tasks/match", "probe": flow, "shot": str(OUT / "chromium-1366-subagent-stop.png")}
         data = self.drive([step], None)
         (OUT / "chromium-subagent-stop.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "(style-src-elem)" not in error and "/favicon.ico" not in error], [])
@@ -84,8 +91,8 @@ class TestMatchSubagentStop(HubCase):
         self.assertNotIn("error", found, found)
         self.assertEqual(found["before"], {mine: "IN CLAUDE", sibling: "IN CLAUDE"}, found)
         self.assertEqual(found["status"], 200, found)
-        self.assertIsNotNone(found["ms"], found)
-        self.assertLess(found["ms"], CLOSE_MS, found)
+        self.assertTrue(found["closed"], found)
+        self.assertIn(found["looks"], (0, 1, 2), found)
         self.assertEqual((found["front"], found["stamp"]), (sibling, "IN CLAUDE"), found)
         self.assertNotIn(mine, found["cards"], found)
         self.assertIn(sibling, found["cards"], found)

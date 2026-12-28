@@ -48,6 +48,7 @@ ASSIGN = """(async () => {@HELPERS@@CARD@
   pick.value = "Docs";
   pick.dispatchEvent(new Event("change", {bubbles: true}));
   await until(() => posted.some(([path]) => path === "/api/tasks"), 15000);
+  await rest();
   return {options, commandPick, posted, laneModes: Kanban.LANE_MODES.map(([id]) => id), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 OWNER = """(async () => {@HELPERS@@CARD@
@@ -73,7 +74,7 @@ class TestAssignTask(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def step(self, name: str, source: str, width: int, height: int) -> dict:
-        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#tasks/board", "wait": 1200, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-assign-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{name}-{width}#tasks/board", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-assign-{name}.png")}
 
     def test_the_card_menu_assigns_with_one_passkey_and_the_card_shows_the_new_worker_after_the_runner(self):
         found = self.drive([self.step("menu", ASSIGN, 1366, 768)], self.authenticator())["results"][0]

@@ -48,7 +48,7 @@ BAND = """(async () => {@HELPERS@@BUTTON@
   if (!head) {
     return {error: text(main).slice(0, 300)};
   }
-  await sleep(400);
+  await rest();
   const first = bar.firstElementChild === head;
   const dock = document.getElementById("dock").getBoundingClientRect();
   const box = head.getBoundingClientRect();
@@ -77,7 +77,7 @@ SEED = """(async () => {@HELPERS@
 TILES = """(async () => {@HELPERS@@HOME@@BUTTON@
   await go("home");
   await until(() => all("#main .home-tile").length === @COUNT@, 8000);
-  await sleep(1200);
+  await rest();
   const head = document.querySelector("#main .home-tile .home-head");
   return {
     head: head ? Math.round(head.getBoundingClientRect().height) : null, button: head ? buttonHeight(head, ".home-unpin") : null,
@@ -100,7 +100,7 @@ EDGE = """(async () => {@HELPERS@
   const found = {};
   for (const pattern of @PATTERNS@) {
     card.dataset.pattern = pattern;
-    await sleep(60);
+    await painted(1);
     const shown = getComputedStyle(card);
     const edge = getComputedStyle(head, "::after");
     const after = getComputedStyle(head, "::before");
@@ -144,12 +144,12 @@ class TestBoxHeads(HubCase):
         for width, height in base.WIDTHS:
             at = {"width": width, "height": height}
             shot = OUT / f"{browser}-{width}"
-            steps += [{**at, "url": f"{self.base}?{width}-{view.replace('/', '-')}#{view}", "wait": 1500, "probe": probe(BAND), "shot": f"{shot}-{view.replace('/', '-')}.png"} for view in VIEWS]
+            steps += [{**at, "url": f"{self.base}?{width}-{view.replace('/', '-')}#{view}", "probe": probe(BAND), "shot": f"{shot}-{view.replace('/', '-')}.png"} for view in VIEWS]
             steps += [
-                {**at, "url": f"{self.base}?{width}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {**at, "url": f"{self.base}?{width}-seed#stream", "wait": 800, "probe": probe(SEED), "shot": None},
-                {**at, "url": f"{self.base}?{width}-home#home", "wait": 1500, "probe": probe(TILES), "shot": f"{shot}-home-tiles.png"},
-                {**at, "url": f"{self.base}?{width}-edge#tasks/match", "wait": 1500, "probe": probe(EDGE), "shot": f"{shot}-match-edge.png"},
+                {**at, "url": f"{self.base}?{width}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {**at, "url": f"{self.base}?{width}-seed#stream", "probe": probe(SEED), "shot": None},
+                {**at, "url": f"{self.base}?{width}-home#home", "probe": probe(TILES), "shot": f"{shot}-home-tiles.png"},
+                {**at, "url": f"{self.base}?{width}-edge#tasks/match", "probe": probe(EDGE), "shot": f"{shot}-match-edge.png"},
             ]
         return steps
 

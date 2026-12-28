@@ -20,7 +20,7 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-201-
 GLOWS = """(async () => {@HELPERS@
   const box = await until(() => {
     const found = document.querySelector("#main .graph3d");
-    return found && found.querySelector("canvas") && found.dataset.glows !== undefined ? found : null;
+    return found && found.querySelector("canvas") && Number(found.dataset.glows) ? found : null;
   }, 15000);
   if (!box) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
@@ -47,12 +47,12 @@ PULSE = """(async () => {@HELPERS@
   if (!graph) {
     return {error: "no halo on the running task", main: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   const samples = [];
   for (let index = 0; index < 8; index += 1) {
     const [halo] = halosOf(nodeOf(graph, "work/busy"));
     samples.push(halo ? [Number((halo.scale.x / halo.userData.size).toFixed(4)), Number(halo.material.opacity.toFixed(4))] : null);
-    await sleep(160);
+    await painted(5);
   }
   return {
     halos: halosOf(nodeOf(graph, "work/busy")).length, samples, plain: ["work/done", "work/next"].map((id) => halosOf(nodeOf(graph, id)).length),
@@ -79,7 +79,7 @@ class TestTasksGlow(HubCase):
         self.base = f"http://{self.host}/"
 
     def test_chromium_only_the_running_task_glows_in_the_tasks_3d_view(self):
-        steps = [{"width": 1366, "height": 768, "url": f"{self.base}#tasks/3d", "wait": 1500, "probe": GLOWS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-tasks-3d-glow.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.base}#tasks/3d", "probe": GLOWS.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1366-tasks-3d-glow.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-tasks-glow.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -90,8 +90,8 @@ class TestTasksGlow(HubCase):
     def test_chromium_the_halo_breathes_in_size_and_brightness_and_stays_still_under_reduced_motion(self):
         probe = PULSE.replace("@HELPERS@", base.HELPERS)
         steps = [
-            {"width": 1366, "height": 768, "url": f"{self.base}?moving#tasks/3d", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-1366-tasks-3d-pulse.png")},
-            {"width": 1366, "height": 768, "url": f"{self.base}?calm#tasks/3d", "wait": 1500, "probe": probe, "shot": str(OUT / "chromium-1366-tasks-3d-calm.png"), "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
+            {"width": 1366, "height": 768, "url": f"{self.base}?moving#tasks/3d", "probe": probe, "shot": str(OUT / "chromium-1366-tasks-3d-pulse.png")},
+            {"width": 1366, "height": 768, "url": f"{self.base}?calm#tasks/3d", "probe": probe, "shot": str(OUT / "chromium-1366-tasks-3d-calm.png"), "media": [{"name": "prefers-reduced-motion", "value": "reduce"}]},
         ]
         data = self.drive(steps, None, init=base.GRAPH_HOOK)
         (OUT / "chromium-tasks-pulse.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

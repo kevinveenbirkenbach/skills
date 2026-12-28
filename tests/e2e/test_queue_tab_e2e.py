@@ -90,7 +90,7 @@ class TestQueueTab(HubCase):
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_the_tab_shows_the_learnings_and_the_settings_at_every_width(self):
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe(SHOW), "shot": str(OUT / f"chromium-{width}-queue-tab.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe(SHOW), "shot": str(OUT / f"chromium-{width}-queue-tab.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):
@@ -102,7 +102,7 @@ class TestQueueTab(HubCase):
                 self.assertFalse(found["wide"])
 
     def test_two_staged_settings_ask_one_passkey_assertion_and_queue_one_runner_job_each(self):
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?1366#rules", "wait": 1500, "probe": probe(STAGE), "shot": str(OUT / "chromium-1366-queue-tab-applied.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?1366#rules", "probe": probe(STAGE), "shot": str(OUT / "chromium-1366-queue-tab-applied.png")}]
         found = self.drive(steps, self.authenticator())["results"][0]
         self.assertNotIn("error", found, found)
         self.assertEqual(found["staged"], ["budget_percent.cpu", "slot_limits.test"])

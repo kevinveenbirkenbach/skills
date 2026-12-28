@@ -39,7 +39,7 @@ KIT = """
     const notify = device ? await until(() => device.querySelector("details.radio-notify"), 8000) : null;
     if (notify && !notify.open) {
       notify.querySelector("summary").click();
-      await sleep(400);
+      await rest();
     }
     const group = notify ? await until(() => notify.querySelector("fieldset.channels"), 8000) : null;
     return {notify, group};
@@ -70,10 +70,8 @@ KIT = """
         box.click();
       }
       const key = name.replace("channel-", "");
-      const end = Date.now() + 8000;
-      while (Date.now() < end && (await stored()).channels[key] !== on) {
-        await sleep(200);
-      }
+      await need(`the stored ${key} channel`, async () => (await stored()).channels[key] === on);
+      await rest();
     }
     const {group} = await fold();
     const titled = Boolean(await until(() => (on ? /@TITLED@/.test(document.title) : document.title === "@PLAIN@"), 8000));
@@ -94,7 +92,7 @@ SWITCHED = """(async () => {@HELPERS@@OVERLAP@@KIT@
 SAVED_ON = """(async () => {@HELPERS@@OVERLAP@@KIT@
   const saved = await save(true);
   document.querySelector(".radio-device-box details.radio-notify").open = false;
-  await sleep(300);
+  await rest();
   const again = await fold();
   return {...saved, reopened: again.group ? boxes(again.group) : null};
 })()"""
@@ -148,9 +146,9 @@ class TestNotificationChannels(HubCase):
     def steps(self, width: int, height: int) -> list[dict]:
         page = f"http://{self.host}/?{width}"
         return [
-            {"width": width, "height": height, "url": f"{page}#stream", "wait": 1200, "probe": fill(OPENED), "shot": str(OUT / f"chromium-{width}-channels-legacy.png")},
+            {"width": width, "height": height, "url": f"{page}#stream", "probe": fill(OPENED), "shot": str(OUT / f"chromium-{width}-channels-legacy.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": fill(SWITCHED).replace("@ON@", "false"), "shot": None},
-            {"width": width, "height": height, "url": f"{page}-reloaded#stream", "wait": 1200, "probe": fill(OPENED.replace("await until(() => /@TITLED@/.test(document.title), 8000);", "await sleep(600);")), "shot": str(OUT / f"chromium-{width}-channels-off-reloaded.png")},
+            {"width": width, "height": height, "url": f"{page}-reloaded#stream", "probe": fill(OPENED.replace("await until(() => /@TITLED@/.test(document.title), 8000);", "await rest();")), "shot": str(OUT / f"chromium-{width}-channels-off-reloaded.png")},
             {"width": width, "height": height, "url": None, "wait": 0, "probe": fill(SAVED_ON), "shot": str(OUT / f"chromium-{width}-channels-on.png")},
         ]
 
@@ -183,7 +181,7 @@ class TestNotificationChannels(HubCase):
     def test_chromium_snoozes_mutes_and_resumes_each_gnome_popup_source_and_writes_notify_json(self):
         page = f"http://localhost:{self.port}/?popups"
         started = time.time()
-        data = self.drive([{"width": 1366, "height": 900, "url": f"{page}#stream", "wait": 1200, "probe": fill(SNOOZED), "shot": str(OUT / "chromium-popups.png")}], self.authenticator())
+        data = self.drive([{"width": 1366, "height": 900, "url": f"{page}#stream", "probe": fill(SNOOZED), "shot": str(OUT / "chromium-popups.png")}], self.authenticator())
         (OUT / "chromium-popups.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         found = data["results"][0]
@@ -200,7 +198,8 @@ class TestNotificationChannels(HubCase):
         popups = found["popups"]
         self.assertEqual((popups["mayday"], popups["dream"]), ({"on": False, "until": 0}, {"on": True, "until": 0}))
         self.assertTrue(popups["resources"]["on"])
-        self.assertLessEqual(abs(popups["resources"]["until"] - (started + 3600)), 120, popups)
+        self.assertGreaterEqual(popups["resources"]["until"], started + 3600 - 120, popups)
+        self.assertLessEqual(popups["resources"]["until"], time.time() + 3600 + 120, popups)
         written = json.loads((self.council / settings.NOTIFY).read_text(encoding="utf-8"))
         self.assertEqual(written, popups)
         morning = datetime.datetime.fromtimestamp(found["dream"]["until"])

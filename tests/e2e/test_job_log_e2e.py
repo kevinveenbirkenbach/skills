@@ -42,25 +42,27 @@ PROBE = """(async () => {@HELPERS@
   const before = {blurred: term().classList.contains("blurred"), leaked: document.body.textContent.includes("@SECRET@")};
   document.querySelector(".sheet-box .joblog-unblur").click();
   if (!@SIGNS@) {
-    await sleep(2500);
+    await rest();
     return {before, after: {blurred: term().classList.contains("blurred"), leaked: document.body.textContent.includes("@SECRET@")}, posted};
   }
   await until(() => !term().classList.contains("blurred") && lines().some((line) => line.includes("@SECRET@")), 15000);
   const red = all(".sheet-box .joblog-line .ansi-fg-red").map(text);
   const ticks = () => lines().filter((line) => line.startsWith("tick ")).length;
-  const seen = ticks();
-  const start = performance.now();
-  await until(() => ticks() > seen, 5000);
-  const streamed = ticks() > seen ? Math.round(performance.now() - start) : null;
+  const newer = async (when) => {
+    const [seen, start] = [ticks(), performance.now()];
+    await need(`a new line of the job ${when}`, () => ticks() > seen);
+    return Math.round(performance.now() - start);
+  };
+  const streamed = await newer("after the first read");
   document.querySelector(".sheet-box .joblog-pause").click();
   const box = document.querySelector(".sheet-box .joblog-lines");
   box.scrollTop = 0;
-  await sleep(1500);
+  await newer("while the view is paused");
   const paused = box.scrollTop;
   document.querySelector(".sheet-box .joblog-jump").click();
   const jumped = box.scrollTop + box.clientHeight >= box.scrollHeight - 2;
   document.querySelector(".sheet-box .sheet-head button").click();
-  await sleep(800);
+  await rest();
   return {before, red, streamed, paused, jumped, posted};
 })()"""
 
@@ -93,7 +95,7 @@ class TestJobLogTerminal(base.OrchestratorE2ECase):
 
     def steps(self, signs: bool) -> list[dict]:
         name = "unblurred" if signs else "canceled"
-        return [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#tasks/list", "wait": 1200, "probe": probe(signs), "shot": str(OUT / f"chromium-{name}.png")}]
+        return [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#tasks/list", "probe": probe(signs), "shot": str(OUT / f"chromium-{name}.png")}]
 
     def test_the_task_sheet_shows_a_blurred_terminal_and_streams_new_lines_within_2_s_after_the_passkey(self):
         data = self.drive(self.steps(True), self.authenticator())
@@ -102,7 +104,6 @@ class TestJobLogTerminal(base.OrchestratorE2ECase):
         self.assertNotIn("error", found, found)
         self.assertEqual(found["before"], {"blurred": True, "leaked": False})
         self.assertEqual(found["red"], ["failed one"])
-        self.assertIsNotNone(found["streamed"])
         self.assertLessEqual(found["streamed"], 2000)
         self.assertEqual(found["paused"], 0)
         self.assertTrue(found["jumped"])

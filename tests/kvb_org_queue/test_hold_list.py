@@ -30,7 +30,7 @@ class TestHoldList(Commands, unittest.TestCase):
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
         self.assertEqual(
-            err.read_text(encoding="utf-8"), "queue: deploy-1 waits at position 1: all 0 deploy slots taken\n"
+            err.read_text(encoding="utf-8"), "queue: expected wait unknown: no job is before it; see queue.py list\nqueue: deploy-1 waits at position 1: all 0 deploy slots taken\n"
         )
         self.assertEqual(self.entries(), [])
 
@@ -158,7 +158,7 @@ class TestHoldList(Commands, unittest.TestCase):
         rows = json.loads(listing.stdout)
         keys = [
             "position", "id", "status", "kind", "task", "session", "agent", "cmd", "title", "class", "prio", "wsjf", "waited_s", "eta_s", "reason", "trace", "override",
-            "priority", "workdir", "need_gb", "log", "moved", "jump", "barrier", "needs", "learning", "free", "outside_cpu",
+            "priority", "workdir", "need_gb", "need_stated", "log", "moved", "parked", "lane", "jump", "barrier", "needs", "learning", "free", "outside_cpu",
             "enqueued", "granted", "start_eta_s", "run_s", "eta_source",
         ]
         self.assertEqual([list(row) for row in rows], [keys, [*keys, "ladder_step"], [*keys, "ladder_step"]])
@@ -207,7 +207,7 @@ class TestHoldList(Commands, unittest.TestCase):
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
         self.assertEqual(err.read_text(encoding="utf-8").splitlines(), [
-            "queue: escalated post", "queue: deploy-2 waits at position 2: all 0 deploy slots taken",
+            "queue: expected wait unknown: deploy-1 never measured; see queue.py list", "queue: escalated post", "queue: deploy-2 waits at position 2: all 0 deploy slots taken",
         ])
         [row] = [json.loads(line) for line in (self.root / "news.jsonl").read_text(encoding="utf-8").splitlines()]
         self.assertEqual((row["class"], row["to"], row["from"], row["text"]), (
@@ -225,7 +225,7 @@ class TestHoldList(Commands, unittest.TestCase):
         hold, err = self.blocked_hold("true")
         hold.send_signal(signal.SIGTERM)
         self.assertEqual(hold.wait(timeout=30), 128 + signal.SIGTERM)
-        self.assertEqual(err.read_text(encoding="utf-8"), "queue: deploy-1 waits at position 1: radio silence\n")
+        self.assertEqual(err.read_text(encoding="utf-8"), "queue: expected wait unknown: no job is before it; see queue.py list\nqueue: deploy-1 waits at position 1: radio silence\n")
 
     def test_hold_refuses_bad_input_with_exit_2_and_enqueues_nothing(self):
         def hold(*args: str) -> list[str]:

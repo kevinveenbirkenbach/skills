@@ -41,17 +41,10 @@ READ = """
   const infoKeys = () => owners().filter((owner) => owner.getClientRects().length && funnelOf(owner) && Funnel.items(keyOf(owner), "legend").some((item) => item.id === "legend")).map(keyOf).sort();
   const shownParts = (owner) => all(PARTS, owner).filter((node) => node.getClientRects().length).length;
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json());
-  const storedUntil = async (test, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const found = await stored();
-      if (test(found)) {
-        return found;
-      }
-      await sleep(200);
-    }
-    return null;
-  };
+  const storedUntil = (test, ms) => e2eWaits.until(async () => {
+    const found = await stored();
+    return test(found) ? found : null;
+  }, ms);
   const go = async (hash) => {
     location.hash = hash;
     return screenShown(8000);
@@ -96,7 +89,7 @@ ROOM = """(async () => {@HELPERS@@READ@
   if (!(await until(() => plot() && tile().querySelector(".legend-chip"), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(600);
+  await rest();
   const tall = () => plot().getBoundingClientRect().height;
   const before = tall();
   toggleOf(tile()).click();
@@ -112,7 +105,7 @@ ROOM = """(async () => {@HELPERS@@READ@
   await storedUntil((view) => view.resources.hidden.includes("agent:IAM"), 4000);
   toggleOf(tokens()).click();
   await until(() => tokens().dataset.legend === "hidden" && shownParts(tokens()) === 0, 4000);
-  await sleep(800);
+  await rest();
   const chart = agents();
   await go("#home");
   await until(plot, 8000);
@@ -120,7 +113,7 @@ ROOM = """(async () => {@HELPERS@@READ@
   toggleOf(tile()).click();
   const tileBack = Boolean(await until(() => shownParts(tile()) > 0, 4000));
   const legend = await storedUntil((view) => view.legend.views["resources-tokens"] === false && !Object.hasOwn(view.legend.tiles, "@TILE@"), 4000);
-  await sleep(600);
+  await rest();
   return {grown, tileHidden, viewShown, chart, tileStill, tileBack, legend: legend && legend.legend, wide: wide(), violations: window.e2eViolations || null};
 })()"""
 HIDE = """(async () => {@HELPERS@@READ@
@@ -129,14 +122,14 @@ HIDE = """(async () => {@HELPERS@@READ@
   toggleOf(tile()).click();
   const hidden = Boolean(await until(() => shownParts(tile()) === 0, 4000));
   await storedUntil((view) => view.legend.tiles["@TILE@"] === false, 4000);
-  await sleep(600);
+  await rest();
   return {hidden, wide: wide()};
 })()"""
 KEPT = """(async () => {@HELPERS@@READ@
   if (!(await screenShown(8000)) || !(await until(() => tokens() && toggleOf(tokens()) && agents().length, 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(600);
+  await rest();
   const view = {legend: tokens().dataset.legend, pressed: toggleOf(tokens()).getAttribute("aria-pressed"), parts: shownParts(tokens()), chart: agents()};
   const found = await stored();
   return {view, stored: found.legend, hidden: found.resources.hidden, wide: wide(), violations: window.e2eViolations || null};
@@ -177,9 +170,9 @@ class TestLegendToggle(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}-scan#home", "wait": 1200, "probe": probe(SCAN), "shot": None},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-scan#home", "probe": probe(SCAN), "shot": None},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(ROOM), "shot": f"{shot}-home-shown.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-kept#resources", "wait": 1200, "probe": probe(KEPT), "shot": f"{shot}-resources-hidden.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-kept#resources", "probe": probe(KEPT), "shot": f"{shot}-resources-hidden.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(HIDE), "shot": f"{shot}-home-hidden.png"},
             ]
         return steps
@@ -209,7 +202,7 @@ class TestLegendToggle(HubCase):
 
     def other(self, driver: str, binary: str) -> None:
         width, height = base.WIDTHS[0]
-        data = self.drive([{"width": width, "height": height, "url": f"{self.base}?other#resources", "wait": 1200, "probe": probe(KEPT), "shot": None}], None, driver, binary, init=w4.GUARD)
+        data = self.drive([{"width": width, "height": height, "url": f"{self.base}?other#resources", "probe": probe(KEPT), "shot": None}], None, driver, binary, init=w4.GUARD)
         self.held(data["results"][0], {"views": {"resources-tokens": False}, "tiles": {TILE: False}})
 
     def test_chromium_hides_and_shows_legends_per_tile_and_view_and_firefox_sees_the_state(self):

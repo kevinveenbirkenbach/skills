@@ -234,7 +234,7 @@ def enqueue(fields: dict) -> dict:
         The entry of fields; a hold that hand_over() left for the installed
         code at most CLAIM_SECONDS before, of the same pid, session and
         command, keeps its id, seq, enqueue time and PINS (override, move,
-        jump, barrier).
+        jump, barrier, parking).
     """
     with store() as data:
         kept = {pid: h for pid, h in data.get(HANDOVER, {}).items() if fields["enqueued"] - h["at"] <= CLAIM_SECONDS}

@@ -67,13 +67,14 @@ OPERATOR = """(async () => {@HELPERS@@UNLABELLED@
   };
   for (const words of ["@TAG@ review", "@TAG@ ship", "@TAG@ commit"]) {
     await selectRow(mine(words).dataset.ref);
+    await rest();
   }
-  await sleep(300);
+  await rest();
   found.unlabelled = {main: unlabelled(document.getElementById("main"))};
   all(".diff-file details", mine("@TAG@ review")).forEach((file) => {
     file.open = true;
   });
-  await sleep(300);
+  await rest();
   const grant =all("#grant-bar .grant-split button").find((button) => name(button).startsWith("Grant selection"));
   found.grant = name(grant);
   grant.click();
@@ -84,7 +85,7 @@ OPERATOR = """(async () => {@HELPERS@@UNLABELLED@
   found.confirm = text(confirm);  found.listed = all(".sheet-box ul.mini > li").length;
   confirm.click();
   await until(() => window.e2ePosted.filter(([path]) => path === (@SIGNS@ ? "/api/inbox/approve" : "/api/sign")).length >= (@SIGNS@ ? 2 : 1), 12000);
-  await sleep(800);
+  await rest();
   found.posted = window.e2ePosted.filter(([path]) => ["/api/sign", "/api/inbox/approve"].includes(path)).map(([path, body]) => [path, body.items.map((item) => item.kind).sort()]);
   return found;
 })()"""
@@ -120,7 +121,7 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   const floating = await until(() => document.querySelector(".feedback-float:not([hidden])"), 4000);
   const nearby = Boolean(floating);
   rows[1].querySelector("td.code").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
-  await sleep(200);
+  await rest();
   const context = document.querySelector(".ctx-menu:not([hidden])");
   const menu = context && context.getAttribute("role");
   const labels = {float: floating ? unlabelled(floating) : null, menu: context ? unlabelled(context) : null};
@@ -159,15 +160,15 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   const deny = {reason: reason ? reason.value : null, channel: (document.querySelector(".sheet-box .deny-channels input:checked") || {}).value || null, to: (document.querySelector(".sheet-box .deny-recipient select") || {}).value || null};
   all(".sheet-box .actions button").find((button) => text(button) === "Deny").click();
   await until(() => window.e2eFeedback.length > before && (!@SIGNS@ || window.e2eFeedback.some(([path]) => path === "/api/inbox/approve")), 8000);
-  await sleep(1200);
+  await rest();
   await onPage("@TAG@ second");
   all(".diff-file details", fresh()).forEach((file) => {
     file.open = true;
   });
-  await sleep(300);
+  await rest();
   all(":is(.item-actions, .code-foot) button", fresh()).find((button) => name(button) === "Grant").click();
   await until(() => window.e2eFeedback.some(([path]) => path === (@SIGNS@ ? "/api/messages" : "/api/sign")) && window.e2eFeedback.filter(([path]) => path === "/api/sign").length >= 2, 10000);
-  await sleep(1500);
+  await rest();
   const kept = {review: fresh() ? all(".feedback-list li.line-mark", fresh()).map(text) : null, ask: ask() ? all(".feedback-list li.line-mark", ask()).map(text) : null};
   return {nearby, menu, item, title, range, keyRange, labels, marked, askList, deny, kept, posted: window.e2eFeedback, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()"""
@@ -207,7 +208,7 @@ class TestWorkbenchOperatorTasks(HubCase):
         for width, height in base.WIDTHS:
             tag = f"w{width}"
             shot = str(OUT / f"{browser}-{width}-operator")
-            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}#stream/inbox", "wait": 1200, "probe": probe(OPERATOR, tag, signs), "shot": f"{shot}-tasks.png"})
+            steps.append({"width": width, "height": height, "url": f"{self.base}?{width}#stream/inbox", "probe": probe(OPERATOR, tag, signs), "shot": f"{shot}-tasks.png"})
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FEEDBACK, tag, signs), "shot": f"{shot}-feedback.png"})
         return steps
 

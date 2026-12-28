@@ -61,7 +61,7 @@ class TestQueueOverride(HubCase):
         self.beside(self.grant_once_signed)
         width, height = base.WIDTHS[0]
         probe = PAGE.replace("@HELPERS@", base.HELPERS).replace("@JOB@", queue_kit.WAITING)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-start-now.png")}]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-start-now.png")}]
         data = self.drive(steps, self.authenticator())
         found = data["results"][0]
         self.assertNotIn("error", found, found)
@@ -83,7 +83,7 @@ class TestQueueOverride(HubCase):
   }
   return {shown: buttons.map((node) => node.getClientRects().length > 0), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()""".replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-waiting.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-waiting.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
         for (width, _), found in zip(base.WIDTHS, data["results"], strict=True):
             with self.subTest(width=width):

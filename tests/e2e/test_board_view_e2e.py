@@ -50,8 +50,8 @@ class BoardViewCase(HubCase):
             What each step's probe found, the first step's frame() in front.
         """
         width, height = SIZES[size]
-        first = {"url": f"http://localhost:{self.port}/?{name}#tasks/board", "wait": 500, "probe": "boardView.settled().then(boardView.frame)"}
-        plan = [{"width": width, "height": height, "wait": 100, **step} for step in (first, *steps)]
+        first = {"url": f"http://localhost:{self.port}/?{name}#tasks/board", "probe": "boardView.settled().then(boardView.frame)"}
+        plan = [{"width": width, "height": height, **step} for step in (first, *steps)]
         plan[-1]["shot"] = str(base.OUT / f"board-{name}-{size}.png")
         data = self.drive(plan, self.authenticator(), init=board_demo.VIEW)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -96,7 +96,7 @@ class TestBoardByMouse(BoardViewCase):
 
     def test_columns_lanes_and_cards_fold_and_stay_so_after_a_reload(self):
         fold = "boardView.press(boardView.column('queued').querySelector('.column-fold')).then(() => boardView.press(boardView.one('.lane-toggle')))"
-        again = {"url": f"http://localhost:{self.port}/?again#tasks/board", "wait": 500, "probe": "boardView.settled().then(() => [boardView.columns().queued, boardView.lanes(), boardView.opened('done/task-001').open])"}
+        again = {"url": f"http://localhost:{self.port}/?again#tasks/board", "probe": "boardView.settled().then(() => [boardView.columns().queued, boardView.lanes(), boardView.opened('done/task-001').open])"}
         both = "boardView.press(boardView.card('done/task-001')).then(() => boardView.opened('done/task-001').open)"
         _, _, card, reloaded, shut = self.walk("wide", "folded", [{"probe": fold}, {"probe": both}, again, {"probe": both}])
         self.assertEqual((card, shut), ("true", "false"))

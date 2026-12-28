@@ -28,7 +28,7 @@ NAMED = {"panel:radio-log": "radio-card", "panel:radio-device": "radio-card", "p
 FLAT = """(async () => {@HELPERS@@HOME@@KIT@
   await go("home");
   await until(() => !all("#main .home-tile .empty h2").some((title) => text(title).endsWith("…")), 8000);
-  await sleep(1200);
+  await rest();
   const boxed = (node) => {
     const look = getComputedStyle(node);
     return parseFloat(look.borderTopWidth) > 0 || look.backgroundColor !== "rgba(0, 0, 0, 0)" || look.backgroundImage !== "none";
@@ -79,6 +79,7 @@ FULL = """(async () => {@HELPERS@@HOME@
   const page = await radioPage();
   const log = page ? await until(() => page.querySelector('[data-panel="radio-log"]'), 8000) : null;
   const box = await radioDevice();
+  await rest();
   const device = box && box.querySelector('[data-panel="radio-device"]') ? box : null;
   return {gantt: ganttBorder, log: log ? getComputedStyle(log).borderTopWidth : null, device: device ? getComputedStyle(device).borderTopWidth : null};
 })()"""
@@ -86,7 +87,7 @@ SHOW = """(async () => {@HELPERS@@HOME@
   await go("home");
   const found = await until(() => tile("@KEY@"), 8000);
   found.scrollIntoView({block: "center"});
-  await sleep(400);
+  await rest();
   return {key: found.dataset.pin};
 })()"""
 
@@ -120,10 +121,10 @@ class TestHomeFlatWidgets(HubCase):
         for width, height in ((1920, 1080), (390, 844)):
             page = f"{self.base}?{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{page}-clear#stream", "wait": 600, "probe": bm.CLEAR, "shot": None},
-                {"width": width, "height": height, "url": f"{page}-seed#stream", "wait": 1200, "probe": probe(opened.SEED), "shot": None},
-                {"width": width, "height": height, "url": f"{page}-flat#home", "wait": 1500, "probe": probe(FLAT), "shot": str(OUT / f"chromium-{width}-home.png")},
-                {"width": width, "height": height, "url": f"{page}-full#stream", "wait": 1200, "probe": probe(FULL), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-clear#stream", "probe": bm.CLEAR, "shot": None},
+                {"width": width, "height": height, "url": f"{page}-seed#stream", "probe": probe(opened.SEED), "shot": None},
+                {"width": width, "height": height, "url": f"{page}-flat#home", "probe": probe(FLAT), "shot": str(OUT / f"chromium-{width}-home.png")},
+                {"width": width, "height": height, "url": f"{page}-full#stream", "probe": probe(FULL), "shot": None},
             ]
             steps += [{"width": width, "height": height, "url": None, "wait": 0, "probe": probe(SHOW, key=key), "shot": str(OUT / f"chromium-{width}-{key.split(':')[1].replace('/', '-')}.png")} for key in NAMED]
         return steps

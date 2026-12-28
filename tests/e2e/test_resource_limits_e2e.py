@@ -109,7 +109,7 @@ READ = """
     if (box.checked !== on) {
       box.click();
     }
-    await sleep(150);
+    await rest();
     return box.checked;
   };
   const metric = async (name) => {
@@ -179,7 +179,7 @@ STAGE = """(async () => {@HELPERS@@READ@
   await drag("upper", 96);
   const broken = {line: lines().find(({level}) => level === "upper"), stage: stage()};
   document.querySelector("#main .limit-leaf .limit-save").click();
-  await sleep(500);
+  await rest();
   broken.posts = [...posts];
   await press("upper", "Escape", 1);
   const escaped = {line: lines().find(({level}) => level === "upper"), stage: stage()};
@@ -199,7 +199,7 @@ LOOSER = """(async () => {@HELPERS@@READ@
   const staged = stage();
   document.querySelector("#main .limit-leaf .limit-save").click();
   const saved = Boolean(await until(() => posts.length === 2 && !stage().shown, 15000));
-  await sleep(300);
+  await rest();
   return {staged, saved, posts: [...posts], asked: asked.length, stored: await stored(), toasts: toasts()};
 })()"""
 CANCEL = """(async () => {@HELPERS@@READ@
@@ -213,7 +213,7 @@ CANCEL = """(async () => {@HELPERS@@READ@
   await press("upper", "ArrowUp", 2);
   document.querySelector("#main .limit-leaf .limit-save").click();
   const toast = await until(() => toasts().find((words) => words.includes("not signed")), 6000);
-  await sleep(500);
+  await rest();
   return {toast, posts: [...posts], asked: asked.length, stored: await stored(), line: lines().find(({level}) => level === "upper"), stage: stage()};
 })()"""
 PROFILE = """(async () => {@HELPERS@@READ@
@@ -246,12 +246,12 @@ MENUS = """(async () => {@HELPERS@@READ@
   const cell = document.querySelector('#sheet input.limit-cell[data-metric="disk"][data-level="stop"]');
   cell.value = "94";
   cell.dispatchEvent(new Event("input", {bubbles: true}));
-  await sleep(200);
+  await rest();
   const sheetStage = stage(document.querySelector("#sheet"));
   const chartStage = stage();
   const cellMoved = cell.classList.contains("moved");
   document.querySelector("#sheet .limit-discard").click();
-  await sleep(200);
+  await rest();
   const discarded = {value: cell.value, stage: stage(document.querySelector("#sheet")), moved: cell.classList.contains("moved")};
   document.querySelector('#sheet [aria-label="Close"]').click();
   await until(() => sheet() === null, 4000);
@@ -299,7 +299,7 @@ READONLY = """(async () => {@HELPERS@@READ@
   point("pointerdown", at.y, 1);
   point("pointermove", at.y + 40, 1);
   point("pointerup", at.y + 40, 0);
-  await sleep(300);
+  await rest();
   const dragged = lines(hardware()).map(({level, value, moved}) => [level, value, moved]);
   const prevented = rightClick(node, at.x, at.y);
   const opened = Boolean(await until(() => ctx(), 4000));
@@ -331,23 +331,22 @@ VIEW = """(async () => {@HELPERS@@READ@
   const before = count();
   const chip = document.querySelector('#main .res-hardware .legend-chip[data-chip="host:CPU"]');
   chip.click();
-  await sleep(400);
+  await rest();
   const chipped = all('#main svg.res-chart[data-chart=hardware] path.res-line[data-series="CPU"]').length;
   document.querySelector('#main .res-hardware .legend-chip[data-chip="host:CPU"]').click();
-  await sleep(400);
+  await rest();
   const view = menu("#page-tools .res-view-menu");
   const entries = all("label.res-pick", view).map((label) => [text(label), label.getAttribute("title")]);
   for (const key of ["legend", "queue", "waits", "limits"]) {
     await tick(`#page-tools .res-view-menu input[data-show="${key}"]`, false);
   }
-  await sleep(300);
   return {before, entries, chipped, after: count(), open: view.open};
 })()"""
 VIEW_KEPT = """(async () => {@HELPERS@@READ@
   if (!(await until(() => hardware() && document.querySelector("#page-tools .res-view-menu"), 15000))) {
     return {error: text(document.getElementById("main"))};
   }
-  await sleep(1500);
+  await rest();
   const count = () => ({legend: !document.querySelector("#main .res-hardware .res-legend").hidden, wait: all("#main rect.res-mark.wait").length, queue: all("#main rect.res-mark.blocked, #main rect.res-mark.hung").length, limits: lines(hardware()).length});
   const kept = {view: count(), boxes: all("#page-tools .res-view-menu input[data-show]").map((box) => [box.dataset.show, box.checked])};
   menu("#page-tools .res-view-menu");
@@ -370,7 +369,7 @@ UNITS = """(async () => {@HELPERS@@READ@
   const before = {value: Number(cell().value), unit: unit().value, options: all("option", unit()).map((option) => [option.value, text(option)]), psi: Boolean(document.querySelector('#sheet select.limit-unit[data-metric="psi"]'))};
   unit().value = "GB";
   unit().dispatchEvent(new Event("change", {bubbles: true}));
-  await sleep(300);
+  await rest();
   const switched = {value: Number(cell().value), unit: unit().value, cellUnit: cell().dataset.unit, moved: cell().classList.contains("moved"), stage: stage(document.querySelector("#sheet"))};
   document.querySelector("#sheet .limit-save").click();
   const saved = Boolean(await until(() => toasts().some((words) => words.includes("Signed and saved to limits.json")), 6000));
@@ -443,7 +442,7 @@ class TestResourceLimits(HubCase):
         Returns:
             The driver step.
         """
-        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}{place}", "wait": 1200, "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
+        return {"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}{place}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
 
     def test_every_width_draws_four_draggable_lines_and_the_target_and_a_staged_line_turns_dashed(self):
         data = self.drive([self.step(width, height, "lines", LINES, LEAF) for width, height in base.WIDTHS], None, init=w4.GUARD)
@@ -477,7 +476,7 @@ class TestResourceLimits(HubCase):
     def test_a_mouse_drag_of_cpu_upper_from_90_to_85_stages_a_dashed_line_that_saves_without_the_passkey(self):
         coords = self.drive([self.step(1366, 768, "coords", COORDS, LEAF)], None, init=w4.GUARD)["results"][0]
         self.assertNotIn("error", coords, coords)
-        step = {**self.step(1366, 768, "mouse", MOUSE, LEAF), "wait": 3000, "drag": [[coords["x"], coords["from"]], [coords["x"], coords["to"]]]}
+        step = {**self.step(1366, 768, "mouse", MOUSE, LEAF), "drag": [[coords["x"], coords["from"]], [coords["x"], coords["to"]]]}
         found = self.drive([step], None, init=w4.GUARD)["results"][0]
         self.assertNotIn("error", found, found)
         dragged = found["dragged"]
@@ -613,7 +612,7 @@ class TestResourceLimits(HubCase):
         self.assertEqual(self.stored(), balanced)
 
     def test_the_view_menu_hides_legend_markers_bands_and_lines_and_the_choice_survives_a_reload(self):
-        steps = [self.step(1366, 768, "view", VIEW, RESOURCES), {**self.step(1366, 768, "view-kept", VIEW_KEPT, RESOURCES), "wait": 1500}]
+        steps = [self.step(1366, 768, "view", VIEW, RESOURCES), self.step(1366, 768, "view-kept", VIEW_KEPT, RESOURCES)]
         first, second = self.drive(steps, None, init=w4.GUARD)["results"]
         self.assertNotIn("error", first, first)
         before = first["before"]
@@ -633,7 +632,7 @@ class TestResourceLimits(HubCase):
     def test_a_disk_level_switched_to_gb_free_saves_and_is_found_after_a_reload_and_a_drag_keeps_its_unit(self):
         gb = {"value": 50, "unit": "GB"}
         with mock.patch.object(limiting.Limiting, "limit_totals", return_value=TOTALS):
-            steps = [self.step(1366, 768, "units", UNITS, LEAF), {**self.step(1366, 768, "units-kept", UNITS_KEPT, LEAF), "wait": 1500}]
+            steps = [self.step(1366, 768, "units", UNITS, LEAF), self.step(1366, 768, "units-kept", UNITS_KEPT, LEAF)]
             first, second = self.drive(steps, self.authenticator(), init=w4.GUARD)["results"]
         self.assertNotIn("error", first, first)
         self.assertEqual(first["before"], {"value": 95, "unit": "percent", "options": [["percent", "%"], ["GB", "GB free"]], "psi": False})

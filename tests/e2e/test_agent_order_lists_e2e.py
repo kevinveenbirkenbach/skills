@@ -74,16 +74,17 @@ HOME_DRAG = """(async () => {@HELPERS@@HOME@@WIDGET@
   const reset = Boolean(widget().querySelector('[data-focus="order:reset"]'));
   rows()[1].querySelector('[data-focus^="name:"]').focus();
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}));
-  await sleep(300);
+  await rest();
   const keyed = names(widget());
   const keyedSave = Boolean(widget().querySelector('[data-focus="order:save"]'));
   drag(rows()[0], rows()[1]);
   (await until(() => widget().querySelector('[data-focus="order:save"]'), 4000)).click();
   const signed = async () => (await (await fetch("/api/state", {cache: "no-store"})).json()).agent_order;
-  const saved = await until(async () => {
+  const saved = await e2eWaits.until(async () => {
     const order = await signed();
     return JSON.stringify(order.slice(0, 2)) === JSON.stringify(moved.slice(0, 2)) ? order : null;
   }, 20000);
+  await rest();
   await go("agents/hierarchy");
   await until(() => all("#agent-order .order-list > li").length > 1, 8000);
   const page = names(document.querySelector("#agent-order"));
@@ -132,7 +133,7 @@ class TestAgentOrderListsE2E(HubCase):
         self.base = f"http://localhost:{self.port}/"
 
     def run_lists(self, name: str) -> dict:
-        data = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}?{name}#stream", "wait": 1200, "probe": LISTS, "shot": str(OUT / f"chromium-{name}.png")}], None)
+        data = self.drive([{"width": 1366, "height": 900, "url": f"{self.base}?{name}#stream", "probe": LISTS, "shot": str(OUT / f"chromium-{name}.png")}], None)
         (OUT / f"chromium-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
@@ -152,8 +153,8 @@ class TestAgentOrderListsE2E(HubCase):
     def test_a_drag_in_the_home_widget_saves_with_one_signature_and_the_agent_priority_page_shows_that_order(self):
         self.write_council({"agent-order.json": {"agents": ["Beta", "Alpha"], "set": "2026-12-07T21:00:00+00:00"}})
         base.land_orders(self)
-        steps = [{"width": 1366, "height": 900, "url": f"{self.base}?drag#stream", "wait": 1200, "probe": widget_probe(HOME_DRAG), "shot": str(OUT / "chromium-home-drag.png")},
-                 {"width": 1366, "height": 900, "url": f"{self.base}?drag-reload#stream", "wait": 1200, "probe": widget_probe(HOME_RELOAD), "shot": str(OUT / "chromium-home-reload.png")}]
+        steps = [{"width": 1366, "height": 900, "url": f"{self.base}?drag#stream", "probe": widget_probe(HOME_DRAG), "shot": str(OUT / "chromium-home-drag.png")},
+                 {"width": 1366, "height": 900, "url": f"{self.base}?drag-reload#stream", "probe": widget_probe(HOME_RELOAD), "shot": str(OUT / "chromium-home-reload.png")}]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-home-drag.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

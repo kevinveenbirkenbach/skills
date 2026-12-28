@@ -26,7 +26,7 @@ RINGS = """(async () => {@HELPERS@@HOME@
   await go("home");
   const keys = @PINS@.map(([kind, id]) => `${kind}:${id}`);
   await until(() => keys.every((key) => tile(key) && tile(key).querySelector(".avatar-rings")), 8000);
-  await sleep(600);
+  await rest();
   const look = (rings) => {
     const face = rings.querySelector(".avatar");
     const svg = face.querySelector("svg");
@@ -129,8 +129,8 @@ class TestAvatarThreeRings(HubCase):
         return template.replace("@HELPERS@", base.HELPERS).replace("@HOME@", dash.HOME).replace("@PINS@", json.dumps(self.pins))
 
     def test_chromium_every_principal_wears_three_flush_rings_around_a_filled_face_at_two_widths(self):
-        steps = [{"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "wait": 900, "probe": self.probe(SEED), "shot": None}]
-        steps += [{"width": width, "height": 900, "url": f"{self.base}?{width}-rings#home", "wait": 1500, "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{width}-rings.png")} for width in (900, 1440)]
+        steps = [{"width": 1440, "height": 900, "url": f"{self.base}?seed#stream", "probe": self.probe(SEED), "shot": None}]
+        steps += [{"width": width, "height": 900, "url": f"{self.base}?{width}-rings#home", "probe": self.probe(RINGS), "shot": str(OUT / f"chromium-{width}-rings.png")} for width in (900, 1440)]
         data = self.drive(steps, None)
         (OUT / "chromium-rings.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

@@ -50,7 +50,7 @@ HIDE = """(async () => {@HELPERS@@CARD@@STEPS@
   eye().click();
   await until(() => front() && front().dataset.veiled === "false", 4000);
   switchItem().click();
-  await sleep(400);
+  await rest();
   shell().open = false;
   const unhidden = {shown: ids().includes(id), head: tally()};
   return {corner, before, hidden, pressed, marked, unhidden, wide: document.documentElement.scrollWidth > innerWidth + 1};
@@ -69,7 +69,7 @@ class TestMatchHideCards(deck.ReleaseDeck):
         steps = []
         for width, height in ((1920, 1080), (390, 844)):
             for hash_ in ("tasks/match", "home"):
-                steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-{hash_.replace('/', '-')}#{hash_}", "wait": 1500,
+                steps.append({"width": width, "height": height, "url": f"{self.base}?{width}-{hash_.replace('/', '-')}#{hash_}",
                               "probe": deck.probe(HIDE, key=hash_), "shot": str(OUT / f"chromium-{width}-{hash_.replace('/', '-')}.png")})
         data = self.drive(steps, None, init=deck.INIT)
         (OUT / "chromium-hide-cards.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

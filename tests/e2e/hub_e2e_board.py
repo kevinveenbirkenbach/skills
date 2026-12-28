@@ -15,7 +15,7 @@ ORG_FOLDED = """(async () => {@HELPERS@
   const toggle = document.activeElement;
   const folded = {focused: toggle.dataset.focus, expanded: toggle.getAttribute("aria-expanded"), label: name(toggle), hidden: document.getElementById(toggle.getAttribute("aria-controls")).hidden, seen: all("#main .org-row[data-office]").filter((entry) => entry.offsetParent !== null).map((entry) => entry.dataset.office)};
   toggle.click();
-  await sleep(200);
+  await rest();
   const before = all("#main .agent-order li").map((item) => item.dataset.name);
   all("#main .agent-order li")[1].querySelector('[data-focus^="name:"]').focus();
   return {...folded, again: toggle.getAttribute("aria-expanded"), before};
@@ -24,7 +24,7 @@ ORDER_MOVED = """(async () => {@HELPERS@
   const saveOf = () => document.querySelector('#main .agent-order [data-focus="order:save"]');
   const saveBefore = saveOf() !== null;
   document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "ArrowUp", altKey: true, bubbles: true, cancelable: true}));
-  await sleep(250);
+  await rest();
   const after = all("#main .agent-order li").map((item) => item.dataset.name);
   const focused = document.activeElement.dataset.focus || null;
   const save = saveOf();
@@ -37,7 +37,7 @@ ORDER_MOVED = """(async () => {@HELPERS@
 })()""".replace("@HELPERS@", HELPERS)
 OPEN_TAKEOVER = """(async () => {@HELPERS@
   document.querySelector('#main [data-focus="takeover:identity/oidc"]').click();
-  await sleep(400);
+  await rest();
   return {title: text(document.querySelector(".sheet-head .panel-title")), options: all(".sheet-box select option").map((option) => option.value), work: document.querySelector('.sheet-box input[aria-label="Work"]').value, focused: document.activeElement.tagName};
 })()""".replace("@HELPERS@", HELPERS)
 CONFIRM_TAKEOVER = """(async () => {@HELPERS@
@@ -59,7 +59,7 @@ PIN = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   row.querySelector('button[aria-label="Priority"]').click();
-  await sleep(400);
+  await rest();
   const field = document.querySelector('.sheet-box input[aria-label="Priority"]');
   field.value = "2";
   field.dispatchEvent(new Event("input", {bubbles: true}));
@@ -81,12 +81,12 @@ OPEN_DELETE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   card.open = true;
-  await sleep(300);
+  await rest();
   const every = document.querySelector('#page-tools button[aria-label="Delete all merged"]');
   const buttons = all('button[aria-label="Delete"]', card);
   const states = all("span.state", card).map(name);
   buttons.find((button) => !button.disabled).click();
-  await sleep(500);
+  await rest();
   return {states, every: [every.disabled, every.title], buttons: buttons.map((button) => [button.disabled, button.title]), title: text(document.querySelector(".sheet-head .panel-title")), dry: all('.sheet-box table[aria-label="Dry run"] tr.dry-run').map(planOf)};
 })()""".replace("@HELPERS@", HELPERS + PLAN_OF)
 CONFIRM = """(async () => {@HELPERS@
@@ -106,7 +106,7 @@ KEPT_TREE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   card.open = true;
-  await sleep(300);
+  await rest();
   const row = all(".branch-row", card).find((entry) => text(entry.querySelector(".branch-name strong")) === "feature/squashed");
   const kept = row ? row.querySelector(".hint.kept") : null;
   const deletes = all('button[aria-label="Delete"]', card).map((button) => text(button.closest(".branch-row").querySelector(".branch-name strong")));
@@ -183,7 +183,7 @@ NIGHT_LOOK = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   menu.open = true;
-  await sleep(200);
+  await rest();
   const box = menu.querySelector(".menu-box");
   return {
     children: [...box.children].map((node) => [node.tagName.toLowerCase(), node.className]),
@@ -215,7 +215,7 @@ NIGHT_PICK = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main"))};
   }
   menu.open = true;
-  await sleep(200);
+  await rest();
   const box = menu.querySelector(".menu-box");
   const picks = () => all(".night-picks label", box).map((label) => [text(label), label.querySelector("input").checked]);
   const enabled = () => all(".actions button", box).map((button) => !button.disabled);

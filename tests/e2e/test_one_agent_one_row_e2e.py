@@ -22,19 +22,21 @@ OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-379-
 ROWS = """(async () => {@HELPERS@
   await screenShown(8000);
   await until(() => document.querySelector("#main .task-list > li"), 6000);
-  await sleep(300);
+  await rest();
   return {rows: all("#main .task-list > li").map((li) => li.dataset.task).sort()};
 })()"""
 FILTER = """(async () => {@HELPERS@
   await screenShown(8000);
   await unfiltered();
+  await rest();
   let panel = await openTaskMenu("task-filter", "agent");
+  await rest();
   const pane = () => panel && panel.querySelector('.funnel-pane[data-cat="agent"]:not([data-idle])');
   if (!pane()) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   pane().querySelector(".agent-life-all").click();
-  await sleep(300);
+  await rest();
   panel = await openTaskMenu("task-filter", "agent");
   await until(() => pane() && pane().querySelector('input[data-pick^="agent:"]:not([data-pick="agent:me"])'), 8000);
   return {picks: all('input[data-pick^="agent:"]', pane()).map((box) => box.dataset.pick).filter((pick) => !["agent:me", "agent:*"].includes(pick))};
@@ -106,7 +108,7 @@ class TestOneAgentOneRow(HubCase):
 
     def read(self, browser: str, driver: str, binary: str, case: str) -> list[dict]:
         views = (("new", "tasks/list?q=agent:New", ROWS), ("old", "tasks/list?q=agent:Old", ROWS), ("filter", "tasks/list", FILTER), ("board", "tasks/board", BOARD), ("order", "agents/hierarchy", ORDER))
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?{case}-{name}#{view}", "wait": 1500, "probe": probe(source), "shot": str(OUT / f"{browser}-{case}-{name}.png")}
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?{case}-{name}#{view}", "probe": probe(source), "shot": str(OUT / f"{browser}-{case}-{name}.png")}
                  for name, view, source in views]
         data = self.drive(steps, None, driver, binary)
         (OUT / f"{browser}-{case}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

@@ -28,6 +28,7 @@ from test_hub_operator_tasks import (
 )
 
 staged_diff = importlib.import_module("staged_diff")
+wholefiles = importlib.import_module("wholefiles")
 diffmask = importlib.import_module("diffmask")
 sandbox_paths = importlib.import_module("sandbox_paths")
 hub_limits = importlib.import_module("hub_limits")
@@ -219,7 +220,7 @@ class TestSplitSecret(unittest.TestCase):
         self.assertEqual(staged_diff.masked_texts([QUOTED_CASES["base64 padding"][0], QUOTED_CASES["base64 padding"][1]], QUOTED_RULES), [MASK_TEXT, f'auth = "{MASK}"'])
 
     def test_negative_control_the_text_after_the_last_separator_ships_both_values_in_clear(self):
-        with mock.patch.object(staged_diff, "secret_values", after_last_separator):
+        with mock.patch.object(wholefiles, "secret_values", after_last_separator):
             self.assertEqual(quoted_leaks(), dict.fromkeys(QUOTED_CASES, True))
 
     def test_five_thousand_distinct_values_sharing_a_prefix_mask_within_a_second(self):
@@ -235,7 +236,7 @@ class TestSplitSecret(unittest.TestCase):
         self.assertIn("S3cretValue123", old.split("\n")[-1] + new.split("\n")[-1])
 
     def test_negative_control_the_per_side_masking_ships_the_other_side_in_clear(self):
-        with mock.patch.object(staged_diff, "masked_texts", per_side):
+        with mock.patch.object(wholefiles, "masked_texts", per_side):
             for case, (old, new, secret) in SPLIT_CASES.items():
                 with self.subTest(case=case):
                     self.assertIn(secret, "\n".join(leaks(old, new)))

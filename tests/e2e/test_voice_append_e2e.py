@@ -37,7 +37,7 @@ TWO_TAKES = """(async () => {@HELPERS@
   const other = () => document.querySelector('#main textarea[aria-label^="Other answer to "]');
   const composer = () => document.querySelector('#main .radio-page textarea[aria-label="Message"]');
   const take = async (find) => {
-    const field = await until(find, 15000);
+    const field = await e2eWaits.until(() => micOf(find()) && find(), 15000);
     field.scrollIntoView({block: "center"});
     field.focus();
     field.select();
@@ -46,10 +46,10 @@ TWO_TAKES = """(async () => {@HELPERS@
     if (!(await until(() => micOf(find()) && micOf(find()).getAttribute("aria-pressed") === "true", 8000))) {
       return {error: "no recording", title: micOf(find()) ? micOf(find()).title : null};
     }
-    await sleep(900);
+    await need("the first second of the recording", () => /^Recording [1-9]/.test(text(document.getElementById("mic-live"))));
     micOf(find()).click();
     await until(() => window.__takes.posted > posted && micOf(find()) && micOf(find()).dataset.rec === "idle", 20000);
-    await sleep(200);
+    await rest();
     return find().value;
   };
   const takes = async (find) => {
@@ -83,7 +83,7 @@ class TestVoiceAppends(HubCase):
         self.snapshot()
 
     def test_chromium_keeps_both_takes_in_the_other_answer_and_the_radio_composer_at_1366(self):
-        step = {"width": WIDTH, "height": HEIGHT, "url": f"http://localhost:{self.port}/?{WIDTH}#stream", "wait": 1500, "probe": TWO_TAKES.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{WIDTH}-two-takes.png"), "gesture": True}
+        step = {"width": WIDTH, "height": HEIGHT, "url": f"http://localhost:{self.port}/?{WIDTH}#stream", "probe": TWO_TAKES.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / f"chromium-{WIDTH}-two-takes.png"), "gesture": True}
         data = self.drive([step], None, init=STUB.replace("@TAKES@", json.dumps(TAKES)))
         (OUT / "chromium-voice-append.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

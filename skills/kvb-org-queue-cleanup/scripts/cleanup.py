@@ -72,11 +72,9 @@ from __future__ import annotations
 import argparse
 import contextlib
 import datetime
-import fcntl
 import importlib.util
 import json
 import os
-import re
 import sys
 import time
 from pathlib import Path
@@ -91,17 +89,9 @@ WORKER = "systemd kvb-org-queue-cleanup"
 OBJECTIVE = "Delete the queue jobs no living process holds"
 WINDOW_FLOOR = 900
 POLL_SECONDS = 5
-CREATED_SECONDS = 10
-NAMES_SHOWN = 6
-NAME_WIDTH = 32
 OPEN = ("need", "warn")
-STATUSES = ("waiting", "active")
-DEAD, HELD, UNCLEAR = "dead", "held", "unclear"
-GONE = "gone"
 RUNNING = 3
 FAILED = 1
-PROC = Path("/proc")
-DEVICE = re.compile(r"(?<!\S)([0-9a-f]+):([0-9a-f]+):(\d+)(?!\S)")
 UNIT = Path.home() / ".config" / "systemd" / "user" / "kvb-org-queue-cleanup.path"
 
 
@@ -127,8 +117,9 @@ def script(name: str, path: Path) -> ModuleType:
 queue = script("queue", SKILLS / "kvb-org-queue" / "scripts" / "queue.py")
 radio = script("radio", SKILLS / "kvb-org-radio" / "scripts" / "radio.py")
 rasci = script("rasci", SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py")
-timing = script("timing", SELF.with_name("timing.py"))
+timing, locks, trimming, announcing = (script(name, SELF.with_name(f"{name}.py")) for name in ("timing", "locks", "trimming", "announcing"))
 DEAD_SECONDS, SPACING_SECONDS, busy = timing.DEAD_SECONDS, timing.SPACING_SECONDS, timing.busy
+DEAD, HELD, UNCLEAR = locks.DEAD, locks.HELD, locks.UNCLEAR
 watch, nofollow = queue.watch, queue.nofollow
 REQUEST = watch.ROOT / "queue-cleanup.request"
 STATE = watch.KEPT / "queue-cleanup.json"
@@ -187,105 +178,13 @@ def hushed() -> str | None:
     return None if active is None else f"radio silence by {radio.untrusted.name(active.get('by'))} holds"
 
 
-def tagged(tag: object) -> bool:
-    return isinstance(tag, str) and bool(queue.TAG.fullmatch(tag))
-
-
-def key(info: os.stat_result) -> tuple[int, int, int]:
-    return os.major(info.st_dev), os.minor(info.st_dev), info.st_ino
-
-
-def lock_lines(root: Path) -> set[tuple[int, int, int]] | None:
-    """Returns:
-        The (device major, minor, inode) of every line of locks below root,
-        a /proc; None where it cannot be read or a line names not exactly one.
-    """
-    try:
-        lines = (root / "locks").read_text(encoding="utf-8").splitlines()
-    except (OSError, ValueError):
-        return None
-    found = [DEVICE.findall(line) for line in lines]
-    if any(len(names) != 1 for names in found):
-        return None
-    return {(int(major, 16), int(minor, 16), int(inode)) for [(major, minor, inode)] in found}
-
-
-def holders() -> set[tuple[int, int, int]] | None:
-    """Returns:
-        lock_lines of PROC, read under a shared flock of this process on
-        <root>/holds; None unless they show that flock.
-    """
-    try:
-        fd = nofollow.directory(watch.ROOT, nofollow.parts_below(watch.ROOT, queue.HOLDS), False)
-    except OSError:
-        return None
-    try:
-        fcntl.flock(fd, fcntl.LOCK_SH | fcntl.LOCK_NB)
-        found = lock_lines(PROC)
-        return found if found is not None and key(os.fstat(fd)) in found else None
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-
-
-def lock_file(tag: object) -> tuple[int, int, int] | str | None:
-    """Returns:
-        HELD where a flock on the lock file of tag would block, GONE where it
-        is missing, else its key; None for no lock tag or a file that cannot
-        be opened, is no regular file with one link or changed more than
-        CREATED_SECONDS away from its tag's time.
-    """
-    if not tagged(tag):
-        return None
-    try:
-        fd = nofollow.open_below(watch.ROOT, queue.HOLDS / f"{tag}.lock", os.O_RDONLY, 0)
-    except FileNotFoundError:
-        return GONE
-    except OSError:
-        return None
-    try:
-        info = os.fstat(fd)
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError:
-        return HELD
-    except OSError:
-        return None
-    finally:
-        os.close(fd)
-    made = abs(info.st_ctime_ns - int(tag.split("-")[1])) <= CREATED_SECONDS * 1_000_000_000
-    return key(info) if made else None
-
-
-def judge(jobs: list[dict]) -> dict[str, list[dict]]:
-    """Returns:
-        The jobs by verdict: DEAD, HELD or UNCLEAR.
-    """
-    files = {job["lock"]: lock_file(job["lock"]) for job in jobs}
-    found = holders()
-    groups: dict[str, list[dict]] = {DEAD: [], HELD: [], UNCLEAR: []}
-    for job in jobs:
-        name = files[job["lock"]]
-        if name == HELD or (found is not None and name in found):
-            groups[HELD].append(job)
-        else:
-            groups[UNCLEAR if found is None or name is None else DEAD].append(job)
-    return groups
-
-
-def sound(entry: object) -> bool:
-    return (isinstance(entry, dict) and all(isinstance(entry.get(field), str) for field in ("id", "status", "kind", "lock"))
-            and entry["status"] in STATUSES)
-
-
-def snapshot() -> tuple[dict[str, list[dict]], int]:
-    """Returns:
-        (the jobs of the queue by verdict, the number of malformed entries).
-    """
-    with queue.store() as data:
-        jobs = [entry for entry in data["entries"] if sound(entry)]
-        groups = judge(jobs)
-    return groups, len(data["entries"]) - len(jobs)
+def send(cls: str, to: list[str], text: str) -> str | None:
+    for part in radio.untrusted.parts(text):
+        try:
+            radio.transmit(cls, to, part, STATION, [], True, None)
+        except SystemExit:
+            return f"the radio refused the {cls}"
+    return None
 
 
 def idents(entries: list[dict]) -> list[str]:
@@ -297,7 +196,7 @@ def standing(state: dict) -> list[dict]:
         The round's jobs still queued under their lock tag and dead; state
         takes the ids of the queue's held and unclear jobs.
     """
-    groups, _ = snapshot()
+    groups, _ = locks.snapshot(queue)
     state.update(held=idents(groups[HELD]), unclear=idents(groups[UNCLEAR]))
     dead = pairs(groups[DEAD])
     return [job for job in state["jobs"] if (job["id"], job["lock"]) in dead]
@@ -329,8 +228,8 @@ def cancel(state: dict, doomed: list[dict], clock: Clock) -> dict[str, list[str]
         if problem is not None:
             return problem
         publish(state)
-        mine = [entry for entry in data["entries"] if sound(entry) and (entry["id"], entry["lock"]) in named]
-        groups = judge(mine)
+        mine = [entry for entry in data["entries"] if locks.sound(entry) and (entry["id"], entry["lock"]) in named]
+        groups = locks.judge(queue, mine)
         gone = [entry for entry in groups[DEAD] if (entry["id"], entry["lock"]) in chosen]
         data["entries"] = [entry for entry in data["entries"] if entry not in gone]
         for entry in gone:
@@ -345,49 +244,6 @@ def outcome(groups: dict[str, list[dict]], gone: list[dict]) -> dict[str, list[s
     return {word: ids for word, ids in found.items() if ids or word == "deleted"}
 
 
-def send(cls: str, to: list[str], text: str) -> str | None:
-    for part in radio.untrusted.parts(text):
-        try:
-            radio.transmit(cls, to, part, STATION, [], True, None)
-        except SystemExit:
-            return f"the radio refused the {cls}"
-    return None
-
-
-def capped(ids: list[str]) -> str:
-    hidden = len(ids) - NAMES_SHOWN
-    shown = ", ".join(radio.council().short(radio.clip(i), NAME_WIDTH) for i in ids[:NAMES_SHOWN])
-    return (shown or "none") + (f", +{hidden} more" if hidden > 0 else "")
-
-
-def head(state: dict) -> str:
-    return f"queue cleanup {state['round']}, chair {radio.council().short(radio.clip(state['chair']), NAME_WIDTH)}"
-
-
-def unclear(state: dict) -> str:
-    return f"; unclear, not deleted: {capped(state['unclear'])}" if state["unclear"] else ""
-
-
-def ask(state: dict) -> str:
-    odd = f", {state['malformed']} malformed entries" if state["malformed"] else ""
-    return (
-        f"{head(state)}: no living process holds the lock of {len(state['jobs'])} queue jobs: {capped(idents(state['jobs']))}. "
-        f"A security at {radio.clock(state['deadline'])} names those still dead, deleted {state['window'] / 60:g} min after it; "
-        f"nothing is signalled. {len(state['held'])} held and {len(state['unclear'])} unclear jobs{odd} stay; "
-        f"python3 {SELF} status lists them."
-    )
-
-
-def warn(state: dict) -> str:
-    return (
-        f"{head(state)}: still no living lock holder, deleted at {radio.clock(state['deadline'])}: {capped(state['delete'])}; "
-        f"held by a living process, not deleted: {capped(state['held'])}{unclear(state)}."
-    )
-
-
-ALARMS = {"need": ("pan-pan", ask), "warn": ("security", warn)}
-
-
 def alarm(state: dict, phase: str, clock: Clock) -> str | None:
     """Args:
         state: the round; its deadline moves to the window's end.
@@ -399,11 +255,11 @@ def alarm(state: dict, phase: str, clock: Clock) -> str | None:
         or a stall on a poll), else None once the window has run on both
         clocks.
     """
-    cls, text = ALARMS[phase]
+    cls, text = announcing.ALARMS[phase]
     window = state["window"]
     state.update(phase=phase, deadline=clock.time() + window, beat=clock.time())
     publish(state)
-    refused = send(cls, [], text(state))
+    refused = send(cls, [], text(radio, state))
     if refused is not None:
         return refused
     wall, mono = clock.time(), clock.monotonic()
@@ -445,7 +301,7 @@ def finish(state: dict, named: dict[str, list[str]], status: str) -> int:
     state.update(phase="done", result=result, end=time.time())
     publish(state)
     counts = "; ".join(f"{word} {len(ids)}" for word, ids in outcome.items())
-    send("post", [state["chair"]], f"queue cleanup {state['round']}: {counts}; python3 {SELF} status lists the ids")
+    send("post", [state["chair"]], f"queue cleanup {state['round']}: {counts}; {announcing.STATUS} lists the ids")
     register(state, status)
     print(result)
     return 0
@@ -476,55 +332,6 @@ def claim(state: dict) -> bool:
     return True
 
 
-def ended_before(line: str, cutoff: float) -> bool:
-    try:
-        row = json.loads(line)
-    except (ValueError, RecursionError):
-        return False
-    return isinstance(row, dict) and isinstance(row.get("end"), (int, float)) and row["end"] < cutoff
-
-
-def trim_history(base: Path, path: Path, cutoff: float) -> int:
-    """Args:
-        base: the trusted directory holding path.
-        path: a queue history; every line but a row that ended before cutoff
-            stays byte for byte, and lines appended while it is rewritten
-            follow into the new file.
-        cutoff: epoch seconds.
-
-    Returns:
-        The rows dropped; 0 for a missing or unreadable file.
-    """
-    try:
-        with open(nofollow.open_below(base, path, os.O_RDONLY, 0), "rb") as old:
-            lines = old.read(nofollow.READ_LIMIT).decode("utf-8", errors="replace").splitlines()
-            kept = [line for line in lines if not ended_before(line, cutoff)]
-            if len(kept) == len(lines):
-                return 0
-            nofollow.replace(base, path, "".join(f"{line}\n" for line in kept), 0o600)
-            late = old.read(nofollow.READ_LIMIT)
-        if late:
-            nofollow.append(base, path, late.decode("utf-8", errors="replace"), 0o600)
-    except OSError:
-        return 0
-    return len(lines) - len(kept)
-
-
-def trim_histories(now: float) -> None:
-    cutoff = now - queue.history.WINDOW_SECONDS
-    dropped = trim_history(watch.ROOT, watch.HISTORY, cutoff) + trim_history(watch.KEPT, watch.KEPT_HISTORY, cutoff)
-    if dropped:
-        print(f"queue-cleanup: dropped {dropped} queue history rows that ended over {queue.history.WINDOW_SECONDS // 86400} days ago")
-
-
-def trim_logs(now: float) -> None:
-    cfg, _ = watch.announced_config()
-    hours = queue.strategies.policy(cfg if isinstance(cfg, dict) else {})["log_age_hours"]
-    dropped = queue.sweep_logs(queue.read_store()["entries"], now, hours * 3600)
-    if dropped:
-        print(f"queue-cleanup: dropped {dropped} job logs of jobs that left the queue over {hours} hours ago")
-
-
 def run_round(window: float, clock: Clock) -> int:
     """Args:
         window: seconds each of the two windows lasts.
@@ -533,13 +340,13 @@ def run_round(window: float, clock: Clock) -> int:
     Returns:
         The exit code.
     """
-    trim_histories(clock.time())
-    trim_logs(clock.time())
+    trimming.trim_histories(queue, clock.time())
+    trimming.trim_logs(queue, clock.time())
     session, chair = top_chair()
     if session is None:
         print(f"queue-cleanup: {chair}; no one is accountable, nothing is deleted")
         return 0
-    groups, malformed = snapshot()
+    groups, malformed = locks.snapshot(queue)
     if not groups[DEAD]:
         print(f"queue-cleanup: no queue job without a living lock holder ({len(groups[HELD])} held, "
               f"{len(groups[UNCLEAR])} unclear, {malformed} malformed); nothing sent")

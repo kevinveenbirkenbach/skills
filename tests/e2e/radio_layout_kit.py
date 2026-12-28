@@ -82,7 +82,7 @@ PROBES = """
     } else if (menu) {
       menu.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true, cancelable: true}));
     }
-    await sleep(250);
+    await rest();
     const target = Panels.targetOf(owner);
     return String((ViewStore.get("home.pins") || []).some((pin) => pin.kind === target.kind && pin.id === target.id));
   };
@@ -91,13 +91,13 @@ PROBES = """
     if (location.hash !== "#radio") {
       document.getElementById("tab-radio").click();
     }
-    await sleep(300);
+    await rest();
     return until(() => document.querySelector("#main .radio-page"), 8000);
   };
   const closeSpot = async () => {
     if (location.hash === "#radio") {
       document.getElementById("tab-stream").click();
-      await sleep(200);
+      await rest();
     }
   };
   const longRow = (root) => all(".radio-row", root).find((item) => text(item.querySelector(".radio-line")).startsWith("Disk at ninety"));
@@ -135,7 +135,7 @@ LOADS = """
   const loaded = async (more, ms) => {
     const goal = loads.count + more;
     const done = await until(() => loads.count >= goal, ms);
-    await sleep(300);
+    await rest();
     return Boolean(done);
   };
 """

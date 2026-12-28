@@ -34,17 +34,10 @@ READ = """
   const burn = () => all("#main path.res-burn").map((path) => path.dataset.series);
   const switched = (key) => document.querySelector(`#page-tools [data-switch="${key}"]`);
   const stored = async () => (await (await fetch("/api/view", {cache: "no-store"})).json()).resources;
-  const storedUntil = async (test, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const view = await stored();
-      if (test(view)) {
-        return view;
-      }
-      await sleep(200);
-    }
-    return null;
-  };
+  const storedUntil = (test, ms) => e2eWaits.until(async () => {
+    const view = await stored();
+    return test(view) ? view : null;
+  }, ms);
   const legendFits = () => all("#main .res-panel:not([hidden]) .res-plot").every((plot) => plot.getBoundingClientRect().height > 40);
   const panelsShown = () => all("#main .res-panel[data-panel]").map((panel) => [panel.dataset.panel, panel.hidden]);
   const picks = () => all("#page-tools input[data-pick]").map((box) => [box.dataset.pick, box.checked, box.disabled]);
@@ -55,7 +48,7 @@ READ = """
     if (box.checked !== on) {
       box.click();
     }
-    await sleep(200);
+    await rest();
     menu.open = false;
   };
   const page = () => ({tall: document.documentElement.scrollHeight > innerHeight, wide: document.documentElement.scrollWidth > innerWidth + 1, fits: legendFits()});
@@ -135,8 +128,8 @@ class TestResourcesView(HubCase):
         for width, height in base.WIDTHS:
             shot = OUT / f"{browser}-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "wait": 1200, "probe": probe(TOGGLE), "shot": f"{shot}-chips.png"},
-                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#resources", "wait": 1200, "probe": probe(COMBINE), "shot": f"{shot}-combined.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}#resources", "probe": probe(TOGGLE), "shot": f"{shot}-chips.png"},
+                {"width": width, "height": height, "url": f"{self.base}?{width}-reloaded#resources", "probe": probe(COMBINE), "shot": f"{shot}-combined.png"},
                 {"width": width, "height": height, "url": None, "wait": 0, "probe": probe(DESELECT), "shot": f"{shot}-deselected.png"},
             ]
         return steps

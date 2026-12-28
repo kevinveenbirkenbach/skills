@@ -26,16 +26,6 @@ PROBE = """(async () => {@HELPERS@
   const row = (key) => panel().querySelector(`tr[data-schedule="${CSS.escape(key)}"]`);
   const sources = () => all("tbody tr", panel()).map((node) => node.dataset.source);
   const stored = async () => (await (await fetch("/api/state")).json()).schedules.rows;
-  const settle = async (check, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      if (await check()) {
-        return true;
-      }
-      await sleep(200);
-    }
-    return false;
-  };
   const edit = (key, value) => {
     row(key).querySelector("td[data-edit]").click();
     const field = row(key).querySelector("input.sched-input");
@@ -52,7 +42,7 @@ PROBE = """(async () => {@HELPERS@
   panel().querySelector('[data-source-chip="system"]').click();
   const back = [...new Set(sources())];
   edit("dream-popup", "21:30, 06:00");
-  const retimed = await settle(async () => JSON.stringify((await stored())["dream-popup"].at) === '["06:00","21:30"]', 8000);
+  const retimed = Boolean(await e2eWaits.until(async () => JSON.stringify((await stored())["dream-popup"].at) === '["06:00","21:30"]', 8000));
   const prompts = [];
   new MutationObserver(() => {
     const prompt = document.getElementById("passkey-prompt");
@@ -63,7 +53,7 @@ PROBE = """(async () => {@HELPERS@
   await until(() => row("backup.timer"), 4000);
   edit("backup.timer", "08:00");
   await until(() => prompts.length, 8000);
-  await sleep(1500);
+  await rest();
   return {head, all4, withoutSystem, back, retimed, prompt: prompts[0] || null, reset: Boolean(row("backup.timer").querySelector("[data-reset]")), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
@@ -82,7 +72,7 @@ class TestSchedulesEditor(HubCase):
 
     def test_chips_filter_a_click_edits_a_schedule_and_a_foreign_row_asks_the_passkey_at_three_widths(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules/schedules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-schedules.png")} for width, height in base.WIDTHS]
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules/schedules", "probe": probe, "shot": str(OUT / f"chromium-{width}-schedules.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-schedules.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])

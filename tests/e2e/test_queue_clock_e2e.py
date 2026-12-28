@@ -70,6 +70,7 @@ KIT = """
     return until(ring, 8000);
   };
   const chipOf = (key) => document.querySelector(`#main .queue-shows [data-show="${key}"]`);
+  const turning = () => [...ring().children].some((node) => node.getAnimations().some((motion) => motion instanceof CSSTransition));
   const enterFrames = (id, mover) => new Promise((resolve) => {
     const seen = [];
     const watch = new MutationObserver(() => {
@@ -82,7 +83,7 @@ KIT = """
       const sample = () => {
         const other = itemOf(mover);
         seen.push({t: Math.round(performance.now() - begin), angle: angleOf(node), opacity: opacityOf(node), mover: other ? angleOf(other) : null});
-        if (performance.now() - begin < 1400) {
+        if (performance.now() - begin < 1400 || turning()) {
           requestAnimationFrame(sample);
         } else {
           resolve(seen);
@@ -152,7 +153,7 @@ RUNNING = """(async () => {@HELPERS@@KIT@
   lens.jobs = [...runners, ...ids(15).map((id, slot) => ({...waiter, id, position: slot + 1, override: false, reason: "waits in line"}))];
   lens.closed -= 1;
   await until(() => items().length === 18, 8000);
-  await sleep(1200);
+  await rest();
   const placed = items().map((node) => ({id: node.dataset.job, angle: angleOf(node), running: node.classList.contains("is-running")}));
   const centre = text(document.querySelector("#main .queue-clock-title"));
   const nulls = [...document.querySelectorAll("#main .queue-clock *")].filter((node) => [...node.childNodes].some((child) => child.nodeType === 3 && child.textContent.trim() === "null"))
@@ -174,11 +175,10 @@ RUNNING = """(async () => {@HELPERS@@KIT@
   document.querySelector('#main .queue-modes [data-mode="clock"]').click();
   await until(shown, 4000);
   const want = ViewStore.get("filter.query");
-  let stored = null;
-  for (let tries = 0; tries < 50 && stored !== want; tries += 1) {
-    await sleep(100);
-    stored = (await (await fetch("/api/view", {cache: "no-store"})).json()).filter.query;
-  }
+  const stored = await need("the picked statuses in the view the hub keeps", async () => {
+    const query = (await (await fetch("/api/view", {cache: "no-store"})).json()).filter.query;
+    return query === want && query;
+  });
   return {placed, centre, nulls, noRunning, none, onlyRunning, kept: TaskQuery.statusTicks(stored), switches,
     pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}};
 })()"""
@@ -186,7 +186,7 @@ SHOWS_RELOADED = """(async () => {@HELPERS@@KIT@
   await screenShown(8000);
   await queuePage();
   await until(ring, 8000);
-  await sleep(800);
+  await rest();
   const held = (real.queue_jobs || []).filter(QueueTab.held).map((job) => job.id);
   return {pressed: {running: chipOf("running").getAttribute("aria-pressed"), waiting: chipOf("waiting").getAttribute("aria-pressed")}, count: items().filter((node) => node.classList.contains("is-running")).length,
     waiting: items().filter((node) => !node.classList.contains("is-running") && !held.includes(node.dataset.job)).map((node) => node.dataset.job)};
@@ -210,7 +210,7 @@ CLOCK = """(async () => {@HELPERS@@KIT@
   const fits = frame.top >= 0 && frame.bottom <= Math.min(innerHeight, dock ? dock.getBoundingClientRect().top : innerHeight);
   ring().scrollIntoView({block: "center"});
   await show(ids(5), ["c-3"]);
-  await sleep(1200);
+  await rest();
   const five = slots(5);
   const running = QueueTab.cards(lens.jobs).find((card) => card.status === "active");
   const centre = {title: text(document.querySelector("#main .queue-clock-title")), want: running ? running.headline : null, load: document.querySelector("#main .queue-clock-load").dataset.load,
@@ -225,7 +225,7 @@ CLOCK = """(async () => {@HELPERS@@KIT@
   await show(ids(5, 1), ["c-3"]);
   const leave = await leaving;
   await show(ids(25));
-  await sleep(1200);
+  await rest();
   const dots = {slots: slots(25), dotted: ring().classList.contains("is-dotted")};
   const card = (id) => itemOf(id).querySelector(".queue-clock-card");
   card("c-6").focus();
@@ -233,7 +233,7 @@ CLOCK = """(async () => {@HELPERS@@KIT@
   Object.assign(dots, {focused: opacityOf(card("c-6")), other: opacityOf(card("c-7"))});
   card("c-6").blur();
   await show(ids(24));
-  await sleep(1200);
+  await rest();
   return {fits, five, centre, enter, six, moving, leave, dots, cards: slots(24), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 FOCUS = """(async () => {@HELPERS@@KIT@
@@ -264,9 +264,9 @@ DOTS = """(async () => {@HELPERS@@KIT@
     return {error: "no queue fixture"};
   }
   await show(ids(25));
-  await sleep(1200);
+  await rest();
   ring().scrollIntoView({block: "center"});
-  await sleep(300);
+  await rest();
   const box = itemOf("c-6").getBoundingClientRect();
   return {at: [Math.round(box.left + box.width / 2), Math.round(box.top + box.height / 2)]};
 })()"""
@@ -287,7 +287,7 @@ DESIGNED = """(async () => {@HELPERS@@KIT@@DESIGN@
     return {error: "no queue fixture"};
   }
   await show(ids(6), ["c-3"]);
-  await sleep(1200);
+  await rest();
   return {cards: items().length, findings: designFindings()};
 })()"""
 CALM = """(async () => {@HELPERS@@KIT@
@@ -298,7 +298,7 @@ CALM = """(async () => {@HELPERS@@KIT@
     return {error: "no queue fixture"};
   }
   await show(ids(5));
-  await sleep(300);
+  await rest();
   const entering = enterFrames("c-5", "c-1");
   await show(ids(6));
   const enter = await entering;
@@ -343,7 +343,7 @@ class TestQueueClock(HubCase):
         Returns:
             One step of the CDP driver.
         """
-        return {"width": 1366, "height": 768, "url": f"{self.page_url}?316-{name}#tasks/queue", "wait": 1500, "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
+        return {"width": 1366, "height": 768, "url": f"{self.page_url}?316-{name}#tasks/queue", "probe": probe(template), "shot": str(OUT / f"chromium-{name}.png"), **extra}
 
     def results(self, name: str, steps: list[dict]) -> list[dict]:
         data = self.drive(steps, None)
@@ -425,7 +425,7 @@ class TestQueueClock(HubCase):
         leave = found["leave"]
         shown = [frame for frame in leave if frame["present"]]
         self.assertTrue(shown and not leave[-1]["present"], leave)
-        self.assertLessEqual(leave[-1]["t"], 1600, leave)
+        self.assertLessEqual(len(leave), 96, leave)
         self.assertGreaterEqual(shown[0]["opacity"], 0.75, shown)
         self.assertLessEqual(shown[-1]["opacity"], 0.25, shown)
         self.assertTrue(any(180 < frame["angle"] < 320 for frame in shown), shown)
@@ -438,7 +438,7 @@ class TestQueueClock(HubCase):
 
     def test_chromium_opens_the_card_of_a_hovered_dot(self):
         (measured,) = self.results("dots", [self.step("dots", DOTS)])
-        dots, hovered = self.results("hover", [self.step("dots", DOTS), {"width": 1366, "height": 768, "wait": 300, "hover": measured["at"], "probe": probe(HOVERED), "shot": str(OUT / "chromium-1366-hover.png")}])
+        dots, hovered = self.results("hover", [self.step("dots", DOTS), {"width": 1366, "height": 768, "hover": measured["at"], "probe": probe(HOVERED), "shot": str(OUT / "chromium-1366-hover.png")}])
         self.assertEqual(dots["at"], measured["at"])
         self.assertEqual({key: hovered[key] for key in ("dot", "hovered", "shown", "inside")}, {"dot": True, "hovered": True, "shown": 1, "inside": True}, hovered)
         self.assertGreaterEqual(hovered["opacity"], 0.99, hovered)

@@ -46,11 +46,12 @@ def held(queue: object) -> list[set[int]]:
         queue: what queue.json holds.
 
     Returns:
-        The cores of each running job.
+        The cores of each running job; one in the lane for short jobs holds
+        none and names the one it runs on under lane.
     """
     entries = queue.get("entries") if isinstance(queue, dict) else None
     active = [one for one in entries if isinstance(one, dict) and one.get("status") == "active"] if isinstance(entries, list) else []
-    return [{core for core in one["cores"] if isinstance(core, int)} for one in active if isinstance(one.get("cores"), list)]
+    return [{core for core in (*one["cores"], one.get("lane")) if isinstance(core, int)} for one in active if isinstance(one.get("cores"), list)]
 
 
 def read(proc: Path, jobs: list[set[int]]) -> tuple[dict[str, int], dict[str, str]]:

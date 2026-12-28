@@ -76,7 +76,7 @@ class TestFoldReasons(base.OrchestratorE2ECase):
         ref = f"review:{self.review}"
         views = (("tasks", "#stream/inbox", f'#main .inbox-list > li[data-ref="{ref}"]', False, False),
                  ("match", "#tasks/match", f'#main .match-card.front[data-card="{ref}"]', False, True))
-        return [{"width": width, "height": height, "url": f"{local}?{view}{width}{hash_}", "wait": 1500, "probe": self.probe(scope, opens, peeks), "shot": self.shot(f"chromium-{width}-fold-reasons-{view}")}
+        return [{"width": width, "height": height, "url": f"{local}?{view}{width}{hash_}", "probe": self.probe(scope, opens, peeks), "shot": self.shot(f"chromium-{width}-fold-reasons-{view}")}
                 for view, hash_, scope, opens, peeks in views for width, height in WIDTHS]
 
     def test_chromium_a_binary_file_shows_the_info_mark_and_a_signed_file_the_receipt_that_opens_its_audit_rows(self):

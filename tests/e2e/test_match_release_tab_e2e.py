@@ -19,7 +19,7 @@ TAB = """(async () => {@HELPERS@@CARD@@STEPS@
   if (!(await until(card, 8000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await sleep(300);
+  await rest();
   if (!(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -30,13 +30,13 @@ TAB = """(async () => {@HELPERS@@CARD@@STEPS@
   found.forward = [];
   for (let step = 0; step < 4; step += 1) {
     press("Tab");
-    await sleep(150);
+    await rest();
     found.forward.push(focused());
   }
   found.back = [];
   for (let step = 0; step < 2; step += 1) {
     press("Tab", true);
-    await sleep(150);
+    await rest();
     found.back.push(focused());
   }
   found.released = window.e2eSubmits.length;
@@ -44,7 +44,7 @@ TAB = """(async () => {@HELPERS@@CARD@@STEPS@
   found.pressedBefore = all("#main .match-accept-risk").map((node) => node.getAttribute("aria-pressed"));
   const target = focused()[0];
   press(" ");
-  await sleep(300);
+  await rest();
   found.pressedAfter = all("#main .match-decision .match-accept-risk").map((node) => [node.closest(".match-decision").dataset.card, node.getAttribute("aria-pressed")]);
   found.target = target;
   found.submitsAfter = window.e2eSubmits.length;
@@ -65,7 +65,7 @@ class TestMatchReleaseTab(released.ReleaseDeck):
             self.reds.append(result["structuredContent"]["id"])
 
     def test_chromium_tab_walks_the_rows_that_need_a_manual_release_wraps_releases_nothing_and_space_runs_the_main_action(self):
-        step = {"width": 1920, "height": 1080, "url": f"{self.base}?release-tab#tasks/match", "wait": 1500, "shot": str(released.OUT / "chromium-release-tab.png"),
+        step = {"width": 1920, "height": 1080, "url": f"{self.base}?release-tab#tasks/match", "shot": str(released.OUT / "chromium-release-tab.png"),
                 "probe": released.probe(TAB, commit=f"review:{self.commit}")}
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive([step], self.authenticator(), init=released.INIT)

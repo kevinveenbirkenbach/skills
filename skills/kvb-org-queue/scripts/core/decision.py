@@ -3,9 +3,10 @@ from __future__ import annotations
 import contextlib
 import json
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 
 from kvbq_common import (
+    BACKFILLED,
     BLOCKED,
     BOOKED_RAM,
     DEBOUNCE_SECONDS,
@@ -16,6 +17,7 @@ from kvbq_common import (
     TARGET,
     WSJF,
     aimd,
+    corespan,
     history,
     hubrows,
     ladders,
@@ -24,17 +26,20 @@ from kvbq_common import (
     nofollow,
     pausing,
     priorities,
+    shortlane,
     strategies,
     watch,
 )
 from kvbq_grant import judge, opened, unpolled
 from kvbq_heat import Heat
+from kvbq_lane import in_lane, lane_of, lane_share, small_ids
 from kvbq_load import need_of
 from kvbq_order import (
     after_waits,
     agent_ranks,
     barred,
     grant_order,
+    parked_waits,
     profiled,
     promoted,
     register_ranks,
@@ -147,7 +152,12 @@ def evaluate(entries: list[dict], view: Pass, *,
       The order is grant_order(), the drain head promoted(), then barred():
       while an entry with a BARRIER waits, every entry after it waits with
       `held by barrier <id>`, light ones too (requirement 265).
+      An entry all of this leaves waiting, whose command is measured as
+      short, starts through the lane of view.lane (through()) while the
+      line of its worktree, a waiting hotfix, a barrier and the limits of
+      the host let it (requirement 454).
     """
+    shortlane.emptied(view.lane)
     modes = profiled(entries, view.rules or [], priorities.by_name({}) if view.profiles is None else view.profiles)
     paused = view.paused
     halted = {e["id"]: why for e in entries if e["status"] == "waiting" and paused and (why := paused(e))}
@@ -189,6 +199,9 @@ class Poll:
         pause: pausing.record() of the store, None while the queue runs;
             every waiting entry pausing.passes() does not let through waits
             with pausing.reason() (requirement 322).
+        since: shortlane.SINCE of the store, None without one.
+        lanes: filled by decide() with {entry id: the trace step} of each
+            entry it lets into the lane for short jobs.
     """
 
     free_gb: float
@@ -204,6 +217,8 @@ class Poll:
     hot: Heat | tuple[float, int, int] | None = None
     pause: dict | None = None
     step: str | None = None
+    since: float | None = None
+    lanes: dict[str, str] = field(default_factory=dict)
 
 
 def footprints_of(cfg: dict, entries: list[dict], poll: Poll) -> dict[str, dict[str, float]]:
@@ -262,21 +277,45 @@ def decide(cfg: dict, entries: list[dict], poll: Poll, *,
         rule (register_scores()), its BOOKED_RAM footprint, and a waiting
         one its disk override as need_gb
         (disk_need()), under slot_caps() and priority_rules (rules_of()),
-        those led by their wait.
+        with the lane for short jobs once one waits (lane_of()), those led
+        by their wait.
     """
     footprints = footprints_of(cfg, entries, poll)
     load = booked(entries, footprints) if poll.load is None else poll.load
     steps = {} if trace is None else trace
     with remembered():
-        waits = after_waits(entries, rules_of(cfg), profile_knobs(cfg))
+        waits = after_waits(entries, rules_of(cfg), profile_knobs(cfg)) | parked_waits(entries)
         scores = register_scores() if order_rule(cfg) == WSJF else {}
         signatures, kinds = poll.signatures, poll.kinds
         timed = [{**e, MINUTES: history.learned_value(signatures, e["kind"], aliases_of(e), "minutes"), "need_gb": disk_need(e, kinds),
                   WSJF: scores.get(e["task"]), BOOKED_RAM: footprints[e["id"]]["ram"]}
                  for e in entries if e["id"] not in waits]
-        verdicts, drain, order = evaluate(timed, pass_of(cfg, poll, footprints, load), trace=steps)
+        view, small = pass_of(cfg, poll, footprints, load), small_ids(timed, (signatures, kinds), poll.now)
+        lane = lane_of(cfg, timed, small, kept_waiting(timed, view, small), poll) if small else None
+        verdicts, drain, order = evaluate(timed, replace(view, lane=lane), trace=steps)
     steps.update({entry_id: [reason] for entry_id, reason in waits.items()})
     return verdicts | waits, drain, order
+
+
+def kept_waiting(entries: list[dict], view: Pass, small: frozenset[str]) -> str | None:
+    """Args:
+        entries: the entries evaluate() decides.
+        view: the pass without a lane.
+        small: small_ids() of the entries.
+
+    Returns:
+        The first waiting entry that is not short and would start in this
+        pass were the jobs in the lane gone, with their lane_share(), slots
+        and disk; None without one. One that lacks only cores counts not:
+        a job in the lane holds none.
+    """
+    running = in_lane(entries)
+    gone, share = {e["id"] for e in running}, lane_share()
+    load = {resource: max(0.0, view.load[resource] - len(gone) * share[resource]) for resource in view.load}
+    left = [e for e in entries if e["id"] not in gone]
+    skipped = small | {e["id"] for e in left if corespan.floored(e)}
+    verdicts = evaluate(left, replace(view, load=load))[0]
+    return next((entry_id for entry_id, reason in verdicts.items() if reason is None and entry_id not in skipped), None)
 
 
 def pause_gate(cfg: dict, pause: dict | None) -> Callable[[dict], str | None] | None:
@@ -308,7 +347,7 @@ def aimed(cfg: dict, load: dict[str, float], pressure: dict[str, float | None], 
         which wait() keeps (keep_target()) only with a pass that raised
         nothing, under the store lock, so polls never interleave.
     """
-    return aimd.stepped(watch.read_json(TARGET), band(cfg), load, pressure, psi_calm(cfg), now, POLL_SECONDS)
+    return aimd.stepped(watch.read_json(TARGET), band(cfg), load, pressure, aimd.Pace(psi_calm(cfg), now, POLL_SECONDS))
 
 
 def keep_target(state: dict) -> None:
@@ -343,7 +382,7 @@ def labelled(verdicts: dict[str, str | None], fired: list[str]) -> dict[str, str
     shown: dict[str, str | None] = {}
     for entry_id, reason in verdicts.items():
         if reason is None:
-            shown[entry_id] = "backfilled" if any(shown.values()) else None
+            shown[entry_id] = BACKFILLED if any(shown.values()) else None
         else:
             shown[entry_id] = f"escalated {fired[-1]}: {reason}" if fired and not shown else reason
     return shown

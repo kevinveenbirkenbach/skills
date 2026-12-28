@@ -47,32 +47,32 @@ STRIP = """(async () => {@HELPERS@@CARD@
   const target = "@COMMAND@";
   document.querySelector(`#main .match-deck-dot[data-card="${target}"]`).click();
   await until(() => card() && card().dataset.card === target, 4000);
-  await sleep(700);
+  await rest();
   const jumped = look();
   document.querySelector("#main .match-actions .match-later").click();
   await until(() => card() && card().dataset.card !== target, 4000);
-  await sleep(1100);
+  await rest();
   const skipped = look();
   await pick(target);
-  await sleep(400);
+  await rest();
   const pages = await seeFiles();
-  await sleep(700);
+  await rest();
   const moving = {...look(), pages, marks: fileMarks(card()).map((mark) => mark.dataset.seen), files: all(".match-file", card()).map((file) => [file.dataset.path, file.dataset.state || "", Boolean(file.querySelector(":scope > summary .file-seen"))])};
   const buttons = all("#main .match-actions .match-accept").map((button) => ({disabled: button.disabled, tip: button.dataset.tip || "", seen: button.dataset.seen || ""}));
   document.querySelector("#main .match-actions .match-accept").click();
   await until(() => all('#main .match-deck-side[data-side="done"] .match-deck-token').length === 1, 4000);
-  await sleep(700);
+  await rest();
   const accepted = {...look(), toasts: all("#toasts .toast").map(text), buttons};
   const front = card() ? card().dataset.card : "";
   const later = document.querySelector("#main .match-actions .match-later, #main .match-actions .match-skip");
   if (later && !later.disabled) {
     later.click();
     await until(() => card() && card().dataset.card !== front, 4000);
-    await sleep(1100);
+    await rest();
   }
   const behind = look();
   await pick("@COMMIT@");
-  await sleep(400);
+  await rest();
   document.querySelector("#main .match-actions .match-reject").click();
   const sheet = () => document.getElementById("sheet");
   const field = await until(() => sheet().querySelector("textarea.match-feedback"), 3000);
@@ -82,7 +82,7 @@ STRIP = """(async () => {@HELPERS@@CARD@
     field.dispatchEvent(new Event("input", {bubbles: true}));
     sheet().querySelector(".match-feedback-reject").click();
     await until(() => all('#main .match-deck-side[data-side="done"] .match-deck-token').length === 2, 4000);
-    await sleep(700);
+    await rest();
     rejected = look();
   }
   return {before, jumped, skipped, moving, accepted, behind, front, rejected};
@@ -111,7 +111,7 @@ class TestMatchDots(HubCase):
         OUT.mkdir(parents=True, exist_ok=True)
         widths = ((1366, 900), (390, 844))
         command = "operator:operator/issue"
-        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-strip#tasks/match", "wait": 1500, "probe": probe(COMMAND=command, COMMIT=f"review:{self.commit}"), "shot": str(OUT / f"chromium-{width}-strip.png")} for width, height in widths]
+        steps = [{"width": width, "height": height, "url": f"{self.base}?{width}-strip#tasks/match", "probe": probe(COMMAND=command, COMMIT=f"review:{self.commit}"), "shot": str(OUT / f"chromium-{width}-strip.png")} for width, height in widths]
         data = self.drive(steps, None)
         (OUT / "chromium-strip.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

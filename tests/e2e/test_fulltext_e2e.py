@@ -26,6 +26,7 @@ PROBE = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   target.scrollIntoView({block: "center"});
+  await rest();
   let copied = "";
   navigator.clipboard.writeText = async (value) => {
     copied = value;
@@ -43,10 +44,12 @@ PROBE = """(async () => {@HELPERS@
   const buttons = tip().querySelectorAll("button").length;
   getSelection().removeAllRanges();
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "c", ctrlKey: true, bubbles: true, cancelable: true}));
-  await sleep(100);
-  const icon = text(tip().querySelector(".fulltext-copy"));
+  const icon = await need("the tick of the copied text", () => {
+    const mark = text(tip().querySelector(".fulltext-copy"));
+    return mark === "✓" && mark;
+  });
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(100);
+  await rest();
   const look = getComputedStyle(body);
   return {early, full: body.textContent, copied, icon, events, buttons, closed: !shown(), mono: look.fontFamily.toLowerCase().includes("mono"),
     inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1, width: box.width / innerWidth, title: target.getAttribute("title")};
@@ -68,11 +71,8 @@ TOUCH = """(async () => {@HELPERS@
   if (!target) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  const scrolled = {at: Date.now(), mark: () => {
-    scrolled.at = Date.now();
-  }};
-  window.addEventListener("scroll", scrolled.mark, {capture: true, passive: true});
   target.scrollIntoView({block: "center"});
+  await rest();
   let copied = "";
   navigator.clipboard.writeText = async (value) => {
     copied = value;
@@ -84,8 +84,6 @@ TOUCH = """(async () => {@HELPERS@
     const box = tip().getBoundingClientRect();
     return {hit: document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2), inside: box.left >= 0 && box.top >= 0 && box.right <= innerWidth + 1 && box.bottom <= innerHeight + 1};
   };
-  await until(() => Date.now() - scrolled.at > 250, 3000);
-  window.removeEventListener("scroll", scrolled.mark, {capture: true});
   target.dispatchEvent(new PointerEvent("pointerover", {bubbles: true, pointerType: "mouse"}));
   if (!(await until(shown, 2000))) {
     const edge = target.getBoundingClientRect();
@@ -104,10 +102,9 @@ TOUCH = """(async () => {@HELPERS@
     visible: text(body).includes("Ctrl+C")};
   getSelection().removeAllRanges();
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "c", ctrlKey: true, bubbles: true, cancelable: true}));
-  await sleep(100);
-  tall.copied = copied;
+  tall.copied = await need("the text Ctrl+C copies", () => copied);
   document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "Escape", bubbles: true}));
-  await sleep(100);
+  await rest();
   copied = "";
   touch(target, "pointerdown");
   if (!(await until(shown, 2000))) {
@@ -115,14 +112,14 @@ TOUCH = """(async () => {@HELPERS@
   }
   touch(target, "pointerup");
   touch(target, "pointerout", {relatedTarget: null});
-  await sleep(400);
+  await rest();
   const spot = middle();
   const press = {stays: shown(), tappable: tip().classList.contains("fulltext-touch"), events: getComputedStyle(tip()).pointerEvents, hit: tip().contains(spot.hit)};
   const tapped = press.hit ? spot.hit : body;
   touch(tapped, "pointerdown");
   touch(tapped, "pointerup");
   tapped.click();
-  await sleep(100);
+  await need("the tick of the tapped text", () => copied && text(tip().querySelector(".fulltext-copy")) === "✓");
   Object.assign(press, {copied, icon: text(tip().querySelector(".fulltext-copy")), open: shown()});
   touch(document.body, "pointerdown");
   press.away = !shown();
@@ -141,7 +138,7 @@ class FullTextCase(HubCase):
         local = f"http://localhost:{self.port}/"
         found = []
         for width, height in WIDTHS:
-            steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/match", "wait": 1500,
+            steps = [{"width": width, "height": height, "url": f"{local}?{width}#tasks/match",
                       "probe": probe.replace("@HELPERS@", base.HELPERS).replace("@SELECTOR@", json.dumps(f"#main .match-card.front {self.selector}")),
                       "shot": str(OUT / f"chromium-{width}-{self.name}.png")}]
             data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
@@ -198,7 +195,7 @@ class TestTouchTallAndSpokenTooltip(FullTextCase):
         """
         OUT.mkdir(parents=True, exist_ok=True)
         width, height = TALL
-        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match", "wait": 1500,
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#tasks/match",
                   "probe": TOUCH.replace("@HELPERS@", base.HELPERS).replace("@SELECTOR@", json.dumps(f"#main .match-card.front {self.selector}")),
                   "shot": str(OUT / f"chromium-{width}x{height}-{self.name}.png")}]
         data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))

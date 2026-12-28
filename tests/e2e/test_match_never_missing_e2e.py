@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import dataclasses
+import hashlib
 import json
 import shutil
 import sys
@@ -13,6 +14,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import match_deck_kit as deck_kit
 from hub_case import HubCase, mcp_proxy
 from hub_support import OPTIONS
 from kvb_orchestrator import callers
@@ -21,6 +23,7 @@ CHROMIUM = "chromium"
 OUT = base.OUT / "hotfix-385-shots"
 TASK = "operator/ship"
 ROW = f"operator:{TASK}"
+MARK = hashlib.sha256(b"never-missing").hexdigest()
 STORES = """() => {
   const now = Date.now();
   const key = ([id, hash, added]) => `${id}@${hash}@${added ?? ""}`;
@@ -45,7 +48,7 @@ UNHIDE = """(async () => {@HELPERS@@DECK@
   }
   eye().querySelector(".hidden-eye-reset").click();
   await until(() => eye().dataset.state === "shown", 5000);
-  await sleep(400);
+  await rest();
   return seen();
 })()"""
 DOWN = """() => {
@@ -54,7 +57,7 @@ DOWN = """() => {
 }"""
 FRESH = """(async () => {@HELPERS@
   const notice = await until(() => document.querySelector("#main .match-stack .empty h2"), 10000);
-  await sleep(2500);
+  await dwell(2500, "the next read of the cards, 2 s later, must leave the words as they are");
   return {title: text(document.querySelector("#main .match-stack .empty h2")), head: text(document.querySelector(".match-unreachable")), stack: text(document.querySelector("#main .match-stack")), shown: Boolean(notice)};
 })()"""
 LATER = """(async () => {@HELPERS@
@@ -64,14 +67,32 @@ LATER = """(async () => {@HELPERS@
   const head = await until(() => text(document.querySelector(".match-unreachable")), 25000);
   return {before, head, after: front(), empty: Boolean(document.querySelector("#main .match-stack .empty"))};
 })()"""
-BADGE = """(async () => {@HELPERS@
+READS = """() => {
+  const real = window.fetch.bind(window);
+  const later = window.setTimeout.bind(window);
+  Object.assign(window, {e2eReads: 0, e2ePlans: []});
+  window.fetch = async (input, options) => {
+    const answer = await real(input, options);
+    window.e2eReads += String(input && input.url ? input.url : input) === "/api/match" ? 1 : 0;
+    return answer;
+  };
+  window.setTimeout = (task, ms, ...given) => {
+    if (typeof task === "function" && task.name === "fetchMatch") {
+      window.e2ePlans.push(ms);
+    }
+    return later(task, ms, ...given);
+  };
+}"""
+BADGE = """(async () => {@HELPERS@@ASK@
   const badge = () => document.querySelector(".badge-pill a.badge:not(.badge-running)");
   const count = () => (badge() && !badge().hidden ? Number(text(badge())) : 0);
   await until(() => document.getElementById("tabs"), 8000);
-  await sleep(1500);
+  await rest();
   const before = count();
+  await askOpened("@MARK@");
+  const read = window.e2eReads;
   const raised = await until(() => count() > before, 30000);
-  return {before, after: count(), at: raised ? Date.now() : null, hash: window.location.hash};
+  return {before, after: count(), reads: raised ? window.e2eReads - read : null, plans: window.e2ePlans, hash: window.location.hash};
 })()"""
 DIFF = """(async () => {@HELPERS@
   const listed = (await (await fetch("/api/match", {cache: "no-store"})).json()).cards;
@@ -81,7 +102,7 @@ DIFF = """(async () => {@HELPERS@
     document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "s", bubbles: true, cancelable: true}));
   }
   const card = await until(() => front("review"), 10000);
-  await sleep(500);
+  await rest();
   const shown = (performance.getEntriesByType("resource").map((entry) => new URL(entry.name).pathname + new URL(entry.name).search)).filter((path) => path.startsWith("/api/match/diff"));
   return {texts: listed.flatMap((one) => (one.files || []).filter((file) => "patch" in file || "content" in file)).length, loadsBefore: loads.filter((path) => path.startsWith("/api/match/diff")).length,
     diffs: shown, front: card ? card.dataset.card : null, body: card ? text(card).slice(0, 2000) : ""};
@@ -103,7 +124,7 @@ SIGN = """(async () => {@HELPERS@
 
 
 def step(port: int, query: str, probe: str, shot: str, hash_part: str) -> dict:
-    return {"width": 1366, "height": 768, "url": f"http://localhost:{port}/?{query}#{hash_part}", "wait": 1500, "probe": probe.replace("@HELPERS@", base.HELPERS).replace("@DECK@", DECK), "shot": str(OUT / f"chromium-1366-{shot}.png")}
+    return {"width": 1366, "height": 768, "url": f"http://localhost:{port}/?{query}#{hash_part}", "probe": probe.replace("@HELPERS@", base.HELPERS).replace("@DECK@", DECK).replace("@ASK@", deck_kit.ASK_OPENED).replace("@MARK@", MARK), "shot": str(OUT / f"chromium-1366-{shot}.png")}
 
 
 @unittest.skipUnless(shutil.which(CHROMIUM), "no Chromium")
@@ -137,7 +158,6 @@ class TestMatchNeverMissing(HubCase):
         gone = self.listed()[ROW]
         self.row(False)
         self.assertNotIn(ROW, self.listed())
-        time.sleep(0.05)
         self.row(True)
         cards = self.listed()
         self.assertNotEqual(cards[ROW]["created_ts"], gone["created_ts"])
@@ -165,23 +185,20 @@ class TestMatchNeverMissing(HubCase):
 
     def test_chromium_raises_the_tasks_badge_within_two_refresh_intervals_while_another_page_is_open(self):
         self.decision("First?")
-        added: list[float] = []
 
-        def later() -> None:
-            time.sleep(12)
-            added.append(time.time())
+        def arrive() -> None:
             self.decision("Arrives while the stream is open?")
 
-        adding = threading.Thread(target=later, daemon=True)
-        adding.start()
-        data = self.drive([step(self.port, "385-badge", BADGE, "badge-off-screen", "stream")], None)
-        adding.join(20)
+        with deck_kit.on_opened_ask(self.httpd.hub, MARK, arrive):
+            data = self.drive([step(self.port, "385-badge", BADGE, "badge-off-screen", "stream")], None, init=READS)
         (OUT / "chromium-badge.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         [found] = data["results"]
         refresh = self.httpd.hub.settings.get()["match"]["refresh"]
         self.assertEqual(found["hash"], "#stream", found)
         self.assertEqual(found["after"], found["before"] + 1, found)
-        self.assertLessEqual(found["at"] / 1000 - added[0], 2 * refresh + 0.5, found)
+        self.assertLessEqual(found["reads"], 2, found)
+        self.assertTrue(found["plans"], found)
+        self.assertLessEqual(max(found["plans"]), 1000 * refresh, found)
 
     def test_chromium_signs_every_waiting_binding_after_a_hub_restart_with_one_sign_all_and_the_held_calls_go_through(self):
         signer = self.pin()

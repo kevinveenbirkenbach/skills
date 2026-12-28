@@ -25,6 +25,7 @@ from kvb_orchestrator import hostpair
 from test_hub_account_services import CONFIRM_PROBE
 
 client = importlib.import_module("connections")
+jobchecks = importlib.import_module("jobchecks")
 linking = importlib.import_module("linking")
 
 TEMPLATES = HUB / "templates"
@@ -194,7 +195,7 @@ class TestPopupNextStep(TestCase):
         self.assertNotIn(ended["reason"], signin)
 
     def test_a_change_the_host_client_refuses_is_not_blamed_on_the_passkey_that_signed(self):
-        item = {"kind": "connect", "service": "github", "method": "token", "url": client.GITHUB_URL, "credential": "signed", "nonce": "n" * 43}
+        item = {"kind": "connect", "service": "github", "method": "token", "url": jobchecks.GITHUB_URL, "credential": "signed", "nonce": "n" * 43}
         refused = client.refusal({"service": "github", "method": "token", "secret": "s" * 40, "digest": "another", "item": item}, None, 0)
         self.assertIn("passkey", refused)
         reasons = [refused, client.REFUSED, "not signed: no passkey answered"]

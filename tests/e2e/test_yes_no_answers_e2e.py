@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -14,7 +15,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
-from kvb_orchestrator.jobs import UNRUNNABLE
+from kvb_orchestrator.jobs import UNRUNNABLE, minutes_since
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-030-shots")))
 ROWS = ["operator/free", "operator/loose", "operator/pick", "operator/runs", "operator/waits"]
@@ -84,25 +85,33 @@ class TestYesNoAnswers(HubCase):
         register |= {"operator/loose": {**row, "workdir": "relative/dir"}, "operator/pick": {**row, "title": "Merge the hub now?", "check": "decision", "options": yes_no}}
         self.write_council({"rasci.json": register})
         now = time.time()
+        self.queued = now - 600
         job = {"command": "true", "directory": str(work), "sha256": "0" * 64, "proof": None, "output": "", "finished": None, "dismissed": False, "code": None}
         self.httpd.hub.jobs.add({**job, "task": "operator/runs", "status": "running", "created_ts": now - 1800, "started": now - 1800})
-        self.httpd.hub.jobs.add({**job, "task": "operator/waits", "status": "queued", "created_ts": now - 600, "started": None})
+        self.httpd.hub.jobs.add({**job, "task": "operator/waits", "status": "queued", "created_ts": self.queued, "started": None})
         self.page_url = f"http://localhost:{self.port}/"
+
+    def reasons(self) -> dict[str, str]:
+        """Returns:
+            A pattern of the reason per blocked row; the queued one names any minute that may have been reached by now.
+        """
+        waited = "|".join(str(minutes) for minutes in range(10, minutes_since(self.queued, time.time()) + 1))
+        return {"operator/loose": re.escape(UNRUNNABLE), "operator/runs": "The hub runner runs it for ", "operator/waits": f"Queued in the hub runner for ({waited}) min; the runner claims it"}
 
     def test_chromium_shows_every_open_row_in_match_the_stream_and_tasks_greying_the_blocked_ones_at_three_widths(self):
         steps = []
         for width, height in base.WIDTHS:
             shot = OUT / f"chromium-{width}"
             steps += [
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}#tasks/match", "wait": 1500, "probe": probe(MATCH), "shot": f"{shot}-match.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-stream#stream", "wait": 1500, "probe": probe(STREAM), "shot": f"{shot}-stream.png"},
-                {"width": width, "height": height, "url": f"{self.page_url}?{width}-tasks#tasks/list", "wait": 1500, "probe": probe(TASKS), "shot": f"{shot}-tasks.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}#tasks/match", "probe": probe(MATCH), "shot": f"{shot}-match.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-stream#stream", "probe": probe(STREAM), "shot": f"{shot}-stream.png"},
+                {"width": width, "height": height, "url": f"{self.page_url}?{width}-tasks#tasks/list", "probe": probe(TASKS), "shot": f"{shot}-tasks.png"},
             ]
         data = self.drive(steps, None)
         (OUT / "chromium-yes-no.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         results = iter(data["results"])
-        blocked = {"operator/loose": UNRUNNABLE, "operator/runs": "The hub runner runs it for ", "operator/waits": "Queued in the hub runner for 10 min; the runner claims it"}
+        blocked = self.reasons()
         for width, _ in base.WIDTHS:
             match, stream, tasks = next(results), next(results), next(results)
             with self.subTest(width=width):
@@ -110,7 +119,7 @@ class TestYesNoAnswers(HubCase):
                 self.assertEqual(sorted([match["front"], *match["peeks"]]), sorted(f"operator:{task}" for task in ROWS))
                 self.assertEqual(sorted(match["blocked"]), sorted(f"operator:{task}" for task in blocked))
                 for task, reason in blocked.items():
-                    self.assertIn(reason, match["blocked"][f"operator:{task}"])
+                    self.assertRegex(match["blocked"][f"operator:{task}"], reason)
                 if match["front"] == "operator:operator/pick":
                     self.assertEqual(match["forms"], 0)
                     self.assertEqual(match["accept"][0], False)
@@ -120,7 +129,7 @@ class TestYesNoAnswers(HubCase):
                 self.assertEqual(stream["refs"], sorted(f"operator:{task}" for task in ROWS))
                 self.assertEqual(sorted(stream["blocked"]), sorted(f"operator:{task}" for task in blocked))
                 for task, reason in blocked.items():
-                    self.assertIn(reason, stream["blocked"][f"operator:{task}"])
+                    self.assertRegex(stream["blocked"][f"operator:{task}"], reason)
                 self.assertEqual(stream["pickForms"], 0)
                 self.assertEqual(stream["pickButtons"][:2], [["Yes", False], ["No", False]])
                 self.assertIn(["Run", True], stream["runsButtons"])

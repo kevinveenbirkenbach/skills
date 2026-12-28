@@ -57,15 +57,13 @@ APPROVE = """(async () => {@HELPERS@
   }
   const after = approve.disabled;
   approve.click();
-  let enrolled = null;
-  const end = Date.now() + 20000;
-  while (!enrolled && Date.now() < end) {
-    await sleep(500);
+  const enrolled = await e2eWaits.until(async () => {
     if (probe.polls.length) {
       await probe.polls[probe.polls.length - 1]();
     }
-    enrolled = await until(() => document.querySelector('#popup .agent-logins [data-state="enrolled"]'), 400);
-  }
+    await rest();
+    return document.querySelector('#popup .agent-logins [data-state="enrolled"]');
+  }, 20000);
   const roles = enrolled ? all("[data-role]", enrolled).map((node) => node.dataset.role) : [];
   return {shown, before, after, opened: probe.opened, enrolled: Boolean(enrolled), roles};
 })()"""
@@ -96,6 +94,7 @@ class TestAgentEnrolment(base.OrchestratorE2ECase):
         self.worker = threading.Thread(target=self.enrol, daemon=True)
         self.worker.start()
         self.addCleanup(self.worker.join, 30)
+        self.settle(lambda: bool(self.httpd.hub.enrol_desk.live()))
         self.beside(self.issuer_tab)
 
     def enrol(self) -> None:
@@ -110,8 +109,8 @@ class TestAgentEnrolment(base.OrchestratorE2ECase):
 
     def test_chromium_approves_a_pending_agent_with_the_passkey_and_revokes_it(self):
         steps = [
-            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "wait": 1500, "probe": APPROVE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-enrolled.png")},
-            {"width": 1366, "height": 768, "wait": 100, "probe": REVOKE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-revoked.png")},
+            {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/#home", "probe": APPROVE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-enrolled.png")},
+            {"width": 1366, "height": 768, "probe": REVOKE.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-agent-revoked.png")},
         ]
         data = self.drive(steps, self.authenticator())
         (OUT / "chromium-agent-enrolment.json").write_text(json.dumps(data, indent=1), encoding="utf-8")

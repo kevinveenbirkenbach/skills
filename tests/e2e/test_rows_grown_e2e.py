@@ -23,13 +23,10 @@ KIT = """
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
   await rowView("@VIEW@");
-  await sleep(500);
+  await rest();
   const find = () => all("#main [data-row]").find((node) => node.matches("li.k-decision"));
   await wholeEntry(await untilPaged(find, 12000));
-  for (let [had, same] = [0, 0]; same < 4; await sleep(300)) {
-    const {height} = find().getBoundingClientRect();
-    [had, same] = [height, height === had ? same + 1 : 0];
-  }
+  await rest();
   const top = (node) => Math.round(node.getBoundingClientRect().top);
   const page = () => text(document.querySelector("#main .rows-foot .leaf-pager-at"));
   const spare = () => find().closest(".rows-list").getBoundingClientRect().bottom - find().getBoundingClientRect().bottom;
@@ -39,7 +36,7 @@ HOVERED = """(async () => {@HELPERS@@ROWS@@KIT@
   for (let left = 3; left > 0; left -= 1) {
     Object.assign(rowsBox().style, {flex: "none", height: `${rowsBox().getBoundingClientRect().height - spare() + @SPARE@}px`});
     await until(settled, 8000);
-    await sleep(500);
+    await rest();
   }
   const option = () => all(".option", find()).find((node) => text(node).includes("Drop it"));
   const spot = option().getBoundingClientRect();
@@ -47,7 +44,8 @@ HOVERED = """(async () => {@HELPERS@@ROWS@@KIT@
   const state = () => ({page: page(), top: top(find()), under: under(), inside: find().getBoundingClientRect().bottom <= find().closest(".rows-list").getBoundingClientRect().bottom + 1});
   const [before, high, left] = [state(), find().scrollHeight, spare()];
   option().dispatchEvent(new MouseEvent("mouseenter"));
-  await sleep(1500);
+  await need("the entry that scrolls in itself under the preview", () => find().hasAttribute("data-tall"));
+  await rest();
   const [preview, send] = [find().querySelector(".choice-preview"), all("button", find()).find((node) => name(node) === "Send")].map((node) => node.getBoundingClientRect());
   return {before, after: state(), apart: preview.left >= send.right || preview.top >= send.bottom, left, grew: find().scrollHeight - high, tall: find().hasAttribute("data-tall")};
 })()"""
@@ -62,7 +60,8 @@ ABOVE = """(async () => {@HELPERS@@ROWS@@KIT@
   const more = document.createElement("div");
   more.style.height = "90px";
   find().append(more);
-  await sleep(600);
+  await need("the grown entry that scrolls in itself", () => find().hasAttribute("data-tall"));
+  await rest();
   return {moved: top(below()) - before, tall: find().hasAttribute("data-tall"), grew: find().getBoundingClientRect().height - high};
 })()"""
 
@@ -74,13 +73,12 @@ class TestRowsGrown(base.OrchestratorE2ECase):
         made = self.tool("decision_request", {"question": "Keep the lane?", "options": OPTIONS, "agent": "Skills session", "recommended": ""})
         self.assertFalse(made["isError"], made)
         now = time.time()
-        time.sleep(1.2)
-        late = [{"ts": now + 0.05 * at, "from": rows.AGENTS[at % len(rows.AGENTS)], "to": [], "text": f"newer {at}", "class": "newsletter", "v": 2} for at in range(10)]
+        late = [{"ts": now + 0.001 * at, "from": rows.AGENTS[at % len(rows.AGENTS)], "to": [], "text": f"newer {at}", "class": "newsletter", "v": 2} for at in range(10)]
         self.write_council({"news.jsonl": self.jsonl([*rows.radio_rows(80, now - 30, 30), *late])})
 
     def driven(self, probe: str, view: str) -> dict:
         script = probe.replace("@HELPERS@", base.HELPERS).replace("@ROWS@", rows.ROWS_JS).replace("@KIT@", KIT).replace("@VIEW@", view).replace("@SPARE@", str(SPARE))
-        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?grown{view}#stream", "wait": 1500, "probe": script, "shot": self.shot(f"1920-rows-grown-{view}")}], None)
+        data = self.drive([{"width": 1920, "height": 1080, "url": f"http://localhost:{self.port}/?grown{view}#stream", "probe": script, "shot": self.shot(f"1920-rows-grown-{view}")}], None)
         self.assertEqual(data["errors"], [], data)
         (found,) = data["results"]
         self.assertNotIn("error", found, found)

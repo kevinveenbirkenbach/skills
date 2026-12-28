@@ -71,7 +71,7 @@ class TestQueueCardRows(HubCase):
     def test_every_mini_card_lines_up_its_parts_and_the_sheet_shows_ring_and_times(self):
         probe = PROBE.replace("@HELPERS@", base.HELPERS)
         widths = ((1366, 768), (390, 844))
-        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "wait": 1500, "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-card-rows.png")}
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}#rules", "probe": probe, "shot": str(OUT / f"chromium-{width}-queue-card-rows.png")}
                  for width, height in widths]
         for (width, _), found in zip(widths, self.drive(steps, None)["results"], strict=True):
             with self.subTest(width=width):
