@@ -84,7 +84,7 @@ class TestManagedHooks(unittest.TestCase):
         self.assertEqual(done.returncode, code, done.stderr)
         return done
 
-    def render(self, *stage: str, code: int = 0) -> subprocess.CompletedProcess:
+    def render(self, code: int, *stage: str) -> subprocess.CompletedProcess:
         return self.run_command(code, ["/usr/bin/bash", str(RENDER), str(self.out), *stage])
 
     def user_files(self) -> None:
@@ -101,7 +101,7 @@ class TestManagedHooks(unittest.TestCase):
         return self.run_command(code, ["/usr/bin/bash", str(self.out / "install-managed-settings.sh")], **more), log
 
     def test_the_render_keeps_the_installed_settings_and_holds_exactly_the_must_have_hooks(self):
-        done = self.render()
+        done = self.render(0)
         rendered = self.out / "managed-settings.json"
         data = json.loads(rendered.read_text(encoding="utf-8"))
         self.assertEqual({key: value for key, value in data.items() if key != "hooks"}, STAGE_1B)
@@ -113,25 +113,25 @@ class TestManagedHooks(unittest.TestCase):
         self.assertIn(f"{sha(self.out / 'install-managed-settings.sh')}  {self.out / 'install-managed-settings.sh'}", done.stdout)
 
     def test_a_second_render_adds_no_hook_twice(self):
-        self.render()
+        self.render(0)
         first = (self.out / "managed-settings.json").read_bytes()
         self.managed.write_bytes(first)
-        self.render()
+        self.render(0)
         self.assertEqual((self.out / "managed-settings.json").read_bytes(), first)
 
     def test_a_new_stage_counts_only_with_the_sha256_its_card_showed(self):
         for wrong in ([], [sha(self.managed)]):
             with self.subTest(digest=wrong):
-                self.render(str(self.stage), *wrong, code=1)
+                self.render(1, str(self.stage), *wrong)
                 self.assertFalse(self.out.exists())
-        self.render(str(self.stage), sha(self.stage))
+        self.render(0, str(self.stage), sha(self.stage))
         data = json.loads((self.out / "managed-settings.json").read_text(encoding="utf-8"))
         self.assertEqual({key: value for key, value in data.items() if key != "hooks"}, STAGE_1)
 
     def test_the_user_files_hold_the_must_have_set_until_the_managed_file_does_and_then_none_of_it(self):
         self.user_files()
         self.assertLessEqual(MUST, self.user_hooks())
-        self.render()
+        self.render(0)
         shutil.copy(self.out / "managed-settings.json", self.managed)
         self.user_files()
         self.assertEqual(self.user_hooks() & MUST, set())
@@ -152,7 +152,7 @@ class TestManagedHooks(unittest.TestCase):
                 self.assertEqual([command for command in commands if f"{expected}/skills/" not in command], [])
 
     def test_a_managed_file_older_than_a_must_have_hook_leaves_that_hook_in_the_user_file(self):
-        self.render()
+        self.render(0)
         older = json.loads((self.out / "managed-settings.json").read_text(encoding="utf-8"))
         older["hooks"]["SessionStart"] = [entry for entry in older["hooks"]["SessionStart"] if "radio.py" not in entry["hooks"][0]["command"]]
         self.managed.write_text(json.dumps(older), encoding="utf-8")
@@ -169,7 +169,7 @@ class TestManagedHooks(unittest.TestCase):
 
     def test_the_install_row_installs_the_render_and_leaves_no_user_file_with_a_must_have_hook(self):
         self.user_files()
-        self.render()
+        self.render(0)
         done, log = self.install(0)
         self.assertEqual(self.managed.read_bytes(), (self.out / "managed-settings.json").read_bytes())
         self.assertEqual(log.read_text(encoding="utf-8").splitlines(), [f"install -D -o root -g root -m 0644 {self.out / 'managed-settings.json'} {self.managed}"])
@@ -182,7 +182,7 @@ class TestManagedHooks(unittest.TestCase):
         for name, path in (("hooks", self.out / "must-have-hooks.json"), ("render", self.out / "managed-settings.json"), ("installed", self.managed)):
             with self.subTest(changed=name):
                 self.managed.write_bytes(before)
-                self.render()
+                self.render(0)
                 path.write_bytes(path.read_bytes() + b" ")
                 done, log = self.install(1)
                 self.assertIn("refusing:", done.stderr)
@@ -191,7 +191,7 @@ class TestManagedHooks(unittest.TestCase):
 
     def test_a_render_without_installed_settings_and_without_a_stage_says_why(self):
         self.managed.unlink()
-        done = self.render(code=1)
+        done = self.render(1)
         self.assertIn("is not installed", done.stderr)
         self.assertFalse(self.out.exists())
 

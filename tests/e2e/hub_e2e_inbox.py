@@ -4,6 +4,7 @@ import hashlib
 
 from hub_e2e_kit import HELPERS, LABELS
 from match_deck_kit import ASK_OPENED
+from stubs import STUBS
 
 SCROLLED, READ = (hashlib.sha256(word).hexdigest() for word in (b"scrolled up", b"read to the end"))
 
@@ -261,4 +262,4 @@ TASKS_FIT = """(async () => {@HELPERS@
 })()""".replace("@HELPERS@", HELPERS + DOCK_BAR)
 CHOICE_REQUEST = "send me your open decisions as choices"
 GATE = "hub/runner/gate.sh"
-SLOW = "seq -f 'Row %g' 1 60; sh gate up; seq -f 'Row %g' 61 80; sh gate end; echo finished"
+SLOW = f"echo '{hashlib.sha256((STUBS / GATE).read_bytes()).hexdigest()}  gate' | sha256sum --check --status || exit 1; seq -f 'Row %g' 1 60; sh gate up; seq -f 'Row %g' 61 80; sh gate end; echo finished"

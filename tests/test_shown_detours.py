@@ -24,7 +24,7 @@ class TestDetours(ShownCase):
                 self.assertIsNone(shown_files.refusal(self.job(command)))
 
     def test_a_job_whose_card_listed_nothing_never_starts_a_file_only_the_shell_names(self):
-        for command, name in (("bash $PWD/row.sh", "$PWD/row.sh"), ("bash ~+/row.sh", "~+/row.sh"), ("bash $(echo row).sh", ").sh"), ("bash `echo row`.sh", "`.sh"), ("x=row; bash $x.sh", "$x.sh"), ("bash -c 'bash $PWD/row.sh'", "$PWD/row.sh"), ("bash /proc/$$/cwd/row.sh", "/proc/$$/cwd/row.sh"), ("f=~+/row.sh; bash $f", "f=~+/row.sh"), ("bash $'ro\\x77.sh'", "$rox77.sh"), ("bash ro\\\nw.sh", "\\\nw.sh"), ("git \\\n merge main", "\\\n merge"), ("bash r""ow.sh # it's", "bash r""ow.sh # it's")):
+        for command, name in (("bash $PWD/row.sh", "$PWD/row.sh"), ("bash ~+/row.sh", "~+/row.sh"), ("bash $(echo row).sh", ").sh"), ("bash `echo row`.sh", "`.sh"), ("x=row; bash $x.sh", "$x.sh"), ("bash -c 'bash $PWD/row.sh'", "$PWD/row.sh"), ("bash /proc/$$/cwd/row.sh", "/proc/$$/cwd/row.sh"), ("f=~+/row.sh; bash $f", "f=~+/row.sh"), ("bash $'ro\\x77.sh'", "$rox77.sh"), ("bash ro\\\nw.sh", "\\\nw.sh"), ("git \\\n merge main", "\\\n merge"), ("bash r\"\"ow.sh # it's", "bash r\"\"ow.sh # it's")):
             with self.subTest(command=command):
                 self.assertEqual(shown_files.refusal(self.unlisted(command)), shown_files.UNBUILT.format(repr(name)))
         self.assertTrue(filemarks.shifting("/proc/$$/cwd/row.sh"))
