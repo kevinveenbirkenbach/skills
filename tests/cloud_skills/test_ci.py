@@ -118,6 +118,7 @@ class CloudCase(TestCase):
         council = self.skills / "kvb-org-organize" / "scripts" / "councilroot.py"
         council.parent.mkdir(parents=True)
         council.write_text(COUNCILROOT, encoding="utf-8")
+        shutil.copy2(REPO_ROOT / "skills" / "kvb-org-organize" / "scripts" / "nofollow.py", council.parent)
         for folder in (self.bin, self.home, self.repo):
             folder.mkdir()
         gh = self.bin / "gh"

@@ -26,17 +26,17 @@ const MatchSeen = (() => {
    * @param {Set<string>} before the hashes the hub says were opened earlier; they are a hint and open no gate.
    * @returns {Object} both as one lookup, whose has() tells the marks a file shows.
    */
-  const known = (seen, before) => ({has: (hash) => seen.has(hash) || before.has(hash)});
+  const openedEver = (seen, before) => ({has: (hash) => seen.has(hash) || before.has(hash)});
 
   /**
    * @param {string[]} hashes the hunk hashes of one file.
-   * @param {Set<string>} seen as known() takes it.
-   * @param {Set<string>} before as known() takes it.
+   * @param {Set<string>} seen as openedEver() takes it.
+   * @param {Set<string>} before as openedEver() takes it.
    * @returns {string} the state the file shows: SEEN_STATE only when every hunk was opened in this window,
    * BEFORE_STATE when it takes the hub's hint to know them all, else stateOf() of both.
    */
   const shownOf = (hashes, seen, before) => {
-    const shown = stateOf(hashes, known(seen, before));
+    const shown = stateOf(hashes, openedEver(seen, before));
     return shown === SEEN_STATE && stateOf(hashes, seen) !== SEEN_STATE ? BEFORE_STATE : shown;
   };
 
@@ -88,7 +88,7 @@ const MatchSeen = (() => {
     return held.length === 1 && held[0] ? [[file.path, held[0]]] : [];
   });
 
-  return {SEEN: SEEN_STATE, UNSEEN: UNSEEN_STATE, PARTIAL: PARTIAL_STATE, BEFORE: BEFORE_STATE, MARKS, stateOf, known, shownOf, hashesOf, blocking, fresh, allOf, fileVerdicts};
+  return {SEEN: SEEN_STATE, UNSEEN: UNSEEN_STATE, PARTIAL: PARTIAL_STATE, BEFORE: BEFORE_STATE, MARKS, stateOf, known: openedEver, shownOf, hashesOf, blocking, fresh, allOf, fileVerdicts};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = MatchSeen;

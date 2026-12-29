@@ -35,6 +35,16 @@ approval = importlib.import_module("approval")
 key = hub_support.key
 
 
+def _greeting() -> str:
+    """Returns:
+        The command of a row that starts hello-world.sh only while it has the
+        sha256 the command names.
+    """
+    script = STUBS / "hub/runner/hello-world.sh"
+    line = shlex.quote(f"{hashlib.sha256(script.read_bytes()).hexdigest()}  {script}")
+    return shlex.join(["bash", "-c", f"echo {line} | sha256sum --check --status && exec sh {shlex.quote(str(script))}"])
+
+
 class TestHubExecutors(HubCase):
     def trust(self, name: str) -> verifier.Trust:
         return verifier.Trust(approvers=self.approvers, replay=self.replay / f"{name}.json", origin=self.origin)
@@ -58,7 +68,7 @@ class TestHubExecutors(HubCase):
         self.assertEqual(len(self.prepare([plain])["payload"]["items"]), 2)
 
     def test_the_runner_runs_only_signed_commands_once(self):
-        command = shlex.join(["sh", str(STUBS / "hub/runner/hello-world.sh")])
+        command = _greeting()
         register = {
             "operator/greet": {"title": command, "workdir": str(self.outside), "description": "say hi", "check": "manual", "status": "queued", "roles": {}},
             "operator/decide": {"title": "pick a name", "workdir": str(self.outside), "check": "decision", "status": "queued", "roles": {}},
