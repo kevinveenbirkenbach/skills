@@ -168,12 +168,18 @@ FLOW = """(async () => {@HELPERS@@OPEN@
   rows.push(...(await sample(tracked, 0)));
   const at = (step, n) => rows[step][n];
   const last = rows.length - 1;
+  const third = Math.floor(last / 3);
+  const named = ["q-3", right, "@ARRIVING@"];
+  const missing = [[0, 0], [third, 0], [0, 1], [last, 1], [0, 2], [last, 2]].filter(([step, n]) => !at(step, n)).map(([step, n]) => `${named[n]} is not in the row at sample ${step} of ${last}`);
+  if (missing.length) {
+    return {error: missing.join("; "), order: order()};
+  }
   const plain = document.createElement("li");
   plain.className = "queue-card";
   document.body.append(plain);
   const still = await sample(() => [plain], 300);
   plain.remove();
-  return {before, right, ghost: {start: at(0, 0), mid: at(Math.floor(last / 3), 0)}, neighbour: {start: at(0, 1).x, end: at(last, 1).x}, arriving: {start: at(0, 2), end: at(last, 2)},
+  return {before, right, ghost: {start: at(0, 0), mid: at(third, 0)}, neighbour: {start: at(0, 1).x, end: at(last, 1).x}, arriving: {start: at(0, 2), end: at(last, 2)},
     tops: new Set(rows.flatMap((row) => row.slice(0, 2).filter((one) => one && one.opacity > 0).map((one) => Math.round(one.top)))).size,
     gone: !card("q-3"), control: {opacity: still[0][0].opacity, transform: still[0][0].transform}};
 })()"""
@@ -311,19 +317,23 @@ def shadow_colour(shadow: str) -> str:
     return found.group(0) if found else ""
 
 
-def rows(cancelled: bool) -> list[dict]:
+GONE = ("q-3",)
+
+
+def rows(cancelled: bool, gone: tuple[str, ...]) -> list[dict]:
     """Args:
-        cancelled: whether q-3 left the queue and ARRIVING joined it.
+        cancelled: whether gone left the queue and ARRIVING joined it.
+        gone: the jobs the cancel takes, q-3 with any other that leaves too.
 
     Returns:
         The fixture rows with needs and free on each, learned values on q-3, q-3 between q-2 and q-4, and after the
-        cancel q-3 gone and ARRIVING waiting last.
+        cancel gone is gone and ARRIVING waits last.
     """
     places = {"q-2": 1, "q-3": 2, "q-4": 3}
     shown = [{**row, "needs": NEEDS, "free": FREE, **({"position": places[row["id"]]} if row["id"] in places else {}),
               **({"learning": {"values": {"cpu": {"learned": 30, "effective": 30}}}} if row["id"] == "q-3" else {})} for row in queue_kit.waiting_rows()]
     if cancelled:
-        shown = [row for row in shown if row["id"] != "q-3"] + [{**shown[-1], "id": ARRIVING, "position": 4}]
+        shown = [row for row in shown if row["id"] not in gone] + [{**shown[-1], "id": ARRIVING, "position": 4}]
     return shown
 
 
@@ -337,11 +347,14 @@ class TestQueueMini(HubCase):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
         self.script = queue_kit.install(self, time.time())
-        self.write_rows(False)
+        self.write_rows(False, GONE)
         self.page_url = f"http://localhost:{self.port}/"
 
-    def write_rows(self, cancelled: bool) -> None:
-        (self.script.parent / "rows.json").write_text(json.dumps(rows(cancelled)), encoding="utf-8")
+    def write_rows(self, cancelled: bool, gone: tuple[str, ...]) -> None:
+        shown = self.script.parent / "rows.json"
+        written = shown.with_suffix(".new")
+        written.write_text(json.dumps(rows(cancelled, gone)), encoding="utf-8")
+        written.replace(shown)
         self.httpd.hub.queue_order.stale()
 
     def step(self, name: str, source: str, hash_: str = "rules") -> dict:
@@ -392,7 +405,7 @@ class TestQueueMini(HubCase):
     def test_a_cancelled_card_slides_out_left_and_fades_while_the_row_closes_up_and_a_new_one_slides_in_from_the_right(self):
         def cancelled() -> None:
             if queue_kit.queue_jobs(self):
-                self.write_rows(True)
+                self.write_rows(True, GONE)
 
         self.beside(cancelled)
         found = self.drive([self.step("flow", probe(FLOW))], self.authenticator())["results"][0]
@@ -408,6 +421,19 @@ class TestQueueMini(HubCase):
         self.assertNotEqual(arriving["start"]["transform"], "none")
         self.assertEqual((arriving["end"]["opacity"], arriving["end"]["transform"], arriving["end"]["filter"]), (1, "none", "none"))
         self.assertEqual(found["control"], {"opacity": 1, "transform": "none"})
+
+    def test_a_card_that_left_the_row_while_it_was_watched_is_named(self):
+        self.beside(lambda: queue_kit.queue_jobs(self) and self.write_rows(True, ("q-3", "q-4")))
+        found = self.drive([self.step("missing", probe(FLOW))], self.authenticator())["results"][0]
+        self.assertRegex(found.get("error", ""), r"^q-4 is not in the row at sample (\d+) of \1$", found)
+
+    def test_a_queue_list_read_while_it_is_written_anew_is_whole(self):
+        shown = self.script.parent / "rows.json"
+        with shown.open("rb", buffering=0) as reader:
+            before = reader.read(1)
+            self.write_rows(True, GONE)
+            before += reader.read()
+        self.assertEqual((json.loads(before), json.loads(shown.read_bytes())), (rows(False, GONE), rows(True, GONE)))
 
     def test_the_pinned_queue_widget_holds_only_the_cards_strip(self):
         found = self.drive([self.step("home", probe(HOME_WIDGET), "stream")], None)["results"][0]

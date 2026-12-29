@@ -193,3 +193,13 @@
     }
     return badgedAvatar(who, box, big, look);
   };
+
+  /**
+   * @param {Element} box a ringedFace(), or an element around one, such as a stampFace() or an agentLink().
+   * @returns {Element} box, its avatar with the one inward pulse (381, 387) laid over the picture, which would hide an
+   * inset shadow of the avatar's own.
+   */
+  const workingFace = (box) => {
+    (box.matches(".avatar") ? box : box.querySelector(".avatar")).append(h("span", {class: "avatar-pulse is-working"}));
+    return box;
+  };

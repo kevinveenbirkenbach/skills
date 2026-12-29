@@ -15,7 +15,13 @@ import threading
 import time
 import unittest
 
-from _operator_support import OPERATOR, REPO_ROOT, OperatorCase, operator_script
+from _operator_support import (
+    OPERATOR,
+    REPO_ROOT,
+    RUN_SECONDS,
+    OperatorCase,
+    operator_script,
+)
 
 STYLES = ("\x1b[1m", "\x1b[2m", "\x1b[1;36m", "\x1b[33m")
 RESET = "\x1b[0m"
@@ -28,7 +34,7 @@ class TestOperator(OperatorCase):
         try:
             result = subprocess.run(
                 [sys.executable, str(OPERATOR), "run"], input=b"q\n", stdout=follower, stderr=subprocess.PIPE,
-                env={**self.env, "SHELL": "/bin/sh", **extra}, cwd=self.tmp.name, check=False,
+                env={**self.env, "SHELL": "/bin/sh", **extra}, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
             )
         finally:
             os.close(follower)
@@ -253,7 +259,7 @@ class TestOperator(OperatorCase):
     def test_run_with_stdin_closed_and_nothing_open_says_so(self):
         result = subprocess.run(
             ["/bin/sh", "-c", 'exec "$0" "$1" run <&-', sys.executable, str(OPERATOR)],
-            capture_output=True, text=True, env={**self.env, "SHELL": "/bin/sh"}, cwd=self.tmp.name, check=False,
+            capture_output=True, text=True, env={**self.env, "SHELL": "/bin/sh"}, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual((result.returncode, result.stdout), (0, "operator: nothing to run\n"), result.stderr)
 
@@ -265,7 +271,7 @@ class TestOperator(OperatorCase):
             [sys.executable, str(OPERATOR), "granted", "operator/paint", "--dir", str(work), "--check", "manual",
              "--", "/bin/sh", "-ic", "echo boom"],
             input="c\nnot\x1b[31m this\n", capture_output=True, text=True, env={**self.env, "SHELL": "/bin/sh"},
-            cwd=self.base, check=False,
+            cwd=self.base, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(result.returncode, 75, result.stderr)
         self.assertIn(f"cancelled operator/paint; the reason went to One queued as a call; {self.WAKE}", result.stdout)
@@ -319,7 +325,7 @@ class TestOperator(OperatorCase):
         self._add("x", self.base, "true", "r", "manual")
         result = subprocess.run(
             [sys.executable, str(OPERATOR), "run"], input="y\n", capture_output=True, text=True,
-            env=self.env, cwd=self.tmp.name, check=False,
+            env=self.env, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(result.returncode, 2)
         self.assertIn("SHELL is not set", result.stderr)

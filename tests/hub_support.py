@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unittest.mock
 import urllib.parse
 from pathlib import Path
 
@@ -327,6 +328,14 @@ def bare_proof(task: str) -> dict:
         for a test that replaces the runner's signature check.
     """
     return {"payload": {"items": [signing.item_hash(signing.match_item(f"operator:{task}", ""))]}}
+
+
+def own_scratch(case: object) -> None:
+    """Args:
+        case: a test whose rows answer in signing.scratch_root(), from now on
+            a folder of its own instead of the one of this computer.
+    """
+    case.enterContext(unittest.mock.patch.object(signing, "SCRATCH", (case.enterContext(tempfile.TemporaryDirectory()), "scratch")))
 
 
 def files_read(case: object) -> None:

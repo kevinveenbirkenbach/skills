@@ -44,12 +44,12 @@ Args:
 
 Output:
     poll and wait print one line per cluster no earlier poll of the target
-    saw and no ack silences:
+    saw, or saw as style only, and no ack silences:
     `<fingerprint>\\t<target>\\t<label>\\t<count>\\t<text>[\\t<hotfix> (<stage>)]`.
     For a run or pull request the label is the job name without its variant
     decorations, the count its failed jobs and the text the masked,
     normalised failing line, followed by the first kvb-git-hotfix signature
-    that matches the masked line; for an alert the rule id or secret type
+    that matches the masked line; for an alert the rule id behind the `codeql`, `style` or `security` of scanned.py, or secret type
     and path:line, never a secret value, for a Dependabot one the advisory
     id with the manifest and package; for an issue `#<n>` and its masked
     title; for a comment `thread <login>` with path:line and the masked first
@@ -105,7 +105,6 @@ ISSUES = "1000"
 GONE = ("HTTP 404", "HTTP 410")
 JOBS = ".jobs[] | {id, name, status, conclusion, run_id, run_attempt}"
 RUNS = ".workflow_runs[] | {id, status, conclusion}"
-CODEQL = ".[] | {number, rule: .rule.id, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
 SECRETS = ".[] | {number, type: .secret_type}"
 DEPENDABOT = ".[] | {number, rule: .security_advisory.ghsa_id, path: .dependency.manifest_path, package: .dependency.package.name}"
 LOCATION = ".[0].details | {path, line: .start_line}"
@@ -139,6 +138,7 @@ def load(name: str, path: Path) -> ModuleType:
 CI = load("ci_failures", SKILLS / "kvb-ci-artifacts" / "scripts" / "ci_failures.py")
 COUNCIL = load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py")
 REST = load("rest", SKILLS / "kvb-ci-observe" / "scripts" / "rest.py")
+SCANNED = load("scanned", SKILLS / "kvb-ci-observe" / "scripts" / "scanned.py")
 
 
 @functools.cache
@@ -428,9 +428,9 @@ def secret_alerts(clients: Clients, state: dict) -> list[dict]:
 def scan_alerts(clients: Clients, state: dict) -> tuple[list[dict], bool]:
     repo, found = state["repo"], []
     if "codeql" in state["flags"]:
-        listing = out(clients, ["api", "--paginate", f"/repos/{repo}/code-scanning/alerts?state=open&{PAGE}", "--jq", CODEQL])
+        listing = out(clients, ["api", "--paginate", f"/repos/{repo}/code-scanning/alerts?state=open&{PAGE}", "--jq", SCANNED.FIELDS])
         found += [
-            {"fp": fingerprint("codeql", repo, str(int(item["number"]))), "label": f"codeql {item['rule']}", "text": place(item), "line": None}
+            {"fp": fingerprint("codeql", repo, str(int(item["number"]))), "label": SCANNED.label(item), "text": place(item), "line": None}
             for item in rows(listing)
         ]
     if "secrets" in state["flags"]:
@@ -481,7 +481,7 @@ def poll_target(clients: Clients, state: dict, acks: dict) -> list[str]:
     lines = []
     for finding in first.values():
         fp = finding["fp"]
-        if fp not in state["clusters"] and fp not in acks:
+        if fp not in acks and (fp not in state["clusters"] or SCANNED.raised(state["clusters"][fp]["label"], finding["label"])):
             lines.append(report(clients, state["id"], finding, counts[fp]))
         state["clusters"][fp] = {"label": finding["label"], "text": finding["text"], "count": counts[fp]}
     state["terminal"] = terminal

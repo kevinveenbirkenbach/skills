@@ -5,7 +5,7 @@ const names = ["matchclock.js", "matchbind.js", "page-match-feed.js", "page-load
 let listed = ["old"];
 const holds = [];
 const reads = [];
-const matchView = {cards: null, backlog: [], loading: false, epoch: 0, fetched: 0, timer: 0, turn: 0, drafts: new Map(), decisions: new Map(), judged: new Map(), order: []};
+const matchView = {cards: null, backlog: [], loading: false, epoch: 0, fetched: 0, timer: 0, turn: 0, drafts: new Map(), decisions: new Map(), judged: new Map(), history: [], undone: null, order: []};
 let count = 1;
 const given = {
   document: doc, matchView, window: {setTimeout: () => 0, clearTimeout: () => null, addEventListener: () => null, getSelection: () => ""}, ui: {busy: true}, matchShown: () => true,

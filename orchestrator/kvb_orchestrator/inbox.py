@@ -12,6 +12,7 @@ from .fields import decode, expect
 from .handover import handed_row, shown_options
 from .jobs import cli_fields, cli_marks, console_of, row_blocked
 from .names import Directory
+from .pictures import shown_on
 from .records import digest, iso_epoch, linked_status
 from .register import adder, operator_rows, runnable
 from .signed import signing
@@ -24,6 +25,18 @@ WAIVER_QUESTION = "Waive the review for the push of tree "
 
 def item_base() -> dict:
     return {"agent": "", "to": "", "detail": "", "green": False, "gate": "", "score": "", "warnings": [], "options": [], "recommended": "", "multi": False, "waiver": False, "check": "", "command": "", "directory": "", "sha256": "", "runnable": False, "deniable": False, "job": None, "rule": None, "dry_run": None, "diff": None, "settled": False, "answered": "", "reviews": [], "blocked": "", "stale": False, "claude": False, "failed": "", "documents": []}
+
+
+def undrawn_words(why: str) -> str:
+    """Args:
+        why: no_diff of a commit question, the hook's reason for sending no
+            diff, "" for none.
+
+    Returns:
+        The sentence its card shows, which names the editor as the place to
+        answer; "" for none.
+    """
+    return f"{why[0].upper()}{why[1:]}, please answer in the editor window" if why else ""
 
 
 def review_fields(review: dict) -> dict:
@@ -82,7 +95,7 @@ def decision_item(base: dict, decision: dict) -> dict:
     recommended = decision.get("recommended", "")
     waiver = decision["question"].startswith(WAIVER_QUESTION)
     fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "" and not waiver and not any(option.get("row") for option in decision["options"]), "options": shown_options(decision["id"], decision["options"]), "recommended": recommended, "multi": bool(decision.get("multi")), "waiver": waiver,
-              "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", "")}
+              "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", ""), **shown_on(decision)}
     return {**base, "kind": "decision", "id": decision["id"], "ts": decision["created_ts"], **fields}
 
 
@@ -131,9 +144,9 @@ class Inbox:
         warnings = signing.warnings(ask["command"])
         raw = bool(ask.get("raw"))
         name = bound.get(ask["session"], "")
-        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.now(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
+        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.now(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw and not ask.get("no_diff"), "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
         return {**item_base(), "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
-                **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}}
+                **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}, "undrawn": undrawn_words(ask.get("no_diff", ""))}
 
     def lapsed_items(self, now: float, directory: Directory) -> list[dict]:
         """Returns:

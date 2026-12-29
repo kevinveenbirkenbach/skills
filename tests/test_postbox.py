@@ -11,7 +11,7 @@ import time
 import unittest.mock
 import zipfile
 
-from cloud_waiting_case import number_of
+from _cloud_waiting_case import number_of
 from hub_support import HUB
 from stubs import stub
 from test_cloud_calls import DAY, PATCH, TimerCase, sealed

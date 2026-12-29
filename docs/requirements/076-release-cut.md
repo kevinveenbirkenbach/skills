@@ -56,6 +56,10 @@ and a release costs me one passkey click.
    `pkgmgr release <bump> -m <message>` with `--dir` set to the checkout to
    release, for the operator's passkey; the host runner runs it where GPG
    is. Then it offers `kvb-release` for the announcement.
+   Where the main branch takes changes only through a pull request, the
+   skill gives four steps instead of that row (issue 115): a row that
+   prepares the version on a branch, the pull request, its merge, and a row
+   that tags the merged commit.
 8. **pkgmgr guards the tree** (PKGMGR, fix/release-cwd in package-manager):
    pkgmgr releases the git top level of its working directory and refuses
    before touching a file when that checkout has tracked changes. The skill
@@ -114,6 +118,13 @@ flowchart TD
 - [x] Another version, message or commit on the attested tree ends the row
       with 1 and is named, never taken for this release; a release tag the
       history of the attested commit lacks stops the row before pkgmgr.
+- [x] Before a row the skill asks GitHub whether the branch takes a direct
+      push. A closed branch gives the steps prepare, pull request, merge and
+      finish and never the row in one step; no answer gives neither and says
+      so: `tests/release_cut/test_steps.py`.
+- [x] The finish step tags only the merged commit right after the attested
+      one, and stops at any other commit or change:
+      `tests/release_cut/test_steps.py`.
 - [x] The run prints its tokens and minutes.
 
 ### Tests

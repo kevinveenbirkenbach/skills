@@ -7,7 +7,7 @@ import shutil
 import time
 import unittest.mock
 
-from board_case import CHAIR, COUNCIL_SCRIPT, FORMER, OTHER, BoardCase
+from _board_case import CHAIR, COUNCIL_SCRIPT, FORMER, OTHER, BoardCase
 from hub_support import key, signing
 from kvb_orchestrator import callers, chairman
 

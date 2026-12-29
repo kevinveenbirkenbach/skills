@@ -15,7 +15,8 @@ branch, address, folder = argv[argv.index("--branch") + 1], argv[-2], Path(argv[
 with Path(os.environ["FAKE_CLOUD_CALLS"]).open("a", encoding="utf-8") as kept:
     kept.write(json.dumps({"program": "git", "argv": argv}) + "\n")
 if branch == "gone":
-    sys.exit(f"fatal: Remote branch gone not found in upstream origin {os.environ['FAKE_TOKEN']}")
+    words_of_git = f"fatal: Remote branch gone not found in upstream origin {os.environ['FAKE_TOKEN']}"
+    sys.exit(words_of_git)
 folder.mkdir()
 if branch == "linked":
     (folder / ".claude").symlink_to(".")

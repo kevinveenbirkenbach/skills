@@ -105,6 +105,10 @@ class TestRoutingLines(unittest.TestCase):
         text = "\n".join([json.dumps({**LINES[0], "kind": "decision", "extra": "x"}), "{broken", json.dumps({"kind": "session", "agent": "Scout", "url": URL, "open": True})])
         self.assertEqual(routing.audit_rows(routing.routing_lines(text)), [LINES[0]])
 
+    def test_a_refused_cloud_start_keeps_the_time_after_which_it_may_try_again(self):
+        line = {"time": "2026-12-13T11:00:00+00:00", "task": "t1", "harness": "claude-code", "class": "judgement", "where": "local", "rule": "usage:five_hour", "retry": "2026-12-13T14:00:00+00:00"}
+        self.assertEqual(routing.audit_rows([{**line, "kind": "decision"}]), [line])
+
     def test_the_newest_open_claude_session_per_agent_is_shown_by_the_hubs_name_and_a_closed_or_foreign_one_is_not(self):
         lines = [{"kind": "session", "agent": "Scout session", "url": URL, "open": True}, {"kind": "session", "agent": "Docs", "url": URL, "open": True},
                  {"kind": "session", "agent": "Docs", "url": URL, "open": False}, {"kind": "session", "agent": "Evil", "url": "javascript:alert(1)", "open": True},

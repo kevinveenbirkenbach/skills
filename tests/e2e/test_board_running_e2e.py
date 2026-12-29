@@ -81,7 +81,7 @@ FILTER = """(async () => {@HELPERS@@READ@
   await openTaskMenu("task-filter", "view");
   await rest();
   toggle().click();
-  if (!(await untilAsync(async () => toggle().getAttribute("aria-pressed") === "true" && (await boardTasks()).length === @MARKED@, 6000))) {
+  if (!(await until(async () => toggle().getAttribute("aria-pressed") === "true" && (await boardTasks()).length === @MARKED@, 6000))) {
     return {error: `still ${(await boardTasks()).length} cards`};
   }
   await rest();
@@ -89,7 +89,7 @@ FILTER = """(async () => {@HELPERS@@READ@
   await openTaskMenu("task-filter", "view");
   await rest();
   toggle().click();
-  await untilAsync(async () => toggle().getAttribute("aria-pressed") === "false" && (await boardTasks()).length > @MARKED@, 6000);
+  await until(async () => toggle().getAttribute("aria-pressed") === "false" && (await boardTasks()).length > @MARKED@, 6000);
   return {only, back: await readLanes()};
 })()"""
 

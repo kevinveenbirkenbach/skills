@@ -40,7 +40,9 @@ Args:
         names one of them. The gates (req 170) store `gate` and hold the row
         WAITING until every one opens: the clock passes --not-before (or now
         plus --in), the --after-check check passes (pushed, installed,
-        binary or absent), the --after row is no longer queued or blocked;
+        binary or absent), the --after row is done; one that failed, that the
+        operator cancelled or that was dismissed keeps the row waiting and is
+        named with how it ended, until it is added again and ends done;
         `waits` names the first closed one ("Waits until 10:08 UTC"). Past
         --not-after, before or after the release, the row is MISSED. Neither
         a waiting nor a missed row runs. Each --pin names a file the command,
@@ -184,6 +186,16 @@ Args:
         ran and failed change a row only while it holds exactly that command
         and directory, failed only while it is open; else nothing changes
         and nobody is told.
+    refused <slug> --why "<text>" --command "<cmd>" --dir <dir>: the hub's
+        report of a job that was refused before its start: the open row
+        holding exactly that command and directory stays queued with why
+        under `refused`, which its Match card shows until the row ends, is
+        refused again or is added again; why goes to its agents as a
+        message like a failure in run.
+    --adding <id> of ran, failed, noted, cli and refused: which adding of
+        the row the hub ran. add gives a row a new id under `adding` each
+        time; a report that names another one changes nothing and tells
+        nobody.
     cli <slug> --why "<text>" --command "<cmd>" --dir <dir>: the hub's
         report of a job the runner cancelled because it waits for the
         operator (requirement 277: a password prompt, or 15 minutes parked
@@ -245,6 +257,7 @@ import importlib.util
 import io
 import json
 import re
+import secrets
 import select
 import shlex
 import shutil
@@ -525,11 +538,24 @@ def gate_state(entry: dict, tasks: dict[str, dict], now: float) -> tuple[str, st
     if now < gate.get("not_before", 0):
         return "waiting", f"Waits until {clock(gate['not_before'])}"
     after = gate.get("after")
-    if after and tasks.get(after, {}).get("status") in OPEN:
-        return "waiting", f"Waits for {after}"
+    if after in tasks and tasks[after].get("status") != "done":
+        return "waiting", f"Waits for {after}{ended_words(tasks[after])}"
     if gate.get("check") and not passed(gate["check"]):
         return "waiting", f"Waits for {gate['check']}"
     return "", ""
+
+
+def ended_words(entry: dict) -> str:
+    """Args:
+        entry: a register entry an --after row waits for, not done.
+
+    Returns:
+        How it ended and what frees the row behind it, "" while it is open.
+    """
+    if entry.get("status") != "stopped":
+        return ""
+    how = "failed" if entry.get("failed") else "the operator cancelled" if entry.get("cancelled") else "was dropped"
+    return f", which {how}; add that row again, or this one without --after"
 
 
 def judged(entry: dict, kind: str, words: str, now: float) -> bool:
@@ -928,8 +954,8 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
         seq = max((e.get("seq", 0) for t, e in tasks.items() if t.startswith(PREFIX)), default=0) + 1
         entry = tasks.setdefault(task, {})
         entry.setdefault("seq", seq)
-        entry.update(title=command, workdir=args.dir, description=reason, check=args.check)
-        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", HUBROWS.NEED):
+        entry.update(title=command, workdir=args.dir, description=reason, check=args.check, adding=secrets.token_hex(8))
+        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", "refused", HUBROWS.NEED):
             entry.pop(name, None)
         entry.update(**HANDING.marker(args.handover), **need_field(need))
         if scripted:
@@ -1008,6 +1034,7 @@ def open_rows(rasci: ModuleType, caller: str | None) -> list[dict]:
             "failed": stopped_failed(rows[task]),
             "hub": cli.hub_minutes(rows[task]),
             "script": rows[task].get("script") or "",
+            "adding": rows[task].get("adding"),
         }
         for task in order
     ]
@@ -1474,9 +1501,10 @@ def feedback_of(outcome: str, row: dict, code: int | None, note: str, full: str,
 
     Returns:
         (text, channel) of the outcome's message per the operator's feedback
-        settings (205): the short line or full, and call, post or off.
+        settings (205): the short line or full, and call, post or off; a
+        refused row follows the settings of a failure.
     """
-    found = feedback().settings()[outcome]
+    found = feedback().settings()["failure" if outcome == "refused" else outcome]
     slug = visible(row["task"].removeprefix(PREFIX), "")
     texts = feedback().Message(visible(note, ""), full, content or found["content"])
     return feedback().line(outcome, slug, code, texts), found["channel"]
@@ -1500,14 +1528,17 @@ def settle(rasci: ModuleType, row: dict, status: str | None, fields: dict, statu
 
     Returns:
         The agents holding A on the row once the row as shown is settled;
-        None when it changed or left statuses since it was shown, which
-        leaves it as it is.
+        None when it changed, was added again or left statuses since it was
+        shown, which leaves it as it is.
     """
     with rasci.database() as tasks:
         entry = tasks.get(row["task"])
         shown = (row["command"], row["directory"], row["check"])
         if not entry or entry.get("status") not in statuses or (entry.get("title"), entry.get("workdir"), entry.get("check") or "manual") != shown:
             return None
+        if row.get("adding") and entry.get("adding") != row["adding"]:
+            return None
+        entry.pop("refused", None)
         if status == "done":
             finish(rasci, entry)
         elif status:
@@ -1598,6 +1629,21 @@ def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
     )
     text, channel = feedback_of("failure", row, code, f"{why}; operator.py show {slug}", full)
     return f"failed {name}: {why}; listed as FAILED until added again or dismissed, " + told(agents, text, "the error", channel)
+
+
+def kept_back(rasci: ModuleType, row: dict, why: str) -> str:
+    """Returns:
+        What happened: the row as shown kept open for a new approval with
+        why under `refused`, and slug and why called to every agent holding
+        A on it.
+    """
+    name = visible(row["task"], "")
+    agents = settle(rasci, row, None, {"refused": why}, OPEN)
+    if agents is None:
+        return f"refused {name}: {why}; it changed or closed meanwhile and stays as it is"
+    full = f"Operator approved {shown_as(row)}, but it did not start: {why}. The row stays open and its card waits for a new approval."
+    text, channel = feedback_of("refused", row, None, why, full)
+    return f"refused {name}: {why}; the row stays open, " + told(agents, text, "the reason", channel)
 
 
 def held(row: dict, shell: str) -> list[str]:
@@ -1821,14 +1867,14 @@ def cmd_dismiss(rasci: ModuleType, args: argparse.Namespace) -> int:
 
 def ran_row(rasci: ModuleType, args: argparse.Namespace) -> dict:
     """Returns:
-        The row as the hub's job ran it: slug, --command and --dir, with the
-        register's current check.
+        The row as the hub's job ran it: slug, --command, --dir and, once
+        the job names it, --adding, with the register's current check.
     """
     task = task_of(rasci, args.slug)
     entry = rasci.load().get(task)
     if entry is None:
         fail(f"{task}: not in the register")
-    return {"task": task, "command": args.command, "directory": args.dir, "check": entry.get("check") or "manual"}
+    return {"task": task, "command": args.command, "directory": args.dir, "check": entry.get("check") or "manual", "adding": args.adding}
 
 
 def cmd_ran(rasci: ModuleType, args: argparse.Namespace) -> int:
@@ -1853,6 +1899,14 @@ def cmd_failed(rasci: ModuleType, args: argparse.Namespace) -> int:
     if not why:
         fail("--why must not be empty")
     print(failure(rasci, ran_row(rasci, args), why, visible(" ".join(args.where.split()), "")))
+    return 0
+
+
+def cmd_refused(rasci: ModuleType, args: argparse.Namespace) -> int:
+    why = visible(" ".join(args.why.split()), "")
+    if not why:
+        fail("--why must not be empty")
+    print(kept_back(rasci, ran_row(rasci, args), why))
     return 0
 
 
@@ -1980,11 +2034,11 @@ def main() -> int:
     p.set_defaults(func=cmd_dismiss)
     sub.add_parser("remind").set_defaults(func=cmd_remind)
     for name, func, flags in (("ran", cmd_ran, ("--command", "--dir")), ("failed", cmd_failed, ("--why", "--command", "--dir")), ("noted", cmd_noted, ("--reason", "--command", "--dir")),
-                              ("cli", cmd_cli, ("--why", "--command", "--dir"))):
+                              ("cli", cmd_cli, ("--why", "--command", "--dir")), ("refused", cmd_refused, ("--why", "--command", "--dir"))):
         p = sub.add_parser(name)
         p.add_argument("slug")
-        for flag in flags:
-            p.add_argument(flag, required=True)
+        for flag in (*flags, "--adding"):
+            p.add_argument(flag, required=flag in flags)
         p.set_defaults(func=func)
         if name == "ran":
             p.add_argument("--check-failed", action="store_true")

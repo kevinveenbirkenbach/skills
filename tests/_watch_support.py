@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -134,6 +135,31 @@ REPO_FILES = (
 )
 
 
+def outliving(root: Path) -> list[int]:
+    """Returns:
+        The processes that work on the council below root, such as the
+        clean-up a hook starts in a session of its own.
+    """
+    named, found = f"AGENTS_COUNCIL_ROOT={root}".encode(), []
+    for folder in Path("/proc").glob("[0-9]*"):
+        with contextlib.suppress(OSError):
+            if int(folder.name) != os.getpid() and named in (folder / "environ").read_bytes().split(b"\0"):
+                found.append(int(folder.name))
+    return found
+
+
+def settle(root: Path) -> None:
+    """Raises:
+        AssertionError: a process still works on the council below root after
+            30 seconds.
+    """
+    end = time.monotonic() + 30
+    while left := outliving(root):
+        if time.monotonic() > end:
+            raise AssertionError(f"{left} still work on {root}")
+        time.sleep(0.01)
+
+
 class HeavyCase(unittest.TestCase):
     def setUp(self):
         self.watch = _load()
@@ -172,10 +198,9 @@ class HeavyCase(unittest.TestCase):
 
 class WatchCase(unittest.TestCase):
     def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.base = Path(self.tmp.name)
+        self.base = Path(self.enterContext(tempfile.TemporaryDirectory()))
         self.root = self.base / "council"
+        self.addCleanup(settle, self.root)
         self.config = self.base / "config.json"
         self.enterContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(self.config)}))
         self.cache = self.base / "cache"

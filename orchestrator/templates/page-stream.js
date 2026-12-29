@@ -142,6 +142,9 @@
     if (entry.kind === "ask" || entry.kind === "operator") {
       return [entry.kind === "operator" && entry.text !== "-" ? h("p", {class: "text"}, entry.text) : null, entry.kind === "ask" && entry.ref.reason ? h("p", {class: "text reason"}, revealed(entry.ref.reason)) : null];
     }
+    if (entry.kind === "decision" && entry.ref.withdrawn_reason) {
+      return takenBack(entry);
+    }
     if (entry.kind === "review") {
       return [entry.ref.withdrawn_reason ? h("p", {class: "text reason"}, revealed(withdrawnWords(entry.ref.withdrawn_by, entry.ref.withdrawn_reason))) : null, entry.text ? h("pre", {class: "notes"}, entry.text) : null];
     }

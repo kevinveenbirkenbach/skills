@@ -92,6 +92,11 @@ flowchart TD
 - [x] `runner_down()` is false while beats arrive and true after 60 s
       without poll and beat.
 
+- [x] A row whose files or merge changed while it waited never starts: it
+      ends refused with the reason and stays open. Its card says that they
+      changed and, taken anew, shows them as they are now. A command that
+      ran and ended with the exit code of the row wrapper stays failed.
+
 ### Visible
 
 - [x] The Kanban card of the row's task shows the row's queue entry, waiting

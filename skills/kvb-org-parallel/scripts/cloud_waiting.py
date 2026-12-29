@@ -470,7 +470,7 @@ def main(argv: list[str]) -> int:
     try:
         return args.command(args)
     except (OSError, ValueError, door.Closed, rounds.Refused) as error:
-        print(f"cloud_waiting: refused: {error}", file=sys.stderr)
+        print(f"cloud_waiting: refused: {error}; see cloud_waiting.py --help", file=sys.stderr)
         return 2
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from collections.abc import Callable
 
 from . import lastrun
 from .agentlife import Signs, lived, newest
@@ -89,6 +90,17 @@ def named_claims(claims: list[dict], snapshot: dict[str, dict]) -> list[dict]:
         name its session had when it claimed, which a rename leaves behind.
     """
     return [{**claim, "now": agent((snapshot.get(claim["session"]) or {}).get("name")) or claim["agent"]} for claim in claims]
+
+
+def in_claude(lapsed: list[dict], waits: Callable[[dict], bool]) -> int:
+    """Args:
+        waits: whether Match shows a card for an item (Matching.waits()).
+
+    Returns:
+        How many of the lapsed cards on Match only their dialog in Claude
+        answers.
+    """
+    return sum(1 for item in lapsed if item.get("claude") and waits(item))
 
 
 def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict[str, int]:
@@ -205,6 +217,8 @@ class View:
         settings = self.settings.get()
         inbox = self.inbox(now, tasks, directory)
         decide, cli = self.match_open(inbox)
+        lapsed = self.lapsed_items(now, directory)
+        claude = in_claude(lapsed, self.waits)
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = current_stored(self.council, directory, now)
@@ -224,9 +238,10 @@ class View:
             "people": people,
             "humans": self.human_view(),
             "inbox": inbox,
-            "lapsed": self.lapsed_items(now, directory),
-            "badges": badges(decide + cli, claims, self.jobs.listed(), now),
+            "lapsed": lapsed,
+            "badges": badges(decide + cli + claude, claims, self.jobs.listed(), now),
             "tasks_cli": cli,
+            "tasks_claude": claude,
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
             "approvers": self.keys(),
@@ -240,7 +255,7 @@ class View:
             "first": first,
             "alarm_since": end - MAYDAY_ACTIVE,
             "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
-            "withdrawn": withdrawn_rows(self.reviews.listed(), end - WITHDRAWN_SHOWN, end),
+            "withdrawn": withdrawn_rows([*self.reviews.listed(), *self.taken_back()], end - WITHDRAWN_SHOWN, end),
             "asks": [ask_row(ask, names) for ask in self.asks.pending() if ask["expires"] > now and ask["created_ts"] <= end],
             "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
             "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
@@ -308,19 +323,20 @@ class View:
             and mode of every spawn (332), and the subagent WIP limit when it
             differs, since it caps every session's spawns (329), and the
             never-diff list (diffs.never) when it differs, since the files
-            it lists show no patch on any card; the other diffs keys go
-            unsigned. The hub dials no url before it is signed, and resolves
+            it lists show no patch on any card, and the days a card page
+            stays when they are fewer than before, since pages leave for it
+            (477); the other diffs keys and more days go unsigned. The hub dials no url before it is signed, and resolves
             its redirect targets only after the signature.
         """
         urls = sorted({stream["url"] for stream in settings["streams"]} - {stream["url"] for stream in saved["streams"]})
         threshold = settings["speech"]["threshold"]
         streams = [signing.stream_item(station_origins(settings), urls)] if urls else []
         speech = [signing.threshold_item(threshold)] if threshold != saved["speech"]["threshold"] else []
-        sso = [signing.sso_item(settings["sso"])] if settings["sso"] != saved["sso"] else []
-        routing = [signing.routing_item(settings["routing"])] if settings["routing"] != saved["routing"] else []
-        wip = [signing.wip_item(settings["wip"])] if settings["wip"] != saved["wip"] else []
+        whole = (("popups", signing.popups_item), ("sso", signing.sso_item), ("routing", signing.routing_item), ("wip", signing.wip_item))
+        changed = [item_of(settings[name]) for name, item_of in whole if settings[name] != saved[name]]
         never = [signing.never_item(settings["diffs"]["never"])] if settings["diffs"]["never"] != saved["diffs"]["never"] else []
-        return streams + speech + ([signing.popups_item(settings["popups"])] if settings["popups"] != saved["popups"] else []) + sso + routing + wip + never
+        pages = [signing.pages_item(settings["pages"])] if settings["pages"]["days"] < saved["pages"]["days"] else []
+        return streams + speech + changed + never + pages
 
     def resolved(self, settings: dict, saved: dict) -> tuple[dict, list[str]]:
         """Args:

@@ -62,9 +62,11 @@ after the hub got it, as its last card.
    decision 6) or the operator is at the front card: a text field, a draft or the
    detail view is open, or mouse, wheel or a key moved in the last 10 s. Once the
    hand rests it comes to the front; until then a notice says that it waits. The deck
-   takes no click for one second whenever its front card changes without the
-   operator, so none meant for the card before decides the next. An ask sent to the
-   back stays there.
+   takes no click, no key and no gamepad press for one second whenever its front card
+   changes without the operator, so none meant for the card before decides the next; a
+   key of the deck pressed in that second says so in a notice. An ask sent to the
+   back stays there. Asks that came one after the other also wait behind the card a
+   Backspace brings back, in that order.
 2. **Every dialog has a card**: an ask the hook cannot send for a grant (more
    than 4000 characters, a git line outside the allow-list, a substitution, a
    hidden character) and a question the hub refuses go to the hub with a wait of 0
@@ -76,9 +78,18 @@ after the hub got it, as its last card.
 3. **A call that failed closes its card too**: Claude Code reports it as
    PostToolUseFailure, which counts as PostToolUse.
 
-Not covered: the badge on Tasks does not count such a card, so another page of the
-hub shows nothing of it. An ask sent while the hub restarts or does not answer within
-15 seconds gets no card.
+4. **A hub that is away is waited for**: while nothing takes the connection, as
+   during a restart, the hook knocks every half second for up to two minutes; an
+   answer that takes long is waited for until the hook's own wait ends. The dialog in
+   Claude is open meanwhile (decision 5 above). A hook that waits for a pick outlives
+   a restart the same way.
+5. **One refused question hides no other**: the hub answers only a whole call, so
+   once it refuses one question of it every other one stays listed as open in Claude,
+   and one card names the refused ones.
+6. **The number on Tasks counts them**: a card open in Claude counts, and the tooltip
+   names how many of the cards are open in Claude.
+7. **The store forgets**: an ask still undecided a week after its expiry leaves the
+   hub's store with the next ask, as no card shows it any more (080, decision 3).
 
 ## Approach
 

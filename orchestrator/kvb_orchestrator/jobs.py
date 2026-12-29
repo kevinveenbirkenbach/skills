@@ -50,6 +50,9 @@ HANDED_TO_CLI = "Blocked in CLI: the hub runner cancelled it, as {why}; copy its
 NOT_INSTALLED = "not installed yet"
 NOT_INSTALLED_WORDS = "Operator script {name} is not installed yet: approve its commit, then run the install card; add this row again afterwards."
 RESTARTED = "the runner restarted while this job ran; run the row again"
+LAPSED = "the approval ran out while the row waited for a place; approve it again"
+UNSHOWN = "refused: it was approved before the hub was updated, when no job said what its card showed; approve its card again"
+REFUSED_LIMIT = 300
 RESTART_DOCKER = signing.DOCKER_SCOPE
 CLI_FIELD = "cli"
 CLI = "cli"
@@ -89,12 +92,13 @@ def row_queue(entry: dict) -> dict:
     Returns:
         What the runner holds the row in the queue under (requirement 279):
         queue_kind, the kind operator.py add stored, and session, the first
-        session id its adders left; each only when it is a text of at most
+        session id its adders left; and adding, the id of this adding of the
+        row, which close_row() names; each only when it is a text of at most
         ROW_QUEUE_LIMIT characters.
     """
     sessions = entry.get("sessions")
     session = next((sid for sid in sessions.values() if isinstance(sid, str)), None) if isinstance(sessions, dict) else None
-    found = {"queue_kind": entry.get("queue_kind"), "session": session}
+    found = {"queue_kind": entry.get("queue_kind"), "session": session, "adding": entry.get("adding")}
     return {key: value for key, value in found.items() if isinstance(value, str) and value and len(value) <= ROW_QUEUE_LIMIT}
 
 
@@ -331,6 +335,18 @@ def row_blocked(row: dict, reasons: dict[str, str]) -> str:
     return "" if row["check"] == "decision" or runnable(row) else UNRUNNABLE
 
 
+def refused_why(output: str) -> str:
+    """Args:
+        output: what the runner reported with a refused job.
+
+    Returns:
+        LAPSED for an approval that ran out, else the first line of output
+        without its leading "refused: ", cut at REFUSED_LIMIT.
+    """
+    line = next((line.strip() for line in output.splitlines() if line.strip()), "the runner gave no reason")
+    return LAPSED if line.endswith(signing.EXPIRED) else line.removeprefix("refused: ")[:REFUSED_LIMIT]
+
+
 def goes_on(job: dict) -> bool:
     """Returns:
         Whether a restart of the runner puts the job back into the queue: a
@@ -481,7 +497,8 @@ class Jobs:
             job that ended, whose
             status is failed whenever it went to the CLI, and which keeps
             whether its check passed, the proof a leak's rotation needs
-            (requirement 276).
+            (requirement 276); a refused one drops its old card first
+            (shown_anew()).
         """
         self.runner_seen.at = time.time()
         payload = decode(body)
@@ -505,10 +522,19 @@ class Jobs:
             return {"id": job_id, "status": "running", "code": None, **({} if answer is None else {"answer": answer}), **cancel}
         status = "refused" if refused else "failed" if cli or code != 0 else "done"
         handed = {"cli": cli, NEEDS_YOU: needs} if cli else {NEEDS_YOU: None}
+        if refused:
+            self.shown_anew(record["task"])
         job, changed = self.jobs.transition(job_id, "running", {"status": status, "code": code, "output": output, "finished": time.time(), "checked": checked is True, **handed})
         if not changed:
             raise Conflict({"id": job_id, "status": job["status"]})
         return self.ended(job, checked is True)
+
+    def refuse_unshown(self) -> None:
+        for job in self.jobs.copied(lambda job: job["status"] == "queued" and not job.get("kind") and "shown" not in job):
+            self.shown_anew(job["task"])
+            refused, changed = self.jobs.transition(job["id"], "queued", {"status": "refused", "output": UNSHOWN, "finished": time.time()})
+            if changed:
+                self.ended(refused, False)
 
     def restart_runner(self, body: bytes = b"{}") -> dict:
         """Args:
@@ -570,7 +596,6 @@ class Jobs:
             self.lane_answered(job)
         if job.get("kind") == CLOUD_MESSAGE:
             self.message_told(job)
-        self.shown_anew(job)
         runs = self.close_row(job, status, code, checked)
         tail = "\n".join(job["output"].splitlines()[-20:])
         self.log.add({"kind": "run", "title": f"{status}: {job['command'][:200]}", "text": tail, "ref": {"job": job["id"], "task": job["task"], "code": code, "status": status}})
@@ -591,13 +616,17 @@ class Jobs:
             exit and, why RESTARTED, on a failed job without code, which a
             runner restart killed; `cli` with the why of a job the runner
             cancelled for the CLI (requirement 277), which keeps the row open
-            as a CLI row; none for a refused job, a task or gate change or an
-            agent start.
+            as a CLI row; `refused` with refused_why() of a job that never
+            started, which keeps the row open for a new approval; none for a
+            task or gate change or an agent start. Each names the adding the
+            job was queued for, so a row added again since stays as it is.
         """
-        if job.get("kind") in ROWLESS or status not in ("done", "failed"):
+        if job.get("kind") in ROWLESS or status not in ("done", "failed", "refused"):
             return []
         slug = job["task"].removeprefix(OPERATOR)
-        shown = [slug, f"--command={job['command']}", f"--dir={job['directory']}"]
+        shown = [slug, f"--command={job['command']}", f"--dir={job['directory']}", *([f"--adding={job['adding']}"] if job.get("adding") else [])]
+        if status == "refused":
+            return [self.scripts.run(OPERATOR_SCRIPT, ["refused", *shown, f"--why={refused_why(job['output'])}"])]
         if job.get("cli"):
             return [self.scripts.run(OPERATOR_SCRIPT, ["cli", *shown, f"--why={job['cli']}"])]
         if status == "failed":

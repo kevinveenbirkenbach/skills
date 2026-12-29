@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from _operator_support import LONG_CALLS, OPERATOR, REPO_ROOT, OperatorCase
+from _operator_support import LONG_CALLS, OPERATOR, REPO_ROOT, RUN_SECONDS, OperatorCase
 from radio_support import unframed
 from stubs import stub
 
@@ -45,7 +45,7 @@ class TestOperator(OperatorCase):
         self._add("inst", self.base, "true", "r", "binary:kvb-host-only-tool")
         self._add("other", self.base, "true", "r", "manual")
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "call"], capture_output=True, text=True, env=self.env, check=False)
+        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "call"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS)
         self.assertEqual(chosen.returncode, 0, chosen.stderr)
         self._session("s1", "Uno")
         hub_home = self.base / "hub-home"
@@ -54,7 +54,7 @@ class TestOperator(OperatorCase):
         hub = {"PATH": "/usr/bin:/bin", "HOME": str(hub_home), "AGENTS_COUNCIL_ROOT": str(self.root)}
 
         def ran(*args: str) -> str:
-            result = subprocess.run([sys.executable, str(OPERATOR), "ran", *args], capture_output=True, text=True, env=hub, cwd=self.tmp.name, check=False)
+            result = subprocess.run([sys.executable, str(OPERATOR), "ran", *args], capture_output=True, text=True, env=hub, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS)
             self.assertEqual(result.returncode, 0, result.stderr)
             return result.stdout
 
@@ -75,7 +75,7 @@ class TestOperator(OperatorCase):
         expected = ["Operator to One: Operator ran operator/go: done, exit 0", "Operator to One: Operator ran operator/inst: done, exit 0"]
         for sid, seen in (("s1", expected), ("s2", expected), ("s3", [])):
             with self.subTest(sid=sid):
-                read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False)
+                read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False, timeout=RUN_SECONDS)
                 self.assertEqual([line.split(" ", 3)[3] for line in unframed(read.stdout)], seen, read.stderr)
         view = (
             "import json, sys\n"
@@ -86,7 +86,7 @@ class TestOperator(OperatorCase):
         )
         hub_view = subprocess.run(
             [sys.executable, "-c", view, str(REPO_ROOT / "orchestrator"), str(self.root / "news.jsonl")],
-            capture_output=True, text=True, env={**hub, "PYTHONDONTWRITEBYTECODE": "1"}, check=False,
+            capture_output=True, text=True, env={**hub, "PYTHONDONTWRITEBYTECODE": "1"}, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(json.loads(hub_view.stdout or "null"), [["One"], ["One"]], hub_view.stderr)
         for args in (("ran", "missing", *shown), ("ran", "go", "--command", "true")):
@@ -109,7 +109,7 @@ class TestOperator(OperatorCase):
 
     def test_the_hub_runner_calls_the_stored_session_with_ran_and_failed_even_when_its_channel_says_post(self):
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False)
+        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS)
         self.assertEqual(chosen.returncode, 0, chosen.stderr)
         self._add("go", self.base, "true", "r", "manual")
         self._add("break", self.base, "false", "r", "manual")
@@ -132,7 +132,7 @@ class TestOperator(OperatorCase):
         ]
         result = subprocess.run(
             [sys.executable, "-c", runner, str(REPO_ROOT / "orchestrator"), str(REPO_ROOT / "skills"), str(self.root), str(hub_home), json.dumps(jobs)],
-            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}, check=False,
+            capture_output=True, text=True, env={"PATH": "/usr/bin:/bin", "PYTHONDONTWRITEBYTECODE": "1"}, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         runs = json.loads(result.stdout)

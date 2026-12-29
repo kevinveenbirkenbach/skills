@@ -29,8 +29,8 @@
    * @param {Object} next the settings this save sends.
    * @param {Object} saved the saved settings the page shows.
    * @returns {Array<Object>} the items view.signed_changes() builds for this save: the station origins with the new
-   * urls, the speech threshold, the desktop popups, the SSO settings, the routing setting, the subagent WIP limit and
-   * the never-diff list (diffs.never), each only when it changed.
+   * urls, the speech threshold, the desktop popups, the SSO settings, the routing setting, the subagent WIP limit
+   * and the never-diff list (diffs.never), each only when it changed, and the days a card page stays when fewer (477).
    */
   function savedChanges(next, saved) {
     const differs = (one, two) => {
@@ -58,6 +58,7 @@
       ...(differs(next.routing, saved.routing) ? [SignItems.items.routing(next.routing)] : []),
       ...(differs(next.wip, saved.wip) ? [SignItems.items.wip(next.wip)] : []),
       ...(differs((next.diffs || {}).never, (saved.diffs || {}).never) ? [SignItems.items.never(next.diffs.never)] : []),
+      ...(next.pages && saved.pages && next.pages.days < saved.pages.days ? [SignItems.items.pages(next.pages)] : []),
     ];
   }
 
@@ -215,12 +216,13 @@
   }
 
   /**
-   * @returns {HTMLElement} the hub's own rules on the Rules page (167): the undo window, the Claude dialog wait and
-   * the code review table, saved with one signature.
+   * @returns {HTMLElement} the hub's own rules on the Rules page (167): the undo window, the Claude dialog wait, the
+   * days a card page stays (477) and the code review table, saved with one signature.
    */
   function hubRulesForm() {
     const undo = undoDial(settings.undo, "Undo window in seconds");
     const hookWait = h("input", {class: "field hook-wait", type: "number", min: 1, max: 60, step: 1, value: settings.hook.wait, required: true, "aria-label": "Hook wait in minutes"});
+    const pageDays = h("input", {class: "field page-days", type: "number", min: 1, max: 3650, step: 1, value: settings.pages.days, required: true, "aria-label": "Days a card page stays"});
     const review = reviewModels(settings.review);
     const issuer = h("input", {class: "field sso-issuer", type: "url", value: settings.sso.issuer, placeholder: "https://auth.example/realms/name", autocomplete: "off", "aria-label": "SSO issuer URL", "data-no-history": "an SSO setting is typed once"});
     const client = h("input", {class: "field sso-client", type: "text", value: settings.sso.client_id, maxlength: 200, autocomplete: "off", "aria-label": "SSO client id", "data-no-history": "an SSO setting is typed once"});
@@ -229,13 +231,15 @@
       h("section", {class: "undo-window"}, h("h3", {}, "Undo window"), h("p", {class: "muted"}, "Seconds between a passkey signature and the moment it takes effect, to undo it; 0 takes effect at once. Drag the hand, click a tick, or use the arrows (1 s) and Page Up / Down (5 s)."), undo.root),
       h("section", {class: "hook-wait-section"}, h("h3", {}, "Claude dialogs"), h("p", {class: "muted"}, "Minutes the permission hook waits for your answer here while Claude shows the same dialog, 1 to 60; whichever side answers first wins, and an answer in Claude closes the card at once. After the wait the card reads \"open in Claude\" until Claude answers it. Takes effect after make orchestrator-hook and a restart of the Claude sessions."),
         h("label", {}, "Hook wait in minutes", hookWait)),
+      h("section", {class: "page-days-section"}, h("h3", {}, "Card pages"), h("p", {class: "muted"}, "Days the page, the diff and the pictures of an answered card stay after the answer. The hub removes older ones itself once a day; question, answer and signature stay for ever, and a card still on the deck keeps them all. Fewer days need your passkey."),
+        h("label", {}, "Days a card page stays", pageDays)),
       review.root,
       h("section", {class: "sso-section"}, h("h3", {}, "Sign-in (SSO)"), h("p", {class: "muted"}, "The OIDC issuer and public client the hub signs browsers in with, PKCE and no secret; the passkey signs every change here. Register the redirect URI below at the issuer. Once a principal holds an SSO identity (Agents page, identity SSO issuer|subject, as the first sign-in names it), every browser signs in first. Both fields empty switches SSO off."),
         h("div", {class: "grid"}, h("label", {}, "Issuer", issuer), h("label", {}, "Client id", client), h("label", {}, "Scopes", scopes)),
         h("p", {class: "muted"}, `Redirect URI: http://localhost:${window.location.port}/api/sso/callback`)),
     ], [h("div", {class: "sheet-foot"}, h("span", {class: "spacer"}), h("button", {type: "submit", class: "btn primary icon-only", "aria-label": "Save", "data-tip": "Save the hub rules"}, icon("bi-floppy")))]);
     const sso = () => ({issuer: issuer.value.trim(), client_id: client.value.trim(), scopes: scopes.value.split(/\s+/).filter(Boolean)});
-    savesSettings(form, () => ({undo: undo.value(), hook: {wait: Number(hookWait.value)}, review: review.value(), sso: sso()}), "Hub rules saved", false);
+    savesSettings(form, () => ({undo: undo.value(), hook: {wait: Number(hookWait.value)}, pages: {days: Number(pageDays.value)}, review: review.value(), sso: sso()}), "Hub rules saved", false);
     return form;
   }
 

@@ -17,7 +17,7 @@ import unittest
 import unittest.mock
 
 import test_cloud_waiting_faults as faults
-from cloud_waiting_case import WAITING
+from _cloud_waiting_case import WAITING
 from test_cloud_round import DOOR
 
 sys.path.insert(0, str(WAITING.parent))
@@ -150,7 +150,7 @@ class TestSilence(faults.FaultCase):
     def test_a_claude_somebody_ended_may_have_made_its_session_also_when_it_turns_the_signal_into_an_exit_code(self):
         said = self.home / "wrapper.pid"
         catching = self.home / "bin" / "catching"
-        catching.write_text(f'#!/bin/sh\necho $$ >{said}\ntrap "exit 143" TERM\n{self.claude} "$@" &\nwait $!\n', encoding="utf-8")
+        catching.write_text(f'#!/bin/sh\necho $$ >{said}\ntrap "exit 143" TERM\n{self.claude} "$@" &\nwait $!\n', encoding="utf-8")  # nocheck: clean.embedded-code -- a wrapper around the stand-in, which only this test knows
         catching.chmod(0o755)
         for topic, claude, number in (("fix-a", self.claude, signal.SIGKILL), ("fix-b", catching, signal.SIGTERM)):
             with self.subTest(claude=claude):
@@ -232,7 +232,7 @@ class TestSilence(faults.FaultCase):
         self.approved(self.task("fix-a"), self.task("fix-b"))
         self.sample()
         slow = self.home / "bin" / "slow"
-        slow.write_text(f'#!/bin/sh\nsleep 3\nexec {self.claude} "$@"\n', encoding="utf-8")
+        slow.write_text(f'#!/bin/sh\nsleep 3\nexec {self.claude} "$@"\n', encoding="utf-8")  # nocheck: clean.embedded-code -- a wrapper around the stand-in, which only this test knows
         slow.chmod(0o755)
         command = self.command([self.said("fix-a", "Do it.")], "account-1", 20)
         command["args"][command["args"].index("--claude") + 1] = str(slow)

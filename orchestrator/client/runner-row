@@ -14,23 +14,45 @@
 #   KVB_ROW_MERGE    optional, the merge the signed card showed; shown_merge.py,
 #                    run by KVB_ROW_PYTHON, refuses the row once it would
 #                    bring other changes.
+#   KVB_ROW_VERDICT  optional, the file rowverdict.py reads: it takes why the
+#                    command never runs, or loses its write permission when
+#                    the disk is full, and is gone once the command runs.
 set -euo pipefail
 
 self="$(readlink -f -- "${BASH_SOURCE[0]}")"
 client="$(dirname -- "${self}")"
 command="${KVB_ROW_COMMAND:?}"
 shell="${KVB_ROW_SHELL:?}"
+verdict="${KVB_ROW_VERDICT:-}"
+
+# Param: $1 - why the command never runs, in its last line
+refused() {
+	local reason="${1##*$'\n'}"
+	printf '%s\n' "$1" >&2
+	if [[ -n "${verdict}" ]] && ! printf 'refused: %s\n' "${reason#refused: }" >"${verdict}"; then chmod 0400 -- "${verdict}"; fi
+	exit 1
+}
+
+# Param: $@ - the arguments of KVB_ROW_PYTHON for one comparison
+compared() {
+	local reason
+	if reason="$("${KVB_ROW_PYTHON:?}" "$@" 2>&1)"; then return; fi
+	if [[ -z "${reason}" ]]; then reason="refused: the check of what its card showed ended without an answer"; fi
+	refused "${reason}"
+}
+
 if [[ -n "${KVB_ROW_DRAIN:-}" ]]; then
 	while [[ -e "${KVB_ROW_DRAIN}" || -L "${KVB_ROW_DRAIN}" ]]; do sleep 1; done
 	printf '{"pid": %d}\n' "$$" >"${KVB_ROW_STAMP:?}"
 fi
 if [[ -n "${KVB_ROW_FILES:-}" ]]; then
-	"${KVB_ROW_PYTHON:?}" -I -B "${client}/filemarks.py"
+	compared -I -B "${client}/filemarks.py"
 fi
 if [[ -n "${KVB_ROW_MERGE:-}" ]]; then
-	"${KVB_ROW_PYTHON:?}" -E -s -B "${client}/shown_merge.py"
+	compared -E -s -B "${client}/shown_merge.py"
 fi
 PATH="${KVB_ROW_PATH:?}"
 export PATH
-unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP KVB_ROW_FILES KVB_ROW_MERGE KVB_ROW_PYTHON
+unset KVB_ROW_COMMAND KVB_ROW_SHELL KVB_ROW_PATH KVB_ROW_DRAIN KVB_ROW_STAMP KVB_ROW_FILES KVB_ROW_MERGE KVB_ROW_PYTHON KVB_ROW_VERDICT
+rm -f -- ${verdict:+"${verdict}"} || refused "refused: the runner's file ${verdict} cannot be removed, so nobody could tell a failed command from a refused one"
 exec "${shell}" -ic "${command}"

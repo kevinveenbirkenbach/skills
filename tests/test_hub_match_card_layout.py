@@ -24,7 +24,7 @@ const vm = require("vm");
 const h = (tag, attrs, ...kids) => ({tag, attrs: {...attrs}, kids: kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false)});
 const sandbox = {
   full: false, rings: [], MatchRisk: {riskOf: () => ""},
-  revealed: (text) => text, revealedLines: (text) => text, icon: () => null, named: (label, hint) => ({title: hint || label, "aria-label": label}),
+  revealed: (text) => text, revealedLines: (text) => text, questionParts: (text, tag, cls) => [h(tag, {class: cls}, text)], icon: () => null, named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), modeChip: () => h("span", {class: "pill match-mode"}), prChips: () => [],
   sizeMode: () => "normal", matchHome: () => false, cycleSize: () => true, MatchSize: require(process.argv[4]), Shortcuts: {hint: (id, text) => text},
   matchAgent: (name) => h("button", {class: "agent-link match-agent"}, name), ageWords: () => "3 days",
@@ -72,6 +72,7 @@ const out = {
 sandbox.full = true;
 out.full = shape(commit);
 out.fullTitle = flat(sandbox.matchHead(commit)).filter((node) => node.tag === "h2").length;
+out.refused = flat(sandbox.matchHead({kind: "command", agent: "Skills", title: "git push", metrics: [], refused: "the approval ran out"})).filter(has("match-refused")).map((node) => strings(node).join(""));
 out.rings = sandbox.rings;
 console.log(JSON.stringify(out));
 """
@@ -199,7 +200,7 @@ class TestMatchCardLayout(unittest.TestCase):
 
     def test_negative_control_the_cut_title_hides_the_end_of_the_question(self):
         found = probed(
-            "(card.title_full || card.title)),", "(card.title)),"
+            "const title = card.title_full || card.title;", "const title = card.title;"
         )
         self.assertEqual(
             found["leads"]["cut"], [["h2", "Which of the three head bar layouts …"]]
@@ -215,6 +216,9 @@ class TestMatchCardLayout(unittest.TestCase):
         )
         self.assertEqual(full["bar"], self.data["ringed"]["bar"])
         self.assertEqual(self.data["fullTitle"], 0)
+
+    def test_a_card_that_came_back_says_why_its_last_approval_did_not_start_it(self):
+        self.assertEqual(self.data["refused"], ["Not started: the approval ran out"])
 
     def test_negative_control_a_ring_for_a_missing_overall_shows_the_placeholder(self):
         found = probed(

@@ -139,13 +139,14 @@
           }
         }, focus: () => show(option), mouseenter: () => show(option)},
       }, h("strong", {}, revealed(option.label)), marked && !option.label.includes("(Recommended)") ? h("em", {class: "option-tag"}, "Recommended") : null,
-      option.description ? h("span", {class: "option-words"}, revealedLines(option.description)) : null,
+      option.description ? h("span", {class: "option-words"}, cardWords(option.description)) : null,
       option.handover ? h("span", {class: "option-bound", "data-tip": "Picking it runs this command, signed with your pick under one passkey signature"}, icon("bi-terminal"), h("code", {"data-field": ""}, revealed(option.handover.task)), ": ", commandChip(option.handover.command, CHIP_APPROVE), " in ", h("code", {"data-field": ""}, revealed(option.handover.directory))) : null, mark(index));
       return button;
     });
     const rows = buttons.map((button, index) => {
       const option = item.options[index];
-      return option.scores ? h("div", {class: "option-row"}, button, scoreRing(option.overall ?? null, ScoreRing.subsOf(option.scores), option.label)) : button;
+      const row = option.scores ? h("div", {class: "option-row"}, button, scoreRing(option.overall ?? null, ScoreRing.subsOf(option.scores), option.label)) : button;
+      return item.pictures ? pictured(item, option, row) : row;
     });
     if (send) {
       send.addEventListener("click", () => how.pick(item.options.filter((option) => how.toggled.has(option.label)).map((option) => option.label).join(PICKED), false));
@@ -191,7 +192,7 @@
       }
     });
     const head = h("div", {class: "choice-head"}, h("span", {class: "pill choice-chip"}, item.multi ? "Multiple choice" : "Single choice"), h("span", {class: "choice-hint"}, item.multi ? "Tick every option that applies" : "Pick one option"));
-    const list = h("div", {class: `options dialog${how.group ? ` ${how.group}` : ""}`, role: item.multi ? "group" : "radiogroup", "aria-label": "Options", "data-multi": item.multi ? "" : null}, head, counter, rows, other, send);
+    const list = h("div", {class: `options dialog${how.group ? ` ${how.group}` : ""}`, role: item.multi ? "group" : "radiogroup", "aria-label": "Options", "data-multi": item.multi ? "" : null}, head, item.pictures ? pictureStrip(item, "") : null, counter, rows, other, send);
     list.addEventListener("keydown", (event) => {
       const index = Number(event.key) - 1;
       if (event.target === input || event.target.tagName === "TEXTAREA" || event.altKey || event.ctrlKey || event.metaKey || !Number.isInteger(index) || index < 0 || index > buttons.length) {

@@ -48,9 +48,29 @@ already know is incomplete or wrong.
 7. **Status**: `review_status`, `review_wait` and the review page report
    `withdrawn` with the reason; `review_wait` returns on it like on any
    decision.
-8. **Out of scope**: decision, ask and rule cards; withdrawing an approved
-   card; a token for cards sent before this change (they keep supersede
-   and Deny).
+8. **Out of scope**: ask and rule cards; withdrawing an approved card; a
+   token for cards sent before this change (they keep supersede and Deny).
+   Decision cards were out of scope too until issue 108, see below.
+
+## Decision cards (issue 108)
+
+- **The bound name proves the asker**: the MCP tool `decision_withdraw`
+  (`id`, `reason`) takes a decision back for the session whose key the
+  operator bound to the name that asked it (325); no token is needed,
+  since `decision_request` runs under that name only. Another name, an
+  unbound and an unsigned session are refused. A question the permission
+  hook, a cloud agent or a principal asked closes through its own door.
+- **Pending only**: an answered, expired or withdrawn decision stays as it
+  is. A signed answer inside its undo window counts as answered; the undo
+  makes the card withdrawable again. Of an answer and a withdraw that
+  race, exactly one is taken.
+- **Replace**: `decision_request` takes `replaces`, the id of the asker's
+  own open decision. The old card is withdrawn with the reason `replaced
+  by decision <id>` in the moment the new one is listed. When the old one
+  cannot be taken back, nothing is asked.
+- **The operator sees it**: the card leaves the deck, an open hub shows
+  the toast `withdrawn by <agent>: <reason>`, and the Stream keeps the
+  card as withdrawn with agent, reason and time.
 
 ## Approach
 
@@ -110,6 +130,15 @@ flowchart TD
 - [x] The card leaves Waits on Operator and the Match deck within one
       poll; an open hub shows `withdrawn by <agent>: <reason>`.
 - [x] The history lists the card as withdrawn with its reason.
+
+### Decision cards
+
+- [x] The asking agent withdraws its open decision with a one-line reason;
+      the card leaves the deck and the Stream shows agent, reason and time.
+- [x] Another agent, an unbound and an unsigned session change nothing.
+- [x] An answered decision, an answer in its undo window included, stays.
+- [x] A decision that names another one in `replaces` takes its place; a
+      card that cannot be taken back refuses the new one.
 
 ### Tests
 

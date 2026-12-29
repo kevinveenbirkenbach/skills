@@ -64,38 +64,55 @@ flowchart TD
 
 ### Bound decision actions
 
-- [ ] `decision_request` accepts an optional `row` per option, validated by
+- [x] `decision_request` accepts an optional `row` per option, validated by
       `handover.row_spec()`; any other shape is refused with a ToolError.
-- [ ] The card shows each bound option's command and directory before the
+      (`tests/test_hub_one_confirmation.py`)
+- [x] The card shows each bound option's command and directory before the
       pick.
-- [ ] Picking a bound option produces one passkey signature that covers
+      (`tests/e2e/test_multi_decision_card_e2e.py`)
+- [x] Picking a bound option produces one passkey signature that covers
       the choice and the row command's sha256; the hub then adds the row
       through `operator.py add` and queues it, with no further operator
       step.
-- [ ] Picking an option without a `row` behaves as today.
-- [ ] A bound row whose decision has expired is never added.
+      (`tests/test_hub_one_confirmation.py`,
+      `test_one_pick_signs_choice_and_row_and_the_hub_adds_and_queues_the_row`)
+- [x] Picking an option without a `row` behaves as today.
+      (`tests/test_hub_one_confirmation.py`)
+- [x] A bound row whose decision has expired is never added.
+      (`tests/test_hub_one_confirmation.py`)
 
 ### Progress on the approved card
 
-- [ ] A row handed over from an approved review or decision never renders
+- [x] A row handed over from an approved review or decision never renders
       as its own card in the Match deck.
-- [ ] The approved card stays, greyed, with the stamp APPROVED, then
+      (`tests/test_hub_one_confirmation.py` and
+      `tests/e2e/test_match_one_confirmation_e2e.py`)
+- [x] The approved card stays, greyed, with the stamp APPROVED, then
       RUNNING with elapsed time, then DONE with the result (commit sha,
       exit code); DONE fades out of the deck after about 3 s.
-- [ ] A failed run turns the card red with the last output lines and a
+      (`tests/e2e/test_match_one_confirmation_e2e.py`)
+- [x] A failed run turns the card red with the last output lines and a
       Retry button; Retry asks for the passkey again (a new run is a new
       action) and never replays the first signature, which
       `approval.py commit --replay` refuses.
-- [ ] A run waiting for typed input shows "NEEDS YOU IN CLI" on the card.
-- [ ] No row reason contains "CLI ONLY" (`grep -rn 'CLI ONLY'` over
+      (`tests/e2e/test_match_one_confirmation_e2e.py` and
+      `tests/test_hub_one_confirmation.py`)
+- [x] A run waiting for typed input shows "NEEDS YOU IN CLI" on the card.
+      (`tests/test_hub_match_cli_only.py` for a row the runner hands to the
+      terminal; since 277 a run whose question the hub can answer reads NEEDS
+      YOU, `tests/test_needs_you_prompts.py`)
+- [x] No row reason contains "CLI ONLY" (`grep -rn 'CLI ONLY'` over
       `orchestrator/` and the row scripts returns nothing).
+      (that grep, run on 2026-12-28, returns nothing)
 
 ### Enforcement
 
-- [ ] `operator.py add` of a command running `approval.py commit` without
+- [x] `operator.py add` of a command running `approval.py commit` without
       the hub's handover marker exits non-zero with a message naming the
       review flow.
-- [ ] The hub's own handover (`approving.hand_over`) still adds the row.
+      (`tests/test_operator_handover.py`)
+- [x] The hub's own handover (`approving.hand_over`) still adds the row.
+      (`tests/test_hub_handover.py`)
 
 ### Tests
 

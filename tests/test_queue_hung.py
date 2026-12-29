@@ -493,28 +493,28 @@ class TestHungHold(unittest.TestCase):
             "disk": str(self.base),
             "thresholds_gb": {"warn": 0, "stop": 0, "critical": 0},
             "projection_minutes": 30,
-            "slot_need_gb": {"test": 0.001},
-            "slot_limits": {"test": 1},
+            "slot_need_gb": {"test": 0.001}, "slot_limits": {"test": 1},
             "load_limits": {"cpu_percent": 101, "mem_percent": 101, "sample_seconds": 0.1},
             "budget_percent": {"ram": 75, "cpu": 100},
             "memory_limits": {stage: OPEN_MEMORY for stage in ("warn", "stop")},
-            "heavy_commands": ["^make compose-deploy"],
-            "never_block": ["^make compose-down"],
+            "heavy_commands": ["^make compose-deploy"], "never_block": ["^make compose-down"],
         }), encoding="utf-8")
         (self.root / "rasci.json").write_text(json.dumps({"work/a": {"roles": {}, "status": "running"}}), encoding="utf-8")
         self.env = queue_env(self.base, self.root, self.config)
 
     def run_queue(self, *args: str) -> subprocess.CompletedProcess:
-        return subprocess.run(
-            [sys.executable, "-c", HOLD, str(QUEUE), *args], cwd=self.base, env=self.env, stdin=subprocess.DEVNULL,
-            capture_output=True, text=True, timeout=60, check=False,
-        )
+        command = [sys.executable, "-c", HOLD, str(QUEUE), *args]
+        return subprocess.run(command, cwd=self.base, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
 
     def hold(self, code: str) -> subprocess.CompletedProcess:
         return self.run_queue("hold", "--kind", "test", "--task", "work/a", "--session", "s1", "--", sys.executable, "-c", code)
 
     def rows(self) -> list[dict]:
         return [json.loads(line) for line in self.history_file.read_text(encoding="utf-8").splitlines()]
+
+    def test_the_queue_under_test_reads_its_own_swap_and_not_the_one_of_this_computer(self):
+        learned = self.run_queue("learned", "--json")
+        self.assertFalse(json.loads(learned.stdout)["swap"]["used"], learned.stderr)
 
     def test_a_hold_whose_command_sleeps_exits_124_and_its_history_row_marks_it_hung(self):
         result = self.hold(SLEEP)

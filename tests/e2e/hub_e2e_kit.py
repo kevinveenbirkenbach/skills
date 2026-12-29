@@ -37,14 +37,23 @@ def nav_table(name: str) -> list[list[str]]:
 
 def land_orders(case: HubCase) -> None:
     """Args:
+        case: land_orders_late()'s, whose orders land at once.
+    """
+    land_orders_late(case, 0)
+
+
+def land_orders_late(case: HubCase, late: float) -> None:
+    """Args:
         case: a hub test whose FakeScripts stand in for rasci.py; from now on its `rasci.py agents order` run also
             writes the order into the council the way rasci.py does, so the state the page loads right after shows it
             signed.
+        late: seconds each such run holds the order back before it writes it.
     """
     run = case.scripts.run
 
     def landing(script: str, args: list[str]) -> dict:
         if args[:2] == ["agents", "order"]:
+            time.sleep(late)
             (case.council / AGENT_ORDER).write_text(json.dumps({"agents": args[2].split(",")}), encoding="utf-8")
         return run(script, args)
 
@@ -73,7 +82,7 @@ HELPERS = BOARD_PAGES + """
   const until = async (check, ms) => {
     const end = Date.now() + ms;
     while (Date.now() < end) {
-      const found = check();
+      const found = await check();
       if (found) {
         return found;
       }
@@ -123,17 +132,6 @@ HELPERS = BOARD_PAGES + """
       await rewind(key);
     }
     return [...found.values()];
-  };
-  const untilAsync = async (check, ms) => {
-    const end = Date.now() + ms;
-    while (Date.now() < end) {
-      const found = await check();
-      if (found) {
-        return found;
-      }
-      await sleep(200);
-    }
-    return null;
   };
   const text = (node) => (node ? node.textContent.trim() : null);
   const name = (node) => (node ? node.getAttribute("aria-label") || text(node) : null);

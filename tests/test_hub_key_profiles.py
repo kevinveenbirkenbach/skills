@@ -49,7 +49,7 @@ const sandbox = {
   overlayOpen: () => false, SHORTCUT_RUNS: {}, HTMLElement: class {}, Element: class {},
   keysView: {recording: null, down: new Map(), polling: true, pads: {}, profiles: {active: []}}, keyBind: rec("bind"), keyActions: () => actions(), keyProfiles: () => sandbox.keysView.profiles,
   padMapClose: () => null, padSticks: () => null, padFallback: rec("fallback"), menuOpen: false, ctxShown: () => sandbox.menuOpen,
-  ctxPad: (pad) => calls.push(`ctxPad ${pad.index}`),
+  ctxPad: (pad) => calls.push(`ctxPad ${pad.index}`), pausing: false, matchFeed: {hushes: () => sandbox.pausing},
   frames: [], window: {requestAnimationFrame: (run) => sandbox.frames.push(run)},
   stored: (key, fallback) => (store.has(key) ? store.get(key) : fallback), keep: (key, value) => store.set(key, value),
   appended: [], h: (tag, attrs, ...kids) => ({tag, attrs, kids, remove: () => null}), icon: (name) => name, padProfileLoad: () => null,
@@ -107,6 +107,9 @@ sandbox.matchView.focus = null;
 sandbox.menuOpen = true;
 out.pad.menu = tap(0);
 sandbox.menuOpen = false;
+sandbox.pausing = true;
+out.pad.pause = [tap(0), tap(3)];
+sandbox.pausing = false;
 use(P.DEFAULT_ACTIVE);
 out.pad.unloaded = tap(0);
 out.pad.dpad = tap(15);
@@ -267,6 +270,9 @@ class TestKeyProfiles(unittest.TestCase):
 
     def test_while_the_context_menu_is_open_the_pad_goes_to_ctx_pad_alone(self):
         self.assertEqual(self.data["pad"]["menu"], ["ctxPad 0", "ctxPad 0"])
+
+    def test_a_pad_press_in_the_pause_after_another_card_came_to_the_front_does_nothing(self):
+        self.assertEqual(self.data["pad"]["pause"], [["ctxPad 0", "ctxPad 0"]] * 2)
 
     def test_without_the_xbox_profile_a_selects_the_focus_and_the_d_pad_moves_it(self):
         pad = self.data["pad"]

@@ -2,12 +2,14 @@ from __future__ import annotations
 
 import os
 import subprocess
+from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
 import committing
 import gitobjects
 import provenance
+import sandbox_paths
 import staged_diff
 from signing import (
     RESOLUTION,
@@ -156,12 +158,14 @@ class History(NamedTuple):
         known: committing.recorded_commits() of the ledger.
         head: the upstream head whose ancestors count as reviewed, "" for
             none.
+        closed: sandbox_paths.closed() of top.
     """
 
     top: Path
     bare: Path
     known: dict[str, dict]
     head: str
+    closed: Callable[[str], bool]
 
 
 def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple[str, str]:
@@ -191,7 +195,7 @@ def reviewed_view(cwd: Path, parents: str, ledger: Path, upstream: str) -> tuple
         top = staged_diff.toplevel(cwd)
         head = upstream_head(top, upstream)
         with staged_diff.neutral_repo(top, [*merged, *([head] if head else [])]) as bare:
-            history = History(top, bare, committing.recorded_commits(ledger), head)
+            history = History(top, bare, committing.recorded_commits(ledger), head, sandbox_paths.closed(top, staged_diff.denied_roots(top)))
             seen: set[tuple[str, str]] = set()
             first = walked(bare, ["-n", "1", merged[0]])[0]
             gap = "" if upstreamed(history, first[0]) else gap_of(history, first, seen)
@@ -336,7 +340,7 @@ def ancestor(cwd: Path, commit: str, of: str) -> bool:
     """
     try:
         with staged_diff.neutral_repo(staged_diff.toplevel(cwd), [commit, of]) as bare:
-            return exit_code(bare, ["merge-base", "--is-ancestor", commit, of]) == 0
+            return gitobjects.walk(bare, ["merge-base", "--is-ancestor", commit, of], (0, 1)).returncode == 0
     except (OSError, staged_diff.DiffError) as error:
         raise Refused(f"whether {commit} is below {of} cannot be read: {error}") from error
 
@@ -368,7 +372,7 @@ def upstream_holds(cwd: Path, ledger: Path, upstream: str) -> None:
         if exit_code(top, ["rev-parse", "--verify", "--quiet", f"{now}^{{commit}}"]):
             raise Refused(f"the upstream head moved to {now}, which is not here; fetch {source} first")
         with staged_diff.neutral_repo(top, [head, now]) as bare:
-            if exit_code(bare, ["merge-base", "--is-ancestor", head, now]):
+            if gitobjects.walk(bare, ["merge-base", "--is-ancestor", head, now], (0, 1)).returncode:
                 raise Refused(f"the upstream head moved to {now}, which does not descend from the reviewed {head}; request a new review")
     except (OSError, staged_diff.DiffError) as error:
         raise Refused(f"the upstream head {now} cannot be checked: {error}") from error
@@ -379,7 +383,7 @@ def walked(bare: Path, args: list[str]) -> list[tuple[str, str, str]]:
         (commit, tree, parents space-joined) of every commit git rev-list
         args lists in bare, in its order.
     """
-    listed = staged_diff.git(bare, ["rev-list", "--no-commit-header", "--format=%H %T %P", *args], None).decode("ascii").splitlines()
+    listed = gitobjects.walk(bare, ["rev-list", "--no-commit-header", "--format=%H %T %P", *args], (0,)).stdout.decode("ascii").splitlines()
     return [(commit, tree, " ".join(rest)) for commit, tree, *rest in (line.split() for line in listed if line)]
 
 
@@ -404,7 +408,7 @@ def gap_of(history: History, fact: tuple[str, str, str], seen: set[tuple[str, st
         resolved = len(inner) > 1 and history.known[commit].get("view", "") == RESOLUTION
         if not resolved:
             return ""
-    elif len(inner) != 2 or gitobjects.remerged(history.top, history.bare, inner) != tree:
+    elif len(inner) != 2 or gitobjects.remerged(history.top, history.bare, inner, history.closed) != tree:
         return commit
     if len(inner) != 2:
         return commit

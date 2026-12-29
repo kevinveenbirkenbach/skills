@@ -8,6 +8,7 @@ import os
 import re
 import subprocess
 import sys
+import time
 import unittest
 import wave
 from pathlib import PurePosixPath
@@ -370,6 +371,21 @@ class TestPhraseology(unittest.TestCase):
             "Skills, Skills, this is Docs, log file make test Tree dot log in temp since Ze-ro Eight One Fife Zulu, fix Eight Echo One Eight Ze-ro Bravo Echo, over",
         )
         self.assertEqual(phrasing.pronounced(phrasing.pronounced(text)), phrasing.pronounced(text))
+
+    def test_a_long_row_of_digits_does_not_hold_the_hub(self):
+        begin = time.process_time()
+        found = phrasing.SPELLED.findall("1" * 40000)
+        self.assertEqual(len(found), 40000)
+        self.assertLess(time.process_time() - begin, 2)
+
+    def test_a_long_gap_in_a_row_of_the_hub_does_not_hold_the_hub(self):
+        begin = time.process_time()
+        mark = f"[kvb-orchestrator msg {'0' * 16}]"
+        spoken = phrasing.phrase("post", "Docs", [], f"{mark} left{' ' * 200000}{f'{mark} ' * 20000}right file: /tmp/a.md")
+        self.assertTrue(spoken.endswith("left right, out"), spoken)
+        self.assertEqual(council.agent(f"Docs{' ' * 200000}x"), f"Docs{' ' * 200000}x")
+        self.assertEqual(council.agent("Docs  (reviewer)"), "Docs")
+        self.assertLess(time.process_time() - begin, 2)
 
     def test_a_phrase_fits_the_speech_limit_on_one_line(self):
         for cls in council.CLASSES:

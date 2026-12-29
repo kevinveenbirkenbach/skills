@@ -93,7 +93,7 @@
    * @returns {HTMLElement} its row on one line (305, decision 1; 312, decision 4): the avatar with its rank badge in the
    * next column, whose click cycles the priority (prioritySwitch()), then the name, which opens the agent and names its
    * place in the order in its tooltip; drag or Alt+↑/↓ moves
-   * the row. The row of ORDER_UNASSIGNED, the workers no agent claims, is a faint name alone.
+   * the row; a drag that ends outside every row moves nothing and draws the lists anew. The row of ORDER_UNASSIGNED, the workers no agent claims, is a faint name alone.
    */
   function orderItem(name, index, count, moved) {
     const mark = moved ? {"data-moved": true} : {};
@@ -119,7 +119,13 @@
       event.dataTransfer.effectAllowed = "move";
       event.dataTransfer.setData("text/plain", name);
     });
-    item.addEventListener("dragend", () => item.classList.remove("dragging"));
+    item.addEventListener("dragend", () => {
+      item.classList.remove("dragging");
+      if (orderDom.dragged !== null) {
+        orderDom.dragged = null;
+        drawAgentOrder();
+      }
+    });
     item.addEventListener("dragover", (event) => event.preventDefault());
     item.addEventListener("drop", (event) => {
       event.preventDefault();

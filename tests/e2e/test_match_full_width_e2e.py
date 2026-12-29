@@ -11,6 +11,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import test_match_full_size_e2e as full
 import test_match_review_e2e as matched
+from _probe_files import source
 from hub_case import HubCase
 
 OUT = base.OUT / "match-full-width-shots"
@@ -34,7 +35,7 @@ MEASURE = """(async () => {@HELPERS@@CARD@@SIDE@
     const dots = card().querySelector(".match-body .match-dots");
     const words = card().querySelector(".match-body .match-page-words");
     return {
-      focus: card().dataset.focus || "", card: box(card()), body: box(body()), bar: box(bar),
+      focus: card().dataset.focus || "", card: box(card()), body: box(body()), inner: (@INNER@)(body()), bar: box(bar),
       facts: facts ? box(facts) : null, dots: dots ? box(dots) : null, words: words ? box(words) : null,
       files: all(".match-file > summary", card()).filter(shown).map(box),
       kids: [...card().children].map((kid) => ({cls: kid.className, box: box(kid), area: getComputedStyle(kid).gridArea, display: getComputedStyle(kid).display})),
@@ -63,7 +64,7 @@ class TestMatchFullWidth(HubCase):
 
     def steps(self) -> list[dict]:
         OUT.mkdir(parents=True, exist_ok=True)
-        probe = full.probe(MEASURE, COMMIT=f"review:{self.commit}")
+        probe = full.probe(MEASURE.replace("@INNER@", source("inner_edges")), COMMIT=f"review:{self.commit}")
         return [
             {
                 "width": width,
@@ -87,6 +88,22 @@ class TestMatchFullWidth(HubCase):
         right = shape["facts"]["left"] if shape["facts"] else card["right"]
         self.assertLessEqual(abs(body["right"] - right), SLACK, found)
 
+    def check_columns(self, found: dict) -> None:
+        """Args:
+            found: the probe result of one viewport size: the whole card
+                shows its multi-file diff beside the facts column, which
+                holds the rest of the card's width, and the file mode the
+                diff alone.
+        """
+        whole, focus = found["whole"], found["focus"]
+        self.assertGreater(len(whole["files"]), 1, found)
+        self.assertEqual(len(focus["files"]), len(whole["files"]), found)
+        self.assertGreater(whole["facts"]["width"], 0, found)
+        self.assertLessEqual(
+            abs(whole["facts"]["right"] - whole["card"]["right"]), SLACK, found
+        )
+        self.assertIsNone(focus["facts"], found)
+
     def test_chromium_full_size_head_and_diff_span_the_whole_card_width(self):
         data = self.drive(self.steps(), None)
         self.assertEqual(
@@ -100,16 +117,14 @@ class TestMatchFullWidth(HubCase):
                 self.assertEqual(found["focus"]["focus"], "true", found)
                 self.check_spans(found, found["whole"])
                 self.check_spans(found, found["focus"])
-                shape, body = found["focus"], found["focus"]["body"]
-                self.assertGreaterEqual(len(shape["files"]), 1, found)
+                self.check_columns(found)
+                shape = found["focus"]
                 for part in (shape["dots"], shape["words"], *shape["files"]):
                     self.assertIsNotNone(part, found)
-                    self.assertLessEqual(
-                        abs(part["left"] - body["left"]), 16 + SLACK, found
-                    )
-                    self.assertGreaterEqual(
-                        part["width"], body["width"] - 32 - SLACK, found
-                    )
+                    for edge in ("left", "right"):
+                        self.assertLessEqual(
+                            abs(part[edge] - shape["inner"][edge]), SLACK, found
+                        )
 
 
 if __name__ == "__main__":

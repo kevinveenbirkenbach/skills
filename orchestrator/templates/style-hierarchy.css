@@ -50,6 +50,6 @@
 .agent-order .order-info { display: inline-flex; margin-inline-start: 6px; color: var(--muted); cursor: help; }
 .agent-order .order-list li.order-unassigned { min-width: 0; color: var(--muted); opacity: .7; border-style: dashed; cursor: default; }
 .agent-order .order-unassigned .agent-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.agent-order .order-list li[data-moved] { border-style: dashed; border-color: var(--warn); background: var(--warn-soft); }
+:is(.agent-order, .home-order) .order-list li[data-moved] { border-style: dashed; border-color: var(--warn); background: var(--warn-soft); }
 .office-form { display: grid; gap: 10px; margin: 10px 0; }
 .office-form label { display: grid; gap: 4px; color: var(--muted); font-size: var(--fs-sm); }

@@ -24,7 +24,8 @@ Returns:
         and ask id; deny when the operator denied in the Orchestrator, with
         the reason only when a pinned passkey signed it. Nothing on timeout,
         error, a missing or invalid signature, a value longer than the hub
-        takes or a hub that is down, so Claude Code shows its own dialog.
+        takes or a hub that stays away for hub_api.AWAY seconds, so Claude
+        Code shows its own dialog.
         The exit code is 0. An ask for a Bash git commit of exactly the
         staged index with -m messages or one -F message file
         (staged_diff.commit_parts), also behind env with one -C
@@ -58,7 +59,8 @@ Returns:
         it runs exactly as typed. Any other such line, a value longer than
         the hub takes and an ask it refuses are told(): a card without a
         grant beside Claude Code's own dialog, and stderr gets why. An
-        AskUserQuestion call becomes one hub decision per question; once a
+        AskUserQuestion call becomes one hub decision per question, which
+        all stay open in Claude once the hub refuses one (asked_all()); once a
         pinned passkey signed the pick of every question, the allow carries
         updatedInput with the answers, a multi-select pick joined by ", ".
 """
@@ -83,6 +85,7 @@ from pathlib import Path
 import committing
 import gh_calls
 import git_lines
+import gitobjects
 import hub_api
 import hub_limits
 import passkey
@@ -110,6 +113,8 @@ UNSHOWN_COMMIT = "the commit ask reached the hub without its diff, so no grant b
 SALT_BYTES = 32
 ALLOW = {"behavior": "allow"}
 FAILURES = (OSError, ValueError, staged_diff.DiffError)
+TOO_LARGE = "too large to show here ({})"
+UNBUILT = "not to be shown here ({})"
 MESSAGE_FAILURES = (signing.Refused, OSError, subprocess.SubprocessError)
 QUESTION_TOOL = "AskUserQuestion"
 SHELL = "Bash"
@@ -119,6 +124,7 @@ RAN_EVENT = "PostToolUse"
 ENDED_CALLS = (RAN_EVENT, "PostToolUseFailure")
 SESSION_END = "SessionEnd"
 SUBAGENT_STOP = "SubagentStop"
+HOOK_LEFT = "HookLeft"
 CLOSING = (*ENDED_CALLS, "Stop", "UserPromptSubmit", SESSION_END, SUBAGENT_STOP)
 RAN_TIMEOUT = 2.0
 ANSWERS_LIMIT = 8
@@ -285,7 +291,28 @@ def hardened(hook: dict, ask: dict) -> dict:
     return ALLOW if line is None else {"behavior": "allow", "updatedInput": {**hook["tool_input"], "command": line}}
 
 
+def no_diff(why: str) -> dict[str, str]:
+    return {"no_diff": why} if why else {}
+
+
+def card_wait(deadline: float, whole: float, shown: dict, called: dict) -> float:
+    """Args:
+        whole: the seconds the hook waits in all.
+        shown: the ask's diff, {} for none.
+        called: the ask's fields; no_diff there says why it has none.
+
+    Returns:
+        The seconds the card lives: what the hook has left once a diff took
+        its time, else whole.
+    """
+    return hub_api.left(deadline) if shown or "no_diff" in called else whole
+
+
 def commit_diff(ask: dict, rules: Path | None) -> tuple[dict | None, dict]:
+    return commit_shown(ask, rules)[:2]
+
+
+def commit_shown(ask: dict, rules: Path | None) -> tuple[dict | None, dict, str]:
     """Returns:
         For a commit ask, what the commit records (staged_diff.pinned_commit,
         with "message", its recorded_message(), for a command naming a -F
@@ -294,24 +321,34 @@ def commit_diff(ask: dict, rules: Path | None) -> tuple[dict | None, dict]:
         patches of its masked files, "files": its masked whole files,
         "parent": that parent, "branch": the branch it lands on, and that
         "message" for a -F file}, {} when it cannot be built; None and {}
-        for any other ask.
+        for any other ask; and why a commit ask goes without its diff
+        (undrawn()), "" for every other one.
     """
     parts = commit_parts(ask)
     if parts is None:
-        return None, {}
+        return None, {}, ""
     target = parts[0]
     try:
         pinned = {**staged_diff.pinned_commit(target), **({"message": recorded_message(parts)} if parts[4] else {})}
     except (*FAILURES, *MESSAGE_FAILURES) as error:
         print(f"kvb-orchestrator: the ask goes without its diff and an allow of it turns into a deny: {error}", file=sys.stderr)
-        return None, {}
+        return None, {}, undrawn(error)
     try:
         diff, sealed, files = staged_diff.commit_tree_review(target, pinned["tree"], [pinned["parent"]] if pinned["parent"] else [], rules)
         filed = {"message": pinned["message"]} if "message" in pinned else {}
-        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"], **filed}
+        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"], **filed}, ""
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
-        return pinned, {}
+        return pinned, {}, undrawn(error)
+
+
+def undrawn(error: Exception) -> str:
+    """Returns:
+        Why no card can show the commit, as the ask carries it in no_diff:
+        TOO_LARGE for more than a preview takes, else UNBUILT, each with the
+        error, cut at hub_limits.NO_DIFF_LIMIT.
+    """
+    return (TOO_LARGE if isinstance(error, gitobjects.TooLarge) else UNBUILT).format(window_asks.clean(str(error)))[:hub_limits.NO_DIFF_LIMIT]
 
 
 def refusal(error: urllib.error.HTTPError) -> str:
@@ -377,19 +414,31 @@ def call_key_of(hook: dict) -> str:
         return ""
 
 
+def answer_map(answers: object) -> bool:
+    """Returns:
+        Whether answers maps texts to texts within the hub's ANSWERS_LIMIT,
+        QUESTION_LIMIT and ANSWER_LIMIT.
+    """
+    if not isinstance(answers, dict) or not 0 < len(answers) <= ANSWERS_LIMIT:
+        return False
+    texts = [(text, most) for pair in answers.items() for text, most in zip(pair, (QUESTION_LIMIT, ANSWER_LIMIT), strict=True)]
+    return all(isinstance(text, str) and len(text) <= most for text, most in texts)
+
+
 def ran_answers(hook: dict) -> dict[str, str] | None:
     """Returns:
         The {question: answer} an AskUserQuestion call that ran carries in
         its tool_response, else in its tool_input; None for another tool or
-        no such map of texts within the hub's ANSWERS_LIMIT, QUESTION_LIMIT
-        and ANSWER_LIMIT, so the report still closes the decisions.
+        no answer_map(), and without a pair the hub refuses for a character
+        signing.hidden_problem() names, so the report still closes the
+        decisions.
     """
     if hook.get("tool_name") != QUESTION_TOOL:
         return None
     for source in (hook.get("tool_response"), hook.get("tool_input")):
         answers = source.get("answers") if isinstance(source, dict) else None
-        if isinstance(answers, dict) and 0 < len(answers) <= ANSWERS_LIMIT and all(isinstance(question, str) and isinstance(answer, str) and len(question) <= QUESTION_LIMIT and len(answer) <= ANSWER_LIMIT for question, answer in answers.items()):
-            return answers
+        if answer_map(answers):
+            return {question: answer for question, answer in answers.items() if signing.hidden_problem({"question": question, "answer": answer}, "answers") is None}
     return None
 
 
@@ -478,8 +527,29 @@ def called_fields(key: str, closers: bool, closer: str, raw: bool) -> dict:
     return {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {}), **({"raw": True} if raw else {})}
 
 
+def posted(url: str, fields: dict, timeout: float) -> dict:
+    """Args:
+        fields: what a card needs beside its timeout.
+        timeout: the seconds the hook waits for its answer; the card gets
+            those left once a hub that was away takes it.
+
+    Returns:
+        The hub's answer, waited for as long as the card's and at least
+        hub_api.SLACK seconds.
+    """
+    def send(waited: float) -> dict:
+        left = max(timeout - waited, 0.0)
+        data = encoded({**fields, "timeout": left})
+        request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
+        return hub_api.call(request, max(left, hub_api.SLACK))
+
+    return hub_api.awaited(send, time.monotonic() + timeout)
+
+
 def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> tuple[str, str]:
     """Args:
+        timeout: the seconds the hook waits, 0 for an ask only its dialog
+            answers.
         shown: bound_shown() of the ask's diff, {} for none.
         called: called_fields() of the call.
 
@@ -487,28 +557,31 @@ def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> t
         The ask id and the signing.ask_digest() of the diff, sealed
         patches and whole files the hub got, with the parent and branch the
         commit lands on and the message of a -F file, or signing.raw_digest()
-        of a raw ask; "" when the ask went without a diff. The hook signs
-        nothing else for it (signing.diff_ask_item()).
+        of a raw ask; "" when the ask went without a diff, which then
+        carries why in no_diff. The hook signs nothing else for it
+        (signing.diff_ask_item()).
     """
     digest = signing.raw_digest() if called.get("raw") else shown_digest(shown)
-    data = encoded({**ask, "timeout": timeout, **called, **shown})
-    if len(data) > hub_limits.DIFF_BODY_LIMIT:
-        print(f"kvb-orchestrator: the ask goes without its whole files, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
+    fields = {**ask, "timeout": timeout, **called, **shown}
+    size = len(encoded(fields))
+    if size > hub_limits.DIFF_BODY_LIMIT:
+        print(f"kvb-orchestrator: the ask goes without its whole files, its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
         named = {"files_sha256": signing.part_digest(shown.get("files", {}), shown["salt"])}
-        data = encoded({**ask, "timeout": timeout, **called, **{key: value for key, value in shown.items() if key != "files"}, **named})
-    if len(data) > hub_limits.DIFF_BODY_LIMIT:
-        print(f"kvb-orchestrator: the ask goes without its diff, its {len(data)} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
-        data, digest = encoded({**ask, "timeout": timeout, **called}), ""
-    headers = {"Content-Type": "application/json", **hub_api.GUARD}
-    request = urllib.request.Request(f"{base}/api/asks", data=data, headers=headers, method="POST")
-    ask_id = hub_api.call(request, hub_api.SLACK)["id"]
+        fields = {**ask, "timeout": timeout, **called, **{key: value for key, value in shown.items() if key != "files"}, **named}
+        size = len(encoded(fields))
+    if size > hub_limits.DIFF_BODY_LIMIT:
+        print(f"kvb-orchestrator: the ask goes without its diff, its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
+        large = TOO_LARGE.format(f"its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}")
+        fields, digest = {**ask, **called, "no_diff": large}, ""
+    ask_id = posted(f"{base}/api/asks", fields, timeout)["id"]
     if not isinstance(ask_id, str) or not signing.ID.fullmatch(ask_id):
         raise ValueError("the hub answered no ask id")
     return ask_id, digest
 
 
-def told(base: str, hook: dict, closer: str) -> None:
+def told(base: str, hook: dict, key: str, closer: str) -> None:
     """Args:
+        key: the call_key_of() of the call the dialog belongs to.
         closer: the session's closer_token(); without one no event would
             close the card, so none is sent.
 
@@ -518,11 +591,25 @@ def told(base: str, hook: dict, closer: str) -> None:
     """
     if closer:
         with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            create(base, {**(ask := facts(hook)), **window_asks.told_words(hook, ask)}, 0.0, {}, called_fields(call_key_of(hook), True, closer, False))
+            create(base, {**(ask := facts(hook)), **window_asks.told_words(hook, ask)}, 0.0, {}, called_fields(key, True, closer, False))
 
 
-def status(base: str, ask_id: str, wait: float) -> dict:
-    answer = hub_api.call(urllib.request.Request(f"{base}/api/asks/{ask_id}?wait={wait:.1f}"), wait + hub_api.SLACK)
+def polled(url: str, deadline: float) -> dict:
+    """Args:
+        url: the ask or the decision whose answer is waited for.
+
+    Returns:
+        What the hub answers for it within POLL seconds.
+    """
+    def send(_waited: float) -> dict:
+        wait = min(hub_api.left(deadline), POLL)
+        return hub_api.call(urllib.request.Request(f"{url}?wait={wait:.1f}"), wait + hub_api.SLACK)
+
+    return hub_api.awaited(send, deadline)
+
+
+def status(base: str, ask_id: str, deadline: float) -> dict:
+    answer = polled(f"{base}/api/asks/{ask_id}", deadline)
     if not isinstance(answer.get("status"), str):
         raise TypeError("the hub answered no status")
     return answer
@@ -592,9 +679,8 @@ def ask_question(base: str, question: dict, hook: dict, timeout: float, closers:
     options = [{key: option[key] for key in OPTION_KEYS if key in option} if isinstance(option, dict) else option for option in question["options"]]
     key, subagent = call_key_of(hook), str(hook.get("agent_type") or "")
     tied = {**({"call_key": key} if key else {}), **({"subagent": subagent} if subagent else {}), **subagent_id(hook), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
-    data = encoded({"question": question["question"], "options": options, "session": str(hook.get("session_id") or ""), "timeout": timeout, "multi": question.get("multiSelect") is True, **tied})
-    request = urllib.request.Request(f"{base}/api/decisions", data=data, headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
-    decision_id = hub_api.call(request, hub_api.SLACK)["id"]
+    fields = {"question": question["question"], "options": options, "session": str(hook.get("session_id") or ""), "multi": question.get("multiSelect") is True, **tied}
+    decision_id = posted(f"{base}/api/decisions", fields, timeout)["id"]
     if not isinstance(decision_id, str) or not signing.ID.fullmatch(decision_id):
         raise ValueError("the hub answered no decision id")
     return decision_id
@@ -611,9 +697,8 @@ def picked(base: str, decision_id: str, question: dict, deadline: float) -> tupl
         question.
     """
     answer = {"status": "pending"}
-    while answer["status"] == "pending" and (left := deadline - time.monotonic()) > 0:
-        wait = min(left, POLL)
-        answer = hub_api.call(urllib.request.Request(f"{base}/api/decisions/{decision_id}?wait={wait:.1f}"), wait + hub_api.SLACK)
+    while answer["status"] == "pending" and hub_api.left(deadline):
+        answer = polled(f"{base}/api/decisions/{decision_id}", deadline)
         if not isinstance(answer.get("status"), str):
             raise TypeError("the hub answered no status")
     choice, to = answer.get("choice"), answer.get("to")
@@ -650,14 +735,54 @@ def signed(answer: dict, decision_id: str, question: dict, trust: verifier.Trust
     return True
 
 
-def answers_of(base: str, hook: dict, questions: list[dict], timeout: float, trust: verifier.Trust, deadline: float, closers: bool, closer: str) -> dict | None:
+def report_left(base: str, hook: dict, closer: str) -> None:
+    """Returns:
+        None once a running hub lists every decision of the call as open in
+        Claude, as this hook waits for none of them; without a closer it
+        keeps them as they are.
+    """
+    if closer:
+        body = {"event": HOOK_LEFT, "call_key": call_key_of(hook), "session": str(hook.get("session_id") or ""), "closer": closer}
+        request = urllib.request.Request(f"{base}/api/asks/ran", data=encoded(body), headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
+        with contextlib.suppress(OSError, ValueError, TypeError):
+            hub_api.call(request, hub_api.SLACK)
+
+
+def asked_all(base: str, hook: dict, questions: list[dict], ask: Callable[[dict], str], closer: str) -> list[tuple[str, dict]] | None:
+    """Args:
+        ask: ask_question() of one question, everything else bound.
+
+    Returns:
+        The decision id of every question, with the question; None when the
+        hub refused one, as then only the dialog answers the call: the
+        others stay listed as open in Claude (report_left()) and one card
+        names the refused ones (told()).
+    """
+    asked, refused = [], []
+    for question in questions:
+        try:
+            asked.append((ask(question), question))
+        except urllib.error.HTTPError as error:
+            print(f"kvb-orchestrator: the hub answered {error.code}, Claude Code asks instead: {refusal(error)}", file=sys.stderr)
+            refused.append(question)
+    if not refused:
+        return asked
+    if asked:
+        report_left(base, hook, closer)
+    told(base, {**hook, "tool_input": {**hook["tool_input"], "questions": refused}}, call_key_of(hook), closer)
+    return None
+
+
+def answers_of(base: str, hook: dict, questions: list[dict], trust: verifier.Trust, deadline: float, closers: bool, closer: str) -> dict | None:
     """Returns:
         The PermissionRequest allow that answers every question with the
         option the operator picked and signed in the Orchestrator;
-        None as soon as one question goes unanswered or one signature does
-        not hold.
+        None as soon as one question is refused or goes unanswered or one
+        signature does not hold.
     """
-    asked = [(ask_question(base, question, hook, timeout, closers, closer), question) for question in questions]
+    asked = asked_all(base, hook, questions, lambda question: ask_question(base, question, hook, hub_api.left(deadline), closers, closer), closer)
+    if asked is None:
+        return None
     picks = []
     for decision_id, question in asked:
         pick = picked(base, decision_id, question, deadline)
@@ -731,7 +856,7 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
         closer = closer_token(args.replay, str(hook.get("session_id") or "")) if args.bound else ""
         questions = asked_questions(hook)
         if questions is not None:
-            chosen = answers_of(base, hook, questions, args.timeout, trust, deadline, args.bound, closer)
+            chosen = answers_of(base, hook, questions, trust, deadline, args.bound, closer)
             if chosen is not None:
                 print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}))
             return 0
@@ -739,24 +864,24 @@ def serve(args: argparse.Namespace, rules: Callable[[], Path | None]) -> int:
         too_long = [name for name, limit in LIMITS.items() if len(ask[name]) > limit]
         if too_long:
             print(f"kvb-orchestrator: {', '.join(too_long)} too long to sign in full, Claude Code asks instead", file=sys.stderr)
-            told(base, hook, closer)
+            told(base, hook, call_key_of(hook), closer)
             return 0
         raw = unapprovable(ask)
         if raw and not window_asks.raw_card(hook):
             print(f"kvb-orchestrator: {WORKTREE}", file=sys.stderr)
-            told(base, hook, closer)
+            told(base, hook, call_key_of(hook), closer)
             return 0
         masking = None if raw else rules()
-        pinned, shown = (None, {}) if raw else commit_diff(ask, masking)
+        pinned, shown, why = (None, {}, "") if raw else commit_shown(ask, masking)
         salt = secrets.token_hex(SALT_BYTES)
-        called = called_fields(call_key_of(hook), args.bound, closer, raw)
-        ask_id, digest = create(base, ask, args.timeout, bound_shown(shown, salt, staged_diff.rules_digest(masking)), called)
+        called = {**called_fields(call_key_of(hook), args.bound, closer, raw), **no_diff(why)}
+        ask_id, digest = create(base, ask, card_wait(deadline, args.timeout, shown, called), bound_shown(shown, salt, staged_diff.rules_digest(masking)), called)
         answer = {"status": "pending"}
-        while answer["status"] == "pending" and (left := deadline - time.monotonic()) > 0:
-            answer = status(base, ask_id, min(left, POLL))
+        while answer["status"] == "pending" and hub_api.left(deadline):
+            answer = status(base, ask_id, deadline)
     except urllib.error.HTTPError as error:
         print(f"kvb-orchestrator: the hub answered {error.code}, Claude Code asks instead: {refusal(error)}", file=sys.stderr)
-        told(base, hook, closer)
+        told(base, hook, call_key_of(hook), closer)
         return 0
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return 0

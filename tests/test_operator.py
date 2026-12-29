@@ -9,7 +9,13 @@ import sys
 import unittest
 from pathlib import Path
 
-from _operator_support import OPERATOR, REPO_ROOT, OperatorCase, operator_script
+from _operator_support import (
+    OPERATOR,
+    REPO_ROOT,
+    RUN_SECONDS,
+    OperatorCase,
+    operator_script,
+)
 from stubs import stub
 
 RASCI = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
@@ -251,7 +257,7 @@ class TestOperator(OperatorCase):
         )
 
     def _remind(self, payload: dict) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(OPERATOR), "remind"], input=json.dumps(payload), capture_output=True, text=True, env=self.env, cwd=self.tmp.name, check=False)
+        return subprocess.run([sys.executable, str(OPERATOR), "remind"], input=json.dumps(payload), capture_output=True, text=True, env=self.env, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS)
 
     def test_the_stop_hook_names_only_the_session_own_failed_rows(self):
         work = self.base / "work"

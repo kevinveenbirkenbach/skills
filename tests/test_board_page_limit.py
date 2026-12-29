@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from board_case import CHAIR, BoardCase
+from _board_case import CHAIR, BoardCase
 from hub_support import HUB, signing
 from kvb_orchestrator import boardlimits
 

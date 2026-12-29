@@ -60,6 +60,17 @@ def unframed(text: str) -> list[str]:
     return [line for line in text.splitlines() if line not in edges]
 
 
+def hand_over(pidfile: Path, owner: str) -> None:
+    """Args:
+        pidfile: a listener's pid file, replaced whole so its listener never
+            reads it half written.
+        owner: the pid of the listener that takes over.
+    """
+    fresh = pidfile.with_name(f"{pidfile.name}.handed")
+    fresh.write_text(owner, encoding="utf-8")
+    fresh.replace(pidfile)
+
+
 def load(path: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location(f"radio_support_{path.stem}", path)
     module = importlib.util.module_from_spec(spec)

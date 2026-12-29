@@ -129,7 +129,7 @@ class Denying:
             row = next((row for row in operator_rows(tasks) if row["task"] == item["id"]), None)
             if row is None or signing.denial_item(operator_signed(row), note["channel"], note["reason"], note["to"]) != item["signed"]:
                 return "refused: the row changed since the denial"
-            if item["id"] in self.open_jobs():
+            if not self.end_waiting(row):
                 return "already running"
             if note["channel"] == NOTE:
                 run = self.scripts.run(OPERATOR_SCRIPT, ["noted", item["id"].removeprefix(OPERATOR), "--reason", note["reason"], "--command", row["command"], "--dir", row["directory"]])
@@ -218,7 +218,7 @@ class Denying:
                 before the operator decided.
 
         Returns:
-            item, its denial's denial_text() under told for tell(), once the
+            item, its denial's told_words() under told for tell(), once the
             radio takes that text and the answer post of a decision the
             permission hook does not hold.
 
@@ -227,7 +227,7 @@ class Denying:
         """
         note, signed = item["note"], item["signed"]
         if note is not None and note["channel"] != NOTE:
-            item = {**item, "told": denial_text(denied_what(item["kind"], record, f", {LAPSED}" if lapsed else ""), self.addressee(who)[0], note["reason"])}
+            item = {**item, "told": self.told_words(item, who, record, f", {LAPSED}" if lapsed else "")}
             self.fits(note["channel"], item["told"], None, None)
         if item["verb"] == "approve" and signed["kind"] == "message" and not record.get("hooked"):
             self.fits(signed["class"], signed["text"], None, None)

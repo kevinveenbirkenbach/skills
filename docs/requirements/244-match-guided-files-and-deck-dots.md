@@ -63,11 +63,11 @@ flowchart TD
 
 ### Accept and the file walk
 
-- [ ] ~~A commit card with 2 of 5 files opened shows Accept in the matte tone (`data-seen="partial"`), enabled, with `2/5 seen` under its face.~~ superseded by 321 (operator pick 2026-12-09)
-- [ ] ~~With every file opened and every masked block revealed, Accept has `data-seen="all"`, full green, and the counter is gone.~~ superseded by 321 (operator pick 2026-12-09)
-- [ ] ~~D on that card scrolls the next unseen file head into view, opens it and turns its ⬜ into ✅; the card stays the front card.~~ superseded by 321 (operator pick 2026-12-09)
+- ~~A commit card with 2 of 5 files opened shows Accept in the matte tone (`data-seen="partial"`), enabled, with `2/5 seen` under its face.~~ superseded by 321 (operator pick 2026-12-09)
+- ~~With every file opened and every masked block revealed, Accept has `data-seen="all"`, full green, and the counter is gone.~~ superseded by 321 (operator pick 2026-12-09)
+- ~~D on that card scrolls the next unseen file head into view, opens it and turns its ⬜ into ✅; the card stays the front card.~~ superseded by 321 (operator pick 2026-12-09)
 - [x] D on a card with every file seen accepts it, as Accept did before.
-- [ ] ~~W scrolls to the previous file head, S to the next; neither accepts, rejects or undoes.~~ superseded by 246 and 296 (operator pick 2026-12-09)
+- ~~W scrolls to the previous file head, S to the next; neither accepts, rejects or undoes.~~ superseded by 246 and 296 (operator pick 2026-12-09)
 - [x] Backspace undoes the last step on the deck; S no longer does.
 - [x] Q sends the front card to the back (Later); W no longer does.
 - [x] The `?` sheet and the palette list D, W, S, Q and Backspace with their new labels (shortcuts.js table).
@@ -75,13 +75,13 @@ flowchart TD
 
 ### Dot row
 
-- [ ] ~~The chip row (`.match-peeks` with `.match-peek` chips) is gone from the deck; `.match-dots` holds one dot per waiting card in `matchView.order`.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~Each dot carries `data-kind` of its card; a blocked or stale card's dot has `data-tone="bad"`; the front card's dot has `aria-current="true"`.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~`k / n` beside the dots names the front card's position and the deck size.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~Hover or keyboard focus on a dot shows title, agent and kind in its tooltip and aria-label.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~A click on a dot brings that card to the front.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~Released cards add no dot; a failed release shows only as the stamp on the release card.~~ superseded by 297 (operator pick 2026-12-09)
-- [ ] ~~At 390 px width the row fits in one line without horizontal scroll for 30 cards (dots shrink), and shows `+N` past 40.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~The chip row (`.match-peeks` with `.match-peek` chips) is gone from the deck; `.match-dots` holds one dot per waiting card in `matchView.order`.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~Each dot carries `data-kind` of its card; a blocked or stale card's dot has `data-tone="bad"`; the front card's dot has `aria-current="true"`.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~`k / n` beside the dots names the front card's position and the deck size.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~Hover or keyboard focus on a dot shows title, agent and kind in its tooltip and aria-label.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~A click on a dot brings that card to the front.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~Released cards add no dot; a failed release shows only as the stamp on the release card.~~ superseded by 297 (operator pick 2026-12-09)
+- ~~At 390 px width the row fits in one line without horizontal scroll for 30 cards (dots shrink), and shows `+N` past 40.~~ superseded by 297 (operator pick 2026-12-09)
 
 ### Tests
 

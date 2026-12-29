@@ -49,8 +49,10 @@ Merge duplicates and drop items a command can settle (those go to
   verified asks "send me your open decisions as choices", send each item
   through the MCP tool `decision_request` (question, options, your agent
   name, the recommended label; an option that needs a visual comparison
-  carries a `preview`); it shows as a choice card under "Waits on
-  Operator". Send independent yes/no items of one kind as one card with
+  carries a `preview`, a choice between looks carries `pictures`, each
+  `{path, text}` of a PNG, JPEG or WebP file in the council pages folder,
+  on the option or on the card, 2 MB each and 12 per card); it shows as a
+  choice card under "Waits on Operator". Send independent yes/no items of one kind as one card with
   `multi: true`: the operator ticks several under one signature, the pick
   and `recommended` are labels in option order, one per line, and every
   ticked option's `row` runs. About 30 s after sending, call `match_visible(id)`: radio the
@@ -59,6 +61,9 @@ Merge duplicates and drop items a command can settle (those go to
   the card arrived. `decision_wait` returns the pick with `message` and
   `answer`; act on it only once `operator_message(message, answer, your
   name)` answers `match`.
+  A card whose question is settled or whose link no longer opens goes with
+  `decision_withdraw(id, reason)`, yours only and only while unanswered; to
+  ask it anew, name the old id in `replaces` of the new `decision_request`.
 
 ## Step 4: act
 

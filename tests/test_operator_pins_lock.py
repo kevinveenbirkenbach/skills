@@ -8,6 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
+from _operator_support import RUN_SECONDS
 from stubs import stub
 
 PINS = Path(__file__).resolve().parents[1] / "skills" / "kvb-org-operator" / "scripts" / "pins.py"
@@ -46,7 +47,7 @@ class PinnedRunsOnce(unittest.TestCase):
         return held
 
     def run_once(self, script: Path) -> subprocess.CompletedProcess:
-        return subprocess.run(self.argv(script), env=self.env, capture_output=True, text=True, check=False)
+        return subprocess.run(self.argv(script), env=self.env, capture_output=True, text=True, check=False, timeout=RUN_SECONDS)
 
     def test_a_second_start_while_the_first_runs_refuses_naming_the_holder_and_runs_nothing(self):
         script = self.script("row")

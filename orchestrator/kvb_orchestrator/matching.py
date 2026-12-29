@@ -201,7 +201,7 @@ class Matching:
             why = lapsed_words(lapsed) if kind == APPROVAL_EXPIRED else row_blocked(row, blocked)
             if not why and self.awaits_files(row):
                 kind, why = READING, UNREAD
-            card = {**self.command_card(row, owner, born_of(owner, names, claims), scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
+            card = {**self.command_card(row, owner, born_of(owner, names, claims), scan, labels), "to": requester_of(claims, owner)[0], "blocked": why, "blocked_kind": kind, "declinable": kind == APPROVAL_EXPIRED, "blocked_by": row_blocked_by(row, marks, hub), "cli_since": cli_fields(row["task"], marks, hub).get("cli_since"), "not_before": row["not_before"] if row["waits"] else None,
                     "awaits": [review_id for review_id in signing.verified_reviews(row["command"]) if review_id not in approved]}
             cards.append(self.handed_card(card, handed.get(row["task"]), backdrop))
         cards += self.done_cards(handed, rows, now, backdrop)
@@ -216,7 +216,7 @@ class Matching:
             for snapshot in store.listed():
                 if snapshot["id"] not in listed:
                     store.remove(snapshot["id"])
-        return {"now": now, "cards": with_diffs([headline(card) for card in cards], self.kept / GITHUB)}
+        return {"now": now, "cards": self.with_work(with_diffs([headline(card) for card in cards], self.kept / GITHUB), now)}
 
     def match_served(self, watched: bool) -> dict:
         """Args:
@@ -333,7 +333,8 @@ class Matching:
             How many cards match_cards() lists that wait on the operator, by
             its filters without building them, as (decide, cli): decide the
             cards that can be decided, pending reviews, open command rows
-            without a row_blocked() reason, the inbox items waits() keeps
+            without a row_blocked() reason whose files or merge the runner
+            has read (awaits_files()), the inbox items waits() keeps
             and the sessions that wait for the passkey, each a Bind card
             (385 decision 6); cli the command cards of terminal rows (CLI
             only), which row_blocked() keeps out of decide.
@@ -342,7 +343,7 @@ class Matching:
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
         rows = [row for row in self.open_rows() if row["task"] not in replaced and not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
-        free = sum(1 for row in rows if not row_blocked(row, {}))
+        free = sum(1 for row in rows if not row_blocked(row, {}) and not self.awaits_files(row))
         binds = len(self.callers_view()["pending"])
         return reviews + free + binds + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 
@@ -415,7 +416,8 @@ class Matching:
             (shell_segments.settings()), which the card lists above the
             command, wants_diff whether its Accept waits for the diff of a
             pull request it names: for every ask but a readonly.harmless()
-            one.
+            one, undrawn why the page offers no Accept of a commit question
+            and where to answer it (undrawn_words()), "" for any other.
         """
         files = []
         if item["kind"] == "ask" and item["diff"]:
@@ -434,7 +436,7 @@ class Matching:
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
-            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), **{key: item[key] for key in ("pictures",) if key in item}, "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")), "undrawn": item.get("undrawn", ""),
             "env": env_chips(item), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
         }
 
@@ -457,7 +459,7 @@ class Matching:
             "title": row["command"], "score": "", "metrics": metric_chips(f"{row['command']}\n{row['why']}", labels, False), "gate": "", "hash": snapshot["hash"], "live_hash": live, "stale": stale,
             "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
             "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
-            "root": runs_sudo(row["command"]),
+            "root": runs_sudo(row["command"]), "refused": row["refused"],
         }
 
     def live_payload(self, row: dict) -> str:

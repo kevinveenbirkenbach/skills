@@ -138,6 +138,64 @@ class TestLegacy(unittest.TestCase):
         rows = {Path(row["path"]).name: (row["verdict"], row["successor"]) for row in json.loads(result.stdout)}
         self.assertEqual(rows["night-old"], ("legacy", "kvb-x-night"))
 
+    def _deleted(self, *names: str) -> subprocess.CompletedProcess:
+        return self._run("--skills-repo", str(self.repo), "--root", str(self.home), *[part for name in names for part in ("--delete", str(self.home / name))])
+
+    def test_a_confirmed_old_name_leaves_the_home_folder_and_the_others_stay(self):
+        result = self._deleted("old", "gone", "old")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout.splitlines(), [f"deleted {self.home / 'old'}", f"deleted {self.home / 'gone'}"])
+        self.assertEqual(sorted(path.name for path in self.home.iterdir()), ["caveman", "kvb-x-new", "mid", "mine", "notaskill"])
+
+    def test_a_skill_somebody_else_put_under_an_old_name_stays(self):
+        (self.home / "old" / "SKILL.md").write_text("---\nname: old\ndescription: mine\n---\n\nWritten by somebody else.\n", encoding="utf-8")
+        result = self._deleted("old", "gone")
+        self.assertEqual((result.returncode, result.stdout), (1, f"deleted {self.home / 'gone'}\n"))
+        self.assertIn(f"kept {self.home / 'old'}: its SKILL.md is none that", result.stderr)
+        self.assertTrue((self.home / "old" / "SKILL.md").is_file())
+
+    def test_an_old_skill_with_a_file_of_somebody_else_stays_and_the_file_is_named(self):
+        cache = self.home / "gone" / "scripts" / "__pycache__"
+        cache.mkdir(parents=True)
+        (cache / "probe.pyc").write_bytes(b"cache")
+        (self.home / "old" / "notes").mkdir()
+        (self.home / "old" / "notes" / "mine.md").write_text("my own notes\n", encoding="utf-8")
+        result = self._deleted("old", "gone")
+        self.assertEqual((result.returncode, result.stdout), (1, f"deleted {self.home / 'gone'}\n"))
+        self.assertIn("never held under this name: notes/mine.md;", result.stderr)
+        self.assertTrue((self.home / "old" / "notes" / "mine.md").is_file())
+
+    def test_only_a_listed_old_skill_can_be_deleted(self):
+        for name, why in (("caveman", "the scan lists it as current"), ("mine", "the scan lists it as unknown"), ("../skills/old", "does not list it"), ("notaskill", "does not list it")):
+            with self.subTest(name):
+                result = self._deleted(name)
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn(why, result.stderr)
+        self.assertEqual(len(list(self.home.iterdir())), 7)
+
+    def test_a_link_and_the_old_folder_it_leads_to_both_go_in_either_order(self):
+        for order in ((0, 1), (1, 0)):
+            with self.subTest(order=order):
+                target, link = self.home / "old", self.home.parent / "mirror" / "old"
+                shutil.rmtree(target)
+                self._skill(target)
+                link.parent.mkdir(exist_ok=True)
+                link.symlink_to(target)
+                pair = [str((target, link)[place]) for place in order]
+                result = self._run("--skills-repo", str(self.repo), "--root", str(self.home), "--root", str(link.parent), "--delete", pair[0], "--delete", pair[1])
+                self.assertEqual((result.returncode, result.stderr, result.stdout.splitlines()), (0, "", [f"deleted {path}" for path in pair]))
+                self.assertFalse(link.is_symlink() or target.exists())
+                target.mkdir()
+
+    def test_a_link_goes_without_its_target(self):
+        target = self.home.parent / "kept" / "old"
+        self._skill(target)
+        shutil.rmtree(self.home / "old")
+        (self.home / "old").symlink_to(target)
+        self.assertEqual(self._deleted("old").returncode, 0)
+        self.assertFalse((self.home / "old").is_symlink())
+        self.assertTrue((target / "SKILL.md").is_file())
+
     def test_invalid_input_exits_2(self):
         missing = self._run("--skills-repo", str(self.repo), "--root", str(self.home / "nope"))
         self.assertEqual(missing.returncode, 2)

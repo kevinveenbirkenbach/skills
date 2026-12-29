@@ -86,7 +86,7 @@ class TestQueueMotion(HubCase):
         super().setUp()
         mini.OUT.mkdir(parents=True, exist_ok=True)
         self.script = queue_kit.install(self, time.time())
-        self.write_rows(False)
+        self.write_rows(False, mini.GONE)
         self.page_url = f"http://localhost:{self.port}/"
 
     def test_a_queue_card_slides_for_the_time_the_script_waits_and_without_motion_it_would_not(self):
@@ -101,7 +101,7 @@ class TestQueueMotion(HubCase):
         def arrive() -> None:
             if not arrived and any(len(call.args) == 5 and call.args[2] == ARRIVE for call in list(server.Handler.log_message.call_args_list)):
                 arrived.append(True)
-                self.write_rows(True)
+                self.write_rows(True, mini.GONE)
 
         self.beside(arrive)
         source = mini.probe(SLIDE, ARRIVE=ARRIVE, ARRIVAL=str(ARRIVAL_MS), SHARE=str(SHARE))

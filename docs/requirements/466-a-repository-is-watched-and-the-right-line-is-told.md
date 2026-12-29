@@ -95,7 +95,7 @@ flowchart TD
 - [x] Two new findings of one line in one look are one message, the more urgent one first.
 - [x] A red default branch and a hotfix are a call; everything else is a post.
 - [x] A message holds no word of a comment, no title written by a person, and a file or job only as one word.
-- [x] Several new findings of one skill that `tend.py poll` calls are one call that names each fingerprint.
+- [x] Several new findings of one skill that `tend.py poll` calls are one call that names their number and the command that lists them (since issue 133; before, each fingerprint).
 
 ### Start and Failure
 

@@ -94,7 +94,7 @@ main:has(> .rows-screen) { display: flex; flex-direction: column; padding-bottom
 .rows-lane-who { flex: none; box-sizing: border-box; width: calc(var(--rows-name) * 1px); max-width: none; padding: 0 var(--sp-2) 0 var(--sp-3); }
 .rows-track { position: relative; flex: 1; min-width: 0; height: 100%; background: linear-gradient(var(--line), var(--line)) center / 100% 1px no-repeat; }
 .rows-mark { position: absolute; top: 50%; left: calc(var(--x) * 1px); box-sizing: border-box; width: calc(var(--rows-mark) * 1px); height: calc(var(--rows-mark) * 1px); padding: 0; translate: 0 -50%; border: 2px solid var(--accent); border-radius: 999px; background: var(--panel); color: var(--text); font-size: 10px; font-weight: 700; line-height: 1; cursor: pointer; }
-.rows-mark:focus-visible { outline-offset: 2px; }
+.rows-mark:focus-visible { outline-offset: var(--edge); }
 .rows-mark.waiting { border-color: var(--warn); box-shadow: 0 0 0 2px color-mix(in srgb, var(--warn) 45%, transparent); }
 .rows-mark.alarm { border-color: var(--bad); border-radius: 4px; }
 .rows-mark[aria-pressed="true"] { background: var(--accent); color: var(--panel); }

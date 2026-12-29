@@ -6,7 +6,7 @@ import sys
 import unittest
 from pathlib import Path
 
-from _operator_support import OPERATOR, OperatorCase
+from _operator_support import OPERATOR, RUN_SECONDS, OperatorCase
 from stubs import cool_sys, free_memory
 
 
@@ -73,7 +73,7 @@ class TestOperator(OperatorCase):
         )
         result = subprocess.run(
             [sys.executable, "-c", wrapper, str(OPERATOR), str(fake)], input="h\n", capture_output=True, text=True,
-            env={**self.env, "SHELL": "/bin/sh"}, cwd=self.tmp.name, check=False,
+            env={**self.env, "SHELL": "/bin/sh"}, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("not run operator/heavy", result.stdout)
@@ -112,7 +112,7 @@ class TestOperator(OperatorCase):
             return subprocess.run(
                 [sys.executable, str(OPERATOR), "granted", "operator/heavy", "--dir", str(directory), "--check",
                  "manual", "--", *argv],
-                input=answers, capture_output=True, text=True, env=env, cwd=self.base, check=False,
+                input=answers, capture_output=True, text=True, env=env, cwd=self.base, check=False, timeout=RUN_SECONDS,
             )
 
         changed = granted("y\n", work, "/bin/sh", "-ic", "touch other")

@@ -81,11 +81,12 @@ class El extends Node {
 }
 const body = new El("body");
 let stack = new El("div");
-body.append(stack);
+const layer = new El("div");
+body.append(stack, layer);
 let timers = [];
 const context = {
   Node, NS: "svg",
-  document: {body, createElement: (tag) => new El(tag), createElementNS: (ns, tag) => new El(tag), getElementById: (id) => (id === "toasts" ? stack : null)},
+  document: {body, createElement: (tag) => new El(tag), createElementNS: (ns, tag) => new El(tag), getElementById: (id) => ({toasts: stack, bubbles: layer})[id] || null},
   window: {
     setTimeout: (run, ms) => timers.push({run, ms, live: true}),
     clearTimeout: (id) => {
@@ -168,12 +169,24 @@ const bubble = run('notice({title: "Agent A", loose: true, timer: 0, cls: "speec
 found.loose = {inStack: open().length, parent: bubble.parentElement === null, role: bubble.attrs.role || null, classes: bubble.attrs.class, timers: timers.filter((timer) => timer.live).length};
 bubble.find("notice-close").click();
 found.loose.closed = closed;
+
+fresh();
+const speech = run('notice({title: "Agent B", loose: true, timer: 0, cls: "speech-bubble", onClose})');
+layer.append(speech);
+run('toast("Beside a bubble", [], false)');
+found.beside = {hidden: allButton().hidden};
+allButton().click();
+Object.assign(found.beside, {left: open().length, bubble: speech.isConnected, closed, after: allButton().hidden});
+const fading = run('notice({title: "Agent C", loose: true, timer: 0, cls: "speech-bubble leaving"})');
+layer.append(fading);
+run('toast("Beside a fading bubble", [], false)');
+found.fading = allButton().hidden;
 console.log(JSON.stringify(found));
 """
 MUTANTS = {
     "merge": ('node.dataset.sig === sig', "false"),
     "tone": ('tone === "good" ? NOTICE_INFO_MS : 0', "NOTICE_INFO_MS"),
-    "all": ("noticeOpen(stack).length < 2", "noticeOpen(stack).length < 99"),
+    "all": ("noticeShown(stack).length < 2", "noticeShown(stack).length < 99"),
     "esc": ("closeNotice(open[open.length - 1]);", "closeNotice(open[0]);"),
     "x": ('close.addEventListener("click", () => closeNotice(box));', 'close.addEventListener("click", () => (home ? noticeOpen(home) : [box]).forEach(closeNotice));'),
 }
@@ -227,6 +240,13 @@ class TestNotice(unittest.TestCase):
         self.assertTrue(self.data["allWithOne"])
         self.assertEqual(self.data["allWithThree"], {"hidden": False, "first": True, "label": "Close all", "text": "Close all"})
         self.assertEqual(self.data["allClicked"], {"left": 0, "hidden": True})
+
+    def test_close_all_counts_and_closes_the_speech_bubble_beside_a_notice(self):
+        self.assertEqual(
+            self.data["beside"],
+            {"hidden": False, "left": 0, "bubble": False, "closed": 3, "after": True},
+        )
+        self.assertTrue(self.data["fading"])
 
     def test_negative_control_a_wrong_threshold_hides_close_all(self):
         self.assertTrue(self.mutants["all"]["allWithThree"]["hidden"])

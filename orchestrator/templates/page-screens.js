@@ -205,9 +205,10 @@
   /**
    * @param {number} count the Tasks count: every Match card waiting on the operator.
    * @param {number} cli how many of them are CLI only, which only operator.py run in a terminal answers.
-   * @returns {string} the count split for its tooltip, as "3 to decide · 2 CLI only".
+   * @param {number} claude how many of them only their dialog in Claude answers.
+   * @returns {string} the count split for its tooltip, as "3 to decide · 1 open in Claude · 2 CLI only".
    */
-  const tasksBadgeWords = (count, cli) => [`${count - cli} to decide`, cli ? `${cli} CLI only` : ""].filter(Boolean).join(" · ");
+  const tasksBadgeWords = (count, cli, claude) => [`${count - cli - claude} to decide`, claude ? `${claude} open in Claude` : "", cli ? `${cli} CLI only` : ""].filter(Boolean).join(" · ");
 
   /**
    * @param {Object[]|undefined} jobs the queue's jobs, state.queue_jobs.
@@ -228,7 +229,8 @@
    */
   function drawTasksPill(badge, running, count, cli) {
     const queue = queueRunCount(state.queue_jobs);
-    const words = [count ? tasksBadgeWords(count, cli) : "", queue.words].filter(Boolean).join(" · ") || tasksBadgeWords(count, cli);
+    const split = tasksBadgeWords(count, cli, Math.min(count - cli, state.tasks_claude));
+    const words = [count ? split : "", queue.words].filter(Boolean).join(" · ") || split;
     badge.setAttribute("aria-label", `${count} open operator ${count === 1 ? "task" : "tasks"}: open Match`);
     badge.setAttribute("data-tip", `${words}: open Match`);
     running.textContent = `▶${queue.running}`;

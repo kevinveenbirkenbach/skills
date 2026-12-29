@@ -2,7 +2,7 @@
 """
 Args:
     TASK --class CLASS --harness HARNESS --repo NAME --commit SHA --files PATH ... --claims
-        TEXT ... --memory DIR ...: prints the brief of the kvb-org-rasci
+        TEXT ... --memory DIR ... [--ci-jobs N]: prints the brief of the kvb-org-rasci
         register task TASK, the one prompt of a lane, local or cloud, on any
         harness: task-class CLASS and the route.py resolve lines for it on
         HARNESS (model, effort, mode, where; the spawn's own resolve()), the task's
@@ -11,7 +11,9 @@ Args:
         root, the claims to prove or refute, the limits, the memory rules of
         the folders DIR that apply, and handback.py's template. A cloud lane,
         one without --scratch, also gets its owner, the register's A, and the
-        lines cloudstat.py reads from its commits for the hub. The same
+        lines cloudstat.py reads from its commits for the hub; --ci-jobs is
+        the number of CI jobs it starts, without which it stays local, and
+        stderr names the rule that keeps it local. The same
         register state and arguments give the same brief; nothing is written
         but the repository visibility cache of the hub.
     --report --memory DIR ...: prints each memory file of DIR without an
@@ -231,11 +233,13 @@ def routed(args: argparse.Namespace, row: dict) -> list[str]:
     Raises:
         Usage: route.py cannot resolve the class or harness.
     """
-    ask = ROUTE.Ask(package=args.task, files=args.files, branch=row["branch"])
+    ask = ROUTE.Ask(package=args.task, files=args.files, branch=row["branch"], jobs=args.ci_jobs)
     try:
-        lines, _ = ROUTE.resolve(ROUTE.load_matrix(ROUTE.MATRIX), args.task_class, args.harness, ask)
+        lines, spawn = ROUTE.resolve(ROUTE.load_matrix(ROUTE.MATRIX), args.task_class, args.harness, ask)
     except LookupError as error:
         raise Usage(f"route.py resolve {args.task_class} --harness {args.harness}: {error}") from error
+    if args.scratch is None and spawn["place"]["where"] == ROUTE.LOCAL:
+        print(f"brief: the cloud lane {args.task} stays local: {ROUTE.placed_why(spawn['place'])}; run it here", file=sys.stderr)
     return lines[:-2]
 
 
@@ -308,6 +312,7 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--commit")
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--claims", nargs="+")
+    parser.add_argument("--ci-jobs", type=int)
     parser.add_argument("--memory", nargs="+", type=Path, required=True)
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--logs", type=Path)

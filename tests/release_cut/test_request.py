@@ -113,7 +113,7 @@ class TestHardenedGit(Fixture):
             "core.sshCommand", "core.askPass", "core.gitProxy", "core.pager", "credential.helper", "include.path",
             "includeIf.gitdir:/.path", "protocol.ext.allow", "url.x.insteadOf", "url.x.pushInsteadOf",
             "remote.origin.uploadpack", "remote.origin.receivepack", "uploadpack.packObjectsHook", "gpg.program",
-            "sequence.editor", "core.editor",
+            "sequence.editor", "core.editor", "hook.x.command",
         )
         marker, command = self.marker_command()
         for key in keys:

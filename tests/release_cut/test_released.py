@@ -41,7 +41,7 @@ class TestReleased(Fixture):
         """
         with unittest.mock.patch.dict(os.environ, self.env):
             try:
-                self.assertEqual(self.module.released(str(self.repo), self.attested, bump, message)["state"], "green")
+                self.assertEqual(self.module.released(str(self.repo), self.attested, bump, message, None)["state"], "green")
             except self.module.Refused as refusal:
                 return str(refusal)
         return ""

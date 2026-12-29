@@ -4,13 +4,10 @@ import datetime
 import hashlib
 import hmac
 import json
-import os
 import re
 import secrets
-import stat
 import time
 import unicodedata
-from pathlib import Path
 
 from .council import HUMAN, read_claims
 from .council import agent as radio_name
@@ -45,10 +42,13 @@ from .records import iso_epoch, linked_status
 from .rendering import HTML, framed, kind_of, rendered
 from .review_page import review_files
 from .seen import REJECTED, SEEN, hunks_of, whole_hunks
+from .sharedfiles import parts_below, shared_bytes
 from .signed import limits, review_signed, signing
 from .skill_scripts import OPERATOR_SCRIPT, RADIO
+from .takingback import WITHDRAWN
 
 PAGE_LIMIT = 32 << 20
+PAGE_SUFFIX = ".html"
 NOTES_LIMIT = limits.NOTES_LIMIT
 SCORE_LIMIT = 500
 GATES = ("pass", "fail")
@@ -65,7 +65,6 @@ CONTENT = ("tree", "parent")
 DENIAL = ("channel", "reason", "to")
 SETTLED = ("superseded_by", "withdrawn_reason", "withdrawn_by", *DENIAL)
 APPROVED = "Operator approved"
-WITHDRAWN = "withdrawn"
 WITHDRAW_ROUTE = re.compile(r"/api/reviews/([0-9a-f]{16})/withdraw")
 WITHDRAW_DIGEST = "withdraw_sha256"
 TOKEN_BYTES = 16
@@ -177,22 +176,10 @@ def review_row(review: dict) -> dict:
 
 class Reviewing:
     def read_page(self, page: str) -> bytes:
-        path = Path(page)
-        resolved = path.resolve()
-        inside = ".." not in path.parts and path.is_relative_to(self.pages) and resolved.is_relative_to(self.pages.resolve())
-        if not inside or path.suffix != ".html" or resolved.suffix != ".html":
+        parts = parts_below(self.pages, page)
+        if not page.endswith(PAGE_SUFFIX) or not parts or not parts[-1].endswith(PAGE_SUFFIX):
             raise ToolError(f"page must be an .html file under {self.pages}")
-        try:
-            descriptor = os.open(resolved, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-        except OSError as error:
-            raise ToolError(f"page {page}: {error.strerror}") from error
-        with os.fdopen(descriptor, "rb") as handle:
-            if not stat.S_ISREG(os.fstat(handle.fileno()).st_mode):
-                raise ToolError(f"page {page} is not a regular file")
-            data = handle.read(PAGE_LIMIT + 1)
-        if len(data) > PAGE_LIMIT:
-            raise ToolError(f"page {page} exceeds {PAGE_LIMIT} bytes")
-        return data
+        return shared_bytes(self.pages, page, "page", PAGE_LIMIT)
 
     def request(self, arguments: dict) -> dict:
         expect(arguments, (*REQUEST, *(name for name in OPTIONAL if name in arguments)))

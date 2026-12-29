@@ -13,8 +13,8 @@ import unittest.mock
 from collections import Counter
 from collections.abc import Callable
 
-import queue_counted
-import stay_until
+import _queue_counted
+import _stay_until
 from kvb_org_queue import support as fixtures
 from queue_support import Polls, stored_yet
 
@@ -44,8 +44,8 @@ class Crowd(fixtures.Commands, unittest.TestCase):
         folder = self.base / line
         folder.mkdir(exist_ok=True)
         hold = subprocess.Popen(
-            [sys.executable, queue_counted.__file__, str(fixtures.QUEUE), str(self.base), str(POLL), "1,20",
-             "hold", "--kind", "deploy", "--cpus", "1", "--task", "work/a", "--session", "s1", "--", sys.executable, stay_until.__file__, str(self.base / stop)],
+            [sys.executable, _queue_counted.__file__, str(fixtures.QUEUE), str(self.base), str(POLL), "1,20",
+             "hold", "--kind", "deploy", "--cpus", "1", "--task", "work/a", "--session", "s1", "--", sys.executable, _stay_until.__file__, str(self.base / stop)],
             cwd=folder, env=self.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )
         self.addCleanup(hold.wait)
@@ -100,11 +100,11 @@ class Crowd(fixtures.Commands, unittest.TestCase):
             The (epoch seconds, pid, what) that every hold evaluated or
             wrote after since.
         """
-        rows = [line.split(" ", 2) for line in (self.base / queue_counted.LOG).read_text(encoding="utf-8").splitlines()]
+        rows = [line.split(" ", 2) for line in (self.base / _queue_counted.LOG).read_text(encoding="utf-8").splitlines()]
         return [(float(at), int(pid), what) for at, pid, what in rows if float(at) > since]
 
     def evaluators(self, since: float) -> list[int]:
-        return [pid for _, pid, what in self.log(since) if what == queue_counted.EVALUATED]
+        return [pid for _, pid, what in self.log(since) if what == _queue_counted.EVALUATED]
 
     def leader(self) -> int:
         """Returns:
@@ -137,8 +137,8 @@ class TestOneEvaluator(Crowd):
         since = time.time()
         time.sleep(INTERVALS * POLL)
         counted, intervals = Counter(what for _, _, what in self.log(since)), (time.time() - since) / POLL
-        self.assertGreaterEqual(counted[queue_counted.EVALUATED], INTERVALS / 2)
-        for what in (queue_counted.EVALUATED, STORE, TARGET):
+        self.assertGreaterEqual(counted[_queue_counted.EVALUATED], INTERVALS / 2)
+        for what in (_queue_counted.EVALUATED, STORE, TARGET):
             self.assertLessEqual(counted[what], 2 * intervals, counted)
         self.assertEqual([e["status"] for e in self.entries()], ["active", *["waiting"] * CROWD])
         self.assertLess(time.time() - min(e["polled"] for e in self.entries()[1:]), 3 * POLL)
@@ -390,8 +390,8 @@ class TestTakeover(Crowd):
     def test_one_that_dies_in_the_middle_of_its_evaluation_stops_nobody(self) -> None:
         waiting = self.crowd(["line"] * 6)
         self.leader()
-        (self.base / queue_counted.DIES).touch()
-        self.wait_for(lambda: not (self.base / queue_counted.DIES).exists())
+        (self.base / _queue_counted.DIES).touch()
+        self.wait_for(lambda: not (self.base / _queue_counted.DIES).exists())
         died = time.time()
         self.wait_for(lambda: self.evaluators(died))
         self.assertLess(self.log(died)[0][0] - died, POLL + SAMPLE + SLACK)
@@ -469,7 +469,7 @@ class TestFreePlace(Crowd):
         free = self.resumed()
         self.reached(lambda: after in self.granted())
         taken = self.granted()[after]
-        self.assertLessEqual(len([at for at, pid, what in self.log(free) if (pid, what) == (leader, queue_counted.EVALUATED) and at < taken]), 2)
+        self.assertLessEqual(len([at for at, pid, what in self.log(free) if (pid, what) == (leader, _queue_counted.EVALUATED) and at < taken]), 2)
 
 
 class TestSignsOfLife(Crowd):

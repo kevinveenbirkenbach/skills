@@ -11,6 +11,8 @@
     COMMIT_MESSAGE_LIMIT: bytes of UTF-8 text of the commit message a commit
         ask's -F file holds (staged_diff.message_text()), the most the hook
         reads and the hub takes as the ask's message.
+    NO_DIFF_LIMIT: characters of the reason a commit ask carries instead of
+        its diff; the hook cuts a longer one, the hub refuses it.
     WITHHELD: the note of a diff entry that ships without its patch because
         no secret rule loads to mask it.
     MASKED: the note of a diff entry whose patch reads MASK for every secret
@@ -128,6 +130,7 @@ PATH_LIMIT = 4096
 EPOCH_LIMIT = 10**11
 NOTES_LIMIT = 100_000
 COMMIT_MESSAGE_LIMIT = 20_000
+NO_DIFF_LIMIT = 1000
 WITHHELD = "content withheld"
 MASKED = "masked"
 MASK = "••••"

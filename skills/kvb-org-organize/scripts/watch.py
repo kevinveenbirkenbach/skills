@@ -624,16 +624,15 @@ def changed_alerts(marked: list[int] | None) -> tuple[list[int], str] | None:
             last read, or None.
 
     Returns:
-        (its [inode, size, mtime_ns] now, its text), None while it is
-        unreadable or still as marked.
+        (its [inode, size, mtime_ns] now, its text) of a file no alert() is
+        writing, None while it is unreadable or still as marked.
     """
     try:
         with open(nofollow.open_below(ROOT, ALERTS, os.O_RDONLY, 0), "rb") as handle:
+            fcntl.flock(handle, fcntl.LOCK_SH)
             info = os.fstat(handle.fileno())
             file = [info.st_ino, info.st_size, info.st_mtime_ns]
-            if file == marked:
-                return None
-            return file, handle.read(nofollow.READ_LIMIT).decode("utf-8", errors="replace")
+            return None if file == marked else (file, handle.read(nofollow.READ_LIMIT).decode("utf-8", errors="replace"))
     except OSError:
         return None
 

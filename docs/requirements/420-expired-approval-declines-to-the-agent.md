@@ -51,21 +51,31 @@ flowchart TD
 
 ### Deck
 
-- [ ] A card whose state is `approval_expired` keeps its index in the deck
+- [x] A card whose state is `approval_expired` keeps its index in the deck
       across three hub polls (E2E probe reads the card order before and
       after).
-- [ ] No hub code path removes an `approval_expired` card without an
+      (`tests/e2e/test_match_expired_decline_e2e.py`, over three polls and
+      7 seconds beside a row that waits for the runner).
+- [x] No hub code path removes an `approval_expired` card without an
       operator decline or re-approve (unit test over `handover.py`).
+      (`tests/test_hub_expired_decline.py`,
+      `test_nothing_but_the_operator_takes_the_card_away`).
 
 ### Decline
 
-- [ ] Decline on an `approval_expired` card opens the feedback box (E2E).
-- [ ] After the release the row's agent receives exactly one radio call
+- [x] Decline on an `approval_expired` card opens the feedback box (E2E).
+      (`tests/e2e/test_match_expired_decline_e2e.py` at 1366 and 660).
+- [x] After the release the row's agent receives exactly one radio call
       starting `declined: <slug>` with the feedback text, or `feedback: -`
       when empty (unit test on the release handler).
-- [ ] `operator.py list` no longer shows the declined row (unit test).
-- [ ] Decline on an expired ask or decision still follows 096: no box, no
+      (`tests/test_hub_expired_decline.py`, with the negative control).
+- [x] `operator.py list` no longer shows the declined row (unit test).
+      (`tests/test_hub_expired_decline.py`; a queued job of it ends refused,
+      a running one keeps the row).
+- [x] Decline on an expired ask or decision still follows 096: no box, no
       call (existing 096 tests stay green).
+      (`tests/test_hub_match_silent_drop.py`,
+      `tests/e2e/test_match_expired_e2e.py`).
 
 ### Tests
 

@@ -495,11 +495,11 @@ def store(entries: list[dict]) -> float:
     for entry in entries:
         entry["ts"] = ts
         ts = math.nextafter(ts, math.inf)
-    cut = max(0, len(rows) - max(0, KEPT - len(entries)))
-    if cut:
+    stay, leave = sibling("shares").spared(rows, entries, KEPT, time.time() - WINDOW)
+    if leave:
         archive = ROOT / "archive" / f"news-{time.strftime('%Y-%m-%d')}.jsonl"
-        organize("nofollow").append(ROOT, archive, "".join(json.dumps(row) + "\n" for row in rows[:cut]), 0o600)
-    write_atomic(NEWS, "".join(json.dumps(row) + "\n" for row in [*rows[cut:], *entries]))
+        organize("nofollow").append(ROOT, archive, "".join(json.dumps(row) + "\n" for row in leave), 0o600)
+    write_atomic(NEWS, "".join(json.dumps(row) + "\n" for row in [*stay, *entries]))
     return entries[-1]["ts"]
 
 

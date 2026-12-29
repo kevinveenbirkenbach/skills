@@ -27,6 +27,7 @@ from .fields import decode, expect, field, message_text
 from .mcp import rpc_error, text_property, tool
 from .messaging import DIRECT, EVERYONE, TO_ALL, chosen, stored_ts
 from .people import EXTERNAL
+from .pictures import asked_pictures, without_pictures
 from .principals import ACT_LIMIT, ACT_WINDOW, DETAIL_LIMIT
 from .records import epoch, read_jsonl, read_regular
 from .register import REGISTER, read_register
@@ -242,12 +243,14 @@ class PrincipalCalls:
         """Returns:
             The MCP tools of a principal, each the twin of a REST route
             /principal/api/<name>; the decision tools hold the operator
-            MCP's input schema with DECISION_FIELDS only and their
-            DECISION_DESCRIPTIONS.
+            MCP's input schema with DECISION_FIELDS only, options without
+            pictures, and their DECISION_DESCRIPTIONS.
         """
         shared = {entry["name"]: {**entry, "description": DECISION_DESCRIPTIONS[entry["name"]]} for entry in self.tools() if entry["name"] in SHARED_TOOLS}
         asked = shared["decision_request"]["inputSchema"]
-        decision = {**shared["decision_request"], "inputSchema": {**asked, "properties": {key: value for key, value in asked["properties"].items() if key in DECISION_FIELDS},
+        options, option = asked["properties"]["options"], asked["properties"]["options"]["items"]
+        plain = {**options, "items": {**option, "properties": without_pictures(option["properties"])}}
+        decision = {**shared["decision_request"], "inputSchema": {**asked, "properties": {**{key: value for key, value in asked["properties"].items() if key in DECISION_FIELDS}, "options": plain},
                                                                    "required": [name for name in asked["required"] if name in DECISION_FIELDS]}}
         return [
             tool("radio_post", "Send on the radio within your channel ACL under your own name: post and call need to, every other class goes to all. Returns the class, the addressees and the row's ts.",
@@ -451,6 +454,8 @@ class PrincipalCalls:
                 principal's name as agent and its id.
         """
         expect(arguments, DECISION_FIELDS)
+        if asked_pictures(arguments):
+            raise ToolError("a principal shows no pictures: describe them in the options")
         return self.decision_request({**arguments, "agent": caller["name"]}, caller["id"])
 
     def principal_wait(self, caller: dict, arguments: dict) -> dict:

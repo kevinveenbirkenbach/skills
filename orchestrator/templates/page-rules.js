@@ -329,7 +329,7 @@
       tools: () => [dom.tools],
       "rules/signed": () => [rulesList()],
       "rules/skips": () => [leafCard("GitHub skip rules", githubSkipsSection())],
-      "rules/dialogs": () => [leafCard("Hub rules: undo, Claude dialogs, code review", hubRulesForm())],
+      "rules/dialogs": () => [leafCard("Hub rules: undo, Claude dialogs, card pages, code review", hubRulesForm())],
       "rules/settings": () => [dom.settings],
       "rules/patterns": () => [dom.patterns],
       "rules/groups": () => [dom.groups],

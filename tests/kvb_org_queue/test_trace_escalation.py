@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+from stubs import free_memory
+
 from kvb_org_queue.support import HOUR, NOW, QUEUE, Passes, _load, idle, job
 
 
@@ -422,7 +424,7 @@ class TestEscalation(Passes, unittest.TestCase):
     def council_env(self, tmp: str) -> tuple[Path, dict[str, str]]:
         root = Path(tmp).resolve() / "council"
         return root, {"PATH": os.environ["PATH"], "HOME": tmp, "AGENTS_COUNCIL_ROOT": str(root),
-                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json")), "KVB_QUEUE_SYS": str(Path(tmp, "no-sys"))}
+                      "AGENTS_COUNCIL_CONFIG": str(Path(tmp, "none.json")), "KVB_QUEUE_SYS": str(Path(tmp, "no-sys")), **free_memory(Path(tmp))}
 
     def test_every_step_is_a_command_the_installed_radio_accepts_and_its_mayday_sets_no_silence(self):
         with tempfile.TemporaryDirectory() as tmp:

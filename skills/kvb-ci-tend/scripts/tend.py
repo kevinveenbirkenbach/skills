@@ -15,6 +15,10 @@ Args:
         this pull request of a watched repository.
     open <owner/repo>: everything open there, most urgent first.
     remove <owner/repo>: forget it; its tracked targets stay with track.py.
+    found <owner/repo> [--skill <skill>]: every finding poll holds that nobody
+        acked yet, the newest call first, one line each: fingerprint, skill,
+        when its first call went out (UTC, - for not yet), and what track.py knows
+        of it.
     list [--json]: one line per repository: repo, owner, listening or
         `agent not listening`.
     poll: one pass; first what the last one left to send, then the look at
@@ -23,9 +27,11 @@ Args:
         is named on stderr. A changed area polls its track.py targets; its
         ETag is kept once all of them answered. The fingerprints no call
         named yet and no ack silences go to the owner in one radio call per
-        skill (BUNDLE at most in each), without their text. One the radio did
-        not take goes out again; one not acked within RESEND seconds is sent
-        once more and marks `agent not listening`.
+        repository and skill, without their text; several are named by their
+        number and `found`. An alert of a style rule calls nobody. One the
+        radio did not take goes out again; one not acked within RESEND seconds
+        is sent once more and marks `agent not listening`. What a call named
+        is kept before the next call.
     merge [--owner <agent>]: name the agent the merge cards go to, or without
         --owner run one round of merge_routine.py for it (tend_merge.py).
 
@@ -37,6 +43,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import importlib.util
 import itertools
 import json
@@ -45,12 +52,13 @@ import re
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
 
 SKILLS = Path(__file__).resolve().parents[2]
 TRACK = SKILLS / "kvb-ci-observe" / "scripts" / "track.py"
+SCANNED = SKILLS / "kvb-ci-observe" / "scripts" / "scanned.py"
 RADIO = SKILLS / "kvb-org-radio" / "scripts" / "radio.py"
 MERGE = Path(__file__).resolve().with_name("tend_merge.py")
 WATCH = Path(__file__).resolve().with_name("watched.py")
@@ -69,7 +77,6 @@ ALERTS = {"code scanning": "--codeql", "secret scanning": "--secrets", "Dependab
 POLLED = (0, 10, 20, 30)
 RESEND = 1800
 ANSWER_SECONDS = 60
-BUNDLE = 100
 STATION = "kvb-ci-tend"
 WATCHED = ("prs", "issues")
 NOT_LISTENING = "agent not listening"
@@ -193,13 +200,13 @@ def track(argv: list[str]) -> tuple[int, str]:
     return done.returncode, done.stdout
 
 
-def fresh(repo: str, area: str, etags: dict) -> Iterator[str]:
+def fresh(repo: str, area: str, etags: dict) -> Iterator[list[list[str]]]:
     """Args:
         etags: the ETag per repository and area; the answer's enters it only
             after every target of the area was polled without an error.
 
     Returns:
-        Each fingerprint track.py prints, target by target.
+        Target by target, the rows track.py prints, each split into cells.
     """
     key = f"{repo} {area}"
     status, tag, body = conditional(repo, AREAS[area][1], etags.get(key, ""))
@@ -212,7 +219,7 @@ def fresh(repo: str, area: str, etags: dict) -> Iterator[str]:
         code, said = track(argv)
         if code == 0:
             code, said = track(["poll", said.strip()])
-            yield from filter(None, (line.split("\t", 1)[0] for line in said.splitlines()))
+            yield [line.split("\t") for line in said.splitlines() if line]
         whole = whole and code in POLLED
     if whole:
         etags[key] = tag
@@ -244,33 +251,42 @@ def marked(repo: str, listening: bool, owner: str) -> None:
     subprocess.run([sys.executable, str(RASCI), "set", task_of(repo), *words], capture_output=True, text=True, check=False)
 
 
-def message(skill: str, repo: str, fps: tuple[str, ...]) -> str:
+def message(skill: str, repo: str, fps: list[str], new: int) -> str:
+    """Args:
+        fps: what the call is about.
+        new: how many of them no call named before.
+    """
+    counted = " and ".join(f"{count} {word}" for count, word in ((new, "new"), (len(fps) - new, "unacked")) if count)
     if len(fps) == 1:
-        return f"tend: new finding {fps[0]} in {repo}; run the {skill} skill on it, then ack it with track.py ack {fps[0]} --verdict \"<what you did>\"."
-    return f"tend: {len(fps)} new findings in {repo}: {', '.join(fps)}; run the {skill} skill on them, then ack each with track.py ack <fingerprint> --verdict \"<what you did>\"."
+        return f"tend: {counted} finding in {repo}: {fps[0]}; tend.py found {repo} --skill {skill} lists it. Run the {skill} skill on it, then ack it with track.py ack {fps[0]} --verdict \"<what you did>\"."
+    return f"tend: {counted} findings in {repo}; tend.py found {repo} --skill {skill} lists them, the newest first. Run the {skill} skill on them, then ack each with track.py ack <fingerprint> --verdict \"<what you did>\"."
 
 
 def due(entry: dict, now: float) -> bool:
     return entry["at"] is None or (not entry["resent"] and now - entry["at"] >= RESEND)
 
 
-def reach(registry: dict, sent: dict, now: float) -> None:
+def reach(registry: dict, sent: dict, now: float, told: set[tuple[str, str]], keep: Callable[[], None]) -> None:
     """Args:
         sent: the row of each fingerprint in sent.json; "at" is when the
             radio took its call, None until then.
+        told: the repositories and skills this pass called for already; each
+            gets one call at most, what is left waits for the next pass.
+        keep: writes sent down, before the next call.
     """
-    bundles: dict[tuple[str, str, bool], list[str]] = {}
+    bundles: dict[tuple[str, str], list[str]] = {}
     for fp, entry in sent.items():
-        if entry["repo"] in registry and due(entry, now):
-            bundles.setdefault((entry["repo"], entry["skill"], entry["at"] is None), []).append(fp)
-    for (repo, skill, first), found in bundles.items():
+        if entry["repo"] in registry and (entry["repo"], entry["skill"]) not in told and due(entry, now):
+            bundles.setdefault((entry["repo"], entry["skill"]), []).append(fp)
+    for (repo, skill), fps in bundles.items():
         owner = registry[repo]["owner"]
-        for fps in itertools.batched(found, BUNDLE):
-            if not call(owner, message(skill, repo, fps)):
-                print(f"tend: {repo} {', '.join(fps)}: the call to {owner} failed, the next pass sends it again", file=sys.stderr)
-                continue
-            for fp in fps:
-                sent[fp].update({"at": now} if first else {"resent": True})
+        told.add((repo, skill))
+        if not call(owner, message(skill, repo, fps, sum(sent[fp]["at"] is None for fp in fps))):
+            print(f"tend: {repo}: the call to {owner} failed, the next pass sends it again ({len(fps)} for {skill})", file=sys.stderr)
+            continue
+        for fp in fps:
+            sent[fp].update({"at": now} if sent[fp]["at"] is None else {"resent": True})
+        keep()
 
 
 def seen_of(root: Path, repo: str) -> Path:
@@ -291,7 +307,9 @@ def watch(root: Path, registry: dict, now: float) -> None:
         except (watching.Silent, LookupError, TypeError, ValueError) as error:
             print(f"tend: {repo} watch: {error if isinstance(error, watching.Silent) else f'an answer of an unknown shape ({error!r})'}", file=sys.stderr)
             continue
-        write(seen_of(root, repo), state)
+        with changing(root) as tended:
+            if repo in tended:
+                write(seen_of(root, repo), state)
 
 
 def mark_deaf(root: Path, sent: dict) -> None:
@@ -306,44 +324,59 @@ def mark_deaf(root: Path, sent: dict) -> None:
         marked(repo, listening, owner)
 
 
-def silenced(entry: dict, registry: dict) -> bool:
+def known(root: Path) -> dict[str, dict]:
+    """Returns:
+        What track.py keeps of each fingerprint: its label and its text.
+    """
+    return {fp: cluster for file in sorted((root / "track").glob("*.json")) for fp, cluster in read(file).get("clusters", {}).items()}
+
+
+def silenced(entry: dict, label: str, registry: dict, quiet: Callable[[str], bool]) -> bool:
     """Args:
         entry: a row of sent.json.
+        label: what known() has of it, "" for nothing.
+        quiet: whether a label names a rule on style (scanned.py).
 
     Returns:
-        Whether the watch of its repository took over what it names.
+        Whether it calls nobody: an alert of a style rule, or one the watch
+        of its repository took over.
     """
-    return entry["skill"] in {AREAS[area][0] for area in WATCHED} and entry["repo"] in registry and bool(registry[entry["repo"]].get("watch"))
+    return quiet(label) or entry["skill"] in {AREAS[area][0] for area in WATCHED} and entry["repo"] in registry and bool(registry[entry["repo"]].get("watch"))
 
 
 def ask(tend: Path, registry: dict, sent: dict, acks: dict) -> None:
     """Args:
-        sent: gets a row for every fingerprint that is new, kept before the
-            next question.
+        sent: gets a row for every fingerprint that is new and whose rule
+            is about more than style, kept before the next question.
     """
-    etags = read(tend / "etags.json")
+    etags, quiet = read(tend / "etags.json"), load("scanned", SCANNED).quiet
     for repo, area in itertools.product(registry, AREAS):
         if area in WATCHED and registry[repo].get("watch"):
             continue
-        for fp in fresh(repo, area, etags):
-            if fp not in sent and fp not in acks:
-                sent[fp] = {"repo": repo, "skill": AREAS[area][0], "at": None, "resent": False}
-                write(tend / "sent.json", sent)
+        for rows in fresh(repo, area, etags):
+            sent.update({fp: {"repo": repo, "skill": AREAS[area][0], "at": None, "resent": False} for fp, _, label, *_ in rows if not quiet(label) and fp not in sent and fp not in acks})
+            write(tend / "sent.json", sent)
         write(tend / "etags.json", etags)
+
+
+def waiting(root: Path, acks: dict) -> dict:
+    """Returns:
+        The rows of sent.json nobody acked, those silenced() left out.
+    """
+    held, registry, quiet = known(root), read(file_of(root)), load("scanned", SCANNED).quiet
+    return {fp: entry for fp, entry in read(root / "tend" / "sent.json").items() if fp not in acks and not silenced(entry, held[fp]["label"] if fp in held else "", registry, quiet)}
 
 
 def poll(root: Path, now: float) -> None:
     tend, acks = root / "tend", read(root / "track" / "acks.json")
-    registry = read(file_of(root))
-    sent = {fp: entry for fp, entry in read(tend / "sent.json").items() if fp not in acks and not silenced(entry, registry)}
-    left = {*sent}
-    reach(registry, sent, now)
-    write(tend / "sent.json", sent)
+    registry, sent, told = read(file_of(root)), waiting(root, acks), set()
+    keep = functools.partial(write, tend / "sent.json", sent)
+    keep()
+    reach(registry, sent, now, told, keep)
     mark_deaf(root, sent)
     watch(root, registry, now)
     ask(tend, registry, sent, acks)
-    reach(registry, {fp: entry for fp, entry in sent.items() if fp not in left}, now)
-    write(tend / "sent.json", sent)
+    reach(registry, sent, now, told, keep)
 
 
 def listing(registry: dict, as_json: bool) -> str:
@@ -386,6 +419,17 @@ def cmd_open(args: argparse.Namespace, root: Path) -> int:
     return 0
 
 
+def cmd_found(args: argparse.Namespace, root: Path) -> int:
+    if args.repo not in read(file_of(root)):
+        raise Usage(f"{args.repo} is not registered")
+    held, printable = known(root), load("track", TRACK).printable
+    rows = [(fp, entry) for fp, entry in waiting(root, read(root / "track" / "acks.json")).items() if entry["repo"] == args.repo and args.skill in (None, entry["skill"])]
+    for fp, entry in sorted(rows, key=lambda row: float("-inf") if row[1]["at"] is None else -row[1]["at"]):
+        called = "-" if entry["at"] is None else time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(entry["at"]))
+        print("\t".join(map(printable, [fp, entry["skill"], called, *((held[fp]["label"], held[fp]["text"]) if fp in held else ())])))
+    return 0
+
+
 def cmd_remove(args: argparse.Namespace, root: Path) -> int:
     with changing(root) as registry:
         if registry.pop(args.repo, None) is None:
@@ -413,18 +457,19 @@ def cmd_merge(args: argparse.Namespace, root: Path) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description="Wake the owning agent only when a registered repository has something new (requirements 206 and 466).")
     sub = parser.add_subparsers(dest="cmd", required=True)
-    words = {name: sub.add_parser(name) for name in ("add", "owner", "open", "remove", "list", "poll", "merge")}
-    for name in ("add", "owner", "open", "remove"):
+    words = {name: sub.add_parser(name) for name in ("add", "owner", "open", "found", "remove", "list", "poll", "merge")}
+    for name in ("add", "owner", "open", "found", "remove"):
         words[name].add_argument("repo")
     words["add"].add_argument("--owner", required=True)
     words["add"].add_argument("--watch", action="store_true")
+    words["found"].add_argument("--skill")
     words["owner"].add_argument("number", type=int)
     words["owner"].add_argument("--to", required=True)
     words["list"].add_argument("--json", action="store_true")
     words["merge"].add_argument("--owner")
     args, root = parser.parse_args(), folder()
     try:
-        return {"add": cmd_add, "owner": cmd_owner, "open": cmd_open, "remove": cmd_remove, "list": cmd_list, "poll": cmd_poll, "merge": cmd_merge}[args.cmd](args, root)
+        return {"add": cmd_add, "owner": cmd_owner, "open": cmd_open, "found": cmd_found, "remove": cmd_remove, "list": cmd_list, "poll": cmd_poll, "merge": cmd_merge}[args.cmd](args, root)
     except Usage as error:
         parser.error(str(error))
 

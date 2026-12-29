@@ -38,7 +38,7 @@ ALLOWED = (
     ("queueclock.js", "item.remove();", "reduced motion: a done dial card leaves at once, without the turn past 12 o'clock"),
     ("queueclock.js", "list.ownerDocument.defaultView.setTimeout(() => item.remove(), MOTION_MS);", "a done dial card already turns past 12 o'clock and fades through its own transition for MOTION_MS"),
 )
-BEAT_BOXES = {"spawn-row", "task-card", "queue-card", "task-row", "console", "kanban-card"}
+BEAT_BOXES = {"avatar-pulse", "spawn-row", "task-card", "queue-card", "task-row", "console", "kanban-card"}
 BEAT_HOLDERS = {("page-console.js", "view.box"): "console"}
 BEAT_LITERAL = re.compile(r'"((?:[\w-]+ )+)is-working"')
 BEAT_ARRAY = re.compile(r'\["([\w-]+)"[^\]]*\? "is-working"')

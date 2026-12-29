@@ -3,6 +3,7 @@ from __future__ import annotations
 import errno
 import importlib
 import os
+import re
 import subprocess
 import tempfile
 from pathlib import Path
@@ -48,6 +49,28 @@ class TestScratchRoot(ScratchCase):
     def test_a_full_disk_never_moves_the_files_to_the_default(self):
         with mock.patch.object(Path, "mkdir", side_effect=OSError(errno.ENOSPC, "full")), self.assertRaises(OSError):
             signing.scratch_root()
+
+
+class TestFullScratchFolder(ScratchCase):
+    def setUp(self):
+        super().setUp()
+        self.signer = key(-7, "main")
+        self.signature = self.signer.sign(b"data")
+
+    def refused(self) -> None:
+        words = rf"^the folder {re.escape(str(self.own))} is full .*make the decision again$"
+        with mock.patch.object(passkey, "serialization", None), self.assertRaisesRegex(signing.Refused, words):
+            passkey.verify_signature(-7, self.signer.spki, b"data", self.signature)
+
+    def test_a_folder_that_takes_no_file_is_named(self):
+        with mock.patch.object(Path, "write_bytes", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.refused()
+        with mock.patch.object(tempfile, "mkdtemp", side_effect=OSError(errno.EDQUOT, "Disk quota exceeded")):
+            self.refused()
+
+    def test_a_folder_that_cannot_be_made_is_named(self):
+        with mock.patch.object(Path, "mkdir", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+            self.refused()
 
 
 class TestNothingInTheSharedFolder(ScratchCase):

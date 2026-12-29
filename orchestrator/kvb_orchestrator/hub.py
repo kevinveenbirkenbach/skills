@@ -26,6 +26,8 @@ from .boardcolumns import BoardColumns
 from .boardlimits import BOARD_FILE, BoardSteering, BoardStore
 from .bundles import Bundles, built
 from .callers import CallerDesk, Callers
+from .cardpages import CardPages
+from .cardwork import CardWork
 from .chairman import ORDERS_FILE, Chairman, ChairOrders
 from .choosing import Choosing
 from .cleanup import Cleaning, Spool
@@ -35,6 +37,7 @@ from .connecting import Connecting
 from .connections import Connections, ConnectQueue
 from .containers import ContainerBoard, Containers
 from .crons import History, queue_live
+from .declining import Declining
 from .denying import Denying
 from .engines import Engines, Speech
 from .enrolment import EnrolDesk, Enrolments
@@ -77,6 +80,7 @@ from .offices import Offices
 from .optionscores import OptionScoring
 from .passkeyswitch import PasskeySwitch, SigningState
 from .people import PEOPLE_DB, People
+from .pictures import Pictures
 from .presence import SNAPSHOT
 from .previewing import Previewing
 from .principalcalls import PrincipalCalls
@@ -110,6 +114,7 @@ from .sourceediting import SourceDetails, SourceEditing
 from .sources import Sources
 from .speechgate import CpuGate
 from .sso import SsoDesk, SsoLogin
+from .takingback import TakingBack
 from .tasking import Tasking
 from .timeline import Timeline
 from .transcripts import Transcripts
@@ -165,7 +170,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -412,6 +417,7 @@ def settled(hub: Hub) -> Hub:
     hub.mirror_never()
     hub.mirror_models()
     hub.access_records()
+    hub.refuse_unshown()
     return hub
 
 

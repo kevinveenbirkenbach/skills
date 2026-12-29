@@ -36,7 +36,7 @@ DATE_TIME = re.compile(
     rf"(?:(?:T|,?\s+(?:at\s+)?){CLOCK}(?:\.[0-9]+)?(?P<zone>{UTC_MARK}|[+-][0-9]{{2}}(?::?[0-9]{{2}})?)?)?(?![\w:])"
 )
 TIME = re.compile(rf"(?<![\w.:])(?:{CLOCK}(?P<zone>{UTC_MARK})?(?![0-9:])|(?P<packed>[0-9]{{4}})Z\b)")
-SPELLED = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}\b|(?:\bv)?[0-9]+(?:\.[0-9]+)+|[0-9]", re.IGNORECASE)
+SPELLED = re.compile(r"\b(?=[0-9a-f]*[a-f])(?=[0-9a-f]*[0-9])[0-9a-f]{7,}\b|(?:\bv|(?<![0-9]))[0-9]+(?:\.[0-9]+)+|[0-9]", re.IGNORECASE)
 
 
 def pronounced(text: str) -> str:
@@ -122,8 +122,9 @@ def clip(text: str, limit: int) -> str:
 
 
 def spoken_text(cls: str, text: str) -> str:
-    body = HUB_MARK.sub("", text)
-    if body != text:
+    unmarked = HUB_MARK.sub("", text)
+    body = " ".join(unmarked.split())
+    if unmarked != text:
         body = HUB_FILE.sub("", body)
     if cls in PROCEDURE:
         body = CALLS.sub("", body.strip())

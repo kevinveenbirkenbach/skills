@@ -46,7 +46,7 @@
       "effort_flag": "effort: {effort}",
       "cloud": {
         "smoke": "passed",
-        "starts": {"operator-cli": ["script", "-q", "-e", "-c", "claude --cloud", "{log}"], "hub": null},
+        "starts": {"operator-cli": ["python3", "{starter}", "{round}", "--claude", "claude"], "hub": null},
         "session": "https://claude\\.ai/code/[A-Za-z0-9_/-]{1,200}",
         "result": "branch"
       }

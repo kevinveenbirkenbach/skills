@@ -26,7 +26,7 @@ SHAPE = {
     "lock": rf"{RELATIVE}\.json",
     "upstream_dir": RELATIVE,
     "files": DIGESTS,
-    "pkgmgr": {"fix": r"[a-z]+/[a-z0-9-]+", "minimum": VERSION},
+    "pkgmgr": {"fix": r"[a-z]+/[a-z0-9-]+", "minimum": VERSION, "two_steps": VERSION},
 }
 PLANTED = "Planted Value 1!"
 HOST_DIGESTS = (("interpreter", "sha256"), ("node", "sha256"))

@@ -71,6 +71,14 @@ class TestHubReviews(HubCase):
         self.assertEqual((status, body.decode("utf-8")), (200, PAGE))
         self.assertEqual((self.state / "pages" / f"{review_id}.html").read_text(encoding="utf-8"), PAGE)
 
+    def test_review_request_rejects_a_page_with_a_second_hard_link(self):
+        outside = self.outside / "page.html"
+        outside.write_text(PAGE, encoding="utf-8")
+        os.link(outside, self.pages / "twin.html")
+        result = self.tool("review_request", self.arguments("feat: x", "", str(self.pages / "twin.html")))
+        self.assertTrue(result["isError"], result)
+        self.assertIn("second hard link", json.dumps(result))
+
     def test_review_request_rejects_pages_outside_the_pages_dir(self):
         evil = self.outside / "evil.html"
         evil.write_text("<p>evil</p>", encoding="utf-8")

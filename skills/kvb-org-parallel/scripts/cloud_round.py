@@ -276,7 +276,7 @@ def clones() -> Iterator[Path]:
             try:
                 entrust(root, None)
             except (OSError, ValueError, Failed) as error:
-                print(f"cloud_round: the trust entries below {root} stay in {CONFIG} until the next round: {error}", file=sys.stderr, flush=True)
+                print(f"cloud_round: the trust entries below {root} stay in {CONFIG} until the next round, which will remove them: {error}", file=sys.stderr, flush=True)
 
 
 def cloned(root: Path, lane: dict[str, str]) -> Path:
@@ -355,7 +355,9 @@ def start(lane: dict[str, str], root: Path, log: Path, args: argparse.Namespace)
                 return found.group(0)
             if reason := question_in(said, lane) or (ending_of(said) if ending == startterminal.ITSELF else ""):
                 raise Failed(reason)
-            raise Unclear(UNSEEN.get(ending, f"no session address within {args.seconds:g} s"))
+            if ending in UNSEEN:
+                raise Unclear(UNSEEN[ending])
+            raise Unclear(f"no session address within {args.seconds:g} s")
         except Failed as error:
             startlog.kept(kept, f"\n{startlog.notes_of(debug)}failed: {error}\n".encode())
             raise
@@ -388,7 +390,7 @@ def told(home: Path, lane: dict[str, str], change: dict) -> None:
     try:
         door.noted(home, lane["topic"], change)
     except (OSError, door.Closed) as error:
-        print(f"lane {lane['branch']}: its start keeps its place, for nobody could write down what became of it: {error}", file=sys.stderr, flush=True)
+        print(f"lane {lane['branch']}: its start keeps its place, for nobody could write down what became of it; check it by hand: {error}", file=sys.stderr, flush=True)
 
 
 def run(folder: Path, account: str, lanes: list[dict[str, str]], args: argparse.Namespace) -> int:
@@ -416,7 +418,7 @@ def run(folder: Path, account: str, lanes: list[dict[str, str]], args: argparse.
                 reason = f": {error}"
             if reason:
                 missing += 1
-                print(f"lane {name}: not started{reason}", file=sys.stderr, flush=True)
+                print(f"lane {name}: not started{reason}; run the round again once that is settled", file=sys.stderr, flush=True)
                 continue
             try:
                 url = start(lane, root, log, args)

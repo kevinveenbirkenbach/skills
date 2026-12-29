@@ -44,13 +44,14 @@
   /**
    * @param {Object} card an agent Match card.
    * @returns {HTMLElement[]} what it is about (382): its title in full and wrapped (393 decision 1), the hub's cut title
-   * only without a full one, then a commit card's message without its subject line, which the title already shows, or
+   * only without a full one, a decision's question as questionParts(), then a commit card's message without its subject line, which the title already shows, or
    * an ask card's message file.
    */
   function matchLead(card) {
     const lines = (card.message || "").split("\n");
     const body = card.kind === "commit" && [card.title, card.title_full].includes(lines[0].trim()) ? lines.slice(1).join("\n").replace(/^\s*\n/, "") : card.message;
-    return [h("h2", {class: "match-title"}, (card.kind === "decision" ? revealedLines : revealed)(card.title_full || card.title)),
+    const title = card.title_full || card.title;
+    return [...(card.kind === "decision" ? questionParts(title, "h2", "match-title") : [h("h2", {class: "match-title"}, revealed(title))]),
       card.kind === "commit" && body ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(body)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null];
   }
@@ -58,8 +59,9 @@
   /**
    * @param {Object} card an agent Match card.
    * @returns {HTMLElement[]} where it lives and what binds it (382): the place row, a resolution's upstream warning, a
-   * commit card's parent, the files a commit card shows no patch of and why (card.unshown), and a stale card's reason,
-   * each null where it does not apply.
+   * commit card's parent, the files a commit card shows no patch of and why (card.unshown), a stale card's reason, and
+   * why the last approval of a command card did not start it (card.refused), and why a commit question can only be
+   * answered in the editor (card.undrawn), each null where it does not apply.
    */
   function matchFacts(card) {
     const counted = card.kind === "commit" && card.view === "resolution" && card.upstream ? card.upstream : "";
@@ -67,5 +69,7 @@
       counted ? h("p", {class: "commit-upstream", "data-tone": "warn", "data-view": card.view, title: `Bound by the review digest: ${card.upstream}`}, icon("bi-exclamation-triangle"), SignItems.viewWords(card.parent || "", card.view, card.upstream)) : null,
       card.kind === "commit" ? h("p", {class: "muted commit-parent", "data-view": card.view || null, title: `The parent commit the diff is drawn against, bound by the review digest: ${card.parent || "none, first commit"}`}, (counted ? `merge of ${card.parent.split(" ").slice(1).map((sha) => sha.slice(0, 12)).join(", ")} into ${card.parent.slice(0, 12)}` : SignItems.viewWords(card.parent || "", card.view || "", "")) || (card.parent ? `parent ${card.parent.slice(0, 12)}` : "first commit")) : null,
       card.unshown ? h("p", {class: "commit-unshown", "data-tone": "warn"}, icon("bi-eye-slash"), revealed(card.unshown)) : null,
-      card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null];
+      card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null,
+      card.refused ? h("p", {class: "match-stale match-refused"}, icon("bi-arrow-counterclockwise"), revealed(`Not started: ${card.refused}`)) : null,
+      card.undrawn ? h("p", {class: "match-stale match-undrawn"}, icon("bi-eye-slash"), revealed(`${card.undrawn}.`)) : null];
   }

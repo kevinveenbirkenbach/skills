@@ -12,7 +12,7 @@ import time
 import unittest.mock
 from pathlib import Path
 
-from board_case import TASKS, BoardCase
+from _board_case import TASKS, BoardCase
 from cloud_support import listed, write_list
 from hub_support import ASK, HUB
 from kvb_orchestrator import boardlimits, cloudagents, github, openproject, wiplimit

@@ -71,18 +71,22 @@ flowchart TD
       and ✕ top to bottom; both stay in view while the document scrolls.
 - [x] The head is one line high and keeps the agent's gradient; the deck
       dots stay as the avatar rail on the left.
-- [ ] On a commit card with a multi-file diff and with the facts column
+- [x] On a commit card with a multi-file diff and with the facts column
       shown, at 1920×1080 and at 1366×768, the head bar spans the card
       from its left to its right edge, and the diff's file dot strip, path
       line and file headers start at the body's left edge and span the
       body's width (bounding boxes, 2 px tolerance); no empty column
       sits beside the diff.
+      (`tests/e2e/test_match_full_width_e2e.py`: three files, the facts column
+      in the whole card, the dot strip in the file mode; the edges are the
+      body's content edges)
 
 ### Switch
 
 - [x] Shift+F and ⛶ toggle the mode, Shift+F typed into a text field does
       not; after a reload the mode is as it was left.
-- [ ] With the mode off, the existing Match E2E specs stay green.
+- [x] With the mode off, the existing Match E2E specs stay green.
+      (the eight E2E jobs of the 0.4.0 merge, run 52191112496)
 
 ### Tests
 
@@ -95,6 +99,8 @@ flowchart TD
 - E2E:
   - [x] The layout checks above at both viewport sizes, Shift+F at
         1366×768 and 390×844, and the reload.
-  - [ ] The whole-width check of decision 7 on a commit card with a
+  - [x] The whole-width check of decision 7 on a commit card with a
         multi-file diff, at both viewport sizes; it fails on the layout of
         the 2026-12-17 screenshot.
+        (`tests/e2e/test_match_full_width_e2e.py`; red with a column of the
+        facts' width left empty beside the diff)

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
 import importlib.util
 import io
 import json
@@ -16,6 +17,7 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROUTE_PY = REPO_ROOT / "skills" / "kvb-org-route" / "scripts" / "route.py"
+ROUND_PY = REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts" / "cloud_round.py"
 LEAKS_PY = REPO_ROOT / "skills" / "kvb-check-leaks" / "scripts" / "leaks.py"
 LOG_PY = REPO_ROOT / "skills" / "kvb-org-perform" / "scripts" / "log.py"
 MATRIX = REPO_ROOT / "skills" / "kvb-org-route" / "matrix.json"
@@ -57,6 +59,7 @@ class CloudCase(unittest.TestCase):
         self.operator.write_text(FAKE_OPERATOR, encoding="utf-8")
         self.route = load(ROUTE_PY, "kvb_test_route_cloud")
         self.route.OPERATOR = self.operator
+        self.route.CLOUD_ROUND.changeable = lambda script: False
         asking = mock.patch.object(self.route.PLACE.VISIBILITY, "asked", return_value=None)
         self.asked = asking.start()
         self.addCleanup(asking.stop)
@@ -227,18 +230,57 @@ class TestPlace(CloudCase):
 
 
 class TestStartModes(CloudCase):
-    def test_the_default_start_raises_one_operator_row_per_swarm_round_running_the_adapters_argv(self):
+    def round_file(self, name: str, text: str) -> tuple[Path, str]:
+        file = self.council / "rows" / f"cloud-{name}" / "round.json"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding="utf-8")
+        return file, hashlib.sha256(text.encode()).hexdigest()
+
+    def test_the_default_start_raises_one_operator_row_per_swarm_round_running_the_round_script_on_its_pinned_file(self):
         (self.council / "routing.json").write_text(json.dumps({"cloud": {"repos": [REPO], "confirmed": {REPO: CONFIRMED}}}), encoding="utf-8")
+        file, digest = self.round_file("r1", "{}")
+        self.round_file("r2", "[]")
         clean = self.ready("a.py", READS_ENV)
         outputs = [self.resolve("judgement", "claude-code", clean, extra=("--package", package, "--round", round_id, *BRANCH)) for package, round_id in (("t1", "r1"), ("t2", "r1"), ("t3", "r2"))]
         rows = self.rows()
         self.assertEqual([row[1] for row in rows], ["cloud-round-r1", "cloud-round-r2"])
-        self.assertEqual(rows[0][rows[0].index("--command") + 1], shlex.join(["script", "-q", "-e", "-c", "claude --cloud", str(self.council / "cloud-t1.log")]))
-        self.assertEqual(rows[0][rows[0].index("--check") + 1], "manual")
+        self.assertEqual(rows[0][rows[0].index("--command") + 1], shlex.join(["python3", str(ROUND_PY), str(file), "--claude", "claude"]))
+        self.assertEqual((rows[0][rows[0].index("--pin") + 1], rows[0][rows[0].index("--check") + 1]), (f"{file}={digest}", "manual"))
         self.assertEqual([next(line for line in found if line.startswith("start: ")) for found in outputs],
                          ["start: operator-row cloud-round-r1", "start: operator-row cloud-round-r1", "start: operator-row cloud-round-r2"])
         self.assertFalse(any(line.startswith("cloud: ") for found in outputs for line in found))
         self.assertEqual([line.get("row") for line in self.decisions()], ["cloud-round-r1", "cloud-round-r1", "cloud-round-r2"])
+
+    def test_a_round_whose_file_is_missing_raises_no_row_and_names_the_file_and_one_that_changed_is_pinned_anew(self):
+        clean = self.ready("a.py", READS_ENV)
+        extra = ("--package", "t1", "--round", "r1", *BRANCH)
+        missing = self.council / "rows" / "cloud-r1" / "round.json"
+        self.assertIn(f"start: operator-row once {missing} holds the round", self.resolve("judgement", "claude-code", clean, extra=extra))
+        self.assertEqual((self.rows(), self.decisions()[-1]["start"], "row" in self.decisions()[-1]), ([], ROW, False))
+        pins = []
+        for text in ("{}", '{"lanes": []}'):
+            file, digest = self.round_file("r1", text)
+            self.assertIn("start: operator-row cloud-round-r1", self.resolve("judgement", "claude-code", clean, extra=extra))
+            pins.append(f"{file}={digest}")
+        self.assertEqual([row[row.index("--pin") + 1] for row in self.rows()], pins)
+
+    def test_a_round_script_the_agent_can_change_raises_no_row_and_the_lane_keeps_its_model_and_place(self):
+        clean = self.ready("a.py", READS_ENV)
+        self.round_file("r1", "{}")
+        rounds = load(ROUTE_PY.with_name("rounds.py"), "kvb_test_rounds")
+        self.route.CLOUD_ROUND = rounds
+        rounds.STARTER = Path(self.file("cloud_round.py", "print()\n"))
+        found = self.resolve("judgement", "claude-code", clean, extra=("--package", "t1", "--round", "r1", *BRANCH))
+        self.assertIn(f"start: operator-row once the operator installed {self.base.name} where this agent cannot write", found)
+        self.assertEqual((found[0], "where: cloud" in found, self.rows()), ("model: opus", True, []))
+        with mock.patch.object(os, "access", side_effect=lambda path, mode: not mode & os.W_OK):
+            self.assertIn("start: operator-row cloud-round-r1", self.resolve("judgement", "claude-code", clean, extra=("--package", "t1", "--round", "r1", *BRANCH)))
+        with mock.patch.object(rounds, "changeable", side_effect=lambda script: script == rounds.LEAKS):
+            self.assertIn("start: operator-row once the operator installed kvb-check-leaks where this agent cannot write",
+                          self.resolve("judgement", "claude-code", clean, extra=("--package", "t1", "--round", "r1", *BRANCH)))
+        for name in ("STARTER", "LEAKS", "PINS"):
+            with self.subTest(missing=name), mock.patch.object(rounds, name, self.base / "kvb-gone" / "scripts" / "gone.py"):
+                self.assertIn("start: operator-row once kvb-gone is installed", self.resolve("judgement", "claude-code", clean, extra=("--package", "t1", "--round", "r1", *BRANCH)))
 
     def test_no_start_names_the_agent_and_a_start_saved_as_agent_reads_as_operator_row(self):
         matrix = json.loads(MATRIX.read_text(encoding="utf-8"))
@@ -246,6 +288,7 @@ class TestStartModes(CloudCase):
         self.assertNotIn('"agent"', json.dumps({key: value for key, value in matrix.items() if key != "classes"}))
         self.assertEqual(self.route.cloud_setting(matrix, {"cloud": {"start": "agent"}})["start"], ROW)
         self.routing("agent", SECRETS)
+        self.round_file("t1", "{}")
         found = self.resolve("judgement", "claude-code", self.ready("a.py", READS_ENV), extra=("--package", "t1", *BRANCH))
         self.assertIn("start: operator-row cloud-round-t1", found)
         self.assertNotIn("start: agent", found)
@@ -281,7 +324,7 @@ class TestHarnessAdapters(CloudCase):
         self.assertEqual([name for name, adapter in adapters.items() if adapter["cloud"] is not None], ["claude-code"])
         cloud = adapters["claude-code"]["cloud"]
         self.assertEqual((set(cloud), set(cloud["starts"]), cloud["smoke"], cloud["result"]), ({"smoke", "starts", "session", "result"}, {"operator-cli", "hub"}, "passed", "branch"))
-        self.assertIn("{log}", cloud["starts"]["operator-cli"])
+        self.assertLessEqual({"{starter}", "{round}"}, set(cloud["starts"]["operator-cli"]))
         self.assertIsNone(cloud["starts"]["hub"])
 
 

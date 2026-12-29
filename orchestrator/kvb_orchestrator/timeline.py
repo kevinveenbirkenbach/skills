@@ -17,6 +17,7 @@ from .receipts import read_of
 from .records import digest, iso_epoch, read_jsonl
 from .register import REGISTER, adder, operator_rows, read_register
 from .signed import signing
+from .takingback import withdrawal
 from .transcripts import STREAM_CUT, STREAM_KINDS, matches
 
 STREAM_LIMIT = 2000
@@ -99,7 +100,7 @@ class Timeline:
         for decision in self.decisions.listed():
             status = dialog_state(decision, now)
             if decision["created_ts"] <= end and (status == "pending" or decision["created_ts"] >= begin):
-                ref = {**{key: decision.get(key, "") for key in ("id", "choice", "recommended", "options")}, "status": status}
+                ref = {**{key: decision.get(key, "") for key in ("id", "choice", "recommended", "options")}, "status": status, **withdrawal(decision)}
                 text = " · ".join(option["label"] for option in decision["options"])
                 who = directory.who(decision["agent"], decision["created_ts"])
                 rows.append(event({"id": f"decision:{decision['id']}", "ts": decision["created_ts"], "kind": "decision", **who, "title": decision["question"][:300], "text": text, "waiting": status == "pending", "ref": ref}))

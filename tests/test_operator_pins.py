@@ -10,6 +10,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from _operator_support import RUN_SECONDS
 from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -47,13 +48,13 @@ class Pinned(unittest.TestCase):
     def pinned_run(self, digest: str, *argv: str) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, "-I", str(PINS), "run", "--pin", str(self.script), digest, "--", *argv],
-            env=self.env, capture_output=True, text=True, check=False,
+            env=self.env, capture_output=True, text=True, check=False, timeout=RUN_SECONDS,
         )
 
     def operator(self, *args: str, stdin: str = "") -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(OPERATOR), *args], input=stdin, env={**self.env, "SHELL": "/bin/sh"},
-            cwd=self.base, capture_output=True, text=True, check=False,
+            cwd=self.base, capture_output=True, text=True, check=False, timeout=RUN_SECONDS,
         )
 
     def add(self, command: str, *pins: str) -> subprocess.CompletedProcess:
@@ -95,7 +96,7 @@ class TestPinsRun(Pinned):
         stub("skills/operator/pins-record-self.sh", self.script)
         done = subprocess.run(
             [sys.executable, "-I", str(PINS), "run", "--pin", str(link), digest, "--", "sh", str(link), str(self.record)],
-            env=self.env, capture_output=True, text=True, check=False,
+            env=self.env, capture_output=True, text=True, check=False, timeout=RUN_SECONDS,
         )
         self.assertEqual(done.returncode, 126)
         self.assertFalse(self.record.exists())
@@ -151,7 +152,7 @@ class TestOperatorPins(Pinned):
         self.addCleanup(holder.wait)
         self.addCleanup(holder.kill)
         marked = subprocess.run([sys.executable, str(CLIMARK), "mark", "--directory", str(self.base), "--pid", str(holder.pid)],
-                                input=self.shown()["command"], env=self.env, capture_output=True, text=True, check=False)
+                                input=self.shown()["command"], env=self.env, capture_output=True, text=True, check=False, timeout=RUN_SECONDS)
         self.assertEqual(marked.returncode, 0, marked.stderr)
         ran = self.operator("run", stdin="y\n")
         self.assertIn("it runs in the hub or another terminal", ran.stdout)

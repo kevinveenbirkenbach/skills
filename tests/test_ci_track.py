@@ -207,6 +207,36 @@ class TestAlertsAndIssues(Base):
         self.assertEqual(sum(argv[1].endswith("/locations") for argv in gh.calls), 1)
         self.assertEqual(self.hints, [])
 
+    def test_an_alert_of_a_style_rule_says_so_unless_its_tool_marks_it_as_security(self):
+        said = {
+            ("clean.comment", None, None): "style",
+            ("coding.import-both-forms", "[]", None): "style",
+            ("py/unused-import", '["maintainability", "useless-code"]', None): "style",
+            ("py/sql-injection", '["external/cwe/cwe-089", "security"]', "high"): "codeql",
+            ("py/bad-tag-filter", '["maintainability", "security"]', None): "security",
+            ("clean.inline-sql", None, "high"): "security",
+            ("coding.workflow-lint", None, None): "codeql",
+            ("coding.dockerfile", None, None): "codeql",
+            ("coding.structural", None, None): "codeql",
+            ("clean.refused-waiver", None, None): "codeql",
+            (None, None, None): "codeql",
+            ("security.shell", None, None): "codeql",
+            ("legal.licence", None, None): "codeql",
+            ("py/unknown", None, None): "codeql",
+        }
+        target = self.add("alerts", REPO, "--codeql")
+        alerts = [{"number": number, "rule": rule, "tags": json.loads(tags) if tags else None, "severity": severity, "path": "app.py", "line": 12} for number, (rule, tags, severity) in enumerate(said, start=1)]
+        gh = FakeGh({f"/repos/{REPO}/code-scanning/alerts?state=open&per_page=30": (0, "".join(json.dumps(alert) + "\n" for alert in alerts), "")})
+        lines = self.poll(gh, target)[1]
+        self.assertEqual([line.split("\t")[2] for line in lines], [f"{kind} {rule}" for (rule, _, _), kind in said.items()])
+
+    def test_an_alert_seen_as_style_is_printed_again_once_it_is_marked_as_security(self):
+        target = self.add("alerts", REPO, "--codeql")
+        alert = {"number": 5, "rule": "py/unused-import", "tags": ["maintainability"], "severity": None, "path": "app.py", "line": 12}
+        source = f"/repos/{REPO}/code-scanning/alerts?state=open&per_page=30"
+        labels = [[line.split("\t")[2] for line in self.poll(FakeGh({source: (0, json.dumps(found) + "\n", "")}), target)[1]] for found in (alert, alert, {**alert, "severity": "high"}, {**alert, "severity": "high"})]
+        self.assertEqual(labels, [["style py/unused-import"], [], ["security py/unused-import"], []])
+
     def test_a_dependabot_alert_names_its_advisory_manifest_and_package_and_asks_no_other_source(self):
         target = self.add("alerts", REPO, "--dependabot")
         gh = FakeGh({f"/repos/{REPO}/dependabot/alerts?state=open&per_page=30": (0, '{"number": 3, "rule": "GHSA-aaaa-bbbb-cccc", "path": "requirements.txt", "package": "requests"}\n', "")})

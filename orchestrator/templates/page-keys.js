@@ -266,8 +266,8 @@
 
   /**
    * @param {string} key a pad button pressed this frame: while the Keys tab records it is the new binding, else it
-   * acts like a fresh key press on the focused element; one no shortcut takes goes to padFallback(). It closes the
-   * gamepad map.
+   * acts like a fresh key press on the focused element; one no shortcut takes goes to padFallback(), one within the
+   * pause after another card came to the front nowhere (settleDeck()). It closes the gamepad map.
    */
   function padPress(key) {
     padMapClose();
@@ -281,6 +281,9 @@
     event.preventDefault = () => {
       event.defaultPrevented = true;
     };
+    if (matchFeed.hushes(event, key)) {
+      return;
+    }
     pressChord(key, event);
     if (!event.defaultPrevented) {
       padFallback(key);

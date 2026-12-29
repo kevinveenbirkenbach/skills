@@ -32,6 +32,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import commandpaths
 import docker_policy
 import docker_status
 import docker_workspace
@@ -340,17 +341,17 @@ def beyond(named: list[str], workspace: Path) -> list[str]:
         before or after each .. took a folder away, as Docker does it.
     """
     top = os.path.realpath(workspace)
-    paths = dict.fromkeys(path for value in named for path in shown_files.joined(value, top))
+    paths = dict.fromkeys(path for value in named for path in commandpaths.joined(value, top))
     return [path for path in paths if any(os.path.commonpath([top, place]) != top for place in (os.path.normpath(path), os.path.realpath(path), os.path.realpath(os.path.normpath(path))))]
 
 
 def values(words: list[str]) -> list[str]:
-    return [value for word in words for value in shown_files.values_of(word)]
+    return [value for word in words for value in commandpaths.values_of(word)]
 
 
 def sources(words: list[str]) -> list[str]:
     """Args:
-        words: shown_files.parts_of() a command.
+        words: commandpaths.parts_of() a command.
 
     Returns:
         What it hands the Docker daemon as the source of a mount: with -v,
@@ -426,7 +427,7 @@ def outside(job: dict, spec: Spec, workspace: Path) -> str | None:
     if job["shown"] is None:
         return None
     listed = {path: mark for path, _, _, mark in job["shown"]["files"]}
-    words = shown_files.parts_of(shlex.join(spec.argv))
+    words = commandpaths.parts_of(shlex.join(spec.argv))
     refused = unmountable(sources(words), listed, workspace)
     if refused:
         return refused

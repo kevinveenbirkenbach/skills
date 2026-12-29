@@ -32,8 +32,8 @@
   /**
    * @param {Object} row a row of the audit log.
    * @returns {Object} the row as a row of rowBox(): the actor stands where the Stream shows the agent, the item is
-   * its one line and the whole entry holds its payload. An actor that is an agent opens that agent, in the whole
-   * entry by the keyboard too.
+   * its one line and the whole entry holds its payload and, for a row about a card, the button
+   * that opens it. An actor that is an agent opens that agent, in the whole entry by the keyboard too.
    */
   function auditRow(row) {
     const broken = audit.broken === row.seq;
@@ -48,7 +48,7 @@
         payload = row.payload;
       }
       return [h("div", {class: "audit-meta row-meta"}, icon("bi-journal-text"), h("span", {class: "audit-when"}, stampOf(row.ts).toLocaleString()), pill(row.kind, tone),
-        actor(), h("code", {class: "audit-item"}, revealed(row.item)), flaw()),
+        actor(), h("code", {class: "audit-item"}, revealed(row.item)), flaw(), auditOpens(row)),
       h("pre", {class: "audit-payload", "aria-label": `Payload of row ${row.seq}`}, revealedLines(payload))];
     };
     return {key: String(row.seq), ts: row.ts, who: row.actor, name: row.actor, to: "", stamp: broken ? "broken" : "", text: revealed(row.item), waiting: false, alarm: broken,

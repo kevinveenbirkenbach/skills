@@ -50,30 +50,42 @@ flowchart TD
 
 ### Running state
 
-- [ ] A card whose handed operator row is running is served with
+- [x] A card whose handed operator row is running is served with
       `running: true` by `/api/match` (integration).
-- [ ] A card whose queue job under its task is active is served with
+      (`tests/test_hub_card_work.py`, a run that waits for typed input
+      included)
+- [x] A card whose queue job under its task is active is served with
       `running: true` (integration).
-- [ ] A card whose branch or pull request head has a check run `queued` or
+      (`tests/test_hub_card_work.py`)
+- [x] A card whose branch or pull request head has a check run `queued` or
       `in_progress` is served with `running: true`; with every check run
       `completed` it is `false` (integration, GitHub answer stubbed).
-- [ ] A card whose agent has another card or row running, but whose own
+      (`tests/test_hub_card_work.py` with the host's feed,
+      `tests/test_github_checks.py` with GitHub's answer stubbed)
+- [x] A card whose agent has another card or row running, but whose own
       row, job and checks are idle, is served with `running: false`
       (integration).
-- [ ] Check runs are fetched at most once per branch head per cache window,
+      (`tests/test_hub_card_work.py`)
+- [x] Check runs are fetched at most once per branch head per cache window,
       and a rate-limit or network error leaves `running` from the hub
       sources only, without an error card (unit).
+      (`tests/test_github_checks.py` and `tests/test_hub_card_work.py`)
 
 ### Pulse
 
-- [ ] The carousel avatar of a running card carries the working class whose
+- [x] The carousel avatar of a running card carries the working class whose
       animation is `lub-dub-glow`; an idle card's avatar does not (E2E).
-- [ ] The open card's head avatar carries the same class while that card
+      (`tests/e2e/test_match_working_avatar_e2e.py`; the class lies on a layer
+      over the picture, which would hide an inset shadow under it)
+- [x] The open card's head avatar carries the same class while that card
       runs (E2E).
-- [ ] Every `box-shadow` the avatar shows during the pulse is `inset`, and
+      (`tests/e2e/test_match_working_avatar_e2e.py`)
+- [x] Every `box-shadow` the avatar shows during the pulse is `inset`, and
       the avatar's and its neighbours' `getBoundingClientRect()` stay equal
       over a full beat (E2E box probe).
-- [ ] The pulse stops within one poll after the card's work ends (E2E).
+      (`tests/e2e/test_match_working_avatar_e2e.py`)
+- [x] The pulse stops within one poll after the card's work ends (E2E).
+      (`tests/e2e/test_match_working_avatar_e2e.py`)
 
 ### Tests
 

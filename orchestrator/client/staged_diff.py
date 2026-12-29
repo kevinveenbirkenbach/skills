@@ -110,6 +110,7 @@ from gitobjects import (
     TRUSTED_PATH,
     DiffError,
     absent,
+    commit_behind,
     commit_bytes,
     copied,
     git,
@@ -120,6 +121,7 @@ from gitobjects import (
     neutral_repo,
     remerged,
     tree_paths,
+    within,
 )
 from plumbing import Contents, Pair, Side, blob_sizes, blobs, gitlink, streamed, typed
 from secretrules import (
@@ -333,7 +335,7 @@ def remerge_review(cwd: Path, tree: str, parents: list[str], rules: Path | None)
     roots = denied_roots(top)
     new = tree_paths(top, tree)
     with neutral_repo(top, parents) as bare:
-        old = listed_tree(bare, remerged(top, bare, parents))
+        old = listed_tree(bare, remerged(top, bare, parents, sandbox_paths.closed(top, roots)))
         contents = denied_contents(top, roots, old, new)
         changed = {side[path] for path in old.keys() | new.keys() if old.get(path) != new.get(path) for side in (old, new) if path in side}
         copied(top, bare, set(absent(bare, {oid for mode, oid in changed if mode != GITLINK and oid not in contents})))
@@ -352,15 +354,17 @@ def commit_facts(top: Path, commit: str) -> tuple[str, str, str]:
 
 def merge_preview(cwd: Path, target: str, rules: Path | None) -> dict:
     """Returns:
-        {head, base, target, diff}: what git merge of the commit target
-        brings into HEAD, the tree of target against its merge base with
-        HEAD, secrets masked; the sealed clear patches stay behind.
+        {head, base, target, diff}: what git merge of the commit target, or
+        of the annotated tag target, brings into HEAD, the tree of that
+        commit (commit_behind()) against its merge base with HEAD, secrets
+        masked; target is that commit, the sealed clear patches stay behind.
     """
     top = toplevel(cwd)
     head = head_of(top)
-    base = merge_base(top, head, target)
-    tree = commit_facts(top, target)[0]
-    return {"head": head, "base": base, "target": target, "diff": commit_tree_diff(top, tree, [base], rules)[0]}
+    commit = commit_behind(top, target)
+    base = merge_base(top, head, commit)
+    tree = commit_facts(top, commit)[0]
+    return {"head": head, "base": base, "target": commit, "diff": commit_tree_diff(top, tree, [base], rules)[0]}
 
 
 def commit_tree_preview(cwd: Path, tree: str, parent: str, rules: Path | None) -> dict:
@@ -390,8 +394,7 @@ def fetched(cwd: Path, old: dict, new: dict, changed: list[str], contents: Conte
 
 def shown_path(path: str) -> str:
     shown = path.encode("utf-8", "surrogateescape").decode("utf-8", "backslashreplace")
-    if len(shown) > PATH_LIMIT:
-        raise DiffError(f"a changed path runs past {PATH_LIMIT} characters, the most a preview takes")
+    within(len(shown), PATH_LIMIT, f"a changed path runs past {PATH_LIMIT} characters, the most a preview takes")
     return shown
 
 
@@ -457,8 +460,7 @@ def collected(cwd: Path, found_sides: Sides, rules: Path | None) -> tuple[list[d
     old, new, contents = found_sides
     moved = renames.pairs(found_sides, (functools.partial(git, cwd), DiffError), FILE_CAP)
     changed = sorted(path for path in {*old, *new} - {*moved.values()} if old.get(path) != new.get(path))
-    if len(changed) > FILE_CAP:
-        raise DiffError(f"{len(changed)} paths changed, a preview lists at most {FILE_CAP}")
+    within(len(changed), FILE_CAP, f"{len(changed)} paths changed, a preview lists at most {FILE_CAP}")
     sources = {**dict(zip(changed, changed, strict=True)), **moved}
     shown_sources = {path: shown_path(source) for path, source in sources.items()}
     oversize = fetched(cwd, old, new, [*changed, *moved.values()], contents)

@@ -8,7 +8,8 @@
     no file and reaches no network.
 
 Returns:
-    refs(), pinned(), wanted_ref(), pr_key(), diff_key(), lines() and cap().
+    refs(), pinned(), wanted_ref(), pr_key(), diff_key(), check_key(),
+    lines() and cap().
 """
 
 from __future__ import annotations
@@ -179,6 +180,15 @@ def diff_key(owner: str, repo: str, base: str, sha: str) -> str:
         and repo lowercased as GitHub ignores their case.
     """
     return f"{owner.lower()}/{repo.lower()}@{base}...{sha}"
+
+
+def check_key(slug: str, ref: str) -> str:
+    """Returns:
+        The key of a head's check runs (387): owner/repo@ref, the slug
+        lowercased as GitHub ignores its case, ref a head sha or
+        heads/<branch>.
+    """
+    return f"{slug.lower()}@{ref}"
 
 
 def lines(patch: str) -> int:
