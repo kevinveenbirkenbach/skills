@@ -60,9 +60,11 @@ Args:
         --kind that is not light is refused with the reason, never guessed.
         A decision or terminal row, which the hub runner never runs, needs
         no --kind. --need-gb stores `need_gb` (requirement 476), the disk the
-        row takes: the queue books it where it is more than the learned or
-        default need; a value that is no number from 0 is refused, and the
-        row keeps no need without the flag.
+        row takes: the card shows it, the approval signs it, the queue books
+        it instead of a learned or default need, and a row that states 0
+        starts on a full disk; a value that is no whole number from 0 and a
+        row the hub runner never holds are refused, and the row keeps no need
+        without the flag.
         A command running approval.py commit is refused unless
         --handover names review:<id> of the one review its --review flags
         name: the marker the Orchestrator passes when an approved commit
@@ -269,6 +271,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 SKILLS = Path(__file__).resolve().parents[2]
 RASCI = SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py"
@@ -286,6 +289,7 @@ SCRIPTS_REPO = "KVB_OPERATOR_SCRIPTS_REPO"
 SCRIPTS_CLIENT = "KVB_ORCHESTRATOR_CLIENT"
 HUB_API = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client" / "hub_api.py"
 VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit|record)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
+WHOLE = re.compile(r"[0-9]{1,6}")
 HUB_SECONDS = 5
 PORT_LIMIT = 65535
 REVIEWS_SHOWN = 5
@@ -359,6 +363,10 @@ HUBROWS = module("kvb_operator_hubrows", QUEUE.with_name("hubrows.py"))
 HANDING = module("kvb_operator_handing", PINS.with_name("handing.py"))
 TAIL = module("kvb_operator_failtail", PINS.with_name("failtail.py"))
 stopped_failed = HANDING.stopped_failed
+LEFT = (
+    "cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", "refused",
+    HUBROWS.NEED,
+)
 
 
 def task_of(rasci: ModuleType, slug: str) -> str:
@@ -743,20 +751,23 @@ def queue_kind_of(command: str, directory: str, kind: str | None, exempt: bool) 
     return kind
 
 
-def need_of(stated: str | None) -> float | None:
+def need_of(stated: str | None, held: bool) -> int | None:
     """Args:
         stated: the --need-gb value, None without it.
+        held: whether the hub runner holds the row in the queue.
 
     Returns:
-        It in GB, None without it; fails for a value HUBROWS.stated_gb()
-        refuses.
+        It in GB, None without it; fails for a row nothing holds and for all
+        but a whole number of at most six digits, which the hub and the page
+        write alike.
     """
     if stated is None:
         return None
-    try:
-        return HUBROWS.stated_gb({HUBROWS.NEED: float(stated)})
-    except ValueError:
-        fail(f"--need-gb {visible(stated, '')!r} is no number of GB from 0")
+    if not held:
+        fail("--need-gb needs a row the hub runner holds in the queue: no decision, --script or terminal row")
+    if not WHOLE.fullmatch(stated):
+        fail(f"--need-gb {visible(stated, '')!r} is no whole number of GB from 0 to 999999")
+    return int(stated)
 
 
 def recorded_repo() -> Path | None:
@@ -881,11 +892,11 @@ def checked_runnable(command: str, args: argparse.Namespace, scripted: dict | No
     refuse(HANDING.commit_refusal(command, args.handover), f"--command {command!r}")
 
 
-def need_field(need: float | None) -> dict[str, float]:
+def need_field(need: int | None) -> dict[str, int]:
     return {} if need is None else {HUBROWS.NEED: need}
 
 
-def need_kept(need: float | None, twin: dict) -> str:
+def need_kept(need: int | None, twin: dict) -> str:
     """Args:
         need: need_of() of the row that joins, None without one.
         twin: the row it joins.
@@ -897,41 +908,152 @@ def need_kept(need: float | None, twin: dict) -> str:
     held = twin.get(HUBROWS.NEED)
     if need is None or need == held:
         return ""
-    return f"; --need-gb {need:g} is not taken, the row states {'no need' if held is None else f'{held:g} GB'}"
+    return f"; --need-gb {need} is not taken, the row states {'no need' if held is None else f'{held} GB'}"
+
+
+class Adding(NamedTuple):
+    """Args:
+        command: as the row keeps it, its pins wrapped in.
+        reason: what it is for.
+        scripted: script_row() of --script, None without it.
+        pinned: pins_of() the command.
+        options: the choices of a decision.
+        terminal: whether only a terminal can run it.
+        kind: its queue kind, None for a row the hub runner never holds.
+        need: the stated GB of disk, None without --need-gb.
+    """
+
+    command: str
+    reason: str
+    scripted: dict | None
+    pinned: list[tuple[str, str]]
+    options: list[dict]
+    terminal: bool
+    kind: str | None
+    need: int | None
+
+
+def check_commanded(args: argparse.Namespace) -> None:
+    """Ends the call when a row without --script lacks a word or runs an operator script itself."""
+    missing = [flag for flag, value in (("--dir", args.dir), ("--reason", args.reason), ("--check", args.check)) if value is None]
+    if missing:
+        fail(f"{', '.join(missing)} required with --command")
+    if args.param:
+        fail("--param needs --script")
+    covered = covering(args.command)
+    if covered:
+        fail(f"--command {args.command!r} runs the operator script {covered}; add it with --script {covered} --param KEY=VALUE")
+
+
+def scripted_of(args: argparse.Namespace) -> dict:
+    """Returns:
+        script_row() of --script, which fills the words args left out.
+    """
+    scripted = script_row(args.script, args.param or [])
+    if args.pin or args.cli:
+        fail("--script takes no --pin or --cli: the hub runner checks the installed script's sha256 and runs it with your passkey")
+    args.dir, args.check, args.command = args.dir or "/", args.check or "manual", scripted["title"]
+    args.reason = args.reason or scripted["description"]
+    return scripted
+
+
+def check_places(args: argparse.Namespace) -> None:
+    for error in (path_problem(args.dir, "--dir"), problem(args.check)):
+        if error:
+            fail(error)
+
+
+def wrapped(command: str, pinned: list[tuple[str, str]]) -> str:
+    """Returns:
+        command behind the check of its pins, as it is without any.
+    """
+    if not pinned:
+        return command
+    return module("kvb_operator_pins", PINS).wrapped(command, pinned, str(Path(shutil.which("python3") or sys.executable).resolve()))
+
+
+def by_hand(args: argparse.Namespace, command: str, pinned: list[tuple[str, str]]) -> bool:
+    """Returns:
+        Whether only a terminal of the operator can run command.
+    """
+    return bool(args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).shell_texts(pinned)))
+
+
+def adding_of(args: argparse.Namespace) -> Adding:
+    """Returns:
+        What the row of these args holds; a wrong one ends the call.
+    """
+    scripted = None if args.script is None else scripted_of(args)
+    if scripted is None:
+        check_commanded(args)
+    check_places(args)
+    command, reason = checked_words(args)
+    checked_runnable(command, args, scripted)
+    pinned = [] if scripted else pins_of(command, args.pin or [], args.check, args.dir)
+    command, options = wrapped(command, pinned), choices(args.option, args.recommended, args.check)
+    decision = args.check == "decision"
+    plain = scripted is None and not decision
+    terminal = plain and by_hand(args, command, pinned)
+    kind = None if scripted else queue_kind_of(command, args.dir, args.kind, decision or terminal)
+    return Adding(command, reason, scripted, pinned, options, terminal, kind, need_of(args.need_gb, plain and not terminal))
+
+
+def after_of(rasci: ModuleType, args: argparse.Namespace, tasks: dict[str, dict], task: str) -> dict[str, str]:
+    """Returns:
+        The part of the gate --after names, {} without it.
+    """
+    if not args.after:
+        return {}
+    after = task_of(rasci, args.after)
+    if after not in tasks or after == task:
+        fail(f"--after {args.after!r} names no other operator row")
+    return {"after": after}
+
+
+def row_of(tasks: dict[str, dict], task: str) -> dict:
+    """Returns:
+        The entry of task without what an adding before left in it, new ones
+        behind every other row.
+    """
+    # Trip-wire: the register is dumped with sort_keys, so insertion order needs its own field.
+    seq = max((e.get("seq", 0) for t, e in tasks.items() if t.startswith(PREFIX)), default=0) + 1
+    entry = tasks.setdefault(task, {})
+    entry.setdefault("seq", seq)
+    for name in LEFT:
+        entry.pop(name, None)
+    return entry
+
+
+def fill(entry: dict, adding: Adding, args: argparse.Namespace) -> None:
+    entry.update(title=adding.command, workdir=args.dir, description=adding.reason, check=args.check, adding=secrets.token_hex(8))
+    entry.update(**HANDING.marker(args.handover), **need_field(adding.need))
+    if adding.scripted:
+        entry.update(script=adding.scripted["script"], params=adding.scripted["params"])
+    if adding.pinned:
+        entry["pins"] = dict(adding.pinned)
+    if adding.terminal:
+        entry["terminal"] = True
+    if adding.kind is not None:
+        entry["queue_kind"] = adding.kind
+    if adding.options:
+        entry.update(options=adding.options, recommended=args.recommended or "")
+
+
+def staff(rasci: ModuleType, entry: dict, party: str, sid: str) -> None:
+    """Makes the operator run the row and party answer for it, whoever else has a part in it."""
+    roles = {p: v.replace("A", "") for p, v in entry.get("roles", {}).items()}
+    roles[rasci.OPERATOR] = rasci.staffing.letters_of(roles.get(rasci.OPERATOR, ""), "R")
+    roles[party] = rasci.staffing.letters_of(roles.get(party, ""), "A")
+    entry["roles"] = {p: v for p, v in roles.items() if v}
+    entry["sessions"] = {party: sid}
 
 
 def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
-    scripted = None if args.script is None else script_row(args.script, args.param or [])
-    if scripted is None:
-        missing = [flag for flag, value in (("--dir", args.dir), ("--reason", args.reason), ("--check", args.check)) if value is None]
-        if missing:
-            fail(f"{', '.join(missing)} required with --command")
-        if args.param:
-            fail("--param needs --script")
-        covered = covering(args.command)
-        if covered:
-            fail(f"--command {args.command!r} runs the operator script {covered}; add it with --script {covered} --param KEY=VALUE")
-    else:
-        if args.pin or args.cli:
-            fail("--script takes no --pin or --cli: the hub runner checks the installed script's sha256 and runs it with your passkey")
-        args.dir, args.check, args.command = args.dir or "/", args.check or "manual", scripted["title"]
-        args.reason = args.reason or scripted["description"]
-    for error in (path_problem(args.dir, "--dir"), problem(args.check)):
-        if error:
-            fail(error)
-    command, reason = checked_words(args)
-    checked_runnable(command, args, scripted)
-    pinned = [] if scripted else pins_of(command, args.pin or [], args.check, args.dir)
-    if pinned:
-        command = module("kvb_operator_pins", PINS).wrapped(command, pinned, str(Path(shutil.which("python3") or sys.executable).resolve()))
-    options = choices(args.option, args.recommended, args.check)
-    terminal = scripted is None and args.check != "decision" and (args.cli or needs_terminal(command, *module("kvb_operator_pins", PINS).shell_texts(pinned)))
-    kind = None if scripted else queue_kind_of(command, args.dir, args.kind, args.check == "decision" or terminal)
-    need, now = need_of(args.need_gb), time.time()
+    adding, now = adding_of(args), time.time()
     gate = gate_of(args, now)
     if args.dry_run:
-        refuse(HANDING.foreign_refusal(rasci.load().get(task), command, args.dir, args.handover, CLOSED), task)
+        refuse(HANDING.foreign_refusal(rasci.load().get(task), adding.command, args.dir, args.handover, CLOSED), task)
         print(f"valid {task}")
         return 0
     council = module("council", rasci.COUNCIL)
@@ -939,43 +1061,19 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     party = council.live_sessions().get(caller) or caller
     sid = args.sid or caller
     with rasci.database() as tasks:
-        if args.after:
-            after = task_of(rasci, args.after)
-            if after not in tasks or after == task:
-                fail(f"--after {args.after!r} names no other operator row")
-            gate["after"] = after
-        refuse(HANDING.foreign_refusal(tasks.get(task), command, args.dir, args.handover, CLOSED), task)
-        twin = twin_of(tasks, task, args.dir, command, sid) if HANDING.joinable(gate, args.handover) else None
+        gate.update(after_of(rasci, args, tasks, task))
+        refuse(HANDING.foreign_refusal(tasks.get(task), adding.command, args.dir, args.handover, CLOSED), task)
+        twin = twin_of(tasks, task, args.dir, adding.command, sid) if HANDING.joinable(gate, args.handover) else None
         if twin is not None:
             join(rasci, tasks[twin], party, sid)
-            print(f"joined {twin}: it holds the same command in the same directory{need_kept(need, tasks[twin])}")
+            print(f"joined {twin}: it holds the same command in the same directory{need_kept(adding.need, tasks[twin])}")
             return 0
-        # Trip-wire: the register is dumped with sort_keys, so insertion order needs its own field.
-        seq = max((e.get("seq", 0) for t, e in tasks.items() if t.startswith(PREFIX)), default=0) + 1
-        entry = tasks.setdefault(task, {})
-        entry.setdefault("seq", seq)
-        entry.update(title=command, workdir=args.dir, description=reason, check=args.check, adding=secrets.token_hex(8))
-        for name in ("cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", "refused", HUBROWS.NEED):
-            entry.pop(name, None)
-        entry.update(**HANDING.marker(args.handover), **need_field(need))
-        if scripted:
-            entry.update(script=scripted["script"], params=scripted["params"])
-        if pinned:
-            entry["pins"] = dict(pinned)
-        if terminal:
-            entry["terminal"] = True
-        if kind is not None:
-            entry["queue_kind"] = kind
+        entry = row_of(tasks, task)
+        fill(entry, adding, args)
         if gate:
             entry["gate"] = gate
             judged(entry, *gate_state(entry, tasks, now), now)
-        if options:
-            entry.update(options=options, recommended=args.recommended or "")
-        roles = {p: v.replace("A", "") for p, v in entry.get("roles", {}).items()}
-        roles[rasci.OPERATOR] = rasci.staffing.letters_of(roles.get(rasci.OPERATOR, ""), "R")
-        roles[party] = rasci.staffing.letters_of(roles.get(party, ""), "A")
-        entry["roles"] = {p: v for p, v in roles.items() if v}
-        entry["sessions"] = {party: sid}
+        staff(rasci, entry, party, sid)
         rasci.apply_status(entry, "queued")
     print(f"added {task}")
     return 0
@@ -1766,6 +1864,14 @@ def unready(row: dict) -> str | None:
     return f"{len(waiting)} reviews its commit verifies are not approved yet ({named_reviews(list(waiting))}); approve them in the hub, then run again"
 
 
+def broken_pin(row: dict) -> str | None:
+    """Returns:
+        Why the pins of row do not hold; None when they do.
+    """
+    pins = module("kvb_operator_pins", PINS)
+    return pins.mismatch(pins.pinned_in(row["command"])) or pins.unpinned(row["command"], row["directory"])
+
+
 def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
     shell = os.environ.get("SHELL")
     if not shell:
@@ -1811,8 +1917,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         if answer == "s":
             print(f"skipped {name}")
             continue
-        pins = module("kvb_operator_pins", PINS)
-        broken = pins.mismatch(pins.pinned_in(row["command"]))
+        broken = broken_pin(row)
         if broken:
             print(failure(rasci, row, broken, ""))
             continue

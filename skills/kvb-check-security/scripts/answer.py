@@ -136,7 +136,7 @@ def scanned(root: Path, base: str, caught: Caught) -> dict[str, list[dict]]:
     for part in security.imported("kvb_answer_shelf", security.SHELF).parts(sorted(there)):
         before = len(caught.scans)
         try:
-            files = security.scan(medusa, root, part, caught, security.TIMEOUT, max(1, int(end - time.monotonic())))[0]
+            files = security.scan(medusa, root, part, caught, security.Limits(security.TIMEOUT, max(1, int(end - time.monotonic())), False))[0]
         except security.Unscanned:
             continue
         except (security.Incomplete, security.Unreadable, security.Uncovered, OSError, subprocess.TimeoutExpired) as error:

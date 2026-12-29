@@ -128,8 +128,10 @@ flowchart TD
       spec, shell, `sudoedit` or `SETENV`, and is mode 0440 root:root.
 - [ ] `sudo -n -l` as the runner user lists exactly the entries of the
       sudoers file and nothing else.
-- [x] The first install is one terminal step (`make operator-scripts-install`,
-      the bootstrap); every later install runs as a card.
+- [x] The first install is one terminal step, the row that
+      `make operator-scripts-install` prints: it compares the installer, its
+      library and the digest of the tree before root works; every later
+      install runs as a card.
 
 ### Runner
 

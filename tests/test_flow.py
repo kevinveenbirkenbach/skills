@@ -16,6 +16,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HUB = REPO_ROOT / "orchestrator"
 sys.path.insert(0, str(HUB))
+from _git_witness import program, witness
 from kvb_orchestrator import flows, sqlitedb
 from stubs import stub
 
@@ -280,6 +281,42 @@ class TestApply(FixtureCase):
         self.apply()
         self.assertEqual(self.edges.listed()[0]["result"], "up-to-date")
         self.assertEqual(self.ran[-1][2:4], ["done", f"flow-{stored['id']}"])
+
+    def test_a_merge_starts_no_program_the_repository_names(self):
+        self.link(("iam", "store"), ("iam", "ha"))
+        self.commit("iam", "iam.txt", "iam\n")
+        seen = witness(self.repo, self.base)
+        git(self.repo, "config", "--unset", "gpg.program")
+        for hook in ("post-merge", "post-checkout", "prepare-commit-msg"):
+            (self.repo / ".git" / "hooks" / hook).symlink_to(program(self.base))
+        self.apply()
+        self.assertEqual(self.results(), {("iam", "store"): "merged", ("iam", "ha"): "merged"})
+        self.assertFalse(seen.exists())
+
+    def test_settings_that_name_a_program_or_another_folder_make_every_target_wait(self):
+        self.link(("iam", "store"), ("iam", "ha"))
+        self.commit("iam", "iam.txt", "iam\n")
+        for name in ("filter.probe.smudge", "merge.probe.driver", "hook.probe.command", "gpg.program", "gpg.ssh.program", "core.worktree"):
+            with self.subTest(name=name):
+                git(self.repo, "config", name, ".." if name == "core.worktree" else "true")
+                self.apply()
+                self.assertEqual({(e["result"], name in e["reason"]) for e in self.edges.listed()}, {("waiting", True)})
+                git(self.repo, "config", "--unset", name)
+        self.apply()
+        self.assertEqual(set(self.results().values()), {"merged"})
+
+    def test_a_listed_worktree_of_another_repository_is_left_alone(self):
+        self.link(("iam", "store"))
+        self.commit("iam", "iam.txt", "iam\n")
+        other = self.base / "other"
+        git(self.base, "clone", "--quiet", "--branch", "store", str(self.repo), str(other))
+        git(other, "branch", "iam", "origin/iam")
+        entry = Path(git(self.store_tree, "rev-parse", "--absolute-git-dir")) / "gitdir"
+        entry.write_text(f"{other / '.git'}\n", encoding="utf-8")
+        before = git(other, "rev-parse", "HEAD")
+        self.apply()
+        self.assertEqual(self.results(), {("iam", "store"): "waiting"})
+        self.assertEqual(git(other, "rev-parse", "HEAD"), before)
 
     def test_a_temporary_worktree_is_removed_after_a_merge_and_after_a_failure(self):
         self.link(("iam", "ha"))

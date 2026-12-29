@@ -135,36 +135,16 @@ class Holder:
     cap: memcap.Cap
 
 
-def row_need(task: str, row: str | None) -> float | None:
-    """Args:
-        task: --task of the hold.
-        row: hubrows.command() of it.
-
-    Returns:
-        hubrows.stated_gb() of the register row of a hub row, None for any
-        other hold: only the runner's row starts under what it states;
-        fail() exits on a stated need that is no number.
-    """
-    if row is None:
-        return None
-    try:
-        return hubrows.stated_gb(sibling("rasci").load().get(task, {}))
-    except ValueError as problem:
-        fail(f"{task}: {problem}; add the row again with operator.py add --need-gb")
-
-
-def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...], stated: float | None = None) -> float:
+def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
     """Args:
         args: the hold arguments.
         cfg: the watch config.
         names: aliases() of the command.
-        stated: row_need() of the hold.
 
     Returns:
         --need-gb, else the need history learned for names, else
-        hubrows.learned_gb() or slot_need_gb of the kind, which stated only
-        raises: the register may have changed since the approval, and no
-        card shows it; fail() exits on a negative one.
+        hubrows.learned_gb() or slot_need_gb of the kind; fail() exits on a
+        negative one.
     """
     signatures, kinds = learned(cfg, time.time(), LESSON_LAG)
     need = args.need_gb
@@ -174,8 +154,6 @@ def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...], state
         need = hubrows.learned_gb(args.kind, kinds)
     if need is None:
         need = cfg["slot_need_gb"][args.kind]
-    if stated is not None and args.need_gb is None:
-        need = max(need, stated)
     if need < 0:
         fail("--need-gb must be 0 or more")
     if (refused := memcap.problem(args.max_gb)) is not None:
@@ -446,8 +424,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
     names = aliases(here, args.command, os.getcwd()) if row is None else signing.row_aliases(repository(here), row, watch, history)
     check_hold(args, cfg, row, names)
     gates, out = gated(args, here)
-    stated = row_need(args.task, row)
-    need = hold_need(args, cfg, names, stated)
+    need = hold_need(args, cfg, names)
     council = sibling("council")
     session, _ = council.caller(args.session)
     holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[], cap=memcap.Cap(args.max_gb, REVIEW_FLOOR if args.kind == REVIEW_KIND else None))
@@ -465,7 +442,7 @@ def cmd_hold(args: argparse.Namespace) -> int:
             "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
             "child_start": None, "status": "waiting", "enqueued": called, "granted": None, "title": title, AFFINITY: cores.online(),
             history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
-            **({hubrows.STATED: True} if args.need_gb is None and stated == need else {}),
+            **({hubrows.STATED: need} if row is not None and args.need_gb is not None else {}),
         }
         unsaid = not foretold(cfg, fields)
         entry = enqueue(fields)

@@ -52,7 +52,7 @@ const P = context.probe;
 const A = P.GitHubActions;
 const flush = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => setTimeout(done, 0)); };
 const files = [{path: "roles/a/vars/main.yml", status: "M", additions: 1, deletions: 1}, {path: "roles/a/README.md", status: "A", additions: 2, deletions: 0}];
-const pr = {id: "gh:o/r#7", task: "o/r#7", kind: "pr", repo: "o/r", number: 7, title: "Pin", sha: input.head, checks: "SUCCESS", draft: false, labels: ["dependencies", "bug"], files};
+const pr = {id: "gh:o/r#7", task: "o/r#7", kind: "pr", repo: "o/r", number: 7, title: "Pin", sha: input.head, base: "main", checks: "SUCCESS", draft: false, labels: ["dependencies", "bug"], files, changed: 2};
 const issue = {id: "gh:o/r#9", task: "o/r#9", kind: "issue", repo: "o/r", number: 9, title: "Drift", sha: "", checks: "", draft: false, labels: [], files: []};
 const reset = () => { for (const key of Object.keys(log)) log[key] = []; proofAnswer = {proof: {payload: {kind: "approve"}, assertion: {id: "k"}}}; P.githubView.data = {actions: {}}; };
 const sheetSend = async (body) => {
@@ -149,7 +149,7 @@ const sheetSend = async (body) => {
     flagged: shape(A.acceptItems(pr, true, prMarks, 2)), flaggedWord: A.acceptWord(pr, true, 1),
   };
   out.walkedOf = [A.walkedOf(pr, fine), A.walkedOf(pr, new Map([[files[0].path, "flag"], [files[1].path, "fine"]])), A.walkedOf(pr, new Map([[files[0].path, "fine"]])),
-    A.walkedOf({...pr, files: []}, new Map()), A.walkedOf(issue, fine)];
+    A.walkedOf({...pr, files: []}, new Map()), A.walkedOf(issue, fine), A.walkedOf({...pr, changed: 51}, fine)];
   out.acceptWord = [A.acceptWord(pr, true), A.acceptWord(pr, false), A.acceptWord({...pr, draft: true}, true), A.acceptWord(issue, true)];
   judged.set(pr.id, fine);
   reset();
@@ -203,7 +203,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
 
 
 def action(name: str, number: int, target: str, head: str, body: str, comments: list, labels: list) -> dict:
-    return {"kind": "github", "action": name, "repo": "o/r", "number": number, "target": target, "head": head, "body": body, "comments": comments, "labels": labels}
+    return {"kind": "github", "action": name, "repo": "o/r", "number": number, "target": target, "head": head, "base": "main" if head else "", "body": body, "comments": comments, "labels": labels}
 
 
 class TestGithubActionsPage(unittest.TestCase):
@@ -214,7 +214,7 @@ class TestGithubActionsPage(unittest.TestCase):
     def test_accept_on_a_pr_card_asks_one_passkey_for_exactly_one_approve_with_the_cards_comments(self):
         approve = action("approve", 7, "pr", HEAD, "", [{"path": "roles/a/vars/main.yml", "line": 0, "body": "pin the digest"}], [])
         self.assertEqual(self.data["approve"]["proofs"], [[approve]])
-        self.assertEqual(self.data["approve"]["label"], ["Approve o/r#7 @1a2b3c4d5e6f with 1 file comment"])
+        self.assertEqual(self.data["approve"]["label"], ["Approve o/r#7 @1a2b3c4d5e6f into main with 1 file comment"])
         self.assertEqual(self.data["approve"]["sent"], [{"path": "/api/github/actions", "body": {"items": [approve], "proof": {"payload": {"kind": "approve"}, "assertion": {"id": "k"}}}}])
 
     def test_a_canceled_passkey_or_a_running_action_sends_nothing(self):
@@ -262,14 +262,14 @@ class TestGithubActionsPage(unittest.TestCase):
         self.assertEqual(self.data["acceptItems"]["comments"], [1, 0])
         self.assertEqual(self.data["acceptItems"]["flagged"], {"actions": ["approve"], "problem": "2 flagged files: the merge waits until no file is flagged."})
         self.assertEqual(self.data["acceptItems"]["flaggedWord"], "Approve")
-        self.assertEqual(self.data["walkedOf"], [True, True, False, False, False])
+        self.assertEqual(self.data["walkedOf"], [True, True, False, False, False, False])
         self.assertEqual(self.data["acceptWord"], ["Approve + merge", "Approve", "Approve", "Comment"])
 
     def test_green_on_a_walked_pr_signs_one_passkey_over_approve_then_merge(self):
         self.assertEqual(self.data["walkedAccept"]["proofs"], [["approve", "merge"]])
-        self.assertEqual(self.data["walkedAccept"]["label"], ["Approve o/r#7 @1a2b3c4d5e6f with 1 file comment · Merge o/r#7 @1a2b3c4d5e6f"])
+        self.assertEqual(self.data["walkedAccept"]["label"], ["Approve o/r#7 @1a2b3c4d5e6f into main with 1 file comment · Merge o/r#7 @1a2b3c4d5e6f into main"])
         self.assertEqual(self.data["walkedAccept"]["sent"], [["/api/github/actions", ["approve", "merge"]]])
-        self.assertEqual(self.data["walkedAccept"]["toasts"], ["Signed: Approve o/r#7 @1a2b3c4d5e6f with 1 file comment · Merge o/r#7 @1a2b3c4d5e6f"])
+        self.assertEqual(self.data["walkedAccept"]["toasts"], ["Signed: Approve o/r#7 @1a2b3c4d5e6f into main with 1 file comment · Merge o/r#7 @1a2b3c4d5e6f into main"])
         self.assertEqual(self.data["walkedActs"], [["Approve + merge", "Approve + merge with one passkey (swipe right)"]])
         self.assertEqual(self.data["walkedSummary"], [["accept", "Approve + merge with 1 file comment"]])
 

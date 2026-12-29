@@ -69,7 +69,7 @@ def excluded(repo: Path, span: list[str], globs: list[str]) -> list[str]:
 
 def diff_of(repo: Path, args: argparse.Namespace) -> str:
     span = ["--cached"] if args.staged else [args.base, args.head]
-    return git(repo, "diff", "-U0", "--no-color", "--no-ext-diff", *span, "--", *excluded(repo, span, args.exclude))
+    return git(repo, "diff", "-U0", "--no-color", "--no-ext-diff", "--no-textconv", *span, "--", *excluded(repo, span, args.exclude))
 
 
 def main() -> int:

@@ -89,6 +89,21 @@ class Base(unittest.TestCase):
         }
 
 
+class TestLinks(Base):
+    def test_no_state_or_lock_is_written_through_a_link(self):
+        outside = self.enterContext(tempfile.TemporaryDirectory())
+        mine = Path(outside) / "mine"
+        mine.write_text("mine", encoding="utf-8")
+        state = self.folder / "state.json"
+        (self.folder / f".state.json.{os.getpid()}").symlink_to(mine)
+        track.write(state, {"a": 1})
+        self.assertEqual((mine.read_text(encoding="utf-8"), track.read(state)), ("mine", {"a": 1}))
+        (self.folder / "acks.lock").symlink_to(Path(outside) / "made")
+        with self.assertRaises(OSError), track.locked(self.folder, "acks"):
+            pass
+        self.assertFalse((Path(outside) / "made").exists())
+
+
 class TestRun(Base):
     def test_matrix_jobs_with_one_failing_line_are_one_cluster_reported_once(self):
         target = self.add("run", REPO, "7")

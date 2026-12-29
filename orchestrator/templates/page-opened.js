@@ -1,28 +1,12 @@
   /**
    * @param {string} key the diffKey() of the review, or its Match card's matchOpenKey().
    * @param {string} path a file of its diff that shows open. Records it as opened in this page and updates every Grant
-   * gate; across a reload the hub's seen memory alone brings it back (openedFrom()).
+   * gate; a reload starts without it, as only what was opened in this window counts (321 decision 10).
    */
   function markOpened(key, path) {
     diffView.opened.add(`${key}\n${path}`);
     openedMarks(document);
     diffView.gates.forEach((gate) => gate());
-  }
-
-  /**
-   * @param {string} key the diffKey() of a review, or a Match card's matchOpenKey().
-   * @param {Object} hunks per path of its diff the hub's hunk hashes (seen.hunks_of()).
-   * @param {Set<string>} seen the hunk hashes the hub says the signed-in operator opened in the Match detail view.
-   * Counts every file whose hunks are all seen as opened, so a reload or another card with the same diff keeps it
-   * opened (321); a file with a new hunk stays closed.
-   */
-  function openedFrom(key, hunks, seen) {
-    const fresh = Object.entries(hunks).filter(([path, hashes]) => Array.isArray(hashes) && hashes.length && hashes.every((hash) => seen.has(hash)) && !diffView.opened.has(`${key}\n${path}`));
-    fresh.forEach(([path]) => diffView.opened.add(`${key}\n${path}`));
-    if (fresh.length) {
-      openedMarks(document);
-      diffView.gates.forEach((gate) => gate());
-    }
   }
 
   const seenStore = {kept: null};
@@ -44,24 +28,10 @@
   }
 
   /**
-   * @param {string} key the diffKey() of a review whose diff just loaded.
-   * @param {Object} hunks its hunk hashes per path, as the hub sent them with the diff; kept for recordOpened().
-   * @returns {Promise<void>} settled once the hub answered which of them the operator has seen (openedFrom()); a refused
-   * or failed ask leaves every file to open.
-   */
-  async function askOpened(key, hunks) {
-    diffView.hunks.set(key, hunks);
-    const seen = await seenAsk([], [...new Set(Object.values(hunks).flat())]);
-    if (seen) {
-      openedFrom(key, hunks, new Set(seen));
-    }
-  }
-
-  /**
    * @param {string} key the diffKey() of a review.
    * @param {string} path a file of its diff the operator opened in the review sheet. Counts it opened (markOpened()) and,
-   * once per page, records its hunk hashes in the hub's seen memory as the Match detail view does (321), so Grant and
-   * Match still know it after a reload; a file without hunk hashes (askOpened() never ran for key) stays in this page.
+   * once per page, records its hunk hashes in the hub's seen memory as the Match detail view does (321), so
+   * Match shows it as opened before after a reload; a file without hunk hashes (diffView.hunks) stays in this page.
    */
   function recordOpened(key, path) {
     markOpened(key, path);

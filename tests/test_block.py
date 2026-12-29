@@ -108,6 +108,56 @@ class TestGolden(BlockCase):
         self.assertEqual(done.returncode, 3)
 
 
+class TestPlace(BlockCase):
+    def setUp(self):
+        super().setUp()
+        self.skills = self.block.parents[2]
+        queue = stub("skills/score/queue.py", self.skills / "kvb-org-queue" / "scripts" / "queue.py")
+        self.placed = ("--queue", str(queue), "--task", "work/a")
+        self.asked = f"SECURITY --repo {self.repo} --base HEAD --kept"
+        self.scanned = f"SECURITY --repo {self.repo} --base HEAD"
+        self.gate = f"GATE status --repo {self.repo}"
+
+    def lack_a_file(self) -> None:
+        stub("skills/score/security.py", self.skills / "kvb-check-security" / "scripts" / "security.py")
+
+    def test_a_change_the_memory_answers_whole_takes_no_place(self):
+        done = self.run_block(*FIGURES, *self.placed)
+        self.assertEqual((done.returncode, self.calls()), (0, [self.asked, self.gate]), done.stderr)
+        self.assertNotIn("without a place", done.stderr)
+
+    def test_a_change_with_a_file_to_scan_goes_on_inside_the_queue_with_the_same_words(self):
+        kept = self.run_block(*FIGURES, *self.placed)
+        self.log.unlink()
+        self.lack_a_file()
+        done = self.run_block(*FIGURES, *self.placed)
+        self.assertEqual(self.calls(), [self.asked, "QUEUE hold --kind test --task work/a", self.scanned, self.gate])
+        self.assertEqual((done.returncode, done.stdout), (0, kept.stdout), done.stderr)
+
+    def test_a_measured_command_always_takes_a_place(self):
+        self.run_block(*FIGURES, *self.placed, "--", "make", "test")
+        self.assertEqual(self.calls(), ["QUEUE hold --kind test --task work/a", "MEASURE --base HEAD -- make test", self.scanned, self.gate])
+
+    def test_a_call_inside_a_queue_job_takes_no_second_place(self):
+        self.lack_a_file()
+        self.env["KVB_QUEUE_JOB"] = "t9"
+        self.run_block(*FIGURES, *self.placed)
+        self.assertEqual(self.calls(), [self.scanned, self.gate])
+
+    def test_a_place_needs_the_queue_and_the_task(self):
+        for half in (self.placed[:2], self.placed[2:]):
+            with self.subTest(half=half):
+                done = self.run_block(*FIGURES, *half)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn("--queue and --task go together", done.stderr)
+
+    def test_a_scan_without_a_task_runs_and_says_that_it_had_no_place(self):
+        self.lack_a_file()
+        done = self.run_block(*FIGURES)
+        self.assertEqual((done.returncode, self.calls()), (0, [self.asked, self.scanned, self.gate]), done.stderr)
+        self.assertIn("block: no --queue and --task, so this ran without a place in the queue; pass both\n", done.stderr)
+
+
 class TestExitCodes(BlockCase):
     def test_exit_codes_are_score_py_s(self):
         cases = {

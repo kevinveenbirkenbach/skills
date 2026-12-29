@@ -14,6 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
+from _install_support import code_graph, living_rows
 from hub_support import runner
 from stubs import stub
 
@@ -46,7 +47,7 @@ HUB = "kvb-orchestrator"
 RUNNER = f"{HUB}-runner.service"
 AGENT_ROOTS = {"sandbox": {"filesystem": {"allowWrite": ["~/.local/state/agents-shared", "~/.local/state/agents-release/**"]}}}
 HOME_STUBS = (
-    ("npx", NPX), ("systemctl", "install/systemctl.sh"), ("curl", "install/curl.sh"),
+    ("medusa", "exit/0.sh"), ("systemctl", "install/systemctl.sh"), ("curl", "install/curl.sh"),
     ("codebase-memory-mcp", "install/codebase-memory-mcp.sh"),
 )
 HOME_UNITS = (
@@ -89,6 +90,8 @@ def home_tree(root: Path, binary: bool, config: bool = True, fail_now: bool = Fa
         (repo / "skills" / unit).write_text("[Unit]\n", encoding="utf-8")
     (repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills")).parent.mkdir(parents=True)
     shutil.copy(UNIT, repo / "skills" / UNIT.relative_to(REPO_ROOT / "skills"))
+    (repo / "skills-lock.json").write_text('{"skills": {"locked": {}}}', encoding="utf-8")
+    stub(NPX, repo / "tools" / "skills-cli.sh")
     stubs.mkdir()
     for tool in HOME_TOOLS:
         (stubs / tool).symlink_to(shutil.which(tool))
@@ -102,14 +105,7 @@ def home_tree(root: Path, binary: bool, config: bool = True, fail_now: bool = Fa
     for name, text in (planted or {}).items():
         (home / name).parent.mkdir(parents=True, exist_ok=True)
         (home / name).write_text(text, encoding="utf-8")
-    if binary:
-        (home / ".local" / "bin").mkdir(parents=True)
-        shutil.copy(stubs / "codebase-memory-mcp", home / ".local" / "bin" / "codebase-memory-mcp")
-    if config:
-        (home / ".config" / "kvb-code-graph").mkdir(parents=True)
-        (home / ".config" / "kvb-code-graph" / "config.json").write_text(
-            '{"queue_file_threshold": 2000, "queue_task": "work/code-graph-index"}\n', encoding="utf-8"
-        )
+    code_graph(home, stubs, binary, config)
     if schedules is not None:
         council = home / ".local" / "state" / "agents-shared"
         council.mkdir(parents=True, mode=0o700)
@@ -123,13 +119,7 @@ def home_tree(root: Path, binary: bool, config: bool = True, fail_now: bool = Fa
         (home / ".local" / "share" / HUB / "client").mkdir(parents=True)
         (home / ".local" / "share" / HUB / "client" / "drain.py").write_text("", encoding="utf-8")
         approvals.mkdir(parents=True, mode=0o700)
-    for job_id, stamp in (rows or {}).items():
-        (hub_state / drain.MARKERS).mkdir(parents=True, exist_ok=True)
-        (hub_state / drain.MARKERS / f"{job_id}.json").write_text(json.dumps({"pid": os.getpid(), "job": job_id, "task": "operator/push", "started": 0}), encoding="utf-8")
-        if stamp is not None:
-            approvals.mkdir(parents=True, mode=0o700, exist_ok=True)
-            drain.stamp_of(approvals, job_id).parent.mkdir(mode=0o700, exist_ok=True)
-            drain.stamp_of(approvals, job_id).write_text(json.dumps(stamp), encoding="utf-8")
+    living_rows(hub_state, approvals, rows or {})
     env = {"PATH": str(stubs), "TARGET": str(home), "HOME": str(home), "AGENTS_COUNCIL_LEGACY": str(root / "legacy")}
     return ["/bin/bash", str(repo / "scripts" / "install.sh")], env
 
@@ -138,8 +128,8 @@ class TestInstall(unittest.TestCase):
     def install(self, root: Path, target: Path, npx: str = NPX, planted: tuple[str, ...] = (), config: Path | None = None,
                 code: int = 0, stubs_extra: tuple[tuple[str, str], ...] = ()) -> subprocess.CompletedProcess:
         """Args:
-            npx: fixture stub installed as npx.
-            stubs_extra: (command name, fixture stub) pairs installed beside npx.
+            npx: fixture stub installed as tools/skills-cli.sh.
+            stubs_extra: (command name, fixture stub) pairs on PATH.
         """
         repo, stubs = root / "repo", root / "bin"
         (repo / "scripts").mkdir(parents=True)
@@ -154,7 +144,8 @@ class TestInstall(unittest.TestCase):
             (repo / name).parent.mkdir(parents=True, exist_ok=True)
             (repo / name).write_bytes(b"planted")
         stubs.mkdir()
-        for name, fixture in (("npx", npx), *stubs_extra):
+        stub(npx, repo / "tools" / "skills-cli.sh")
+        for name, fixture in stubs_extra:
             stub(fixture, stubs / name)
         env ={**os.environ, "PATH": f"{stubs}:/usr/bin:/bin", "TARGET": str(target), "HOME": str(root / "home")}
         if config is not None:

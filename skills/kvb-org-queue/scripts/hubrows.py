@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import math
 import os
 import pwd
 import re
@@ -114,23 +113,6 @@ def approval_steps(command: str, watch: ModuleType) -> bool:
         return not any(watch.SEPARATOR.fullmatch(token) for token in lexer)
     except ValueError:
         return False
-
-
-def stated_gb(row: dict) -> float | None:
-    """Args:
-        row: a row of the kvb-org-rasci register.
-
-    Returns:
-        The disk need in GB `operator.py add --need-gb` stated for it, None
-        without one; raises ValueError for a value that is no number from 0
-        (requirement 476).
-    """
-    need = row.get(NEED)
-    if need is None:
-        return None
-    if isinstance(need, bool) or not isinstance(need, int | float) or not math.isfinite(need) or need < 0:
-        raise ValueError(f"its stated disk need {need!r} is no number of GB from 0")
-    return need
 
 
 def learned_gb(kind: str, kinds: dict[str, dict]) -> int | None:

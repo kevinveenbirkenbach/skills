@@ -6,9 +6,12 @@ grep, `node --check`) runs as the light kind on its own; any other needs
 `--kind`, the queue kind it books (`operator` for a push or an install,
 `test` or `iteration` for a heavy run), and `add` refuses it without one.
 
-`--need-gb` states the disk the row takes. The queue books it when it is
-more than its learned or default need; a smaller one changes nothing yet,
-as the card does not show it.
+`--need-gb` states the disk the row takes, in whole GB. Its card shows the
+number, the approval signs it, and the queue books that instead of the
+learned or default need. A row that states 0, such as a clean-up, starts on
+a full disk; memory, processor, heat and its line still hold it. A changed
+number needs a new approval; a decision, `--script` or terminal row takes
+none.
 State only what the command really takes: the queue page shows it.
 
 A command naming a script this sandbox can change (`.sh`, `.py`, `.js`,

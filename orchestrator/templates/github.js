@@ -48,7 +48,7 @@ const GitHubInbox = (() => {
    * @returns {Object} it as a Tasks row TaskQuery reads: task repo#number, the author as worker, owner the repo's owner, the head branch,
    * status open; source github, url, mig, waits, sources, labels, label_colors (name to six hex digits), open_threads (the
    * PR's unresolved review threads, 0 for an issue), draft, checks, review, the changed files {path, status,
-   * additions, deletions}, sha the 40-hex head commit a signed review or merge binds ("" for none) and the created,
+   * additions, deletions}, changed how many files the PR changes on GitHub, sha the 40-hex head commit a signed review or merge binds ("" for none) and the created,
    * updated and pushed (head commit) epochs; state OPEN, MERGED or CLOSED (OPEN where the sample names none, as it
    * samples open items only), closes the issues a PR closes and prs the open PRs linked to an issue, each as
    * {repo, number, task, url}.
@@ -60,7 +60,7 @@ const GitHubInbox = (() => {
       open_work: [], roles: {}, queue: null, number: item.number, url: item.url, mig: migLink(item), waits: Array.isArray(item.waits) ? item.waits : [],
       sources: Array.isArray(item.sources) ? item.sources : [], labels: Array.isArray(item.labels) ? item.labels : [], draft: item.draft === true,
       label_colors: item.label_colors && typeof item.label_colors === "object" ? item.label_colors : {}, open_threads: Number.isInteger(item.open_threads) && item.open_threads > 0 ? item.open_threads : 0,
-      checks: item.checks || "", review: item.review_decision || "", files: Array.isArray(item.paths) ? item.paths : [], sha: /^[0-9a-f]{40}$/.test(item.sha || "") ? item.sha : "",
+      checks: item.checks || "", review: item.review_decision || "", files: Array.isArray(item.paths) ? item.paths : [], changed: Number.isInteger(item.files) ? item.files : Infinity, sha: /^[0-9a-f]{40}$/.test(item.sha || "") ? item.sha : "",
       created: epochOf(item.created), updated: epochOf(item.updated), pushed: epochOf(item.pushed),
       state: STATES.includes(String(item.state || "").toUpperCase()) ? String(item.state).toUpperCase() : "OPEN", closes: linksOf(item.closes), prs: linksOf(item.prs),
     };

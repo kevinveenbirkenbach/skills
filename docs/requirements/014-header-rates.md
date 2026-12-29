@@ -93,8 +93,11 @@ flowchart TD
 
 ### Chip
 
-- [ ] The chip sits right of the Live chip, shows the chosen period and
-      metrics and never widens the header at 1920, 1366 or 390.
+- [ ] ~~The chip sits right of the Live chip, shows the chosen period and
+      metrics and never widens the header at 1920, 1366 or 390.~~ superseded
+      by [220](220-status-strip.md): Live, the time and each metric are
+      fields of the strip of their own, which
+      `tests/e2e/test_status_strip_e2e.py` measures at the three widths
 - [x] A period change and a metric swap persist over a reload.
 - [x] The popover opens on click and closes on Escape, a second click and a
       click outside.

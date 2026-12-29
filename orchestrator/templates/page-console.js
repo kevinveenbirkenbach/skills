@@ -31,7 +31,7 @@
       return `running for ${lasting(nowSeconds() - job.started)}`;
     }
     if (job.status === "refused") {
-      return "the runner did not accept the signature";
+      return "it did not start, the reason stands below";
     }
     return `Exit code ${job.code} after ${lasting(job.finished - job.started)}`;
   }

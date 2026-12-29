@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-PARTS = ("draftstore.js", "page-drafts.js", "page-state.js", "page-passkey.js", "page-match.js")
+PARTS = ("draftstore.js", "page-drafts.js", "page-state.js", "page-passkey.js", "page-match.js", "page-match-feed.js")
 STORE = """
 const D = require(process.argv[1]);
 const now = 10 * D.LIFE_MS;
@@ -36,7 +36,9 @@ console.log(JSON.stringify({
 TAB = r"""
 const fs = require("fs");
 const vm = require("vm");
-const [store, page, state, passkey, match] = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8"));
+const [store, page, state, passkey, match, feed] = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8"));
+const cardKey = (card) => `${card.id}@${card.hash}`;
+const storeKey = new Function("cardKey", "return " + feed.match(/const storeKey = (.*);$/m)[1])(cardKey);
 const cut = (source, name) => source.slice(source.indexOf(`function ${name}(`), source.indexOf("\n  }\n", source.indexOf(`function ${name}(`)) + 4);
 const browser = {rows: {}, blocked: false, tabs: new Set(), locks: new Map()};
 const moment = () => new Promise((resolve) => setImmediate(resolve));
@@ -85,7 +87,7 @@ const tab = (session = {}) => {
     },
     composerText: (field) => field.changed(), lineDraftKey: (draft) => draft.ref, lineWhere: () => "",
     matchView: {cards: null, markSeq: 0, ...Object.fromEntries(["marks", "drafts", "decisions", "others", "toggles"].map((name) => [name, new Map()]))},
-    cardKey: (card) => `${card.id}@${card.hash}`, storeKey: (card) => `${card.id}@${card.hash}`, ScriptPick: {picked: (card) => card.params},
+    cardKey, storeKey, ScriptPick: {picked: (card) => card.params},
     forgetDraft: () => null, drawMatch: () => null, matchFeed: {unreachable: 0}, githubView: {data: null},
   };
   vm.createContext(context);
@@ -226,9 +228,29 @@ const rejects = async (out) => {
   second.tick();
   out.own = first.decided([]).length;
 };
+const needs = async (out) => {
+  const card = {id: "operator:operator/clean", ref: "operator/clean", kind: "command", hash: "h", title: "t", params: {}, need_gb: 5, directory: "/r"};
+  const after = (now) => {
+    const page = tab();
+    page.settleDrafts([now]);
+    const decision = page.decisions.get(card.id);
+    page.close();
+    return decision ? decision.verdict : "";
+  };
+  old();
+  const first = tab();
+  first.settleDrafts([card]);
+  first.decisions.set(card.id, {verdict: "accept", feedback: "", label: "", hash: "h", card});
+  first.tick();
+  const rows = browser.rows.drafts;
+  out.needs = [card, {...card, need_gb: 0}, {...card, need_gb: null}, {...card, directory: "/other"}].map((now) => {
+    browser.rows.drafts = rows;
+    return after(now);
+  });
+};
 (async () => {
   const out = {};
-  for (const run of [tabs, shapes, rejects]) {
+  for (const run of [tabs, shapes, rejects, needs]) {
     await run(out).catch((error) => {
       out[run.name] = String(error);
     });
@@ -313,6 +335,9 @@ class TestTabs(unittest.TestCase):
         lines, others, composer, kept = self.found["odd"]
         self.assertEqual((lines, others, composer), (["r3"], ["good", "other"], ""))
         self.assertEqual(kept, ["line:r3", "other:good", "other:other"])
+
+    def test_an_accept_comes_back_after_a_reload_only_on_a_card_with_the_need_and_directory_it_was_made_on(self):
+        self.assertEqual(self.found["needs"], ["accept", "", "", ""])
 
     def test_a_restored_reject_goes_once_another_tab_sent_it_and_an_own_one_stays(self):
         self.assertEqual(self.found["waits"], [1, [[True, "split it"]], [[True, "split it"]]])

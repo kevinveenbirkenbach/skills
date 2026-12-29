@@ -43,6 +43,7 @@ OPERATORS = frozenset("();<>|&")
 SHELL_SUFFIXES = (".sh", ".bash", ".dash", ".ksh", ".zsh")
 SHELL_SHEBANG = re.compile(r"#!.*\b[a-z]*sh\b")
 SCRIPT_SUFFIXES = (*SHELL_SUFFIXES, ".py", ".js", ".mjs")
+KEPT = ("~/.claude/skills", "~/.agents/skills", "~/.local/share/kvb-orchestrator", "~/.local/bin", "~/.nix-profile", "/nix/store")
 
 
 class Refused(Exception):
@@ -149,6 +150,18 @@ def simple(command: str) -> bool:
         return False
 
 
+def changeable(path: str) -> bool:
+    """Returns:
+        Whether this process may change path: it is writable, or belongs to
+        this user, who took the write permission off and can give it back,
+        and lies on no read-only mount.
+    """
+    if os.access(path, os.W_OK):
+        return True
+    seen = os.stat(path)
+    return seen.st_uid == os.geteuid() and not seen.st_mode & stat.S_IWUSR and not os.statvfs(path).f_flag & os.ST_RDONLY
+
+
 def changeable_scripts(command: str, directory: str) -> list[str]:
     """Args:
         command: the row's shell command.
@@ -156,8 +169,7 @@ def changeable_scripts(command: str, directory: str) -> list[str]:
 
     Returns:
         The absolute path of every word naming an existing script (a script
-        suffix or the executable bit) that this process may change, because
-        the file or its folder is writable for it.
+        suffix or the executable bit) that is changeable(), or whose folder is.
     """
     try:
         words = shlex.split(command)
@@ -168,7 +180,7 @@ def changeable_scripts(command: str, directory: str) -> list[str]:
         path = os.path.join(directory, os.path.expanduser(word))
         if not os.path.isfile(path) or not (path.endswith(SCRIPT_SUFFIXES) or os.access(path, os.X_OK)):
             continue
-        if os.access(path, os.W_OK) or os.access(os.path.dirname(path), os.W_OK):
+        if changeable(path) or changeable(os.path.dirname(path)):
             found.append(os.path.normpath(path))
     return found
 
@@ -200,6 +212,24 @@ def pinned_in(command: str) -> list[tuple[str, str]]:
     return [(head[at + 1], head[at + 2]) for at in range(0, len(head) - 2, 3) if head[at] == "--pin"]
 
 
+def unpinned(command: str, directory: str) -> str | None:
+    """Args:
+        command: a row's command as stored.
+        directory: the row's --dir.
+
+    Returns:
+        Why the row must not start here: it names a script without its hash,
+        outside the KEPT folders, which no sandbox can write, and neither this
+        script nor its python; None otherwise.
+    """
+    known = {str(SCRIPT), str(Path(sys.executable).resolve()), *(path for path, _ in pinned_in(command))}
+    kept = [Path(folder).expanduser() for folder in KEPT]
+    for path in changeable_scripts(command, directory):
+        if path not in known and not any(Path(path).is_relative_to(folder) for folder in kept):
+            return f"{path} may have changed since this row was added, and the row does not name its hash: add the row again with --pin"
+    return None
+
+
 def mismatch(pins: list[tuple[str, str]]) -> str | None:
     """Returns:
         Why one of pins no longer holds, None when all do.
@@ -220,7 +250,7 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
             raise Refused(f"pinned file {path} is no word of the command")
         contents.append((path, read_pinned(path, digest)))
     lock = locked(pins)
-    private = tempfile.mkdtemp(prefix="kvb-pinned-")
+    private = tempfile.mkdtemp(prefix="kvb-pinned-", dir=Path.home() / LOCKS)
     try:
         copies = {}
         for number, (path, data) in enumerate(contents):

@@ -88,7 +88,9 @@ flowchart TD
 ### Around it
 
 - [x] `make install` enables the service and starts it with the new code.
-- [ ] When the service ends, no quota is left on the agents.
+- [x] When the service ends, no quota is left on the agents
+      (`tests/test_cpureserve.py`,
+      `test_no_quota_is_left_once_the_service_ended_whatever_ended_it`).
 - [x] `cpureserve.py show` measures once and changes nothing.
 - [ ] On the operator's machine the processor stays at or below the level for
       an hour of normal work, apart from peaks of less than a minute.

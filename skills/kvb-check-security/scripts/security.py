@@ -17,6 +17,9 @@ Args:
         past it its process group is killed and the run is incomplete;
         default DEADLINE. A STOPS signal the caller does not ignore kills
         that group too, then this process by the same signal.
+    --kept: answer from the cache alone. medusa scans nothing; as soon as a
+        file it would have to read has no kept findings, exit UNKEPT. Else the
+        output and the exit code are those of the same call without it.
 
     accept --repo <root> --rule <rule_id> [--rule ...] --path <repo path> --sha1 <40 hex> [--line <n>] --reason <one line>:
         record reviewed false positives of one line instead, a row per rule; --json
@@ -138,13 +141,13 @@ Exit codes:
     0 security 100, 1 a critical finding, 2 usage error, 3 under 100 without a
     critical finding, 4 medusa missing, its report or RULES unreadable, its
     run incomplete (RERUN, CAPPED, ERRED or past --deadline), a scanned file it never
-    covers or a diff of files not covered only: review the diff by hand.
+    covers or a diff of files not covered only: review the diff by hand,
+    5 (UNKEPT) --kept without the findings of every file.
 """
 
 from __future__ import annotations
 
 import argparse
-import ast
 import contextlib
 import ctypes
 import datetime
@@ -180,6 +183,7 @@ KNOB = "MEDUSA_SCANNER_TIMEOUT"
 TIMEOUT = 900
 DEADLINE = 3600
 CEILING = 86400
+UNKEPT = 5
 SKIPPED = (".mjs", ".cjs")
 ALIAS = ".js"
 ASIDE = "-raw-payloads"
@@ -189,6 +193,7 @@ MUTES = re.compile(r"(^|/)\.?(bandit|eslint|gitleaks|golangci|hadolint|htmlhint|
 SHELF = Path(__file__).resolve().with_name("shelf.py")
 LAUNCH = SHELF.with_name("launch.py")
 TRIVYDB = SHELF.with_name("trivydb.py")
+LITERALS = SHELF.with_name("literals.py")
 WAIVED = {"MEDUSA-MM-SCAN-058": "PLA", "MEDUSA-WM-SCAN-354": "ELS"}
 SHA1 = re.compile(r"[0-9a-f]{40}")
 TIMED = re.compile(r"scanner error\(s\)/timeout\(s\) during scan")
@@ -227,6 +232,10 @@ class Incomplete(Exception):
     pass
 
 
+class Unkept(Exception):
+    pass
+
+
 class Uncovered(Exception):
     pass
 
@@ -246,6 +255,7 @@ class Change(NamedTuple):
         sizes: what sized() counts of every file medusa takes up, by its tree path.
         read: the scanners medusa has for every copied file, as readers() of launch.py returns them.
         folder: the medusa package, whose cap a run past it names.
+        kept: whether only kept findings may answer (Unkept).
     """
 
     medusa: str
@@ -256,6 +266,19 @@ class Change(NamedTuple):
     read: dict[str, list[str]] | None
     folder: Path | None
     deadline: int
+    kept: bool
+
+
+class Limits(NamedTuple):
+    """Args:
+        timeout: seconds a scanner may take for one file.
+        deadline: seconds the whole run may take.
+        kept: whether only kept findings may answer (Unkept).
+    """
+
+    timeout: int
+    deadline: int
+    kept: bool
 
 
 class Rules(NamedTuple):
@@ -611,47 +634,13 @@ def findings(reports: Path, tree: Path, names: dict[str, str]) -> tuple[list[dic
     return ordered(found), summary
 
 
-def literal(node: ast.expr | None) -> object:
-    """Returns:
-        the value of a literal, of an integer product, sum or difference, or of
-        a field's default_factory lambda; raises ValueError for anything else.
-    """
-    if isinstance(node, ast.BinOp) and isinstance(node.op, (ast.Mult, ast.Add, ast.Sub)):
-        left, right = literal(node.left), literal(node.right)
-        if type(left) is not int or type(right) is not int:
-            raise ValueError("not an integer")
-        return left * right if isinstance(node.op, ast.Mult) else left + right if isinstance(node.op, ast.Add) else left - right
-    factory = [k.value for k in node.keywords if k.arg == "default_factory"] if isinstance(node, ast.Call) else []
-    if factory and isinstance(factory[0], ast.Lambda):
-        return literal(factory[0].body)
-    if node is None:
-        raise ValueError("assigned more than once or not at all")
-    return ast.literal_eval(node)
-
-
-def assigned(path: Path, names: dict[str, type]) -> dict[str, object]:
-    """Returns:
-        the value of each name assigned exactly once in the module at path,
-        checked against its type; raises ValueError for any other.
-    """
-    found = {}
-    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-        target = node.targets[0] if isinstance(node, ast.Assign) and len(node.targets) == 1 else None
-        target = node.target if isinstance(node, ast.AnnAssign) and node.value else target
-        if isinstance(target, ast.Name) and target.id in names:
-            found[target.id] = None if target.id in found else node.value
-    values = {name: literal(found.get(name)) for name in names}
-    if any(type(values[name]) is not kind or kind in (str, int) and not values[name] for name, kind in names.items()):
-        raise ValueError("a rule of an unexpected shape")
-    return values
-
-
 def rules(folder: Path | None) -> Rules | None:
     """Returns:
         medusa's RULES from its package folder, else None when one is missing.
     """
+    read = imported("kvb_security_literals", LITERALS).assigned
     try:
-        values = {name: value for file, names in RULES.items() for name, value in assigned(folder / file, names).items()}
+        values = {name: value for file, names in RULES.items() for name, value in read(folder / file, names).items()}
     except (OSError, SyntaxError, ValueError, TypeError):
         return None
     strings = (*values["FILE_SCANNERS"], *values["special_exact_names"], *values["special_prefixes"],
@@ -671,8 +660,9 @@ def capped(folder: Path) -> int | None:
         the plain number medusa's core/parallel.py assigns PER_SCANNER_TIMEOUT, its
         fixed cap that ignores KNOB, else None.
     """
+    read = imported("kvb_security_literals", LITERALS).assigned
     try:
-        return assigned(folder / "core" / "parallel.py", {"PER_SCANNER_TIMEOUT": int})["PER_SCANNER_TIMEOUT"]
+        return read(folder / "core" / "parallel.py", {"PER_SCANNER_TIMEOUT": int})["PER_SCANNER_TIMEOUT"]
     except (OSError, SyntaxError, ValueError, TypeError):
         return None
 
@@ -961,7 +951,8 @@ def run_over(change: Change) -> list[dict]:
 def gathered(change: Change, store: ModuleType | None) -> list[dict]:
     """Returns:
         the findings of every scanned file: the kept ones, and those of one
-        medusa run over the files without any.
+        medusa run over the files without any; Unkept instead of that run
+        when change.kept.
     """
     memory, tree = imported("kvb_security_shelf", SHELF), change.work / "tree"
     keys = memory.keys(tree, change.names, memory.setting(change.folder, change.env))
@@ -971,6 +962,8 @@ def gathered(change: Change, store: ModuleType | None) -> list[dict]:
     known = [row for scratch in change.sizes if scratch not in fresh for row in kept[keys[scratch]]]
     if not fresh:
         return ordered(known)
+    if change.kept:
+        raise Unkept(f"{plural(len(fresh), 'file')} of {len(change.sizes)} without kept findings")
     for scratch in change.sizes.keys() - fresh:
         if not memory.SETTINGS.search(scratch):
             (tree / scratch).unlink()
@@ -981,9 +974,7 @@ def gathered(change: Change, store: ModuleType | None) -> list[dict]:
     return ordered(known + found)
 
 
-def scan(
-    medusa: str, root: Path, paths: list[str], store: ModuleType | None, timeout: int, deadline: int,
-) -> tuple[int, list[dict], list[str]]:
+def scan(medusa: str, root: Path, paths: list[str], store: ModuleType | None, limits: Limits) -> tuple[int, list[dict], list[str]]:
     """Args:
         paths: the repository paths changed() lists.
 
@@ -999,7 +990,7 @@ def scan(
         names = copy(root, paths, tree)
         if not names:
             return 0, [], []
-        launch, env = imported("kvb_security_launch", LAUNCH), handed(work, home, timeout)
+        launch, env = imported("kvb_security_launch", LAUNCH), handed(work, home, limits.timeout)
         folder = launch.package(medusa, work, env)
         known = rules(folder)
         if known is None:
@@ -1007,7 +998,7 @@ def scan(
         names = relocated(names, tree, known)
         sizes = {scratch: size for scratch, size in sized(tree).items() if taken(scratch, known)}
         try:
-            read = launch.readers(medusa, tree, list(names), env, deadline)
+            read = launch.readers(medusa, tree, list(names), env, limits.deadline)
         except ValueError as error:
             raise Unreadable(str(error)) from None
         missed = launch.unread(names, sizes, read)
@@ -1017,7 +1008,7 @@ def scan(
         over = oversized({names[scratch]: size for scratch, size in sizes.items()}, known)
         if over:
             raise Uncovered(over)
-        return scanned, gathered(Change(medusa, work, env, names, sizes, read, folder, deadline), store), missed
+        return scanned, gathered(Change(medusa, work, env, names, sizes, read, folder, limits.deadline, limits.kept), store), missed
 
 
 def plural(n: int, noun: str) -> str:
@@ -1044,6 +1035,7 @@ def main() -> int:
     parser.add_argument("--exclude", action="append", default=[])
     parser.add_argument("--timeout", type=seconds, default=TIMEOUT)
     parser.add_argument("--deadline", type=seconds, default=DEADLINE)
+    parser.add_argument("--kept", action="store_true")
     args = parser.parse_args()
 
     repo = Path(args.repo)
@@ -1062,7 +1054,10 @@ def main() -> int:
     problem, nothing = None if medusa else "medusa missing", {}
     if medusa:
         try:
-            scanned, every, missed = scan(medusa, root, paths, shelf(), args.timeout, args.deadline)
+            scanned, every, missed = scan(medusa, root, paths, shelf(), Limits(args.timeout, args.deadline, args.kept))
+        except Unkept as error:
+            print(f"security: {error}; run it without --kept to scan them", file=sys.stderr)
+            return UNKEPT
         except Unreadable as error:
             problem = f"medusa report unreadable: {error}"
         except Incomplete as error:

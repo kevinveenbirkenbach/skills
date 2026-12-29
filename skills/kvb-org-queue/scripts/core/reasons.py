@@ -19,7 +19,7 @@ from kvbq_common import (
     shortlane,
     unmark,
 )
-from kvbq_disk import disk_reason, disk_room, floor_reason
+from kvbq_disk import disk_reason, disk_room, diskless, floor_reason
 from kvbq_heat import Heat
 from kvbq_signatures import claims
 
@@ -409,13 +409,13 @@ def unstartable(entry: dict, free_gb: float, floor: float, slot_limits: dict[str
         Why entry could not start even with no queue job running: `<cap>
         <kind> slots` when the config or an override caps its kind or its
         subkind at 0 or below, floor_reason() when its disk need cuts into
-        floor of free_gb; else None.
+        floor of free_gb and it is not diskless(); else None.
     """
     for key in (entry["kind"], entry.get(history.SUBKIND)):
         cap = slot_limits.get(key)
         if cap is not None and cap <= 0:
             return f"{cap} {key} slots"
-    return floor_reason(entry["need_gb"], floor) if free_gb - entry["need_gb"] < floor else None
+    return floor_reason(entry["need_gb"], floor) if not diskless(entry) and free_gb - entry["need_gb"] < floor else None
 
 
 def host_reason(memory: str, silenced: bool, why: str | None) -> str | None:

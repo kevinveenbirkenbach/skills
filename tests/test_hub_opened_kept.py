@@ -9,30 +9,6 @@ import unittest
 from hub_support import HUB
 
 DIFF = "\n".join(str(HUB / "templates" / name) for name in ("unshown.js", "page-diff.js", "page-opened.js"))
-PROBE = r"""
-const fs = require("fs");
-const source = process.argv[1].split("\n").map((path) => fs.readFileSync(path, "utf8")).join("\n");
-const held = JSON.parse(process.argv[2]);
-const writes = [];
-const asked = [];
-const window = {localStorage: {getItem: () => null, setItem: (key, value) => writes.push([key, value])}};
-const document = {querySelectorAll: () => []};
-const sendJson = async (route, body) => {
-  asked.push([route, body]);
-  return held === null ? {ok: false, data: null} : {ok: true, data: {seen: body.ask.filter((hash) => held.includes(hash)), kept: true}};
-};
-const load = () => new Function("window", "document", "sendJson", `${source}\nreturn {markOpened, askOpened, diffView};`)(window, document, sendJson);
-(async () => {
-  const first = load();
-  first.markOpened("review:r1@d1", "a.py");
-  const reloaded = load();
-  await reloaded.askOpened("review:r1@d1", {"a.py": ["h1", "h2"], "b.py": ["h3"]});
-  await reloaded.askOpened("review:r1@d2", {"a.py": ["h1", "h4"]});
-  console.log(JSON.stringify({opened: [...reloaded.diffView.opened].sort(), writes, asked}));
-})();
-"""
-
-
 RECORD_PROBE = r"""
 const fs = require("fs");
 const source = process.argv[1].split("\n").map((path) => fs.readFileSync(path, "utf8")).join("\n");
@@ -43,13 +19,13 @@ const sendJson = async (route, body) => {
   asked.push([route, body]);
   return {ok: true, data: {seen: [], kept: true}};
 };
-const page = new Function("window", "document", "sendJson", `${source}\nreturn {recordOpened, askOpened, diffView};`)(window, document, sendJson);
+const page = new Function("window", "document", "sendJson", `${source}\nreturn {recordOpened, diffView};`)(window, document, sendJson);
 (async () => {
-  await page.askOpened("review:r1@d1", {"a.py": ["h1", "h2"], "b.py": ["h3"]});
-  asked.length = 0;
+  page.diffView.hunks.set("review:r1@d1", {"a.py": ["h1", "h2"], "b.py": ["h3"]});
   page.recordOpened("review:r1@d1", "b.py");
   page.recordOpened("review:r1@d1", "b.py");
   page.recordOpened("review:r9@d9", "c.py");
+  await new Promise((resolve) => setImmediate(resolve));
   console.log(JSON.stringify({opened: [...page.diffView.opened].sort(), asked}));
 })();
 """
@@ -85,8 +61,8 @@ const stored = new Set();
 const marks = new Map();
 const page = () => {
   const sandbox = {
-    MatchSeen, OPENED_ROUTE: "/api/match/opened", window: {setTimeout: () => 1}, seenPaint: () => null, openedFrom: () => null, matchOpenKey: (card) => card.id,
-    cardKey: (card) => card.id, judgedOf: () => new Map(), focusedOn: () => false, toast: () => null, fail: () => [],
+    MatchSeen, OPENED_ROUTE: "/api/match/opened", window: {setTimeout: () => 1}, seenPaint: () => null, judged: new Map(),
+    cardKey: (card) => card.id, judgedOf: () => sandbox.judged, focusedOn: () => false, toast: () => null, fail: () => [],
     matchView: {seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0}, records: [], marked: [],
     sendJson: async (route, body) => {
       if (route === sandbox.MARKS_ROUTE) {
@@ -108,6 +84,7 @@ const page = () => {
   return sandbox;
 };
 const card = {id: "review:1", files: [{path: "a.py"}, {path: "b.py"}, {path: "c.py"}], hunks: {"a.py": ["a".repeat(64)], "b.py": ["b".repeat(64)], "c.py": ["c".repeat(64)]}};
+const shown = (sandbox) => card.files.map((file) => MatchSeen.shownOf(card.hunks[file.path], sandbox.matchView.seenHunks, sandbox.cardMarks.before));
 const blocking = (sandbox) => MatchSeen.blocking(card, sandbox.matchView.seenHunks).map((file) => file.path);
 (async () => {
   const first = page();
@@ -119,7 +96,13 @@ const blocking = (sandbox) => MatchSeen.blocking(card, sandbox.matchView.seenHun
   const reloaded = page();
   reloaded.matchView.seenCard = card;
   await reloaded.seenFlush();
-  console.log(JSON.stringify({instant, first: blocking(first), sent: first.records, marked: first.marked, reloaded: blocking(reloaded)}));
+  const kept = {["a".repeat(64)]: "fine", ["b".repeat(64)]: "flag", ["c".repeat(64)]: "fine"};
+  first.markVerdicts(card, ["c.py"], "fine");
+  first.cardMarks.restored.clear();
+  first.verdictsBack(card, kept);
+  reloaded.cardMarks.restored.clear();
+  reloaded.verdictsBack(card, kept);
+  console.log(JSON.stringify({instant, first: blocking(first), sent: first.records, marked: first.marked.slice(0, 2), reloaded: blocking(reloaded), shown: [shown(first), shown(reloaded)], judged: [[...first.judged], [...reloaded.judged]]}));
 })();
 """
 
@@ -132,12 +115,13 @@ def signed(sign_on: str, seen_source: str = "", opened_source: str = "") -> dict
 
     Returns:
         The files that hold Accept on a page that opened a.py, then b.py, how many hashes each of its writes sent, and
-        the files that hold Accept on that page reloaded.
+        the files that hold Accept on that page reloaded, the state each file shows on both pages, and the verdicts each
+        takes back from a hub that keeps a.py and c.py fine and b.py flagged, c.py judged fine on the first page only.
     """
     seen_text = seen_source or SEEN.read_text(encoding="utf-8")
     opened_text = opened_source or OPENED.read_text(encoding="utf-8")
     parts = [re.search(rf"^  const {name} = .*;$", text, re.MULTILINE).group(0).replace("const ", "var ", 1) for name, text in (("HUB_HASH", seen_text), ("MARKS_ROUTE", seen_text), ("MARKS_ASK", seen_text), ("SEEN_FLUSH_MS", seen_text), ("cardMarks", seen_text), ("seenStore", opened_text))]
-    parts += [re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", text, re.MULTILINE | re.DOTALL).group(0) for name, text in (("seenSync", seen_text), ("seenFlush", seen_text), ("marksAsk", seen_text), ("verdictsBack", seen_text), ("seenAsk", opened_text))]
+    parts += [re.search(rf"^  (?:async )?function {name}\(.*?^  }}$", text, re.MULTILINE | re.DOTALL).group(0) for name, text in (("seenSync", seen_text), ("seenFlush", seen_text), ("marksAsk", seen_text), ("markVerdicts", seen_text), ("verdictsBack", seen_text), ("seenAsk", opened_text))]
     done = subprocess.run(["node", "-e", SIGN_ON_PROBE, "\n".join(parts), str(HUB / "templates" / "matchseen.js"), sign_on], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr.strip()[-2000:])
@@ -168,51 +152,31 @@ def sheet_opened(source: str) -> dict:
     return json.loads(done.stdout)
 
 
-def probed(held: list[str] | None) -> dict:
-    """Args:
-        held: the hunk hashes the hub's seen store holds for the operator, None for a hub that fails.
-
-    Returns:
-        The files opened after a reload, every localStorage write and every request to the hub.
-    """
-    done = subprocess.run(["node", "-e", PROBE, DIFF, json.dumps(held)], capture_output=True, text=True, timeout=60, check=False)
-    if done.returncode != 0:
-        raise AssertionError(done.stderr.strip()[-2000:])
-    return json.loads(done.stdout)
-
-
-@unittest.skipUnless(shutil.which("node"), "no node")
-class TestOpenedThroughTheSeenStore(unittest.TestCase):
-    def setUp(self):
-        self.data = probed(["h1", "h2"])
-
-    def test_a_reload_opens_exactly_the_files_whose_hunks_the_hub_holds(self):
-        self.assertEqual(self.data["opened"], ["review:r1@d1\na.py"])
-
-    def test_a_changed_hunk_under_a_new_digest_must_be_opened_again(self):
-        self.assertNotIn("review:r1@d2\na.py", self.data["opened"])
-
-    def test_the_page_only_asks_the_hub_and_keeps_nothing_in_local_storage(self):
-        self.assertEqual(self.data["writes"], [])
-        self.assertEqual(self.data["asked"][0], ["/api/match/opened", {"record": [], "ask": ["h1", "h2", "h3"]}])
-
-    def test_negative_control_a_failing_hub_opens_nothing(self):
-        self.assertEqual(probed(None)["opened"], [])
-
-
 @unittest.skipUnless(shutil.which("node"), "no node")
 class TestSeenBySignOn(unittest.TestCase):
-    def test_without_sign_on_the_page_sends_no_opened_record_yet_the_cards_marks_keep_what_it_opened_across_a_reload(self):
-        self.assertEqual(signed("off"), {"instant": ["b.py", "c.py"], "first": ["c.py"], "sent": [0, 0], "marked": [1, 1], "reloaded": ["c.py"]})
-
-    def test_under_sign_on_the_page_records_once_the_hub_keeps_marks_and_a_reload_keeps_them(self):
-        self.assertEqual(signed("on"), {"instant": ["b.py", "c.py"], "first": ["c.py"], "sent": [0, 1, 1], "marked": [1, 1], "reloaded": ["c.py"]})
-
-    def test_negative_control_a_page_without_the_cards_marks_starts_unseen_after_a_reload_without_sign_on(self):
+    def mutated(self, old: str, new: str) -> str:
         source = SEEN.read_text(encoding="utf-8")
-        mutated = source.replace("marksAsk(card, record, MatchSeen.SEEN, ask)", "null", 1)
-        self.assertNotEqual(mutated, source)
-        self.assertEqual(signed("off", seen_source=mutated)["reloaded"], ["a.py", "b.py", "c.py"])
+        self.assertEqual(source.count(old), 1)
+        return source.replace(old, new)
+
+    def test_a_reload_starts_with_every_file_to_open_and_shows_the_marks_of_the_hub_as_a_hint(self):
+        for sign_on, sent in (("off", [0, 0]), ("on", [0, 1, 1])):
+            with self.subTest(sign_on=sign_on):
+                found = signed(sign_on)
+                self.assertEqual((found["instant"], found["first"], found["sent"], found["marked"]), (["b.py", "c.py"], ["c.py"], sent, [1, 1]))
+                self.assertEqual(found["reloaded"], ["a.py", "b.py", "c.py"])
+                self.assertEqual(found["shown"], [["seen", "seen", "unseen"], ["before", "before", "unseen"]])
+
+    def test_negative_control_a_page_that_counts_the_marks_of_the_hub_opens_accept_on_files_never_opened_here(self):
+        found = signed("off", seen_source=self.mutated("cardMarks.before.add(hash)", "matchView.seenHunks.add(hash)"))
+        self.assertEqual(found["reloaded"], ["c.py"])
+
+    def test_a_flag_comes_back_from_the_hub_and_fine_only_where_this_window_gave_it(self):
+        self.assertEqual(signed("off")["judged"], [[["b.py", "flag"], ["c.py", "fine"]], [["b.py", "flag"]]])
+
+    def test_negative_control_a_page_that_takes_every_fine_judges_files_nobody_opened(self):
+        found = signed("off", seen_source=self.mutated("MatchSeen.fileVerdicts(card, own)", "MatchSeen.fileVerdicts(card, verdicts)"))
+        self.assertEqual(found["judged"][1], [["a.py", "fine"], ["b.py", "flag"], ["c.py", "fine"]])
 
     def test_negative_control_a_page_that_counts_only_what_the_hub_stored_keeps_the_opened_files_unseen(self):
         source = SEEN.read_text(encoding="utf-8")
@@ -232,7 +196,7 @@ class TestReviewSheetRecordsOpened(unittest.TestCase):
     def test_a_file_opened_in_the_review_sheet_records_its_hunks_in_the_hub_once(self):
         found = recorded()
         self.assertEqual(found["opened"], ["review:r1@d1\nb.py", "review:r9@d9\nc.py"])
-        self.assertEqual(found["asked"], [["/api/match/opened", {"record": ["h3"], "ask": []}]])
+        self.assertEqual([body["record"] for _, body in found["asked"]], [[], ["h3"]])
 
     def test_the_sheet_records_its_open_file_when_drawn_and_a_file_the_operator_opens(self):
         self.assertEqual(sheet_opened(REVIEW.read_text(encoding="utf-8")), {"drawn": ["review:r1@d1 a.py"], "opened": ["review:r1@d1 a.py", "review:r1@d1 b.py"]})

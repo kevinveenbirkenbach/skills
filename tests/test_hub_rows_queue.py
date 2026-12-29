@@ -30,6 +30,7 @@ from test_hub_runner_restart import FakeHub
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
 HEAVY = "a" * 16
 LIGHT = "b" * 16
+BARE = {"command": "true", "directory": "/"}
 TOKEN = "ghp_row279secretvalue"
 OPEN_MEMORY = {"available": -1, "swap_free": -1, "psi_some": 1000, "psi_full": 1000, "swap_out_mb_min": 1e9, "container_swap_gb": 1e9}
 
@@ -92,13 +93,22 @@ class TestHeld(unittest.TestCase):
         self.prepared = runner.desktop.Prepared(f"git push https://x:{TOKEN}@example.org/repo", {"PATH": "/usr/bin", "CLAUDE_CODE_SESSION_ID": "s9"})
 
     def test_the_hold_argv_names_the_row_slug_only_and_the_command_travels_in_the_environment(self):
-        argv, env = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator", "session": "sid-1"}, self.host, self.prepared)
+        argv, env = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator", "session": "sid-1", **BARE}, self.host, self.prepared)
         self.assertEqual(argv, [sys.executable, "-I", "-B", "/skills/queue.py", "hold", "--kind=operator", "--task=operator/push", "--session=sid-1", "--", "runner-row", HEAVY])
         self.assertFalse([word for word in argv if TOKEN in word])
         self.assertEqual((env[runner.ROW_COMMAND], env[runner.ROW_SHELL], env[runner.ROW_PATH]), (self.prepared.command, "/bin/sh", "/usr/bin"))
         self.assertEqual((env["PATH"], env["AGENTS_COUNCIL_ROOT"], "CLAUDE_CODE_SESSION_ID" in env), (f"{runner.ROW_DIR}/held:/usr/bin", "/council", False))
-        bare, _ = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator"}, self.host, self.prepared)
+        bare, _ = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator", **BARE}, self.host, self.prepared)
         self.assertIn("--session=Operator", bare)
+
+    def test_the_hold_names_the_stated_disk_need_and_a_job_with_another_kind_of_need_is_refused(self):
+        row = {"id": HEAVY, "task": "operator/clean", "queue_kind": "operator", **BARE}
+        for need in (0, 5):
+            with self.subTest(need=need):
+                self.assertEqual(runner.held({**row, "need_gb": need}, self.host, self.prepared)[0][-4:], [f"--need-gb={need}", "--", "runner-row", HEAVY])
+        for wrong in (-1, 0.0, "0", True):
+            with self.subTest(wrong=wrong):
+                self.assertTrue(runner.held({**row, "need_gb": wrong}, self.host, self.prepared).startswith("refused: "))
 
     def test_a_row_without_a_kind_or_with_a_misread_kind_session_or_id_is_refused_and_no_queue_runs_it_unqueued(self):
         row = {"id": HEAVY, "task": "operator/push", "queue_kind": "operator"}
@@ -111,7 +121,7 @@ class TestHeld(unittest.TestCase):
     def test_a_wrapper_without_the_comparison_put_in_place_while_a_row_waits_never_runs_it(self):
         with tempfile.TemporaryDirectory() as tmp, mock.patch.object(runner, "ROW_DIR", Path(tmp)):
             stub(LOGIN_SHELL_STUB, Path(tmp) / runner.ROW_WRAPPER)
-            argv, env = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator"}, self.host, self.prepared)
+            argv, env = runner.held({"id": HEAVY, "task": "operator/push", "queue_kind": "operator", **BARE}, self.host, self.prepared)
             with self.assertRaises(FileNotFoundError):
                 subprocess.run(argv[argv.index("--") + 1 :], env=env, check=False)
 
@@ -137,6 +147,7 @@ class TestRowsSideBySide(unittest.TestCase):
                                 session=dict, queue=stub("hub/runner/queue.py", self.base / "queue.py"))
         self.trust = runner.verifier.Trust(approvers=self.base / "approvers.json", replay=self.base / "replay.json", origin="http://localhost:1")
         self.enterContext(mock.patch.dict(os.environ, {"STUB_QUEUE_LOG": str(self.log)}))
+        self.enterContext(mock.patch.object(runner.shown_files, "settled", side_effect=lambda path, _: runner.filemarks.mark_of(path, False)))
 
     def hub(self, jobs: list[dict]) -> FakeHub:
         hub = FakeHub(jobs, 200)
@@ -151,7 +162,7 @@ class TestRowsSideBySide(unittest.TestCase):
     def cycle(self, hub: FakeHub, rows: runner.Rows | None = None) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
         scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
-        with mock.patch.object(runner, "refusal", return_value=None):
+        with mock.patch.object(runner, "refusal", return_value=None), mock.patch.object(runner.shown_files, "marks_of", return_value=[]):
             runner.cycle(runner.hub_api.base_url(hub.server_address[1]), self.trust, scripts, self.host, forged, rows)
 
     def test_a_light_row_runs_beside_a_running_heavy_row_each_held_by_its_slug(self):
@@ -221,6 +232,7 @@ class TestQueueStore(unittest.TestCase):
                "KVB_QUEUE_SYS": str(cool_sys(self.base)), **free_memory(self.base)}
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
         own_scratch(self)
+        self.enterContext(mock.patch.object(runner.shown_files, "settled", side_effect=lambda path, _: runner.filemarks.mark_of(path, False)))
         self.host = runner.Host(shell=str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=self.root, markers=self.base / runner.MARKERS, session=dict, queue=QUEUE)
 
     def run_row(self, job_id: str, task: str, command: str, kind: str, directory: Path | None = None) -> tuple[int | None, str]:
@@ -231,7 +243,7 @@ class TestQueueStore(unittest.TestCase):
 
     def test_a_row_with_a_token_in_its_argv_leaves_neither_queue_json_nor_the_list_holding_it(self):
         seen, listed = self.base / "seen.json", self.base / "listed.json"
-        command = f'cp "$AGENTS_COUNCIL_ROOT/queue.json" {seen} && {sys.executable} {QUEUE} list --json > {listed} && echo {TOKEN}'
+        command = f'cp "$AGENTS_COUNCIL_ROOT"/queue.jso[n] {seen} && {sys.executable} {QUEUE} list --json > {listed} && echo {TOKEN}'
         code, output = self.run_row(HEAVY, "operator/push", command, "test")
         self.assertEqual(code, 0, output)
         self.assertIn(TOKEN, output)
@@ -294,6 +306,8 @@ class TestRowView(unittest.TestCase):
         record = {"id": HEAVY, "task": "operator/push", "command": "git push", "directory": "/r", "sha256": "", "proof": None}
         self.assertEqual({key: runner_job({**record, "queue_kind": "operator", "session": "sid-1"}).get(key) for key in ("queue_kind", "session")}, {"queue_kind": "operator", "session": "sid-1"})
         self.assertNotIn("queue_kind", runner_job(record))
+        self.assertEqual([row_queue({"need_gb": need}) for need in (0, 5, None, -1, 0.0, True)], [{"need_gb": 0}, {"need_gb": 5}, {}, {}, {}, {}])
+        self.assertEqual([runner_job({**record, "need_gb": need}).get("need_gb") for need in (0, 5)], [0, 5])
 
     def test_a_hub_row_queue_card_is_titled_by_its_row_never_by_a_command(self):
         entry = {"id": "test-7", "kind": "test", "task": "operator/push", "workdir": "/r", "status": "waiting", "cmd": f"runner-row {HEAVY}"}

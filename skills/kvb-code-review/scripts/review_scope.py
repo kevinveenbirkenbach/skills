@@ -19,6 +19,9 @@ RANGE = "range"
 MERGE = "merge"
 ROOT = "root"
 GH_SECONDS = 30
+GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false")
+OWN_DIFF = ("--no-ext-diff", "--no-textconv")
+SHOWING = ("diff", "log", "show")
 MAX_BYTES = 1024 * 1024
 BINARY = "binary"
 PLACES = re.compile(rb"^(?:index .*|@@ .*? @@)", re.MULTILINE)
@@ -54,22 +57,31 @@ class Scope:
     spec: str
 
 
+def started(repo: Path, args: list[str], **how: object) -> subprocess.CompletedProcess:
+    """Returns:
+        One finished git command that started no program the repository
+        names and fetched no missing object.
+    """
+    words = [args[0], *(OWN_DIFF if args[0] in SHOWING else ()), *args[1:]]
+    return subprocess.run([*GIT, *words], cwd=repo, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, check=False, **how)
+
+
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False)
+    done = started(repo, list(args), text=True)
     if done.returncode != 0:
         raise ScopeError(f"git {' '.join(args)}: {done.stderr.strip() or done.returncode}")
     return done.stdout
 
 
 def git_bytes(repo: Path, args: list[str], given: bytes | None) -> bytes:
-    done = subprocess.run(["git", *args], cwd=repo, input=given, capture_output=True, check=False)
+    done = started(repo, args, input=given)
     if done.returncode != 0:
         raise ScopeError(f"git {' '.join(args)}: {done.stderr.decode(errors='replace').strip() or done.returncode}")
     return done.stdout
 
 
 def succeeds(repo: Path, *args: str) -> bool:
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False).returncode == 0
+    return started(repo, list(args)).returncode == 0
 
 
 def commit(repo: Path, ref: str) -> str:
@@ -254,11 +266,11 @@ def diff_args(scope: Scope) -> list[str]:
 
 def changed(repo: Path, scope: Scope) -> dict[str, str]:
     """Returns:
-        Every path the change adds, copies, modifies or renames, with the
-        blob it has after the change: the index entry for STAGED, else the
+        Every path the change adds, copies, modifies, renames or turns into
+        another type such as a link, with the blob it has after the change: the index entry for STAGED, else the
         entry in the head commit.
     """
-    names = [name for name in git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMR", *diff_args(scope)).split("\0") if name]
+    names = [name for name in git(repo, "diff", "--name-only", "-z", "--diff-filter=ACMRT", *diff_args(scope)).split("\0") if name]
     if not names:
         return {}
     listing = git(repo, "ls-files", "-s", "-z", "--", *names) if scope.head is None else git(repo, "ls-tree", "-r", "-z", scope.head, "--", *names)
@@ -278,15 +290,17 @@ def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
 
     Returns:
         Per changed file a lens taking a file list leaves out the reason:
-        BINARY where git's numstat counts no lines, or its size for a blob
+        BINARY where git's numstat counts no lines, but not for one that
+        became a link, whose text a judge can read, or its size for a blob
         over MAX_BYTES.
     """
     if not files:
         return {}
-    out = {}
+    out, typed = {}, git(repo, "diff", "--raw", "-z", "--no-renames", "--diff-filter=T", *diff_args(scope)).split("\0")
+    links = {path for meta, path in zip(typed[::2], typed[1::2], strict=False) if meta.split()[1] == "120000"}
     for row in git(repo, "diff", "--numstat", "-z", "--no-renames", *diff_args(scope)).split("\0"):
         parts = row.split("\t", 2)
-        if parts[:2] == ["-", "-"] and parts[-1] in files:
+        if parts[:2] == ["-", "-"] and parts[-1] in files.keys() - links:
             out[parts[-1]] = BINARY
     listing = git_bytes(repo, ["cat-file", "--batch-check"], "".join(f"{blob}\n" for blob in files.values()).encode()).decode()
     sizes = {fields[0]: int(fields[2]) for fields in map(str.split, listing.splitlines()) if len(fields) == 3 and fields[1] == "blob"}
@@ -392,7 +406,7 @@ def hunks(repo: Path, scope: Scope, paths: list[str]) -> str:
 
 
 def line_text(repo: Path, blob: str, line: int | None) -> str:
-    if line is None or line < 1:
+    if line is None or line < 1 or not succeeds(repo, "cat-file", "-e", f"{blob}^{{blob}}"):
         return ""
     lines = git_bytes(repo, ["cat-file", "blob", blob], None).decode("utf-8", "replace").splitlines()
     return lines[line - 1].strip() if line <= len(lines) else ""

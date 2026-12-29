@@ -55,18 +55,36 @@ def pair_weight(weights: dict[tuple[str, str], float], first: str, second: str) 
     return weights.get((min(first, second), max(first, second)), 0.0)
 
 
+def neighbours(names: list[str], weights: dict[tuple[str, str], float]) -> dict[str, list[str]]:
+    near: dict[str, list[str]] = {name: [] for name in names}
+    for (first, second), amount in weights.items():
+        if amount > 0:
+            near[first].append(second)
+            near[second].append(first)
+    return near
+
+
 def chain(names: list[str], weights: dict[tuple[str, str], float], activity: dict[str, float]) -> list[str]:
-    left = sorted(names, key=lambda name: (name.lower(), name))
-    if not left:
-        return []
-    current = max(left, key=lambda name: activity[name])
-    order = [current]
-    left.remove(current)
-    while left:
-        last = current
-        current = max(left, key=lambda name: (pair_weight(weights, last, name), activity[name]))
+    """Returns:
+        names around the circle: the most active one first, then each time the
+        one left that is bound closest to the one before, without such a bond
+        the most active one left.
+    """
+    near = neighbours(names, weights)
+
+    def rank(name: str) -> tuple[float, str, str]:
+        return -activity[name], name.lower(), name
+
+    ranked = sorted(names, key=rank)
+    spare = iter(ranked)
+    order: list[str] = []
+    placed: set[str] = set()
+    while len(order) < len(ranked):
+        last = order[-1] if order else ""
+        bound = [(-pair_weight(weights, last, name), rank(name)) for name in near.get(last, []) if name not in placed]
+        current = min(bound)[1][-1] if bound else next(name for name in spare if name not in placed)
         order.append(current)
-        left.remove(current)
+        placed.add(current)
     return order
 
 

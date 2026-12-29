@@ -11,10 +11,22 @@ Args:
     --saves: tokens per day the change saves, tokens.py's --value; needs
         --evidence and --transcripts.
     --evidence: the line that derives --saves.
+    --queue: the script of the queue whose `hold` gives this call a place
+        when it needs one. Without it, as where no queue runs, and outside a
+        queue job, it runs at once and a finished block says so on stderr.
+    --task: the register task it waits under there; both go together.
+    --session: the caller's session for that wait, where the runtime sets no
+        CLAUDE_CODE_SESSION_ID.
     -- <command...>: the targeted tests or a CLI call of the changed code for
         measure.py of kvb-check-efficiency, run from the current directory: it
         adds 💸 tokens and ⏱️ velocity. With --transcripts too, the higher
         tokens figure counts.
+
+Place:
+    security.py --kept is asked first. When it answers for every file and no
+    command is measured, everything below runs at once and takes no place.
+    Else the same call goes through the hold of --queue, kind KIND, unless it
+    already runs inside a queue job (the JOB variable).
 
 Runs:
     tokens.py and measure.py as given, security.py --repo --base of
@@ -40,6 +52,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import shutil
@@ -58,6 +71,9 @@ TOKENS = SKILLS / "kvb-check-efficiency" / "scripts" / "tokens.py"
 MEASURE = SKILLS / "kvb-check-efficiency" / "scripts" / "measure.py"
 SECURITY = SKILLS / "kvb-check-security" / "scripts" / "security.py"
 GATE = SKILLS / "kvb-check-gate" / "scripts" / "gate.py"
+JOB = "KVB_QUEUE_JOB"
+KIND = "test"
+UNKEPT = 5
 FIGURE = re.compile(r"\b(new)\b|~?(\d+(?:\.\d+)?) %")
 PERCENT = re.compile(r"~?(\d+(?:\.\d+)?) %")
 VALUE = re.compile(r"value (\d+(?:\.\d+)?:\d+(?:\.\d+)?|\?:\?)")
@@ -67,6 +83,7 @@ UNPRICED = "?:?"
 QUALITY_PYTHON = "kvb-quality-python"
 QUALITY_CLI = "quality"
 UNSCORED = "legal and architecture unscored: install kvb-quality-score and the quality CLI (Quality repository)"
+UNPLACED = "no --queue and --task, so this ran without a place in the queue"
 
 
 def last_line(*texts: str) -> str:
@@ -77,20 +94,24 @@ def last_line(*texts: str) -> str:
     return "no output"
 
 
-def run(script: Path, args: list[str], accepted: set[int]) -> str:
+def ran(script: Path, args: list[str], accepted: set[int]) -> subprocess.CompletedProcess:
     """Args:
         script: the scoring script.
         args: its arguments.
         accepted: the exit codes that carry a result.
 
     Returns:
-        Its stdout; LookupError naming the script, its exit code and last
+        The finished run; LookupError naming the script, its exit code and last
         output line on any other exit code.
     """
     done = subprocess.run([sys.executable, str(script), *args], capture_output=True, text=True, check=False)
     if done.returncode not in accepted:
         raise LookupError(f"{script.name} exited {done.returncode}: {last_line(done.stderr, done.stdout)}")
-    return done.stdout
+    return done
+
+
+def run(script: Path, args: list[str], accepted: set[int]) -> str:
+    return ran(script, args, accepted).stdout
 
 
 def match(pattern: re.Pattern, text: str, script: Path) -> re.Match:
@@ -126,9 +147,35 @@ def worse(first: str, second: str) -> str:
     return max(first, second, key=float)
 
 
-def figures(args: argparse.Namespace) -> list[str]:
+def remembered(args: argparse.Namespace) -> str | None:
+    """Returns:
+        What security.py prints from kept findings alone; None when it would
+        have to scan a file.
+    """
+    done = ran(SECURITY, ["--repo", args.repo, "--base", args.base, "--kept"], {0, 1, 3, UNKEPT})
+    return None if done.returncode == UNKEPT else done.stdout
+
+
+def placed(args: argparse.Namespace) -> str | None:
+    """Returns:
+        remembered() of a call without a command. A call that has to scan or
+        to measure goes on inside the queue instead and never returns here;
+        None once it runs there, or at once without --queue.
+    """
+    if os.environ.get(JOB):
+        return None
+    kept = None if args.command else remembered(args)
+    if kept is None and args.task:
+        call = [sys.executable, str(Path(__file__).resolve()), *sys.argv[1:]]
+        caller = ["--session", args.session] if args.session else []
+        os.execv(sys.executable, [sys.executable, args.queue, "hold", "--kind", KIND, "--task", args.task, *caller, "--", *call])
+    return kept
+
+
+def figures(args: argparse.Namespace, kept: str | None) -> list[str]:
     """Args:
         args: the parsed arguments and the measure.py command.
+        kept: what placed() returned, else security.py runs now.
 
     Returns:
         The score.py arguments from --fix through --critical, and --value
@@ -140,7 +187,7 @@ def figures(args: argparse.Namespace) -> list[str]:
     if args.command:
         cost, speed = measured(args.command, args.base)
         efficiency = worse(efficiency, cost)
-    safety = match(SAFETY, run(SECURITY, ["--repo", args.repo, "--base", args.base], {0, 1, 3}), SECURITY)
+    safety = match(SAFETY, kept or run(SECURITY, ["--repo", args.repo, "--base", args.base], {0, 1, 3}), SECURITY)
     values = [
         "--fix", f"{args.fix:g}", "--break", f"{args.risk:g}", "--efficiency", efficiency, "--speed", speed,
         "--security", safety.group(1), "--critical", safety.group(2),
@@ -198,21 +245,29 @@ def parse(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--transcripts")
     parser.add_argument("--saves")
     parser.add_argument("--evidence")
+    parser.add_argument("--queue")
+    parser.add_argument("--task")
+    parser.add_argument("--session")
     args = parser.parse_args(argv[:split])
     args.command = argv[split + 1:]
     if bool(args.saves) != bool(args.evidence) or (args.saves and not args.transcripts):
         parser.error("--saves needs --evidence and --transcripts")
+    if bool(args.queue) != bool(args.task):
+        parser.error("--queue and --task go together; pass both")
     return args
 
 
 def main() -> int:
     args = parse(sys.argv[1:])
     try:
-        values = figures(args)
+        kept = placed(args)
+        values = figures(args, kept)
         gate = verdict(args.repo)
     except LookupError as error:
         print(f"block: {error}", file=sys.stderr)
         return 2
+    if kept is None and not os.environ.get(JOB):
+        print(f"block: {UNPLACED}; pass both", file=sys.stderr, flush=True)
     quality = quality_values(args.repo, args.base)
     if not quality:
         print(f"block: {UNSCORED}", file=sys.stderr, flush=True)

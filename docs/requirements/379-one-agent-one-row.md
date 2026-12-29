@@ -62,18 +62,27 @@ flowchart TD
 
 ### Stores
 
-- [ ] `agent-order.json` entries carry the session id; a renamed agent keeps
-      its place.
-- [ ] Register workers and parties and claim files carry the session id;
-      the renamed agent's tasks and claims show under its new name.
-- [ ] The one-time migration resolves every name-only entry it can and
-      leaves the rest unchanged, listing them.
+- [x] `agent-order.json` entries carry the session id; a renamed agent keeps
+      its place (`tests/test_hub_one_agent_one_row.py`,
+      `test_a_renamed_agent_keeps_its_place_and_is_one_entry` and
+      `test_pin_writes_the_session_beside_each_name_once`).
+- [x] Register workers and parties and claim files carry the session id;
+      the renamed agent's tasks and claims show under its new name
+      (`tests/test_hub_one_agent_one_row.py`,
+      `test_tasks_and_parties_show_under_the_new_name` and
+      `test_a_running_hub_serves_one_node_and_one_order_entry_for_a_renamed_session`).
+- [x] The one-time migration resolves every name-only entry it can and
+      leaves the rest unchanged, listing them
+      (`tests/test_hub_one_agent_one_row.py`,
+      `test_the_hubs_pass_writes_the_session_beside_every_name_it_can_and_lists_the_rest_unchanged`).
 
 ### Page
 
-- [ ] The agent overview shows one row for a renamed session, with its new
-      name, its order place and its rings.
-- [ ] The tasks filter lists each agent once.
+- [x] The agent overview shows one row for a renamed session, with its new
+      name, its order place and its rings
+      (`tests/e2e/test_one_agent_one_row_e2e.py`, also after another session
+      took the old name).
+- [x] The tasks filter lists each agent once (the same tests).
 
 ### Tests
 

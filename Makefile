@@ -14,7 +14,7 @@ project:
 # Param: REPO a checkout whose Makefile's agent-setup target runs after the skills. A cloud environment takes the text cloud/setup.sh prints instead.
 cloud:
 	@test -n "$(REPO)" || { echo "usage: make cloud REPO=/path/to/checkout"; exit 2; }
-	@npx --yes skills experimental_install
+	@tools/skills-cli.sh experimental_install --frozen-lockfile
 	@python3 -I cloud/install.py --skills skills --third .agents/skills --config cloud/cloud.json --contract cloud/CLAUDE.md --home "$(HOME)"
 	@if grep -qE '^agent-setup[[:space:]]*:([^=]|$$)' "$(REPO)/Makefile" 2>/dev/null; then $(MAKE) --no-print-directory -C "$(REPO)" agent-setup; else echo "cloud: $(REPO)/Makefile has no agent-setup target; skipped"; fi
 
@@ -91,9 +91,10 @@ runner-check:
 
 HUB_PORT = $(shell sed -n 's/^KVB_ORCHESTRATOR_PORT=//p' "$(HOME)/.local/share/kvb-orchestrator/.env" 2>/dev/null | tail -n 1)
 
+# Print the terminal row of the first operator-scripts install; it runs nothing.
 operator-scripts-install:
 	@test -n "$(HUB_PORT)" || { echo "operator-scripts-install: run make orchestrator-install first"; exit 2; }
-	@sudo /usr/bin/python3 -I -B operator-scripts/install.py --bootstrap --repo "$(CURDIR)" --user "$(shell id -un)" --approvers "$(HOME)/.config/kvb-orchestrator/approvers.json" --origin "http://localhost:$(HUB_PORT)"
+	@bash tools/operator-scripts-row.sh "$(HUB_PORT)"
 
 # Show whether the agents-council watch hook is stuck.
 watch-check:

@@ -302,7 +302,7 @@
           diffView.folds.set(key, data.folds && typeof data.folds === "object" ? data.folds : {});
           diffView.cache.set(key, diff);
           if (diff && data.hunks && typeof data.hunks === "object") {
-            askOpened(key, data.hunks);
+            diffView.hunks.set(key, data.hunks);
           }
         })
         .catch(() => diffView.cache.set(key, null))
@@ -623,7 +623,7 @@
         grant.setAttribute(name, value);
       }
     };
-    const state = () => items.filter((item) => item.kind === "review").map((item) => {
+    const state = () => items.filter(SignItems.bindsDiff).map((item) => {
       const diff = renderedDiff(item) || [];
       const key = diffKey(item);
       const unrevealed = unrevealedOf(key, diff, revealedKeys());

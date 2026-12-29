@@ -17,7 +17,8 @@ the cores its own hold may use, whichever hold evaluates.
    or `INFINITO_INSTANCE` slot; a job passes one that can never start, a
    light job one awaiting only the machine, a hotfix all but hotfixes and
    running jobs; `exclusive_kinds` run
-   only beside `light_kinds`.
+   only beside `light_kinds`. No disk rule holds a hub row whose card showed
+   a need of 0 (`operator.py add --need-gb 0`); every other limit does.
 3. A job fits if its disk need keeps the stop threshold free and the load
    band and target admit it (alone always; `band.md` before changing a
    limit or reading a band, target or settles reason), and passes blocked

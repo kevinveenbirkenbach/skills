@@ -31,17 +31,17 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A card for a change whose files all have a kept answer is made while the queue grants nothing.
-- [ ] With one file changed after the scan, the same call waits for a place and scans what the memory lacks, no file more.
-- [ ] Once the kept answers have run out, the same call waits and scans.
-- [ ] Both cards name the same number of findings for the same staged tree.
-- [ ] A store of kept answers that cannot be read counts as nothing kept, so the call waits and scans.
-- [ ] The page on commit cards says when a card waits and when it does not.
+- [x] A card for a change whose files all have a kept answer is made while the queue grants nothing (`tests/test_card_from_memory.py`).
+- [x] With one file changed after the scan, the same call waits for a place and scans what the memory lacks, no file more (`tests/test_card_from_memory.py`).
+- [x] Once the kept answers have run out, the same call waits and scans (`tests/test_card_from_memory.py`).
+- [x] Both cards name the same number of findings for the same staged tree (`tests/test_card_from_memory.py` compares the whole block).
+- [x] A store of kept answers that cannot be read counts as nothing kept, so the call waits and scans (`tests/test_card_from_memory.py`).
+- [x] The page on commit cards says when a card waits and when it does not (`skills/kvb-git-commit-no-verify/SKILL.md` step 2, `skills/kvb-check-score/reference.md`).
 
 ### Tests
 
 - Unit:
-  - [ ] all kept, one missing and a broken store each lead to the right way.
+  - [x] all kept, one missing and a broken store each lead to the right way (`tests/test_block.py` `TestPlace`, `tests/test_security_shelf.py`).
 - Integration:
-  - [ ] a card with a queue that grants nothing, and the same card after one file changed.
+  - [x] a card with a queue that grants nothing, and the same card after one file changed (`tests/test_card_from_memory.py`).
 - E2E: n/a: no page changes.

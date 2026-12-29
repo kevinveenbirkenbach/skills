@@ -26,7 +26,7 @@ ROW = f"operator:{TASK}"
 MARK = hashlib.sha256(b"never-missing").hexdigest()
 STORES = """() => {
   const now = Date.now();
-  const key = ([id, hash, added]) => `${id}@${hash}@${added ?? ""}`;
+  const key = ([id, hash, added, ...bound]) => `${id}@${hash}@${added ?? ""}${bound.filter((value) => value !== null).map((value) => `#${value}`).join("")}`;
   window.localStorage.setItem("kvb-orchestrator.match-dropped", JSON.stringify(@DROPPED@.map((card) => ({key: key(card), at: now}))));
   window.localStorage.setItem("kvb-orchestrator.match-handed", JSON.stringify(Object.fromEntries(@HANDED@.map((card) => [key(card), {agent: "Skills", at: now, reason: "fix the test"}]))));
 }"""
@@ -146,7 +146,7 @@ class TestMatchNeverMissing(HubCase):
         return {card["id"]: card for card in json.loads(self.call("GET", "/api/match", None, self.client())[2])["cards"]}
 
     def keyed(self, cards: list[dict]) -> str:
-        return json.dumps([[card["id"], card["hash"], card["created_ts"]] for card in cards])
+        return json.dumps([[card["id"], card["hash"], card["created_ts"], card.get("need_gb"), card.get("directory")] for card in cards])
 
     def row(self, present: bool) -> None:
         rows = {TASK: {"title": "echo shipped", "workdir": str(self.outside), "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}} if present else {}

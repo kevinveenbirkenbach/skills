@@ -71,12 +71,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import fcntl
 import functools
 import hashlib
 import importlib.util
 import json
-import os
 import re
 import subprocess
 import sys
@@ -137,6 +135,7 @@ def load(name: str, path: Path) -> ModuleType:
 
 CI = load("ci_failures", SKILLS / "kvb-ci-artifacts" / "scripts" / "ci_failures.py")
 COUNCIL = load("councilroot", SKILLS / "kvb-org-organize" / "scripts" / "councilroot.py")
+NOFOLLOW = load("nofollow", SKILLS / "kvb-org-organize" / "scripts" / "nofollow.py")
 REST = load("rest", SKILLS / "kvb-ci-observe" / "scripts" / "rest.py")
 SCANNED = load("scanned", SKILLS / "kvb-ci-observe" / "scripts" / "scanned.py")
 
@@ -490,22 +489,19 @@ def poll_target(clients: Clients, state: dict, acks: dict) -> list[str]:
 
 @contextlib.contextmanager
 def locked(folder: Path, name: str) -> Iterator[None]:
-    with open(folder / f"{name}.lock", "a", encoding="utf-8") as handle:
-        fcntl.flock(handle, fcntl.LOCK_EX)
+    with NOFOLLOW.locked(folder.parent, folder / f"{name}.lock", 0o600, None):
         yield
 
 
 def read(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(NOFOLLOW.read_text(path.parents[1], path))
     except FileNotFoundError:
         return {}
 
 
 def write(path: Path, data: dict) -> None:
-    temp = path.with_name(f".{path.name}.{os.getpid()}")
-    temp.write_text(json.dumps(data, indent=1, sort_keys=True) + "\n", encoding="utf-8")
-    os.replace(temp, path)
+    NOFOLLOW.replace(path.parents[1], path, json.dumps(data, indent=1, sort_keys=True) + "\n", 0o600)
 
 
 def outcome(lines: list[str], broken: bool, states: list[dict], acks: dict) -> int:

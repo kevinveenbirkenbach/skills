@@ -227,9 +227,20 @@ def change(repo: Path, files: dict[str, str], message: str) -> None:
     git(repo, "commit", "-m", message)
 
 
-def review(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+def asked(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
     script = root / "skills" / "kvb-code-review" / "scripts" / "review.py"
     return subprocess.run(["/usr/bin/python3", "-I", str(script), *args], env=env, capture_output=True, text=True, timeout=120, check=False)
+
+
+def review(root: Path, env: dict[str, str], *args: str) -> subprocess.CompletedProcess:
+    """Returns:
+        asked(), with the brief printed first for a lens whose answer is
+        recorded, as an agent does.
+    """
+    if args and args[0] == "record" and not args[args.index("--lens") + 1].startswith("harness:"):
+        at = args.index("--findings")
+        asked(root, env, "brief", *args[1:at], *args[at + 2:])
+    return asked(root, env, *args)
 
 
 def starts(root: Path) -> list[list]:

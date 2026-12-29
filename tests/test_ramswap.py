@@ -197,6 +197,17 @@ class TestExpire(Machine):
         self.assertFalse((self.here.tmp / "going").exists())
         self.assertTrue((outside / "keep").exists())
 
+    def test_a_folder_swapped_for_a_link_after_the_look_deletes_nothing_behind_it(self):
+        outside = self.root / "outside"
+        (outside / "entry").mkdir(parents=True)
+        (outside / "entry" / "keep").write_text("mine", encoding="utf-8")
+        (self.here.tmp / "folder").symlink_to(outside)
+        listed = [ramswap.Entry(self.here.tmp / "folder" / "entry", 1, 0.0, "")]
+        with mock.patch.object(ramswap, "old", return_value=listed), mock.patch.object(ramswap, "stays", return_value=""):
+            code, said = self.expired()
+        self.assertEqual((code, (outside / "entry" / "keep").exists()), (1, True))
+        self.assertIn("failed", said)
+
     def test_an_entry_used_after_the_list_was_made_stays(self):
         path = self.scratch("again/file")
         listed = ramswap.old(self.here, self.now)

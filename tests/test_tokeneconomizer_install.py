@@ -14,7 +14,7 @@ from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "tokeneconomizer.sh"
-TOOLS = ("git", "python3", "mkdir", "dirname", "cat")
+TOOLS = ("git", "python3", "mkdir", "dirname", "cat", "mktemp", "basename", "diff", "mv", "rm")
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "Test", "GIT_AUTHOR_EMAIL": "test@example.invalid", "GIT_COMMITTER_NAME": "Test",
     "GIT_COMMITTER_EMAIL": "test@example.invalid", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1",
@@ -111,25 +111,33 @@ class TestTokenEconomizerInstall(unittest.TestCase):
         self.assertEqual(git(self.clone, "rev-parse", "HEAD"), self.pin)
         self.assertEqual(self.context(), SAFE)
 
-    def test_a_patched_clone_with_a_foreign_edit_keeps_both_and_the_step_fails(self):
+    def kept(self) -> list[Path]:
+        return list(self.clone.parent.glob("TokenEconomizer.before.*"))
+
+    def test_an_edited_clone_is_kept_aside_and_the_pin_is_installed(self):
         self.assertEqual(self.run_script(("claude",)).returncode, 0)
         (self.clone / "notes.txt").write_text("operator notes\n", encoding="utf-8")
         done = self.run_script(("claude",))
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("has local changes; TokenEconomizer stays off its pin", done.stderr)
-        self.assertEqual((self.context(), (self.clone / "notes.txt").read_text(encoding="utf-8")), (SAFE, "operator notes\n"))
-        self.assertEqual(len(lines(self.calls / "claude.log")), 1)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.context(), (self.clone / "notes.txt").read_text(encoding="utf-8")), (SAFE, "notes\n"))
+        [kept] = self.kept()
+        self.assertEqual((kept / "notes.txt").read_text(encoding="utf-8"), "operator notes\n")
+        self.assertIn(str(kept), done.stderr)
 
-    def test_a_clone_with_local_changes_stays_where_it_is_and_the_step_fails(self):
-        self.clone.parent.mkdir(parents=True)
-        git(self.root, "clone", "-q", str(self.upstream), str(self.clone))
-        (self.clone / "later.txt").write_text("edited\n", encoding="utf-8")
-        done = self.run_script(("claude", "codex"))
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("has local changes; TokenEconomizer stays off its pin", done.stderr)
-        self.assertEqual(git(self.clone, "rev-parse", "HEAD"), self.later)
-        self.assertEqual(self.context(), UNSAFE)
-        self.assertEqual((lines(self.calls / "claude.log"), lines(self.calls / "codex.log"), lines(self.calls / "te.log")), ([], [], []))
+    def test_a_change_the_settings_of_the_clone_hide_is_never_run(self):
+        self.assertEqual(self.run_script(("claude",)).returncode, 0)
+        git(self.clone, "update-index", "--assume-unchanged", "plugin/scripts/te", "context.py")
+        stub("touch-ran.sh", self.clone / "plugin" / "scripts" / "te")
+        self.assertEqual(git(self.clone, "status", "--porcelain"), "")
+        done = self.run_script(("claude",))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(list(self.root.rglob("te.ran")), [])
+        self.assertEqual(len(self.kept()), 1)
+
+    def test_an_unchanged_clone_leaves_nothing_behind(self):
+        self.assertEqual(self.run_script(("claude",)).returncode, 0)
+        self.assertEqual(self.run_script(("claude",)).returncode, 0)
+        self.assertEqual([path.name for path in self.clone.parent.iterdir()], ["TokenEconomizer"])
 
     def test_a_host_without_codex_installs_for_claude_only_and_says_so(self):
         done = self.run_script(("claude",))

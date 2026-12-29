@@ -13,11 +13,6 @@ TARGET="${TARGET:-${HOME}}"
 log() { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
 
-if ! command -v npx &>/dev/null; then
-	warn "skills: npx not found — install Node.js first: https://nodejs.org"
-	exit 1
-fi
-
 if [[ ! -d "${TARGET}" ]]; then
 	warn "skills: TARGET does not exist: ${TARGET}"
 	exit 2
@@ -77,7 +72,7 @@ if [[ -d "${src}" ]]; then
 	find "${src}" -mindepth 1 -maxdepth 1 "${locked[@]}" -exec rm -rf {} +
 fi
 log "skills: restoring from skills-lock.json..."
-npx --yes skills experimental_install
+"${REPO_ROOT}/tools/skills-cli.sh" experimental_install --frozen-lockfile
 
 if [[ ! -d "${src}" ]]; then
 	warn "skills: ${src} not found after install."
@@ -260,9 +255,7 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 	fi
 	if command -v medusa &>/dev/null; then
 		log "skills: the MEDUSA security scanner is installed"
-	elif ! command -v pipx &>/dev/null; then
-		warn "skills: pipx not found; install the MEDUSA scanner with 'pip install --user medusa-security'. Until then kvb-check-security reviews by hand."
-	elif pipx install medusa-security; then
+	elif medusa_home="${HOME}/.local/share/kvb-medusa" && mkdir -p "${HOME}/.local/bin" && python3 -m venv --clear "${medusa_home}" && "${medusa_home}/bin/pip" install --quiet --require-hashes --only-binary=:all: --requirement "${REPO_ROOT}/skills/kvb-check-security/scripts/cloud/medusa.txt" && ln -sf "${medusa_home}/bin/medusa" "${HOME}/.local/bin/medusa"; then
 		log "skills: installed the MEDUSA security scanner for kvb-check-security"
 	else
 		warn "skills: the MEDUSA install failed; kvb-check-security reviews by hand."

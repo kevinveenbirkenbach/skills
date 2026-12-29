@@ -46,6 +46,15 @@ the `--message-block` paragraph right before the trailers; for a commit,
 `scripts/block.py` runs every measuring script and prints both, as step 2
 of `kvb-git-commit-no-verify` says. `tables.md` details each flag.
 
+It asks the kept findings of the security scan first (`security.py --kept`,
+one day, per file). Every file kept and no command to measure: the block is
+made at once, whatever the queue grants. A file changed since its scan, run
+out or in a store that cannot be read, or a command after `--`: the same call
+goes through the `hold` of the queue script `--queue` names, kind `test`, and
+scans only what is missing; without `--queue`, as in a cloud session, it runs
+at once. Both ways print the same figures for the same staged tree. Inside a
+queue job it takes no second place.
+
 ## Journal
 
 Each `--message-block` render appends a row to the score journal the hub's

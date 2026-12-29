@@ -45,25 +45,33 @@ class TestQueueKind(unittest.TestCase):
         def need(*flags: str) -> object:
             self.kind("clean", "docker system prune", "--kind", "operator", *flags)
             return json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))["operator/clean"].get("need_gb")
-        self.assertEqual([need("--need-gb", "0"), need("--need-gb", "2.5"), need()], [0, 2.5, None])
+        self.assertEqual([need("--need-gb", "0"), need("--need-gb", "2"), need()], [0, 2, None])
 
     def test_a_row_that_joins_its_twin_says_that_the_need_of_the_twin_stays(self):
         said = []
-        for sid, slug, flags in (("s1", "clean", ("--need-gb", "2.5")), ("s2", "again", ("--need-gb", "0")), ("s3", "same", ("--need-gb", "2.5")), ("s4", "none", ())):
+        for sid, slug, flags in (("s1", "clean", ("--need-gb", "2")), ("s2", "again", ("--need-gb", "0")), ("s3", "same", ("--need-gb", "2")), ("s4", "none", ())):
             done = self._as(sid, "add", slug, "--dir", self.tmp.name, "--command", "docker system prune", "--reason", "r", "--check", "manual", "--kind", "operator", *flags)
             self.assertEqual(done.returncode, 0, done.stderr)
             said.append(done.stdout.splitlines()[0])
         joined = "joined operator/clean: it holds the same command in the same directory"
-        self.assertEqual(said[1:], [f"{joined}; --need-gb 0 is not taken, the row states 2.5 GB", joined, joined])
-        self.assertEqual(json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))["operator/clean"]["need_gb"], 2.5)
+        self.assertEqual(said[1:], [f"{joined}; --need-gb 0 is not taken, the row states 2 GB", joined, joined])
+        self.assertEqual(json.loads((self.root / "rasci.json").read_text(encoding="utf-8"))["operator/clean"]["need_gb"], 2)
 
-    def test_a_negative_need_and_one_that_is_no_number_are_refused_and_add_no_row(self):
-        for wrong in ("-1", "-0.5", "five", "", "nan", "inf", "5 GB"):
+    def test_a_negative_need_and_one_that_is_no_whole_number_are_refused_and_add_no_row(self):
+        for wrong in ("-1", "2.5", "five", "", "nan", "inf", "5 GB", "1000000", "\u0665"):
             for more in ((), ("--dry-run",)):
                 with self.subTest(wrong=wrong, more=more):
                     done = self._run("add", "clean", "--dir", self.tmp.name, "--command", "docker system prune", "--reason", "r", "--check", "manual", "--kind", "operator", f"--need-gb={wrong}", *more)
                     self.assertEqual(done.returncode, 2, done.stdout)
-                    self.assertIn("is no number of GB from 0", done.stderr)
+                    self.assertIn("is no whole number of GB from 0", done.stderr)
+        self.assertFalse((self.root / "rasci.json").exists())
+
+    def test_a_row_the_hub_runner_never_holds_takes_no_need(self):
+        for words in (("--command", "decide: keep it", "--check", "decision", "--option", "Yes=keep", "--option", "No=drop"), ("--command", "sudo reboot", "--check", "manual")):
+            with self.subTest(words=words):
+                done = self._run("add", "never", "--dir", self.tmp.name, "--reason", "r", "--need-gb", "0", *words)
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn("needs a row the hub runner holds", done.stderr)
         self.assertFalse((self.root / "rasci.json").exists())
 
 

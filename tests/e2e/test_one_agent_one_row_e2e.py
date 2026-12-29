@@ -56,7 +56,12 @@ ORDER = """(async () => {@HELPERS@
   if (!(await until(() => document.querySelector("#agent-order .order-list li[data-name]"), 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
-  return {names: all("#agent-order .order-list li[data-name]").map((node) => node.dataset.name)};
+  const rings = (row) => {
+    const box = row.querySelector(".avatar-rings");
+    return box ? [box.dataset.priority, box.dataset.isolation] : null;
+  };
+  const rows = all("#agent-order .order-list li[data-name]");
+  return {names: rows.map((node) => node.dataset.name), rings: Object.fromEntries(rows.map((node) => [node.dataset.name, rings(node)]))};
 })()"""
 
 
@@ -82,12 +87,19 @@ class TestOneAgentOneRow(HubCase):
             "agent-order.json": {"agents": ["Old", "Beta"]},
         })
         self.snapshot()
+        self.running("Old")
+        status, _, body = self.post_json("/api/asks/ran", {"event": "Stop", "session": "s-a", "mode": {"mode": "guarded", "probe": "blocked", "isolation": "sandbox"}}, self.local())
+        self.assertEqual(status, 200, body)
         self.page_url = f"http://localhost:{self.port}/"
 
     def claim_of(self, office: str, session: str, name: str) -> dict:
         return {"office": office, "session": session, "runtime": "claude", "name": name, "since": iso(self.now - 600), "beat": self.now, "work": "x"}
 
+    def running(self, name: str) -> None:
+        self.httpd.hub.agent_sessions.write_text(json.dumps({"written": self.now, "sessions": {"s-a": {"name": name, "status": "busy", "statusUpdatedAt": int(self.now * 1000), "running": True}}}), encoding="utf-8")
+
     def rename(self) -> None:
+        self.running("New")
         folder = self.projects / "-repo" / "s-a"
         folder.mkdir(parents=True, exist_ok=True)
         title = folder / "custom-title.json"
@@ -124,6 +136,7 @@ class TestOneAgentOneRow(HubCase):
         self.assertEqual(sorted(picks["picks"]), ["agent:Beta", "agent:New"])
         self.assertEqual(board["owners"], {"work/a": "New", "work/b": "Beta"})
         self.assertEqual(order["names"], ["New", "Beta"])
+        self.check_rings(order["rings"])
 
     def check_taken(self, browser: str, driver: str, binary: str) -> None:
         self.rename()
@@ -134,6 +147,10 @@ class TestOneAgentOneRow(HubCase):
         self.assertEqual(board["owners"], {"work/a": "New", "work/b": "Beta", "work/c": "Old"})
         self.assertEqual(order["names"][:2], ["New", "Beta"])
         self.assertEqual(sorted(order["names"]), ["Beta", "New", "Old"])
+        self.check_rings(order["rings"])
+
+    def check_rings(self, rings: dict[str, list[str]]) -> None:
+        self.assertEqual(rings, {name: ["normal", "sandbox" if name == "New" else "unknown"] for name in rings})
 
     def test_chromium_a_renamed_session_shows_once_under_its_new_name_with_its_tasks_and_place(self):
         self.check_renamed("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))

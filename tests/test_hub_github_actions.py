@@ -401,7 +401,7 @@ class TestRunnerGithubActions(GithubHub):
         self.assertEqual(self.queue([item("comment", "issue", 400, "x")], self.pin())[0], 202)
         self.run_github_runner([])
         self.assertEqual(self.finished(), [("refused", runner.UNFORGED)])
-        job = {"items": [signing.github_item("comment", "evil/core", 400, "issue", "", "x", [], [])], "proof": None}
+        job = {"items": [signing.github_item(signing.GithubItem("comment", "evil/core", 400, "issue", "", "", "x", [], []))], "proof": None}
         self.sample_file.write_text(json.dumps({**sample(HEAD, "SUCCESS"), "owners": ["evil"], "issues": [{"repo": "evil/core", "number": 400}]}), encoding="utf-8")
         self.assertIn("no valid operator signature", runner.github_refusal(job, self.trust(), time.time(), self.forged()))
         self.sources.write_text(json.dumps({**github_sources.HOST_DEFAULTS, "owners": OWNERS, "scope": "owners"}), encoding="utf-8")

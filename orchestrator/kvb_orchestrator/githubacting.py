@@ -41,13 +41,16 @@ def sampled(view: dict, item: dict) -> dict | None:
 def sample_problem(found: dict | None, item: dict) -> str:
     """Returns:
         Why the hub refuses the item before it offers a signature: no
-        sampled item, a PR head that moved since the card showed it, a
+        sampled item, a PR whose head moved or that goes into another branch
+        since the card showed it, a
         merge while the sampled checks are red or of a draft; "" otherwise.
     """
     if found is None:
         return f"{item_key(item)} is not in the GitHub sample; wait for the next sample"
     if item["action"] in signing.GITHUB_HEADED and found.get("sha") != item["head"]:
         return f"the head of {item_key(item)} moved since the card showed it; the card shows the new one at the next draw"
+    if item["action"] in signing.GITHUB_HEADED and found.get("base") != item["base"]:
+        return f"{item_key(item)} goes into another branch than the card showed; the card shows it at the next draw"
     if item["action"] == "merge" and (found.get("checks") in RED or found.get("draft") is True):
         return f"merge refused: {item_key(item)} is a draft or its checks are red"
     return ""

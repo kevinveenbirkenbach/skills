@@ -3,9 +3,14 @@ from __future__ import annotations
 import importlib.util
 import io
 import json
+import os
+import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
+
+from _git_witness import program
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 RULE = REPO_ROOT / "skills" / "kvb-git-push" / "scripts" / "branch_rule.py"
@@ -142,6 +147,34 @@ class Hook(unittest.TestCase):
             ):
                 self.assertEqual(branch_rule.cmd_hook(None), 0)
                 self.assertEqual(out.getvalue(), "")
+
+
+class ForeignRepository(unittest.TestCase):
+    def test_a_missing_object_is_not_fetched_by_a_program_the_repository_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, repo = Path(tmp), Path(tmp) / "repo"
+            env = {**os.environ, "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.invalid", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.invalid"}
+
+            def git(*args: str) -> str:
+                return subprocess.run(["git", *args], cwd=repo, env=env, capture_output=True, text=True, check=True).stdout.strip()
+
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True, env=env)
+            (repo / "a").write_text("a", encoding="utf-8")
+            git("add", "a")
+            git("commit", "-qm", "one")
+            (repo / "b").write_text("b", encoding="utf-8")
+            git("add", "b")
+            git("commit", "-qm", "two")
+            head, tree = git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}")
+            git("update-ref", "refs/heads/main", "HEAD~1")
+            self.assertEqual(branch_rule.changed_files(str(repo), "main", head), {"b"})
+            (repo / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+            for name, value in (("core.repositoryformatversion", "1"), ("extensions.partialclone", "origin"), ("remote.origin.promisor", "true"),
+                                ("remote.origin.url", str(repo)), ("remote.origin.uploadpack", str(program(base)))):
+                git("config", "--local", name, value)
+            with self.assertRaises(branch_rule.Unreachable):
+                branch_rule.changed_files(str(repo), "main", head)
+            self.assertFalse((base / "started").exists())
 
 
 if __name__ == "__main__":

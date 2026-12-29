@@ -40,6 +40,7 @@ class TestGithubItem(unittest.TestCase):
             "unknown action": {**good, "action": "delete_repo"}, "list action": {**good, "action": ["approve"]}, "approve an issue": {**good, "target": "issue"}, "merge an issue": item("merge") | {"target": "issue"},
             "repo without owner": {**good, "repo": "core"}, "repo with path": {**good, "repo": "a/b/c"}, "dotdot repo": {**good, "repo": "a/.."}, "shell repo": {**good, "repo": "a/b;rm"},
             "bool number": {**good, "number": True}, "zero number": {**good, "number": 0}, "text number": {**good, "number": "301"},
+            "approve without base": {**good, "base": ""}, "base with a line": {**good, "base": "main\n"}, "comment with base": item("comment", body="x") | {"base": "main"},
             "approve without head": {**good, "head": ""}, "short head": {**good, "head": HEAD[:12]}, "comment with head": item("comment", body="x") | {"head": HEAD},
             "request changes without body": item("request_changes", body="  "), "comment without body": item("comment", "issue", 400, ""), "close with body": item("close") | {"body": "x"},
             "huge body": item("comment", body="x" * (signing.GITHUB_BODY_LIMIT + 1)), "comments on a comment": item("comment", body="x") | {"comments": COMMENTS},
@@ -124,19 +125,19 @@ class TestSourcesAndAudit(unittest.TestCase):
     def test_only_a_sampled_repository_passes_and_scope_owners_keeps_the_host_owners(self):
         found = sample(HEAD, "SUCCESS")
         third = {**found, "issues": [*found["issues"], {"repo": "third/tool", "number": 1}]}
-        foreign = signing.github_item("comment", "third/tool", 1, "issue", "", "x", [], [])
+        foreign = signing.github_item(signing.GithubItem("comment", "third/tool", 1, "issue", "", "", "x", [], []))
         for scope in github_sources.SCOPES:
             with self.subTest(scope=scope):
                 config = {**github_sources.HOST_DEFAULTS, "owners": OWNERS, "scope": scope}
                 self.assertIsNone(github_actions.source_problem(item("approve"), config, found))
-                unsampled = signing.github_item("comment", "kevinveenbirkenbach/secret", 1, "issue", "", "x", [], [])
+                unsampled = signing.github_item(signing.GithubItem("comment", "kevinveenbirkenbach/secret", 1, "issue", "", "", "x", [], []))
                 self.assertIn("holds no item", github_actions.source_problem(unsampled, config, third))
         self.assertIsNone(github_actions.source_problem(foreign, {**github_sources.HOST_DEFAULTS, "owners": OWNERS}, third))
         self.assertIn("none of the configured owners", github_actions.source_problem(foreign, {**github_sources.HOST_DEFAULTS, "owners": OWNERS, "scope": "owners"}, third))
 
     def test_scope_owned_acts_on_administered_repositories_beyond_the_owners_only(self):
         owned = {**github_sources.HOST_DEFAULTS, "owners": OWNERS, "scope": "owned"}
-        foreign = signing.github_item("comment", "third/tool", 1, "issue", "", "x", [], [])
+        foreign = signing.github_item(signing.GithubItem("comment", "third/tool", 1, "issue", "", "", "x", [], []))
         member = {**sample(HEAD, "SUCCESS"), "issues": [{"repo": "third/tool", "number": 1, "permission": "WRITE"}]}
         self.assertIn("neither owned", github_actions.source_problem(foreign, owned, member))
         admin = {**member, "issues": [{"repo": "third/tool", "number": 1, "permission": "ADMIN"}]}
@@ -144,13 +145,13 @@ class TestSourcesAndAudit(unittest.TestCase):
 
     def test_the_samples_own_owners_list_never_widens_the_host_owners(self):
         found = {**sample(HEAD, "SUCCESS"), "owners": ["evil"], "scope": "all", "issues": [{"repo": "evil/core", "number": 1}]}
-        foreign = signing.github_item("comment", "evil/core", 1, "issue", "", "x", [], [])
+        foreign = signing.github_item(signing.GithubItem("comment", "evil/core", 1, "issue", "", "", "x", [], []))
         config = {**github_sources.HOST_DEFAULTS, "owners": OWNERS, "scope": "owners"}
         self.assertIn("none of the configured owners", github_actions.source_problem(foreign, config, found))
         self.assertIsNone(github_actions.source_problem(foreign, {**config, "owners": found["owners"]}, found))
 
     def test_a_refusal_of_github_on_a_third_party_repository_reaches_the_card(self):
-        third = signing.github_item("comment", "third/tool", 7, "issue", "", "looks good", [], [])
+        third = signing.github_item(signing.GithubItem("comment", "third/tool", 7, "issue", "", "", "looks good", [], []))
         for answer in ("gh: Must have admin rights to Repository. (HTTP 403)", "gh: Validation Failed (HTTP 422)"):
             with self.subTest(answer=answer):
                 gh = Gh({"POST repos/third/tool/issues/7/comments": (1, answer)})
@@ -160,7 +161,7 @@ class TestSourcesAndAudit(unittest.TestCase):
 
     def test_a_batch_holds_the_items_of_one_card(self):
         self.assertEqual(len(github_actions.batch([item("comment", "issue", 400, "x"), item("close", "issue", 400)])), 2)
-        for raw in ([], "x", [item("approve"), item("close", "issue", 400)], [item("approve"), signing.github_item("approve", "infinito-nexus/gui", 301, "pr", HEAD, "", [], [])], [item("approve"), item("approve")], [item("approve")] * 21, [{**item("approve"), "repo": "a/b;rm"}]):
+        for raw in ([], "x", [item("approve"), item("close", "issue", 400)], [item("approve"), signing.github_item(signing.GithubItem("approve", "infinito-nexus/gui", 301, "pr", HEAD, "main", "", [], []))], [item("approve"), item("approve")], [item("approve")] * 21, [{**item("approve"), "repo": "a/b;rm"}]):
             with self.subTest(raw=str(raw)[:80]):
                 self.assertRaises(signing.Refused, github_actions.batch, raw)
 

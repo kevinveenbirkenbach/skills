@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -32,6 +33,7 @@ from pathlib import Path
 
 SIMILARITY = "40%"
 OLD = ("legacy", "removed")
+GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false")
 
 
 def fail(message: str) -> None:
@@ -40,9 +42,13 @@ def fail(message: str) -> None:
 
 
 def git(cwd: Path, *args: str) -> str | None:
+    """Returns:
+        The stdout of a reading git command that starts no program the
+        repository names and fetches nothing; None when git fails.
+    """
     try:
         result = subprocess.run(
-            ["git", *args], cwd=cwd, capture_output=True, text=True, check=False
+            [*GIT, *args], cwd=cwd, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True, check=False
         )
     except OSError:
         return None

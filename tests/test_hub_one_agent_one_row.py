@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import subprocess
@@ -14,7 +16,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso
-from kvb_orchestrator import hub, names
+from kvb_orchestrator import hub, names, skill_scripts
 from kvb_orchestrator.graph import Scene, graph
 from kvb_orchestrator.names import PSEUDO, Directory
 from kvb_orchestrator.register import (
@@ -224,6 +226,25 @@ class TestHubRename(HubCase):
         self.assertEqual([(node["id"], node["label"]) for node in sessions], [("s1", "Walle Integrator")])
         self.assertEqual(snapshot["agent_order"], ["Walle Integrator"])
         self.assertEqual([row["worker"] for row in snapshot["tasks"] if row["task"] == "work/w"], ["Walle Integrator"])
+
+    def test_the_hubs_pass_writes_the_session_beside_every_name_it_can_and_lists_the_rest_unchanged(self):
+        now = time.time()
+        claim = {"office": "work/w", "session": "s1", "runtime": "claude", "name": "WALL-E", "since": iso(now - 200), "beat": now, "work": "x"}
+        register = {
+            "work/w": {"worker": "WALL-E", "status": "running", "roles": {"WALL-E": "RA", "Ghost": "C"}},
+            "work/g": {"worker": "Ghost", "status": "running", "roles": {"Ghost": "RA"}},
+        }
+        self.write_council({"work/w/claim.json": claim, "rasci.json": register, AGENT_ORDER: {"agents": ["WALL-E", "Nobody"]}})
+        self.snapshot()
+        with tempfile.TemporaryDirectory() as home, contextlib.redirect_stderr(io.StringIO()) as told:
+            self.scripts.run = skill_scripts.Scripts(skills=REPO_ROOT / "skills", council=self.council, home=Path(home)).run
+            self.httpd.hub.pin_names(now)
+            self.httpd.hub.pin_names(now)
+        stored = json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
+        self.assertEqual(stored, {**register, "work/w": {**register["work/w"], "sessions": {"WALL-E": "s1"}}})
+        order = json.loads((self.council / AGENT_ORDER).read_text(encoding="utf-8"))
+        self.assertEqual((order["agents"], order["sessions"]), (["WALL-E", "Nobody"], {"WALL-E": "s1"}))
+        self.assertEqual(told.getvalue().splitlines(), ["names without a session, left unchanged: Ghost, Nobody"])
 
 
 if __name__ == "__main__":

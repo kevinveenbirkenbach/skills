@@ -57,6 +57,7 @@
     const head = h("article", {class: "card"},
       h("div", {class: "card-head"}, h("div", {}, h("p", {class: "muted"}, "submitted ", when(review.created_ts))), h("div", {class: "who"}, status(review.status || "pending"))),
       meta([["Repo", signed.worktree], ["Branch", signed.branch], ["Tree", (signed.tree || "").slice(0, 12), signed.tree]]),
+      item ? handedOver(item) : null,
       notes,
       agentPage,
       h("div", {class: "actions"},

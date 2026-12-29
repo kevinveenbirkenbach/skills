@@ -14,6 +14,7 @@ import re._constants
 import re._parser
 import unicodedata
 from pathlib import Path
+from typing import NamedTuple
 
 import hub_limits
 import rule_scopes
@@ -147,9 +148,10 @@ SURROGATE = re.compile(r"[\ud800-\udfff]")
 PRESENTATION = (chr(0xFE0E), chr(0xFE0F))
 FREE_TEXT = ("command", "text", "reason", "question", "description", "preview", "body", "intent")
 GITHUB_KIND = "github"
-GITHUB_KEYS = ("kind", "action", "repo", "number", "target", "head", "body", "comments", "labels")
+GITHUB_KEYS = ("kind", "action", "repo", "number", "target", "head", "base", "body", "comments", "labels")
 GITHUB_ACTIONS = {"approve": ("pr",), "request_changes": ("pr",), "merge": ("pr",), "comment": ("pr", "issue"), "close": ("pr", "issue"), "reopen": ("pr", "issue"), "label_add": ("pr", "issue"), "label_remove": ("pr", "issue")}
 GITHUB_HEADED = ("approve", "request_changes", "merge")
+GITHUB_BASE = re.compile(r"(?![-/])[^\x00-\x20\x7f~^:?*\[\\]{1,244}")
 GITHUB_REVIEWS = ("approve", "request_changes")
 GITHUB_BODIED = ("request_changes", "comment")
 GITHUB_LABELLING = ("label_add", "label_remove")
@@ -860,22 +862,36 @@ def schedule_argv(argv: object) -> list[str]:
     raise Refused("the argv is no schedules.py timer <unit> change or cron <file> <id> change of a foreign row")
 
 
-def github_item(action: str, repo: str, number: int, target: str, head: str, body: str, comments: list[dict], labels: list[str]) -> dict:
+class GithubItem(NamedTuple):
     """Args:
         action: one of GITHUB_ACTIONS.
         repo: owner/name of the repository.
         number: the PR or issue number.
         target: pr or issue.
         head: the PR head commit the card showed for GITHUB_HEADED, else "".
+        base: the branch the card showed it goes into, likewise.
         body: the review, comment or reply text, "" where the action takes none.
         comments: the review comments {path, line, body} of GITHUB_REVIEWS,
             line 0 for a comment on the whole file; [] for every other action.
         labels: the labels of GITHUB_LABELLING, [] for every other action.
+    """
 
-    Returns:
+    action: str
+    repo: str
+    number: int
+    target: str
+    head: str
+    base: str
+    body: str
+    comments: list[dict]
+    labels: list[str]
+
+
+def github_item(item: GithubItem) -> dict:
+    """Returns:
         The item the operator's passkey signs for one GitHub write.
     """
-    return {"kind": GITHUB_KIND, "action": action, "repo": repo, "number": number, "target": target, "head": head, "body": body, "comments": comments, "labels": labels}
+    return {"kind": GITHUB_KIND, **item._asdict()}
 
 
 def github_comment_problem(comment: object) -> str | None:
@@ -892,7 +908,7 @@ def github_comment_problem(comment: object) -> str | None:
 
 
 def github_shape_problem(item: dict) -> str | None:
-    action, target, number, head = item["action"], item["target"], item["number"], item["head"]
+    action, target, number, head, base = item["action"], item["target"], item["number"], item["head"], item["base"]
     if not isinstance(action, str) or action not in GITHUB_ACTIONS or target not in GITHUB_ACTIONS[action]:
         return f"action must be one of {', '.join(GITHUB_ACTIONS)}, and approve, request_changes and merge take a pr"
     if not isinstance(item["repo"], str) or not GITHUB_REPO.fullmatch(item["repo"]):
@@ -902,6 +918,8 @@ def github_shape_problem(item: dict) -> str | None:
     headed = action in GITHUB_HEADED
     if not isinstance(head, str) or (headed and not GITHUB_HEAD.fullmatch(head)) or (not headed and head):
         return "head must be the 40-hex PR head the card showed for approve, request_changes and merge, else empty"
+    if not isinstance(base, str) or (headed and not GITHUB_BASE.fullmatch(base)) or (not headed and base):
+        return "base must be the branch the card showed for approve, request_changes and merge, else empty"
     return None
 
 

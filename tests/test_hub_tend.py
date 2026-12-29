@@ -81,6 +81,16 @@ class TestTendPass(unittest.TestCase):
     def row(self) -> dict:
         return json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))["tend/o/r"]
 
+    def test_a_pass_writes_through_no_link_an_agent_left(self):
+        self.tend("add", "o/r", "--owner", "Skills")
+        mine = self.council.parent / "mine"
+        mine.write_text("mine", encoding="utf-8")
+        for name in ("registry", "etags", "sent"):
+            (self.council / "tend" / f"{name}.tmp").symlink_to(mine)
+        self.tend("poll")
+        self.assertEqual(mine.read_text(encoding="utf-8"), "mine")
+        self.assertEqual(len(self.calls()), 1)
+
     def test_a_pass_against_a_fake_github_calls_the_owner_and_an_unacked_call_marks_the_card(self):
         self.tend("add", "o/r", "--owner", "Skills")
         self.tend("poll")

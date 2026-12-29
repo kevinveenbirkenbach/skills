@@ -23,6 +23,10 @@ COMMAND = "python3 approval.py commit --port 8737 --review {review} --gate pass"
 SHIPPED = [{"path": "x.py", "status": "M", "mode": "100644", "additions": 1, "deletions": 0, "patch": "@@ -1 +1,2 @@\n x = 1\n+y = 2\n", "note": ""}]
 PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   await screenShown(8000);
+  const shown = (await until(card, 8000)) ? [...card().querySelectorAll(".match-payload .command, .match-payload .option-bound")].map(text) : [];
+  if (@LOOK@ === "only") {
+    return {shown, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  }
   if (!(await until(card, 8000)) || !(await decideAll())) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
@@ -33,7 +37,7 @@ PROBE = """(async () => {@HELPERS@@CARD@@STEPS@
   await rest();
   const handed = stamp();
   const fits = Boolean(handed) && handed.getBoundingClientRect().width <= handed.closest(".match-card").getBoundingClientRect().width;
-  return {stamp: handed ? [handed.dataset.stamp, text(handed)] : null, fits, wide: document.documentElement.scrollWidth > innerWidth + 1};
+  return {shown, stamp: handed ? [handed.dataset.stamp, text(handed)] : null, fits, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 
 
@@ -59,12 +63,27 @@ class TestRowHandover(HubCase):
                 result = self.tool("review_request", arguments)
                 self.assertFalse(result["isError"], result)
                 step = {"width": width, "height": height, "url": f"{self.base}?{width}-handover#tasks/match",
-                        "probe": deck.probe(PROBE, review=result["structuredContent"]["id"]), "shot": str(OUT / f"chromium-{width}-handover.png")}
+                        "probe": deck.probe(PROBE.replace("@LOOK@", '"all"'), review=result["structuredContent"]["id"]), "shot": str(OUT / f"chromium-{width}-handover.png")}
                 with mock.patch.object(batches, "UNDO", 0.3):
                     found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]
                 self.assertNotIn("error", found, found)
                 self.assertEqual(found["stamp"], ["handed", "APPROVED"], found)
+                self.assertEqual([COMMAND.replace("{review}", result["structuredContent"]["id"]) in words for words in found["shown"]], [True], found)
                 self.assertTrue(found["fits"], found)
+                self.assertFalse(found["wide"], found)
+
+
+    def test_chromium_a_yes_no_question_names_the_command_each_answer_runs(self):
+        row = {"slug": "bound", "command": "make bound-by-no", "dir": str(self.pages), "reason": "runs after the answer"}
+        options = [{"label": "Yes", "description": "go on"}, {"label": "No", "description": "stop", "row": row}]
+        result = self.tool("decision_request", {"question": "Go on?", "options": options, "agent": "Skills", "recommended": "No"})
+        self.assertFalse(result["isError"], result)
+        for width, height in ((1366, 768), (390, 844)):
+            with self.subTest(width=width):
+                step = {"width": width, "height": height, "url": f"{self.base}?{width}-bound#tasks/match",
+                        "probe": deck.probe(PROBE.replace("@LOOK@", '"only"'), review=""), "shot": str(OUT / f"chromium-{width}-bound.png")}
+                found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]
+                self.assertEqual(["make bound-by-no" in words for words in found["shown"]], [True], found)
                 self.assertFalse(found["wide"], found)
 
 

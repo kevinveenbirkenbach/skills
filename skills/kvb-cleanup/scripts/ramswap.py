@@ -42,6 +42,7 @@ from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"))
 import councilroot
+import nofollow
 
 DAYS = 2
 LEAST = 1 << 20
@@ -295,12 +296,20 @@ def holders(groups: Path) -> list[str]:
     return [f"{name} {swap / (1 << 30):.1f} GB" for name, swap in found.most_common(HOLDERS) if swap >= LEAST]
 
 
-def gone(path: Path) -> bool:
+def gone(tmp: Path, path: Path) -> bool:
+    """Returns:
+        Whether path below tmp was deleted; a folder on the way that is a
+        link by now stops it.
+    """
     try:
-        if path.is_dir() and not path.is_symlink():
-            shutil.rmtree(path)
-        else:
-            path.unlink()
+        folder = nofollow.directory(tmp, path.relative_to(tmp).parts[:-1], False)
+        try:
+            if stat.S_ISDIR(os.lstat(path.name, dir_fd=folder).st_mode):
+                shutil.rmtree(path.name, dir_fd=folder)
+            else:
+                os.unlink(path.name, dir_fd=folder)
+        finally:
+            os.close(folder)
     except OSError as error:
         print(f"failed {path}: {error.strerror}", file=sys.stderr)
         return False
@@ -335,7 +344,7 @@ def expire(here: Host, now: float) -> int:
         why = stays(listed, known, now)
         if why:
             print(f"kept    {listed.size >> 20:6} MiB  {listed.path}: {why}")
-        elif gone(listed.path):
+        elif gone(here.tmp, listed.path):
             freed, went = freed + listed.size, went + 1
             print(f"deleted {listed.size >> 20:6} MiB  {listed.path}")
         else:

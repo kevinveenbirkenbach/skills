@@ -44,8 +44,9 @@ ASSIGNED = "sets a variable before the command"
 COMPOUND = "starts a compound command"
 EVALUATED = "runs text as code"
 MOVED = "changes what the later commands of the chain run in"
-SHELL_MARKS = ("$", "`", "<", ">", "\n", "\r", ";", "&", "|")
+SHELL_MARKS = frozenset("$`<>\n\r;&|")
 VERBS = ("commit", "commit-tree", "merge")
+SURE = frozenset({"env", "git", "/usr/bin/env", "/usr/bin/git"})
 COMMIT_LONGS = {
     "quiet", "verbose", "file", "author", "date", "message", "reedit-message", "reuse-message", "fixup", "squash", "reset-author", "trailer", "signoff",
     "template", "edit", "cleanup", "status", "gpg-sign", "all", "include", "interactive", "patch", "unified", "inter-hunk-context", "only", "no-verify",
@@ -392,9 +393,9 @@ def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
         For a command that is one git VERBS call, optionally behind what
         staged_diff.commit_of() passes, the directory it runs in and its
         words from the verb on; None for any other command, for one with any
-        of SHELL_MARKS and for a merge or commit-tree not behind PLAIN_VARS only.
+        of SHELL_MARKS, for a merge or commit-tree not behind PLAIN_VARS only or not of SURE programs.
     """
-    if any(mark in command for mark in SHELL_MARKS):
+    if not SHELL_MARKS.isdisjoint(command):
         return None
     try:
         every = shlex.split(command)
@@ -405,7 +406,7 @@ def git_words(command: str, cwd: str) -> tuple[Path, list[str]] | None:
         return None
     names = {found.group(1) for word in every[: len(every) - len(words)] if (found := ASSIGNMENT.match(word))}
     place, rest = past_git_options(place, words[1:])
-    return (place, rest) if rest and (rest[0] == "commit" or names <= PLAIN_VARS) else None
+    return (place, rest) if rest and (rest[0] == "commit" or (names <= PLAIN_VARS and {*past_assignments(every)[:1], words[0]} <= SURE)) else None
 
 
 def launched(place: Path, words: list[str]) -> tuple[Path, list[str]]:
@@ -490,9 +491,7 @@ def option(word: str) -> tuple[bool, bool] | None:
 
 
 def long_option(name: str) -> str | None:
-    if name in COMMIT_LONGS:
-        return name
-    found = [known for known in COMMIT_LONGS if known.startswith(name)]
+    found = [name] if name in COMMIT_LONGS else [known for known in COMMIT_LONGS if known.startswith(name)]
     return found[0] if len(found) == 1 else None
 
 

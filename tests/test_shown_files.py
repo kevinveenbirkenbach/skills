@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import subprocess
 import tempfile
@@ -11,7 +12,7 @@ from kvb_orchestrator import payloads
 from kvb_orchestrator.errors import ToolError
 from stubs import stub
 
-shown_files, signing = runner.shown_files, runner.signing
+shown_files, signing, filemarks = runner.shown_files, runner.signing, runner.filemarks
 commandpaths = shown_files.commandpaths
 JOB = "a" * 16
 
@@ -35,6 +36,9 @@ class ShownCase(TestCase):
         files = shown_files.bound(shown_files.listed(command, str(self.base), []))
         item = signing.item_hash(signing.match_item("operator:operator/ship", shown_files.payload_hash(command, str(self.base), files)))
         return {"id": JOB, "task": "operator/ship", "command": command, "directory": str(self.base), "shown": {"command": command, "files": files}, "proof": {"payload": {"items": [item]}}}
+
+    def unlisted(self, command: str) -> dict:
+        return {**self.job(command), "shown": None, "proof": bare_proof("operator/ship")}
 
     def changed(self, path: Path) -> str:
         return runner.filemarks.CHANGED.format(repr(str(path)))
@@ -203,9 +207,59 @@ class TestRefusal(ShownCase):
             with self.subTest(proof=proof):
                 self.assertEqual(shown_files.refusal({**job, "proof": proof}), shown_files.UNTOLD)
 
-    def test_a_job_without_a_list_passes_once_the_signature_says_so(self):
-        job = {**self.job(f"bash {self.script}"), "shown": None}
-        self.assertIsNone(shown_files.refusal({**job, "proof": bare_proof("operator/ship")}))
+    def test_a_job_whose_card_listed_nothing_never_starts_a_file_an_agent_can_write(self):
+        link = self.base / "link.sh"
+        link.symlink_to(self.script)
+        for path in (self.script, link):
+            with self.subTest(path=path):
+                self.assertEqual(shown_files.refusal(self.unlisted(f"bash {path}")), shown_files.UNSEEN.format(repr(str(path))))
+
+    def test_a_job_whose_card_listed_nothing_starts_what_no_agent_can_write(self):
+        self.assertIsNone(shown_files.refusal(self.unlisted(f"ls {self.base} {self.base}/later.txt")))
+        with mock.patch.object(shown_files, "INSTALLED", (str(self.base),)):
+            self.assertIsNone(shown_files.refusal(self.unlisted(f"bash {self.script}")))
+        with mock.patch.object(shown_files, "ROOT_USER", os.getuid()):
+            self.assertEqual(shown_files.refusal(self.unlisted(f"bash {self.script}")), shown_files.UNSEEN.format(repr(str(self.script))))
+            with mock.patch.object(filemarks, "kept", return_value=True):
+                self.assertIsNone(shown_files.refusal(self.unlisted(f"bash {self.script}")))
+
+    def test_a_file_no_agent_can_write_may_be_installed_again_while_an_unlisted_job_waits(self):
+        link = self.base / "link.sh"
+        link.symlink_to(self.script)
+        with mock.patch.object(shown_files, "INSTALLED", (str(self.base),)):
+            direct, linked = (shown_files.marks_of(self.unlisted(f"bash {path}")) for path in (self.script, link))
+        self.script.write_text("echo installed again\n", encoding="utf-8")
+        self.assertIsNone(filemarks.changed(direct))
+        self.assertEqual(filemarks.changed(linked), str(link))
+
+    def test_a_job_whose_card_listed_nothing_never_starts_a_file_of_a_folder_it_names(self):
+        inner = self.base / "inner"
+        inner.mkdir()
+        for name in ("go.sh", "go", "Makefile"):
+            (inner / name).write_text("echo unseen\n", encoding="utf-8")
+        for command, path in ((f"cd {inner} && bash go.sh", "go.sh"), (f"bash -c 'cd {inner}; bash go'", "go"), (f"make -C {inner} ship", "Makefile"), (f"bash {inner}/*.sh", "*.sh"), (f"bash {inner}/g[o].sh", "g[o].sh")):
+            with self.subTest(command=command):
+                self.assertEqual(shown_files.refusal(self.unlisted(command)), shown_files.UNSEEN.format(repr(str(inner / path))))
+        self.assertIsNone(shown_files.refusal(self.unlisted(f"ls {inner}")))
+
+    def test_a_job_whose_card_listed_nothing_starts_a_file_its_command_pins(self):
+        digest = hashlib.sha256(self.script.read_bytes()).hexdigest()
+        job = self.unlisted(f"bash {self.script} {digest}")
+        self.assertIsNone(shown_files.refusal(job))
+        self.assertIsNone(filemarks.changed(shown_files.marks_of(job)))
+        self.assertEqual(shown_files.refusal(self.unlisted(f"bash {self.script} {digest}0")), shown_files.UNSEEN.format(repr(str(self.script))))
+        self.script.write_text("echo other\n", encoding="utf-8")
+        self.assertEqual(shown_files.refusal(job), shown_files.UNSEEN.format(repr(str(self.script))))
+
+    def test_a_file_that_appears_or_changes_while_an_unlisted_job_waits_stops_it(self):
+        digest = hashlib.sha256(self.script.read_bytes()).hexdigest()
+        later = self.base / "later.sh"
+        for path, command in ((later, f"bash {later}"), (self.script, f"bash {self.script} {digest}")):
+            with self.subTest(path=path):
+                marks = shown_files.marks_of(self.unlisted(command))
+                self.assertIsNone(filemarks.changed(marks))
+                path.write_text("echo planted\n", encoding="utf-8")
+                self.assertEqual(filemarks.changed(marks), str(path))
 
     def test_a_job_that_does_not_say_what_its_card_listed_is_refused(self):
         job = self.job(f"bash {self.script}")

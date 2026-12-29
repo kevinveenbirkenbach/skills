@@ -37,6 +37,20 @@ class TestHubGraph(HubCase):
         self.assertLess(math.dist(spot(shared, "Alpha"), spot(shared, "Gamma")), math.dist(spot(shared, "Alpha"), spot(shared, "Beta")))
         self.assertIn("layout", self.snapshot()["graph"])
 
+    def test_the_circle_goes_from_the_most_active_agent_along_the_strongest_bonds(self):
+        activity = {"Alpha": 1.0, "beta": 5.0, "Gamma": 2.0, "Delta": 2.0, "Echo": 3.0}
+        weights = {("Alpha", "beta"): 1.0, ("Gamma", "beta"): 1.0, ("Alpha", "Gamma"): 0.5, ("Delta", "Gamma"): 0.0}
+        self.assertEqual(orbits.chain(list(activity), weights, activity), ["beta", "Gamma", "Alpha", "Echo", "Delta"])
+        self.assertEqual(orbits.chain([], {}, {}), [])
+
+    def test_a_row_to_thousands_of_names_does_not_hold_the_hub(self):
+        names = [f"n{number}" for number in range(20000)]
+        nodes = [{"id": name, "kind": "session", "parent": None} for name in names]
+        begin = time.process_time()
+        layout = orbits.affinity(nodes, orbits.Contacts([{"ts": 1.0, "source": names[0], "targets": names[1:]}], {}, []), 1.0, str)
+        self.assertEqual(len(layout["order"]), len(names))
+        self.assertLess(time.process_time() - begin, 5)
+
     def test_the_track_samples_the_affinity_over_the_window_on_request(self):
         now = time.time()
         news = [{"ts": now - 3000 + n * 60, "from": "Beta" if n % 2 else "Alpha", "to": ["Alpha" if n % 2 else "Beta"], "text": "x"} for n in range(30)]

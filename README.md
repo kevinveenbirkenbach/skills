@@ -478,7 +478,7 @@ These `git` skills are thin wrappers: the [pkgmgr](https://github.com/kevinveenb
 
 ## Requirements 📦
 
-- Node.js (provides `npx skills`).
+- Node.js 22.20 or later with `npm`, which fetches the `skills` program `tools/package-lock.json` pins.
 - `jq` (only required for `make update`).
 - Python `jinja2` for `make test` (pinned in `orchestrator/requirements.txt`).
 - Docker with the compose plugin (optional, runs the Orchestrator).

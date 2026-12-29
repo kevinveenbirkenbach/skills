@@ -3,11 +3,12 @@ const Answers = (() => {
 
   /**
    * @param item - an inbox item or Match card with kind, and for a choice its options and multi.
-   * @returns {Object|null} {yes, no}: the labels of a single choice whose only options are Yes and No, else null.
+   * @returns {Object|null} {yes, no}: the labels of a single choice whose only options are Yes and No and hand no
+   * command over, else null: a command an answer runs has to stand in the list of options.
    */
   function pair(item) {
     const options = item.options || [];
-    if (item.multi || options.length !== 2) {
+    if (item.multi || options.length !== 2 || options.some((option) => option.handover)) {
       return null;
     }
     const yes = options.find((option) => plain(option) === "yes");

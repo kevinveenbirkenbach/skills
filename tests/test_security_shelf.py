@@ -52,6 +52,30 @@ class TestShelf(unittest.TestCase):
         self.assertEqual((partial["files"], partial["critical"], partial["high"]), (3, 1, 2))
         self.assertEqual(partial, self.whole())
 
+    def test_kept_answers_like_a_scan_once_every_file_is_kept_and_never_starts_medusa(self):
+        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        self.write("tool.js", "b\n")
+        scanned = self.scan(env=self.env)
+        self.seen()
+        kept = self.scan("--kept", env=self.env)
+        self.assertEqual((kept.returncode, kept.stdout, self.seen()), (3, scanned.stdout, []), kept.stderr)
+        store = self.base / "council" / "review.sqlite3"
+        lacking = {
+            "one file changed": lambda: self.write("tool.js", "c\n"),
+            "run out": lambda: self.stored("UPDATE records SET at = 0 WHERE section = 'scans'"),
+            "a broken store": lambda: store.write_bytes(b"no database" * 500),
+            "no store": store.unlink,
+        }
+        for name, lose in lacking.items():
+            with self.subTest(name):
+                lose()
+                answer = self.scan("--kept", env=self.env)
+                self.assertEqual((answer.returncode, answer.stdout, self.seen()), (5, "", []), answer.stderr)
+                self.assertIn("without kept findings", answer.stderr)
+                if name != "a broken store":
+                    self.scan(env=self.env)
+                    self.seen()
+
     def test_a_change_without_a_file_medusa_reads_says_so_and_one_it_cuts_short_does_not(self):
         self.write("tpl.conf.j2", "token\n")
         self.assertIs(self.answered()["nothing"], True)

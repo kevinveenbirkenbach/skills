@@ -24,6 +24,7 @@ WAITING = "b" * 16
 QUEUED = "c" * 16
 GRANTED = "d" * 16
 SLOT = "e" * 16
+BARE = {"command": "true", "directory": "/"}
 
 
 class DrainCase(unittest.TestCase):
@@ -182,10 +183,10 @@ class TestGate(DrainCase):
     def test_a_held_row_carries_the_gate_and_its_stamp_says_it_waits(self):
         host = runner.Host("/bin/sh", operator=None, council=None, markers=self.markers, queue=Path("/skills/queue.py"), drain=self.approvals)
         prepared = runner.desktop.Prepared("true", {"PATH": "/usr/bin"})
-        _, env = runner.held({"id": QUEUED, "task": "operator/c", "queue_kind": "operator"}, host, prepared)
+        _, env = runner.held({"id": QUEUED, "task": "operator/c", "queue_kind": "operator", **BARE}, host, prepared)
         self.assertEqual((env[drain.FLAG_ENV], env[drain.STAMP_ENV]), (str(self.approvals / drain.FLAG), str(drain.stamp_of(self.approvals, QUEUED))))
         self.assertEqual(json.loads(drain.stamp_of(self.approvals, QUEUED).read_text(encoding="utf-8")), {"pid": None})
-        _, bare = runner.held({"id": WAITING, "task": "operator/b", "queue_kind": "operator"}, host._replace(drain=None), prepared)
+        _, bare = runner.held({"id": WAITING, "task": "operator/b", "queue_kind": "operator", **BARE}, host._replace(drain=None), prepared)
         self.assertNotIn(drain.FLAG_ENV, bare)
         self.assertFalse(drain.stamp_of(self.approvals, WAITING).exists())
 
@@ -225,6 +226,7 @@ class TestServe(DrainCase):
         self.shell = stub(LOGIN_SHELL_STUB, self.base / "login-shell")
         self.enterContext(mock.patch.dict(os.environ, {"SHELL": str(self.shell)}))
         self.enterContext(mock.patch.object(runner, "refusal", return_value=None))
+        self.enterContext(mock.patch.object(runner.shown_files, "settled", side_effect=lambda path, _: runner.filemarks.mark_of(path, False)))
 
     def hub(self, jobs: list[dict]) -> FakeHub:
         hub = FakeHub(jobs, 200)

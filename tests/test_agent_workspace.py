@@ -45,6 +45,16 @@ class TestWorkspace(unittest.TestCase):
         done = self.run_script("locate", "--folder", str(self.old), "--root", str(self.home / "Workspaces"))
         self.assertEqual((done.returncode, done.stdout.split()), (0, [str(self.workspace)]))
 
+    def test_a_link_the_home_and_what_holds_it_are_no_folder_to_grant(self):
+        link, before = self.repos / "harmless", self.settings.read_text(encoding="utf-8")
+        link.symlink_to(self.cloud)
+        for given, named in ((link, str(self.cloud)), (Path.home().resolve(), "home"), (Path("/"), "home")):
+            with self.subTest(given=given):
+                done = self.run_script("add", str(given), "--workspace", str(self.workspace), "--settings", str(self.settings))
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(named, done.stderr)
+        self.assertEqual(self.settings.read_text(encoding="utf-8"), before)
+
     def test_negative_control_a_folder_outside_the_workspace_is_not_located(self):
         done = self.run_script("locate", "--folder", str(self.new), "--root", str(self.home / "Workspaces"))
         self.assertEqual((done.returncode, done.stdout), (0, ""))

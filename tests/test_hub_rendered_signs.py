@@ -70,6 +70,17 @@ const bound = async (diff) => digest(canonical(SignItems.boundReview(diff, "cd".
     runnable: await missingCase({path: "logo.png", status: "B", mode: "100755", additions: 0, deletions: 0, patch: "", note: "binary, 30 bytes, sha256 19ed57bd9488"}),
     modeOnly: await missingCase({path: "run.sh", status: "M", mode: "100755 => 100644", additions: 0, deletions: 0, patch: "", note: ""}),
   };
+  const secretRow = [{path: "run.py", status: "M", note: "masked", patch: "@@ -1 +1 @@\\n+▒▒▒▒"}];
+  const commitAsk = {kind: "ask", id: "a9", title: "Bash: git commit", tool: "Bash", command: "git commit -m x", cwd: "/w", session: "s1", directory: "/w", agent: "Skills", raw: false, branch: "main", parent: "", message: "", sealed_sha256: "cd".repeat(32), files_sha256: "", rules_sha256: ""};
+  commitAsk.diff_sha256 = await digest(canonical(SignItems.boundAsk(secretRow, commitAsk.sealed_sha256, "", "", "", "main")));
+  diffView.cache.set("ask:a9", secretRow);
+  state.inbox = [commitAsk];
+  const askGrant = async () => outcome(await inbox.inboxSigned([{kind: "ask", id: "a9", verb: "approve", label: "", sha256: ""}], inbox.viewOf([commitAsk])));
+  swap.commitAsk = [await askGrant()];
+  diffView.opened.add("ask:a9\\nrun.py");
+  swap.commitAsk.push(await askGrant());
+  diffView.revealed.set("ask:a9", new Map([["run.py", "clear"]]));
+  swap.commitAsk.push(await askGrant());
   settings.diffs = {never: ["*.GLB", "assets/?.bin"]};
   const unshown = shown.unshownOf([...benign,
     {path: "models/Ship.glb", status: "B", mode: "100644", additions: 0, deletions: 0, patch: "", note: "binary added, 9 bytes, sha256 " + "a".repeat(64)},
@@ -248,6 +259,9 @@ class TestRenderedSigns(unittest.TestCase):
 
     def test_a_review_grant_signs_whatever_files_ship_no_patch_since_the_tree_binds_them(self):
         self.assertEqual(self.data["swap"]["missing"], dict.fromkeys(("overLimit", "unnoted", "binary", "script", "runnable", "modeOnly"), "signed"))
+
+    def test_a_commit_ask_waits_for_every_file_opened_and_masked_code_revealed(self):
+        self.assertEqual(self.data["swap"]["commitAsk"], ["unopened", "unrevealed", "signed"])
 
     def test_the_card_names_every_file_without_a_patch_and_why_the_never_diff_list_matching_whole_paths(self):
         unshown = self.data["swap"]["unshown"]

@@ -376,13 +376,15 @@
     const files = card.files;
     const list = files.length ? h("ol", {class: "match-files", "aria-label": `Files: ${files.length}`}, files.map((file, index) => fileBlock(card, file, index)))
       : h("p", {class: "muted"}, card.kind === "pr" ? "GitHub listed no changed file." : "An issue has no files.");
+    const unlisted = card.kind === "pr" && files.length && card.changed > files.length
+      ? h("p", {class: "match-unlisted", role: "note"}, `This card lists ${files.length} files, the pull request changes ${Number.isFinite(card.changed) ? card.changed : "more"}. Read the rest on GitHub; a merge never joins the approval here.`) : null;
     const where = card.branch ? `${card.repo} · ${card.branch} → ${card.base}` : card.repo;
     const head = h("header", {class: "match-head"}, matchTools(null),
       h("div", {class: "match-who"}, h("span", {class: "agent-link"}, face(card.agent || "-", true), h("span", {class: "match-name"}, revealed(githubAuthor(card.agent)))), h("span", {class: "match-age"}, ageWords(card.born))),
       h("div", {class: "states"}, githubPills(card)),
       h("p", {class: "match-place gh-where"}, h("code", {}, revealed(card.task)), h("span", {class: "muted"}, revealed(where))),
       h("h2", {class: "match-title", "data-full": revealed(card.title)}, revealed(card.title)));
-    const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), list);
+    const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), unlisted, list);
     strayNotes(card, body);
     const article = h("article", {class: "card match-card front gh-card", "data-card": card.id, "data-kind": card.kind, "data-github": card.task, "data-merges": String(GitHubActions.acceptItems(card, githubWalked(card), [], githubFlags(card)).items.length > 1), "data-stale": "false", "aria-label": `GitHub ${card.kind} card ${card.task}`}, head, body);
     paint(article, card.id);

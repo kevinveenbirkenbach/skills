@@ -166,7 +166,7 @@ class TestAnswer(unittest.TestCase):
         left, clock = [], [0.0]
 
         def scan(*given: object) -> tuple[int, list, list]:
-            left.append(given[-1])
+            left.append(given[-1].deadline)
             clock[0] += answer.DEADLINE / 2 + 1
             raise (security.Incomplete("ran too long"), OSError("no room"), security.Uncovered("never read"))[len(left) - 1]
 

@@ -205,7 +205,7 @@ CASES = [
     ("schedule", [["timer", "x.timer", "--off"]], signing.schedule_item(["timer", "x.timer", "--off"])),
     ("prune", [["announce", "x"], None], pruning.prune_item(["announce", "x"], None)),
     ("prune", [["prune", "x"], 1900000000], pruning.prune_item(["prune", "x"], 1900000000)),
-    ("github", [{"kind": "github", "action": "comment", "repo": "o/r", "number": 7, "target": "pr", "head": "", "body": "ok", "comments": [], "labels": []}], signing.github_item("comment", "o/r", 7, "pr", "", "ok", [], [])),
+    ("github", [{"kind": "github", "action": "comment", "repo": "o/r", "number": 7, "target": "pr", "head": "", "base": "", "body": "ok", "comments": [], "labels": []}], signing.github_item(signing.GithubItem("comment", "o/r", 7, "pr", "", "", "ok", [], []))),
     ("cloud", ["say", [{"key": "o/r#7", "repo": "o/r", "number": 7, "topic": "walle-tv", "silent": False}], "Take 443 \u00e9\n", "ab" * 8], signing.cloud_item("say", [{"repo": "o/r", "number": 7, "topic": "walle-tv"}], "Take 443 \u00e9\n", "ab" * 8)),
     ("settings", ["/h/.claude/settings.json", "ab" * 32, [{"list": "permissions.allow", "op": "add", "entry": "Bash(x)"}]], signing.settings_item("/h/.claude/settings.json", "ab" * 32, [{"list": "permissions.allow", "op": "add", "entry": "Bash(x)"}])),
     ("limits", [{"cpu": {"upper": 90}}], signing.limits_item({"cpu": {"upper": 90}})),

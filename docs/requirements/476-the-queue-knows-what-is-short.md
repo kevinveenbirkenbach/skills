@@ -40,20 +40,21 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] On a disk above its limit a row with a stated need of 0 starts, one with a stated need of 5 GB waits.
+- [x] On a disk above its limit a row with a stated need of 0 starts, one with a stated need of 5 GB waits.
 - [x] On the same disk a row without a stated need waits as today.
-- [ ] A row with a need of 0 still waits for memory and for the processor.
-- [ ] The card of a row shows a stated need, and none when nothing was stated.
-- [x] Until the card shows it, a stated need only raises what the queue books, so nobody passes the rule unseen.
-- [x] `operator.py add` refuses a negative need and one that is no number.
+- [x] A row with a need of 0 still waits for memory and for the processor.
+- [x] The card of a row shows a stated need, and none when nothing was stated.
+- [x] The approval signs the need the card showed; a row whose need changed after it does not start.
+- [x] `operator.py add` refuses a negative need and one that is no whole number.
 - [x] While a job waits for the processor, the page of the queue shows the same five names and shares as the panel Machine.
 - [x] Nothing on the page ends a program.
 
 ### Tests
 
 - Unit:
-  - [x] a stated need of 0, of 5, none, a wrong one: `tests/kvb_org_queue/test_stated_need.py`, `tests/test_operator_kind.py`; the five names and the need on the queue page: `tests/test_hub_queue_waits.py`.
+  - [x] a stated need of 0, of 5, none, a wrong one, and a need changed after the approval: `tests/test_hub_stated_need.py`, `tests/test_operator_kind.py`; the five names and the need on the queue page: `tests/test_hub_queue_waits.py`.
 - Integration:
-  - [x] a queue on a full disk where all three rows wait: `tests/kvb_org_queue/test_stated_need.py`.
+  - [x] a queue on a full disk with the three rows: `tests/kvb_org_queue/test_stated_need.py`.
 - E2E:
   - [ ] the five names beside a waiting job, on a wide and a narrow screen.
+  - [x] the stated need on the card, on a wide and a narrow screen: `tests/e2e/test_row_need_waits_e2e.py`.

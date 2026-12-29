@@ -162,7 +162,8 @@ class TestInstall(Settings):
             (self.repo / part).write_bytes((REPO_ROOT / part).read_bytes())
         stub("exit/0.sh", self.repo / "scripts" / "tokeneconomizer.sh")
         stubs = self.base / "bin"
-        for name, fixture in (("npx", "install/council/npx.py"), ("cp", "install/council/cp.py"), ("systemctl", "exit/1.sh")):
+        stub("install/council/npx.py", self.repo / "tools" / "skills-cli.sh")
+        for name, fixture in (("medusa", "exit/0.sh"), ("cp", "install/council/cp.py"), ("systemctl", "exit/1.sh")):
             stub(fixture, stubs / name)
         tools = self.base / "tools"
         tools.mkdir()

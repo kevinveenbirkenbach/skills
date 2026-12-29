@@ -255,10 +255,10 @@ const HarbourSteer = (() => {
   /**
    * @param {Object} row a request the page lists.
    * @param {Object} added the new pier route's answer: {task, sha256, directory} of the row the hub added.
-   * @returns {boolean} whether row is that operator row still holding the command and directory the hub added, the
-   * only row the new pier's one gesture may approve.
+   * @returns {boolean} whether row is that operator row still holding the command and directory the hub added
+   * and stating no disk need, the only row the new pier's one gesture may approve.
    */
-  const approvable = (row, added) => Boolean(row && added) && row.kind === "operator" && row.id === added.task && row.sha256 === added.sha256 && row.directory === added.directory;
+  const approvable = (row, added) => Boolean(row && added) && row.kind === "operator" && row.id === added.task && row.sha256 === added.sha256 && row.directory === added.directory && (row.need_gb ?? null) === null;
 
   return {STEP, LEVER_LEAN, cardOf, movable, draggable, lever, leverTilt, drop, steps, shift, upgrades, items, build, stored, quay, prefix, approvable};
 })();

@@ -17,8 +17,8 @@ Attributes:
     NAME: the store <council root>/review.sqlite3, one table `records` of
         (section, key, value JSON, level JSON or NULL, at).
     SECTIONS: files and diffs (lens results), verdicts (skeptic answers),
-        stamps (verdict per tree) and scans (MEDUSA results, written by
-        kvb-check-security).
+        stamps (verdict per tree), scans (MEDUSA results, written by
+        kvb-check-security) and briefs (the parts a printed brief named).
 """
 
 from __future__ import annotations
@@ -37,7 +37,7 @@ from pathlib import Path
 from types import ModuleType
 
 NAME = "review.sqlite3"
-SECTIONS = ("files", "diffs", "verdicts", "stamps", "scans")
+SECTIONS = ("files", "diffs", "verdicts", "stamps", "scans", "briefs")
 CACHED = ("files", "diffs", "verdicts")
 LEGACY_CACHE = "kvb-review-cache.json"
 LEGACY_STAMPS = "kvb-review.json"

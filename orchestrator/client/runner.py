@@ -197,6 +197,7 @@ import openproject
 import opscripts
 import prompts
 import pruning
+import rowneed
 import rowverdict
 import runnercall
 import sandbox_paths
@@ -441,7 +442,7 @@ def refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
         Why the job must not run, or None when a pinned key signed it.
     """
     try:
-        verifier.check(job.get("proof"), signing.operator_item(job["task"], job["command"], job["directory"]), "", trust, now)
+        verifier.check(job.get("proof"), rowneed.bound(signing.operator_item(job["task"], job["command"], job["directory"]), job), "", trust, now)
     except (signing.Refused, OSError) as error:
         return f"{REFUSED}: {error}"
     return None
@@ -1135,8 +1136,8 @@ def scripted(job: dict, host: Host, report: Callable[[dict], object]) -> int | N
 
 def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], dict[str, str]] | str:
     """Args:
-        job: the claimed command row with id and task, and queue_kind and
-            session when its register row names them.
+        job: the claimed command row with id and task, and queue_kind,
+            session and need_gb when its register row names them.
         host: the operator's shell, the council and the queue.
         prepared: desktop.prepare() of its command.
 
@@ -1144,8 +1145,9 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         The argv and environment that run the row, with shown_merge.git_env()
         for a merge its card showed. Without host.queue
         `$SHELL -ic <command>` itself. Else `python3 -I -B <queue> hold
-        --kind=<queue_kind> --task=<task> --session=<session> --
-        runner-row <job id>` (session ROW_SESSION when the row names none),
+        --kind=<queue_kind> --task=<task> --session=<session>
+        [--need-gb=<need_gb>] -- runner-row <job id>` (session ROW_SESSION
+        when the row names none, the need its card showed),
         whose admission decides when the row starts; the command reaches the
         ROW_WRAPPER in held/, a folder no client without the comparison has,
         so none put in place meanwhile runs it, only through the environment
@@ -1166,6 +1168,8 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
         return f"refused: the queue kind {kind!r} is no word queue.py takes"
     if not isinstance(session, str) or not session.isprintable() or len(session) > SESSION_LIMIT:
         return "refused: the row's session is no printable name"
+    if (stated := rowneed.flags(job)) is None:
+        return "refused: the row's disk need is no whole number of GB"
     if not MARKED.fullmatch(job["id"]):
         return f"refused: the job id {job['id']!r} is no queue entry name"
     gated = drain.gate(host.drain, job["id"])
@@ -1180,7 +1184,7 @@ def held(job: dict, host: Host, prepared: desktop.Prepared) -> tuple[list[str], 
     env.update({ROW_COMMAND: prepared.command, ROW_SHELL: host.shell, ROW_PATH: path, "PATH": f"{ROW_DIR / 'held'}{os.pathsep}{path}", **gated})
     if host.council is not None:
         env["AGENTS_COUNCIL_ROOT"] = str(host.council)
-    argv = [sys.executable, "-I", "-B", str(host.queue), "hold", f"--kind={kind}", f"--task={job['task']}", f"--session={session}", "--", ROW_WRAPPER, job["id"]]
+    argv = [sys.executable, "-I", "-B", str(host.queue), "hold", f"--kind={kind}", f"--task={job['task']}", f"--session={session}", *stated, "--", ROW_WRAPPER, job["id"]]
     return argv, env
 
 
@@ -1620,7 +1624,7 @@ def changed_since(claimed: dict, host: Host) -> str | None:
     """Returns:
         shown_merge.refusal() or shown_files.refusal() of a claimed operator
         command, by what its card showed; shown_files.UNPREVIEWED for a merge
-        whose card listed files instead; of a Docker job only
+        whose card listed files instead, or none; of a Docker job only
         shown_files.unsigned(), as docker_jobs.run() compares the files
         outside its checkout; None for every other kind.
     """
@@ -1630,7 +1634,7 @@ def changed_since(claimed: dict, host: Host) -> str | None:
         return shown_files.unsigned(claimed)
     if shown_merge.is_merge(claimed):
         return shown_merge.refusal(claimed, host.rules)
-    if claimed.get("shown") and shown_merge.named(claimed["command"], claimed["directory"]) is not None:
+    if shown_merge.unpreviewed(claimed):
         return shown_files.UNPREVIEWED
     return shown_files.refusal(claimed)
 

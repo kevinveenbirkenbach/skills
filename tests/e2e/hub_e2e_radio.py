@@ -237,6 +237,7 @@ PTT_KIT = """
   const press = async (ms, finish) => {
     point("pointerdown");
     await sleep(ms);
+    await until(() => ms < 1000 || text(ptt.querySelector(".ptt-clock")) !== "0:00", 15000);
     const held = {look: ptt.dataset.ptt, red: getComputedStyle(ptt).backgroundColor, clock: text(ptt.querySelector(".ptt-clock")), meter: Boolean(ptt.querySelector("meter.ptt-level")), animation: getComputedStyle(ptt).animationName};
     finish();
     return held;

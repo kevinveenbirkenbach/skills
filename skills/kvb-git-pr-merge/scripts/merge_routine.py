@@ -33,7 +33,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import re
 import sys
 from pathlib import Path
@@ -63,9 +62,7 @@ def folder() -> Path:
 
 
 def write(path: Path, data: dict) -> None:
-    temporary = path.with_name(f".{path.name}.{os.getpid()}")
-    temporary.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
-    os.replace(temporary, path)
+    TRACK.NOFOLLOW.replace(path.parents[1], path, json.dumps(data, ensure_ascii=False, indent=1), 0o600)
 
 
 def registered() -> list[str]:

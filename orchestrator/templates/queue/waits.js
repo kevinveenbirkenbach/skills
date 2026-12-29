@@ -16,6 +16,25 @@
   }
 
   /**
+   * @param {string} task an operator row's task.
+   * @returns {Object|null} the running queue job of it that waits for something outside (474), null without one.
+   */
+  const awaitingJob = (task) => (state.queue_jobs || []).find((job) => job.task === task && QueueTab.awaited(job)) || null;
+
+  /**
+   * @param {string} task as awaitingJob() takes it.
+   * @returns {Object|null} what the page shows of that job, which a signature holds instead of the job, whose free share
+   * and run time change at every refresh; null without one.
+   */
+  const awaitedOf = (task) => (awaitingJob(task) ? QueueTab.awaited(awaitingJob(task)) : null);
+
+  /**
+   * @param {string} task as awaitingJob() takes it.
+   * @returns {HTMLElement|null} queueAwaited() of that job for the list of the rows and the row's card, null without one.
+   */
+  const rowAwaited = (task) => (awaitingJob(task) ? h("span", {class: "row-awaited", "data-awaited": task}, queueAwaited(awaitingJob(task))) : null);
+
+  /**
    * @returns {Array<HTMLElement>} what the Now view says about waiting: the programs outside the queue with the most
    * processor time as Resources › Machine names them (476), while a shown job waits for the processor; then the share
    * of jobs that waited over ten minutes before and since the lane for short jobs (454).

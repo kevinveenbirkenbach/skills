@@ -6,13 +6,19 @@ import contextlib
 import importlib.util
 import io
 import json
+import signal
 import subprocess
+import sys
 import tempfile
+import time
 from pathlib import Path
 from unittest import TestCase, main, mock
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-org-organize" / "cpu" / "cpureserve.py"
+UNIT = REPO_ROOT / "skills" / "kvb-org-organize" / "systemd" / "cpu-reserve.service"
 spec = importlib.util.spec_from_file_location("kvb_cpureserve", SCRIPT)
 cpureserve = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(cpureserve)
@@ -130,6 +136,47 @@ class TestReading(TestCase):
         percent, why = cpureserve.upper(self.root)
         self.assertEqual(percent, cpureserve.WITHOUT_FILE)
         self.assertTrue(why)
+
+
+class TestService(TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.systemctl = stub("cpu/systemctl.py", self.root / "bin" / "systemctl")
+        self.reserve = stub("cpu/cpureserve.py", self.root / "cpureserve.py")
+        (self.root / "stat").write_text("cpu  100 0 0 100 0 0 0 0 0 0\n", encoding="utf-8")
+        Path(f"{self.reserve}.json").write_text(json.dumps({"script": str(SCRIPT), "stat": str(self.root / "stat"), "user": str(self.root / "user"), "pause": 0.05}), encoding="utf-8")
+        for place in (f"app.slice/{EDITOR}", "agents.slice"):
+            self.group(place)
+
+    def group(self, place: str) -> None:
+        folder = self.root / "user" / place
+        folder.mkdir(parents=True)
+        (folder / "cpu.stat").write_text("usage_usec 2500000\n", encoding="utf-8")
+
+    def quotas(self) -> set[str]:
+        return {unit.name for unit in Path(f"{self.systemctl}.quotas").glob("*")}
+
+    def start(self, setting: str) -> subprocess.Popen:
+        command = next(line.partition("=")[2] for line in UNIT.read_text(encoding="utf-8").splitlines() if line.startswith(f"{setting}="))
+        self.assertEqual(Path(command.split()[2]).name, SCRIPT.name)
+        env = {"PATH": f"{self.systemctl.parent}:/usr/bin:/bin", "HOME": str(self.root), "AGENTS_COUNCIL_ROOT": str(self.root)}
+        started = subprocess.Popen([sys.executable, str(self.reserve), *command.split()[3:]], env=env, stderr=subprocess.DEVNULL)
+        self.addCleanup(started.wait)
+        self.addCleanup(started.kill)
+        return started
+
+    def test_no_quota_is_left_once_the_service_ended_whatever_ended_it(self):
+        for ending in (signal.SIGTERM, signal.SIGKILL):
+            with self.subTest(ending=ending.name):
+                service, deadline = self.start("ExecStart"), time.monotonic() + 30
+                while self.quotas() != {EDITOR, "agents.slice"}:
+                    self.assertIsNone(service.poll())
+                    self.assertLess(time.monotonic(), deadline)
+                    time.sleep(0.02)
+                service.send_signal(ending)
+                service.wait(timeout=30)
+                self.assertEqual(self.start("ExecStopPost").wait(timeout=30), 0)
+                self.assertEqual(self.quotas(), set())
 
 
 if __name__ == "__main__":

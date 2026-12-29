@@ -103,6 +103,7 @@ sys.path.insert(0, str(HERE))
 import parsers
 import review_answer
 import review_github
+import review_judged
 import review_lenses
 import review_memory
 import review_own
@@ -327,7 +328,9 @@ def cmd_brief(args: argparse.Namespace) -> int:
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: run it with review.py run")
-    print(review_lenses.brief(item["lens"], args.repo, found["scope"], item["missing"], found["standards"], (model_of(found, item["lens"].name), found["effort"])))
+    text = review_lenses.brief(item["lens"], args.repo, found["scope"], item["missing"], found["standards"], (model_of(found, item["lens"].name), found["effort"]))
+    review_judged.told(item)
+    print(text)
     return OK
 
 
@@ -345,11 +348,7 @@ def cmd_record(args: argparse.Namespace) -> int:
         raise ValueError(f"{args.lens} is a script lens: review.py run records it")
     entries = [{**parsers.finding(args.lens, entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or ""), str(entry.get("message") or "")), "evidence": str(entry.get("evidence") or "")}
                for entry in loaded(args.findings)]
-    with review_store.opened() as connection:
-        if item["lens"].scope == "file":
-            review_store.written(connection, "files", [(item["keys"][path], [entry for entry in entries if entry["path"] == path], item["required"]) for path in item["missing"]])
-        else:
-            review_store.written(connection, "diffs", [(item["key"], {"findings": entries}, item["required"])])
+    review_judged.kept(item, entries)
     print(f"recorded {len(entries)} finding(s) of {args.lens}")
     return OK
 

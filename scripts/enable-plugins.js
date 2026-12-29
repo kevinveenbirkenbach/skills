@@ -12,8 +12,8 @@ if (!settingsPath) {
 }
 
 const MARKETPLACES = {
-  caveman: { source: { source: "github", repo: "JuliusBrussee/caveman" } },
-  ponytail: { source: { source: "github", repo: "DietrichGebert/ponytail" } },
+  caveman: "JuliusBrussee/caveman",
+  ponytail: "DietrichGebert/ponytail",
 };
 const PLUGINS = {
   "caveman@caveman": true,
@@ -51,8 +51,14 @@ if (fs.existsSync(settingsPath)) {
 }
 
 data.extraKnownMarketplaces = data.extraKnownMarketplaces || {};
-for (const [name, entry] of Object.entries(MARKETPLACES)) {
-  if (!data.extraKnownMarketplaces[name]) data.extraKnownMarketplaces[name] = entry;
+const lock = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skills-lock.json"), "utf8"));
+for (const [name, repo] of Object.entries(MARKETPLACES)) {
+  const known = data.extraKnownMarketplaces[name];
+  const locked = Object.values(lock.skills).find((entry) => entry.source === repo);
+  if (!locked) throw new Error(`skills-lock.json names no commit of ${repo}`);
+  if (!known || (known.source || {}).repo === repo) {
+    data.extraKnownMarketplaces[name] = { ...known, source: { source: "github", repo, ref: locked.commit } };
+  }
 }
 data.enabledPlugins = Object.assign(data.enabledPlugins || {}, PLUGINS);
 for (const [plugin, marketplace] of Object.entries(RETIRED_PLUGINS)) {
@@ -68,9 +74,8 @@ const managed = hookSet.readManaged();
 const ABSOLUTE = { python3: PYTHON, bash: "/usr/bin/bash" };
 require("./council-deny").withCouncilDeny(data);
 
-const pluginRepos = new Set(Object.values(MARKETPLACES).map((entry) => entry.source.repo));
-const lock = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skills-lock.json"), "utf8"));
-for (const [name, entry] of Object.entries(lock.skills || {})) {
+const pluginRepos = new Set(Object.values(MARKETPLACES));
+for (const [name, entry] of Object.entries(lock.skills)) {
   if (pluginRepos.has(entry.source)) {
     fs.rmSync(path.join(path.dirname(settingsPath), "skills", name), { recursive: true, force: true });
   }

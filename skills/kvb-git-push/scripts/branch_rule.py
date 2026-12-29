@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import shlex
 import subprocess
@@ -30,6 +31,7 @@ DEPLOYS_ALONE = re.compile(r"deploys alone:\s*\S")
 REMOTE = re.compile(r"[:/]([A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+?)(?:\.git)?/?$")
 TIMEOUT = 30
 SHOWN = 8
+GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
 
 
 class Unreachable(Exception):
@@ -39,7 +41,7 @@ class Unreachable(Exception):
 def run(argv: list[str], cwd: str | None = None) -> str:
     try:
         done = subprocess.run(
-            argv, capture_output=True, text=True, check=False, cwd=cwd, timeout=TIMEOUT
+            argv, capture_output=True, text=True, check=False, cwd=cwd, timeout=TIMEOUT, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}
         )
     except (OSError, subprocess.SubprocessError) as error:
         raise Unreachable(f"{argv[0]}: {error}") from error
@@ -88,9 +90,9 @@ def open_pulls(repo: str | None, cwd: str | None) -> list[dict]:
 
 def changed_files(worktree: str, default: str, sha: str) -> set[str]:
     try:
-        out = run(["git", "diff", "--name-only", f"origin/{default}...{sha}"], worktree)
+        out = run([*GIT, "diff", "--no-ext-diff", "--name-only", "--end-of-options", f"origin/{default}...{sha}", "--"], worktree)
     except Unreachable:
-        out = run(["git", "diff", "--name-only", f"{default}...{sha}"], worktree)
+        out = run([*GIT, "diff", "--no-ext-diff", "--name-only", "--end-of-options", f"{default}...{sha}", "--"], worktree)
     return {line for line in out.splitlines() if line}
 
 

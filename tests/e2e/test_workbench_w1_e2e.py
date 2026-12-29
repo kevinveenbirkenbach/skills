@@ -71,7 +71,7 @@ OPERATOR = """(async () => {@HELPERS@@UNLABELLED@
   }
   await rest();
   found.unlabelled = {main: unlabelled(document.getElementById("main"))};
-  all(".diff-file details", mine("@TAG@ review")).forEach((file) => {
+  ["@TAG@ review", "@TAG@ commit"].flatMap((words) => all(".diff-file details", mine(words))).forEach((file) => {
     file.open = true;
   });
   await rest();

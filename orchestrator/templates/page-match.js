@@ -859,14 +859,14 @@
   /**
    * @param {Object} card a Match card.
    * @param {Object} file one of its files.
-   * @returns {HTMLElement|null} on a card with hunks the seen mark of 321 (✓ seen, ● unseen, ◐ partly new), which
+   * @returns {HTMLElement|null} on a card with hunks the seen mark of 321 (✓ seen, ○ opened before, ● unseen, ◐ partly new), which
    * seenPaint() keeps current; on a commit card without them, for a file Accept makes the operator open (mustOpen()):
    * ✅ once it was opened in this version or its whole patch signed before, ⬜ while not.
    */
   function openedMark(card, file) {
     const hashes = fileHunks(card, file);
     if (hashes) {
-      const shown = MatchSeen.stateOf(hashes, matchView.seenHunks);
+      const shown = seenShown(hashes);
       const [glyph, words] = MatchSeen.MARKS[shown];
       return h("span", {class: "file-seen", role: "img", "data-seen": shown, "aria-label": words, "data-tip": words}, glyph);
     }
@@ -955,17 +955,17 @@
   const matchOpenKey = (card) => (card.kind === "commit" && card.diff_sha256 ? `${card.id}@${card.diff_sha256}` : card.id);
 
   /**
-   * @param {Object} card a commit Match card.
-   * @returns {Object} the pending review it releases, as revealFiles() takes it: kind, id and diff_sha256 from the card
+   * @param {Object} card a Match card whose grant signs its diff.
+   * @returns {Object} the pending review or ask it releases, as revealFiles() takes it: kind, id and diff_sha256 from the card
    * itself, so diffKey() of it is matchOpenKey(card) whether or not the inbox of the state lists the review yet.
    */
-  const revealTarget = (card) => ({kind: "review", id: card.ref, diff_sha256: card.diff_sha256});
+  const revealTarget = (card) => ({kind: card.kind === "ask" ? "ask" : "review", id: card.ref, diff_sha256: card.diff_sha256});
 
   /**
-   * @returns {string[]} matchOpenKey() of every commit card the shown Match deck lists, none while it is hidden; the
+   * @returns {string[]} matchOpenKey() of every card whose diff is signed the shown Match deck lists, none while it is hidden; the
    * clear text revealed on them stays in page memory (forgetRevealed()).
    */
-  const matchRevealKeys = () => (matchShown() && Array.isArray(matchView.cards) ? matchView.cards.filter((card) => card.kind === "commit").map(matchOpenKey) : []);
+  const matchRevealKeys = () => (matchShown() && Array.isArray(matchView.cards) ? matchView.cards.filter(SignItems.bindsDiff).map(matchOpenKey) : []);
 
   function fileBlock(card, file, index) {
     const preset = file.pr ? index === 0 : matchFold(card, file).mode === "open";
@@ -1225,11 +1225,14 @@
       return h("section", {class: "match-payload"}, card.raw ? h("p", {class: "match-raw", role: "note"}, SignItems.RAW_WORDS) : null, h("p", {class: "match-directory"}, revealed(card.directory)),
         card.warnings.length ? h("p", {class: "match-warnings"}, card.warnings.map((warning) => pill(warning, "bad"))) : null, card.merge ? matchPreviewLine(card.merge) : null);
     }
+    if (card.kind === "commit" && card.handover) {
+      return h("section", {class: "match-payload"}, handedOver(card));
+    }
     if (card.kind !== "command") {
       return card.kind === "bind" ? bindPayload(card) : null;
     }
     return h("section", {class: "match-payload"},
-      h("p", {class: "match-directory"}, revealed(card.directory)),
+      h("p", {class: "match-directory"}, revealed(card.directory)), SignItems.needText(card) ? h("p", {class: "match-need"}, needLine(card)) : null, card.running && !card.progress ? rowAwaited(card.ref) : null,
       card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}, revealed(card.reason)) : null, card.merge ? matchPreviewLine(card.merge) : null, scriptPicker(card));
   }
 
@@ -1543,7 +1546,7 @@
       leadToUnseen(card, unseen);
       return;
     }
-    if (card.kind === "commit" && Array.isArray(card.files) && card.files.length && !(await dutiesDone(card))) {
+    if (Array.isArray(card.files) && card.files.length && SignItems.bindsDiff(card) && !(await dutiesDone(card))) {
       return;
     }
     if (card.kind === "rule") {
@@ -2056,7 +2059,7 @@
   /**
    * @param {object} card a Match card.
    * @returns {string[]} the paths of its files the operator went over: every hunk seen (MatchSeen.stateOf() of
-   * fileHunks()), here or as the hub's marks brought back.
+   * fileHunks()) in this window; what the hub's marks brought back does not count.
    */
   const wentOver = (card) => (card.files || []).filter((file) => MatchSeen.stateOf(fileHunks(card, file) || [], matchView.seenHunks) === MatchSeen.SEEN).map((file) => file.path);
 
@@ -2239,7 +2242,7 @@
       sweep("match-focus-all-fine", "bi-check2-all", "All fine", "focus-select-all", "All fine: every file gets the fine verdict", "fine"),
       sweep("match-focus-none", "bi-x-circle", "None", "focus-select-none", "None: every file loses its verdict", ""));
     return h("section", {class: "match-focus-summary", "aria-label": "Summary", "data-verdict": summary.verdict}, h("h3", {}, "Summary"), sweeps, h("ol", {class: "match-focus-rows"}, rows),
-      h("p", {class: "muted match-focus-hint"}, hint), lapsedCard(card) ? null : h("p", {class: "match-space-hint"}, h("kbd", {}, Shortcuts.shown("focus-accept")), " accepts"),
+      SignItems.needText(card) ? h("p", {class: "match-need"}, needLine(card)) : null, h("p", {class: "muted match-focus-hint"}, hint), lapsedCard(card) ? null : h("p", {class: "match-space-hint"}, h("kbd", {}, Shortcuts.shown("focus-accept")), " accepts"),
       lapsedCard(card) ? null : h("p", {class: "match-tab-hint"}, h("kbd", {}, Shortcuts.shown("focus-release")), " releases the read files, again accepts"));
   }
 
@@ -2579,7 +2582,7 @@
     if (decision.verdict === "reject") {
       return {...entry, channel: decision.noted ? "note" : "call", reason: decision.feedback, to: card.to || ""};
     }
-    return card.kind === "command" ? {...entry, payload: card.hash, ...ScriptPick.entryOf(card)} : entry;
+    return card.kind === "command" ? {...entry, payload: card.hash, ...SignItems.needEntry(card), ...ScriptPick.entryOf(card)} : entry;
   }
 
   /**
@@ -2642,7 +2645,7 @@
    * rest signs commit cards before rows, so a row's review is approved before it runs.
    */
   function releasePlan(picked) {
-    const unopened = (card) => (Array.isArray(card.files) && card.files.length ? unopenedOf(matchOpenKey(card), card.files, card.whole, diffView.opened) : []);
+    const unopened = (card) => (Array.isArray(card.files) && card.files.length && SignItems.bindsDiff(card) ? unopenedOf(matchOpenKey(card), card.files, card.whole, diffView.opened) : []);
     const why = (card) => {
       if (acceptGate(card).disabled) {
         return card.undrawn ? card.undrawn : "holds a blocker comment";
@@ -2650,7 +2653,7 @@
       if (card.kind === "commit" && !card.diff_sha256 && !Array.isArray(card.files)) {
         return "ships no diff to sign; its agent must send it again";
       }
-      const closed = card.kind === "commit" ? unopened(card) : [];
+      const closed = unopened(card);
       if (closed.length) {
         return `${UNOPENED_WHY} (${closed.length} file${closed.length === 1 ? "" : "s"} never opened):${closed.join(", ")}`;
       }
@@ -3019,7 +3022,7 @@
     const parts = card.multi ? (decision.label || "").split(PICKED) : [decision.label];
     const handed = decision.verdict === "reject" || decision.verdict === "drop" ? [] : card.handover ? [card.handover] : (card.options || []).filter((option) => option.handover && parts.includes(option.label)).map((option) => option.handover);
     const runs = handed.flatMap((row) => [`Then runs ${row.task}: ${row.command}`, `In: ${row.directory}`]);
-    return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : "", ...runs].filter(Boolean).join("\n");
+    return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : "", SignItems.needText(card) ? `Disk: ${SignItems.needText(card)}` : "", ...runs].filter(Boolean).join("\n");
   }
 
   const rowTitle = (card) => (card.kind === "command" ? signedCommand(card) : card.title);
@@ -3106,7 +3109,7 @@
     const slot = () => h("span", {class: "match-decision-slot", "aria-hidden": "true"});
     const flag = note ? h("span", {class: `match-decision-flag${bad ? " match-decision-bad" : ""}`, role: "img", ...named(note)}, icon(bad ? "bi-exclamation-octagon" : "bi-info-circle")) : slot();
     return h("li", {class: "match-decision", "data-card": card.id, "data-verdict": decision.verdict, "data-withdrawn": String(Boolean(card.withdrawn)), "data-held": String(held), "data-bad": String(Boolean(bad)), "data-manual": String(Boolean(held && !bad)), "data-focused": String(matchView.releaseAt === card.id)},
-      h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, title: kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)), h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, h("button", {type: "button", class: "match-decision-open", "aria-label": `${rowTitle(card)}: reopen this card in the deck`, on: {click: () => reopenCard(card)}}, revealed(rowTitle(card)))), flag,
+      h("div", {class: "row"}, agentFace(card.agent || "-", false), h("span", {class: "pill match-decision-kind", "data-tone": kindTone, title: kindName}, icon(kindIcon), h("span", {class: "match-decision-kind-name"}, kindName)), h("strong", {class: "match-decision-title", "data-full": revealed(rowTitle(card))}, SignItems.needText(card) ? h("span", {class: "match-decision-need", "data-tip": `Disk: ${SignItems.needText(card)}`}, icon("bi-hdd"), SignItems.needText(card)) : null, h("button", {type: "button", class: "match-decision-open", "aria-label": `${rowTitle(card)}: reopen this card in the deck`, on: {click: () => reopenCard(card)}}, revealed(rowTitle(card)))), flag,
         risk && !bad ? riskButton(decision, what) : verdict, decision.verdict === "reject" && !card.withdrawn ? iconBtn("bi-pencil", "Edit feedback", "btn small ghost match-edit", () => rejectCard(card)) : slot(), back),
       note || decision.verdict === "reject" ? h("div", {class: "match-decision-more"},
         note ? h("p", {class: `muted match-decision-note${bad ? " match-decision-bad" : ""}`}, revealed(note)) : null,
@@ -3210,11 +3213,11 @@
 
   /**
    * @param {Object} card a Match card.
-   * @returns {Object|null} seen and total: for a commit card with files how many of them the operator has seen:
+   * @returns {Object|null} seen and total: for a card whose files are signed how many of them the operator has seen:
    * opened (unopenedOf()) and, when masked, revealed (unrevealedOf()); null for every other card.
    */
   function filesSeen(card) {
-    if (card.kind !== "commit" || !Array.isArray(card.files) || !card.files.length) {
+    if (!SignItems.bindsDiff(card) || !Array.isArray(card.files) || !card.files.length) {
       return null;
     }
     const key = matchOpenKey(card);
@@ -3391,7 +3394,7 @@
     }
     deckSlot(rotation, byOpen);
     paintLiveLog();
-    const sig = JSON.stringify([matchView.slot, matchView.flipped, cards.map((card) => [card.id, card.hash, card.live_hash, (liveJob(card) || {}).status, card.stale, card.blocked_kind, card.running, card.born, card.gate, card.files ? card.files.length : null, card.merge ? [card.merge.kind, card.merge.target, card.merge.error] : null, (card.pr_diffs || []).map((diff) => [diff.slug, diff.state, diff.head, diff.error])]), [...matchView.decisions].map(([id, decision]) => [id, decision.verdict, decision.feedback, decision.label, decision.hash, decision.risk]), rotation, [...filter], revealing, [...veiled], matchView.hiddenOnly, matchView.revealed, Math.floor(state.now / DAY), githubView.data ? githubView.data.actions : null, released.map((row) => [row.card.id, row.state.name])]);
+    const sig = JSON.stringify([matchView.slot, matchView.flipped, cards.map((card) => [card.id, card.hash, card.live_hash, card.need_gb, (liveJob(card) || {}).status, card.stale, card.blocked_kind, card.running, awaitedOf(card.ref), card.born, card.gate, card.files ? card.files.length : null, card.merge ? [card.merge.kind, card.merge.target, card.merge.error] : null, (card.pr_diffs || []).map((diff) => [diff.slug, diff.state, diff.head, diff.error])]), [...matchView.decisions].map(([id, decision]) => [id, decision.verdict, decision.feedback, decision.label, decision.hash, decision.risk]), rotation, [...filter], revealing, [...veiled], matchView.hiddenOnly, matchView.revealed, Math.floor(state.now / DAY), githubView.data ? githubView.data.actions : null, released.map((row) => [row.card.id, row.state.name])]);
     if (!force && sig === matchView.sig && !cleared) {
       matchView.openBefore = waiting.length;
       return;

@@ -40,7 +40,7 @@ from .scores import metric_chips, score_labels
 from .scriptpicks import choices
 from .seen import hunks_of
 from .signed import segments, signing
-from .sudoflag import runs_sudo
+from .sudoflag import hands_sudo, runs_sudo
 from .tree import inside
 
 OPERATOR = "operator/"
@@ -368,7 +368,7 @@ class Matching:
             "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
             "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
             "message": review.get("message", ""), "parent": review.get("parent", ""), "view": review.get("view", ""), "upstream": review.get("upstream", ""),
-            "handover": handover_of(review),
+            "handover": handover_of(review), "root": hands_sudo([{"handover": handover_of(review)}]),
         }
 
     def card_payload(self, row: dict) -> tuple[list[dict], str, dict | None]:
@@ -436,8 +436,8 @@ class Matching:
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
-            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), **{key: item[key] for key in ("pictures",) if key in item}, "tool": item.get("tool", ""), "message": item.get("message", ""), "raw": bool(item.get("raw")), "undrawn": item.get("undrawn", ""),
-            "env": env_chips(item), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), **{key: item[key] for key in ("pictures",) if key in item}, "tool": item.get("tool", ""), "message": item.get("message", ""), "diff_sha256": item.get("diff_sha256", ""), "raw": bool(item.get("raw")), "undrawn": item.get("undrawn", ""),
+            "env": env_chips(item), "root": hands_sudo(item["options"]), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
         }
 
     @isolated(lambda row: (f"operator:{row.get('task', '')}", "command", str(row.get("task", ""))))
@@ -459,7 +459,7 @@ class Matching:
             "title": row["command"], "score": "", "metrics": metric_chips(f"{row['command']}\n{row['why']}", labels, False), "gate": "", "hash": snapshot["hash"], "live_hash": live, "stale": stale,
             "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
             "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
-            "root": runs_sudo(row["command"]), "refused": row["refused"],
+            "root": runs_sudo(row["command"]), "refused": row["refused"], "need_gb": row["need_gb"],
         }
 
     def live_payload(self, row: dict) -> str:

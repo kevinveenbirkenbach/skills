@@ -10,7 +10,7 @@ from hub_support import HUB
 TEMPLATE = HUB / "templates" / "page-match.js"
 PROBE = """
 const vm = require("vm");
-const sandbox = {out: {}, ScriptPick: require(process.argv[2])};
+const sandbox = {out: {}, ScriptPick: require(process.argv[2]), SignItems: require(process.argv[3])};
 vm.createContext(sandbox);
 vm.runInContext(process.argv[1], sandbox);
 vm.runInContext(`
@@ -20,6 +20,7 @@ vm.runInContext(`
   const choice = {kind: "decision", title: "Which lane", command: "", directory: ""};
   out.commit = releasedWhat(commit, {verdict: "accept"});
   out.command = releasedWhat(command, {verdict: "accept"});
+  out.need = releasedWhat({...command, need_gb: 0}, {verdict: "accept"});
   out.ask = releasedWhat(ask, {verdict: "accept"});
   out.pick = releasedWhat(choice, {verdict: "accept", label: "Split by lifetime, the long one with every detail"});
   out.reject = releasedWhat(commit, {verdict: "reject", feedback: "the tree misses the test"});
@@ -50,7 +51,7 @@ def probed(source: str | None = None) -> dict:
     found = [re.search(pattern, text, re.MULTILINE | re.DOTALL) for pattern in (r"^  function releasedWhat\(.*?^  }$", r"^  function signedCommand\(.*?^  }$", r"^  const rowTitle = [^\n]*;$")]
     if None in found:
         raise AssertionError("releasedWhat, signedCommand or rowTitle not found in page-match.js")
-    done = subprocess.run(["node", "-e", PROBE, "\n".join(one.group(0).replace("const ", "var ", 1) for one in found), str(HUB / "templates" / "scriptpick.js")], capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE, "\n".join(one.group(0).replace("const ", "var ", 1) for one in found), str(HUB / "templates" / "scriptpick.js"), str(HUB / "templates" / "signitems.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)
@@ -68,6 +69,8 @@ class TestReleaseSheetTooltip(unittest.TestCase):
     def test_a_command_names_its_command_and_directory(self):
         for part in ("make install", "/w/core"):
             self.assertIn(part, self.data["command"])
+        self.assertNotIn("Disk:", self.data["command"])
+        self.assertIn("Disk: 0 GB", self.data["need"])
 
     def test_an_ask_names_its_command_without_an_empty_directory_line(self):
         self.assertIn("gh api repos", self.data["ask"])

@@ -18,11 +18,11 @@ const GitHubActions = (() => {
    * @param {string} body the review, comment or reply text, "" where the action takes none.
    * @param {Object[]} comments review comments {path, line, body}, [] outside approve and request_changes.
    * @param {string[]} labels the labels of label_add and label_remove, else [].
-   * @returns {Object} the item the passkey signs, the shape of signing.github_item(): head is the card's sha for
-   * approve, request_changes and merge, so the host refuses once the PR head moved.
+   * @returns {Object} the item the passkey signs, the shape of signing.github_item(): head is the card's sha
+   * and base its target branch for approve, request_changes and merge, so the host refuses once either changed.
    */
   function item(card, action, body, comments, labels) {
-    return {kind: KIND, action, repo: card.repo, number: card.number, target: card.kind, head: HEADED.includes(action) ? card.sha || "" : "", body, comments, labels};
+    return {kind: KIND, action, repo: card.repo, number: card.number, target: card.kind, head: HEADED.includes(action) ? card.sha || "" : "", base: HEADED.includes(action) ? card.base || "" : "", body, comments, labels};
   }
 
   /**
@@ -122,10 +122,10 @@ const GitHubActions = (() => {
   /**
    * @param {Object} card a GitHub Match card.
    * @param {Map<string, string>} verdicts its focus-mode file verdicts by path (requirement 123).
-   * @returns {boolean} whether the card is walked: a PR whose every listed file holds a verdict; a PR without listed
-   * files and an issue never are.
+   * @returns {boolean} whether the card is walked: a PR whose every file is listed and holds a verdict; a PR without
+   * listed files or with more than the card lists and an issue never are.
    */
-  const walkedOf = (card, verdicts) => card.kind === "pr" && card.files.length > 0 && card.files.every((file) => Boolean(verdicts.get(file.path)));
+  const walkedOf = (card, verdicts) => card.kind === "pr" && card.files.length > 0 && card.files.length === card.changed && card.files.every((file) => Boolean(verdicts.get(file.path)));
 
   /**
    * @param {Object} card a GitHub PR card.
@@ -181,7 +181,7 @@ const GitHubActions = (() => {
    * @param {Object[]} items signed items.
    * @returns {string[]} what the passkey prompt and the toast name, one line per item.
    */
-  const itemLines = (items) => items.map((one) => `${WORDS[one.action]} ${one.repo}#${one.number}${one.head ? ` @${one.head.slice(0, 12)}` : ""}${one.labels.length ? `: ${one.labels.join(", ")}` : ""}${one.comments.length ? ` with ${commentWords(one.comments.length)}` : ""}`);
+  const itemLines = (items) => items.map((one) => `${WORDS[one.action]} ${one.repo}#${one.number}${one.head ? ` @${one.head.slice(0, 12)} into ${one.base}` : ""}${one.labels.length ? `: ${one.labels.join(", ")}` : ""}${one.comments.length ? ` with ${commentWords(one.comments.length)}` : ""}`);
 
   /**
    * @param {number} count how many file comments.

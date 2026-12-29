@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from _git_witness import signed, witness
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-skill-cleanup" / "scripts" / "legacy.py"
 REWORDED = """---
@@ -119,6 +121,16 @@ class TestLegacy(unittest.TestCase):
                 ]
             ),
         )
+
+    def test_no_program_the_repository_names_is_started(self):
+        signed(self.repo, self.env)
+        seen = witness(self.repo, Path(self.tmp.name))
+        result = self._run("--skills-repo", str(self.repo), "--root", str(self.home), "--root", str(self.installed), "--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("kvb-x-new", {row["successor"] for row in json.loads(result.stdout)})
+        self.assertFalse(seen.exists())
+        subprocess.run(["git", "log", "-1", "--format=%s"], cwd=self.repo, env=self.env, capture_output=True, check=True)
+        self.assertTrue(seen.exists(), "the probe must start under a bare git")
 
     def test_a_rename_that_rewrites_its_name_throughout_keeps_its_successor(self):
         (self.repo / "skills" / "night-old").mkdir()

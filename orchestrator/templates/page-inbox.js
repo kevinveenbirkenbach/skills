@@ -631,7 +631,7 @@
       if (entry.verb === "approve" && !(await contentShown(shown, drawn))) {
         return {other: true, why: "content digest differs from the drawn content"};
       }
-      if (entry.verb === "approve" && shown.kind === "review") {
+      if (entry.verb === "approve" && SignItems.bindsDiff(shown)) {
         if (patchesUndrawn(card || shown, drawn)) {
           return {refused: "undrawn", words: `${FILES_ONLY_WORDS}: Controls → Diffs draws its patches as Files only.`};
         }
@@ -978,6 +978,7 @@
    * @returns {HTMLElement} a node holding exactly that value, which SignItems.unrendered() compares whole.
    */
   const signedField = (value) => h("span", SIGNED_FIELD, revealed(value));
+  const needLine = (row) => (SignItems.needText(row) ? h("span", {class: "row-need"}, " ", signedField(SignItems.needText(row)), ` ${SignItems.needNote(row)}`) : null);
 
   /**
    * @param {string} parents the review's parent: the commit the diff is drawn against, then for a merge each merged
@@ -1001,6 +1002,12 @@
   }
 
   /**
+   * @param {Object} item a review or its commit card.
+   * @returns {HTMLElement[]} the row its approval hands over, with its whole command and directory; none without one.
+   */
+  const handedOver = (item) => (item.handover ? [h("div", {class: "command"}, commandChip(item.handover.command, "approve", SIGNED_FIELD)), h("span", {class: "muted"}, revealed(`hands over ${item.handover.task} in `), signedField(item.handover.directory))] : []);
+
+  /**
    * @param {Object} item a review the sheet lists, pending or lapsed.
    * @returns {Array<HTMLElement>} every field its approval signs: repository, worktree, branch and tree, the parent and
    * commit message approval.py commit records, and the row it hands over with its whole command and directory.
@@ -1011,7 +1018,7 @@
     h("span", {class: "muted review-facts"}, item.repo ? [signedField(item.repo), " · "] : null, signedField(item.worktree), " · ", signedField(item.branch), " · tree ", signedField(item.tree),
       " · ", commitParents(item.parent || "", item.view || "", item.upstream || ""),
       " · ", h("span", {class: "rules-digest", title: `MEDUSA rules the diff was masked with, bound by the review digest: ${item.rules_sha256 || "none"}`}, item.rules_sha256 ? `rules ${item.rules_sha256.slice(0, 12)}` : "no rules")),
-    ...(item.handover ? [h("div", {class: "command"}, commandChip(item.handover.command, "approve", SIGNED_FIELD)), h("span", {class: "muted"}, revealed(`hands over ${item.handover.task} in `), signedField(item.handover.directory))] : []),
+    ...handedOver(item),
   ];
 
   /**
@@ -1175,7 +1182,7 @@
   function itemCode(item, actions) {
     const commanded = item.kind === "ask" || (item.kind === "operator" && !asked(item));
     const command = commanded ? h("div", {class: "command", "data-path": item.directory || "-"}, commandChip(item.command, "approve")) : null;
-    const where = commanded ? h("span", {class: "muted code-where"}, revealed(`in ${dash(item.directory)}`)) : null;
+    const where = commanded ? h("span", {class: "muted code-where"}, revealed(`in ${dash(item.directory)}`), needLine(item)) : null;
     const diff = diffBlocks(item);
     return command || diff ? codeBox(keyOf(item), "preview", [command, where, askFacts(item), diff], commanded ? item.command : "", actions, null) : null;
   }
@@ -1194,7 +1201,7 @@
         when(item.ts),
         wait ? h("span", {class: "wait-spin", role: "status", "aria-label": wait, title: wait}) : null,
         done ? pill("done", "ok") : null,
-        item.kind === "operator" ? needsStampFor(item.id) : null,
+        item.kind === "operator" ? [needsStampFor(item.id), rowAwaited(item.id)] : null,
         item.kind === "operator" ? cliPill(item) : null,
         triaged,
         asked(item) ? pill("Decision", KIND_TONES.decision) : pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]),
@@ -1262,7 +1269,7 @@
     }
     const mode = grantMode();
     const requests = requestItems().map((item) => [keyOf(item), item.request]);
-    const sig = JSON.stringify([mode, items.map(withoutOutput), [...ui.selected], [...choices], [...sending], ui.cursor, ui.snoozed, ui.busy, Math.floor(nowSeconds() / 60), diffView.version, state.messages.map((message) => message.id), requests, triage.chip, [...triage.picked]]);
+    const sig = JSON.stringify([mode, items.map(withoutOutput), items.map((item) => item.kind === "operator" && awaitedOf(item.id)), [...ui.selected], [...choices], [...sending], ui.cursor, ui.snoozed, ui.busy, Math.floor(nowSeconds() / 60), diffView.version, state.messages.map((message) => message.id), requests, triage.chip, [...triage.picked]]);
     if (sig === inboxSig) {
       repaintConsoles(items);
       return;
@@ -1329,7 +1336,7 @@
       item.command && !asked(item) ? h("div", {class: "command"}, commandChip(item.command, "approve"), copyButton(item.command)) : null,
       asked(item) && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
       item.kind === "rule" ? ruleRequestBody(item) : null,
-      meta([["Directory", item.directory], ["Warnings", item.warnings.join(", ")], ["Id", item.id]]),
+      meta([["Directory", item.directory], ...(SignItems.needText(item) ? [["Disk", `${SignItems.needText(item)} ${SignItems.needNote(item)}`]] : []), ["Warnings", item.warnings.join(", ")], ["Id", item.id]]),
       dialogLapsed(item) ? null : choiceOf(item, closeSheet), item.pictures ? loosePictures(item, dialogLapsed(item)) : null, decisionDocuments(item),
       h("div", {class: "actions"}, h("span", {class: "spacer"}), (dialogLapsed(item) ? [] : actionsFor(item)).map((node) => {
         node.addEventListener("click", closeSheet);

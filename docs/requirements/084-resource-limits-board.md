@@ -70,5 +70,6 @@ flowchart TD
   - [x] The hub endpoint refuses a looser value without a passkey proof and
         accepts it with one.
 - E2E:
-  - [ ] `tests/e2e/test_resource_limits_e2e.py`: lines, dial, profile switch,
-        passkey path, screenshots at 1920, 1366 and 390.
+  - [x] `tests/e2e/test_resource_limits_e2e.py`: lines, dial, profile switch,
+        passkey path, screenshots at 1920, 1366 and 390; the drag of a line
+        that took the dial's place with [091](091-limits-on-the-chart.md).

@@ -115,7 +115,7 @@ out.quay = [S.quay(yard, S.stored(read([BETA, DELTA], order))), S.quay(yard, S.s
 out.prefix = [S.prefix(["github.com/me/a", "github.com/me/b", "gitlab.com/x/c", "local"]), S.prefix([])];
 const added = {task: "operator/harbour-pier-1", sha256: "a".repeat(64), directory: "/"};
 const listed = {kind: "operator", id: "operator/harbour-pier-1", sha256: "a".repeat(64), directory: "/"};
-out.approvable = [listed, {...listed, sha256: "b".repeat(64)}, {...listed, directory: "/tmp"}, {...listed, id: "operator/other"}, {...listed, kind: "review"}, null]
+out.approvable = [listed, {...listed, sha256: "b".repeat(64)}, {...listed, directory: "/tmp"}, {...listed, id: "operator/other"}, {...listed, kind: "review"}, null, {...listed, need_gb: 0}, {...listed, need_gb: null}]
   .map((row) => S.approvable(row, added));
 process.stdout.write(JSON.stringify(out));
 """
@@ -272,7 +272,7 @@ class TestHarbourSteerPlan(unittest.TestCase):
         self.assertEqual(self.data["prefix"], ["github.com/me/", ""])
 
     def test_the_new_piers_gesture_approves_only_the_listed_row_holding_the_added_command_and_directory(self):
-        self.assertEqual(self.data["approvable"], [True, False, False, False, False, False])
+        self.assertEqual(self.data["approvable"], [True, False, False, False, False, False, False, True])
 
 
 def body(payload: dict) -> bytes:

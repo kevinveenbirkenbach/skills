@@ -408,7 +408,7 @@
 
   /**
    * @param {object} card a Match card.
-   * @returns {string} the key the dropped and handed-back stores keep it under: cardKey() and the time its row was
-   * added, so a row removed and added again with the same command shows again.
+   * @returns {string} the key the dropped and handed-back stores keep it under: cardKey(), the time its row was
+   * added and the disk need and directory its approval signs, so a row added again or stated anew shows again.
    */
-  const storeKey = (card) => `${cardKey(card)}@${card.created_ts ?? ""}`;
+  const storeKey = (card) => `${cardKey(card)}@${card.created_ts ?? ""}${[card.need_gb, card.directory].map((value) => (value === undefined || value === null ? "" : `#${value}`)).join("")}`;

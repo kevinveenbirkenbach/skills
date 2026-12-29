@@ -19,6 +19,7 @@ const items = {
   multi: {kind: "decision", options: [option("Yes"), option("No")], multi: true},
   three: {kind: "decision", options: [option("Yes"), option("No"), option("Later")], multi: false},
   command: {kind: "operator", check: "done", options: []},
+  runs: {kind: "decision", options: [option("Yes"), {...option("No"), handover: {task: "operator/x", command: "true", directory: "/r"}}], multi: false},
 };
 console.log(JSON.stringify({
   boolean: Object.fromEntries(Object.entries(items).map(([name, item]) => [name, A.boolean(item)])),
@@ -29,11 +30,11 @@ console.log(JSON.stringify({
 
 
 class TestAnswers(unittest.TestCase):
-    def test_asks_and_yes_no_choices_are_boolean_while_named_multi_and_longer_choices_keep_their_form(self):
+    def test_asks_and_yes_no_choices_are_boolean_while_other_choices_and_one_that_runs_a_command_keep_their_form(self):
         done = subprocess.run(["node", "-e", CLASSIFY, str(MODULE)], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         found = json.loads(done.stdout)
-        self.assertEqual(found["boolean"], {"ask": True, "yesNo": True, "row": True, "named": False, "multi": False, "three": False, "command": False})
+        self.assertEqual(found["boolean"], {"ask": True, "yesNo": True, "row": True, "named": False, "multi": False, "three": False, "command": False, "runs": False})
         self.assertEqual(found["pair"], {"yes": "Yes", "no": "No"})
         self.assertEqual(found["declined"], ["No", "No: rebase first, then merge", "No: xxxxxx", "No: Yes"])
 

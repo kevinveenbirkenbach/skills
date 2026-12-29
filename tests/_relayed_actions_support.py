@@ -35,6 +35,7 @@ class Asked:
     comments: list | None = None
     labels: list | None = None
     head: str | None = None
+    base: str = "main"
 
 
 def item(*args: object, **kwargs: object) -> dict:
@@ -44,7 +45,7 @@ def item(*args: object, **kwargs: object) -> dict:
     asked = Asked(*args, **kwargs)
     headed = asked.action in signing.GITHUB_HEADED
     head = HEAD if asked.head is None and headed else asked.head or ""
-    return signing.github_item(asked.action, REPO, asked.number, asked.target, head, asked.body, asked.comments or [], asked.labels or [])
+    return signing.github_item(signing.GithubItem(asked.action, REPO, asked.number, asked.target, head, asked.base if headed else "", asked.body, asked.comments or [], asked.labels or []))
 
 
 def sample(head: str, checks: str) -> dict:
@@ -92,7 +93,7 @@ class Confirmer:
 
 def answers(head: str, red: bool) -> dict:
     return {
-        f"GET repos/{REPO}/pulls/301": (0, {"state": "open", "head": {"sha": head}}),
+        f"GET repos/{REPO}/pulls/301": (0, {"state": "open", "head": {"sha": head}, "base": {"ref": "main"}}),
         f"GET repos/{REPO}/commits/{HEAD}/check-runs?per_page=100": (0, {"total_count": 2, "check_runs": [{"name": "lint", "status": "completed", "conclusion": "failure" if red else "success"}, {"name": "unit", "status": "completed", "conclusion": "skipped"}]}),
         f"GET repos/{REPO}/commits/{HEAD}/status": (0, {"state": "success", "total_count": 1}),
         f"GET repos/{REPO}": (0, {"allow_merge_commit": False, "allow_squash_merge": True, "allow_rebase_merge": True}),

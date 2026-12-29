@@ -14,14 +14,16 @@ description: >
    prints:
 
    ```bash
-   python3 ${CLAUDE_SKILL_DIR}/../kvb-check-score/scripts/block.py --repo <worktree> --base HEAD --fix <n> --break <n> [--transcripts ~/.claude/projects [--saves <tokens/day> --evidence "<line>"]] [-- <command...>]
+   python3 ${CLAUDE_SKILL_DIR}/../kvb-check-score/scripts/block.py --repo <worktree> --base HEAD --fix <n> --break <n> --queue ${CLAUDE_SKILL_DIR}/../kvb-org-queue/scripts/queue.py --task <task> [--transcripts ~/.claude/projects [--saves <tokens/day> --evidence "<line>"]] [-- <command...>]
    ```
 
    Fix confidence comes from the kvb-check-confidence skill, break risk
    derived through the kvb-check-break-risk skill, never estimated.
-   `--transcripts` when skill text changed; `-- <command>` (the targeted
-   tests or a CLI call of the changed code) when runnable code changed, and
-   then the whole call runs inside
+   `--transcripts` when skill text changed. `<task>` is your register task:
+   without a command the call waits for its place in the queue itself, and
+   only to scan a file whose findings are not kept. `-- <command>` (the
+   targeted tests or a CLI call of the changed code) when runnable code
+   changed, and then the whole call runs inside
    `${CLAUDE_SKILL_DIR}/../kvb-org-queue/scripts/queue.py hold --kind test
    --task <task> --`. It prints the commit table (📁 worktree, 🌿 branch,
    📊 staged diff stat, fix, break, tokens, velocity, security, legal and
