@@ -49,7 +49,7 @@ class TestApt(unittest.TestCase):
         self.assertEqual(done.returncode, 1, done.stderr)
         [error] = [line for line in done.stderr.splitlines() if line.startswith("::error::")]
         self.assertIn(f"apt-get {verb} failed {TRIES} times", error)
-        self.assertRegex(error, rf": {verb}\.example:8080$")
+        self.assertRegex(error, rf": {verb}\.example:3128$")
 
     def test_mirrors_that_answer_are_asked_once_and_the_packages_are_installed(self):
         done = self.ran(str(APT), *PACKAGES)

@@ -136,7 +136,8 @@ class TestMatchPictures(PicturesCase):
         found = self.picked(["shown"] * 4, False, False)
         self.assertEqual(self.choice(self.decision_id), SKIES[1][0], found)
         self.assertIn(self.signed_pick(), self.hub.messages.listed()[-1]["proof"]["payload"]["items"])
-        step = {**self.step("audit", 1280, 900, filed("opened_card", cards={"answered": f"decision:{self.decision_id}"})), "url": f"http://localhost:{self.port}/#stream/audit"}
+        step = {**self.step("audit", 1280, 900, filed("opened_card", cards={"answered": f"decision:{self.decision_id}"})),
+                "url": f"http://localhost:{self.port}/#stream/audit", "until": ["the audit log", "document.querySelector('#main .audit-row')"]}
         opened = self.seen([step], None)[0]["seen"]["answered"]
         self.assertEqual((opened["answer"], opened["pictures"], opened["gone"]), (SKIES[1][0], TEXTS, []), opened)
 

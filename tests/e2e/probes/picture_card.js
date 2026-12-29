@@ -1,5 +1,5 @@
 async (args, {all, sleep, text, until}) => {
-  const shown = () => all(".match-card.front .picture-frame").filter((node) => node.dataset.state === "shown");
+  const shown = () => all(".match-card.front .picture-frame[data-state=shown] img").filter((node) => node.naturalWidth > 0);
   if (!(await until(() => shown().length === args.count, 15000))) {
     return {error: text(document.getElementById("main")).slice(0, 400), states: all(".picture-frame").map((node) => node.dataset.state)};
   }
