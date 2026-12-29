@@ -85,6 +85,7 @@ INBOX_PICK = """(async () => {@HELPERS@
   const shown = new Set(all("#toasts .toast"));
   confirm.click();
   const toast = await until(() => all("#toasts .toast").filter((node) => !shown.has(node)).map(text).find((entry) => entry.startsWith("Deny selection")), 15000);
+  await need("a hub that holds no row any more", async () => (await (await send("/api/state", {cache: "no-store"})).json()).inbox.every((item) => !item.held));
   return {title, before, moved: Math.abs(after - before), focused, buttons, listed, label, reasoned, toast, posted, wide: document.documentElement.scrollWidth > window.innerWidth + 1};
 })()""".replace("@HELPERS@", HELPERS)
 LAYOUT = """(async () => {@HELPERS@@LABELS@

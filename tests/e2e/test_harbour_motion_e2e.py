@@ -21,6 +21,8 @@ LENS = {
     "tasks": [{"task": f"e2e-{name}", "worker": "Ann", "repo": repo, "ended": None, "kind": "work"} for name, repo in REPOS.items()],
 }
 INIT = """() => {
+  const NOON = 12;
+  Date.prototype.getHours = () => NOON;
   const lens = @LENS@;
   const repos = @REPOS@;
   const now = Date.now() / 1000;
