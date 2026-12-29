@@ -112,7 +112,7 @@
   const waitingCount = () => openInbox().filter((item) => !item.until).length;
   const isGreen = (item) => item.green && !item.held && !item.until && item.kind !== "operator" && !item.raw;
   const selectable = (item) => !item.held && !item.waiver && !item.raw && item.kind !== "rule" && !(item.kind === "review" && item.gate !== "pass") && !(item.kind === "operator" && !item.runnable) && !(item.kind === "decision" && !item.recommended);
-  const entryOf = (item, verb, label) => ({kind: item.kind, id: item.id, verb, label, sha256: item.sha256 || ""});
+  const entryOf = (item, verb, label) => ({kind: item.kind, id: item.id, verb, label, sha256: item.sha256 || "", ...(verb === "approve" && item.kind === "operator" ? SignItems.needEntry(item) : {})});
 
   function tick() {
     for (const node of document.querySelectorAll("time[data-ts]")) {
@@ -154,7 +154,7 @@
   const people = () => state.people || {};
   const labelOf = (key) => (people()[key] || {name: String(key).replace(/^name:/, "")}).name;
   const nameOf = (key) => (people()[key] || {now: String(key).replace(/^name:/, "")}).now;
-  const agentKey = (who) => (people()[who] ? who : (Object.entries(people()).find(([, entry]) => entry.now === who || entry.names.includes(who)) || [who])[0]);
+  const agentKey = (who) => (people()[who] ? who : (Object.entries(people()).find(([, entry]) => entry.now === who) || Object.entries(people()).find(([, entry]) => entry.names.includes(who)) || [who])[0]);
   const agentRank = (...names) => AgentOrder.rank(state.agent_order, names.filter(Boolean).flatMap((who) => [who, nameOf(agentKey(who))]));
   const byAgentOrder = (a, b) => AgentOrder.by(agentRank)(a, b);
   const agentPriorityTip = (...names) => AgentOrder.tip(agentRank(...names), state.agent_order.length);

@@ -179,7 +179,7 @@ class TestMakeCloud(unittest.TestCase):
         for part in ("cloud", "skills"):
             shutil.copytree(REPO_ROOT / part, self.repo / part, ignore=ignore)
         shutil.copy(REPO_ROOT / "Makefile", self.repo / "Makefile")
-        stub("cloud/npx.sh", self.base / "bin" / "npx")
+        stub("cloud/npx.sh", self.repo / "tools" / "skills-cli.sh")
         self.lane.mkdir()
         self.home.mkdir()
 

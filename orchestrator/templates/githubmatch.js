@@ -199,7 +199,7 @@ const GitHubMatch = (() => {
     return {
       id: `${PREFIX}${row.task}`, ref: row.task, hash: String(row.updated || 0), kind: row.kind, github: true, source: "github", task: row.task, read: readKey(row), title: row.title, agent: row.worker,
       repo: row.repo, branch: row.branch, base: row.base, number: row.number, url: row.url, mig: row.mig, waits: row.waits, checks: row.checks, review: row.review, labels: row.labels,
-      label_colors: row.label_colors, open_threads: row.open_threads, draft: row.draft, sha: row.sha, born: row.created, created_ts: row.created, files, directory: "", worktree: "", blocked: "", blocked_kind: "", stale: false, metrics: [],
+      label_colors: row.label_colors, open_threads: row.open_threads, draft: row.draft, sha: row.sha, born: row.created, created_ts: row.created, files, changed: row.changed, directory: "", worktree: "", blocked: "", blocked_kind: "", stale: false, metrics: [],
     };
   }
 

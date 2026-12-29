@@ -19,7 +19,8 @@ Args:
         --no-verify <source>` in the target's worktree, in a temporary
         worktree removed afterwards when it has none. A target worktree with
         tracked changes, an unfinished merge, cherry-pick, revert or rebase,
-        or a running kvb-org-queue job in it waits (grey). A conflict is
+        a running kvb-org-queue job in it, or settings of its own that name
+        a filter, hook or merge driver waits (grey). No hook runs. A conflict is
         aborted, leaves the target unchanged, turns the edge red with its
         files, raises a kvb-org-operator decision row and radios a call to
         every agent the kvb-org-rasci register places in that worktree; it
@@ -294,6 +295,8 @@ def write_sources(repo: Path, edges: list[dict]) -> None:
     """
     current = Path(git_out(repo, "rev-parse", "--path-format=absolute", "--git-common-dir")) / SOURCES
     listed = "".join(f"{name}\n" for name in sorted({edge["from"] for edge in edges if edge["repo"] == str(repo)}))
+    if current.is_symlink():
+        raise Failed(f"{current} is a link; remove it")
     if not current.is_file() or current.read_text(encoding="utf-8") != listed:
         current.write_text(listed, encoding="utf-8")
 

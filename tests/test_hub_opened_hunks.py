@@ -217,6 +217,7 @@ const joined = {...card, files: [...card.files, {path: "pr.md", pr: "a/b#1"}]};
 const twin = {files: [{path: "a/b#1/x.sh"}, {path: "a/b#1/x.sh", name: "x.sh", pr: "a/b#1"}], hunks: {"a/b#1/x.sh": ["own"]}, pr_hunks: {"a/b#1/x.sh": ["pr"]}};
 console.log(JSON.stringify({
   states: card.files.map((file) => S.stateOf(card.hunks[file.path], seen)), blocking: paths(S.blocking(card, seen)), fresh: S.fresh(card.hunks["two.py"], seen),
+  shown: ["one.py", "two.py", "three.py"].map((path) => [new Set(), new Set(["c"]), new Set(["a", "b", "c", "d"])].map((before) => S.shownOf(card.hunks[path], seen, before))),
   all: S.allOf(card), open: paths(S.blocking(card, new Set(["a", "b", "c", "d"]))),
   joined: {blocking: paths(S.blocking(joined, seen)), all: S.allOf(joined), open: paths(S.blocking(joined, new Set(["a", "b", "c", "d"])))},
   twin: {prSeen: paths(S.blocking(twin, new Set(["pr"]))), ownSeen: paths(S.blocking(twin, new Set(["own"]))), all: S.allOf(twin)},
@@ -250,6 +251,9 @@ class TestSeenMarks(unittest.TestCase):
         self.assertEqual(self.data["fresh"], [1])
         self.assertEqual(self.data["all"], ["a", "b", "c", "d"])
         self.assertEqual(self.data["open"], [])
+
+    def test_what_the_hub_kept_shows_as_opened_before_and_never_as_seen(self):
+        self.assertEqual(self.data["shown"], [["seen", "seen", "seen"], ["partial", "before", "before"], ["unseen", "unseen", "before"]])
 
     def test_a_joined_pull_request_file_without_hunk_hashes_neither_blocks_nor_asks(self):
         self.assertEqual(self.data["joined"], {"blocking": ["two.py", "three.py"], "all": ["a", "b", "c", "d"], "open": []})

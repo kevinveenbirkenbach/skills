@@ -186,12 +186,12 @@ WRITE = HEAD + """  if (!(await turnTo("e", 0))) {
   await rest();
   return found;
 })()"""
-READ = HEAD + """  await until(() => fileMarks(card()).length === 4 && fileMarks(card())[1].dataset.seen === "seen", 5000);
+READ = HEAD + """  await until(() => fileMarks(card()).length === 4 && fileMarks(card())[1].dataset.seen === "before", 5000);
   found.files = fileMarks(card()).map((mark) => mark.dataset.seen);
   if (!(await turnTo("e", 0))) {
     return {error: "no file mode"};
   }
-  await until(() => dots()[1][0] === "flag" && dots()[2][1] === "seen", 5000);
+  await until(() => dots()[0][1] === "seen" && dots()[1][0] === "flag" && dots()[2][1] === "before", 5000);
   await pageDrawn();
   found.dots = await dotted();
   deckKey("c");
@@ -346,22 +346,23 @@ class TestMatchKeepsPlace(HubCase):
         marked = [["fine", "seen"], ["flag", "seen"], ["fine", "seen"], ["open", "unseen"]]
         confirmed = ["fine", "flag", "fine", "open"]
         self.assertEqual((written["tabbed"], written["back"], written["dots"], written["other"], written["returned"]), (["fine", "fine", "fine", "open"], confirmed, marked, other, marked), written)
-        went = ["seen", "seen", "seen", "unseen"]
-        self.assertEqual((reloaded["files"], reloaded["dots"], reloaded["rows"]), (went, marked, confirmed), reloaded)
+        went = ["before", "before", "before", "unseen"]
+        hinted = [["open", "seen"], ["flag", "before"], ["open", "before"], ["open", "unseen"]]
+        flagged = ["open", "flag", "open", "open"]
+        self.assertEqual((reloaded["files"], reloaded["dots"], reloaded["rows"]), (went, hinted, flagged), reloaded)
         hunks = self.hunks(card)
         kept = self.httpd.hub.seen_hunks.marks.mark(OPERATOR, card, [], SEEN, [digest for path in sorted(hunks) for digest in hunks[path]])
         self.assertEqual(sorted(kept["seen"]), sorted(hunks["m1.py"] + hunks["m2.py"] + hunks["m3.py"]))
         self.assertEqual(kept["verdicts"], {**dict.fromkeys(hunks["m1.py"], "fine"), **dict.fromkeys(hunks["m2.py"], "flag"), **dict.fromkeys(hunks["m3.py"], "fine")})
         (second,) = self.driven("chromium", CHROMIUM, [self.step("chromium", f"second-after-{browser}", flow(READ, card), True)], f"second-after-{browser}")
-        self.assertEqual((second["files"], second["dots"], second["rows"]), (went, marked, confirmed), second)
+        self.assertEqual((second["files"], second["dots"], second["rows"]), (went, hinted, flagged), second)
         changed = [plain("m1.py", two("one 1", "changed")), *files[1:]]
         hub = type(self.httpd.hub)
         preview = hub.review_preview
         with mock.patch.object(hub, "review_preview", lambda own, review_id: {"head": "h", "diff": changed} if f"review:{review_id}" == card else preview(own, review_id)):
             (reissued,) = self.driven("chromium", CHROMIUM, [self.step("chromium", f"reissued-after-{browser}", flow(READ, card), True)], f"reissued-after-{browser}")
         self.assertEqual(reissued["files"], ["partial", *went[1:]], reissued)
-        self.assertEqual(reissued["dots"], [["open", "seen"], *marked[1:]], reissued)
-        self.assertEqual(reissued["rows"], ["open", *confirmed[1:]], reissued)
+        self.assertEqual((reissued["dots"], reissued["rows"]), (hinted, flagged), reissued)
 
     def again(self, browser: str, driver: tuple[str, str]) -> None:
         files = [plain(f"a{number}.py", patch(5, f"again {number}")) for number in (1, 2)]
@@ -411,10 +412,10 @@ class TestMatchKeepsPlace(HubCase):
     def test_firefox_a_hand_scroll_moves_only_the_marker_and_twenty_redraws_keep_the_place_and_one_listener(self):
         self.scroll("firefox", FIREFOX)
 
-    def test_chromium_marks_come_back_after_a_reload_in_another_browser_after_a_front_change_and_only_a_changed_hunk_is_new(self):
+    def test_chromium_marks_stay_in_the_window_and_come_back_as_a_hint_after_a_reload_and_in_another_browser(self):
         self.marks("chromium", CHROMIUM)
 
-    def test_firefox_marks_come_back_after_a_reload_in_another_browser_after_a_front_change_and_only_a_changed_hunk_is_new(self):
+    def test_firefox_marks_stay_in_the_window_and_come_back_as_a_hint_after_a_reload_and_in_another_browser(self):
         self.marks("firefox", FIREFOX)
 
     def test_chromium_a_card_sent_again_while_its_summary_is_open_keeps_every_mark_and_the_page(self):

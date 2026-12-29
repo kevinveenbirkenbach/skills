@@ -33,6 +33,7 @@ import importlib.util
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
 from pathlib import Path
@@ -44,6 +45,11 @@ MARK = "reboot-check.json"
 RESTARTED = "runner restarted"
 DEAD = ("active", "waiting")
 NOTHING = "audit: nothing started before the boot"
+NOFOLLOW = SCRIPTS.parents[1] / "kvb-org-organize" / "scripts" / "nofollow.py"
+GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null")
+INDEXED = re.compile(r"([^\0]+)\0  ctime: .*\n  mtime: (\d+):(\d+)\n.*\n.*\n  size: (\d+)\tflags: ([0-9a-f]+)(?:\n|\Z)")
+SKIPPED = 0x40000000
+SIZE_BITS = 0xFFFFFFFF
 GIT_TIMEOUT = 30
 GH_TIMEOUT = 10
 TREES_CHECKED = 12
@@ -121,8 +127,13 @@ def dead_jobs(store: dict, agent: str, session: str, boot: float) -> list[str]:
 
 
 def git(tree: Path, *args: str) -> str | None:
+    """Returns:
+        The output of one git command that starts no program the tree's
+        settings name and fetches nothing, None when it failed.
+    """
     try:
-        done = subprocess.run(["git", *args], cwd=tree, capture_output=True, text=True, timeout=GIT_TIMEOUT, check=False)
+        done = subprocess.run([*GIT, *args], cwd=tree, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}, capture_output=True, text=True,
+                              errors="surrogateescape", timeout=GIT_TIMEOUT, check=False)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return done.stdout.strip() if done.returncode == 0 else None
@@ -146,6 +157,27 @@ def pushed(tree: Path, head: str) -> str:
     return "never pushed" if "404" in done.stderr else "push state unknown"
 
 
+def differs(path: Path, seconds: int, nanoseconds: int, size: int) -> bool:
+    try:
+        now = path.lstat()
+    except OSError:
+        return True
+    if stat.S_ISDIR(now.st_mode):
+        return False
+    return divmod(now.st_mtime_ns, 10**9) != (seconds, nanoseconds) or now.st_size & SIZE_BITS != size
+
+
+def unstaged(tree: Path) -> int:
+    """Returns:
+        How many files of the tree changed since the index last saw them, by
+        time and size alone: a comparison of their content by git would run
+        the filter programs the tree's settings name.
+    """
+    top = Path(git(tree, "rev-parse", "--show-toplevel") or tree)
+    listed = INDEXED.findall(git(tree, "ls-files", "-z", "--debug", "--full-name", ":/") or "")
+    return len({name for name, seconds, nanoseconds, size, flags in listed if not int(flags, 16) & SKIPPED and differs(top / name, int(seconds), int(nanoseconds), int(size))})
+
+
 def tree_line(tree: Path) -> str | None:
     """Returns:
         `tree<TAB><path><TAB><branch><TAB>staged=N<TAB>unstaged=N<TAB>ahead=N<TAB><push state>`
@@ -154,17 +186,17 @@ def tree_line(tree: Path) -> str | None:
     head = git(tree, "rev-parse", "HEAD")
     if head is None:
         return None
-    staged = len((git(tree, "diff", "--cached", "--name-only") or "").splitlines())
-    unstaged = len((git(tree, "diff", "--name-only") or "").splitlines())
+    staged = len((git(tree, "diff-index", "--cached", "--name-only", "--ignore-submodules=dirty", "HEAD", "--") or "").splitlines())
+    changed = unstaged(tree)
     ahead = git(tree, "rev-list", "--count", "@{upstream}..HEAD")
     unpushed = ahead is None or ahead != "0"
-    if not (staged or unstaged or unpushed):
+    if not (staged or changed or unpushed):
         return None
     branch = git(tree, "rev-parse", "--abbrev-ref", "HEAD") or "?"
     state = pushed(tree, head) if unpushed else "pushed"
-    if not (staged or unstaged) and state == "on GitHub":
+    if not (staged or changed) and state == "on GitHub":
         return None
-    return f"tree\t{tree}\t{branch}\tstaged={staged}\tunstaged={unstaged}\tahead={ahead or 'no upstream'}\t{state}"
+    return f"tree\t{tree}\t{branch}\tstaged={staged}\tunstaged={changed}\tahead={ahead or 'no upstream'}\t{state}"
 
 
 def trees_of(tasks: dict[str, dict], agent: str, extra: list[str]) -> list[Path]:
@@ -172,9 +204,13 @@ def trees_of(tasks: dict[str, dict], agent: str, extra: list[str]) -> list[Path]
     return [Path(d) for d in dict.fromkeys([*extra, *dirs]) if isinstance(d, str) and d and Path(d).is_dir()][:TREES_CHECKED]
 
 
-def read_store(path: Path) -> dict:
+def nofollow() -> ModuleType:
+    return script("kvb_reboot_nofollow", NOFOLLOW)
+
+
+def read_store(root: Path, path: Path) -> dict:
     with contextlib.suppress(OSError, ValueError):
-        return json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(nofollow().read_text(root, path))
     return {}
 
 
@@ -183,7 +219,7 @@ def report(rasci: ModuleType, agent: str, session: str, boot: float, extra: list
     lines = [
         *audited(agent),
         *failed_rows(tasks, agent, session),
-        *dead_jobs(read_store(rasci.QUEUE), agent, session, boot),
+        *dead_jobs(read_store(rasci.ROOT, rasci.QUEUE), agent, session, boot),
         *filter(None, (tree_line(tree) for tree in trees_of(tasks, agent, extra))),
     ]
     return "\n".join([HEAD, *lines]) if lines else ""
@@ -210,11 +246,13 @@ def hook(rasci: ModuleType, raw: str) -> str | None:
         return None
     agent = agent_of(rasci, session)
     mark = mark_of(rasci.ROOT, agent)
-    if read_store(mark).get("boot") == boot:
+    if read_store(rasci.ROOT, mark).get("boot") == boot:
         return None
     text = report(rasci, agent, session, boot, [])
-    mark.parent.mkdir(parents=True, exist_ok=True)
-    mark.write_text(json.dumps({"boot": boot}), encoding="utf-8")
+    try:
+        nofollow().replace(rasci.ROOT, mark, json.dumps({"boot": boot}), 0o600)
+    except OSError as error:
+        print(f"reboot check: {mark} is not kept: {error}", file=sys.stderr)
     return json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}}) if text else None
 
 

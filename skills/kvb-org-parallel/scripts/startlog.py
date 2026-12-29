@@ -21,7 +21,7 @@ PRIVATE = re.compile(r"(?:gh[a-z]_|github_pat_|sk-ant-|bearer\s+)\S+|[\w.+-]+@[\
 def begun(log: Path, account: str, lane: dict[str, str]) -> None:
     """Begins a start log anew with the line cloudstat.py reads."""
     at = datetime.now(UTC).isoformat(sep=" ", timespec="seconds")
-    door.nofollow().replace(log.parents[1], log, f'Script started on {at} [ACCOUNT="{account}" MODEL="{lane["model"]}" EFFORT="{lane["effort"]}"]\n', 0o644)
+    door.nofollow().replace(log.parents[1], log, f'Script started on {at} [ACCOUNT="{account}" MODEL="{lane["model"]}" EFFORT="{lane["effort"]}"]\n', 0o600)
 
 
 def opened(log: Path) -> BinaryIO:

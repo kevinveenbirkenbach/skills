@@ -3,12 +3,14 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import json
+import os
 import shlex
 import subprocess
 import sys
 import tempfile
-import unittest
+import unittest.mock
 from pathlib import Path
+from types import SimpleNamespace
 
 from _operator_support import RUN_SECONDS
 from stubs import stub
@@ -74,6 +76,7 @@ class TestPinsRun(Pinned):
         ran = Path(self.record.read_text(encoding="utf-8").strip())
         self.assertNotEqual(ran, self.script)
         self.assertEqual(ran.name, self.script.name)
+        self.assertIn(Path(self.env["HOME"]) / ".local" / "state" / "kvb-pins", ran.parents)
         self.assertFalse(ran.exists())
 
     def test_a_changed_missing_linked_or_unnamed_pin_runs_nothing_and_names_the_file(self):
@@ -116,10 +119,7 @@ class TestPinnedHeavy(unittest.TestCase):
 
 class TestOperatorPins(Pinned):
     def test_an_unpinned_row_on_a_script_nobody_here_can_change_keeps_its_command(self):
-        command = shlex.join(["sh", str(self.script), str(self.record)])
-        self.script.chmod(0o444)
-        self.script.parent.chmod(0o555)
-        self.addCleanup(self.script.parent.chmod, 0o755)
+        command = shlex.join(["/usr/bin/env", "true"])
         self.assertEqual(self.add(command).returncode, 0)
         self.assertEqual(self.shown()["command"], command)
 
@@ -133,6 +133,24 @@ class TestOperatorPins(Pinned):
                 self.assertNotEqual(self.operator("show", "x").returncode, 0)
         piped = self.add(f"sh {self.script} | cat", f"{self.script}={sha(self.script)}")
         self.assertIn(f"{self.script} is a script this sandbox can change", piped.stderr)
+
+    def test_a_script_whose_owner_took_its_own_write_permission_off_still_needs_its_pin(self):
+        for closed in ((self.script,), (self.script, self.script.parent)):
+            for path in closed:
+                path.chmod(0o555)
+                self.addCleanup(path.chmod, 0o755)
+            with self.subTest(closed=len(closed)):
+                done = self.add(shlex.join(["sh", str(self.script), str(self.record)]))
+                self.assertEqual(done.returncode, 2, done.stdout)
+                self.assertIn(f"--pin {self.script}=", done.stderr)
+
+    def test_a_script_without_write_permission_on_a_read_only_mount_needs_no_pin(self):
+        self.script.chmod(0o555)
+        self.addCleanup(self.script.chmod, 0o755)
+        pins = load(PINS)
+        for flag, wanted in ((os.ST_RDONLY, False), (0, True)):
+            with self.subTest(flag=flag), unittest.mock.patch.object(pins.os, "statvfs", return_value=SimpleNamespace(f_flag=flag)):
+                self.assertEqual(pins.changeable(str(self.script)), wanted)
 
     def test_a_pinned_row_runs_through_pins_and_its_checked_copy(self):
         command = shlex.join(["sh", str(self.script), str(self.record)])
@@ -183,6 +201,25 @@ class TestOperatorPins(Pinned):
         self.assertEqual(shown["status"], "stopped")
         self.assertIn(str(self.script), shown["note"])
         self.assertFalse(self.record.exists())
+
+    def test_run_fails_a_row_whose_script_carries_no_hash_and_runs_nothing(self):
+        command = shlex.join(["sh", str(self.script), str(self.record)])
+        self.assertEqual(self.add("true").returncode, 0)
+        register = self.base / "council" / "rasci.json"
+        rows = json.loads(register.read_text(encoding="utf-8"))
+        rows["operator/x"]["title"] = command
+        register.write_text(json.dumps(rows), encoding="utf-8")
+        self.operator("run", stdin="y\n")
+        self.assertIn("does not name its hash", self.shown()["note"])
+        self.assertFalse(self.record.exists())
+
+    def test_a_script_of_an_installed_folder_needs_no_hash(self):
+        installed = Path(self.env["HOME"]) / ".claude" / "skills" / "tool.sh"
+        installed.parent.mkdir()
+        installed.write_bytes(self.script.read_bytes())
+        with unittest.mock.patch.dict(os.environ, {"HOME": self.env["HOME"]}):
+            self.assertIsNone(load(PINS).unpinned(f"sh {installed}", str(self.base)))
+            self.assertIn(str(self.script), load(PINS).unpinned(f"sh {self.script}", str(self.base)))
 
 
 if __name__ == "__main__":

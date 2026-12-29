@@ -47,7 +47,6 @@ import functools
 import importlib.util
 import itertools
 import json
-import os
 import re
 import subprocess
 import sys
@@ -95,23 +94,26 @@ def load(name: str, path: Path) -> ModuleType:
     return module
 
 
+@functools.cache
+def nofollow() -> ModuleType:
+    return load("nofollow", ORGANIZE / "nofollow.py")
+
+
 def folder() -> Path:
     return Path(load("councilroot", ORGANIZE / "councilroot.py").root())
 
 
 def read(path: Path) -> dict:
     try:
-        found = json.loads(path.read_text(encoding="utf-8"))
+        found = json.loads(nofollow().read_text(path.parents[1], path))
     except (OSError, ValueError):
         return {}
     return found if isinstance(found, dict) else {}
 
 
 def write(path: Path, data: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_suffix(".tmp")
-    temporary.write_text(json.dumps(data, indent=1, sort_keys=True), encoding="utf-8")
-    os.replace(temporary, path)
+    path.parents[1].mkdir(parents=True, exist_ok=True)
+    nofollow().replace(path.parents[1], path, json.dumps(data, indent=1, sort_keys=True), 0o600)
 
 
 def file_of(root: Path) -> Path:
@@ -124,7 +126,7 @@ def changing(root: Path) -> Iterator[dict]:
         The registry, for one holder at a time, kept once it differs.
     """
     root.mkdir(parents=True, exist_ok=True)
-    with load("nofollow", ORGANIZE / "nofollow.py").locked(root, file_of(root).with_suffix(".lock"), 0o600, None):
+    with nofollow().locked(root, file_of(root).with_suffix(".lock"), 0o600, None):
         registry = read(file_of(root))
         before = json.dumps(registry, sort_keys=True)
         yield registry

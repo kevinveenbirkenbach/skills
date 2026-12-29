@@ -30,7 +30,6 @@ CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
 TESTS = HERE / "tests.md"
 WAIVERS, CATALOG_CHECK = HERE / "scripts" / "waivers.py", HERE / "scripts" / "catalogs.py"
-QUALITY_DB = Path.home() / ".cache" / "quality" / "db"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 BLOCKING = ("critical", "high")
 LENS_SECONDS = 3600
@@ -186,9 +185,9 @@ def quality_command(lens: Lens, repo: Path, scope: review_scope.Scope) -> list[s
     if binary is None:
         return "quality is not installed; quality 003 brings it with kvb-quality-review"
     if lens == QUALITY:
-        return [binary, "check", *quality_mode(repo, scope), "--db", str(QUALITY_DB), "--json", *threads()]
+        return [binary, "check", *quality_mode(repo, scope), "--json", *threads()]
     mode = secret_mode(repo, scope)
-    return mode if isinstance(mode, str) else [binary, "check", *mode, "--db", str(QUALITY_DB), "--json", "--no-db-update", *(word for rule in SECRET_RULES for word in ("--rule", rule)), *threads()]
+    return mode if isinstance(mode, str) else [binary, "check", *mode, "--json", "--no-db-update", *(word for rule in SECRET_RULES for word in ("--rule", rule)), *threads()]
 
 
 def threads() -> list[str]:
@@ -203,7 +202,7 @@ def threads() -> list[str]:
 
 
 def principles_command(repo: Path, scope: review_scope.Scope, files: list[str]) -> list[str] | str:
-    chosen = ["--staged"] if scope.head is None else [item for path in files for item in ("--file", path)]
+    chosen = ["--staged"] if scope.head is None else [item for path in files if not ((repo / path).is_symlink() or (repo / path).is_dir()) for item in ("--file", path)]
     if not chosen:
         return "no changed file"
     return [sys.executable, "-I", str(PRINCIPLES), "--repo", str(repo), *chosen, *PRINCIPLE_LIMITS, "--json"]

@@ -4,6 +4,8 @@ Returns:
     named_paths: the paths an operator command names.
     places: those and, for a plain command, every other word that may be a file.
     told: whether a command is so plain that its words name its files.
+    everywhere: every word of any command as a file of each folder it names.
+    built: a file name in it that only the shell completes.
 """
 
 from __future__ import annotations
@@ -30,8 +32,15 @@ VARIABLE = re.compile(r"(\$(?:\w+|\{[^}]*\}))", re.ASCII)
 MIXED = 4
 NAME_LIMIT = 255
 LIVE = re.compile(r"/+(?:dev/(?:stdin|stdout|stderr|fd)|proc/(?:self|thread-self))(?:/|$)")
+STREAM = re.compile(r"/+(?:dev/(?:stdin|stdout|stderr|fd(?:/\d+)?)|proc/(?:self|thread-self)(?:/fd(?:/\d+)?|/(?!(?:cwd|root|exe|fd|map_files|task)$)[\w-]+)?)")
+BUILT = re.compile(r"[$`]|(?:^|=)~[+\-\d]")
+CODED = re.compile(r"(?:^|[\s=(;&|])\$['\"][^'\"]*")
+FOLDERS_LIMIT = 32
+GLUED_ON = re.compile(r"[)`][\w.~-]*[./]\w+|\\\n\s*\S*")
 WORDS_LIMIT = 32 << 10
 STEP_LIMIT = 4096
+MAKE = "make"
+MAKEFILES = ("GNUmakefile", "makefile", "Makefile")
 
 
 def split(command: str) -> list[str]:
@@ -152,10 +161,10 @@ def live(path: str) -> bool:
 
 def named_paths(command: str, directory: str) -> list[str]:
     """Returns:
-        The paths_of() the command but the LIVE ones, which are another file
-        for each program that looks.
+        The paths_of() the command but each STREAM, which is another file for
+        each program that looks.
     """
-    return [path for path in paths_of(command, directory) if not live(path)]
+    return list(itertools.filterfalse(STREAM.fullmatch, paths_of(command, directory)))
 
 
 def values_of(word: str) -> list[str]:
@@ -191,3 +200,61 @@ def places(command: str, directory: str) -> list[str]:
     if not directory.startswith("/") or not told(command, directory):
         return named
     return list(dict.fromkeys((*named, *words_as_paths(command, directory))))
+
+
+def values_in(command: str) -> list[str]:
+    """Returns:
+        values_of() each word of any command, and the MAKEFILES when one of
+        them runs make.
+    """
+    words = parts_of(command)
+    unnamed = MAKEFILES if MAKE in map(os.path.basename, words) else ()
+    return list(dict.fromkeys((*(value for word in words for value in values_of(word)), *unnamed)))
+
+
+def folders_of(command: str, directory: str) -> list[str]:
+    """Returns:
+        The directory, each folder the command names and each its words name
+        below one of these, as sub in `cd sub && bash x.sh`; at most one
+        over FOLDERS_LIMIT.
+    """
+    values = values_in(command)
+    found = {os.path.realpath(path): path for path in (directory, *filter(os.path.isdir, named_paths(command, directory)))}
+    left = list(found.values())
+    while left and len(found) <= FOLDERS_LIMIT:
+        folder = left.pop()
+        inner = {os.path.realpath(path): path for value in values for path in joined(value, folder) if os.path.isdir(path)}
+        fresh = {real: path for real, path in inner.items() if real not in found}
+        left += fresh.values()
+        found |= fresh
+    return list(found.values())[: FOLDERS_LIMIT + 1]
+
+
+def everywhere(command: str, directory: str) -> list[str]:
+    """Returns:
+        places() and all values_in() the command as files of each of the
+        folders_of() it, as x.sh in `cd /there && bash x.sh`; no STREAM.
+    """
+    named = places(command, directory)
+    if not directory.startswith("/"):
+        return named
+    folders, values = folders_of(command, directory), values_in(command)
+    found = [path for value in values for folder in folders for path in joined(value, folder)]
+    return list(dict.fromkeys((*named, *itertools.filterfalse(STREAM.fullmatch, found))))
+
+
+def built(command: str) -> str | None:
+    """Returns:
+        The first file name of the command that only the shell completes, as
+        $PWD/x.sh, ~+/x.sh or $(echo x).sh, a word it decodes, as $'x', one
+        it joins over two lines, or the whole command when it leaves a quote
+        open; None when it holds none of them.
+    """
+    try:
+        split(command)
+    except ValueError:
+        return command
+    single = (word for word in parts_of(command) if words_of(word) == [word])
+    named = next((word for word in single if BUILT.search(word) and names_path(word)), None)
+    glued = CODED.search(command) or GLUED_ON.search(command)
+    return named or (glued[0] if glued else None)

@@ -27,7 +27,7 @@
     const failed = stamp === "failed";
     const retry = failed ? h("button", {type: "button", class: "btn small match-retry", "data-tone": "bad", ...named("Retry", "Retry: run it again; a new run is a new action, so your passkey signs it again"), on: {click: () => retryRun(card)}}, icon("bi-arrow-clockwise"), "Retry") : null;
     const tail = failed && card.progress.tail ? h("pre", {class: "match-stamp-tail"}, revealedLines(card.progress.tail)) : null;
-    const shown = h("span", {class: "match-stamp", "data-stamp": stamp, "data-progress": stamp, role: "status", "aria-label": [MATCH_STAMPS[stamp], words()].filter(Boolean).join(" · ")}, MATCH_STAMPS[stamp], words() ? noted : null, tail, retry);
+    const shown = h("span", {class: "match-stamp", "data-stamp": stamp, "data-progress": stamp, role: "status", "aria-label": [MATCH_STAMPS[stamp], words()].filter(Boolean).join(" · ")}, MATCH_STAMPS[stamp], words() ? noted : null, stamp === "running" ? rowAwaited(card.ref) : null, tail, retry);
     const tick = () => {
       if (shown.isConnected) {
         noted.textContent = words();

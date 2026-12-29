@@ -43,3 +43,14 @@ def runs_sudo(command: str) -> bool:
         (392 decision 3).
     """
     return bool(SUDO.search(command)) or any(pin_runs_sudo(path, digest) for path, digest in pins_of(command))
+
+
+def hands_sudo(choices: list[dict]) -> bool:
+    """Args:
+        choices: the options of a question, or a review, each with the
+            handover its approval adds, None or no such key for none.
+
+    Returns:
+        Whether one of these rows runs sudo.
+    """
+    return any(runs_sudo(one["handover"]["command"]) for one in choices if one.get("handover"))

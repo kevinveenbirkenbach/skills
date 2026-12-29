@@ -178,7 +178,7 @@
     const text = entry.kind === "ask" ? entry.text : entry.title;
     const where = entry.kind === "ask" ? entry.ref.cwd : entry.ref.directory;
     const missing = late ? h("p", {class: "muted"}, opened ? "No diff stored for this review." : "The eye loads the diff of this review.") : null;
-    return codeBox(key, "preview", [commanded ? h("div", {class: "command", "data-path": where || "-"}, commandChip(text, item ? "approve" : "")) : null, commanded ? h("span", {class: "muted code-where"}, `in ${dash(where)}`) : null, diff || missing],
+    return codeBox(key, "preview", [commanded ? h("div", {class: "command", "data-path": where || "-"}, commandChip(text, item ? "approve" : "")) : null, commanded ? h("span", {class: "muted code-where"}, `in ${dash(where)}`, item ? needLine(item) : null) : null, diff || missing],
       commanded ? text : "", item ? actionsFor(item) : [], late ? drawStream : null);
   }
 
@@ -212,7 +212,7 @@
       const code = streamCode(entry, item);
       const choice = item ? choiceOf(item, () => {}) : null;
       const headline = entry.kind === "transcript" || entry.kind === "ask" || entry.kind === "operator" ? null : h("span", {class: "headline"}, Receipts.headline(entry));
-      return [h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry), entry.kind === "operator" ? needsStampFor(entry.ref.task) : null),
+      return [h("div", {class: "msg-meta"}, when(entry.ts), kindPill(entry), extras(entry), entry.kind === "operator" ? [needsStampFor(entry.ref.task), rowAwaited(entry.ref.task)] : null),
         h("div", {},
           h("div", {class: "route"}, entrySender(entry), entry.sub ? h("button", {type: "button", class: "linkish muted", on: {click: () => focusSub(entry.session, entry.sub)}}, `› Subagent ${entry.sub.slice(0, 12)}`) : null, entry.kind === "ask" ? h("strong", {}, entry.title) : null, headline),
           entry.kind === "decision" && choice ? choice : [body(entry), choice],
@@ -306,13 +306,14 @@
    * @param {Object} entry a stream entry.
    * @param {Object|null} item its waiting inbox item, or null.
    * @returns {Array} what the entry draws of the state beside itself and the item: its message in the ledger, the
-   * feedback and the line comments on the item, and the rings of its sender and of its readers.
+   * feedback and the line comments on the item, the rings of its sender and of its readers, and what an operator row waits
+   * for outside.
    */
   function entryBeside(entry, item) {
     const ledger = entryLedger(entry);
     const ref = item ? keyOf(item) : "";
     const readers = entry.kind === "radio" ? Receipts.strip(entry.ref).shown.map((reader) => reader.session || reader.name) : [];
-    return [ledger ? [ledger.id, ledger.text] : null, item ? [Diffs.feedbackOf(state.messages, ref), lineMarksOf(ref)] : null, [entry.agent, ...readers].filter(isAgent).map(principalRings)];
+    return [ledger ? [ledger.id, ledger.text] : null, item ? [Diffs.feedbackOf(state.messages, ref), lineMarksOf(ref)] : null, [entry.agent, ...readers].filter(isAgent).map(principalRings), entry.kind === "operator" ? awaitedOf(entry.ref.task) : null];
   }
 
   /**

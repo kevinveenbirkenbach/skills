@@ -68,6 +68,16 @@ class TestSignedElseNamesTheCheck(unittest.TestCase):
         ])
         self.assertEqual(found, ["", "hash/tree", "repo", "branch", "diff_sha256", "files", "title"])
 
+    def test_a_card_that_showed_another_handed_over_command_is_never_signed(self):
+        handed = {"handover": {"task": "operator/a", "command": "make a", "directory": "/r"}}
+        other = {"handover": {**handed["handover"], "command": "make b"}}
+        ask = {"kind": "decision", "title": "Go?", "command": "", "directory": "", "agent": "LIM"}
+        found = probe(DIFFERS, TEMPLATES / "signitems.js", [
+            [{**COMMIT_CARD, **handed}, {**COMMIT_SHOWN, **handed}, "", "d"], [COMMIT_CARD, {**COMMIT_SHOWN, **handed}, "", "d"],
+            [{**ask, "options": [handed]}, {**ask, "options": [handed]}, "", ""], [{**ask, "options": [other]}, {**ask, "options": [handed]}, "", ""],
+        ])
+        self.assertEqual(found, ["", "handover", "", "handover"])
+
     def test_askedwhy_names_the_page_kinds_the_payload_lacks_and_counts_the_hub_extras(self):
         found = probe(ASKED, TEMPLATES / "page-passkey.js", [
             [[FIRST, SECOND], [FIRST, SECOND], "approve"],

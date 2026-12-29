@@ -29,6 +29,7 @@ const body = new Element("");
 const scroller = {clientHeight: 400, scrollBy: (options) => calls.push(`scroll ${options.top}`), getBoundingClientRect: () => ({top: 0})};
 const h = (tag, attrs, ...children) => ({tag, attrs: attrs || {}, children: children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false)});
 const sandbox = {
+  SignItems: {needText: () => ""},
   Shortcuts: require(process.argv[2]), MatchRisk: {riskOf: () => ""}, MatchSeen: require(process.argv[3]), MatchHold: require(process.argv[4]), notice: (spec) => calls.push(`notice ${spec.title}`), matchSeenView: (card) => card, Element, ui: {screen: "match"}, calm: {matches: true}, FEEDBACK_LIMIT: 2000, h,
   document: {activeElement: body, body}, AbortController, focusSpy: () => null, marked: [], markVerdicts: (card, paths, verdict) => sandbox.marked.push([card.id, paths, verdict]),
   wentOver: (card) => card.files.map((file) => file.path).filter((path) => !sandbox.unseen.some((file) => file.path === path)),

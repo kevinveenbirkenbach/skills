@@ -27,7 +27,7 @@ const sent = [];
 const sandbox = {
   MatchSeen: require(process.argv[2]), diffView: {revealed: new Map()}, OPENED_ROUTE: "/api/opened",
   matchView: {seenHunks: new Set([process.argv[3], process.argv[4]]), seenPending: new Set(), seenTimer: 0, seenCard: null, focus: {key: "review:7@d7", page: 0, steps: []}},
-  window: {setTimeout: (fn) => timers.push(fn)}, seenPaint: () => null, markOpened: () => null, openedFrom: () => null, matchFold: () => ({mode: "open"}), diffShown: () => true,
+  window: {setTimeout: (fn) => timers.push(fn)}, seenPaint: () => null, markOpened: () => null, matchFold: () => ({mode: "open"}), diffShown: () => true,
   sendJson: async (route, body) => { sent.push([route, body]); return {ok: true, data: {seen: [], kept: true, verdicts: {}}}; },
   cardKey: (card) => card.id, judgedOf: () => new Map(), focusedOn: () => false,
   toasts: [], fail: (result) => [`${result.status} ${result.text}`], toast: (title, lines, ok) => sandbox.toasts.push([title, lines, ok]),

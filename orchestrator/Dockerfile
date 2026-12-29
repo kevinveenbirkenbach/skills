@@ -1,6 +1,6 @@
 ARG INFINITO_ARTEFACT_BASE
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS whisper
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS whisper
 
 RUN apt-get update && apt-get install --yes --no-install-recommends build-essential cmake git && rm -rf /var/lib/apt/lists/*
 
@@ -10,7 +10,7 @@ RUN git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp 
     && cmake --build /build --config Release --target whisper-cli --parallel \
     && install -D --mode=0755 /build/bin/whisper-cli /out/whisper-cli
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016 AS whisper-archive
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS whisper-archive
 
 RUN apt-get update && apt-get install --yes --no-install-recommends build-essential cmake git && rm -rf /var/lib/apt/lists/*
 
@@ -27,7 +27,7 @@ RUN mkdir /src \
 
 FROM whisper${INFINITO_ARTEFACT_BASE:+-archive} AS whisper-cli
 
-FROM python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016
+FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
 
@@ -59,7 +59,7 @@ RUN chmod 0755 /opt/voices /opt/whisper
 
 COPY server.py health.py /app/
 COPY kvb_orchestrator /app/kvb_orchestrator
-COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/shell_segments.py client/signing.py client/signing_env.py client/glyphs.py client/emoji-variation.json client/gh_calls.py client/rule_match.py client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/filemarks.py client/commandpaths.py client/shown_files.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py client/hostkem.py client/hostkey.py client/principal_items.py client/prompts.py client/opscripts.py client/agentstart.py client/checkruns.py client/github_waits.py client/plainlog.py /app/client/
+COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/shell_segments.py client/signing.py client/signing_env.py client/rowneed.py client/glyphs.py client/emoji-variation.json client/gh_calls.py client/rule_match.py client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/filemarks.py client/commandpaths.py client/shown_files.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py client/hostkem.py client/hostkey.py client/principal_items.py client/prompts.py client/opscripts.py client/agentstart.py client/checkruns.py client/github_waits.py client/plainlog.py /app/client/
 COPY templates /app/templates
 COPY atlas /app/atlas
 COPY poses /app/poses

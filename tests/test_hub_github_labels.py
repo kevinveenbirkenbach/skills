@@ -75,7 +75,7 @@ const P = context.probe;
 const flush = async () => { for (let turn = 0; turn < 5; turn += 1) await new Promise((done) => setTimeout(done, 0)); };
 const files = [{path: "a.yml", status: "M", additions: 1, deletions: 1}];
 const pr = (extra) => ({id: "gh:o/r#7", task: "o/r#7", kind: "pr", repo: "o/r", number: 7, title: "Pin", sha: input.head, checks: "SUCCESS", draft: false, waits: [], review: "",
-  labels: [], label_colors: {}, open_threads: 0, files, ...extra});
+  labels: [], label_colors: {}, open_threads: 0, files, changed: files.length, base: "main", ...extra});
 const blocked = pr({labels: ["blocked", "docs"], label_colors: {blocked: "d73a4a", docs: "0075ca"}});
 const threaded = pr({open_threads: 2});
 const run = async (step, card, said) => {

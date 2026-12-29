@@ -46,7 +46,7 @@
    "file": "install.py",
    "params": {"type": "object", "properties": {"digest": {"type": "string", "pattern": "[0-9a-f]{64}"}}, "required": ["digest"]},
    "needs_root": true,
-   "sha256": "00e08da12c77f5b0c2622f80e2740e739cfed36c3cab9a38c927375dbfe14a4a"
+   "sha256": "9ab6c3a05a5f5cb3283203d6832ebebc3ac68a4362faedec6a392236b12a3b87"
   }
  ]
 }

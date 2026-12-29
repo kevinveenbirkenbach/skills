@@ -241,8 +241,8 @@
 
   /**
    * @param {Object} card a Match card with a decision from before the reload: it takes the decision once its files are
-   * loaded, since a release signs what the card shows; an accepted diff first asks the hub which files the operator
-   * opened. A decision taken meanwhile stays.
+   * loaded, since a release signs what the card shows; it leaves an accept out until its files were opened in this
+   * window (releasePlan()). A decision taken meanwhile stays.
    */
   function decisionRestore(card) {
     if (card.unshipped && !matchView.decisions.has(card.id)) {
@@ -259,9 +259,6 @@
     const taken = {...decision, hash: card.hash, card, risk: false};
     matchView.decisions.set(card.id, taken);
     draftKeep.restored.set(card.id, taken);
-    if (decision.verdict === "accept" && card.hunks) {
-      askOpened(matchOpenKey(card), card.hunks);
-    }
   }
 
   /**
@@ -274,7 +271,7 @@
       const before = draftKeep.cards.get(card.id);
       if (!before || storeKey(before) !== storeKey(card)) {
         const kept = before ? cardDraft(before) : rows.get(`card:${card.id}`);
-        draftKeep.cards.set(card.id, {id: card.id, hash: card.hash, created_ts: card.created_ts, sha256: card.sha256, params: card.params});
+        draftKeep.cards.set(card.id, {id: card.id, hash: card.hash, created_ts: card.created_ts, need_gb: card.need_gb, directory: card.directory, sha256: card.sha256, params: card.params});
         try {
           if (kept) {
             draftKeep.saved.set(`card:${card.id}`, JSON.stringify(kept));

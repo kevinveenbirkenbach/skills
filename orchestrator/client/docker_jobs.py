@@ -377,8 +377,11 @@ def same(path: str, shown: str | None) -> bool:
         Whether this user finds what the card showed, no file where the
         card showed none either, as for a path of the container, one of
         the OWN open files of a process, or the runner's own Docker
-        socket in a folder closed to who drew the card.
+        socket in a folder closed to who drew the card; never for a path
+        that is filemarks.shifting().
     """
+    if filemarks.shifting(path):
+        return False
     now = filemarks.mark_of(path, False)
     if shown is None:
         return now in (*UNSEEN, filemarks.FOLDER) or (now == filemarks.DEVICE and OWN.fullmatch(path) is not None)

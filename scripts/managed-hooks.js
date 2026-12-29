@@ -2,14 +2,14 @@
 "use strict";
 /**
  * Args:
- *   stage.json      Quality's latest sandbox stage of the managed settings; every key of it is kept as it is.
+ *   stage.json      the settings to add the hooks to; every key of it is kept as it is.
  *   hub-hooks.json  the hooks `orchestrator.sh hook-render` wrote: the hub client's PermissionRequest and closing hooks.
  *   skills          the installed skills directory the skill hooks run from, e.g. ~/.claude/skills.
  *   folder          where must-have-hooks.json, managed-settings.json and install-managed-settings.sh go (mode 0700).
  *
  * Outputs:
  *   managed-settings.json        the stage with the must-have hooks (hook-set.js mustHaveHooks() and the hub hooks).
- *   install-managed-settings.sh  refuses unless the stage, the hooks and the rendered file still hold the sha256 they
+ *   install-managed-settings.sh  refuses unless the hooks and the rendered file still hold the sha256 they
  *     had here and the installed file is still the one seen here, then installs the file root-owned 0644 and drops
  *     the must-have hooks from the user settings.
  *
@@ -65,7 +65,6 @@ const sha = (bytes) => crypto.createHash("sha256").update(bytes).digest("hex");
 const quoted = (text) => `'${String(text).replace(/'/g, "'\\''")}'`;
 const json = (data) => Buffer.from(JSON.stringify(data, null, 2) + "\n");
 
-const stageBytes = fs.readFileSync(stagePath);
 const stage = object(stagePath);
 const hub = object(hubPath);
 const hooks = { hooks: merged(hookSet.mustHaveHooks(skills), hub.hooks && typeof hub.hooks === "object" ? hub.hooks : {}) };
@@ -87,10 +86,8 @@ const repo = path.resolve(__dirname, "..");
 const script = `#!/usr/bin/env bash
 set -euo pipefail
 HERE="$(cd -- "$(dirname -- "\${BASH_SOURCE[0]}")" && pwd)"
-STAGE=${quoted(stagePath)}
 TARGET=${quoted(target)}
 REPO=${quoted(repo)}
-STAGE_SHA=${sha(stageBytes)}
 HOOKS_SHA=${sha(hooksBytes)}
 EXPECTED=${sha(settingsBytes)}
 OLD=${installed}
@@ -100,7 +97,6 @@ pinned() {
 		exit 1
 	fi
 }
-pinned "\${STAGE}" "\${STAGE_SHA}"
 pinned "\${HERE}/${HOOKS_FILE}" "\${HOOKS_SHA}"
 pinned "\${HERE}/${SETTINGS_FILE}" "\${EXPECTED}"
 python3 -I -m json.tool "\${HERE}/${SETTINGS_FILE}" >/dev/null
@@ -114,7 +110,7 @@ sudo install -D -o root -g root -m 0644 "\${HERE}/${SETTINGS_FILE}" "\${TARGET}"
 pinned "\${TARGET}" "\${EXPECTED}"
 KVB_MANAGED_SETTINGS="\${TARGET}" node "\${REPO}/scripts/enable-plugins.js" "\${HOME}/.claude/settings.local.json"
 KVB_MANAGED_SETTINGS="\${TARGET}" bash "\${REPO}/scripts/orchestrator.sh" hook
-echo "installed \${TARGET} (\${EXPECTED}): stage \${STAGE_SHA} plus the must-have hooks \${HOOKS_SHA}; restart every Claude session so it loads them"
+echo "installed \${TARGET} (\${EXPECTED}) with the must-have hooks \${HOOKS_SHA}; restart every Claude session so it loads them"
 `;
 const scriptBytes = Buffer.from(script);
 
@@ -123,4 +119,4 @@ fs.writeFileSync(path.join(folder, HOOKS_FILE), hooksBytes, { mode: 0o600 });
 fs.writeFileSync(path.join(folder, SETTINGS_FILE), settingsBytes, { mode: 0o600 });
 fs.writeFileSync(path.join(folder, INSTALL_FILE), scriptBytes, { mode: 0o700 });
 const install = path.join(folder, INSTALL_FILE);
-console.log(`skills: rendered ${path.join(folder, SETTINGS_FILE)} (${sha(settingsBytes)}) from ${stagePath} (${sha(stageBytes)}) and the must-have hooks (${sha(hooksBytes)}); install it with the CLI row: echo ${quoted(`${sha(scriptBytes)}  ${install}`)} | sha256sum -c - && bash ${quoted(install)}`);
+console.log(`skills: rendered ${path.join(folder, SETTINGS_FILE)} (${sha(settingsBytes)}) with the must-have hooks (${sha(hooksBytes)}); install it with the CLI row: echo ${quoted(`${sha(scriptBytes)}  ${install}`)} | sha256sum -c - && bash ${quoted(install)}`);

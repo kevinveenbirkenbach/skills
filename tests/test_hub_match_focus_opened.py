@@ -62,7 +62,7 @@ ACCEPT_PROBE = r"""
 const vm = require("vm");
 const log = {toasts: [], decided: [], synced: [], marked: [], draws: 0};
 const sandbox = {
-  MatchSeen: require(process.argv[2]), FileMode: require(process.argv[3]), MatchRisk: {riskOf: () => ""}, log,
+  SignItems: require(require("path").join(process.argv[2], "..", "signitems.js")), MatchSeen: require(process.argv[2]), FileMode: require(process.argv[3]), MatchRisk: {riskOf: () => ""}, log,
   h: (tag, attrs, ...children) => ({tag, attrs, children}), icon: () => null, revealed: (text) => text,
   refusedHere: () => false, acceptGate: () => ({disabled: false, hint: ""}), lapsedCard: () => false, expiredWords: () => "", needsPick: () => false, pickOnly: () => false, acceptLabel: () => "", matchSeenView: (card) => card,
   toast: (title) => log.toasts.push(title), decide: (card, verdict) => log.decided.push(verdict),

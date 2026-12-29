@@ -344,6 +344,7 @@ class TestCleanUp(faults.FaultCase):
         lane = {**self.lane("fix-a", "Do it."), "text": "Branch feature/fix-a from main."}
         log = self.folder / "logs" / "fix-a.log"
         startlog.begun(log, "account-1", lane)
+        self.assertEqual(log.stat().st_mode & 0o777, 0o600)
         broken = unittest.mock.Mock(side_effect=OSError(errno.ENOMEM, "Cannot allocate memory"))
         for name, kind in (("shown", cloud_round.Unclear), ("spawned", cloud_round.Failed)):
             with self.subTest(name=name), unittest.mock.patch.dict(os.environ, self.program(said="")["env"]), unittest.mock.patch.object(cloud_round, "CONFIG", self.config), unittest.mock.patch.object(startterminal, name, broken):

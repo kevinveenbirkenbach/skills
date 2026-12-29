@@ -171,7 +171,7 @@ def scanned(tool: Tool, version: Version) -> tuple[int, list[dict], set[str]]:
     try:
         store = shelf()
         with alone(tool):
-            files, found, missed = security.scan(tool.medusa, version.root, paths, store, security.TIMEOUT, tool.left())
+            files, found, missed = security.scan(tool.medusa, version.root, paths, store, security.Limits(security.TIMEOUT, tool.left(), False))
     except security.Uncovered:
         return 0, [], set(there)
     except security.Incomplete as error:

@@ -331,7 +331,8 @@ class Approving:
 
         Returns:
             The signed item of the operator row raw names, once its task,
-            command and directory pass visible().
+            command and directory pass visible(); Conflict for an approval
+            that does not name the disk need the row states now (476).
         """
         row = next((row for row in operator_rows(tasks) if row["task"] == raw["id"]), None)
         if row is None:
@@ -341,7 +342,7 @@ class Approving:
             return self.row_answer_entry(raw, row, tasks)
         if raw["verb"] == "approve" and not runnable(row):
             raise ToolError("an operator row is approved only when it holds a directory and a command")
-        if digest(row["command"]) != raw["sha256"]:
+        if digest(row["command"]) != raw["sha256"] or (raw["verb"] == "approve" and raw.get("need_gb") != row["need_gb"]):
             raise Conflict({"id": row["task"], "status": "changed"})
         if row["task"] in self.open_jobs() and not (raw["verb"] == "reject" and self.declinable(row)):
             raise Conflict({"id": row["task"], "status": "queued"})
@@ -370,7 +371,7 @@ class Approving:
             raise ToolError("every item must be an object with kind, id, verb, label and sha256, and a denial also channel, reason and to")
         kind_name, verb = raw.get("kind"), raw.get("verb")
         noted = verb == "reject" and (kind_name in DENIABLE or kind_name in (*NOTED, *LAPSING) and "channel" in raw)
-        extra = tuple(key for key in ("payload", "params") if kind_name == "operator" and verb == "approve" and key in raw)
+        extra = tuple(key for key in ("payload", "params", "need_gb") if kind_name == "operator" and verb == "approve" and key in raw)
         expect(raw, (*ITEM_KEYS, *DENY_KEYS) if noted else (*ITEM_KEYS, *extra))
         if kind_name not in INBOX_KINDS or verb not in VERBS or not isinstance(raw["label"], str) or not isinstance(raw["sha256"], str):
             raise ToolError(f"kind must be one of {', '.join(INBOX_KINDS)}, verb approve or reject, label and sha256 text")

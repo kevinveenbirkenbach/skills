@@ -31,6 +31,8 @@ from test_route_cloud import (
 TOPICS = ("fix-a", "fix-b")
 SCORE = ("--fix", "96", "--break", "2", "--efficiency", "100", "--speed", "100", "--security", "100", "--critical", "0")
 
+MOUNTED = "\n\ndef changeable(path: str) -> bool:\n    return os.access(path, os.W_OK)\n"
+
 
 @unittest.skipIf(os.geteuid() == 0, "root may change every script, so a row that runs one without its pin is refused")
 class TestWholeRound(CloudCase):
@@ -38,6 +40,8 @@ class TestWholeRound(CloudCase):
         super().setUp()
         self.skills = self.base / "skills"
         shutil.copytree(REPO_ROOT / "skills", self.skills, ignore=shutil.ignore_patterns("node_modules", "__pycache__"))
+        with (self.skills / "kvb-org-operator" / "scripts" / "pins.py").open("a", encoding="utf-8") as pins:
+            pins.write(MOUNTED)
         self.addCleanup(self.writable, True)
         self.writable(False)
         self.folder = self.council / "rows" / "cloud-r1"

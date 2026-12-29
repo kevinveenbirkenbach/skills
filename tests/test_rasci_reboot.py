@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from _git_witness import program, witness
 from test_rasci import RASCI, REPO_ROOT
 
 REBOOT = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "reboot_check.py"
@@ -103,8 +104,61 @@ class TestFindings(unittest.TestCase):
         self.assertIn("push state unknown", line)
         self.assertIsNone(reboot.tree_line(Path("/nonexistent-tree")))
 
+    def test_a_look_at_a_tree_starts_no_program_its_settings_name(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base, tree, env = Path(tmp), Path(tmp) / "tree", {**os.environ, **GIT_ENV}
+            subprocess.run(["git", "init", "-q", str(tree)], check=True, env=env)
+            (tree / "f").write_text("a", encoding="utf-8")
+            subprocess.run(["git", "add", "f"], cwd=tree, check=True, env=env)
+            subprocess.run(["git", "commit", "-qm", "c"], cwd=tree, check=True, env=env)
+            seen = witness(tree, base)
+            for name in ("filter.probe.clean", "filter.probe.process"):
+                subprocess.run(["git", "config", "--local", name, str(program(base))], cwd=tree, check=True, env=env)
+            (tree / ".git" / "info" / "attributes").write_text("* filter=probe diff=probe\n", encoding="utf-8")
+            (tree / "f").write_text("b", encoding="utf-8")
+            line = reboot.tree_line(tree)
+            self.assertFalse(seen.exists())
+        self.assertIn("staged=0\tunstaged=1", line)
+
+    def test_unstaged_counts_every_change_of_the_whole_tree_and_no_untouched_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree, env = Path(tmp), {**os.environ, **GIT_ENV}
+            subprocess.run(["git", "init", "-q", str(tree)], check=True, env=env)
+            (tree / "below").mkdir()
+            for name in ("kept", "changed", "deleted", "zz-last", "sp ace\n\u00fc", "below/kept"):
+                (tree / name).write_text("a", encoding="utf-8")
+            subprocess.run(["git", "add", "."], cwd=tree, check=True, env=env)
+            self.assertEqual(reboot.unstaged(tree / "below"), 0)
+            (tree / "changed").write_text("bb", encoding="utf-8")
+            (tree / "deleted").unlink()
+            self.assertEqual(reboot.unstaged(tree / "below"), 2)
+            (tree / "zz-last").write_text("bb", encoding="utf-8")
+            self.assertEqual(reboot.unstaged(tree), 3)
+
 
 class TestHook(RebootCase):
+    def test_a_link_in_place_of_the_mark_or_its_folder_is_never_written_through(self):
+        event = json.dumps({"session_id": "s1", "hook_event_name": "SessionStart"})
+        logs, outside = self.root / "logs", self.base / "outside"
+        outside.mkdir()
+        (outside / "mine").write_text("mine", encoding="utf-8")
+        (logs / "One").mkdir(parents=True)
+        (logs / "One" / reboot.MARK).symlink_to(outside / "mine")
+        self.assertEqual(self.run_script(REBOOT, "hook", stdin=event).returncode, 0)
+        self.assertEqual((outside / "mine").read_text(encoding="utf-8"), "mine")
+        (logs / "One").rename(logs / "was")
+        (logs / "One").symlink_to(outside)
+        self.assertEqual(self.run_script(REBOOT, "hook", stdin=event).returncode, 0)
+        self.assertEqual([path.name for path in outside.iterdir()], ["mine"])
+
+    def test_a_pipe_in_place_of_the_mark_does_not_hold_the_session_up(self):
+        mark = self.root / "logs" / "One" / reboot.MARK
+        mark.parent.mkdir(parents=True)
+        os.mkfifo(mark)
+        event = json.dumps({"session_id": "s1", "hook_event_name": "SessionStart"})
+        self.assertEqual(self.run_script(REBOOT, "hook", stdin=event).returncode, 0)
+        self.assertTrue(mark.is_file())
+
     def test_the_hook_reports_once_per_boot_and_stays_silent_on_the_second_start(self):
         self.write("rasci.json", {"operator/mine": {"status": "stopped", "failed": {"why": "exit 1"}, "sessions": {"One": "s1"}, "roles": {}}})
         event = json.dumps({"session_id": "s1", "hook_event_name": "SessionStart"})

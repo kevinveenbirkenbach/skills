@@ -46,6 +46,10 @@ class TestQueueWaits(unittest.TestCase):
             done = subprocess.run(["node", str(PROBE), str(HUB / "templates"), given.name], capture_output=True, text=True, check=True)
         cls.data = json.loads(done.stdout)
 
+    def test_a_row_that_waits_for_github_is_drawn_again_for_new_counts_and_not_for_its_run_time_or_free_share(self):
+        first, later, counted, done = self.data["signed"]
+        self.assertEqual((first == later, first == counted, done), (True, False, "null"))
+
     def test_only_a_waiting_job_whose_reason_names_the_processor_waits_for_it(self):
         self.assertEqual(self.data["reasons"], [True, True, True, False, False])
 

@@ -24,6 +24,7 @@ Returns:
 
 from __future__ import annotations
 
+import importlib.util
 import json
 import os
 import re
@@ -32,6 +33,7 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+from types import ModuleType
 
 GUARDED = "guarded"
 PARTLY = "partly guarded"
@@ -188,9 +190,26 @@ def isolation(held: dict[str, bool], root: Path) -> str:
     return SANDBOX if held.get("bubblewrap") else NO_ISOLATION
 
 
+def nofollow() -> ModuleType:
+    spec = importlib.util.spec_from_file_location("kvb_mode_nofollow", Path(__file__).resolve().with_name("nofollow.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def placed(folder: Path) -> tuple[Path, Path]:
+    """Returns:
+        The directory that holds the per-user folder, its links resolved,
+        and folder below it: from there on no link is followed.
+    """
+    base = folder.parent.parent.resolve()
+    return base, base / folder.parent.name / folder.name
+
+
 def probe_of(folder: Path, session: str) -> str:
+    base, held = placed(folder)
     try:
-        text = (folder / f"{session}.probe").read_text(encoding="utf-8").strip()
+        text = nofollow().read_text(base, held / f"{session}.probe").strip()
     except OSError:
         return PENDING
     return text if text in PROBES else PENDING
@@ -206,11 +225,10 @@ def observe(session: str, project: Path, home: Path, folder: Path) -> dict:
     held = guards(sandbox, home, project)
     probe = probe_of(folder, session)
     seen = {"mode": derive(held, probe), "probe": probe, "isolation": isolation(held, ROOT), "guards": held}
-    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    base, kept = placed(folder)
+    base.mkdir(parents=True, exist_ok=True)
     for name, text in ((f"{session}.json", json.dumps(seen) + "\n"), (f"{session}.mode", seen["mode"] + "\n")):
-        temp = folder / f".{name}.{os.getpid()}"
-        temp.write_text(text, encoding="utf-8")
-        os.replace(temp, folder / name)
+        nofollow().replace(base, kept / name, text, 0o600)
     return seen
 
 

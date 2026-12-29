@@ -47,6 +47,11 @@ and never fight the page.
    17 s later every mark was gone. A decision is never taken over: each
    version is accepted anew, a masked file is revealed anew, and the comments
    of a reject not yet released stay with that reject, never twice.
+8. **Kept marks are a hint** (operator 2026-12-28, card 89b2bac5): after a
+   reload and in another browser a went-over mark comes back as ○, opened
+   before (321 decision 10), and a Fine does not come back; both count only
+   when given in this window. A Flag always comes back, as it only holds a
+   card. In the same window decisions 4, 5 and 7 hold unchanged.
 
 ## Approach
 
@@ -113,16 +118,16 @@ flowchart TD
       and hunk hash.
       (`tests/test_hub_hunk_marks.py`,
       `test_marks_round_trip_without_sign_on_keyed_by_card_and_hunk_hash`)
-- [x] After a reload, the same card shows the same verdict and went-over
-      mark on every file whose hunks are unchanged.
+- [x] After a reload, the same card shows ○ on every file gone over whose
+      hunks are unchanged and keeps each Flag; no Fine comes back.
       (`tests/e2e/test_match_keeps_place_e2e.py`)
-- [x] A second browser context on the same hub shows the same marks.
+- [x] A second browser context on the same hub shows the same hints.
       (`tests/e2e/test_match_keeps_place_e2e.py`)
 - [x] Switching the front card away and back, and closing and reopening
       the detail view, keeps every mark.
       (`tests/e2e/test_match_keeps_place_e2e.py`)
 - [x] A card re-issued with one changed hunk shows that file as partly new
-      and keeps every other file's mark.
+      and every other file as opened before.
       (`tests/e2e/test_match_keeps_place_e2e.py` and
       `tests/test_hub_hunk_marks.py`)
 - [x] Tab on the summary page confirms every went-over file as fine; after

@@ -37,7 +37,7 @@ Park one that waits for an event (`order.md` Parked).
   worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
   poll appends its load line to `<council>/load-history.jsonl` (newest
   4 MiB at most).
-- Describe the Bash call well; it becomes the job's hub title.
+- The Bash call's description becomes the job's hub title.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.
 - In a worktree the command stays `gate.py run|hold` (`kvb-check-gate`):

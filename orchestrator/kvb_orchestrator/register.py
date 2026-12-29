@@ -20,7 +20,7 @@ from .council import (
 )
 from .fields import DESCRIPTION_LIMIT, OPTION_LIMIT, ORDER_NAME
 from .records import read_json, shown
-from .signed import opscripts
+from .signed import opscripts, rowneed
 
 if TYPE_CHECKING:
     from .names import Directory
@@ -160,6 +160,7 @@ def operator_row(task: str, row: dict) -> dict:
         "waits": worded(row, "waits"),
         "refused": worded(row, "refused"),
         "missed": row.get("missed") is True,
+        rowneed.NEED: rowneed.stated(row),
         "failed": failure_words(row) if failed_row(task, row) else "",
         "not_before": gate.get("not_before") if isinstance(gate := row.get("gate"), dict) and isinstance(gate.get("not_before"), int) else None,
         **script_fields(row),

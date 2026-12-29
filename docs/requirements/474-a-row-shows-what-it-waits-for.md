@@ -40,9 +40,9 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A row whose newest line is `KVB-WAITS` and the address of a run shows the number of green, running and red jobs of that run.
-- [ ] The same line with the address of a pull request shows the numbers of the checks on its newest commit.
-- [ ] The numbers link to the run or the pull request in a new tab.
+- [x] A row whose newest line is `KVB-WAITS` and the address of a run shows the number of green, running and red jobs of that run.
+- [x] The same line with the address of a pull request shows the numbers of the checks on its newest commit.
+- [x] The numbers link to the run or the pull request in a new tab.
 - [x] Next to the numbers stands how old they are; when GitHub gave no answer, the old numbers stay and their age grows.
 - [x] Two open browsers cause no more requests to GitHub than one.
 - [x] A line without an address, or with one that is not on github.com, shows its words without a link.
@@ -56,4 +56,4 @@ flowchart TD
 - Integration:
   - [ ] a real row in the runner that waits, then goes on; a sync without an answer in between.
 - E2E:
-  - [ ] the numbers, the link and the age on the page of the rows, on a wide and a narrow screen.
+  - [x] the numbers, the link and the age on the page of the rows, on a wide and a narrow screen: `tests/e2e/test_row_need_waits_e2e.py`.

@@ -120,13 +120,14 @@ class TestCardWaits(HubCase):
     def test_a_merge_whose_card_listed_files_instead_of_it_never_starts(self):
         host = runner.Host("/bin/sh", operator=None, council=None, markers=self.council)
         for command in (f"git merge {'a' * 40}", f"git commit-tree -p {'b' * 40} {'a' * 40}"):
-            job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": {"command": command, "files": []}}
-            with self.subTest(command=command):
-                self.assertEqual(runner.changed_since(job, host), shown_files.UNPREVIEWED)
+            for shown in ({"command": command, "files": []}, None):
+                job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": shown, "proof": bare_proof("operator/ship")}
+                with self.subTest(command=command, shown=shown):
+                    self.assertEqual(runner.changed_since(job, host), shown_files.UNPREVIEWED)
 
     def test_no_command_starts_without_a_list_its_signature_does_not_leave_out(self):
-        host, oid = runner.Host("/bin/sh", operator=None, council=None, markers=self.council), "a" * 40
-        for command in (f"git merge {oid}", f"git commit-tree {oid} -p {oid} -m x", "/r/git merge main", "bash /r/row.sh"):
+        host = runner.Host("/bin/sh", operator=None, council=None, markers=self.council)
+        for command in ("/r/git status", "bash /r/row.sh"):
             job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": None}
             for proof, expected in (({"payload": {"items": []}}, shown_files.UNTOLD), (bare_proof("operator/ship"), None)):
                 with self.subTest(command=command, expected=expected):

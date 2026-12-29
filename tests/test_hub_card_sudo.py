@@ -9,7 +9,8 @@ from pathlib import Path
 
 from test_hub_match import MatchCase
 
-runs_sudo = importlib.import_module("kvb_orchestrator.sudoflag").runs_sudo
+sudoflag = importlib.import_module("kvb_orchestrator.sudoflag")
+runs_sudo = sudoflag.runs_sudo
 
 PINS = "/usr/bin/python3.14 -I /opt/skills/pins.py run"
 
@@ -39,6 +40,11 @@ class TestSudoFlag(unittest.TestCase):
     def test_a_command_with_sudo_is_sudo(self):
         self.assertTrue(runs_sudo("sudo systemctl restart nginx"))
         self.assertTrue(runs_sudo("cd /x && sudo -n true"))
+
+    def test_an_answer_that_hands_over_a_sudo_row_flags_its_card(self):
+        plain, root = ({"label": "Go", "handover": {"command": command}} for command in ("make a", "sudo make a"))
+        none = {"label": "No", "handover": None}
+        self.assertEqual([sudoflag.hands_sudo(options) for options in ([], [none, {"label": "x"}], [plain], [none, root])], [False, False, False, True])
 
     def test_pseudo_is_no_sudo(self):
         self.assertFalse(runs_sudo("echo pseudo sudoers visudo"))

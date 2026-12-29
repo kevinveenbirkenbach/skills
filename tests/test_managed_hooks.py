@@ -69,32 +69,27 @@ class TestManagedHooks(unittest.TestCase):
         shutil.copytree(CLIENT, hub / "client", ignore=shutil.ignore_patterns("__pycache__"))
         (hub / ".env").write_text("KVB_ORCHESTRATOR_PORT=1\n", encoding="utf-8")
         (self.home / ".claude").mkdir(parents=True)
-        self.stages = self.root / "stages"
-        self.stages.mkdir()
-        self.stage = self.stages / "managed-settings-1b.json"
-        self.stage.write_text(json.dumps(STAGE_1B, indent=2) + "\n", encoding="utf-8")
-        older = self.stages / "managed-settings.json"
-        older.write_text(json.dumps(STAGE_1), encoding="utf-8")
-        os.utime(older, (1_700_000_000, 1_700_000_000))
+        self.stage = self.root / "stage.json"
+        self.stage.write_text(json.dumps(STAGE_1), encoding="utf-8")
         self.managed = self.root / "etc" / "claude-code" / "managed-settings.json"
         self.managed.parent.mkdir(parents=True)
-        shutil.copy(self.stage, self.managed)
+        self.managed.write_text(json.dumps(STAGE_1B, indent=2) + "\n", encoding="utf-8")
         self.out = self.root / "rendered"
         self.local = self.home / ".claude" / "settings.local.json"
         self.settings = self.home / ".claude" / "settings.json"
-        self.env = {**os.environ, "HOME": str(self.home), "KVB_MANAGED_SETTINGS": str(self.managed), "KVB_SANDBOX_STAGES": str(self.stages)}
+        self.env = {**os.environ, "HOME": str(self.home), "KVB_MANAGED_SETTINGS": str(self.managed)}
 
-    def run_command(self, argv: list[str], code: int = 0, env: dict | None = None) -> subprocess.CompletedProcess:
-        done = subprocess.run(argv, env=env or self.env, capture_output=True, text=True, timeout=120, check=False)
+    def run_command(self, code: int, argv: list[str], **more: str) -> subprocess.CompletedProcess:
+        done = subprocess.run(argv, env={**self.env, **more}, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual(done.returncode, code, done.stderr)
         return done
 
-    def render(self) -> subprocess.CompletedProcess:
-        return self.run_command(["/usr/bin/bash", str(RENDER), str(self.out)])
+    def render(self, *stage: str, code: int = 0) -> subprocess.CompletedProcess:
+        return self.run_command(code, ["/usr/bin/bash", str(RENDER), str(self.out), *stage])
 
     def user_files(self) -> None:
-        self.run_command(["node", str(PATCHER), str(self.local)])
-        self.run_command(["/usr/bin/bash", str(ORCHESTRATOR), "hook"])
+        self.run_command(0, ["node", str(PATCHER), str(self.local)])
+        self.run_command(0, ["/usr/bin/bash", str(ORCHESTRATOR), "hook"])
 
     def user_hooks(self) -> set[tuple[str, str, str]]:
         return shape(self.local) | shape(self.settings)
@@ -102,10 +97,10 @@ class TestManagedHooks(unittest.TestCase):
     def install(self, code: int) -> tuple[subprocess.CompletedProcess, Path]:
         stubs, log = self.root / "bin", self.root / "sudo.log"
         stub("install/managed-sudo.sh", stubs / "sudo")
-        env = {**self.env, "PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "SUDO_LOG": str(log)}
-        return self.run_command(["/usr/bin/bash", str(self.out / "install-managed-settings.sh")], code, env), log
+        more = {"PATH": f"{stubs}{os.pathsep}{os.environ['PATH']}", "SUDO_LOG": str(log)}
+        return self.run_command(code, ["/usr/bin/bash", str(self.out / "install-managed-settings.sh")], **more), log
 
-    def test_the_render_keeps_the_newest_stage_whole_and_holds_exactly_the_must_have_hooks(self):
+    def test_the_render_keeps_the_installed_settings_and_holds_exactly_the_must_have_hooks(self):
         done = self.render()
         rendered = self.out / "managed-settings.json"
         data = json.loads(rendered.read_text(encoding="utf-8"))
@@ -113,10 +108,25 @@ class TestManagedHooks(unittest.TestCase):
         self.assertEqual(shape(rendered), MUST)
         self.assertEqual(data["hooks"], json.loads((self.out / "must-have-hooks.json").read_text(encoding="utf-8"))["hooks"])
         script = (self.out / "install-managed-settings.sh").read_text(encoding="utf-8")
-        pins = dict(re.findall(r"^(STAGE_SHA|HOOKS_SHA|EXPECTED|OLD)=(\w*)$", script, re.MULTILINE))
-        self.assertEqual(pins, {"STAGE_SHA": sha(self.stage), "HOOKS_SHA": sha(self.out / "must-have-hooks.json"), "EXPECTED": sha(rendered), "OLD": sha(self.managed)})
-        self.assertIn(f"STAGE='{self.stage}'", script)
+        pins = dict(re.findall(r"^(HOOKS_SHA|EXPECTED|OLD)=(\w*)$", script, re.MULTILINE))
+        self.assertEqual(pins, {"HOOKS_SHA": sha(self.out / "must-have-hooks.json"), "EXPECTED": sha(rendered), "OLD": sha(self.managed)})
         self.assertIn(f"{sha(self.out / 'install-managed-settings.sh')}  {self.out / 'install-managed-settings.sh'}", done.stdout)
+
+    def test_a_second_render_adds_no_hook_twice(self):
+        self.render()
+        first = (self.out / "managed-settings.json").read_bytes()
+        self.managed.write_bytes(first)
+        self.render()
+        self.assertEqual((self.out / "managed-settings.json").read_bytes(), first)
+
+    def test_a_new_stage_counts_only_with_the_sha256_its_card_showed(self):
+        for wrong in ([], [sha(self.managed)]):
+            with self.subTest(digest=wrong):
+                self.render(str(self.stage), *wrong, code=1)
+                self.assertFalse(self.out.exists())
+        self.render(str(self.stage), sha(self.stage))
+        data = json.loads((self.out / "managed-settings.json").read_text(encoding="utf-8"))
+        self.assertEqual({key: value for key, value in data.items() if key != "hooks"}, STAGE_1)
 
     def test_the_user_files_hold_the_must_have_set_until_the_managed_file_does_and_then_none_of_it(self):
         self.user_files()
@@ -135,7 +145,7 @@ class TestManagedHooks(unittest.TestCase):
                 {"bare": claude, "others": claude / "skills" / "deploy", "full": gate.parent}[name].mkdir(parents=True)
                 if own:
                     gate.touch()
-                self.run_command(["node", str(PATCHER), str(claude / "settings.local.json")])
+                self.run_command(0, ["node", str(PATCHER), str(claude / "settings.local.json")])
                 hooks = json.loads((claude / "settings.local.json").read_text(encoding="utf-8"))["hooks"]
                 commands = [hook["command"] for entries in hooks.values() for entry in entries for hook in entry["hooks"]]
                 expected = claude if own else self.home / ".claude"
@@ -169,9 +179,8 @@ class TestManagedHooks(unittest.TestCase):
 
     def test_the_install_row_refuses_once_any_pinned_input_changed(self):
         before = self.managed.read_bytes()
-        for name, path in (("stage", self.stage), ("hooks", self.out / "must-have-hooks.json"), ("render", self.out / "managed-settings.json"), ("installed", self.managed)):
+        for name, path in (("hooks", self.out / "must-have-hooks.json"), ("render", self.out / "managed-settings.json"), ("installed", self.managed)):
             with self.subTest(changed=name):
-                self.stage.write_text(json.dumps(STAGE_1B, indent=2) + "\n", encoding="utf-8")
                 self.managed.write_bytes(before)
                 self.render()
                 path.write_bytes(path.read_bytes() + b" ")
@@ -180,10 +189,10 @@ class TestManagedHooks(unittest.TestCase):
                 self.assertFalse(log.exists())
                 self.assertEqual(self.managed.read_bytes(), before + (b" " if name == "installed" else b""))
 
-    def test_a_render_without_a_stage_installs_nothing_and_says_why(self):
-        shutil.rmtree(self.stages)
-        done = self.run_command(["/usr/bin/bash", str(RENDER), str(self.out)], 1)
-        self.assertIn("no sandbox stage of Quality", done.stderr)
+    def test_a_render_without_installed_settings_and_without_a_stage_says_why(self):
+        self.managed.unlink()
+        done = self.render(code=1)
+        self.assertIn("is not installed", done.stderr)
         self.assertFalse(self.out.exists())
 
 

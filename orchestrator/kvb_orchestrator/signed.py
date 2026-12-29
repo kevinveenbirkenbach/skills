@@ -18,6 +18,7 @@ pruning = client_module("pruning", {"signing": signing})
 suggester = client_module("rules", {"hub_limits": limits, "signing": signing, "shell_segments": segments, "rule_match": matcher})
 opscripts = client_module("opscripts", {})
 agentstart = client_module("agentstart", {})
+rowneed = client_module("rowneed", {})
 
 
 def ask_signed(ask: dict) -> dict:
@@ -29,7 +30,7 @@ def review_signed(review: dict) -> dict:
 
 
 def operator_signed(row: dict) -> dict:
-    return signing.operator_item(row["task"], row["command"], row["directory"])
+    return rowneed.bound(signing.operator_item(row["task"], row["command"], row["directory"]), row)
 
 
 def request_signed(request: dict) -> dict:

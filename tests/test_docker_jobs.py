@@ -199,7 +199,13 @@ class TestFilesOutside(AdmissionCase):
 
     def test_a_script_reached_through_the_own_process_is_refused(self):
         way = f"/proc/self/root{self.script}"
-        self.assertEqual(self.ran(self.carded(["bash", way])), ([], [runner.shown_files.UNLISTED.format(repr(way))]))
+        self.assertEqual(self.ran(self.carded(["bash", way])), ([], [runner.filemarks.CHANGED.format(repr(way))]))
+
+    def test_a_link_into_the_folder_of_a_process_made_after_the_card_is_refused(self):
+        late = self.base / "late.sh"
+        job = self.carded(["bash", str(late)])
+        late.symlink_to(f"/proc/self/root{self.script}")
+        self.assertEqual(self.ran(job), ([], [runner.filemarks.CHANGED.format(repr(str(late)))]))
 
     def test_a_script_the_card_showed_but_the_runner_cannot_see_never_runs(self):
         job = self.carded(["bash", str(self.script)])

@@ -14,6 +14,7 @@
     "kvb-code-review/scripts/review_github.json",
     "kvb-code-review/scripts/review_github.py",
     "kvb-code-review/scripts/review_hook.py",
+    "kvb-code-review/scripts/review_judged.py",
     "kvb-code-review/scripts/review_left.py",
     "kvb-code-review/scripts/review_lenses.py",
     "kvb-code-review/scripts/review_memory.py",

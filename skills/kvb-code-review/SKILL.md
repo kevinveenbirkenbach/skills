@@ -51,7 +51,8 @@ In one message:
   with missing files: one subagent each, its brief exactly what
   `review.py brief --lens <name>` prints, on the model and effort it names;
   its JSON answer goes to a scratch file and into
-  `review.py record --lens <name> --findings <file>`.
+  `review.py record --lens <name> --findings <file>`, which refuses when
+  the change moved since that brief: print it again.
 - **Harness skills**: each listed one, read-only on the same target (never
   `--fix` or `--comment`), its findings as the same JSON array recorded
   with `--lens harness:<name> --harness <name>`.
@@ -68,9 +69,8 @@ concrete hole, and answers `[{"key", "role", "verdict":
 
 ## Step 5: verdict
 
-Show `review.py verdict --target <spec> --harness ...` verbatim: the table
-`| Severity | Lens | File:line | Finding | Skeptic | Evidence |`, each
-lens's status and the standards read, `verdict: clean|blocked|pending`.
+Show `review.py verdict --target <spec> --harness ...` verbatim: the table,
+each lens's status, the standards read, `verdict: clean|blocked|pending`.
 Clean means no confirmed critical or high finding. Below it the
 `kvb-check-score/scripts/block.py` commit block, break risk and confidence
 by the `kvb-check-break-risk` and `kvb-check-confidence` methods.

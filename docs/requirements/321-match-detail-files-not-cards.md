@@ -47,6 +47,13 @@ cannot approve what I have not looked at.
 9. **Partly new** (proposal, operator may revise): a file with at least one
    seen and one unseen hunk; its new hunks carry the accent mark in the
    stream.
+10. **Only this window counts** (operator 2026-12-28, card 89b2bac5): a
+    file is seen for Accept, Grant and every other gate only when it was
+    opened in this window. What the hub kept from before a reload, from
+    another device or from an earlier card shows as ○, opened before, and
+    opens no gate. Why: another program on this computer could write such
+    marks. This replaces the part of decision 4 that a kept mark counts as
+    seen; the memory itself stays, as it tells which hunks are new.
 
 ## Approach
 
@@ -94,9 +101,11 @@ flowchart TD
       hunk text (unit test reads the stored file).
 - [x] A second operator's store is separate: what one has seen shows as
       unseen for the other.
-- [x] A re-requested card with the same diff shows every file seen
-      before as ✓.
-- [x] Another card with an identical file diff shows that file as ✓.
+- [x] After a reload a card with the same diff shows every file seen
+      before as ○, and Accept stays closed until each was opened again
+      (`tests/test_hub_opened_kept.py`).
+- [x] Another card with an identical file diff shows that file as ✓ in
+      the window it was opened in, elsewhere as ○.
 - [x] A file with one changed hunk shows ◐ and only the changed hunk
       carries the new mark.
 - [x] `grep -n localStorage orchestrator/templates/page-diff.js` finds no
@@ -109,8 +118,8 @@ flowchart TD
 - [x] S scrolls to the next file's head and W to the previous one; at the
       last file S does not change the card.
 - [x] Esc and E return to card mode with every verdict and comment kept.
-- [x] The file bar shows ✓ grey for seen, ● accent for unseen, ◐ for
-      partly new; each mark has a quiet tooltip.
+- [x] The file bar shows ✓ grey for seen, ○ grey for opened before, ●
+      accent for unseen, ◐ for partly new; each mark has a quiet tooltip.
 
 ### Approve gate
 
@@ -134,5 +143,5 @@ flowchart TD
 - E2E: `tests/e2e/test_match_focus_e2e.py` and
   `tests/e2e/test_match_seen_walk_e2e.py` (`make e2e`) extended: E opens
   the stream, S and W move between files, Esc returns, Approve stays
-  disabled until every file is seen, a re-requested card opens with ✓
+  disabled until every file is seen, a re-requested card opens with ○
   marks and one ◐ for the changed file; 306 design check green.

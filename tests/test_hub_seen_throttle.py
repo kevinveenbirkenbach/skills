@@ -20,7 +20,7 @@ const timers = new Map();
 const sent = [];
 let next = 0;
 const sandbox = {
-  MatchSeen, OPENED_ROUTE: "/api/match/opened", seenPaint: () => null, openedFrom: () => null, matchOpenKey: (card) => card.id,
+  MatchSeen, OPENED_ROUTE: "/api/match/opened", seenPaint: () => null,
   cardKey: (card) => `${card.id}@${card.hash}`, judgedOf: () => new Map(), focusedOn: () => false, toast: () => null, fail: () => [],
   window: {setTimeout: (fn, ms) => { next += 1; timers.set(next, [fn, ms]); return next; }, clearTimeout: (id) => timers.delete(id)},
   matchView: {seenHunks: new Set(), seenPending: new Set(), seenCard: null, seenTimer: 0},

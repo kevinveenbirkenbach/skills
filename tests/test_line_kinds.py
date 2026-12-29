@@ -71,7 +71,7 @@ const sandbox = {
   unreleasable: () => "", needsPick: () => false, acceptLabel: () => "", refusedHere: () => false, PICK_AT_LEAST_ONE: "pick",
   Shortcuts: {hint: (id, hint) => hint},
   decide: (card, verdict) => sandbox.decided.push([card.id, verdict]),
-  AWAITS_WHY: "waits", UNOPENED_WHY: "open first", filesSeen: () => null, unseen: {}, unseenOf: (card) => sandbox.unseen[card.id] || [], onSummary: () => false,
+  SignItems: require(require("path").join(process.argv[2], "..", "signitems.js")), AWAITS_WHY: "waits", UNOPENED_WHY: "open first", filesSeen: () => null, unseen: {}, unseenOf: (card) => sandbox.unseen[card.id] || [], onSummary: () => false,
 };
 vm.runInNewContext(process.argv[1], sandbox);
 vm.runInNewContext(`
@@ -156,6 +156,7 @@ def gateless(scratch: Path) -> Path:
         raise AssertionError(f"{KINDS} holds no blockers() to remove")
     copy = scratch / "linekinds.js"
     copy.write_text(source.replace(GATE, NO_GATE), encoding="utf-8")
+    shutil.copy(KINDS.with_name("signitems.js"), scratch)
     return copy
 
 

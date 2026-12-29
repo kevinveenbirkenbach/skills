@@ -34,7 +34,7 @@ class Moving(Gh):
     def __call__(self, argv: list[str], stdin: str | None) -> tuple[int, str, str]:
         if argv == ["api", f"repos/{REPO}/pulls/301"]:
             self.reads += 1
-            self.answers[f"GET repos/{REPO}/pulls/301"] = (0, {"state": "open", "head": {"sha": HEAD if self.reads == 1 else MOVED}})
+            self.answers[f"GET repos/{REPO}/pulls/301"] = (0, {"state": "open", "head": {"sha": HEAD if self.reads == 1 else MOVED}, "base": {"ref": "main"}})
         return super().__call__(argv, stdin)
 
 
@@ -74,6 +74,14 @@ class TestAct(unittest.TestCase):
                 self.assertTrue(result["refused"], result)
                 self.assertIn("head moved", result["output"])
                 self.assertEqual(gh.writes(), [])
+
+    def test_a_pr_that_goes_into_another_branch_now_is_neither_approved_nor_merged(self):
+        for name in ("approve", "merge"):
+            with self.subTest(action=name):
+                gh = Gh(answers(HEAD, True))
+                result = act(gh, [item(name, base="release/v1")], Confirmer(True))
+                self.assertEqual((result["refused"], gh.writes()), (True, []))
+                self.assertIn("goes into main now, the card showed release/v1", result["output"])
 
     def test_negative_control_without_the_head_check_a_moved_head_is_approved(self):
         gh = Gh(answers(MOVED, False))

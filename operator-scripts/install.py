@@ -2,11 +2,12 @@
 """Args:
     digest --repo <skills repo>: print the tree digest of what an install
         would copy (opscripts.tree_digest()), as any user.
-    --bootstrap --repo <skills repo> --user <runner user> --approvers
-        <approvers.json> --origin <hub origin>: the first install, as root
-        in the operator's terminal (make operator-scripts-install): copies
-        the pinned passkeys and writes the settings under
-        /etc/kvb-operator-scripts, then installs as below.
+    --bootstrap --digest <digest> --repo <skills repo> --user <runner user>
+        --approvers <approvers.json> --origin <hub origin>: the first
+        install, as root in the operator's terminal, by the row that make
+        operator-scripts-install prints: writes nothing unless the tree has
+        the digest, then copies the pinned passkeys and writes the settings
+        under /etc/kvb-operator-scripts and installs as below.
     <digest>: every later install, run as the needs_root manifest script
         `install` from a signed hub card: reads the skills repo and the
         runner user the bootstrap recorded and installs only when the tree
@@ -35,18 +36,24 @@ sys.path.insert(0, str(HERE / "lib" if (HERE / "lib").is_dir() else HERE.parent 
 import opscripts
 
 
-def install(repo: Path, user: str, expected: str | None) -> str:
+def signed_tree(repo: Path, expected: str) -> dict:
     files = opscripts.tree(repo)
     found = opscripts.tree_digest(files)
-    if expected is not None and found != expected:
+    if found != expected:
         raise opscripts.Refused(f"the tree of {repo} hashes to {found}, not the signed {expected}; nothing changed")
+    return files
+
+
+def install(repo: Path, user: str, expected: str) -> str:
+    files = signed_tree(repo, expected)
     text = opscripts.sudoers(user, opscripts.INSTALLED)
     opscripts.stage(files, opscripts.INSTALLED, 0)
     opscripts.write_sudoers(text, opscripts.SUDOERS, 0, opscripts.visudo)
-    return found
+    return expected
 
 
 def bootstrap(args: argparse.Namespace) -> str:
+    signed_tree(args.repo.resolve(), args.digest)
     pinned = opscripts.read_regular(args.approvers)
     credentials = json.loads(pinned).get("credentials")
     if not isinstance(credentials, list) or not credentials:
@@ -57,7 +64,7 @@ def bootstrap(args: argparse.Namespace) -> str:
     opscripts.write_root_file(opscripts.CONFIG / opscripts.APPROVERS, pinned, opscripts.READABLE, 0)
     settings = {"origin": args.origin, "source": str(args.repo.resolve()), "user": args.user}
     opscripts.write_root_file(opscripts.CONFIG / opscripts.SETTINGS, json.dumps(settings, indent=1).encode("utf-8"), opscripts.READABLE, 0)
-    return install(args.repo.resolve(), args.user, None)
+    return install(args.repo.resolve(), args.user, args.digest)
 
 
 def update(expected: str) -> str:
@@ -68,7 +75,7 @@ def update(expected: str) -> str:
 
 def main() -> int:
     if sys.argv[1:2] != ["digest"] and os.geteuid() != 0:
-        print("install.py: run the bootstrap with make operator-scripts-install, later installs from a hub card", file=sys.stderr)
+        print("install.py: run the row make operator-scripts-install prints, later installs from a hub card", file=sys.stderr)
         return 2
     try:
         if sys.argv[1:2] == ["digest"]:
@@ -80,7 +87,7 @@ def main() -> int:
             parser = argparse.ArgumentParser(prog="install.py --bootstrap")
             for flag in ("--repo", "--approvers"):
                 parser.add_argument(flag, type=Path, required=True)
-            for flag in ("--user", "--origin"):
+            for flag in ("--digest", "--user", "--origin"):
                 parser.add_argument(flag, required=True)
             found = bootstrap(parser.parse_args(sys.argv[2:]))
         elif len(sys.argv) == 2 and opscripts.SHA.fullmatch(sys.argv[1]):

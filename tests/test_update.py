@@ -12,7 +12,6 @@ from pathlib import Path
 from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-UPDATE = REPO_ROOT / "scripts" / "update.sh"
 
 
 @unittest.skipUnless(shutil.which("jq") and shutil.which("bash"), "jq or bash missing")
@@ -21,8 +20,13 @@ class TestUpdate(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.bin = Path(self.tmp.name)
-        self.log = self.bin / "calls.log"
-        stub("install/update-npx.sh", self.bin / "npx")
+        scripts = self.bin / "repo" / "scripts"
+        tools = scripts.with_name("tools")
+        self.log = tools / "calls.log"
+        stub("install/update-npx.sh", tools / "skills-cli.sh")
+        scripts.mkdir()
+        self.update = shutil.copy(REPO_ROOT / "scripts" / "update.sh", scripts)
+        shutil.copy(REPO_ROOT / "skills-lock.json", scripts.parent)
         for tool in ("jq", "sort"):
             (self.bin / tool).symlink_to(shutil.which(tool))
 
@@ -30,7 +34,7 @@ class TestUpdate(unittest.TestCase):
         lock = json.loads((REPO_ROOT / "skills-lock.json").read_text(encoding="utf-8"))
         sources = sorted({entry["source"] for entry in lock["skills"].values()})
         subprocess.run(
-            ["bash", str(UPDATE)],
+            ["bash", str(self.update)],
             check=True,
             capture_output=True,
             env={"PATH": f"{self.bin}:/usr/bin:/bin"},

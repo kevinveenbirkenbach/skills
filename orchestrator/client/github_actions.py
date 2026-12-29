@@ -169,8 +169,7 @@ def call(gh: Gh, argv: list[str], document: dict | None) -> tuple[int, object, s
 
 def read(gh: Gh, endpoint: str) -> dict:
     """Raises:
-        signing.Refused with gh's error line when the read fails or answers
-        no object.
+        signing.Refused with gh's error line when the read gives no object.
     """
     code, parsed, error = call(gh, ["api", endpoint], None)
     if code != 0 or not isinstance(parsed, dict):
@@ -178,23 +177,24 @@ def read(gh: Gh, endpoint: str) -> dict:
     return parsed
 
 
-def head_of(gh: Gh, item: dict) -> tuple[str, object]:
+def head_of(gh: Gh, item: dict) -> tuple[str, object, object]:
+    """The state of the item's PR, its head commit and the branch it goes into."""
     pull = read(gh, f"repos/{item['repo']}/pulls/{item['number']}")
-    head = pull.get("head") if isinstance(pull.get("head"), dict) else {}
-    return str(pull.get("state")), head.get("sha")
+    head, base = (pull[side] if isinstance(pull.get(side), dict) else {} for side in ("head", "base"))
+    return str(pull.get("state")), head.get("sha"), base.get("ref")
 
 
 def head_problem(gh: Gh, item: dict) -> str:
     """Returns:
-        Why a PR action of GITHUB_HEADED must not run: the PR is not open,
-        or its head moved since the card showed item["head"]; "" otherwise.
+        Why a PR action of GITHUB_HEADED must not run: the PR is not open, or
+        its head or base changed since the card showed them; "" otherwise.
     """
-    state, sha = head_of(gh, item)
+    state, sha, base = head_of(gh, item)
     if state != "open":
         return f"refused: {item['repo']}#{item['number']} is {state}, not open"
     if sha != item["head"]:
         return f"refused: the PR head moved from {item['head'][:12]} to {str(sha)[:12]} since the card showed it; nothing was sent"
-    return ""
+    return "" if base == item["base"] else f"refused: the PR goes into {base} now, the card showed {item['base']}; nothing was sent"
 
 
 def check_runs(gh: Gh, repo: str, sha: str) -> list[dict]:
@@ -289,7 +289,7 @@ def reviewed_note(gh: Gh, item: dict) -> str:
         and GitHub keeps the review on the signed commit.
     """
     try:
-        _, sha = head_of(gh, item)
+        _, sha, _ = head_of(gh, item)
     except signing.Refused as error:
         return f"; the head could not be re-read after the review: {error}"
     if sha == item["head"]:

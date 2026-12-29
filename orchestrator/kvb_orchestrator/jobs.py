@@ -19,7 +19,7 @@ from .register import (
     read_register,
     runnable,
 )
-from .signed import agentstart, operator_signed, signing
+from .signed import agentstart, operator_signed, rowneed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
 JOB_OPEN = ("queued", "running")
@@ -81,7 +81,7 @@ def runner_job(job: dict) -> dict:
     change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
     shown = {"shown": job["shown"]} if "shown" in job and not job.get("kind") else {}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
-    queued = {key: job[key] for key in ROW_QUEUE if job.get(key)}
+    queued = {key: job[key] for key in (*ROW_QUEUE, rowneed.NEED) if job.get(key) not in (None, "")}
     return {**{key: job[key] for key in ("id", "task", "command", "directory", "sha256")}, **change, **shown, **held, **queued, "proof": job.get("proof")}
 
 
@@ -94,12 +94,15 @@ def row_queue(entry: dict) -> dict:
         queue_kind, the kind operator.py add stored, and session, the first
         session id its adders left; and adding, the id of this adding of the
         row, which close_row() names; each only when it is a text of at most
-        ROW_QUEUE_LIMIT characters.
+        ROW_QUEUE_LIMIT characters; and need_gb, its rowneed.stated(), only
+        when it states one.
     """
     sessions = entry.get("sessions")
     session = next((sid for sid in sessions.values() if isinstance(sid, str)), None) if isinstance(sessions, dict) else None
     found = {"queue_kind": entry.get("queue_kind"), "session": session, "adding": entry.get("adding")}
-    return {key: value for key, value in found.items() if isinstance(value, str) and value and len(value) <= ROW_QUEUE_LIMIT}
+    need = rowneed.stated(entry)
+    named = {key: value for key, value in found.items() if isinstance(value, str) and value and len(value) <= ROW_QUEUE_LIMIT}
+    return named if need is None else {**named, rowneed.NEED: need}
 
 
 def queue_waits(listed: list[dict] | None) -> dict[str, dict]:

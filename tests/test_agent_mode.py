@@ -91,6 +91,24 @@ class TestEffectiveSettings(unittest.TestCase):
         self.assertEqual((folder / "s1.mode").read_text(encoding="utf-8").strip(), agent_mode.PARTLY)
 
 
+    def test_observe_writes_through_no_link(self):
+        outside, folder = self.root / "outside", self.root / "scratch" / "state"
+        outside.mkdir()
+        (outside / "mine").write_text("mine", encoding="utf-8")
+        folder.mkdir(parents=True)
+        for name in ("s1.json", "s1.mode"):
+            (folder / f".{name}.{os.getpid()}").symlink_to(outside / "mine")
+            (folder / name).symlink_to(outside / "mine")
+        agent_mode.observe("s1", self.root, self.root, folder)
+        self.assertEqual((outside / "mine").read_text(encoding="utf-8"), "mine")
+        self.assertFalse((folder / "s1.mode").is_symlink())
+        folder.rename(self.root / "scratch" / "was")
+        folder.symlink_to(outside)
+        with self.assertRaises(OSError):
+            agent_mode.observe("s1", self.root, self.root, folder)
+        self.assertEqual([path.name for path in outside.iterdir()], ["mine"])
+
+
 @unittest.skipUnless(shutil.which("sh") and shutil.which("touch"), "no sh")
 class TestProbe(unittest.TestCase):
     def setUp(self):

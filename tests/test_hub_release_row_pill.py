@@ -59,6 +59,7 @@ const sandbox = {
   matchView: {released: new Map()},
   needing: null,
   needsOf: () => sandbox.needing,
+  SignItems: {needText: () => ""},
   needsStamp: (row, cls) => h("button", {type: "button", class: `needs-you-stamp ${cls}`, on: {click: () => null}}, "✋ Needs you"),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   revealed: (words) => words,

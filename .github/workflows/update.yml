@@ -11,13 +11,12 @@ permissions:
 jobs:
   update-skills:
     name: 🧠 Update skills-lock.json
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-      pull-requests: write
+    runs-on: ubuntu-24.04
     steps:
       - name: ⬇️ Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: 🐍 Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
@@ -43,7 +42,33 @@ jobs:
       - name: 🧪 Run tests
         run: make test
 
-      - name: 📂 Open PR if skills-lock.json changed
+      - name: 📤 Hand over skills-lock.json
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: skills-lock
+          path: skills-lock.json
+          if-no-files-found: error
+          retention-days: 1
+
+  open-pull-request:
+    name: 📂 Open PR if skills-lock.json changed
+    needs: update-skills
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: ⬇️ Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 📥 Take skills-lock.json
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: skills-lock
+
+      - name: 📂 Open PR
         uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
         with:
           branch: update/skills

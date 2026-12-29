@@ -103,7 +103,7 @@ const SignItems = (() => {
     queue: (argv) => ({kind: "queue", argv}),
     schedule: (argv) => ({kind: "schedule", argv}),
     prune: (argv, notBefore) => (notBefore === null || notBefore === undefined ? {kind: "prune", argv} : {kind: "prune", argv, not_before: notBefore}),
-    github: (entry) => ({kind: "github", action: entry.action, repo: entry.repo, number: entry.number, target: entry.target, head: entry.head, body: entry.body, comments: entry.comments, labels: entry.labels}),
+    github: (entry) => ({kind: "github", action: entry.action, repo: entry.repo, number: entry.number, target: entry.target, head: entry.head, base: entry.base, body: entry.body, comments: entry.comments, labels: entry.labels}),
     cloud: (action, targets, text, id) => ({kind: "cloud", action, targets: targets.map(({repo, number, topic}) => ({repo, number, topic})), text, id}),
     source: (entry) => ({...entry}),
     settings: (file, base, changes) => ({kind: "settings", file, base, changes}),
@@ -155,6 +155,24 @@ const SignItems = (() => {
   const requestMark = (command, job, canonical, digest) => digest(`[${canonical(command)}, ${canonical(job ? job.id : "")}]`);
 
   /**
+   * @param {Object} row an operator row's inbox item or Match card.
+   * @returns {string} the disk it states it needs as its approval signs it (rowneed.bound(), 476), "" for none.
+   */
+  const needText = (row) => (Number.isInteger(row.need_gb) ? `${row.need_gb} GB` : "");
+
+  /**
+   * @param {Object} row as needText() takes it.
+   * @returns {Object} what its approval sends back of the need the page showed, {} for none.
+   */
+  const needEntry = (row) => (needText(row) ? {need_gb: row.need_gb} : {});
+
+  /**
+   * @param {Object} row as needText() takes it.
+   * @returns {string} what the need means for its start, "" for none.
+   */
+  const needNote = (row) => (needText(row) ? row.need_gb === 0 ? "of disk stated: a full disk does not hold it back" : "of disk stated" : "");
+
+  /**
    * @param {Object} shown the request the page lists for the entry (an inbox or lapsed item).
    * @param {Object} entry its /api/sign entry.
    * @returns {Object} the subject approving.item_of() signs for it: the review, ask, rule request, the decision's
@@ -174,7 +192,7 @@ const SignItems = (() => {
     if (shown.kind === "decision") {
       return items.choice(agent(shown.agent), shown.id, shown.title, approve ? entry.label : "", shown.documents_sha256 || "");
     }
-    return shown.check === "decision" && approve ? items.rowAnswer(shown.id, shown.agent, entry.label) : items.operator(shown.id, shown.command, shown.directory);
+    return shown.check === "decision" && approve ? items.rowAnswer(shown.id, shown.agent, entry.label) : {...items.operator(shown.id, shown.command, shown.directory), ...(needText(shown) ? {need: needText(shown)} : {})};
   }
 
   /**
@@ -212,7 +230,7 @@ const SignItems = (() => {
    * @param {string} commandSha256 the page's sha256 hex of shown.command (records.digest()).
    * @param {string} filesSha256 the page's sha256 hex of the canonical boundReview() of the card, "" for no files.
    * @returns {boolean} whether the card showed exactly that request: for an operator row what its signature binds, the
-   * command, its digest and the directory, plus the agent of a decision row whose answer names it, whatever face the
+   * command, its digest, the directory and the stated disk need, plus the agent of a decision row whose answer names it, whatever face the
    * card wears (a handed row shows its approved review or decision, 383); else title, command, directory, agent, an
    * ask's tool and whether it is raw, the commit message and the documents digest, and a commit card's tree, repository
    * (matching.py repository_of()), worktree, branch and diff, the digest of the files it showed being the one the
@@ -226,22 +244,28 @@ const SignItems = (() => {
    * @param {string} commandSha256 as judged() takes it.
    * @param {string} filesSha256 as judged() takes it.
    * @returns {string} the NAME of the first field in which the card differs from what would be signed (never a value, which
-   * can hold a secret), "" when judged() holds: agent, title, command, directory, sha256, documents_sha256, tool, message,
-   * raw and, for a commit card, hash/tree, repo, worktree, branch, diff_sha256, files.
+   * can hold a secret), "" when judged() holds: agent, title, command, directory, need_gb, sha256, documents_sha256, tool, message,
+   * raw, handover (the commands its approval or an answer hands over) and, for a commit card, hash/tree, repo, worktree, branch, diff_sha256, files.
    */
   function differs(card, shown, commandSha256, filesSha256) {
     const first = (checks) => checks.filter(([, holds]) => !holds).slice(0, 1).map(([name]) => name).join("");
     if (shown.kind === "operator") {
-      return first([["command", card.command === shown.command], ["directory", card.directory === shown.directory], ["sha256", card.sha256 === commandSha256], ["agent", shown.check !== "decision" || (card.agent || "") === (shown.agent || "")]]);
+      return first([["command", card.command === shown.command], ["directory", card.directory === shown.directory], ["need_gb", needText(card) === needText(shown)], ["sha256", card.sha256 === commandSha256], ["agent", shown.check !== "decision" || (card.agent || "") === (shown.agent || "")]]);
     }
     const same = [["title", (card.title_full || card.title) === shown.title], ["command", card.command === shown.command], ["directory", card.directory === shown.directory], ["agent", (card.agent || "") === (shown.agent || "")],
-      ["documents_sha256", (card.documents_sha256 || "") === (shown.documents_sha256 || "")], ["tool", (card.tool || "") === (shown.tool || "")], ["message", (card.message || "") === (shown.message || "")], ["raw", Boolean(card.raw) === Boolean(shown.raw)]];
+      ["documents_sha256", (card.documents_sha256 || "") === (shown.documents_sha256 || "")], ["tool", (card.tool || "") === (shown.tool || "")], ["message", (card.message || "") === (shown.message || "")], ["raw", Boolean(card.raw) === Boolean(shown.raw)], ["handover", handedText(card) === handedText(shown)]];
     if (card.kind !== "commit") {
       return first(same);
     }
     const repo = shown.repo.endsWith("/.git") ? shown.repo.slice(0, -"/.git".length) : shown.repo;
     return first([...same, ["hash/tree", card.hash === shown.tree], ["repo", card.repo === repo], ["worktree", card.worktree === shown.worktree], ["branch", card.branch === shown.branch], ["diff_sha256", card.diff_sha256 === shown.diff_sha256], ["files", filesSha256 === shown.diff_sha256]]);
   }
+
+  /**
+   * @param {Object} item a Match card or the request the page lists.
+   * @returns {string} the task, command and directory of every row its approval or one of its options hands over.
+   */
+  const handedText = (item) => JSON.stringify([item, ...(item.options || [])].map(({handover}) => (handover ? [handover.task, handover.command, handover.directory] : [])));
 
   /**
    * @param {Object[]} diff the review diff a commit card shows.
@@ -311,13 +335,20 @@ const SignItems = (() => {
   const boundAsk = (diff, sealedSha256, filesSha256, rulesSha256, parent, branch, message = "", raw = false) => (raw ? {raw: true} : {...boundReview(diff, sealedSha256, filesSha256, rulesSha256, message, parent, "", ""), ...(branch ? {branch} : {})});
 
   /**
+   * @param {Object} item an inbox request or a Match card.
+   * @returns {boolean} whether its grant signs the diff the page draws, so that every file of it has to be opened and
+   * masked code revealed first: a review, its commit card, and an ask the hook built a diff for, a raw one excepted.
+   */
+  const bindsDiff = (item) => ["review", "commit"].includes(item.kind) || (item.kind === "ask" && Boolean(item.diff_sha256) && !item.raw);
+
+  /**
    * @param {string[]} paths a decision's document paths.
    * @param {string[]} texts the text the page rendered of each, in that order.
    * @returns {Object} what signing.documents_digest() hashes: path to {old: null, new: text}.
    */
   const documentsOf = (paths, texts) => Object.fromEntries(paths.map((path, index) => [path, {old: null, new: texts[index]}]));
 
-  const RENDERED = {review: ["repo", "worktree", "branch", "tree"], operator: ["command", "directory"], ask: ["command", "cwd", "tool"]};
+  const RENDERED = {review: ["repo", "worktree", "branch", "tree"], operator: ["command", "directory", "need"], ask: ["command", "cwd", "tool"]};
 
   /**
    * @param {Object[]} signed the items the passkey is about to sign.
@@ -328,7 +359,7 @@ const SignItems = (() => {
   const unrendered = (signed, fields) => signed.flatMap((item) => (RENDERED[item.kind] || []).map((key) => item[key]))
     .filter((value) => typeof value === "string" && value !== "" && !(Array.isArray(fields) && fields.includes(value)));
 
-  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, subject, bound, pickedOptions, judged, differs, boundReview, boundAsk, viewWords, trustWords, documentsOf, unrendered};
+  return {EVERYONE, CHOICE_REQUEST, RAW_WORDS, items, rule, storedRule, ruleAsked, agent, choiceText, pyStrip, pySorted, requestMark, needText, needEntry, needNote, subject, bound, pickedOptions, judged, differs, boundReview, boundAsk, bindsDiff, viewWords, trustWords, documentsOf, unrendered};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SignItems;

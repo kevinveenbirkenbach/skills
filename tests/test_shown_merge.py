@@ -102,6 +102,19 @@ class TestRefusal(MergeCase):
         self.assertEqual(shown_merge.refusal({**job, "shown": {**job["shown"], "error": "x"}}, None), shown_merge.CHANGED)
 
 
+class TestSettingsOfTheRepository(MergeCase):
+    def test_a_repository_that_names_programs_or_options_for_a_merge_never_runs_one(self):
+        job = self.job(self.command)
+        for name in ("filter.x.smudge", "merge.x.driver", "merge.ff", "hook.x.command", "gpg.program", "branch.main.mergeoptions", "core.editor", "core.worktree", "gc.recentobjectshook"):
+            with self.subTest(setting=name):
+                git(self.repo, "config", name, ".." if name == "core.worktree" else "false")
+                reason = shown_merge.STEERED.format(self.repo, name)
+                self.assertEqual(shown_merge.refusal(job, None), reason)
+                self.assertEqual(shown_merge.preview({**job, "head": None}, None)["error"], reason)
+                git(self.repo, "config", "--unset", name)
+        self.assertIsNone(shown_merge.refusal(job, None))
+
+
 class TestAfterTheWait(MergeCase):
     def run_row(self, job: dict, queue: Path | None) -> subprocess.CompletedProcess:
         host = runner.Host(str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=None, markers=self.base, queue=queue)
@@ -119,6 +132,50 @@ class TestAfterTheWait(MergeCase):
         done = self.run_row(job, QUEUE)
         self.assertEqual((done.returncode, done.stderr.strip()), (1, shown_merge.MOVED.format(job["shown"]["head"][:12], moved[:12])))
         self.assertEqual(head_in(self.repo), moved)
+
+    def test_the_signed_merge_starts_no_program_of_its_repository(self):
+        program = stub("touch-ran.sh", self.repo / ".git" / "hooks" / "post-merge")
+        ran = program.with_name("post-merge.ran")
+        git(self.repo, "config", "core.fsmonitor", str(program))
+        for queue in (QUEUE, None):
+            with self.subTest(queue=queue):
+                ran.unlink(missing_ok=True)
+                done = self.run_row(self.job(self.command), queue)
+                self.assertEqual((done.returncode, head_in(self.repo)), (0, self.target), done.stderr)
+                git(self.repo, "-c", "core.fsmonitor=false", "reset", "-q", "--hard", "HEAD~1")
+        self.assertFalse(ran.exists())
+
+    def test_the_signed_merge_leaves_the_clean_up_of_its_repository_alone(self):
+        host = runner.Host(str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=None, markers=self.base, queue=None)
+        argv, env = runner.held({**self.job(self.command), "queue_kind": "operator"}, host, runner.desktop.Prepared(f"cd {self.repo}; {self.command}", {"PATH": "/usr/bin:/bin", "GIT_TRACE": "1"}))
+        done = subprocess.run(argv, env=env, capture_output=True, text=True, check=False)
+        self.assertEqual((done.returncode, head_in(self.repo)), (0, self.target), done.stderr)
+        self.assertIn("trace: built-in: git merge", done.stderr)
+        self.assertNotIn("maintenance", done.stderr)
+
+    def test_only_git_itself_is_a_merge_and_a_program_of_its_name_is_a_file_the_card_lists(self):
+        other = stub(LOGIN_SHELL_STUB, self.base / "bin" / "git")
+        env = stub(LOGIN_SHELL_STUB, self.base / "bin" / "env")
+        for words in (f"/usr/bin/{self.command}", f"env {self.command}", f"/usr/bin/env -C {self.repo} {self.command}"):
+            with self.subTest(words=words):
+                self.assertIsNotNone(shown_merge.named(words, str(self.repo)))
+        for program, words in ((other, f"{other}{self.command.removeprefix('git')}"), (env, f"{env} {self.command}")):
+            with self.subTest(words=words):
+                self.assertIsNone(shown_merge.named(words, str(self.repo)))
+                self.assertIn(str(program), [entry["path"] for entry in shown_files.listed(words, str(self.repo), [])])
+
+    def test_a_merge_never_starts_without_a_card_that_showed_it(self):
+        host = mock.Mock(docker=None, rules=None)
+        bare = {"id": "a" * 16, "task": TASK, "directory": str(self.repo), "shown": None, "proof": {"payload": {"items": [signing.item_hash(signing.match_item(f"operator:{TASK}", ""))]}}}
+        for command in (
+            self.command, "git merge main", f"/bin/{self.command}", f"env /bin/{self.command}", f"/opt/x/{self.command}", "git -c core.pager=cat merge main", "git -C . --no-pager merge main", f"cd {self.repo} && git merge main", "bash -c 'git merge main'",
+            "git -c 'user.name=a b' merge main", f"git -c user.name='a b' merge {'a' * 40}", "git -C 'a b' commit-tree x", "git m\"erge\" main", "env -S'git merge main'", "env --split-string='git merge main'", "bash -c \"git -c 'user.name=a b' merge main\"",
+        ):
+            with self.subTest(command=command):
+                self.assertEqual(runner.changed_since({**bare, "command": command}, host), shown_files.UNPREVIEWED)
+        for command in ("git merge-base main main", "git log --merges", "git status", "git log merge", "echo merge"):
+            with self.subTest(command=command):
+                self.assertIsNone(runner.changed_since({**bare, "command": command}, host))
 
     def test_a_replaced_commit_never_brings_other_files_into_the_merge(self):
         self.replaced_merge(QUEUE)

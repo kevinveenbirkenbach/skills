@@ -150,9 +150,9 @@
       h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
       h("strong", {}, titleOfItem(item)),
       item.kind === "review" ? reviewFacts(item) : null,
-      item.kind === "review" && !deny ? diffBlocks(item) : null,
+      SignItems.bindsDiff(item) && !deny ? diffBlocks(item) : null,
       item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,
-      item.kind === "operator" ? h("span", {class: "muted"}, "in ", signedField(item.directory)) : null,
+      item.kind === "operator" ? h("span", {class: "muted"}, "in ", signedField(item.directory), needLine(item)) : null,
       item.kind === "ask" ? h("div", {class: "command"}, signedField(item.tool), " ", commandChip(item.command, "approve", SIGNED_FIELD)) : null,
       item.kind === "ask" ? h("span", {class: "muted"}, "in ", signedField(item.cwd)) : null,
       askFacts(item)));

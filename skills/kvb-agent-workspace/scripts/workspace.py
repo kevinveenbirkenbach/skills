@@ -46,6 +46,20 @@ def directory(text: str) -> Path:
     return path.resolve()
 
 
+def grantable(text: str) -> Path:
+    """Returns:
+        The directory text names. Stops on a path that leads through a link,
+        because the command its owner approved would not show where to, and on
+        the home directory and everything above it.
+    """
+    given, path = Path(os.path.normpath(Path(text).expanduser())), directory(text)
+    if given != path:
+        fail(f"{given} leads through a link to {path}; name that directory")
+    if Path.home().resolve().is_relative_to(path):
+        fail(f"{path} holds the whole home directory")
+    return path
+
+
 def load(path: Path) -> dict:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
@@ -120,7 +134,7 @@ def locate(args: argparse.Namespace) -> None:
 
 
 def add(args: argparse.Namespace) -> None:
-    target, workspace, settings = directory(args.dir), Path(args.workspace).expanduser(), Path(args.settings).expanduser()
+    target, workspace, settings = grantable(args.dir), Path(args.workspace).expanduser(), Path(args.settings).expanduser()
     before = listed(target, workspace, settings)
     if before["settings"] is None:
         fail(f"{settings} does not exist")

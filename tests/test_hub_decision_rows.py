@@ -8,7 +8,7 @@ from hub_case import HubCase
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "cardtext.js", "page-cardtext.js", "page-dialog.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
+MODULES = ["signitems.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "cardtext.js", "page-cardtext.js", "page-dialog.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -55,7 +55,7 @@ const context = {
   known: {batches: new Set()},
   ViewStore: {get: () => "direct", set: () => {}, on: () => {}},
   Faces: {SIZE: 64, of: () => ({parts: []})}, HumanAgents: require(`${dir}/humanagents.js`), speech: {current: null}, openAgent: () => {}, Mentions: require(`${dir}/mentions.js`),
-  denySplit: () => new El("deny"), jobOpen: () => false, needsStampFor: () => null, cliPill: () => null, load: async () => {},
+  denySplit: () => new El("deny"), jobOpen: () => false, needsStampFor: () => null, rowAwaited: () => null, awaitedOf: () => null, cliPill: () => null, load: async () => {},
   diffBlocks: () => null, feedbackList: () => null, consoleOf: () => null, ruleRequestBody: () => null,
   openGate: () => null, LineKinds: require(`${dir}/linekinds.js`), lineMarksOf: () => [], lineSpanOf: () => "", lineNoteOf: () => "",
   items, all, text, classed,

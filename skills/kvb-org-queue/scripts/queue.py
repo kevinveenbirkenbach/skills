@@ -97,8 +97,9 @@ Args:
             entry, and reserves nothing.
         --need-gb: disk the job takes, in GB; when omitted the need
             learned for the command's signature, for an operator row else
-            that of its kind, else slot_need_gb[kind], raised to the need a
-            hub row states in the register (row_need(), requirement 476).
+            that of its kind, else slot_need_gb[kind]. The hub runner names
+            the need the approval of its row holds; a 0 of it is held by no
+            disk stage and no floor (diskless(), requirement 476).
         --max-gb: the most resident GiB the command's process tree may
             hold (memcap.py); the first poll past it prints and logs the
             reason, sets it as the entry's reason, ends the tree like a hung

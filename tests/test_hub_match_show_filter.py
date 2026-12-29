@@ -211,7 +211,7 @@ const sandbox = {
   matchView: {decisions: new Map()}, taskView: {q: ""}, taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
   agentRowShown: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
   fetchMatch: () => null, matchOrder: (cards) => cards, githubCards: () => [], settleDrafts: () => null, toast: () => null, rowTitle: String, releasedRows: () => [],
-  NeedsYou: {front: (order) => order}, ReleaseStates: {cardShows: () => false}, focusedOn: () => false, followFile: () => null, liveJob: () => null,
+  NeedsYou: {front: (order) => order}, ReleaseStates: {cardShows: () => false}, focusedOn: () => false, followFile: () => null, liveJob: () => null, awaitedOf: () => null,
   deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null,peeksShown: () => false, vanish: () => null, icon: (name) => node("svg", {"data-icon": name}, []),
   named: (label, hint) => ({title: hint || label, "aria-label": label}), matchGlass: () => node("button", {class: "match-glass large", "aria-label": "Refresh"}, []),
   h: (tag, attrs, ...children) => node(tag, attrs, children),

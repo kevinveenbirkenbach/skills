@@ -376,6 +376,11 @@ Each is fixed and tested with a negative control:
   `dataFile` (allow-list of data formats), `PLAIN_PAIR`; the view captures
   the revealed files (`revealedKeys`). Test:
   `test_masked_code_must_be_revealed_before_grant_and_only_a_keyed_token_in_a_data_file_may_stay_masked`.
+- Both duties hold for every grant that signs a diff
+  (`SignItems.bindsDiff`): a review, its commit card and a commit an agent
+  asks for as a permission, in Match, in the inbox and in the sheet that
+  grants several at once, which draws that diff. Test:
+  `test_a_commit_ask_waits_for_every_file_opened_and_masked_code_revealed`.
 - Mask shape: `diffmask.mask_of` writes `••••` only over token-shaped
   clear text and `▒▒▒▒` over anything else, so the page can tell a plain
   secret from masked code without seeing it. Test:

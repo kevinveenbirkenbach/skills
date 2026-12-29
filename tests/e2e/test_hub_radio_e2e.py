@@ -258,7 +258,7 @@ class TestHubRadio(base.OrchestratorE2ECase):
         self.assertEqual(held["record"], 0)
         self.assertEqual((held["idle"]["look"], held["held"]["look"], held["held"]["meter"], held["held"]["animation"]), ("idle", "held", True, "none"), held)
         self.assertNotEqual(held["held"]["red"], held["idle"]["red"])
-        self.assertRegex(held["held"]["clock"], r"^0:0[01]$")
+        self.assertRegex(held["held"]["clock"], r"^0:0[1-9]$")
         self.assertTrue(held["sent"].startswith("Call to Stage: sent"), held)
         self.assertEqual((held["after"], held["left"], held["voices"]), ("idle", "typed and kept", 1), held)
         self.assertEqual(held["clashes"], {"found": [], "outside": []})

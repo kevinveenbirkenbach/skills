@@ -30,8 +30,8 @@ never vanish silently.
 
    The file also carries Quality's sandbox stages (stage 1 at 09:16, stage
    1b at 10:14, sources in `agents-shared/sandbox-stage1/`). The render
-   merges the hooks into Quality's latest stage and never drops a sandbox
-   key, and the install row names both shas.
+   keeps every key of the installed file but its hooks, which it adds anew. A
+   new stage of Quality counts only with the sha256 its card shows.
    Agents and project files cannot remove them. Optional hooks (coach,
    dream, perform log, graph) stay in the user files. The skills `make
    install` renders the file, and one CLI-only sudo row installs it,

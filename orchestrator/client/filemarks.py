@@ -6,6 +6,7 @@ Environment:
 
 Returns:
     mark_of: what lies at a path, as one text that changes when it does.
+    pattern: whether a path stands for files a shell may find.
     changed: the first path that no longer carries its mark, or carries one
         of NEVER, under which a file can change unseen.
 """
@@ -16,6 +17,7 @@ import errno
 import hashlib
 import json
 import os
+import re
 import stat
 import sys
 from pathlib import Path
@@ -28,6 +30,7 @@ DEVICE = "device"
 UNREADABLE = "unreadable"
 PIPE = "pipe"
 CLOSED = "closed"
+UNFIT = "nothing fits"
 NOTHING = (ABSENT, FOLDER, DEVICE)
 NEVER = (PIPE, CLOSED)
 KEEPERS = (0,)
@@ -37,6 +40,12 @@ IDENTITY = "inode "
 WHOLE_LIMIT = 64 << 20
 CHUNK = 1 << 20
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG)
+PROCESS = re.compile(r"/proc/(?:(self|thread-self)|\d+|[^/]*\$[^/]*)")
+OPEN_FILE = re.compile(r"fd(?:/\d+)?")
+DOORS = frozenset({"..", "cwd", "root", "exe", "fd", "map_files", "task"})
+LINKS = 40
+PATTERN = re.compile(r"[*?]|\[[^/]*\]|\{[^/]*\}")
+SPOKEN = frozenset("{$`(")
 CHANGED = "refused: {} is no longer what the signed card showed"
 STEP = (os.O_PATH if hasattr(os, "O_PATH") else os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
 
@@ -142,15 +151,53 @@ def opened(path: str) -> int:
         os.close(held)
 
 
+def link_of(path: str) -> str:
+    try:
+        return os.readlink(path)
+    except (OSError, ValueError):
+        return ""
+
+
+def shifting(path: str) -> bool:
+    """Args:
+        path: an absolute path.
+
+    Returns:
+        Whether it leads, its links followed, into the folder of a process
+        and there through one of its DOORS, as /proc/self/cwd does: that is
+        another file for each program that looks. Its own open files do not
+        count, a path of more than LINKS links does.
+    """
+    here, left, links = "", path.split("/"), 0
+    while left:
+        part = left.pop(0)
+        if part in ("", "."):
+            continue
+        here = here.rpartition("/")[0] if part == ".." else f"{here}/{part}"
+        if found := PROCESS.fullmatch(here):
+            return not DOORS.isdisjoint(left) and not (found[1] and OPEN_FILE.fullmatch("/".join(left)))
+        target = link_of(here)
+        if target:
+            links += 1
+            left = target.split("/") + left
+            here = "" if target.startswith("/") else here.rpartition("/")[0]
+        if links > LINKS:
+            return True
+    return False
+
+
 def mark_of(path: str, whole: bool) -> str:
     """Args:
         path: an absolute path; a link counts as what it leads to.
         whole: whether the content may be read.
 
     Returns:
-        ABSENT, FOLDER, DEVICE (a socket too), PIPE or hidden(); for a file
-        its file_mark(), or its identity() when whole is false.
+        ABSENT, FOLDER, DEVICE (a socket too), PIPE or hidden(), CLOSED for
+        a path that is shifting(); for a file its file_mark(), or its
+        identity() when whole is false.
     """
+    if shifting(path):
+        return CLOSED
     try:
         info = os.stat(path)
     except ValueError:
@@ -174,8 +221,37 @@ def is_file(mark: str) -> bool:
     return mark.startswith((CONTENT, IDENTITY))
 
 
+def pattern(path: str) -> bool:
+    """Returns:
+        Whether a shell may find a file for the path: its first * ? or [ ]
+        stands in a folder that holds a name with the same beginning, or
+        that nobody may list; {a,b} counts in any folder there is, and so
+        does a beginning of dots or one the shell changes first (SPOKEN).
+    """
+    found = PATTERN.search(path)
+    folder, start = os.path.split(path[: found.start()]) if found else ("", "")
+    if found is None or not os.path.isdir(folder):
+        return False
+    if start in (os.curdir, os.pardir) or not SPOKEN.isdisjoint(start + found[0][0]):
+        return True
+    try:
+        return any(name.casefold().startswith(start.casefold()) for name in os.listdir(folder))
+    except OSError:
+        return True
+
+
+def moved(path: str, mark: str) -> bool:
+    """Returns:
+        Whether the path no longer carries the mark; for UNFIT, whether
+        anything but NOTHING lies there or a file fits its pattern() now.
+    """
+    if mark == UNFIT:
+        return mark_of(path, False) not in NOTHING or pattern(path)
+    return mark in NEVER or mark_of(path, not mark.startswith(IDENTITY)) != mark
+
+
 def changed(marks: list[list[str]]) -> str | None:
-    return next((path for path, mark in marks if mark in NEVER or mark_of(path, not mark.startswith(IDENTITY)) != mark), None)
+    return next((path for path, mark in marks if moved(path, mark)), None)
 
 
 def main() -> int:

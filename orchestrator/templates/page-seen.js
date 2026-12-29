@@ -4,7 +4,14 @@
   const REVEALED_SEEN = "revealed\n";
   const seenPainted = new WeakMap();
   const SEEN_FLUSH_MS = 1000;
-  const cardMarks = {last: Promise.resolve(), sent: new Set(), restored: new Set(), asked: new Set()};
+  const cardMarks = {last: Promise.resolve(), sent: new Set(), restored: new Set(), asked: new Set(), before: new Set(), fine: new Set()};
+
+  /**
+   * @param {string[]} hashes the hunk hashes of one file.
+   * @returns {string} its MatchSeen.shownOf() state: what the hub kept (cardMarks.before) shows as a hint only, as
+   * every gate asks matchView.seenHunks, the hashes opened in this window.
+   */
+  const seenShown = (hashes) => MatchSeen.shownOf(hashes, matchView.seenHunks, cardMarks.before);
 
   /**
    * @param {object} card a Match card with hunks (path to hunk hashes).
@@ -42,9 +49,8 @@
     if (!seen || !marks) {
       cardMarks.asked.delete(key);
     }
-    [...(seen || []), ...(marks ? marks.seen : [])].forEach((hash) => matchView.seenHunks.add(hash));
+    [...(seen || []), ...(marks ? marks.seen : [])].forEach((hash) => cardMarks.before.add(hash));
     if (seen || marks) {
-      openedFrom(matchOpenKey(card), card.hunks, matchView.seenHunks);
       if (marks) {
         verdictsBack(card, marks.verdicts);
       }
@@ -80,10 +86,12 @@
   /**
    * @param {object} card a Match card.
    * @param {string[]} paths files of it whose verdict just changed in this page (judgeFiles()).
-   * @param {string} verdict fine or flag, "" taken back; the hub keeps it on each hunk of those files.
+   * @param {string} verdict fine or flag, "" taken back; the hub keeps it on each hunk of those files,
+   * cardMarks.fine the hunks judged fine in this window.
    */
   function markVerdicts(card, paths, verdict) {
     const record = (card.files || []).filter((file) => paths.includes(file.path)).flatMap((file) => MatchSeen.hashesOf(card, file) || []);
+    record.forEach((hash) => (verdict === "fine" ? cardMarks.fine.add(hash) : cardMarks.fine.delete(hash)));
     if (record.length) {
       marksAsk(card, record, verdict, []);
     }
@@ -94,7 +102,8 @@
    * @param {Object<string, string>} verdicts the verdicts the hub keeps for it by hunk hash.
    * Once per card and hash (cardKey()), gives each file this page has not judged the verdict all its hunks hold
    * (MatchSeen.fileVerdicts()) and redraws its open detail view; a later answer never overrides a verdict set or taken
-   * back in this page.
+   * back in this page. A flag always comes back, as it only holds; fine comes back for a hunk judged fine in this
+   * window (cardMarks.fine), so a card sent again keeps it and a reload does not.
    */
   function verdictsBack(card, verdicts) {
     if (cardMarks.restored.has(cardKey(card))) {
@@ -102,7 +111,8 @@
     }
     cardMarks.restored.add(cardKey(card));
     const judged = judgedOf(card);
-    const found = MatchSeen.fileVerdicts(card, verdicts).filter(([path]) => !judged.has(path));
+    const own = Object.fromEntries(Object.entries(verdicts).filter(([hash, verdict]) => verdict !== "fine" || cardMarks.fine.has(hash)));
+    const found = MatchSeen.fileVerdicts(card, own).filter(([path]) => !judged.has(path));
     found.forEach(([path, verdict]) => judged.set(path, verdict));
     if (found.length && focusedOn(card)) {
       drawMatch(true);
@@ -171,8 +181,8 @@
   function seenPaint() {
     document.querySelectorAll("#main .match-file[data-hunks]").forEach((block) => {
       const hashes = JSON.parse(block.dataset.hunks);
-      const shown = MatchSeen.stateOf(hashes, matchView.seenHunks);
-      const fresh = new Set(shown === MatchSeen.PARTIAL ? MatchSeen.fresh(hashes, matchView.seenHunks) : []);
+      const shown = seenShown(hashes);
+      const fresh = new Set(shown === MatchSeen.PARTIAL ? MatchSeen.fresh(hashes, MatchSeen.known(matchView.seenHunks, cardMarks.before)) : []);
       const painted = `${shown} ${[...fresh]}`;
       if (seenPainted.get(block) === painted) {
         return;
@@ -182,7 +192,7 @@
       block.querySelectorAll("tr.hunk").forEach((row, index) => row.toggleAttribute("data-fresh", fresh.has(index)));
     });
     document.querySelectorAll("#main .match-dot[data-path]").forEach((dot) => {
-      const shown = MatchSeen.stateOf(JSON.parse(dot.dataset.hunks), matchView.seenHunks);
+      const shown = seenShown(JSON.parse(dot.dataset.hunks));
       if (seenPainted.get(dot) !== shown) {
         seenPainted.set(dot, shown);
         seenMark(dot, shown);

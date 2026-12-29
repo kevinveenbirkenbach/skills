@@ -114,7 +114,7 @@ LATER = "\n@@ -20,2 +21,3 @@\n line 20\n+added later\n line 21"
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestMatchSeenWalk(deck.ReleaseDeck):
-    def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_a_reload_keeps_them_seen_from_the_hub(self):
+    def test_chromium_w_and_s_step_files_in_one_stream_accept_opens_once_every_file_was_seen_and_a_reload_only_hints_at_them(self):
         OUT.mkdir(parents=True, exist_ok=True)
         commit = f"review:{self.commit}"
         steps = [{"width": 1366, "height": 900, "url": f"{self.base}?1366-{name}#tasks/match", "shot": str(OUT / f"chromium-1366-{name}.png"),
@@ -136,7 +136,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertEqual(found["marks"], ["seen"] * files, found)
         self.assertEqual((found["after"]["disabled"], found["after"]["front"], found["after"]["marks"]), (False, commit, ["seen"] * files), found)
         self.assertNotIn("error", again, again)
-        self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (False, ["seen"] * files), again)
+        self.assertEqual((again["again"]["disabled"], again["again"]["marks"]), (True, ["before"] * files), again)
         self.assertFalse(self.httpd.hub.opened_hunks.file.exists())
 
     def test_chromium_d_pressed_back_to_back_through_every_file_counts_each_file_seen_and_opens_accept(self):
@@ -168,7 +168,7 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertLess(found["redraws"], files // 10, work)
         self.assertLess(found["repaints"], files * files // 10, work)
 
-    def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_seen_and_only_its_new_hunk_fresh(self):
+    def test_chromium_under_sign_on_a_re_requested_review_shows_unchanged_files_opened_before_and_only_its_new_hunk_fresh(self):
         OUT.mkdir(parents=True, exist_ok=True)
         signon.enforce_sso(self)
         signer = self.authenticator()
@@ -186,8 +186,8 @@ class TestMatchSeenWalk(deck.ReleaseDeck):
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         found = data["results"][0]
         self.assertNotIn("error", found, found)
-        self.assertEqual((found["before"]["front"], found["before"]["marks"], found["before"]["disabled"]), (again, ["seen", "seen", "partial"], True), found)
-        self.assertRegex(found["before"]["label"], r"^Accept.*: 1 unseen$", found)
+        self.assertEqual((found["before"]["front"], found["before"]["marks"], found["before"]["disabled"]), (again, ["before", "before", "partial"], True), found)
+        self.assertRegex(found["before"]["label"], r"^Accept.*: 3 unseen$", found)
         self.assertEqual(found["fresh"], [[], [], [1]], found)
 
 
