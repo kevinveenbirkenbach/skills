@@ -168,7 +168,7 @@ def wait(cfg: dict, entry_id: str, caught: list[int], wake: int, unsaid: bool = 
 
 def say(line: str | None) -> None:
     if line is not None:
-        print(f"queue: {line}", file=sys.stderr, flush=True)
+        print("queue:", line, file=sys.stderr, flush=True)
 
 
 def stored(outcome: Outcome) -> None:

@@ -58,7 +58,7 @@ DEFAULTS = {"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mo
 DECISIONS = "routing.jsonl"
 DECISIONS_TAIL = 2_000_000
 AUDIT_SHOWN = 1000
-AUDIT_KEYS = ("time", "task", "harness", "class", "where", "rule", "scan", "file", "start", "row", "session")
+AUDIT_KEYS = ("time", "task", "harness", "class", "where", "rule", "retry", "scan", "file", "start", "row", "session")
 SESSION_URL = re.compile(r"https://claude\.ai/code/[A-Za-z0-9_/-]{1,200}")
 
 

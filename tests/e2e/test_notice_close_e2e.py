@@ -20,6 +20,7 @@ from hub_support import iso
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-137-notice-shots")))
 CUE = "e2e-notice"
+BESIDE = HERE / "probes" / "close_all_bubble.js"
 SPEAKERS = ("Stage", "Docs")
 SAID = "the build host is almost full so rotate the logs and retry the gate"
 BOOKMARK = "Nothing to bookmark"
@@ -219,6 +220,28 @@ class TestNoticeClose(HubCase):
         self.assertEqual((first["label"], first["type"], first["icon"], first["borders"], first["radius"]), ("Close", "button", "#bi-x-lg", ["0px", "0px"], "50%"), first)
         self.assertTrue(all(side >= 32 for side in first["size"]), first)
         self.assertEqual([look for look in looks if look != first], [], looks)
+
+    def test_chromium_close_all_beside_a_speech_bubble_takes_both(self):
+        flow = f"(async () => {{{base.HELPERS}return ({BESIDE.read_text(encoding='utf-8')})({{all, sleep, text, until}}, {json.dumps({'cue': CUE})});}})()"
+        step = {
+            "width": 1366,
+            "height": 768,
+            "url": f"{self.base}?beside#tasks/list",
+            "probe": flow,
+            "shot": str(OUT / "chromium-1366-beside.png"),
+        }
+        (found,) = self.drive([step], None, init=SILENT)["results"]
+        self.assertEqual(
+            found,
+            {
+                "alone": False,
+                "shown": True,
+                "bubble": True,
+                "gone": True,
+                "left": [],
+                "after": False,
+            },
+        )
 
     def test_chromium_an_undo_timer_closes_alone_by_its_x_and_with_the_rest_by_close_all_at_every_width(self):
         hub = self.httpd.hub

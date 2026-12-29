@@ -306,18 +306,20 @@
   const noticeLife = new WeakMap();
   const noticeStack = () => document.getElementById("toasts");
   const noticeOpen = (stack) => [...stack.children].filter((node) => noticeLife.has(node) && !noticeLife.get(node).closed);
+  const noticeShown = (stack) => [stack, document.getElementById("bubbles")].flatMap((home) => (home ? noticeOpen(home).filter((node) => !node.classList.contains("leaving")) : []));
 
   /**
    * @param {Element} stack the #toasts stack.
-   * Shows its "Close all" X above the notices while 2 or more are open, and hides it below that.
+   * Shows its "Close all" X above the notices while 2 or more are open, the speech bubbles counted (noticeShown()), and
+   * hides it below that.
    */
   function noticeTally(stack) {
     let all = [...stack.children].find((node) => node.classList.contains("notice-all"));
     if (!all) {
-      all = h("button", {type: "button", class: "notice-all", ...named("Close all", "Close all: every notice in this stack"), on: {click: () => noticeOpen(stack).forEach(closeNotice)}}, icon("bi-x-lg"), "Close all");
+      all = h("button", {type: "button", class: "notice-all", ...named("Close all", "Close all: every notice and the speech bubble"), on: {click: () => noticeShown(stack).forEach(closeNotice)}}, icon("bi-x-lg"), "Close all");
       stack.prepend(all);
     }
-    all.hidden = noticeOpen(stack).length < 2;
+    all.hidden = noticeShown(stack).length < 2;
   }
 
   /**
@@ -333,8 +335,8 @@
     window.clearTimeout(life.timer);
     const stack = box.parentElement;
     vanish(box);
-    if (stack && stack === noticeStack()) {
-      noticeTally(stack);
+    if (stack && noticeStack()) {
+      noticeTally(noticeStack());
     }
     if (life.onClose) {
       life.onClose();

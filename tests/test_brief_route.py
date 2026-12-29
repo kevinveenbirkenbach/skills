@@ -22,6 +22,13 @@ class TestBriefRoute(BriefCase):
         self.assertTrue(any(lines[at : at + len(wanted)] == wanted for at in range(len(lines))), (wanted, lines[:12]))
         self.assertIn("where: local", wanted)
 
+    def test_a_cloud_lane_that_stays_local_names_the_rule_and_a_local_lane_says_nothing(self):
+        done = self.brief(self.host, READS_ENV)
+        self.assertEqual((done.returncode, done.stderr), (0, f"brief: the cloud lane {TASK} stays local: rule branch; run it here\n"))
+        local = self.run_brief(self.host, TASK, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", "c",
+                               "--memory", str(self.host / "memory"), "--scratch", str(self.host / "scratch"), "--logs", str(self.host / "logs"))
+        self.assertEqual((local.returncode, local.stderr), (0, ""))
+
     def test_an_unknown_harness_is_refused_by_the_brief_with_route_pys_own_words(self):
         done = self.run_brief(self.host, TASK, "--class", "judgement", "--harness", "nope", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", "c", "--memory", str(self.host / "memory"))
         self.assertEqual((done.returncode, done.stdout), (2, ""))

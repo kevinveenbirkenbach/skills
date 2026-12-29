@@ -84,23 +84,32 @@ flowchart TD
 
 ### Card tints
 
-- [ ] A bind card's front body background is the yellowish tint, at
+- [x] A bind card's front body background is the yellowish tint, at
       1920×1080 and 390×844 (computed style).
-- [ ] A card with `root: true` has the red tint; one with `root: false`
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
+- [x] A card with `root: true` has the red tint; one with `root: false`
       keeps the neutral background.
-- [ ] Text on both tints meets the contrast of 306 (4.5:1 for body text).
-- [ ] Both kinds show a 2 px border in their tint color, an inset glow
+      (`tests/e2e/test_match_risk_tints_e2e.py`; the field is named `sudo`,
+      `tests/test_hub_card_sudo.py`)
+- [x] Text on both tints meets the contrast of 306 (4.5:1 for body text).
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
+- [x] Both kinds show a 2 px border in their tint color, an inset glow
       and their head label; plain cards show none of the three.
-- [ ] Every `sudo` word in a sudo card's command and script is marked
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
+- [x] Every `sudo` word in a sudo card's command and script is marked
       red; `pseudo` is not marked.
-- [ ] The deck rail avatar of a bind card has a gold ring, and that of a
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
+- [x] The deck rail avatar of a bind card has a gold ring, and that of a
       sudo card a red ring.
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
 
 ### Hold to run sudo
 
-- [ ] On a sudo card, a ✓ press released before 1 s runs nothing; a 1 s
+- [x] On a sudo card, a ✓ press released before 1 s runs nothing; a 1 s
       hold runs the command once. The same holds for the accept key.
-- [ ] A fill ring around ✓ shows the hold's progress.
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
+- [x] A fill ring around ✓ shows the hold's progress.
+      (`tests/e2e/test_match_risk_tints_e2e.py`)
 - [x] Bind and plain command cards accept on a normal press, as before.
 
 ### Tests
@@ -111,9 +120,12 @@ flowchart TD
 - Integration:
   - [x] The Match feed carries `root` on command cards from operator rows.
 - E2E:
-  - [ ] A bind card, a sudo command card and a plain command card show
+  - [x] A bind card, a sudo command card and a plain command card show
         their tints, edges, glows, labels and rail rings at both
         viewport sizes.
-  - [ ] On a sudo card, a short ✓ press and a short key press run
+        (`tests/e2e/test_match_risk_tints_e2e.py`, one test per size)
+  - [x] On a sudo card, a short ✓ press and a short key press run
         nothing, and a 1 s hold runs the command; the existing Match key
         specs stay green.
+        (`test_chromium_a_short_press_or_key_runs_a_sudo_card_nothing_and_a_one_second_hold_runs_it_once`;
+        the key specs run in the E2E jobs of the 0.4.0 merge)

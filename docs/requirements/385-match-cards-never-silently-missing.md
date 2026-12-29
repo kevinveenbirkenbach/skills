@@ -89,61 +89,86 @@ flowchart TD
 
 ### Nothing hides silently
 
-- [ ] A card whose key is in the dropped store counts in the hidden eye,
+- [x] A card whose key is in the dropped store counts in the hidden eye,
       and Unhide shows it (E2E).
-- [ ] A handed-back card counts in the hidden eye while held (E2E).
-- [ ] An operator row removed and added again with the same command and
+      (`tests/e2e/test_match_never_missing_e2e.py`)
+- [x] A handed-back card counts in the hidden eye while held (E2E).
+      (`tests/e2e/test_match_never_missing_e2e.py`)
+- [x] An operator row removed and added again with the same command and
       payload shows on the deck (E2E).
-- [ ] A dropped key older than 7 days no longer hides its card (unit).
+      (`tests/e2e/test_match_never_missing_e2e.py`)
+- [x] A dropped key older than 7 days no longer hides its card (unit).
+      (`tests/test_hub_match_feed_js.py`)
 
 ### Errors look like errors
 
-- [ ] A rejected fetch on a fresh page shows "Hub unreachable since …"
+- [x] A rejected fetch on a fresh page shows "Hub unreachable since …"
       and never "No card waits" (unit over drawMatch, E2E with the hub
       stopped).
-- [ ] A fetch that does not answer within 10 s is aborted and polling
+      (`tests/test_hub_match_feed_js.py` and
+      `tests/e2e/test_match_never_missing_e2e.py`)
+- [x] A fetch that does not answer within 10 s is aborted and polling
       continues (unit with a fake clock).
-- [ ] A record that raises inside `match_cards` yields one error card and
+      (`tests/test_hub_match_feed_js.py`)
+- [x] A record that raises inside `match_cards` yields one error card and
       every other card unchanged (unit, Python).
-- [ ] An unhandled exception in a handler answers 500 with a JSON body
+      (`tests/test_hub_match_feed.py`)
+- [x] An unhandled exception in a handler answers 500 with a JSON body
       (integration).
+      (`tests/test_hub_match_feed.py`)
 
 ### Light polls
 
-- [ ] A second `/api/match` with the first answer's ETag gets 304 and no
+- [x] A second `/api/match` with the first answer's ETag gets 304 and no
       body (integration).
-- [ ] `/api/match` carries no diff hunks; opening a card loads its diff
+      (`tests/test_hub_match_feed.py`)
+- [x] `/api/match` carries no diff hunks; opening a card loads its diff
       (integration, E2E).
-- [ ] With another page open, a card added by an agent raises the Tasks
+      (`tests/test_hub_match_feed.py` and
+      `tests/e2e/test_match_never_missing_e2e.py`)
+- [x] With another page open, a card added by an agent raises the Tasks
       badge within two refresh intervals (E2E).
+      (`tests/e2e/test_match_never_missing_e2e.py`)
 
 ### Restart
 
-- [ ] After a hub restart, a `decision_request` sent before the rebind
+- [x] After a hub restart, a `decision_request` sent before the rebind
       returns its card id once the operator signs, and the card is listed
       (integration).
-- [ ] The binding cards lead the deck after a restart and one "Sign all"
+      (`tests/test_hub_callers.py`)
+- [x] The binding cards lead the deck after a restart and one "Sign all"
       binds every known fingerprint (E2E).
-- [ ] Each waiting session shows as one Match card of kind Bind ahead of
+      (`tests/e2e/test_match_never_missing_e2e.py`)
+- [x] Each waiting session shows as one Match card of kind Bind ahead of
       the other cards, with avatar, name and fingerprint, and no
       `.match-bindings` section exists (E2E at 1366x768 and 390x844).
-- [ ] Accept on one Bind card signs every waiting session with one
+      (`tests/e2e/test_match_bind_cards_e2e.py`)
+- [x] Accept on one Bind card signs every waiting session with one
       passkey assertion and every Bind card leaves the deck (E2E).
-- [ ] Reject on a Bind card posts `/api/callers/unbind` with its
+      (`tests/e2e/test_match_bind_cards_e2e.py`)
+- [x] Reject on a Bind card posts `/api/callers/unbind` with its
       fingerprint and only that card leaves (E2E).
-- [ ] A session that asks again after a signing shows a new Bind card
+      (`tests/e2e/test_match_bind_cards_e2e.py`)
+- [x] A session that asks again after a signing shows a new Bind card
       (E2E).
-- [ ] A call still unbound after 10 minutes fails with a clear error
+      (`tests/e2e/test_match_bind_cards_e2e.py`)
+- [x] A call still unbound after 10 minutes fails with a clear error
       naming the missing binding (unit with a fake clock).
+      (`tests/test_hub_caller_wait.py`)
 
 ### Self-check
 
-- [ ] `match_visible(id)` answers `listed: true` for a pending card and
+- [x] `match_visible(id)` answers `listed: true` for a pending card and
       `listed: false` for an unknown id (unit).
-- [ ] `operator_polled_s_ago` grows while no browser polls and resets on
+      (`tests/test_hub_match_feed.py`)
+- [x] `operator_polled_s_ago` grows while no browser polls and resets on
       the next poll (integration).
-- [ ] `kvb-match` and the decision flow call it after sending
+      (`tests/test_hub_match_feed.py`)
+- [x] `kvb-match` and the decision flow call it after sending
       (unit over the skill scripts).
+      (`tests/test_hub_match_feed.py`,
+      `test_the_kvb_match_check_waits_then_asks_for_a_radio_only_while_a_listed_card_sees_no_browser`;
+      the decision flow is a step in words, `skills/kvb-think-choice/SKILL.md`, step 3)
 
 ### Tests
 

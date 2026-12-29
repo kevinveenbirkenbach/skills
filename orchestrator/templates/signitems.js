@@ -127,6 +127,7 @@ const SignItems = (() => {
     routing: (routing) => ({kind: "routing", routing}),
     wip: (wip) => ({kind: "wip", wip}),
     never: (never) => ({kind: "never-diff", never}),
+    pages: (pages) => ({kind: "card-pages", pages}),
     reveal: (target, id, paths) => ({kind: "reveal", target, id, paths: pySorted(paths)}),
     matrix: (person, user, text) => ({kind: "matrix", person, user, text: pyStrip(text)}),
     person: (action, id, fields) => ({kind: "person", action, id, name: fields.name, github: fields.github, openproject: fields.openproject, matrix: fields.matrix}),

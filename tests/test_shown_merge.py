@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 from pathlib import Path
@@ -181,6 +182,21 @@ class TestHubRelease(MatchCase):
         self.run_runner(register=False)
         card = self.card(f"operator:{TASK}")
         self.assertEqual((card["stale"], card["merge"]["head"]), (False, moved))
+
+    def test_a_hub_that_stops_right_after_booking_a_refusal_shows_a_fresh_card_once_it_is_back(self):
+        self.run_runner(register=False)
+        shown = self.httpd.hub.merge_previews.get(f"operator:{TASK}")["diff"]
+        self.httpd.hub.merge_previews.change(f"operator:{TASK}", {"diff": []})
+        self.release(TASK)
+        (job,) = self.runner_jobs()
+        self.httpd.hub.claim(job["id"], b'{"shown": true}')
+        refused = {"output": shown_merge.CHANGED, "code": None, "refused": True}
+        with mock.patch.object(type(self.httpd.hub), "ended", side_effect=SystemExit), self.assertRaises(SystemExit):
+            self.httpd.hub.report(job["id"], json.dumps(refused).encode())
+        self.reopen()
+        self.run_runner(register=False)
+        self.assertEqual(self.httpd.hub.merge_previews.get(f"operator:{TASK}")["diff"], shown)
+        self.assertFalse(self.card(f"operator:{TASK}")["stale"])
 
     def test_after_a_refused_row_the_card_still_says_that_its_file_changed(self):
         task, script = "operator/script", self.work / "run.sh"

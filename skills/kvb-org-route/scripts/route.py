@@ -14,14 +14,14 @@ Args:
         appends the spawn to the spawn log under DESCRIPTION, or prints it
         as log.py's pending: line while that log is read-only, and leaves a
         local spawn on claude-code to log.py's Agent hook. A where: line
-        follows the mode: cloud only when every check of place() holds,
-        else local naming the first that fails. A cloud task then gets
-        start: operator-row with the one row per --round ROUND (default the
-        task) that runs the adapter's operator-cli argv, or start: hub,
-        which the hub starts (348 stage 2). Each decision appends one line
-        to routing.jsonl beside the hub's files: time, task, harness, class,
-        where, the rule or the scan finding's name and file, never a value,
-        and the session.
+        follows the mode: cloud only when every check of place() holds, else
+        local naming the first that fails. A cloud task then gets start:
+        operator-row with the one row per --round ROUND (default the task)
+        that runs the adapter's operator-cli argv on the council's
+        rows/cloud-ROUND/round.json, or with what that row waits for, or
+        start: hub, which the hub starts. Each decision appends one line to
+        routing.jsonl beside the hub's files: time, task, harness, class,
+        where, the rule or the scan finding's name and file, never a value.
     session TASK --harness HARNESS --agent NAME --url URL [--closed]:
         records the cloud session of TASK run by NAME in routing.jsonl,
         which the hub shows as the cloud plate and link on NAME's avatar;
@@ -72,7 +72,6 @@ DECISIONS = "routing.jsonl"
 REFUSED = 2
 PLANNER = ("deep", "high")
 SESSIONS = ("CLAUDE_CODE_SESSION_ID", "CODEX_SESSION_ID")
-UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 
 def load(folder: Path, name: str) -> ModuleType:
@@ -90,6 +89,7 @@ EVIDENCE = load(SCRIPTS, "evidence")
 EFFECTIVE = load(SCRIPTS, "effective")
 CLI = load(SCRIPTS, "cli")
 PLACE = load(SCRIPTS, "place")
+CLOUD_ROUND = load(SCRIPTS, "rounds")
 CLOUD, LOCAL, ROW_START, HUB_START, STARTS = PLACE.CLOUD, PLACE.LOCAL, PLACE.ROW_START, PLACE.HUB_START, PLACE.STARTS
 cloud_setting, place, placed_why, secret_rule, rule_pattern = PLACE.cloud_setting, PLACE.place, PLACE.placed_why, PLACE.secret_rule, PLACE.rule_pattern
 INHERIT = EFFECTIVE.INHERIT
@@ -324,26 +324,27 @@ def started(matrix: dict, spawn: dict, task: str, ask: Ask) -> tuple[list[str], 
         mode start: hub, which the hub starts through the adapter's routine
         (348 stage 2); in operator-row mode start: operator-row with the
         slug of the row that runs the adapter's operator-cli argv, raised
-        once per round.
+        once per content of the round file, or what the row waits for.
 
     Raises:
-        LookupError: the operator row could not be raised.
+        LookupError: the round file or the operator row failed.
     """
     if spawn["cloud"]["start"] == HUB_START:
         return [f"start: {HUB_START}"], {"start": HUB_START}
-    log = hub_file(f"cloud-{UNSAFE.sub('-', task)[:80]}.log")
-    argv = matrix["adapters"][spawn["harness"]]["cloud"]["starts"][STARTS[ROW_START]]
-    command = shlex.join(item.format(log=log) for item in argv)
     rounds = ask.round or task
-    slug = f"cloud-round-{UNSAFE.sub('-', rounds)[:80]}"
-    raised = raised_keys(ROUNDS)
-    if slug not in raised:
-        argv = [sys.executable, str(OPERATOR), "add", slug, "--dir", os.getcwd(), "--command", command, "--check", "manual", "--cli",
+    slug, file, digest, waits = CLOUD_ROUND.round_of(hub_file("rows"), rounds)
+    if waits:
+        return [f"start: {ROW_START} {waits}"], {"start": ROW_START}
+    argv = matrix["adapters"][spawn["harness"]]["cloud"]["starts"][STARTS[ROW_START]]
+    command = shlex.join(item.format(starter=CLOUD_ROUND.STARTER, round=file) for item in argv)
+    raised, key = raised_keys(ROUNDS), f"{slug}:{digest}"
+    if key not in raised:
+        argv = [sys.executable, str(OPERATOR), "add", slug, "--dir", os.getcwd(), "--command", command, "--pin", f"{file}={digest}", "--check", "manual", "--cli",
                 "--reason", f"cloud session for swarm round {rounds} ({spawn['harness']}): needs your login in the CLI"]
         done = subprocess.run(argv, capture_output=True, text=True, check=False)
         if done.returncode:
             raise LookupError(f"the operator row {slug} failed: {(done.stderr.strip().splitlines() or ['no output'])[0]}")
-        keep_raised(ROUNDS, raised | {slug})
+        keep_raised(ROUNDS, raised | {key})
     return [f"start: {ROW_START} {slug}"], {"start": ROW_START, "row": slug}
 
 

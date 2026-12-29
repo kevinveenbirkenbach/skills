@@ -76,6 +76,9 @@ flowchart TD
       EXPIRED stamp.
 - [x] Approving an approved review with an expired proof replaces the proof;
       one with a live proof is still refused.
+- [x] A row whose approval ran out while it waited for a place calls its
+      owner once with the reason, stays open, and its card says so:
+      `tests/test_hub_row_refusals.py`.
 
 ### Failed rows
 

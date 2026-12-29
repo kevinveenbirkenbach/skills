@@ -8,7 +8,7 @@ const answer = async () => {
   await settle();
 };
 const seen = {signed: [], toasts: [], drawn: null};
-const matchView = {cards: null, backlog: [], loading: false, epoch: 0, fetched: 0, timer: 0, turn: 0, drafts: new Map(), decisions: new Map(), judged: new Map(), order: [], sig: ""};
+const matchView = {cards: null, backlog: [], loading: false, epoch: 0, fetched: 0, timer: 0, turn: 0, drafts: new Map(), decisions: new Map(), judged: new Map(), history: [], undone: null, order: [], sig: ""};
 const given = {
   document: page(), matchView, window: {setTimeout: () => 0, clearTimeout: () => null, addEventListener: () => null}, matchShown: () => true, matchCycle: () => null,
   prJoined: (card) => card, ProgressStamp: {kept: (cards) => cards, next: () => null}, toast: (title) => seen.toasts.push(title),

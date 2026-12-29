@@ -1,0 +1,93 @@
+from __future__ import annotations
+
+import json
+import sys
+import unittest
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path[:0] = [str(HERE.parent), str(HERE)]
+
+import hub_e2e_kit as base
+from hub_case import HubCase
+from hub_e2e_browser import needs_chromium, shots
+
+OUT = shots("hub-499-card-text-shots")
+ADDRESSES = ["https://store.lab.example/", "https://slides.lab.example/de/sme/", "https://slides.lab.example/de/small-business/", "https://security.lab.example/de/"]
+QUESTION = f"""The lab is up to date. You can look at everything on your laptop now.
+
+NEW IN THE LAB (28 December, about 13:30 UTC)
+1. Shop: a new design with sky and weather, four steps and a search in your own words. {ADDRESSES[0]}
+2. Slides for companies: the beaver of stars and the wall of tiles. {ADDRESSES[1]}
+3. Slides for small businesses: in the same style. {ADDRESSES[2]}
+4. Security page: a new start page with a sample result. {ADDRESSES[3]}
+
+GOOD TO KNOW
+1. The shop is behind the login. Only administrators of the lab get in.
+2. The button for experts still shows the old list of programs.
+3. The horizon is a flat strip still.
+4. There is no business plan yet, see /home/k/repositories/lab/notes/what-comes-after-the-release.md.
+
+FROM NOW ON
+Every visible change that is ready comes as an update in the background.
+
+What do you want to tell me?"""
+OPTIONS = [{"label": "I cannot open the shop", "description": "Then you get the steps, see /srv/lab/login.md."}, {"label": "Seen, go on", "description": "Nothing is published by that."}]
+PROBE = """(async () => {@HELPERS@
+  const root = await until(() => document.querySelector(@ROOT@), 10000);
+  if (!root) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  await rest();
+  window.addEventListener("click", (event) => event.target.closest("a") && event.preventDefault(), true);
+  const inOption = root.querySelector("button.option a.path-link");
+  inOption.click();
+  await rest();
+  const box = root.getBoundingClientRect();
+  const weight = (selector) => Number(getComputedStyle(root.querySelector(selector)).fontWeight);
+  const marker = root.querySelector(".card-text li").getBoundingClientRect();
+  return {
+    heads: all(".card-text > h3", root).map(text), points: all(".card-text > ol", root).map((list) => list.children.length),
+    links: all("a.url-link", root).map((link) => link.getAttribute("href")), files: all("a.path-link", root).map((link) => link.getAttribute("href")),
+    pressed: all("button.option", root).map((node) => node.getAttribute("aria-pressed")),
+    marks: root.textContent.includes("U+"), weights: [weight(".match-title"), weight(".card-text > p")],
+    indented: marker.left > root.querySelector(".card-text > h3").getBoundingClientRect().left,
+    inside: all(".card-text, .card-text *", root).every((node) => node.getBoundingClientRect().right <= box.right + 1),
+    wide: document.documentElement.scrollWidth > innerWidth + 1,
+  };
+})()"""
+
+
+@needs_chromium
+class TestCardText(HubCase):
+    drive = base.OrchestratorE2ECase.drive
+
+    def setUp(self):
+        super().setUp()
+        OUT.mkdir(parents=True, exist_ok=True)
+        result = self.tool("decision_request", {"question": QUESTION, "options": OPTIONS, "agent": "EOC", "recommended": ""})
+        self.assertFalse(result["isError"], result)
+        self.decision = result["structuredContent"]["id"]
+
+    def test_chromium_draws_a_long_question_as_headings_and_points_whose_addresses_and_files_open(self):
+        root = json.dumps(f'#main .match-card.front[data-card="decision:{self.decision}"]')
+        probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", root)
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?text-{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-card-text-{width}.png")} for width, height in base.WIDTHS]
+        data = self.drive(steps, None)
+        self.assertEqual(len(data["results"]), len(steps), data)
+        for found in data["results"]:
+            with self.subTest(found=found):
+                self.assertNotIn("error", found, found)
+                self.assertEqual((found["heads"], found["points"]), (["NEW IN THE LAB (28 December, about 13:30 UTC)", "GOOD TO KNOW", "FROM NOW ON"], [4, 4]))
+                self.assertEqual(found["links"], ADDRESSES)
+                self.assertEqual(found["files"], ["vscode://file/home/k/repositories/lab/notes/what-comes-after-the-release.md", "vscode://file/srv/lab/login.md"])
+                self.assertEqual(found["pressed"], ["false", "false"])
+                self.assertFalse(found["marks"])
+                self.assertGreater(*found["weights"])
+                self.assertTrue(found["indented"])
+                self.assertTrue(found["inside"])
+                self.assertFalse(found["wide"])
+
+
+if __name__ == "__main__":
+    unittest.main()

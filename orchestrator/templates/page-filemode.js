@@ -29,17 +29,19 @@
   }
 
   /**
-   * @param {Object} card a decision card or inbox item with documents (210).
+   * @param {Object} card a decision card or inbox item with documents (210) or pictures (483).
+   * @param {Object} pictures picturesShown() of it.
    * @returns {Promise<string|null>} signing.documents_digest() of the text of every document the page fetched for it
-   * under its listed digest, which a pick signs; null while any is not loaded.
+   * under its listed digest and of its pictures, which a pick signs; null while a document is not loaded.
    */
-  async function documentsShown(card) {
-    const source = filesSource(card);
-    const found = source ? card.documents.map((path) => fileModeView.data.get(wholeKey(source, path, "new"))) : [];
-    if (!source || !found.every((data) => data && typeof data.text === "string")) {
+  async function documentsShown(card, pictures) {
+    const documents = card.documents || [];
+    const source = documents.length ? filesSource(card) : null;
+    const found = source ? documents.map((path) => fileModeView.data.get(wholeKey(source, path, "new"))) : [];
+    if (found.length !== documents.length || !found.every((data) => data && typeof data.text === "string")) {
       return null;
     }
-    return textDigest(canonical(SignItems.documentsOf(card.documents, found.map((data) => data.text))));
+    return textDigest(canonical({...SignItems.documentsOf(documents, found.map((data) => data.text)), ...pictures}));
   }
 
   /**

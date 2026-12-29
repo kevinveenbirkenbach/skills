@@ -1,0 +1,53 @@
+from __future__ import annotations
+
+import unittest
+
+import test_operator as base
+
+
+class TestOperatorAdding(unittest.TestCase):
+    setUp = base.TestOperator.setUp
+    _feedback_settings = base.TestOperator._feedback_settings
+    _run = base.TestOperator._run
+    _out = base.TestOperator._out
+    _add = base.TestOperator._add
+    _as = base.TestOperator._as
+    _register = base.TestOperator._register
+    _messages = base.TestOperator._messages
+
+    def test_refused_keeps_the_row_open_and_calls_the_adder_once_with_the_reason(self):
+        work = self.base / "work"
+        work.mkdir()
+        self._add("push", work, "true", "r", "manual")
+        shown = ("--command", "true", "--dir", str(work))
+        for content, text in (("full", f"Operator approved operator/push (true in {work}), but it did not start: it moved. The row stays open and its card waits for a new approval."), ("code", "⛔ push did not start: it moved")):
+            with self.subTest(content=content):
+                self._feedback_settings({"failure": {"channel": "call", "content": content}})
+                before = len(self._messages())
+                self.assertEqual(self._as(None, "refused", "push", "--why", "it\nmoved", *shown).returncode, 0)
+                self.assertEqual(self._messages()[before:], [("call", "Operator", ["One"], text)])
+                entry = self._register()["operator/push"]
+                self.assertEqual((entry["status"], entry["refused"]), ("queued", "it moved"))
+        self._out("ran", "push", *shown)
+        self.assertNotIn("refused", self._register()["operator/push"])
+        self.assertEqual(self._as(None, "refused", "push", "--why", " ", *shown).returncode, 2)
+
+    def test_a_report_for_an_older_adding_of_the_row_changes_nothing(self):
+        work = self.base / "work"
+        work.mkdir()
+        shown = ("--command", "true", "--dir", str(work))
+        self._add("push", work, "true", "r", "manual")
+        older = self._register()["operator/push"]["adding"]
+        self._add("push", work, "true", "r", "manual")
+        added = self._register()["operator/push"]
+        self.assertNotEqual(added["adding"], older)
+        for report in (("ran", "push"), ("failed", "push", "--why", "exit 1"), ("cli", "push", "--why", "it asks"), ("refused", "push", "--why", "it moved")):
+            with self.subTest(report=report[0]):
+                self.assertEqual(self._as(None, *report, *shown, "--adding", older).returncode, 0)
+                self.assertEqual((self._register()["operator/push"], self._messages()), (added, []))
+        self._out("ran", "push", *shown, "--adding", added["adding"])
+        self.assertEqual(self._register()["operator/push"]["status"], "done")
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -16,7 +16,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from stubs import stub
+from stubs import STUBS, stub
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 SKILL = REPO_ROOT / "skills" / "kvb-release-cut"
@@ -26,6 +26,8 @@ OPERATOR = PINS.with_name("operator.py")
 UPSTREAM = "c" * 40
 FOREIGN = "f" * 40
 TAG = "v1.0.0"
+GITHUB = "https://github.com/kvb/repo.git"
+SLUG = "repos/kvb/repo"
 AUDIT = "kvb-quality-audit/scripts/audit.py"
 SCOPE = "kvb-quality-audit/scripts/scope.py"
 SECURITY = "kvb-quality-security/scripts/security.py"
@@ -53,33 +55,6 @@ if "refusal" in response:
 else:
     print(json.dumps(response["document"]))
 sys.exit(response["exit"])
-"""
-FAKE_PKGMGR = """#!{python}
-import json, os, pathlib, subprocess, sys
-if sys.argv[1:] == ["release", "--list"]:
-    cwd = pathlib.Path(os.getcwd())
-    roots = [pathlib.Path(line) for line in pathlib.Path(__file__).with_name("configured.txt").read_text().splitlines()]
-    if any(cwd == root or root in cwd.parents for root in roots):
-        print("  - repo")
-        sys.exit(0)
-    print("[pkgmgr] release: the current directory " + str(cwd) + " matches no configured repository; nothing was released.", file=sys.stderr)
-    sys.exit(1)
-if sys.argv[1:2] == ["release"]:
-    with pathlib.Path(__file__).with_name("releases.jsonl").open("a") as releases:
-        releases.write(json.dumps(sys.argv[2:]) + "\\n")
-    if sys.stdin.isatty() and input("Proceed with the actual release? [y/N]: ").strip().lower() != "y":
-        sys.exit(0)
-    for name in pathlib.Path(__file__).with_name("commits.txt").read_text().splitlines():
-        pathlib.Path(name).write_text(name)
-        subprocess.run(["git", "add", name], check=True)
-        subprocess.run(["git", "commit", "-q", "-m", name], check=True)
-    tag = {{"major": "v2.0.0", "minor": "v1.1.0", "patch": "v1.0.1"}}[sys.argv[2]]
-    subprocess.run(["git", "tag", "-a", tag, "-m", sys.argv[5].replace(chr(96), "*")], check=True)
-    sys.exit(subprocess.run(["git", "push", "-q", "origin", "HEAD:main", tag], check=False).returncode)
-version = pathlib.Path(__file__).with_name("version.txt").read_text().strip()
-print("pkgmgr version info")
-print("Installed (Python env):  " + version + " (dist: kpmx)")
-print("Installed (Nix profile): <not installed>")
 """
 ROWS = [{"rule": "FAKE-HIGH", "path": "app.py", "line": 1, "sha1": "a" * 40}]
 ZERO_SEVERITIES = dict.fromkeys(("critical", "high", "medium", "low", "informational"), 0)
@@ -181,7 +156,8 @@ class Fixture(unittest.TestCase):
         self.message.write_text("Fixed:\n\n- App: prints two\n", encoding="utf-8")
         self.pkgmgr = self.tmp / "bin" / "pkgmgr"
         self.pkgmgr.parent.mkdir()
-        self.pkgmgr.write_text(FAKE_PKGMGR.format(python=sys.executable), encoding="utf-8")
+        fake = (STUBS / "release-cut" / "pkgmgr.py").read_text(encoding="utf-8")
+        self.pkgmgr.write_text(f"#!{sys.executable}\n{fake.partition(chr(10))[2]}", encoding="utf-8")  # nocheck: clean.embedded-code -- the stand-in is a file, only its first line changes
         self.pkgmgr.chmod(0o755)
         self.pkgmgr_reports(self.minimum)
         self.pkgmgr_manages(self.repo)
@@ -190,7 +166,34 @@ class Fixture(unittest.TestCase):
     def add_github(self) -> None:
         self.github = self.tmp / "github.git"
         subprocess.run(["git", "init", "-q", "--bare", str(self.github)], env=self.env, check=True)
-        self.git("remote", "add", "origin", str(self.github))
+        self.git("config", "--global", f"url.{self.github}.insteadOf", GITHUB)
+        self.git("remote", "add", "origin", GITHUB)
+        stub("release-cut/gh.py", self.tmp / "bin" / "gh")
+        self.github_says("main", False, ())
+
+    def github_says(self, branch: str, protected: object, rules: object) -> None:
+        """Args:
+            branch: the one branch GitHub knows, as its API writes it.
+            protected: what it answers for the protection of that branch.
+            rules: the types of the rules that hold there; anything but a
+                list or tuple is answered as it is.
+        """
+        listed = [{"type": rule} for rule in rules] if isinstance(rules, (list, tuple)) else rules
+        answers = {f"{SLUG}/branches/{branch}": {"name": branch, "protected": protected}, f"{SLUG}/rules/branches/{branch}?per_page=100": listed}
+        (self.tmp / "bin" / "answers.json").write_text(json.dumps(answers), encoding="utf-8")
+
+    def hooked(self) -> Path:
+        """Returns:
+            The file every hook of the repository from now on writes its name
+            into, whichever of them a git of a row starts.
+        """
+        ran = self.tmp / "ran"
+        for name in ("post-checkout", "post-index-change", "pre-commit", "post-commit", "reference-transaction", "pre-push"):
+            hook = self.repo / ".git" / "hooks" / name
+            hook.parent.mkdir(exist_ok=True)
+            hook.write_text(f"#!/bin/sh\necho {name} >>{shlex.quote(str(ran))}\n", encoding="utf-8")  # nocheck: clean.embedded-code -- a hook of two lines that writes its own name
+            hook.chmod(0o755)
+        return ran
 
     def install(self, root: Path, files: dict) -> None:
         for name, text in files.items():

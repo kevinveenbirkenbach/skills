@@ -15,9 +15,9 @@
   transform: rotate(calc(var(--i) / var(--n) * 1turn)) translate(40px) rotate(calc(var(--i) / var(--n) * -1turn)); }
 button.score-point { cursor: pointer; }
 button.score-point:focus-visible { outline: 2px solid var(--accent); }
-.score-detail { --shift: 0px; position: absolute; top: calc(100% + 38px); left: 50%; z-index: 5; width: max-content; max-width: min(320px, 80vw); padding: 8px 10px; border: 1px solid var(--line-strong);
-  border-radius: 8px; background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; font-size: 0.85rem; text-align: left; transform: translateX(calc(-50% + var(--shift))); }
-.score-detail::before { content: ""; position: absolute; top: -6px; left: calc(50% - var(--shift)); width: 10px; height: 10px; margin-inline-start: -5px; border: solid var(--line-strong); border-width: 1px 0 0 1px;
+.score-detail { --shift: 0px; position: absolute; top: calc(100% + 2.375rem); left: 50%; z-index: 5; width: max-content; max-width: min(20rem, 80vw); padding: var(--sp-2) .625rem; border: var(--hair) solid var(--line-strong);
+  border-radius: var(--radius-sm); background: var(--panel); display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--sp-1); font-size: 0.85rem; text-align: left; transform: translateX(calc(-50% + var(--shift))); }
+.score-detail::before { content: ""; position: absolute; top: -.375rem; left: calc(50% - var(--shift)); width: .625rem; height: .625rem; margin-inline-start: -.3125rem; border: solid var(--line-strong); border-width: var(--hair) 0 0 var(--hair);
   background: var(--panel); transform: rotate(45deg); }
 .score-detail > :is(span, em) { grid-column: 1 / -1; }
 .score-detail[hidden] { display: none; }

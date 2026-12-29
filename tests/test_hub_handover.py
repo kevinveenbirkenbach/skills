@@ -7,18 +7,14 @@ import time
 import unittest
 from unittest import mock
 
-from hub_case import HubCase
-from hub_support import HUB, REPO_ROOT, signing
+from _handover_case import COMMAND, HandoverCase, spec
+from hub_support import HUB, signing
 from kvb_orchestrator import approving, batches, handing, handover
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.records import digest
 from kvb_orchestrator.register import REGISTER, holders, operator_rows, read_register
-from kvb_orchestrator.skill_scripts import Scripts
 
 REVIEW = "0123456789abcdef"
-COMMAND = "python3 approval.py commit --port 8737 --review {review} --gate pass"
-
-
 MATCH = HUB / "templates" / "page-match.js"
 STAMP_PROBE = r"""
 const vm = require("vm");
@@ -30,10 +26,6 @@ PAYLOAD_PROBE = r"""
 const SignItems = require(process.argv[1]);
 console.log(JSON.stringify(JSON.parse(process.argv[2]).map(([shown, entry]) => SignItems.bound(shown, {verb: "approve", ...entry}))));
 """
-
-
-def spec(directory: str = "/repo") -> dict:
-    return {"slug": "commit-x", "command": COMMAND, "dir": directory, "reason": "commit x after the approval"}
 
 
 def page_stamps(source: str) -> list:
@@ -173,16 +165,7 @@ class TestHandoverSpec(unittest.TestCase):
         self.assertEqual([handing.rehanded(entry, handed) for entry in (row, moved, {**row, "bound": [{}]}, {**row, "label": "y"})], [True, False, False, False])
 
 
-class TestHandover(HubCase):
-    def setUp(self):
-        super().setUp()
-        home = self.state / "home"
-        home.mkdir()
-        self.scripts.run = Scripts(REPO_ROOT / "skills", self.council, home).run
-
-    def requested(self, row: dict, **extra: str) -> dict:
-        return self.tool("review_request", {**self.arguments("feat: handed", "", self.page("handed.html", "<!doctype html><title>p</title>")), "agent": "Skills", "row": row, **extra})
-
+class TestHandover(HandoverCase):
     def test_the_approved_row_stores_the_session_id_the_card_sent_and_not_the_agent_name(self):
         refused = self.requested(spec(str(self.pages)), agent_session="sess 1")
         self.assertTrue(refused["isError"], refused)
@@ -221,26 +204,6 @@ class TestHandover(HubCase):
         self.assertEqual((cards[f"review:{review_id}"]["blocked_kind"], cards[f"review:{review_id}"]["kind"], cards[f"review:{review_id}"]["ref"]), (handover.HANDED, "commit", "operator/commit-x"))
         self.assertEqual(cards[f"review:{review_id}"]["awaits"], [])
 
-    def hand_over(self, entry: list[dict], signer: object) -> None:
-        """Args:
-            entry: the review entry the operator approves.
-            signer: the pinned passkey that signs it.
-
-        Returns:
-            Nothing, once the approval was accepted, the runner holds the row
-            operator/commit-x and the review's Match card shows it handed.
-        """
-        with mock.patch.object(batches, "UNDO", 0.05):
-            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
-            self.settle(lambda: any(job["task"] == "operator/commit-x" for job in self.runner_jobs()))
-            self.settle(lambda: any(card.get("blocked_kind") == handover.HANDED for card in self.match_cards().values()))
-
-    def match_cards(self) -> dict:
-        return {card["id"]: card for card in json.loads(self.get("/api/match")[2])["cards"]}
-
-    def match_card(self, card_id: str) -> dict:
-        return self.match_cards()[card_id]
-
     def test_an_expired_review_approval_stamps_its_row_approval_expired_until_the_review_is_approved_again(self):
         review_id = self.requested(spec(str(self.pages)))["structuredContent"]["id"]
         entry = [self.entry("review", review_id, "", "")]
@@ -248,8 +211,7 @@ class TestHandover(HubCase):
         self.hand_over(entry, signer)
         card_id = f"review:{review_id}"
         self.assertEqual((self.match_card(card_id)["blocked_kind"], self.match_card(card_id)["blocked"].startswith("Approval expired")), (handover.HANDED, False))
-        proof = self.httpd.hub.reviews.get(review_id)["proof"]
-        self.httpd.hub.reviews.change(review_id, {"proof": {**proof, "payload": {**proof["payload"], "expires": int(time.time()) - 1}}})
+        self.lapse(review_id)
         lapsed = self.match_card(card_id)
         self.assertEqual(lapsed["blocked_kind"], handover.APPROVAL_EXPIRED)
         self.assertEqual(lapsed["blocked"], handover.lapsed_words([review_id]))
@@ -274,8 +236,7 @@ class TestHandover(HubCase):
         self.hand_over(entry, signer)
         [job] = [job for job in self.httpd.hub.jobs.listed() if job["task"] == "operator/commit-x"]
         self.httpd.hub.jobs.transition(job["id"], "queued", {"status": "refused", "output": "refused: the signature has expired", "finished": time.time()})
-        proof = self.httpd.hub.reviews.get(review_id)["proof"]
-        self.httpd.hub.reviews.change(review_id, {"proof": {**proof, "payload": {**proof["payload"], "expires": int(time.time()) - 1}}})
+        self.lapse(review_id)
         return entry + [self.entry("operator", "operator/commit-x", "", digest(COMMAND.replace(handover.MARK, review_id)))], signer
 
     def test_re_approve_and_run_of_a_lapsed_row_renews_the_review_and_queues_its_row_again(self):

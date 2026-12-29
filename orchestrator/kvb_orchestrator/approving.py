@@ -343,7 +343,7 @@ class Approving:
             raise ToolError("an operator row is approved only when it holds a directory and a command")
         if digest(row["command"]) != raw["sha256"]:
             raise Conflict({"id": row["task"], "status": "changed"})
-        if row["task"] in self.open_jobs():
+        if row["task"] in self.open_jobs() and not (raw["verb"] == "reject" and self.declinable(row)):
             raise Conflict({"id": row["task"], "status": "queued"})
         bound = self.payload_bound(row, raw["payload"]) if "payload" in raw else []
         who = adder(tasks[row["task"]])
@@ -490,7 +490,7 @@ class Approving:
         for item in items:
             if item["verb"] == DISMISS_VERB or hub_answers(item):
                 self.operator_proven(proof, item["signed"])
-        return self.batches.add(items, "operator", proof, self.apply)
+        return self.batched(items, proof)
 
     def undo(self, batch_id: str) -> dict:
         batch = self.batches.undo(batch_id)

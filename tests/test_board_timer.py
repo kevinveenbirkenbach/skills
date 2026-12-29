@@ -5,7 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 
-from board_case import CHAIR, BoardCase
+from _board_case import CHAIR, BoardCase
 from hub_support import HUB, REPO_ROOT
 from kvb_orchestrator import boardlimits
 from test_hub_kanban import change

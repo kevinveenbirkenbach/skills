@@ -187,7 +187,7 @@ class TestReasons(CloudRoundCase):
         self.assertEqual(done.stdout.splitlines(), ["lane feature/fix-c: https://claude.ai/code/session_start0001"])
         first, second = done.stderr.splitlines()
         self.assertIn("lane feature/fix-a: not started: GitHub is not connected to this Claude account, or the Claude GitHub App is not installed on o/r", first)
-        self.assertEqual(second, "lane feature/fix-b: not started, o/r fails since lane feature/fix-a")
+        self.assertEqual(second, "lane feature/fix-b: not started, o/r fails since lane feature/fix-a; run the round again once that is settled")
         self.assertFalse((self.folder / "logs" / "fix-b.log").exists())
         self.assertIn("\nfailed: GitHub is not connected", self.log("fix-a"))
         self.assertIn("checkGithubAppInstalled: <hidden> of <hidden> said no", self.log("fix-a"))

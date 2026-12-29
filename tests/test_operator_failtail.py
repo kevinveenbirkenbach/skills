@@ -10,6 +10,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from _operator_support import RUN_SECONDS
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 OPERATOR = REPO_ROOT / "skills" / "kvb-org-operator" / "scripts" / "operator.py"
 LONG_CALLS = {outcome: {"channel": "call", "content": "full"} for outcome in ("success", "failure", "cancel")}
@@ -40,7 +42,7 @@ class TestFailTail(unittest.TestCase):
         self.logs = self.home / ".local" / "state" / "agents-shared" / "operator-logs"
 
     def _operator(self, *args: str, answers: str) -> subprocess.CompletedProcess:
-        return subprocess.run([sys.executable, str(OPERATOR), *args], input=answers, capture_output=True, text=True, env=self.env, cwd=self.base, check=False)
+        return subprocess.run([sys.executable, str(OPERATOR), *args], input=answers, capture_output=True, text=True, env=self.env, cwd=self.base, check=False, timeout=RUN_SECONDS)
 
     def _ran(self, slug: str, command: str) -> subprocess.CompletedProcess:
         added = self._operator("add", slug, "--dir", str(self.work), "--command", command, "--reason", "r", "--check", "manual", "--kind", "operator", answers="")

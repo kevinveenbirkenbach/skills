@@ -78,6 +78,7 @@ import threading
 from pathlib import Path
 
 from kvb_orchestrator import NAME, lastrun, principaldoor
+from kvb_orchestrator.cardpages import paging
 from kvb_orchestrator.engines import Engines
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.exchange import HubServer
@@ -140,6 +141,7 @@ def main() -> int:
     stations(hub, threading.Event())
     releases(hub, threading.Event())
     pinning(hub, threading.Event())
+    paging(hub, threading.Event())
     principaldoor.opened(args.bind, args.principal_port, hub)
     print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}, principal door {args.bind}:{args.principal_port}", flush=True)
     server.serve_forever()

@@ -58,6 +58,15 @@ class TestLiveAgent(ExternalCase):
             self.assertEqual((record["agent"], record["principal"]), ("Ext Agent", self.agent))
             self.assertEqual(self.rest("decision_wait", {"id": decision_id, "timeout_seconds": 0}, self.auth)[1]["status"], "pending")
 
+    def test_a_decision_of_the_agent_opens_no_file_of_the_host_and_its_tool_offers_none(self):
+        options = [{**OPTIONS[0], "pictures": [{"path": str(self.council / "pages" / "none.png"), "text": "A guess"}]}, *OPTIONS[1:]]
+        status, said = self.rest("decision_request", {"question": "Which one?", "options": options, "recommended": ""}, self.auth)
+        self.assertEqual(status, 400, said)
+        self.assertNotIn("No such file", json.dumps(said))
+        offered = {entry["name"]: entry for entry in self.httpd.hub.principal_tools()}["decision_request"]["inputSchema"]["properties"]["options"]["items"]["properties"]
+        self.assertNotIn("pictures", offered)
+        self.assertIn("label", offered)
+
     def test_a_mayday_of_a_principal_is_stored_but_never_sets_radio_silence(self):
         silence = self.council / "radio-silence.json"
         quiet = mock.patch.dict(os.environ, {skill_scripts.CONFIG_ENV: str(self.state / "no-notify.json")})

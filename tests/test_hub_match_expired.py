@@ -9,8 +9,9 @@ from unittest import mock
 
 from hub_support import ASK, HOOK, HOOK_ONCE, signing
 from kvb_orchestrator import batches, skill_scripts
-from kvb_orchestrator.asking import TERMINAL
+from kvb_orchestrator.asking import ASK_KEPT, TERMINAL
 from kvb_orchestrator.denying import LAPSED
+from kvb_orchestrator.diffs import DROPPED_SUFFIXES
 from kvb_orchestrator.inbox import LAPSE_WINDOW, lapsed_of
 from kvb_orchestrator.matching import EXPIRED, EXPIRED_REASONS, expired_card
 from test_hub_match import MatchCase
@@ -100,6 +101,20 @@ class TestExpiredRelease(MatchCase):
         shown = [card["id"] for card in self.cards()]
         self.assertNotIn(f"ask:{unknown}", shown)
         self.assertNotIn(f"ask:{old}", shown)
+
+    def test_the_store_forgets_an_ask_undecided_a_week_after_its_expiry_with_its_sealed_files_and_no_other(self):
+        asks, now = self.httpd.hub.asks, time.time()
+        lapsed, denied, recent = (self.create_ask(CALLED) for _ in range(3))
+        asks.change(denied, {"status": "denied", "expires": now - ASK_KEPT - 60})
+        asks.change(lapsed, {"expires": now - ASK_KEPT - 60})
+        asks.change(recent, {"expires": now - ASK_KEPT + 60})
+        sealed = [self.httpd.hub.reviews.pages / f"{ask}{suffix}" for ask in (lapsed, recent) for suffix in DROPPED_SUFFIXES["ask"]]
+        for path in sealed:
+            path.write_text("{}", encoding="utf-8")
+        added = self.create_ask(CALLED)
+        self.assertEqual({ask["id"] for ask in asks.listed()}, {denied, recent, added})
+        self.assertEqual(set(json.loads((self.state / "asks.json").read_text(encoding="utf-8"))), {denied, recent, added})
+        self.assertEqual([path.exists() for path in sealed], [False, False, True, True])
 
     def test_the_call_key_is_the_digest_of_the_canonical_tool_name_and_input(self):
         self.assertEqual(signing.call_key("Bash", {"command": "make deploy", "description": "d"}), signing.call_key("Bash", {"description": "d", "command": "make deploy"}))

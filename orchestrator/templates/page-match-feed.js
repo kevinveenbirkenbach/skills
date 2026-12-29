@@ -5,7 +5,7 @@
   const HAND_MS = 10000;
   const SETTLE_MS = 1000;
 
-  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), again: false, ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null};
+  const matchFeed = {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), again: false, ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null, hushes: () => false};
   ["pointermove", "pointerdown", "wheel", "touchmove", "keydown"].forEach((type) => window.addEventListener(type, () => {
     matchFeed.hand = Date.now();
   }, {capture: true, passive: true}));
@@ -107,12 +107,19 @@
 
   /**
    * @param {HTMLElement} stack the deck that gets another front card without an act of the operator.
-   * It takes no click and no key for SETTLE_MS, so one meant for the card before never decides the new one; the next
-   * change starts the time anew.
+   * It takes no click, no key and no gamepad press (padPress() asks matchFeed.hushes()) for SETTLE_MS, so one meant for
+   * the card before never decides the new one, and says so for a key of the deck; the next change starts the time anew.
    */
   function settleDeck(stack) {
+    const hushes = (event, key) => {
+      const taken = event.target === document.body || stack.contains(event.target);
+      if (taken && Shortcuts.find("match", key)) {
+        toast("Another card just came to the front", ["Your press decided nothing: look at the card, then press again."], false);
+      }
+      return taken;
+    };
     const hush = (event) => {
-      if (event.target === document.body || stack.contains(event.target)) {
+      if (hushes(event, Shortcuts.chordOf(event))) {
         event.preventDefault();
         event.stopImmediatePropagation();
       }
@@ -121,11 +128,12 @@
     matchFeed.settled();
     stack.inert = true;
     window.addEventListener("keydown", hush, true);
+    matchFeed.hushes = hushes;
     matchFeed.settled = () => {
       window.clearTimeout(timer);
       stack.inert = false;
       window.removeEventListener("keydown", hush, true);
-      matchFeed.settled = () => null;
+      Object.assign(matchFeed, {settled: () => null, hushes: () => false});
     };
   }
 
@@ -215,7 +223,8 @@
    * Puts each ask new since the last read in front (NeedsYou.arrived()), as its agent stands still and its dialog in
    * Claude closes within seconds; an expired one waits in line like any other card. While a card is held (heldCard())
    * the ask stands right behind it and comes to the front with the first read after the hand rests, unless the operator
-   * moved it; a Backspace finds it at the same place, and a notice says so, as a detail view may stay open for long.
+   * moved it, and a notice says so, as a detail view may stay open for long. Behind the card of every step a Backspace
+   * undoes it waits the same way, in line with those that came before it (step.asks).
    * Reloads the state at once when a card is new, so the Tasks badge counts it while another page is open; the first
    * read reloads nothing.
    */
@@ -224,14 +233,19 @@
     const fresh = cards.filter((card) => !known || !known.has(card.id));
     const asks = fresh.filter((card) => card.kind === "ask" && card.blocked_kind !== "expired").sort((a, b) => a.created_ts - b.created_ts).map((card) => card.id);
     matchFeed.ids = new Set(cards.map((card) => card.id));
-    const waiting = [...NeedsYou.following(matchView.order, matchFeed.second).filter((id) => matchFeed.ids.has(id)), ...asks];
+    const {second} = matchFeed;
+    const behind = (order, front) => [...NeedsYou.following(order, front).filter((id) => matchFeed.ids.has(id)), ...asks];
+    const undone = matchView.undone && matchView.undone.asks ? {held: matchView.undone.front, asks: matchView.undone.asks} : second;
+    matchView.undone = null;
+    const waiting = behind(matchView.order, undone);
     const held = heldCard();
     if (waiting.length) {
       matchView.order = NeedsYou.arrived(matchView.order, waiting, held);
-      matchView.history.forEach((step) => {
-        step.order = NeedsYou.arrived(step.order, asks, step.front);
-      });
     }
+    matchView.history.forEach((step) => {
+      step.asks = behind(step.order, {held: step.front, asks: step.asks || (step.front === second.held ? second.asks : [])});
+      step.order = NeedsYou.arrived(step.order, step.asks, step.front);
+    });
     if (waiting.length && known && !held && matchView.shown && matchShown()) {
       settleDeck(matchView.dom.stack);
     }

@@ -18,15 +18,16 @@ const DeckDots = (() => {
    * @param {Object[]} done the decided cards as {card, verdict} in the order they were decided.
    * @param {function(Object): string} kindName the shown kind of a card, such as "Commit".
    * @param {string} release the release card's id.
-   * @param {number} [decisions] how many decisions the release card holds, named in its token's label.
-   * @returns {Object} {done, current, coming, counts, tip} of the deck strip (297): done the last SIDE decided cards as
+   * @param {number} decisions how many decisions the release card holds, named in its token's label.
+   * @param {number} most how many tokens a side keeps, Infinity for every one.
+   * @returns {Object} {done, current, coming, counts, tip} of the deck strip (297): done the last most decided cards as
    * tokens, leftmost first; current the token of the front card or of the release card, null for an empty deck; coming
-   * the next SIDE tokens of the rotation in order, the release card among them as a key token; counts {accepted,
+   * the next most tokens of the rotation in order, the release card among them as a key token; counts {accepted,
    * rejected, skipped, coming}, skipped the cards that went behind the release card; tip those counts in words, the
    * strip's only numbers. A token is {id, agent, kind, ring, key, current, blocked, turn, label}: ring accepted,
    * rejected or open, key true for the release card, turn its place in rotation (0 in front, -1 for a decided card).
    */
-  function strip(deal, rotation, done, kindName, release, decisions = 0) {
+  function strip(deal, rotation, done, kindName, release, decisions, most) {
     const byId = new Map(deal.map((card) => [card.id, card]));
     const keyToken = (turn) => ({id: release, agent: "", kind: "", ring: "open", key: true, current: turn === 0, blocked: false, turn,
       label: `Release card: ${decisions === 1 ? "1 decision waits" : `${decisions} decisions wait`} for the release`});
@@ -39,7 +40,7 @@ const DeckDots = (() => {
     const counts = {accepted: decided.filter((token) => token.ring === "accepted").length, rejected: decided.filter((token) => token.ring === "rejected").length, skipped,
       coming: Math.max(0, shown.filter((token) => !token.key && token.turn > 0).length - skipped)};
     const tip = [`${counts.accepted} accepted`, `${counts.rejected} rejected`, `${counts.skipped} skipped`, `${counts.coming} coming`].join(" · ");
-    return {done: decided.slice(-SIDE), current: shown.length && shown[0].turn === 0 ? shown[0] : null, coming: shown.filter((token) => token.turn > 0).slice(0, SIDE), counts, tip};
+    return {done: decided.slice(-most), current: shown.length && shown[0].turn === 0 ? shown[0] : null, coming: shown.filter((token) => token.turn > 0).slice(0, most), counts, tip};
   }
 
   /**

@@ -523,6 +523,18 @@
   }
 
   /**
+   * @param {Object} ask the request an approval signs.
+   * @returns {string} for a commit question without a diff, which nobody can sign since no page shows what it records:
+   * its undrawn sentence, or that none came from a hook that gave no reason; "" for every other request.
+   */
+  function undrawnWhy(ask) {
+    if (ask.kind !== "ask" || ask.tool !== "Bash" || ask.raw || ask.diff_sha256 || gitGrant(ask.command || "") !== gitGrants().commit) {
+      return "";
+    }
+    return ask.undrawn ? ask.undrawn : "Its diff did not reach the hub, please answer in the editor window";
+  }
+
+  /**
    * @param {Object} shown the request an approval signs.
    * @param {Array|null|undefined} diff for a review or ask, the diff the judged card or the view drew; anything else is
    * no diff drawn.
@@ -532,7 +544,7 @@
    * of its -F file (SignItems.boundAsk()) when the hook built a diff for it, for a raw Bash ask its diff_sha256 being the
    * raw one, false for any other Bash ask the hook sends none of (gitGrant() null), and false for a Bash ask of the
    * commit verb without a diff; a decision's documents_sha256 recomputed from the documents it fetched
-   * (documentsShown()), "" for none; true for every other request.
+   * (documentsShown()) and its pictures (picturesShown()), "" for none; true for every other request.
    */
   async function contentShown(shown, diff) {
     if (shown.kind === "ask" && shown.raw) {
@@ -553,7 +565,7 @@
       return grant !== gitGrants().commit;
     }
     if (shown.kind === "decision") {
-      return ((shown.documents || []).length ? await documentsShown(shown) : "") === (shown.documents_sha256 || "");
+      return ((shown.documents || []).length || shown.pictures ? await documentsShown(shown, shown.pictures ? picturesShown(shown) : {}) : "") === (shown.documents_sha256 || "");
     }
     return true;
   }
@@ -578,8 +590,9 @@
    * sha256 of the subject this page shows (approving.shown_subject()); the items approving.signed_of(released()) builds
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
    * {gone}, the entries whose request the page does not list; {refused, words}, the reason and what the toast
-   * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), the diff mode draws
-   * its patches as Files only (undrawn, patchesUndrawn()), a file with a patch was never opened (unopened,
+   * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), an approved commit
+   * question has none (undrawable, undrawnWhy()), the diff mode draws
+   * its patches as Files only (undrawn, patchesUndrawn()), this page never showed a picture (pictures, pictureMissing()), a file with a patch was never opened (unopened,
    * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
    * than would be signed, or an approved review or decision's digest is not the one of the content the view drew.
    */
@@ -607,6 +620,13 @@
       const drawn = card ? card.files : view && view.diffs ? view.diffs.get(key) : undefined;
       if (entry.verb === "approve" && shown.kind === "review" && !shown.diff_sha256 && !Array.isArray(drawn)) {
         return {refused: "unshipped", words: UNSHIPPED_WORDS};
+      }
+      if (entry.verb === "approve" && undrawnWhy(shown)) {
+        return {refused: "undrawable", words: undrawnWhy(shown)};
+      }
+      const missing = entry.verb === "approve" && shown.pictures ? pictureMissing(shown) : "";
+      if (missing) {
+        return {refused: "pictures", words: missing};
       }
       if (entry.verb === "approve" && !(await contentShown(shown, drawn))) {
         return {other: true, why: "content digest differs from the drawn content"};
@@ -1094,6 +1114,8 @@
       grant(button);
       buttons.push(openGate([item], button, openItem));
       buttons.push(denySplit(item));
+    } else if (item.undrawn) {
+      buttons.push(blockedButton("bi-check-lg", "Grant", item.undrawn));
     } else if (item.kind === "ask") {
       const button = iconBtn("bi-check-lg", "Grant", "btn small primary", () => approveOne(item), "Grant: allow this one call");
       grant(button);
@@ -1186,13 +1208,13 @@
           inboxHeadline(item),
           item.agent ? agentLink(item.agent) : null),
         item.kind === "review" ? h("div", {class: "muted"}, revealed(item.detail), item.score ? revealed(` · ${item.score}`) : "") : null,
-        asked(item) ? h("p", {class: "text question"}, titleOfItem(item)) : null,
+        asked(item) ? questionParts(item.title, "p", "text question") : null,
         item.kind === "operator" && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
-        item.blocked ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), item.blocked) : null,
+        item.blocked || item.undrawn ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), item.blocked || revealed(item.undrawn)) : null,
         code,
         item.job ? consoleOf(item.job) : null,
         item.kind === "rule" ? ruleRequestBody(item) : null,
-        dialogLapsed(item) ? null : choiceOf(item, () => {}), decisionDocuments(item),
+        dialogLapsed(item) ? null : choiceOf(item, () => {}), item.pictures ? loosePictures(item, dialogLapsed(item)) : null, decisionDocuments(item),
         feedbackList(keyOf(item))),
       h("div", {class: "item-actions line-actions"},
         code ? null : actions,
@@ -1303,12 +1325,12 @@
     }
     const body = [
       h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentLink(item.agent) : null, when(item.ts)),
-      h("p", {class: "text"}, titleOfItem(item)),
+      item.kind === "decision" || asked(item) ? questionParts(item.title, "p", "text question") : h("p", {class: "text"}, revealed(item.title)),
       item.command && !asked(item) ? h("div", {class: "command"}, commandChip(item.command, "approve"), copyButton(item.command)) : null,
       asked(item) && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
       item.kind === "rule" ? ruleRequestBody(item) : null,
       meta([["Directory", item.directory], ["Warnings", item.warnings.join(", ")], ["Id", item.id]]),
-      dialogLapsed(item) ? null : choiceOf(item, closeSheet), decisionDocuments(item),
+      dialogLapsed(item) ? null : choiceOf(item, closeSheet), item.pictures ? loosePictures(item, dialogLapsed(item)) : null, decisionDocuments(item),
       h("div", {class: "actions"}, h("span", {class: "spacer"}), (dialogLapsed(item) ? [] : actionsFor(item)).map((node) => {
         node.addEventListener("click", closeSheet);
         return node;

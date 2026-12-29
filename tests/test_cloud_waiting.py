@@ -4,7 +4,7 @@ import json
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 
-from cloud_waiting_case import OLD, CloudWaitingCase, ran
+from _cloud_waiting_case import OLD, CloudWaitingCase, ran
 from test_cloud_round import DOOR
 
 
@@ -199,7 +199,7 @@ class TestStarts(CloudWaitingCase):
         self.assertEqual(self.starts(), ["fix-a", "fix-b", "fix-a"])
         self.assertIn("session_start0002", self.log("fix-a"))
         (aside,) = (self.folder / "logs").glob("fix-a.withdrawn-*.log")
-        self.assertIn("session_start0000", aside.read_text(encoding="utf-8"))
+        self.assertIn("session_start0000", self.log(aside.stem))
 
     def test_a_silent_session_that_lives_after_all_works_and_nothing_starts_beside_it(self):
         self.limit = 1

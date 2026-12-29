@@ -21,7 +21,7 @@ EXIT = re.compile(r"\bexit (-?\d+)\b")
 class Message(NamedTuple):
     """Args:
         note: what code and note appends: the cancel reason, the failure's
-            reason and output place, an open check.
+            reason and output place, an open check, why a row was refused.
         full: the long message from before 205.
         content: code, note or full.
     """
@@ -70,18 +70,22 @@ def code_of(why: str) -> int | None:
 
 def line(outcome: str, slug: str, code: int | None, message: Message) -> str:
     """Args:
-        outcome: success, failure or cancel.
+        outcome: success, failure, cancel or refused, a row that never
+            started.
         code: the exit code, None when the command left none.
         message: the texts it may take and which of them.
 
     Returns:
         The message: full for content full; else `✅ <slug> exit 0`, `❌
         <slug> exit <n>` (`exit ?` without a code) or `🚫 <slug> cancelled
-        exit 130`, with `: <note>` for content note.
+        exit 130`, with `: <note>` for content note; `⛔ <slug> did not
+        start: <note>` for a refused row, which has no exit code.
     """
     note, full, content = message
     if content == "full":
         return full
+    if outcome == "refused":
+        return f"⛔ {slug} did not start: {note}"
     shown = "?" if code is None else str(code)
     short = {"success": f"✅ {slug} exit 0", "failure": f"❌ {slug} exit {shown}", "cancel": f"🚫 {slug} cancelled exit {CANCEL_CODE}"}[outcome]
     return f"{short}: {note}" if content == "note" and note else short

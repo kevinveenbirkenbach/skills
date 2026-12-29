@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import importlib
 import json
@@ -26,8 +27,9 @@ from kvb_orchestrator.asking import (
 )
 from kvb_orchestrator.errors import ToolError
 from kvb_orchestrator.inbox import item_base, lapsed_item
-from kvb_orchestrator.matching import claude_card, expired_card, lapsed_card
+from kvb_orchestrator.matching import Matching, claude_card, expired_card, lapsed_card
 from kvb_orchestrator.triage import request_kind
+from kvb_orchestrator.view import in_claude
 from test_hub_match import MatchCase
 
 permission_hook = importlib.import_module("permission_hook")
@@ -83,6 +85,12 @@ class TestCardLifecycle(unittest.TestCase):
         self.assertTrue(card["blocked"].startswith("Open in Claude: answer it there"))
         self.assertNotIn("expired", card["blocked"].lower())
         self.assertNotIn("stale", card["blocked"].lower())
+
+    def test_a_snoozed_card_open_in_claude_counts_on_no_badge_as_match_shows_none(self):
+        item = lapsed_item({**item_base(), "kind": "ask", "id": "a1"}, {"status": "pending", "expires": 990.0, "bound": True})
+        for until, counted in ((0.0, 1), (5000.0, 0)):
+            with self.subTest(until=until):
+                self.assertEqual(in_claude([{**item, "held": False, "until": until}], functools.partial(Matching.waits, None)), counted)
 
     def test_an_unbound_lapsed_card_stays_expired_as_080_has_it(self):
         item = lapsed_item({**item_base(), "kind": "ask", "id": "a1"}, {"status": "pending", "expires": 990.0})
@@ -253,6 +261,16 @@ class TestClosingEvents(ClosingCase):
         self.assertEqual((refs[bound], refs[unbound]), (IN_CLAUDE, "expired"))
         self.assertEqual(self.ran({"event": "PostToolUse", "call_key": KEY, "session": "s1", **CLOSER}), (200, {"asks": [bound], "decisions": []}))
         self.assertNotIn(f"ask:{bound}", [card["id"] for card in self.cards()])
+
+    def test_the_tasks_number_counts_a_card_open_in_claude_until_it_closes_and_no_expired_one(self):
+        bound, unbound = self.create_ask(BOUND), self.create_ask({**ASK, "call_key": OTHER})
+        for ask in (bound, unbound):
+            self.httpd.hub.asks.change(ask, {"expires": time.time() - 600})
+        state = self.snapshot()
+        self.assertEqual((state["badges"]["tasks"], state["tasks_claude"]), (1, 1))
+        self.ran({"event": "PostToolUse", "call_key": KEY, "session": "s1", **CLOSER})
+        state = self.snapshot()
+        self.assertEqual((state["badges"]["tasks"], state["tasks_claude"]), (0, 0))
 
     def test_a_dismissed_card_open_in_claude_leaves_the_hub_but_stays_pending_for_its_dialog(self):
         ask = self.create_ask(BOUND)

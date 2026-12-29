@@ -6,7 +6,7 @@ import subprocess
 import sys
 import unittest
 
-from _operator_support import LONG_CALLS, OPERATOR, REPO_ROOT, OperatorCase
+from _operator_support import LONG_CALLS, OPERATOR, REPO_ROOT, RUN_SECONDS, OperatorCase
 from radio_support import unframed
 
 
@@ -66,7 +66,7 @@ class TestOperator(OperatorCase):
         self.assertIn("skipped operator/later", result.stdout)
         self.assertEqual(self._messages(), [("call", "Operator", ["One"], "Operator ran operator/go: done, exit 0")])
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env=self.env, check=False)
+        seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS)
         self.assertEqual([line.split(" ", 3)[3] for line in unframed(seen.stdout)], ["Operator to One: Operator ran operator/go: done, exit 0"], seen.stderr)
 
     def test_a_card_row_added_under_its_agents_name_stores_the_session_id_and_calls_it(self):
@@ -87,7 +87,7 @@ class TestOperator(OperatorCase):
         stale = self.base / "stale"
         stale.write_text("x", encoding="utf-8")
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False)
+        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS)
         self.assertEqual(chosen.returncode, 0, chosen.stderr)
         self._add("open", work, "echo out-$((7 * 8)) >&2", "r", f"absent:{stale}")
         self._add("go", work, "echo out-$((6 * 7))", "r", "manual")
@@ -110,7 +110,7 @@ class TestOperator(OperatorCase):
             for output in ("out-56", "out-42", "out-72", "err-81"):
                 with self.subTest(text=text[:30], output=output):
                     self.assertNotIn(output, text)
-        self.assertEqual(subprocess.run([sys.executable, str(radio), "feedback", "show"], capture_output=True, text=True, env=self.env, check=False).stdout, "post\n")
+        self.assertEqual(subprocess.run([sys.executable, str(radio), "feedback", "show"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS).stdout, "post\n")
 
     def test_an_older_row_without_a_session_calls_its_party_name_and_an_open_check_is_reported(self):
         stale = self.base / "stale"
@@ -170,7 +170,7 @@ class TestOperator(OperatorCase):
 
     def _hub_ran(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(OPERATOR), "ran", *args], capture_output=True, text=True,
-                              env={key: value for key, value in self.env.items() if key != "CLAUDE_CODE_SESSION_ID"}, cwd=self.tmp.name, check=False)
+                              env={key: value for key, value in self.env.items() if key != "CLAUDE_CODE_SESSION_ID"}, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS)
 
     def test_by_default_a_success_wakes_its_waiting_requester_and_a_failure_is_a_short_call_without_the_command(self):
         (self.root / "feedback.json").unlink()
@@ -228,14 +228,14 @@ class TestOperator(OperatorCase):
         hub_home.mkdir()
         self._feedback_settings(LONG_CALLS)
         hub = {"PATH": "/usr/bin:/bin", "HOME": str(hub_home), "AGENTS_COUNCIL_ROOT": str(self.root)}
-        by_sid = subprocess.run([sys.executable, str(OPERATOR), "done", "by-sid", "--session", "s1"], capture_output=True, text=True, env=hub, check=False)
+        by_sid = subprocess.run([sys.executable, str(OPERATOR), "done", "by-sid", "--session", "s1"], capture_output=True, text=True, env=hub, check=False, timeout=RUN_SECONDS)
         self.assertEqual((by_sid.returncode, by_sid.stdout), (0, "done operator/by-sid\n"), by_sid.stderr)
         self.assertEqual(self._out("done", "by-name"), ["done operator/by-name"])
         self.assertEqual(self._messages(), [])
 
     def test_a_row_closed_outside_run_calls_its_initiator_once_even_when_its_channel_says_post(self):
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False)
+        chosen = subprocess.run([sys.executable, str(radio), "feedback", "set", "post"], capture_output=True, text=True, env=self.env, check=False, timeout=RUN_SECONDS)
         self.assertEqual(chosen.returncode, 0, chosen.stderr)
         marks = {slug: self.base / slug for slug in ("swept", "legacy", "later")}
         for slug, mark in marks.items():
@@ -280,7 +280,7 @@ class TestOperator(OperatorCase):
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
         for sid, seen in (("s1", 1), ("s2", 0)):
             with self.subTest(sid=sid):
-                read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False)
+                read = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": sid}, check=False, timeout=RUN_SECONDS)
                 self.assertEqual(len(unframed(read.stdout)), seen, read.stderr)
         self._add("own", self.base, "true", "r", "manual")
         self.assertEqual(self._as("s1", "done", "own").stdout, "done operator/own\n")
@@ -293,7 +293,7 @@ class TestOperator(OperatorCase):
         self._session("s2", "One")
         self.assertEqual(self._as(None, "failed", "go", "--why", "exit 1", "--command", "true", "--dir", str(self.base)).returncode, 0)
         radio = REPO_ROOT / "skills" / "kvb-org-radio" / "scripts" / "radio.py"
-        seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": "s2"}, check=False)
+        seen = subprocess.run([sys.executable, str(radio), "show"], capture_output=True, text=True, env={**self.env, "CLAUDE_CODE_SESSION_ID": "s2"}, check=False, timeout=RUN_SECONDS)
         self.assertEqual(len(unframed(seen.stdout)), 1, seen.stderr)
         self.assertIn("Operator to One: Operator ran operator/go (true in", seen.stdout)
 

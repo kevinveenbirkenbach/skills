@@ -14,7 +14,7 @@ from kvb_orchestrator.principals import fingerprint as session_fingerprint
 from kvb_orchestrator.requesting import AGENT_CAP
 from kvb_orchestrator.rules import rule_matches, subject_of
 
-TOOLS = {"board_steer", "review_request", "review_status", "review_wait", "review_list", "review_withdraw", "decision_request", "decision_wait", "rule_request", "rule_request_wait", "operator_message",
+TOOLS = {"board_steer", "review_request", "review_status", "review_wait", "review_list", "review_withdraw", "decision_request", "decision_wait", "decision_withdraw", "rule_request", "rule_request_wait", "operator_message",
          "match_visible", "cloud_message", "principal_bind", "principal_act", "principal_status", "principal_unbind", "caller_bind", *LEAK_TOOLS}
 
 
@@ -34,7 +34,7 @@ class TestHubMcp(HubCase):
             with self.subTest(tool=entry["name"]):
                 schema = entry["inputSchema"]
                 self.assertEqual((schema["type"], schema["additionalProperties"]), ("object", False))
-                optional = {"decision_request": ["agent", "documents", "scores", "multi"], "principal_act": ["number", "title", "text", "status"], "credential_leak_report": ["script"],
+                optional = {"decision_request": ["agent", "documents", "pictures", "scores", "multi", "replaces"], "decision_withdraw": ["agent"], "principal_act": ["number", "title", "text", "status"], "credential_leak_report": ["script"],
                             "credential_rotated": ["job", "decision"], "operator_message": ["to", "purpose"], "review_request": ["agent"], "review_withdraw": ["agent"],
                             "rule_request": ["agent"], "principal_bind": ["agent"], "cloud_message": ["answers"], "board_steer": ["column", "limit", "task", "lane"]}.get(entry["name"], [])
                 self.assertEqual(sorted(schema["required"]), sorted(name for name in schema["properties"] if name not in optional))

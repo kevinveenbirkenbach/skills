@@ -109,7 +109,7 @@ class TestHubExecutors(HubCase):
                 self.assertEqual(record["status"], "refused")
                 self.assertTrue(record["output"].startswith(runner.REFUSED), record["output"])
                 self.assertIn(reason, record["output"])
-        self.assertEqual(len([call for call in self.scripts.calls if call[0] == skill_scripts.OPERATOR_SCRIPT]), 1)
+        self.assertEqual([args[0] for script, args in self.scripts.calls if script == skill_scripts.OPERATOR_SCRIPT], ["ran", *["refused"] * len(forged)])
         self.approvers.unlink()
         job = {"task": "operator/greet", "command": command, "directory": str(self.outside), "proof": proof}
         self.assertIn("no key is pinned", runner.refusal(job, self.trust("other"), time.time()))

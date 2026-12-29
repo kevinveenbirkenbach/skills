@@ -56,6 +56,11 @@ class TestRow(Fixture):
             os.close(ours)
             os.close(theirs)
 
+    def test_the_row_runs_no_hook_of_the_repository(self):
+        ran = self.hooked()
+        self.assertEqual(self.run_on_a_terminal(), 0)
+        self.assertFalse(ran.exists())
+
     def test_on_a_terminal_the_row_asks_nothing_and_releases(self):
         self.assertEqual(self.run_on_a_terminal(), 0)
         self.assertIn("refs/tags/v1.1.0", self.git("ls-remote", "origin"))
@@ -183,7 +188,7 @@ class TestRow(Fixture):
         alien = self.tmp / "worktree" / "kvb-release-cut"
         (alien / "scripts").mkdir(parents=True)
         (alien / "scripts" / "cut.py").write_text(self.cut.read_text(encoding="utf-8") + "\n", encoding="utf-8")
-        for script in (CUT.with_name("probe.py"), *CUT.parent.glob("*.sh")):
+        for script in (CUT.with_name("probe.py"), CUT.with_name("mainlock.py"), *CUT.parent.glob("*.sh")):
             shutil.copy(script, alien / "scripts" / script.name)
         shutil.copy(self.pin_file, alien / "pin.json")
         self.respond(self.attestation(), 0)

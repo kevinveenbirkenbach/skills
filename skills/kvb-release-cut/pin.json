@@ -265,6 +265,7 @@
   },
   "pkgmgr": {
     "fix": "fix/release-cwd",
-    "minimum": "2.5.1"
+    "minimum": "2.5.1",
+    "two_steps": "2.20.0"
   }
 }

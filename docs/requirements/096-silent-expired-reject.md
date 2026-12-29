@@ -45,11 +45,11 @@ flowchart TD
 
 ### Reject
 
-- [ ] ~~Reject, A, ← and a left swipe on an expired card open no sheet and
+- ~~Reject, A, ← and a left swipe on an expired card open no sheet and
       the card leaves the deck within 300 ms.~~ superseded by 106 (operator
       pick 2026-12-09)
 - [x] The release card lists it as "Drop (expired)" without feedback text.
-- [ ] ~~S right after the swipe brings the card back to the front.~~
+- ~~S right after the swipe brings the card back to the front.~~
       superseded by 244 (operator pick 2026-12-09)
 
 ### Release

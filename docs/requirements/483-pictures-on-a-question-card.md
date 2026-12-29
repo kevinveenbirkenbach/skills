@@ -59,27 +59,53 @@ flowchart TD
 
 ### Send
 
-- [ ] A card with one picture per option shows each beside its option.
-- [ ] A file with a wrong format, above a limit, without a text or behind a link out of the
+- [x] A card with one picture per option shows each beside its option.
+      (`test_match_pictures_e2e.py`:
+      `test_chromium_small_beside_the_option_large_by_key_and_click_and_the_answer_so_far_stays`;
+      a Yes/No card has no option rows and names the option under each picture:
+      `test_chromium_a_yes_or_no_card_shows_its_pictures_and_loads_nothing_from_outside`)
+- [x] A file with a wrong format, above a limit, without a text or behind a link out of the
       allowed folders is refused with the reason, and no card appears.
-- [ ] A file replaced after sending leaves the card unchanged.
-- [ ] The signed answer holds the digest of every picture shown.
+      (`test_hub_pictures.py`:
+      `test_a_bad_picture_refuses_the_whole_card_with_the_reason`,
+      `test_each_limit_holds_at_its_value_and_refuses_above_it`)
+- [x] A file replaced after sending leaves the card unchanged.
+      (`test_hub_pictures.py`:
+      `test_a_file_replaced_after_sending_changes_no_card_and_the_signed_answer_holds_every_digest`)
+- [x] The signed answer holds the digest of every picture shown.
+      (the same test, and in the browser `test_match_pictures_e2e.py`:
+      `test_chromium_a_pick_signs_the_pictures_it_showed`; a picture the page never showed is
+      never signed: `test_chromium_a_pick_while_a_picture_still_loads_is_never_signed` and
+      `test_chromium_a_pick_with_a_failed_picture_is_not_signed_after_a_reload_either`)
 
 ### Show
 
-- [ ] A picture opens large and closes again with the keyboard alone, and the choice made so
+- [x] A picture opens large and closes again with the keyboard alone, and the choice made so
       far stays.
-- [ ] The card loads nothing from outside the hub.
-- [ ] A screen reader reads the text of each picture.
-- [ ] A card without pictures looks as before.
+      (`test_match_pictures_e2e.py`:
+      `test_chromium_small_beside_the_option_large_by_key_and_click_and_the_answer_so_far_stays`)
+- [x] The card loads nothing from outside the hub.
+      (`test_match_pictures_e2e.py`:
+      `test_chromium_a_yes_or_no_card_shows_its_pictures_and_loads_nothing_from_outside`)
+- [x] A screen reader reads the text of each picture.
+      (the text is the name of the small picture and the alternative text of
+      both, read by the same two tests)
+- [x] A card without pictures looks as before.
+      (`test_hub_pictures.py`: `test_a_card_without_pictures_is_as_before`;
+      `test_match_card_layout_e2e.py` unchanged)
 
 ### Tests
 
 - Unit:
-  - [ ] Each format by content; a renamed SVG; each limit at and above its value; a link out
+  - [x] Each format by content; a renamed SVG; each limit at and above its value; a link out
         of the folder; the copy without data about the place.
+        (`test_picture_bytes.py` and `test_hub_pictures.py`)
 - Integration:
-  - [ ] Send, replace the file, answer, compare the digest.
+  - [x] Send, replace the file, answer, compare the digest.
+        (`test_hub_pictures.py`:
+        `test_a_file_replaced_after_sending_changes_no_card_and_the_signed_answer_holds_every_digest`)
 - E2E:
-  - [ ] Three options with pictures at three widths, light and dark, with keyboard and with
+  - [x] Three options with pictures at three widths, light and dark, with keyboard and with
         gamepad.
+        (`test_match_pictures_e2e.py`, the gamepad in
+        `test_chromium_a_gamepad_opens_and_turns_the_pictures_and_decides_nothing`)

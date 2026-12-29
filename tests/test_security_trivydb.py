@@ -12,13 +12,13 @@ import time
 import unittest.mock
 from pathlib import Path
 
+import _trivy_fake
 import test_security
 import test_security_answer
-import trivy_fake
 
 OPENSSL = shutil.which("openssl")
-TRIVY = Path(__file__).with_name("trivy_fake.py")
-ASKING = Path(__file__).with_name("asking_fake.py")
+TRIVY = Path(__file__).with_name("_trivy_fake.py")
+ASKING = Path(__file__).with_name("_asking_fake.py")
 spec = importlib.util.spec_from_file_location("trivydb", Path(__file__).resolve().parents[1] / "skills" / "kvb-check-security" / "scripts" / "trivydb.py")
 trivydb = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(trivydb)
@@ -179,7 +179,7 @@ class TestDownload(Shared):
         self.scan(env=self.env)
         (folder,) = self.shared.glob("db-*/db")
         (folder / "trivy.db").write_text(database, encoding="utf-8")
-        (folder / "metadata.json").write_text(json.dumps({key: trivy_fake.stamp(time.time() + away) for key, away in said.items()}), encoding="utf-8")
+        (folder / "metadata.json").write_text(json.dumps({key: _trivy_fake.stamp(time.time() + away) for key, away in said.items()}), encoding="utf-8")
         self.forget()
         return self.scan(env=self.env)
 

@@ -90,6 +90,32 @@ class TestGates(unittest.TestCase):
         self._out("done", "first")
         self.assertEqual(self._listed(), {"operator/second": ""})
 
+    def _ended(self, slug: str, verb: str, *words: str) -> None:
+        self._out(verb, slug, *words, "--command", "true", "--dir", str(self.base))
+
+    def test_a_row_behind_a_failed_one_waits_until_that_one_was_added_again_and_ran_green(self):
+        self._add("first", self.base, "true", "r", "manual")
+        self._gated("second", "--after", "first")
+        self._ended("first", "failed", "--why", "exit 2")
+        waits = "Waits for operator/first, which failed; add that row again, or this one without --after"
+        self.assertEqual(self._listed()["operator/second"], waits)
+        self.assertNotIn("released", self._register()["operator/second"])
+        self._add("first", self.base, "true", "r", "manual")
+        self.assertEqual(self._listed()["operator/second"], "Waits for operator/first")
+        self._ended("first", "ran")
+        self.assertEqual(self._listed(), {"operator/second": ""})
+
+    def test_a_row_behind_a_cancelled_or_a_dismissed_one_says_so_and_waits(self):
+        for slug, end, words in (("cancelled", lambda: self._ended("cancelled", "noted", "--reason", "not today"), "which the operator cancelled"),
+                                 ("dropped", lambda: (self._ended("dropped", "failed", "--why", "exit 2"), self._out("dismiss", "dropped")), "which was dropped")):
+            with self.subTest(slug):
+                self._add(slug, self.base, "true", "r", "manual")
+                self._gated(f"behind-{slug}", "--after", slug)
+                end()
+                self.assertEqual(self._listed()[f"operator/behind-{slug}"], f"Waits for operator/{slug}, {words}; add that row again, or this one without --after")
+                self._gated(f"behind-{slug}")
+                self.assertEqual(self._listed()[f"operator/behind-{slug}"], "")
+
     def test_a_row_past_its_window_is_missed_and_never_released(self):
         self._gated("window", "--in", "1h", "--not-after", "2099-01-01T00:00Z")
         self._shift("operator/window", not_before=int(time.time()) - 120, not_after=int(time.time()) - 60)

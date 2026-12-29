@@ -13,6 +13,7 @@ description: >
 tend.py add <owner/repo> --owner <agent> [--watch]
 tend.py owner <owner/repo> <number> --to <agent>
 tend.py open <owner/repo>
+tend.py found <owner/repo> [--skill <skill>]
 tend.py remove <owner/repo>
 tend.py list [--json]
 tend.py poll
@@ -27,9 +28,13 @@ tend.py poll
 2. A changed area adds its targets to `track.py` of `kvb-ci-observe` and
    polls them.
 3. The fingerprints not called yet and not acked become one radio call per
-   tender skill (`kvb-ci-tend-prs`, `-issues`, `-security`), 100 at most
-   in each, to the owner,
-   naming the skill and each fingerprint, never a finding's text.
+   repository and tender skill (`kvb-ci-tend-prs`, `-issues`, `-security`) to
+   the owner. It names the skill, and the fingerprint or, for several, their
+   number and `found`, which lists what nobody acked, the newest first;
+   never a finding's text.
+4. A code scanning alert of a rule on style calls nobody: its tool filed it
+   under maintainability or in a family such as `clean.`
+   (`scanned.py` of `kvb-ci-observe`), and nothing marks it as security. It stays on the security page of the repository.
 
 ## Watched repositories
 
@@ -49,13 +54,13 @@ told by its number alone until `owner` gives it to a line.
 
 ## Owner
 
-On the call, run the named skill on each fingerprint: `kvb-ci-tend-prs`,
-`kvb-ci-tend-issues` or `kvb-ci-tend-security`. Its commands ack the
-fingerprint; otherwise `track.py ack <fp> --verdict "<what you did>"`. An
-owner who does not ack within 30 minutes gets the call once more, and the
-repository's tasks row `tend/<owner/repo>` turns `blocked` with "agent not
-listening" until the ack. The call needs a live radio listener in the
-owner's session.
+On the call, run the named skill on each fingerprint, which `found` lists when
+there are several: `kvb-ci-tend-prs`, `kvb-ci-tend-issues` or
+`kvb-ci-tend-security`. Its commands ack the fingerprint; otherwise `track.py
+ack <fp> --verdict "<what you did>"`. An owner who does not ack within 30
+minutes gets the call once more, and the repository's tasks row
+`tend/<owner/repo>` turns `blocked` with "agent not listening" until the ack.
+The call needs a live radio listener in the owner's session.
 
 State lives in the council directory: `tend/registry.json`, `etags.json`,
 `sent.json`, `watch/`; acks in `track/acks.json`.

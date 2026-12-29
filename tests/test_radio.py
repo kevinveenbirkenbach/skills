@@ -14,7 +14,7 @@ import time
 import unittest
 from pathlib import Path
 
-from radio_support import UNTRUSTED, load, unframed
+from radio_support import UNTRUSTED, hand_over, load, unframed
 from stubs import stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -553,7 +553,7 @@ class TestRadio(unittest.TestCase):
         second = self._listen("s2")
         self.assertEqual(self._finish(first), (0, []))
         self.assertIsNone(second.poll())
-        self._pidfile("s2").write_text("0", encoding="utf-8")
+        hand_over(self._pidfile("s2"), "0")
         self.assertEqual(self._finish(second), (0, []))
         self.assertEqual(sorted(self._events("s2")), sorted(["start", "start", f"exit 0: listener {second.pid} took over", "exit 0: listener 0 took over"]))
 

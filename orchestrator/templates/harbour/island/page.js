@@ -1,6 +1,6 @@
   const HARBOUR_ISLAND = "island";
   const ISLAND_THREE = "/vendor/three.module.js";
-  const islandView = {dom: null, diorama: null, three: null, camera: HarbourIsland.CAMERAS[0].id, zoom: 1, frame: 0, failed: false, faces: new Map(), spots: new Map()};
+  const islandView = {dom: null, diorama: null, three: null, camera: HarbourIsland.CAMERAS[0].id, zoom: 1, frame: 0, pace: HarbourPace.create(), failed: false, faces: new Map(), spots: new Map()};
 
   const islandOn = () => Boolean(islandView.dom && islandView.dom.stage.isConnected);
 
@@ -13,6 +13,7 @@
       islandView.dom.cams.forEach((button) => button.setAttribute("aria-pressed", String(button.dataset.camera === id)));
       islandView.dom.screen.dataset.camera = id;
     }
+    islandPaint();
   }
 
   /**
@@ -23,6 +24,7 @@
     if (islandView.dom) {
       islandView.dom.screen.dataset.zoom = islandView.zoom.toFixed(3);
     }
+    islandPaint();
   }
 
   function islandBar() {
@@ -73,6 +75,8 @@
     islandView.dom.observer.observe(stage);
     islandCamera(islandView.camera);
     document.addEventListener("visibilitychange", islandPaint);
+    systemCalm.addEventListener("change", islandPaint);
+    HarbourPace.reset(islandView.pace);
     islandStart();
     return screen;
   }
@@ -85,7 +89,7 @@
       return;
     }
     try {
-      islandView.diorama = HarbourDiorama.create(THREE, dom.canvas, HARBOUR_POSES);
+      islandView.diorama = HarbourDiorama.create(THREE, dom.canvas, HARBOUR_POSES, islandPaint);
     } catch {
       islandView.failed = true;
       dom.stage.append(h("p", {class: "island-note muted"}, "The 3D island needs WebGL; the map shows the same harbour."));
@@ -102,6 +106,7 @@
     const dom = islandView.dom;
     if (dom && islandView.diorama) {
       islandView.diorama.resize(dom.stage.clientWidth, dom.stage.clientHeight, window.devicePixelRatio || 1);
+      islandPaint();
     }
   }
 
@@ -116,10 +121,13 @@
     if (!islandView.diorama) {
       return;
     }
+    const cpu = (harbourView.read && harbourView.read.cpu) || {};
+    HarbourPace.throttle(islandView.pace, cpu.cpu ?? null, cpu.upper ?? null);
     const model = HarbourModel.build({state, harbour: harbourView.read || {}});
     const actors = HarbourFigure.actorsOf(model, state);
     islandView.diorama.sync({actors, repos: model.repos, running: model.queue.running});
     islandSpots(actors);
+    islandPaint();
   }
 
   /**
@@ -155,6 +163,10 @@
     if (!islandOn() || !islandView.diorama) {
       return;
     }
+    if (!HarbourPace.due(islandView.pace, now, document.hidden)) {
+      islandPaint();
+      return;
+    }
     const spots = islandView.diorama.frame({now, camera: islandView.camera, zoom: islandView.zoom, calm: calm.matches});
     const drawn = String(spots.filter((spot) => spot.drawn).length);
     if (islandView.dom.screen.dataset.drawn !== drawn) {
@@ -180,7 +192,9 @@
         }
       }
     }
-    islandPaint();
+    if (!calm.matches) {
+      islandPaint();
+    }
   }
 
   function islandClose() {
@@ -191,6 +205,7 @@
     dom.observer.disconnect();
     window.cancelAnimationFrame(islandView.frame);
     document.removeEventListener("visibilitychange", islandPaint);
+    systemCalm.removeEventListener("change", islandPaint);
     if (islandView.diorama) {
       islandView.diorama.dispose();
     }

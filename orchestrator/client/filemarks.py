@@ -38,6 +38,7 @@ WHOLE_LIMIT = 64 << 20
 CHUNK = 1 << 20
 GONE = (errno.ENOENT, errno.ENOTDIR, errno.ENAMETOOLONG)
 CHANGED = "refused: {} is no longer what the signed card showed"
+STEP = (os.O_PATH if hasattr(os, "O_PATH") else os.O_RDONLY) | os.O_DIRECTORY | os.O_NOFOLLOW
 
 
 def identity(info: os.stat_result) -> str:
@@ -119,6 +120,26 @@ def file_mark(path: str, info: os.stat_result) -> str:
             return content_mark(handle)
     except OSError as error:
         return ABSENT if error.errno in GONE else identity(info)
+
+
+def opened(path: str) -> int:
+    """Args:
+        path: an absolute path without . and .. in it.
+
+    Returns:
+        The file open for reading, reached folder by folder; OSError once
+        one of them or the file itself is a link.
+    """
+    *folders, name = path.split("/")[1:]
+    held = os.open("/", STEP)
+    try:
+        for folder in folders:
+            inner = os.open(folder, STEP, dir_fd=held)
+            os.close(held)
+            held = inner
+        return os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=held)
+    finally:
+        os.close(held)
 
 
 def mark_of(path: str, whole: bool) -> str:

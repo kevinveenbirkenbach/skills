@@ -363,6 +363,23 @@ class TestTimer(unittest.TestCase):
         self.assertIn("tend: o/r watch: gh: Bad Gateway (HTTP 502)", self.tend("poll").stderr)
         self.assertEqual(self.tend("open", "o/r").stdout.count("\n"), before)
 
+    def test_a_repository_removed_while_it_is_looked_at_leaves_no_file(self):
+        spec = importlib.util.spec_from_file_location("tend_removed", TEND)
+        tend = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tend)
+        loaded = tend.load
+
+        def removing(repo: str, *_: object) -> dict:
+            self.tend("remove", repo)
+            return {"at": 1.0, "items": {}}
+
+        def standing_in(name: str, path: Path):
+            return unittest.mock.Mock(PAUSE=0, Silent=LookupError, look=removing) if path == tend.WATCH else loaded(name, path)
+
+        with unittest.mock.patch.dict("os.environ", self.env), unittest.mock.patch.object(tend, "load", standing_in):
+            tend.watch(self.council, self.registry(), 2.0)
+        self.assertEqual((self.registry(), [*(self.council / "tend" / "watch").glob("*")]), ({}, []))
+
     def test_between_two_looks_nobody_asks_github(self):
         self.tend("poll")
         self.answers.write_text("{}", encoding="utf-8")

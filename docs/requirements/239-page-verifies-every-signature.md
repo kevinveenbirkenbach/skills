@@ -864,7 +864,8 @@ compromised hub process that serves its own JavaScript.
   signing setup.
 - The pinned index copy is untested with a split index
   (`core.splitIndex`); if git cannot read the copy there, the ask goes
-  without a diff and is not granted.
+  without a diff and is not granted. The hook then says why (`no_diff`): its
+  card stays, offers no Accept and names the editor as the place to answer.
 - The replay store consumes the approval at the check, so a commit whose
   `update-ref` then fails (HEAD moved) needs a new approval.
 - A runner ask preview shows a commit's diff but does not make a hook ask

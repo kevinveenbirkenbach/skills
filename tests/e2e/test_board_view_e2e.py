@@ -10,8 +10,8 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
-import board_demo
-import board_limits
+import _board_demo
+import _board_limits
 import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import settings
@@ -32,9 +32,9 @@ class BoardViewCase(HubCase):
         shade.start()
         self.addCleanup(shade.stop)
         self.listed = {}
-        board_limits.listed_at_each_read(self, self.listed)
+        _board_limits.listed_at_each_read(self, self.listed)
         super().setUp()
-        board_limits.limited(self, board_limits.LIMITS)
+        _board_limits.limited(self, _board_limits.LIMITS)
         base.OUT.mkdir(parents=True, exist_ok=True)
 
     def limits(self) -> dict[str, int | None]:
@@ -53,7 +53,7 @@ class BoardViewCase(HubCase):
         first = {"url": f"http://localhost:{self.port}/?{name}#tasks/board", "probe": "boardView.settled().then(boardView.frame)"}
         plan = [{"width": width, "height": height, **step} for step in (first, *steps)]
         plan[-1]["shot"] = str(base.OUT / f"board-{name}-{size}.png")
-        data = self.drive(plan, self.authenticator(), init=board_demo.VIEW)
+        data = self.drive(plan, self.authenticator(), init=_board_demo.VIEW)
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
         for step, found in zip(plan, data["results"], strict=True):
             self.assertFalse(isinstance(found, dict) and "error" in found, (step, found))
@@ -67,7 +67,7 @@ class TestBoardRoom(BoardViewCase):
         self.assertLessEqual(frame["lines"], 2, frame)
 
     def test_the_board_of_300_tasks_reaches_from_bar_to_bar_at_three_sizes(self):
-        board_demo.fill(self, board_demo.register(), board_demo.REMOTE)
+        _board_demo.fill(self, _board_demo.register(), _board_demo.REMOTE)
         for size in SIZES:
             with self.subTest(size=size):
                 frame, theme = self.walk(size, f"full-{self.theme}", [{"probe": "document.documentElement.style.colorScheme"}])
@@ -77,7 +77,7 @@ class TestBoardRoom(BoardViewCase):
                     self.assertGreaterEqual(frame["cards"], 40)
 
     def test_a_small_board_folds_its_empty_columns_and_still_fills_the_page(self):
-        board_demo.fill(self, {name: row for name, row in board_demo.register().items() if name.startswith("running/")}, 0)
+        _board_demo.fill(self, {name: row for name, row in _board_demo.register().items() if name.startswith("running/")}, 0)
         frame, columns, opened = self.walk("wide", f"empty-{self.theme}", [{"probe": "boardView.columns()"}, {"probe": "boardView.press(boardView.column('done').querySelector('.column-fold')).then(boardView.columns)"}])
         self.check_room(frame)
         self.assertEqual({name: column["folded"] for name, column in columns.items()}, {"waits": True, "laptop": False, "remote": True, "done": True})
@@ -92,7 +92,7 @@ class TestBoardRoomInTheDark(TestBoardRoom):
 class TestBoardByMouse(BoardViewCase):
     def setUp(self):
         super().setUp()
-        board_demo.fill(self, board_demo.register(), board_demo.REMOTE)
+        _board_demo.fill(self, _board_demo.register(), _board_demo.REMOTE)
 
     def test_columns_lanes_and_cards_fold_and_stay_so_after_a_reload(self):
         fold = "boardView.press(boardView.column('queued').querySelector('.column-fold')).then(() => boardView.press(boardView.one('.lane-toggle')))"
@@ -131,7 +131,7 @@ class TestBoardByMouse(BoardViewCase):
         ])
         self.assertEqual((found[1], found[3]["laptop"]["over"], self.limits()["laptop"]), ("100", False, 120))
         self.assertNotIn("done", self.limits())
-        self.assertTrue(any(board_limits.PROBLEM in text for text in found[6][0]), found[6])
+        self.assertTrue(any(_board_limits.PROBLEM in text for text in found[6][0]), found[6])
 
     def test_a_board_drawn_again_keeps_the_place_in_a_limit_somebody_types(self):
         fresh = "[boardView.one('.column-limit-field')].map((old) => (boardView.later(120), window.dispatchEvent(new Event('focus')), boardView.until(() => !old.isConnected && document.activeElement.matches('.column-limit-field')).then((held) => boardView.pause(900).then(() => held))))[0]"
@@ -161,7 +161,7 @@ class TestBoardByMouse(BoardViewCase):
 class TestBoardByKeyboard(BoardViewCase):
     def setUp(self):
         super().setUp()
-        board_demo.fill(self, board_demo.register(), board_demo.REMOTE)
+        _board_demo.fill(self, _board_demo.register(), _board_demo.REMOTE)
 
     def test_the_keyboard_alone_folds_opens_moves_and_changes_a_limit(self):
         focus = "boardView.pause(500).then(() => [boardView.focus(), {0}])"
@@ -193,8 +193,8 @@ class TestBoardByKeyboard(BoardViewCase):
 
 class TestRemoteAgents(BoardViewCase):
     def test_a_remote_agent_moves_by_itself_to_the_column_of_its_new_state(self):
-        board_demo.fill(self, {}, 6)
-        later = board_demo.remote_agents(6)
+        _board_demo.fill(self, {}, 6)
+        later = _board_demo.remote_agents(6)
         later["lanes"][5] = {**later["lanes"][5], "state": "merged", "subagents": []}
         later["t"] += 60
         place = "boardView.all('.remote-card').map((node) => [node.dataset.remote, node.dataset.column])"
@@ -204,12 +204,12 @@ class TestRemoteAgents(BoardViewCase):
         self.assertEqual(dict(after)["remote-topic-05"], "done")
 
     def test_a_column_shows_a_sign_in_its_name_that_would_turn_the_text_around(self):
-        board_demo.fill(self, {}, 1)
+        _board_demo.fill(self, {}, 1)
         turned = "On\u202esite"
-        sent = board_demo.remote_agents(6)
+        sent = _board_demo.remote_agents(6)
         sent["lanes"] = [{**sent["lanes"][5], "column": turned}]
         sent["t"] += 60
-        board_limits.limited(self, {**board_limits.LIMITS, turned: 4})
+        _board_limits.limited(self, {**_board_limits.LIMITS, turned: 4})
         named = "Object.values(boardView.columns()).map(({name}) => name)"
         spoken = "boardView.all('#main .kanban *').flatMap((node) => [...node.attributes].filter(({name}) => ['title', 'aria-label', 'data-tip'].includes(name)).map(({value}) => value)).filter((words) => words.includes('site'))"
         names, words = self.walk("wide", "turned", [{"probe": f"(boardView.answer('/api/cloud-agents', {json.dumps(sent)}), boardView.later(61), boardView.press(boardView.one('#kanban-helpers')).then(() => boardView.pause(900)).then(() => {named}))"}, {"probe": spoken}])[1:]

@@ -1,8 +1,8 @@
 ---
 name: kvb-release-cut
 description: >
-  Cut a release: audit the range since the last tag, changelog, one signed
-  operator row.
+  Cut a release: audit the range since the last tag, changelog, signed
+  operator rows.
 ---
 
 This skill only orchestrates: the audit is Quality's `kvb-quality-audit`,
@@ -58,21 +58,23 @@ attest writes its `security.py accept` command with the verdict's reason to
    block, to a scratch file outside the checkout; keep its bump.
 2. `cut.py row --bump <bump> --message <file> --pkgmgr pkgmgr` prepares
    again, which reuses the attestation, checks that `pkgmgr` carries the
-   `fix/release-cwd` change at the `pin.json` minimum and prints `row`: one
+   `fix/release-cwd` change at the `pin.json` minimum and asks GitHub
+   whether the branch takes a direct push. A closed one gives `steps`:
+   follow `steps.md` beside this file. An open one gives `row`: one
    `operator.py add` line with `--dir <root>` whose command checks the
-   installed `cut.py` (`~/.agents/skills`, never a worktree) against the
-   sha256 it shows, runs its `verify` of the attested tree, which stops it
-   on any commit or change after the audit, upstream too, then `pkgmgr
-   release <bump> --no-publish -m $'...'`, and ends with 0 only once `git
-   ls-remote` shows this release: version, message, that tree. Install the
-   skills first, then run that line.
+   installed `cut.py` (`~/.agents/skills`, never a worktree) against its
+   sha256, runs its `verify` of the attested tree, which stops it on any
+   later commit or change, upstream too, then `pkgmgr release <bump>
+   --no-publish -m $'...'`, and ends with 0 only once `git ls-remote`
+   shows this release: version, message, tree. Install the skills first,
+   then run it.
 
 ## 4. Hand over
 
-Print the row's slug, the attested tree, the attestation's `tokens` and
+Print each row's slug, the attested tree, the attestation's `tokens` and
 `minutes` plus this session's (`kvb-check-efficiency`), and the accepted
 seeds. Then offer `kvb-release` for the announcement.
 
 Never run `pkgmgr release`, tag, push or edit the attestation: the operator
-releases. Read `limits.md` next to this file when `cut.py` refuses a
+releases. Read `limits.md` beside this file when `cut.py` refuses a
 repository or the operator asks what the row does not guard.

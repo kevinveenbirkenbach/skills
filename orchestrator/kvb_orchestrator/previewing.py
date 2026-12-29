@@ -91,15 +91,15 @@ class Previewing:
         found = self.merge_previews.get(card_id(row["task"]))
         return found if found is not None and found["command"] == row["command"] and found.get("kind") != FILES else None
 
-    def shown_anew(self, job: dict) -> None:
+    def shown_anew(self, task: str) -> None:
         """Args:
-            job: a job that just ended; a refused row's card is built from
-                what the runner finds next, not from what it refused, and
-                still says when a file of the row changed.
+            task: the row of a job about to be booked refused, before the
+                booking, so a hub that stops in between hears of it again:
+                its card is built from what the runner finds next, not from
+                what it refused, and still says when a file of the row
+                changed.
         """
-        if job["status"] != "refused":
-            return
-        key = card_id(job["task"])
+        key = card_id(task)
         found = self.merge_previews.get(key)
         self.merge_previews.remove(key)
         if found is not None and found.get("kind") != FILES:

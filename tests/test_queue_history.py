@@ -10,6 +10,7 @@ from pathlib import Path
 from unittest import mock
 
 from kvb_org_queue import support as fixtures
+from stubs import free_memory
 
 FIRST_ID, SECOND_ID, THIRD_ID, FOURTH_ID, FIFTH_ID, SIXTH_ID = (letter * 16 for letter in "abcdef")
 REPO = "repo"
@@ -66,7 +67,7 @@ class Isolated(unittest.TestCase):
         base = Path(tmp.name).resolve()
         self.enterContext(mock.patch.dict(os.environ, {
             "HOME": str(base / "home"), "AGENTS_COUNCIL_ROOT": str(base / "council"), "AGENTS_COUNCIL_CONFIG": str(base / "config.json"),
-            "KVB_QUEUE_SYS": str(base / "no-sys"),
+            "KVB_QUEUE_SYS": str(base / "no-sys"), **free_memory(base),
         }))
         self.queue = fixtures._load(fixtures.QUEUE)
         self.rows = self.queue.hubrows

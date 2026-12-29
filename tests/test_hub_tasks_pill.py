@@ -16,14 +16,15 @@ const half = () => ({attrs: {}, textContent: "", hidden: true, setAttribute(name
 const sandbox = {state: {}, out: {}};
 vm.runInNewContext(process.argv[1], sandbox);
 const jobs = (running, waiting) => [...Array(running).fill({status: "active"}), ...Array(waiting).fill({status: "waiting"}), {status: "done"}];
-const look = (count, running, waiting) => {
+const look = (count, running, waiting, claude) => {
+  sandbox.state.tasks_claude = claude;
   const [badge, run] = [half(), half()];
   badge.hidden = count === 0;
   sandbox.state.queue_jobs = jobs(running, waiting);
   sandbox.drawTasksPill(badge, run, count, 0);
   return {card: badge.hidden ? null : String(count), running: run.hidden ? null : run.textContent, tip: run.attrs["data-tip"], match: badge.attrs["data-tip"]};
 };
-console.log(JSON.stringify({both: look(5, 5, 19), cards: look(5, 0, 19), running: look(0, 5, 0), none: look(0, 0, 0), one: look(1, 1, 0)}));
+console.log(JSON.stringify({both: look(5, 5, 19, 0), cards: look(5, 0, 19, 0), running: look(0, 5, 0, 0), none: look(0, 0, 0, 0), one: look(1, 1, 0, 0), claude: look(3, 0, 0, 2)}));
 """
 
 
@@ -58,6 +59,9 @@ class TestTasksPill(unittest.TestCase):
         self.assertEqual(self.data["both"]["match"], "5 to decide · 5 queue jobs running, 19 waiting: open Match")
         self.assertEqual(self.data["running"]["tip"], "5 queue jobs running, 0 waiting: open Tasks › Queue")
         self.assertEqual(self.data["one"]["tip"], "1 to decide · 1 queue job running, 0 waiting: open Tasks › Queue")
+
+    def test_the_tooltip_names_the_questions_open_in_claude_apart_from_those_to_decide(self):
+        self.assertEqual(self.data["claude"]["match"], "1 to decide · 2 open in Claude: open Match")
 
     def test_finished_jobs_count_neither_as_running_nor_as_waiting(self):
         self.assertEqual(self.data["cards"]["match"], "5 to decide: open Match")

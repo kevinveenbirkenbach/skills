@@ -54,7 +54,7 @@ PROBE = """(async () => {@HELPERS@
     const pick = document.getElementById("board-switch");
     pick.value = value;
     pick.dispatchEvent(new Event("change", {bubbles: true}));
-    return untilAsync(ready, 8000);
+    return until(ready, 8000);
   };
   await switchTo("github", async () => !(await shownAnywhere("#main .source-card")));
   const githubOnly = await cards();
@@ -72,7 +72,7 @@ PROBE = """(async () => {@HELPERS@
       return false;
     }
     item.click();
-    return untilAsync(ready, 8000);
+    return until(ready, 8000);
   };
   await flip("board:op:board:4", async () => !(await shownAnywhere('#main [data-source-task="OP#300"]')));
   const unticked = await cards();
@@ -83,7 +83,7 @@ PROBE = """(async () => {@HELPERS@
   const search = document.querySelector('#page-tools input[type="search"]');
   search.value = "op.status:new";
   search.dispatchEvent(new Event("input", {bubbles: true}));
-  await untilAsync(async () => !(await shownAnywhere('#main [data-source-task="OP#123"]')), 8000);
+  await until(async () => !(await shownAnywhere('#main [data-source-task="OP#123"]')), 8000);
   const filtered = (await cards()).filter(([source]) => source === "openproject").map(([, task]) => task);
   await openTaskMenu("task-filter", "status");
   await rest();

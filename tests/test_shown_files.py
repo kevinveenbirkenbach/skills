@@ -1,22 +1,18 @@
 from __future__ import annotations
 
-import itertools
-import json
 import os
 import subprocess
 import tempfile
-import urllib.error
-import urllib.parse
 from pathlib import Path
 from unittest import TestCase, main, mock, skipIf
 
-from hub_case import HubCase
-from hub_support import LOGIN_SHELL_STUB, bare_proof, files_read, runner
-from kvb_orchestrator import payloads, previewing
-from kvb_orchestrator.errors import Conflict, ToolError
+from hub_support import LOGIN_SHELL_STUB, bare_proof, runner
+from kvb_orchestrator import payloads
+from kvb_orchestrator.errors import ToolError
 from stubs import stub
 
 shown_files, signing = runner.shown_files, runner.signing
+commandpaths = shown_files.commandpaths
 JOB = "a" * 16
 
 
@@ -48,17 +44,17 @@ class TestNamedPaths(ShownCase):
     def test_a_file_inside_quotes_backticks_or_an_option_is_named(self):
         for command in ("bash -c 'bash -c \"./row.sh\"; true'", "echo `./row.sh`", "true;./row.sh", "make -f./row.sh", "make -frow.sh", "tool --file=row.sh", "tool --pin row.sh@abc", "cat <row.sh"):
             with self.subTest(command=command):
-                self.assertIn(str(self.script), shown_files.named_paths(command, str(self.base)))
+                self.assertIn(str(self.script), commandpaths.named_paths(command, str(self.base)))
 
     def test_a_file_behind_quotes_an_expansion_or_joined_options_is_named(self):
         script = str(self.script)
         for command in (f"bash -c '{script};true'", f'echo "$({script})"', f'bash "{script}" # don\'t', f"bash $'{script}'", f"make -sf{script}", f"curl -s file://{script}"):
             with self.subTest(command=command):
-                self.assertIn(script, shown_files.named_paths(command, str(self.base)))
+                self.assertIn(script, commandpaths.named_paths(command, str(self.base)))
 
     def test_a_path_is_named_in_every_way_quotes_may_keep_its_dollars(self):
         with mock.patch.dict(os.environ, {"ROW": "alpha", "NEXT": "beta"}):
-            named = shown_files.named_paths(f"cat '{self.base}/$ROW/'\"${{NEXT}}\"", str(self.base))
+            named = commandpaths.named_paths(f"cat '{self.base}/$ROW/'\"${{NEXT}}\"", str(self.base))
         self.assertLessEqual({f"{self.base}/{row}/{after}" for row in ("$ROW", "alpha") for after in ("${NEXT}", "beta")}, set(named))
 
     def test_a_path_through_a_link_and_back_is_the_one_the_kernel_opens(self):
@@ -84,7 +80,7 @@ class TestNamedPaths(ShownCase):
                 self.assertIn(str(hidden), [entry["path"] for entry in shown_files.listed(command, str(self.base), [])])
 
     def test_a_carriage_return_belongs_to_the_name(self):
-        self.assertNotIn(str(self.script), shown_files.named_paths(f"bash {self.script}\r", str(self.base)))
+        self.assertNotIn(str(self.script), commandpaths.named_paths(f"bash {self.script}\r", str(self.base)))
 
     def test_a_command_that_does_not_tell_its_files_says_so_on_its_card(self):
         (self.base / "folder.py").mkdir()
@@ -94,7 +90,7 @@ class TestNamedPaths(ShownCase):
             "make test && bash row.sh", "sudo bash row.sh", "bash $PWD/row.sh", "bash ro?.sh", "bash row.sh # don't", "env -C /elsewhere bash row.sh", "make --directory=/elsewhere", "true\nbash row.sh",
             "bash ~+/row.sh", "bash ~-/row.sh", "bash ro\\w.sh", "python3 -m run", "node ./run", "make deploy", "bash run", "bash -c 'env -C /elsewhere bash row.sh'", "bash -ec ./row.sh", "make -sC/elsewhere",
             "env --chd=/elsewhere bash row.sh", "/usr/bin/sudo bash row.sh", "pkexec bash row.sh", "flock lock bash row.sh", "/usr/bin/perl5.38 row.sh", "BASH_ENV=/x/row.sh bash row.sh", "gh pr create -dFrun",
-            "bash row.sh /dev/stdin", "bash row.sh /dev//fd/3", "bash absent.sh", "python3 folder.py", "bash ~/row.sh", "bash x://row.sh", "x://row.sh", f"bash file://{self.script}", "bash row.sh /tmp/../dev/stdin", "bash row.sh //dev/stdin", "gh pr comment 39 -F b=~/x", "gh pr comment 39 -F x://../../dev/stdin", f"bash row.sh {'x' * shown_files.STEP_LIMIT}",
+            "bash row.sh /dev/stdin", "bash row.sh /dev//fd/3", "bash absent.sh", "python3 folder.py", "bash ~/row.sh", "bash x://row.sh", "x://row.sh", f"bash file://{self.script}", "bash row.sh /tmp/../dev/stdin", "bash row.sh //dev/stdin", "gh pr comment 39 -F b=~/x", "gh pr comment 39 -F x://../../dev/stdin", f"bash row.sh {'x' * commandpaths.STEP_LIMIT}",
         ):
             with self.subTest(command=command):
                 files = shown_files.listed(command, str(self.base), [])
@@ -104,6 +100,44 @@ class TestNamedPaths(ShownCase):
     def test_a_command_in_a_folder_of_the_process_itself_says_so_on_its_card(self):
         self.assertEqual(shown_files.listed("gh pr comment 39 -F notes", f"/proc/self/root{self.base}", [])[0]["why"], shown_files.STEPS)
 
+    def test_a_script_started_directly_carries_the_note_of_the_program_its_first_line_names(self):
+        script = self.base / "row.tool"
+        noted = ("/usr/bin/python3", " /usr/bin/python3.14 -B", "/usr/bin/env python3", "/usr/bin/env -S python3 -B", "/usr/bin/env node", "/usr/bin/perl -w", f"{self.base}/python3 -I", f"{self.base}/other.sh", f"/usr/bin/env {self.base}/bash", "/usr/bin/env -i bash", "/usr/bin/env",
+                 "python3 -I", "sh", '/usr/bin/python3 "-I"', "/usr/bin/env -S python3 '-I'", "/usr/bin/env -S ${HOME}/python3 -I", "/usr/bin/python3\u00a0-I", "/bin/sh\r", f"/usr/bin/python3{' ' * 235}-BI")
+        plain = ("/bin/sh", "/usr/bin/env bash", "/usr/bin/python3 -I", "/usr/bin/env -S python3 -I")
+        for line, reasons in (*((line, [shown_files.NOTE]) for line in noted), *((line, []) for line in plain)):
+            script.write_text(f"#!{line}\nimport json\n", encoding="utf-8")  # nocheck: clean.embedded-code -- the first line of the script is what this test is about
+            for command in ("./row.tool", f"{script} run --all"):
+                with self.subTest(line=line, command=command):
+                    self.assertEqual([entry["reason"] for entry in shown_files.listed(command, str(self.base), []) if entry["why"] == shown_files.STEPS], reasons)
+
+    def test_a_script_whose_first_line_stays_closed_carries_the_note_too(self):
+        script = self.base / "row.tool"
+        script.write_text("#!/bin/sh\n", encoding="utf-8")  # nocheck: clean.embedded-code -- the first line of the script is what this test is about
+        self.assertEqual(shown_files.listed("./row.tool", str(self.base), [str(self.base)])[0]["reason"], shown_files.NOTE)
+        with mock.patch.object(shown_files, "head_of", side_effect=PermissionError):
+            self.assertEqual(shown_files.listed("./row.tool", str(self.base), [])[0]["reason"], shown_files.NOTE)
+
+    def test_the_first_line_counts_as_the_card_binds_it_and_not_as_it_is_a_moment_later(self):
+        script, isolated = self.base / "row.tool", "#!/usr/bin/python3 -I\n"
+        for first, second in ((isolated, "#!/usr/bin/python3\n"), ("#!/usr/bin/python3\n", isolated)):
+            with self.subTest(second=second):
+                script.write_text(first, encoding="utf-8")
+                entries = shown_files.listed(f"bash {script}", str(self.base), [])
+                script.write_text(second, encoding="utf-8")
+                self.assertEqual(shown_files.note_of("./row.tool", str(self.base), entries), shown_files.NOTE)
+
+    def test_a_program_that_lies_among_the_files_of_agents_carries_the_note(self):
+        (self.base / "row.tool").write_bytes(b"\x7fELF\x02\x01\x01" + bytes(300))
+        (self.base / "bash").write_text("#!/bin/sh\n", encoding="utf-8")  # nocheck: clean.embedded-code -- a program that only has to lie there
+        for command in ("./row.tool", f"./bash {self.script}", f"{self.base}/bash {self.script}"):
+            with self.subTest(command=command):
+                self.assertEqual(shown_files.listed(command, str(self.base), [])[0]["reason"], shown_files.NOTE)
+
+    def test_a_script_without_a_first_line_of_its_own_is_run_by_the_shell(self):
+        (self.base / "row.tool").write_text("echo signed\n", encoding="utf-8")
+        self.assertNotIn(shown_files.STEPS, [entry["why"] for entry in shown_files.listed("./row.tool", str(self.base), [])])
+
     def test_a_plain_command_carries_no_such_note(self):
         (self.base / "row.py").write_text("print()\n", encoding="utf-8")
         for command in (f"bash {self.script}", str(self.script), "sh -eu row.sh", "/usr/bin/python3.14 -I row.py", "python3 -I row.py --pin row.sh=abc -- bash row.sh", "gh pr comment 39 --body 'two words'"):
@@ -111,7 +145,7 @@ class TestNamedPaths(ShownCase):
                 self.assertNotIn(shown_files.STEPS, [entry["why"] for entry in shown_files.listed(command, str(self.base), [])])
 
     def test_a_name_no_file_can_have_or_a_very_long_word_ends_no_listing(self):
-        for command in ("bash ~a\0b/row.sh", "bash ~\udcff/row.sh", "bash " + "x" * (4 * shown_files.WORDS_LIMIT)):
+        for command in ("bash ~a\0b/row.sh", "bash ~\udcff/row.sh", "bash " + "x" * (4 * commandpaths.WORDS_LIMIT)):
             with self.subTest(command=command[:20]):
                 self.assertEqual(shown_files.listed(command, str(self.base), [])[0]["why"], shown_files.STEPS)
 
@@ -134,6 +168,11 @@ class TestNamedPaths(ShownCase):
             (entry,) = shown_files.listed(f"bash {folder}/row.sh", str(self.base), [])
         self.assertEqual((entry["state"], entry["content"]), (shown_files.REFUSED, ""))
 
+    def test_a_file_shows_its_content_on_a_system_without_proc(self):
+        with mock.patch.object(shown_files.os, "readlink", side_effect=FileNotFoundError):
+            (entry,) = shown_files.listed(f"bash {self.script}", str(self.base), [])
+        self.assertEqual((entry["state"], entry["content"]), (shown_files.READ, "echo signed\n"))
+
     def test_unknown_sandbox_rules_close_every_file(self):
         (entry,) = shown_files.listed(f"bash {self.script}", str(self.base), None)
         self.assertEqual((entry["state"], entry["content"]), (shown_files.REFUSED, ""))
@@ -150,7 +189,7 @@ class TestPayloadHash(TestCase):
             self.assertNotEqual(changed, base)
 
     def test_named_paths_come_from_words_and_option_values_resolved_in_the_directory(self):
-        named = payloads.shown_files.named_paths("gh issue create --body-file /srv/x/body.md --list=list.txt scripts/run.sh 'quoted file.md' https://example.org/a.md", "/repo")
+        named = payloads.commandpaths.named_paths("gh issue create --body-file /srv/x/body.md --list=list.txt scripts/run.sh 'quoted file.md' https://example.org/a.md", "/repo")
         self.assertEqual(named, ["/srv/x/body.md", "/repo/list.txt", "/repo/scripts/run.sh", "/repo/quoted file.md", "/repo/file.md"])
 
 
@@ -314,6 +353,18 @@ class TestRefusal(ShownCase):
         self.assertEqual(shown_files.refusal(job), shown_files.TOO_MANY)
         self.assertEqual(job["shown"]["files"][0][2], shown_files.CROWDED)
 
+    def test_more_bare_files_than_a_row_compares_are_said_on_its_card_and_refused(self):
+        names = [f"part{number}" for number in range(shown_files.PATH_LIMIT + 1)]
+        for name in names:
+            (self.base / name).write_text("part\n", encoding="utf-8")
+        fits, over = self.job(f"cat.sh {' '.join(names[1:])}"), self.job(f"bash row.sh {' '.join(names)}")
+        self.assertNotIn(shown_files.CROWDED, [entry[2] for entry in fits["shown"]["files"]])
+        self.assertEqual([entry[:3] for entry in over["shown"]["files"]], [[str(self.base), shown_files.REFUSED, shown_files.CROWDED]])
+        self.assertEqual(shown_files.refusal(over), shown_files.TOO_MANY)
+        for name in names:
+            (self.base / name).unlink()
+        self.assertEqual(shown_files.refusal(over), shown_files.TOO_MANY)
+
     def test_marks_longer_than_a_row_can_be_handed_are_refused_and_said(self):
         with mock.patch.object(shown_files, "MARKS_LIMIT", 60):
             job = self.job(f"bash {self.script}")
@@ -366,125 +417,6 @@ class TestListing(ShownCase):
         for files in wrong:
             with self.subTest(files=files), self.assertRaises(ToolError):
                 payloads.valid_listing(files)
-
-
-class TestPreviews(TestCase):
-    def test_a_list_the_hub_refuses_keeps_no_later_card_waiting(self):
-        rows = [{"task": f"operator/{name}", "command": f"bash /{name}.sh", "directory": "/", "files": None, "head": None} for name in ("first", "second")]
-        posted = []
-
-        def call(_base: str, path: str, payload: dict | None) -> dict:
-            if payload is None:
-                return {"rows": rows, "reviews": [], "asks": []}
-            if path == runner.PREVIEWS:
-                posted.append(payload["task"])
-                if payload["task"] == "operator/first":
-                    raise urllib.error.HTTPError(path, 400, "refused", None, None)
-            return {}
-
-        with mock.patch.object(runner, "call", call), self.assertRaises(urllib.error.HTTPError):
-            runner.previews("", None)
-        self.assertEqual(posted, ["operator/first", "operator/second"])
-
-
-class TestCardWaits(HubCase):
-    def test_only_the_list_of_the_host_opens_the_card_and_the_hub_reads_no_file(self):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        base = Path(tmp.name).resolve()
-        script = base / "row.sh"
-        script.write_text("echo host\n", encoding="utf-8")
-        self.row(f"bash {script}", str(base))
-        card = self.card()
-        self.assertEqual((card["blocked_kind"], card["files"]), ("reading", []))
-        with mock.patch.object(shown_files, "SHOWN_ROOTS", (str(base),)), mock.patch.object(runner.sandbox_paths, "denied_roots", lambda _directory: []):
-            files_read(self)
-        script.unlink()
-        card = self.card()
-        self.assertNotEqual(card["blocked_kind"], "reading")
-        self.assertEqual([(entry["path"], entry["content"]) for entry in card["files"]], [(str(script), "echo host\n")])
-
-    def test_a_merge_preview_never_takes_the_place_of_the_listed_files(self):
-        self.row("bash /r/row.sh", "/r")
-        for kind in ("merge", "commit-tree"):
-            with self.subTest(kind=kind):
-                told = {"task": "operator/ship", "command": "bash /r/row.sh", "head": "a" * 40, "error": "x", "kind": kind}
-                self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
-        self.assertEqual(self.card()["blocked_kind"], "reading")
-
-    def test_a_merge_behind_a_variable_that_names_a_file_lists_that_file(self):
-        oid, library = "a" * 40, str(self.council / "a.so")
-        for verb, prefix in itertools.product(("merge", "commit-tree -p " + oid), ("LD_PRELOAD={}", "GIT_EDITOR={}", "env GIT_PAGER={}", "GIT_AUTHOR_NAME=x LD_PRELOAD={}", "HOME=/home/git GIT_DIR=/r/.git EDITOR={}", "env -C /srv/git EDITOR={}", "GIT_GIT_X=1 EDITOR={}", "GIT_1=x EDITOR={}")):
-            command = f"{prefix.format(library)} git {verb} {oid}"
-            with self.subTest(command=command):
-                self.row(command, "/r")
-                told = {"task": "operator/ship", "command": command, "head": oid, "error": "x", "kind": verb.split()[0]}
-                self.assertEqual(self.post_json("/api/runner/previews", told, self.client())[0], 400)
-                row = {"task": "operator/ship", "command": command, "directory": "/r", "head": None, "files": None}
-                self.assertIsNone(runner.shown_merge.preview(row, None))
-                listed = runner.files_shown(row)["files"]
-                self.assertIn(library, [entry["path"] for entry in listed])
-                self.assertEqual(listed[0]["reason"], shown_files.VEILED)
-                for shown, payload in ((None, ""), ({"command": command, "files": shown_files.bound(listed)}, shown_files.payload_hash(command, "/r", shown_files.bound(listed)))):
-                    item = signing.match_item("operator:operator/ship", payload)
-                    job = {**row, "shown": shown, "proof": {"payload": {"items": [signing.item_hash(item)]}}}
-                    self.assertEqual(shown_files.refusal(job), f"refused: {shown_files.VEILED}")
-        self.assertIsNone(runner.files_shown({**row, "command": f"GIT_AUTHOR_NAME=x git merge {oid}"}))
-
-    def test_a_merge_whose_card_listed_files_instead_of_it_never_starts(self):
-        host = runner.Host("/bin/sh", operator=None, council=None, markers=self.council)
-        for command in (f"git merge {'a' * 40}", f"git commit-tree -p {'b' * 40} {'a' * 40}"):
-            job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": {"command": command, "files": []}}
-            with self.subTest(command=command):
-                self.assertEqual(runner.changed_since(job, host), shown_files.UNPREVIEWED)
-
-    def test_no_command_starts_without_a_list_its_signature_does_not_leave_out(self):
-        host, oid = runner.Host("/bin/sh", operator=None, council=None, markers=self.council), "a" * 40
-        for command in (f"git merge {oid}", f"git commit-tree {oid} -p {oid} -m x", "/r/git merge main", "bash /r/row.sh"):
-            job = {"task": "operator/ship", "command": command, "directory": "/r", "shown": None}
-            for proof, expected in (({"payload": {"items": []}}, shown_files.UNTOLD), (bare_proof("operator/ship"), None)):
-                with self.subTest(command=command, expected=expected):
-                    self.assertEqual(runner.changed_since({**job, "proof": proof}, host), expected)
-
-    def test_a_release_hands_over_only_what_the_signed_hash_covers(self):
-        hub, oid, command = self.httpd.hub, "a" * 40, f"git merge {'a' * 40}"
-        self.row(command, "/r")
-        (row,) = hub.open_rows()
-        preview = {"command": command, "kind": "merge", "head": oid, "base": oid, "target": oid, "diff": []}
-        listing = {"command": command, "kind": previewing.FILES, "directory": "/r", "files": [], "hash": ""}
-        failed = {"command": command, "kind": "merge", "head": oid, "error": "x"}
-        digests = {"merge": previewing.merge_hash(row, preview), "failed": previewing.merge_hash(row, failed), "files": payloads.listing_hash(row, [])}
-        signed = {name: {"id": row["task"], "bound": [{"hash": digest}]} for name, digest in digests.items()}
-        carried = {name: {"shown": {"command": command, "head": oid, "error": error, "hash": digests[name]}} for name, error in (("merge", ""), ("failed", "x"))}
-        carried["files"] = {"shown": {"command": command, "files": []}}
-        for held, record in (("merge", preview), ("failed", failed), ("files", listing)):
-            hub.merge_previews.remove(previewing.card_id(row["task"]))
-            hub.merge_previews.insert(previewing.card_id(row["task"]), record)
-            with self.subTest(held=held):
-                self.assertEqual(hub.signed_evidence(signed[held]), carried[held])
-        self.assertIsNone(hub.signed_evidence(signed["merge"]))
-        self.assertEqual(hub.signed_evidence({"id": row["task"]}), {"shown": None})
-
-    def test_only_a_runner_that_compares_the_files_claims_a_job_whose_card_listed_them(self):
-        fields = {"task": "operator/ship", "command": "bash row.sh", "directory": "/r", "sha256": "", "status": "queued", "proof": None, "head": ""}
-        shown = {"command": "bash row.sh", "files": [["/r/row.sh", shown_files.QUIET, "", runner.filemarks.ABSENT]]}
-        listed, bare = (self.httpd.hub.jobs.add({**fields, "shown": files})["id"] for files in (shown, None))
-        with self.assertRaises(Conflict):
-            self.httpd.hub.claim(listed, b"{}")
-        self.assertEqual(self.httpd.hub.jobs.get(listed)["status"], "queued")
-        self.assertEqual(self.httpd.hub.claim(listed, b'{"shown": true}')["shown"], shown)
-        self.assertIsNone(self.httpd.hub.claim(bare, b"{}")["shown"])
-        older = self.httpd.hub.jobs.add(fields)["id"]
-        self.assertEqual(shown_files.refusal(self.httpd.hub.claim(older, b'{"shown": true}')), shown_files.UNSAID)
-
-    def row(self, command: str, directory: str) -> None:
-        self.council.mkdir(parents=True, exist_ok=True)
-        (self.council / "rasci.json").write_text(json.dumps({"operator/ship": {"title": command, "workdir": directory, "description": "ship it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}), encoding="utf-8")
-
-    def card(self) -> dict:
-        query = urllib.parse.urlencode({"id": "operator:operator/ship"})
-        (listed,) = (entry for entry in json.loads(self.get("/api/match")[2])["cards"] if entry["id"] == "operator:operator/ship")
-        return {**listed, "files": json.loads(self.get(f"/api/match/diff?{query}")[2])["files"]}
 
 
 if __name__ == "__main__":

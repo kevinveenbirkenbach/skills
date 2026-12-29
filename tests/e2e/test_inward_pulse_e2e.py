@@ -124,7 +124,7 @@ class TestInwardPulseQueueAndHome(BoxProbe, HubCase):
     def setUp(self):
         super().setUp()
         self.script = queue_kit.install(self, time.time())
-        (self.script.parent / "rows.json").write_text(json.dumps(mini.rows(False)), encoding="utf-8")
+        (self.script.parent / "rows.json").write_text(json.dumps(mini.rows(False, mini.GONE)), encoding="utf-8")
         self.httpd.hub.queue_order.stale()
 
     def test_chromium_a_working_queue_card_and_its_neighbours_keep_their_boxes_over_a_beat(self):

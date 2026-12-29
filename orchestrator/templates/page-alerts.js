@@ -110,16 +110,24 @@
   }
 
   /**
-   * @param {string} by how the withdraw was proven, the review's withdrawn_by.
+   * @param {string} by how the withdraw of a review was proven or which agent took its decision back, withdrawn_by.
    * @param {string} reason its withdrawn_reason.
-   * @returns {string} the line the toast and the Stream show for a withdrawn review.
+   * @returns {string} the line the toast and the Stream show for a withdrawn review or decision.
    */
   function withdrawnWords(by, reason) {
     return `withdrawn by ${by}: ${reason}`;
   }
 
   /**
-   * @param {Object[]} rows the reviews the state lists as withdrawn lately: each one not listed before shows
+   * @param {Object} entry a decision its agent took back
+   * @returns {Array} who took it back, why and when, and its text
+   */
+  function takenBack(entry) {
+    return [h("p", {class: "text reason"}, revealed(withdrawnWords(entry.ref.withdrawn_by, entry.ref.withdrawn_reason)), " · ", when(entry.ref.withdrawn_ts)), entry.text ? h("p", {class: "text"}, mentionNodes(entry.text, "")) : null];
+  }
+
+  /**
+   * @param {Object[]} rows the reviews and decisions the state lists as withdrawn lately: each one not listed before shows
    * withdrawnWords() once; the page's first state only marks the ones it lists as seen, so a reload repeats none.
    */
   function toastWithdrawn(rows) {

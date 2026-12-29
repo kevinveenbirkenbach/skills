@@ -25,6 +25,7 @@ SCRATCH = (".local", "state", "kvb-orchestrator-approvals", "scratch")
 NOT_PERMITTED = (errno.EACCES, errno.EPERM, errno.EROFS)
 VERSION = 1
 LIFETIME = 900
+EXPIRED = "the signature has expired"
 REVIEW_LIFETIME = 7200
 RULE_LIFETIME = 366 * 86400
 NEVER_FROM = 253370764800
@@ -183,16 +184,20 @@ def scratch_root() -> str | None:
         The folder for temporary files other programs read back, beside the
         trust stores, where no agent's sandbox can write; None, tempfile's own
         default, for a process that may not write there either.
+
+    Raises:
+        OSError naming the folder when it cannot be made for another reason.
     """
     try:
         root = Path(pwd.getpwuid(os.getuid()).pw_dir, *SCRATCH)
-        root.mkdir(mode=0o700, parents=True, exist_ok=True)
     except KeyError:
         return None
+    try:
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
     except OSError as error:
         if error.errno in NOT_PERMITTED:
             return None
-        raise
+        raise OSError(error.errno, error.strerror, str(root)) from error
     return str(root) if os.access(root, os.W_OK | os.X_OK) else None
 
 
@@ -471,10 +476,23 @@ def choice_text(decision_id: str, question: str, label: str) -> str:
     return f"Choice for decision {decision_id} ({shown}): {label}"
 
 
+def pictures_shown(pictures: list[dict]) -> dict:
+    """Args:
+        pictures: what a decision's card keeps of its pictures (483), each
+            with n, option, text and sha256.
+
+    Returns:
+        What documents_digest() takes of them beside the documents: per
+        picture the option it stands at, its text and its sha256.
+    """
+    return {f"picture:{one['n']}": {key: one[key] for key in ("option", "text", "sha256")} for one in pictures}
+
+
 def documents_digest(documents: dict) -> str:
     """Args:
         documents: a decision's documents as the hub stores them, path to
-            {old, new} (210), {} for none.
+            {old, new} (210), and pictures_shown() of its pictures, {} for
+            none.
 
     Returns:
         The sha256 hex of their canonical JSON, "" for none.
@@ -535,6 +553,10 @@ def wip_item(wip: dict) -> dict:
 
 def never_item(never: list[str]) -> dict:
     return {"kind": "never-diff", "never": never}
+
+
+def pages_item(pages: dict) -> dict:
+    return {"kind": "card-pages", "pages": pages}
 
 
 def limits_item(limits: dict) -> dict:
@@ -1554,7 +1576,7 @@ def expiry(value: object, now: float, cap: int) -> int:
     if isinstance(value, bool) or not isinstance(value, int):
         raise Refused("the expiry is no whole number of epoch seconds")
     if value <= now:
-        raise Refused("the signature has expired")
+        raise Refused(EXPIRED)
     if value > now + cap:
         raise Refused("the expiry lies too far ahead")
     return value

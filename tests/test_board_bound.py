@@ -11,7 +11,7 @@ from collections.abc import Callable
 from typing import NamedTuple
 
 import mcp_proxy
-from board_case import CHAIR, BoardCase
+from _board_case import CHAIR, BoardCase
 from cloud_support import listed, write_list
 from hub_support import ASK, Key, signing, verifier
 from kvb_orchestrator import wiplimit

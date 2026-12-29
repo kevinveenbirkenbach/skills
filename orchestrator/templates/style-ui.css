@@ -132,7 +132,7 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 .mic-chip-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .mic-chip-drop { display: inline-grid; flex: none; place-items: center; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); cursor: pointer; }
 .mic-chip-drop:hover { background: var(--hover); color: var(--text); }
-.mic-chip-drop:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+.mic-chip-drop:focus-visible { outline: var(--edge) solid var(--accent); outline-offset: calc(-1 * var(--edge)); box-shadow: none; }
 @media (max-width: 640px) { .mic-chip-drop { width: 32px; height: 32px; } }
 .agent-foot { gap: 4px; }
 .agent-foot > .to-one { flex: none; padding: 0; border: 0; background: none; }

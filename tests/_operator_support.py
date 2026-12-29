@@ -20,6 +20,7 @@ IDENTITY = {
     "GIT_COMMITTER_EMAIL": "test@example.org",
     "GIT_CONFIG_NOSYSTEM": "1",
 }
+RUN_SECONDS = 60
 LONG_CALLS = {outcome: {"channel": "call", "content": "full"} for outcome in ("success", "failure", "cancel")}
 
 
@@ -53,7 +54,7 @@ class OperatorCase(unittest.TestCase):
     def _run(self, *args: str, script: Path = OPERATOR) -> subprocess.CompletedProcess:
         return subprocess.run(
             [sys.executable, str(script), *args],
-            capture_output=True, text=True, env=self.env, cwd=self.tmp.name, check=False,
+            capture_output=True, text=True, env=self.env, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
 
     def _out(self, *args: str) -> list[str]:
@@ -96,7 +97,7 @@ class OperatorCase(unittest.TestCase):
         return subprocess.run(
             [sys.executable, str(OPERATOR), "run"],
             input=answers, capture_output=True, text=True, env={**self.env, "SHELL": "/bin/sh"},
-            cwd=self.tmp.name, check=False,
+            cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
 
     def _open(self) -> list[str]:
@@ -112,7 +113,7 @@ class OperatorCase(unittest.TestCase):
         env = {key: value for key, value in self.env.items() if key != "CLAUDE_CODE_SESSION_ID"}
         return subprocess.run(
             [sys.executable, str(OPERATOR), *args], capture_output=True, text=True,
-            env={**env, "CLAUDE_CODE_SESSION_ID": sid} if sid else env, cwd=self.tmp.name, check=False,
+            env={**env, "CLAUDE_CODE_SESSION_ID": sid} if sid else env, cwd=self.tmp.name, check=False, timeout=RUN_SECONDS,
         )
 
     def _messages(self) -> list[tuple]:

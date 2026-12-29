@@ -25,6 +25,7 @@ from .accounts_io import Transfer
 from .admitting import ADMISSION_ROUTE, ADMISSIONS_ROUTE
 from .agentstarting import START_ACTIONS
 from .boardlimits import BOARD_ACTIONS, BOARD_ROUTE
+from .cardpages import CARD_KINDS
 from .cloudagents import CLOUD_ROUTE
 from .cloudordering import ORDER_ACTIONS, ORDERS_ROUTE
 from .connections import (
@@ -84,6 +85,9 @@ TTS_ROUTE = "/api/tts"
 WAV_TYPE = "audio/wav"
 STT_ROUTE = "/api/stt"
 ROUTE = re.compile(r"/reviews/([0-9a-f]{16})/(page|files|approve|reject)")
+CARD_ROUTE = re.compile(rf"/api/cards/({'|'.join(CARD_KINDS)})/([0-9a-f]{{16}})")
+PICTURE_ROUTE = re.compile(r"/api/pictures/([0-9a-f]{16})/([1-9][0-9]?)")
+PAGE_GONE = "The page of this card left the store. Its question, answer and signature stay."
 ITEM = re.compile(r"/api/(asks|decisions)/([0-9a-f]{16})(?:/(allow|deny))?")
 ENTRY = re.compile(r"/api/stream/([0-9]{1,12})")
 BOARD = re.compile(r"/api/board/([a-z-]{1,32})")
@@ -137,6 +141,7 @@ OPENPROJECT_ROUTE = "/api/openproject"
 GITHUB_HISTORY_ROUTE = "/api/github/history"
 GITHUB_ACTIONS_ROUTE = "/api/github/actions"
 PR_WANTED_ROUTE = "/api/github/wanted"
+HEADS_WANTED_ROUTE = "/api/github/heads"
 SOURCES_ROUTE = "/api/sources"
 SOURCE_ACTIONS_ROUTE = "/api/sources/actions"
 SOURCE_WANT_ROUTE = "/api/sources/want"
@@ -178,7 +183,7 @@ MARKS_ROUTE = "/api/match/marks"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
 QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE, ASK_RAN)
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
-CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
+CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
 VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
@@ -365,6 +370,8 @@ class Handler(Exchange):
         hub = self.server.hub
         route = ROUTE.fullmatch(path)
         item = ITEM.fullmatch(path)
+        card = CARD_ROUTE.fullmatch(path)
+        shown = PICTURE_ROUTE.fullmatch(path)
         entry = ENTRY.fullmatch(path)
         proof = PROOF_ROUTE.fullmatch(path)
         vendored = VENDOR_ROUTE.fullmatch(path)
@@ -518,9 +525,9 @@ class Handler(Exchange):
             self.answer(hub.containers_view, HTTPStatus.OK)
         elif path == MEMORY_ROUTE:
             self.answer(memory_view, HTTPStatus.OK)
-        elif path in ("/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
+        elif path in ("/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
             if self.client():
-                self.answer({"/api/runner/jobs": hub.runner_jobs, runnerdoor.PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
+                self.answer({"/api/runner/jobs": hub.runner_jobs, runnerdoor.PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, HEADS_WANTED_ROUTE: hub.heads_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
             else:
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
         elif entry:
@@ -529,6 +536,10 @@ class Handler(Exchange):
             self.answer(lambda: (hub.ask_wait if item.group(1) == "asks" else hub.question_wait)(item.group(2), self.query()), HTTPStatus.OK)
         elif route and route.group(2) in STORED:
             self.stored(route.group(1), route.group(2))
+        elif shown:
+            self.attempt(lambda: hub.picture(shown.group(1), int(shown.group(2))), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP}))
+        elif card:
+            self.answer(lambda: hub.opened_card(card.group(1), card.group(2)), HTTPStatus.OK)
         elif route or item or path in ("/mcp", sso.LOGOUT_ROUTE) or path in POSTS or path in ACTION_POSTS or BOARD.fullmatch(path) or self.posted(path):
             self.not_allowed()
         else:
@@ -823,8 +834,11 @@ class Handler(Exchange):
         suffix, content_type, csp = STORED[name]
         reviews = self.server.hub.reviews
         path = reviews.stored(review_id, suffix)
-        if reviews.get(review_id) is None or not path.is_file():
+        if reviews.get(review_id) is None:
             self.send_text(HTTPStatus.NOT_FOUND, "not found")
+            return
+        if not path.is_file():
+            self.send_text(HTTPStatus.GONE, PAGE_GONE)
             return
         self.attempt(path.read_bytes, lambda data: self.send(HTTPStatus.OK, content_type, data, {"Content-Security-Policy": csp}))
 

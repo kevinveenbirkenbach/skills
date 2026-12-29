@@ -9,7 +9,9 @@
     --port: the hub's port on 127.0.0.1; with it each run also fetches the
         diffs of the pull requests the hub's open Match cards name
         (github_diffs.sync(), requirement 135) into diffs.json beside
-        github.json.
+        github.json, and asks whether a check of a card's pull request or
+        branch still runs (github_checks.sync(), requirement 387) into
+        checks.json.
     --council, --cloudstat: the council root and cloudstat.py of the
         installed kvb-org-parallel; with both each run also writes the list
         of the cloud agents (cloud_agents.sync(), requirement 423) into
@@ -73,6 +75,7 @@ import checkruns
 import cloud_agents
 import cloudparts
 import github_belts
+import github_checks
 import github_ci
 import github_diffs
 import github_owners
@@ -1062,6 +1065,7 @@ def main() -> int:
     github_belts.sync(github_belts.Sampler(out=args.out, repos=sample(args.out, args.sources, gh_graphql, time.time())["repos"], run=gh_graphql, now=time.time(), read=read_json, write=replace))
     if args.port is not None:
         pr_diffs(args.out, args.port)
+        card_checks(args.out, args.port)
     if args.council is not None and args.cloudstat is not None:
         paths = (args.out, args.council, args.cloudstat)
         cloud_agents.sync(paths, time.time(), read_json, cloudparts.packed(read_json, replace))
@@ -1085,7 +1089,27 @@ def pr_diffs(out: Path, port: int) -> None:
     except (OSError, ValueError, TypeError) as error:
         print(f"github: no pull request diffs: {error}", file=sys.stderr)
         return
-    github_diffs.sync(out, raw, gh_rest, time.time(), read_json, lambda path, data: replace(path, json.dumps(data, sort_keys=True, separators=(",", ":"))))
+    github_diffs.sync(out, raw, gh_rest, time.time(), read_json, stored_whole)
+
+
+def stored_whole(path: Path, data: dict) -> None:
+    replace(path, json.dumps(data, sort_keys=True, separators=(",", ":")))
+
+
+def card_checks(out: Path, port: int) -> None:
+    """Args:
+        out: the directory github_checks.OUTPUT goes to, which holds the
+            pull request heads pr_diffs() read.
+        port: the hub's port on 127.0.0.1; while the hub cannot list its
+            branches the file stays as it is.
+    """
+    try:
+        raw = github_checks.wanted(port)
+    except (OSError, ValueError, TypeError) as error:
+        print(f"github: no check runs of the cards: {error}", file=sys.stderr)
+        return
+    heads = [*github_checks.pull_heads(github_diffs.stored(out, read_json)["heads"]), *(head for head in map(github_checks.branch, raw) if head is not None)]
+    github_checks.sync(out, heads, gh_rest, time.time(), github_checks.Files(read_json, stored_whole))
 
 
 if __name__ == "__main__":

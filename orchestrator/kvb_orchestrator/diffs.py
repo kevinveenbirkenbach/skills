@@ -460,9 +460,10 @@ def bound_part(review: dict, part: str, value: dict) -> dict:
 def bound_documents(decision: dict, documents: dict) -> dict:
     """Returns:
         documents, a decision's stored documents (210), while
-        signing.documents_digest() of them is the documents_sha256 its
-        record holds and its choice item signs; Missing otherwise.
+        signing.documents_digest() of them and its pictures (483) is the
+        documents_sha256 its record holds and its choice item signs; Missing
+        otherwise.
     """
-    if signing.documents_digest(documents) != decision.get("documents_sha256", ""):
+    if signing.documents_digest({**documents, **signing.pictures_shown(decision.get("pictures", []))}) != decision.get("documents_sha256", ""):
         raise Missing(decision["id"])
     return documents

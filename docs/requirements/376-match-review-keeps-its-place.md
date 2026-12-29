@@ -83,34 +83,51 @@ flowchart TD
 
 ### Scroll
 
-- [ ] Scrolling by wheel through a 46-file card from top to bottom never
+- [x] Scrolling by wheel through a 46-file card from top to bottom never
       decreases `scrollTop` between two consecutive scroll events; an E2E
       probe records every value.
-- [ ] While scrolling by hand, `drawMatch` is not called; a counter in the
+      (`tests/e2e/test_match_keeps_place_e2e.py`, `decreases` 0)
+- [x] While scrolling by hand, `drawMatch` is not called; a counter in the
       E2E probe stays at its value from before the scroll.
-- [ ] The dot of the file whose head passed the line under the dot row is
+      (`tests/e2e/test_match_keeps_place_e2e.py`: no swap of the front card
+      and the same node before and after)
+- [x] The dot of the file whose head passed the line under the dot row is
       the current dot, and the header shows its `n/N path`, within one
       frame after the scroll stops.
-- [ ] A dot click, D, F, an arrow key and Tab still scroll the chosen file's
+      (`tests/e2e/test_match_keeps_place_e2e.py`, halfway and at the end, one
+      frame after the last scroll)
+- [x] A dot click, D, F, an arrow key and Tab still scroll the chosen file's
       head under the dot row.
-- [ ] After 20 redraws of an open detail view, exactly one `scroll`
+      (`tests/e2e/test_match_keeps_place_e2e.py`: dot, S, D, an arrow, A and
+      PageDown. Since 321 A flags in place of F and PageDown skips; Tab acts
+      on the summary page only, 246)
+- [x] After 20 redraws of an open detail view, exactly one `scroll`
       listener is bound to the stream (E2E probe via a wrapped
       `addEventListener`).
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
 
 ### Marks
 
-- [ ] A Fine, a Flag and a went-over mark set on a file reach the hub
+- [x] A Fine, a Flag and a went-over mark set on a file reach the hub
       without sign-on; the hub's marks endpoint returns them keyed by card
       and hunk hash.
-- [ ] After a reload, the same card shows the same verdict and went-over
+      (`tests/test_hub_hunk_marks.py`,
+      `test_marks_round_trip_without_sign_on_keyed_by_card_and_hunk_hash`)
+- [x] After a reload, the same card shows the same verdict and went-over
       mark on every file whose hunks are unchanged.
-- [ ] A second browser context on the same hub shows the same marks.
-- [ ] Switching the front card away and back, and closing and reopening
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
+- [x] A second browser context on the same hub shows the same marks.
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
+- [x] Switching the front card away and back, and closing and reopening
       the detail view, keeps every mark.
-- [ ] A card re-issued with one changed hunk shows that file as partly new
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
+- [x] A card re-issued with one changed hunk shows that file as partly new
       and keeps every other file's mark.
-- [ ] Tab on the summary page confirms every went-over file as fine; after
+      (`tests/e2e/test_match_keeps_place_e2e.py` and
+      `tests/test_hub_hunk_marks.py`)
+- [x] Tab on the summary page confirms every went-over file as fine; after
       moving to a file page and back, the summary shows them confirmed.
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
 
 ### A card sent again
 
@@ -125,17 +142,22 @@ flowchart TD
       the open detail view stays on its page with every verdict, and Accept
       must be made ready anew; on another parent the view closes
       (`tests/test_hub_match_feed_js.py`).
-- [ ] The same in the browser while the summary is open; Chromium and
+- [x] The same in the browser while the summary is open; Chromium and
       Firefox (`tests/e2e/test_match_keeps_place_e2e.py`).
+      (`test_chromium_a_card_sent_again_while_its_summary_is_open_keeps_every_mark_and_the_page`
+      and its Firefox twin)
 
 ### D on a CLI-only card
 
-- [ ] In the detail view of a card with `blocked_kind` `terminal`, D marks
+- [x] In the detail view of a card with `blocked_kind` `terminal`, D marks
       the went-over files fine and shows the next card.
-- [ ] The CLI-only card is then last in the deck and still carries its
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
+- [x] The CLI-only card is then last in the deck and still carries its
       `run in terminal` hint.
-- [ ] No accept request reaches the hub for it; the hub's job list is
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
+- [x] No accept request reaches the hub for it; the hub's job list is
       unchanged.
+      (`tests/e2e/test_match_keeps_place_e2e.py`)
 
 ### Tests
 

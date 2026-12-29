@@ -139,7 +139,7 @@ class TestHubConsole(HubCase):
         self.assertEqual(console, output[-skill_scripts.OUTPUT_LIMIT :])
         self.assertEqual(console, snapshot["jobs"][-1]["output"])
 
-    def test_only_a_done_or_failed_command_job_reports_the_command_and_directory_it_ran(self):
+    def test_only_an_ended_command_job_reports_the_command_and_directory_it_ran(self):
         self.register("queued")
         fields = {"task": "operator/greet", "command": COMMAND, "directory": str(self.outside), "sha256": DIGEST, "status": "running", "proof": None}
         jobs = [
@@ -150,11 +150,11 @@ class TestHubConsole(HubCase):
             {"output": "token-42\n", "code": 0, "refused": False, "checked": True}, {"output": "", "code": 0, "refused": False, "checked": False},
             {"output": "", "code": 0, "refused": False}, {"output": "token-42\n", "code": 3, "refused": False},
             {"output": "", "code": -9, "refused": False}, {"output": "", "code": 130, "refused": False},
-            {"output": "token-42\n", "code": None, "refused": True}, {"output": "", "code": 1, "refused": False},
+            {"output": "refused: the merge moved\ntoken-42\n", "code": None, "refused": True}, {"output": "", "code": 1, "refused": False},
         )
         answers = [self.runner(f"/api/runner/{job['id']}/report", report) for job, report in zip(jobs, reports)]
         self.assertEqual([(status, body["status"], len(body["runs"])) for status, body in answers], [
-            (200, "done", 1), (200, "done", 1), (200, "done", 1), (200, "failed", 1), (200, "failed", 1), (200, "failed", 1), (200, "refused", 0), (200, "failed", 0),
+            (200, "done", 1), (200, "done", 1), (200, "done", 1), (200, "failed", 1), (200, "failed", 1), (200, "failed", 1), (200, "refused", 1), (200, "failed", 0),
         ])
         shown = ["greet", f"--command={COMMAND}", f"--dir={self.outside}"]
         where = [f"--where=the console of hub job {job['id']} under the row in Waits on Operator" for job in jobs[3:6]]
@@ -165,6 +165,7 @@ class TestHubConsole(HubCase):
             (skill_scripts.OPERATOR_SCRIPT, ["failed", *shown, "--why", "exit 3", where[0]]),
             (skill_scripts.OPERATOR_SCRIPT, ["failed", *shown, "--why", "killed by signal 9", where[1]]),
             (skill_scripts.OPERATOR_SCRIPT, ["failed", *shown, "--why", "exit 130", where[2]]),
+            (skill_scripts.OPERATOR_SCRIPT, ["refused", *shown, "--why=the merge moved"]),
         ])
         self.assertNotIn("token-42", json.dumps(self.scripts.calls))
 

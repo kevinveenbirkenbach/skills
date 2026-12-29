@@ -28,7 +28,7 @@
   const DROP_KINDS = ["expired", "failed"];
   const droppable = (card) => DROP_KINDS.includes(card.blocked_kind);
   const dropWords = (card) => `Drop (${droppable(card) ? card.blocked_kind : "expired"})`;
-  const verdictOf = (card, verdict) => (verdict === "drop" ? [dropWords(card), ...MATCH_VERDICTS.drop.slice(1)] : MATCH_VERDICTS[verdict]);
+  const verdictOf = (card, verdict) => (verdict === "drop" ? [dropWords(card), ...MATCH_VERDICTS.drop.slice(1)] : verdict === "reject" && card.declinable ? ["Decline (expired)", ...MATCH_VERDICTS.reject.slice(1)] : MATCH_VERDICTS[verdict]);
   const SHUFFLE_GLIDE_MS = 1000;
   const SHUFFLE_REST_MS = 2000;
   const DECK_STEP_MS = SHUFFLE_REST_MS + SHUFFLE_GLIDE_MS;
@@ -405,11 +405,12 @@
   /**
    * @param {string[]} rotation the shown deck in order: card ids and RELEASE.
    * @param {Map<string, object>} byOpen the shown undecided cards by id.
-   * @returns {boolean} whether the deck idles: two or more unparked cards, no release card, none that needs action.
+   * @returns {boolean} whether the deck idles: two or more unparked cards, no release card, none that needs action and
+   * none whose approval expired (declinable, 420), which keeps its place until the operator declines it.
    */
   function idleDeck(rotation, byOpen) {
     const moving = rotation.filter((id) => !matchView.parked.has(id));
-    return moving.length > 1 && moving.every((id) => id !== RELEASE && !needsAction(byOpen.get(id)));
+    return moving.length > 1 && moving.every((id) => id !== RELEASE && !needsAction(byOpen.get(id)) && !byOpen.get(id).declinable);
   }
 
   /**
@@ -553,6 +554,7 @@
       toast("Nothing to undo", ["Every step back to the last release is undone."], false);
       return;
     }
+    matchView.undone = step;
     matchView.order = step.order;
     if (step.decision) {
       matchView.decisions.set(step.id, step.decision);
@@ -688,9 +690,10 @@
 
   /**
    * @param {object} card a Match card.
-   * @returns {object} LineKinds.gated() of its Accept: disabled while a blocker mark holds, reading "Accept (N blockers)".
+   * @returns {object} LineKinds.gated() of its Accept: disabled while a blocker mark holds, reading "Accept (N blockers)",
+   * and for a commit question no page can show (card.undrawn), whose lines a toast then says.
    */
-  const acceptGate = (card) => LineKinds.gated("Accept", marksOf(card), (mark) => lineWhere(mark.path, mark.line));
+  const acceptGate = (card) => card.undrawn ? {disabled: true, label: "Accept", hint: `Accept: not possible here. ${card.undrawn}`, lines: [card.undrawn]} : LineKinds.gated("Accept", marksOf(card), (mark) => lineWhere(mark.path, mark.line));
 
   /**
    * @param {object} card the Match card.
@@ -1118,17 +1121,21 @@
 
   /**
    * @param {string} name the card's agent, "-" for none.
+   * @param {boolean} working whether the card's own work runs (387).
    * @returns {HTMLElement} the head's agent (294): its stamp (stampFace(), 312), the avatar in its three rings (310)
    * with its rank badge over its bottom right, 32 px inside the head bar (393), and its name on one line; for an agent
-   * a button that opens it, so the face is ringedFace() and holds no button of its own.
+   * a button that opens it, so the face is ringedFace() and holds no button of its own; the avatar pulses while working.
    */
-  function matchAgent(name) {
+  function matchAgent(name, working) {
     const avatar = stampFace(name, ringedFace);
+    if (working) {
+      workingFace(avatar);
+    }
     if (!isAgent(name)) {
       return h("span", {class: "agent-link match-agent"}, avatar, h("span", {class: "match-name"}, dash(name)));
     }
     const shown = people()[name] ? nameOf(name) : name;
-    const open = revealed(`Open ${shown}${HumanAgents.scopeNote(people()[agentKey(name)])}`);
+    const open = revealed(`Open ${shown}${HumanAgents.scopeNote(people()[agentKey(name)])}${working ? " · this card's work runs" : ""}`);
     return h("button", {type: "button", class: "linkish agent-link match-agent", "aria-label": open, "data-tip": open, on: {click: openFrom(name)}}, avatar, h("span", {class: "match-name"}, revealed(shown)));
   }
 
@@ -1197,7 +1204,7 @@
     const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
     const risk = MatchRisk.riskOf(card);
     const bar = h("div", {class: "match-bar"},
-      h("div", {class: "match-who"}, matchAgent(card.agent || "-"), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
+      h("div", {class: "match-who"}, matchAgent(card.agent || "-", card.running === true), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
       h("div", {class: "states"}, typeof bulkBox === "function" ? bulkBox(card) : null, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
@@ -1209,7 +1216,7 @@
 
   function matchPayload(card) {
     if (card.kind === "decision") {
-      return h("section", {class: "match-payload"}, card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}, revealed(card.reason)) : null, Answers.pair(card) ? null : matchOptions(card), decisionDocuments(card));
+      return h("section", {class: "match-payload"}, card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}, revealed(card.reason)) : null, Answers.pair(card) ? null : matchOptions(card), card.pictures ? loosePictures(card, false) : null, decisionDocuments(card));
     }
     if (card.kind === "rule") {
       return h("section", {class: "match-payload"}, ruleRequestBody({...card, detail: card.reason}));
@@ -1440,7 +1447,7 @@
    * @returns {boolean} whether the card can not act here; the toast then names its reason under the verdict.
    */
   function refusedHere(card, verdict) {
-    const refused = Boolean(card.blocked) && !(verdict === "Reject" && (lapsedCard(card) || droppable(card))) && !(verdict === "Accept" && acceptsRunning(card));
+    const refused = Boolean(card.blocked) && !(verdict === "Reject" && (lapsedCard(card) || card.declinable || droppable(card))) && !(verdict === "Accept" && acceptsRunning(card));
     if (refused) {
       toast(`${verdict}: not possible now`, [card.blocked], false, handOwners(`${verdict}: not possible now`, [[card.agent || "", card.blocked]]));
     }
@@ -1524,7 +1531,7 @@
     }
     const gate = acceptGate(card);
     if (gate.disabled) {
-      toast(`${gate.label}: not possible now`, LineKinds.blockers(marksOf(card)).map(markLine), false);
+      toast(`${gate.label}: not possible now`, gate.lines || LineKinds.blockers(marksOf(card)).map(markLine), false);
       return;
     }
     if (card.stale) {
@@ -1572,17 +1579,18 @@
       dropCard(card);
       return;
     }
-    if (pickOnly(card) && !lapsedCard(card)) {
+    if (pickOnly(card) && !lapsedCard(card) && !card.declinable) {
       toast("Reject: not possible", ["A choice is answered with one of its options."], false);
       return;
     }
     const kept = decisionOf(card);
-    const pair = card.kind === "decision" && !lapsedCard(card) ? Answers.pair(card) : null;
+    const pair = card.kind === "decision" && !lapsedCard(card) && !card.declinable ? Answers.pair(card) : null;
+    const turnDown = card.declinable ? "Decline" : "Reject";
     rejectSheet(card, {
-      title: "Reject", subject: [(MATCH_KINDS[card.kind] || [card.kind])[0], card.title], word: "Reject", label: "Feedback", limit: FEEDBACK_LIMIT, field: "", confirm: "", server: state.reasons,
+      title: turnDown, subject: [(MATCH_KINDS[card.kind] || [card.kind])[0], card.title], word: turnDown, label: "Feedback", limit: FEEDBACK_LIMIT, field: "", confirm: "", server: state.reasons,
       prefill: (kept && kept.verdict === "reject" ? kept.feedback : written).slice(0, FEEDBACK_LIMIT),
       note: `${card.agent || "The agent"} gets this text by radio call at the release; nothing is sent before.`,
-      bare: "The card is rejected without a comment at the release.",
+      bare: card.declinable ? "The release still calls the agent: its approval expired, without feedback." : "The card is rejected without a comment at the release.",
       reject: (comment, mode) => {
         const text = comment === null ? "" : comment;
         decide(card, "reject", text, pair ? Answers.declined(pair.no, text, OTHER_LIMIT) : "", mode === "note");
@@ -1995,11 +2003,15 @@
    * @param {boolean} repeat whether the keydown repeats a held key.
    * @returns {boolean} whether the summary page took the move (246): Space accepts on a fresh press only, A rejects, Q
    * and PageDown skip to the next card, D (held too) stops there and leaves the card undecided, Tab and Shift+Tab go to
-   * summaryStep(); on a file page every key stays with focusMoveKey().
+   * summaryStep(); on a file page every key stays with focusMoveKey(). A sudo card takes both accept keys as the hold
+   * of sudoKey().
    */
   function summaryKey(move, card, repeat) {
     if (!onSummary(card) || !["accept", "reject", "later", "fine", "release", "unrelease"].includes(move)) {
       return false;
+    }
+    if ((move === "accept" || (move === "release" && matchView.focus.released)) && sudoKey(repeat)) {
+      return true;
     }
     if (move === "release" || move === "unrelease") {
       return summaryStep(move, card, repeat);
@@ -2102,7 +2114,11 @@
     const metrics = card.metrics || [];
     const score = metrics.length ? h("span", {class: "match-focus-score"}, metrics.map((metric) => h("span", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)}, h("span", {"aria-hidden": "true"}, metric.emoji), revealed(metric.value))))
       : card.score ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null;
-    return h("header", {class: "match-head match-focus-head"}, agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP}), modeChip(card),
+    const who = agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP});
+    if (card.running) {
+      workingFace(who);
+    }
+    return h("header", {class: "match-head match-focus-head"}, who, modeChip(card),
       card.branch ? placeChip("branch", "bi-git", "Branch", card.branch, card.branch) : null, score, card.github ? null : prChips(card), h("span", {class: "spacer"}), matchTools(null),
       iconBtn("bi-x-lg", "Back to the card", "btn small ghost match-focus-close", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Back to the whole card, every verdict kept")));
   }
@@ -2236,7 +2252,7 @@
   function focusDeck(card, alone) {
     const acts = summaryActs(card);
     const lines = focusSummary(card.files || [], judgedOf(card), marksOf(card)).lines.length;
-    const refused = Boolean(card.blocked) && !lapsedCard(card) && !droppable(card);
+    const refused = Boolean(card.blocked) && !lapsedCard(card) && !card.declinable && !droppable(card);
     const cancelHint = refused ? `Cancel: not possible now. ${card.blocked}` : lines ? `Cancel: reject the card, its feedback opens with ${fileComments(lines)} (swipe left)` : "Cancel: reject the card with feedback (swipe left)";
     const cancel = matchAct("match-reject", "bi-x-lg", "Cancel", revealed(cancelHint), refused, acts.reject, "match-reject");
     const skip = matchAct("match-later", "bi-arrow-up", "Skip", "Skip: on to the next card, this one to the back (swipe up)", alone, acts.later, "match-later");
@@ -2315,6 +2331,9 @@
       handScrolled();
       body.scrollBy({top: (move === "scrollUp" ? -1 : 1) * Math.round(body.clientHeight * MATCH_SCROLL_SHARE), behavior: calm.matches ? "auto" : "smooth"});
       return true;
+    }
+    if (move === "picture") {
+      return frontPicture(article);
     }
     const files = frontFiles(article);
     if (move === "headBefore" || move === "headAfter") {
@@ -2554,7 +2573,7 @@
       return {kind: "dismiss", target: kind, id: card.ref, scope: card.blocked_kind};
     }
     const entry = {kind, id: card.ref, verb: decision.verdict === "accept" ? "approve" : "reject", label: decision.verdict === "accept" ? decision.label || "" : "", sha256: kind === "operator" ? card.sha256 || "" : ""};
-    if (card.kind === "decision" && Answers.pair(card) && !lapsedCard(card)) {
+    if (card.kind === "decision" && Answers.pair(card) && !lapsedCard(card) && !(card.declinable && decision.verdict === "reject")) {
       return {...entry, verb: "approve", label: decision.label};
     }
     if (decision.verdict === "reject") {
@@ -2592,8 +2611,8 @@
    * @param {object} card a card on the release card.
    * @param {object} decision its decision.
    * @returns {string} why the release cannot carry the row now, "" when it can: the hub refused it last time, it was
-   * accepted and expired since, or it is blocked; a reject or drop of a lapsed card and an accept of a card whose job
-   * runs (acceptsRunning(), 295) still release, the hub keeping its own refusals.
+   * accepted and expired since, or it is blocked; a reject or drop of a lapsed or declinable card and an accept of a card
+   * whose job runs (acceptsRunning(), 295) still release, the hub keeping its own refusals.
    */
   function unreleasable(card, decision) {
     if (card.withdrawn) {
@@ -2607,7 +2626,7 @@
     if (lapsed && decision.verdict === "accept") {
       return `${expiredWords(card)}: can no longer be granted; reject or drop it`;
     }
-    return card.blocked && !(acceptsRunning(card) && decision.verdict === "accept") && !((lapsed || droppable(card)) && decision.verdict !== "accept") ? `not possible now: ${card.blocked}; drop it or send it back to the stack` : "";
+    return card.blocked && !(acceptsRunning(card) && decision.verdict === "accept") && !((lapsed || card.declinable || droppable(card)) && decision.verdict !== "accept") ? `not possible now: ${card.blocked}; drop it or send it back to the stack` : "";
   }
 
   /**
@@ -2626,7 +2645,7 @@
     const unopened = (card) => (Array.isArray(card.files) && card.files.length ? unopenedOf(matchOpenKey(card), card.files, card.whole, diffView.opened) : []);
     const why = (card) => {
       if (acceptGate(card).disabled) {
-        return "holds a blocker comment";
+        return card.undrawn ? card.undrawn : "holds a blocker comment";
       }
       if (card.kind === "commit" && !card.diff_sha256 && !Array.isArray(card.files)) {
         return "ships no diff to sign; its agent must send it again";
@@ -2825,7 +2844,8 @@
     const why = new Map(plan.skipped.map(([card, , reason]) => [card.id, [rowTitle(card), reason]]));
     plan.bad.forEach(([card, decision]) => why.set(card.id, [rowTitle(card), unreleasable(card, decision)]));
     plan.held.forEach(([card]) => why.set(card.id, [rowTitle(card), HELD_WHY]));
-    const reopen = new Set(plan.skipped.filter(([, , reason]) => reason.startsWith(UNOPENED_WHY)).map(([card]) => card.id));
+    const steps = {unopened: "open its files, then accept it again", pictures: "look at its pictures, then answer again"};
+    const reopen = new Map(plan.skipped.filter(([, , reason]) => reason.startsWith(UNOPENED_WHY)).map(([card]) => [card.id, steps.unopened]));
     const signing = [...plan.lone, ...plan.rest];
     const judge = async (pairs, found) => {
       for (const pair of pairs) {
@@ -2856,8 +2876,8 @@
       if (reason) {
         why.set(pair[0].id, [pair[0].title, reason]);
       }
-      if (found.refused === "unopened") {
-        reopen.add(pair[0].id);
+      if (steps[found.refused]) {
+        reopen.set(pair[0].id, steps[found.refused]);
       }
     }
     if (vanished.length) {
@@ -2865,10 +2885,10 @@
       toast(`Release: ${vanished.length} ${GONE_NOTICE}`, vanished.map(([card]) => rowTitle(card)), true);
       drawMatch(true);
     }
-    reopen.forEach((id) => {
+    reopen.forEach((step, id) => {
       matchView.decisions.delete(id);
       toFront(id);
-      why.set(id, [why.get(id)[0], `${why.get(id)[1]}; back on the deck: open its files, then accept it again`]);
+      why.set(id, [why.get(id)[0], `${why.get(id)[1]}; back on the deck: ${step}`]);
     });
     if (reopen.size) {
       drawMatch(true);
@@ -2895,7 +2915,7 @@
         notice({title, tone: "bad", hand: [title, ...owned.map(([, line]) => line)].join("\n"), owners: handOwners(title, owned), body: leftOutList(stuck, agents)});
       } else {
         const back = mine.length + reopen.size;
-        toast(`Release: ${[handed.size ? `↩ ${handed.size} to their agents` : "", back ? `${back} back on the deck for you` : ""].filter(Boolean).join(" · ")}`, [...mine, ...reopen].map((id) => `${why.get(id)[0]}: ${why.get(id)[1]}`), true);
+        toast(`Release: ${[handed.size ? `↩ ${handed.size} to their agents` : "", back ? `${back} back on the deck for you` : ""].filter(Boolean).join(" · ")}`, [...mine, ...reopen.keys()].map((id) => `${why.get(id)[0]}: ${why.get(id)[1]}`), true);
       }
       drawMatch(true);
     }
@@ -3065,7 +3085,7 @@
     const lapsed = lapsedCard(card);
     const options = card.kind === "decision" && !card.multi && Array.isArray(card.options) ? card.options.map((option) => menuEntry(`Pick: ${shownPick(option.label)}`, "bi-signpost-split", lapsed ? acceptBlock(card) : "", () => decide(card, "accept", "", option.label))) : [];
     const accept = card.kind === "decision" && Array.isArray(card.options) ? null : menuEntry("Accept", "bi-check-lg", acceptBlock(card), () => acceptCard(card));
-    const rejectWhy = card.blocked && !lapsed ? `not possible now: ${card.blocked}` : pickOnly(card) && !lapsed ? "a choice is answered with one of its options" : "";
+    const rejectWhy = card.blocked && !lapsed && !card.declinable ? `not possible now: ${card.blocked}` : pickOnly(card) && !lapsed && !card.declinable ? "a choice is answered with one of its options" : "";
     return h("details", {class: "menu match-verdict-menu"},
       h("summary", {class: "pill match-verdict match-verdict-size", "data-tone": tone, "aria-label": `${word}: change`, "data-full": `${what}\n\nClick to change this decision.`}, icon(mark), h("span", {class: "match-verdict-text"}, decision.label ? [`${word}: `, pickChips(decision.label)] : word), caret()),
       h("div", {class: "menu-box end", role: "group", "aria-label": "Change the decision"}, options, accept, droppable(card) ? menuEntry(dropWords(card), "bi-trash", "", () => dropCard(card)) : menuEntry("Reject …", "bi-x-lg", rejectWhy, () => rejectCard(card)), menuEntry("Back to the stack", "bi-stack", "", () => backToStack(card))));
@@ -3371,7 +3391,7 @@
     }
     deckSlot(rotation, byOpen);
     paintLiveLog();
-    const sig = JSON.stringify([matchView.slot, matchView.flipped, cards.map((card) => [card.id, card.hash, card.live_hash, (liveJob(card) || {}).status, card.stale, card.blocked_kind, card.born, card.gate, card.files ? card.files.length : null, card.merge ? [card.merge.kind, card.merge.target, card.merge.error] : null, (card.pr_diffs || []).map((diff) => [diff.slug, diff.state, diff.head, diff.error])]), [...matchView.decisions].map(([id, decision]) => [id, decision.verdict, decision.feedback, decision.label, decision.hash, decision.risk]), rotation, [...filter], revealing, [...veiled], matchView.hiddenOnly, matchView.revealed, Math.floor(state.now / DAY), githubView.data ? githubView.data.actions : null, released.map((row) => [row.card.id, row.state.name])]);
+    const sig = JSON.stringify([matchView.slot, matchView.flipped, cards.map((card) => [card.id, card.hash, card.live_hash, (liveJob(card) || {}).status, card.stale, card.blocked_kind, card.running, card.born, card.gate, card.files ? card.files.length : null, card.merge ? [card.merge.kind, card.merge.target, card.merge.error] : null, (card.pr_diffs || []).map((diff) => [diff.slug, diff.state, diff.head, diff.error])]), [...matchView.decisions].map(([id, decision]) => [id, decision.verdict, decision.feedback, decision.label, decision.hash, decision.risk]), rotation, [...filter], revealing, [...veiled], matchView.hiddenOnly, matchView.revealed, Math.floor(state.now / DAY), githubView.data ? githubView.data.actions : null, released.map((row) => [row.card.id, row.state.name])]);
     if (!force && sig === matchView.sig && !cleared) {
       matchView.openBefore = waiting.length;
       return;
@@ -3453,8 +3473,9 @@
     const lapseHint = front.blocked_kind === "claude" ? "Reject: its dialog is open in Claude, answer it there; a reject here sends your feedback to its agent by radio (swipe left)" : "Reject: it expired before you decided; it leaves the deck at once, without feedback or a message, and the release dismisses it for every browser (swipe left; S undoes)";
     const failed = front.blocked_kind === "failed";
     const failedHint = "Reject: its run failed; it leaves the deck at once, without a message, and the release dismisses the row (operator.py dismiss)";
-    const rejectHint = lapsed ? lapseHint : failed ? failedHint : front.blocked ? `Reject: not possible now. ${front.blocked}` : pickOnly(front) ? "Reject: a choice is answered with one of its options" : declining;
-    const reject = matchAct("match-reject", "bi-x-lg", "Reject", revealed(rejectHint), !lapsed && !failed && (Boolean(front.blocked) || pickOnly(front)), () => rejectCard(front), "match-reject");
+    const declineHint = "Decline: its approval expired; the release sends your feedback to its agent by radio call and takes the row off the list (swipe left)";
+    const rejectHint = lapsed ? lapseHint : failed ? failedHint : front.declinable ? declineHint : front.blocked ? `Reject: not possible now. ${front.blocked}` : pickOnly(front) ? "Reject: a choice is answered with one of its options" : declining;
+    const reject = matchAct("match-reject", "bi-x-lg", "Reject", revealed(rejectHint), !lapsed && !failed && !front.declinable && (Boolean(front.blocked) || pickOnly(front)), () => rejectCard(front), "match-reject");
     const later = matchView.slot === "later" ? matchAct("match-later", "bi-arrow-up", "Later", "Later: on to the next card, this one to the back (Q, swipe up); Backspace undoes the last step", rotation.length < 2, () => laterCard(front), "match-later") : pauseAct(matchView.slot);
     const peeks = deckStrip(deal, rotation);
     const focused = focusedOn(front);

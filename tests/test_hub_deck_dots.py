@@ -17,7 +17,7 @@ const name = (one) => one.kind.toUpperCase();
 const done = [{card: card("x", "commit"), verdict: "accept"}, {card: card("y", "ask"), verdict: "reject"}, {card: card("z", "command"), verdict: "drop"}];
 const many = Array.from({length: 45}, (_, i) => card(`m${i}`, "decision"));
 const tokens = (found) => [...found.done, ...(found.current ? [found.current] : []), ...found.coming].map((one) => [one.id, one.ring, one.key, one.turn]);
-const strip = D.strip(deal, ["c", "release", "d", "a", "b"], done, name, "release", 3);
+const strip = D.strip(deal, ["c", "release", "d", "a", "b"], done, name, "release", 3, D.SIDE);
 const glides = {
   fresh: D.glide(undefined, {x: 50, current: false}, 0, 400),
   stays: D.glide({x: 50, current: false}, {x: 50.4, current: false}, 0, 400),
@@ -28,10 +28,11 @@ const glides = {
 };
 console.log(JSON.stringify({
   strip, tokens: tokens(strip),
-  front: D.strip(deal, ["a", "b", "c", "d"], [], name, "release", 0),
-  keyFront: D.strip(deal, ["release", "a", "b"], done.slice(0, 1), name, "release", 1),
-  many: D.strip(many, many.map((one) => one.id), [], name, "release", 0),
-  empty: D.strip([], [], [], name, "release", 0),
+  front: D.strip(deal, ["a", "b", "c", "d"], [], name, "release", 0, D.SIDE),
+  keyFront: D.strip(deal, ["release", "a", "b"], done.slice(0, 1), name, "release", 1, D.SIDE),
+  many: D.strip(many, many.map((one) => one.id), [], name, "release", 0, D.SIDE),
+  every: D.strip(many, many.map((one) => one.id), many.map((one) => ({card: one, verdict: "accept"})), name, "release", 0, Infinity),
+  empty: D.strip([], [], [], name, "release", 0, D.SIDE),
   glides,
 }));
 """
@@ -139,6 +140,10 @@ class TestDeckStrip(unittest.TestCase):
     def test_each_side_keeps_at_most_side_tokens_and_an_empty_deck_has_none(self):
         self.assertEqual((len(self.data["many"]["coming"]), self.data["many"]["current"]["id"]), (24, "m0"))
         self.assertEqual((self.data["empty"]["current"], self.data["empty"]["coming"], self.data["empty"]["done"]), (None, [], []))
+
+    def test_a_side_without_a_limit_keeps_every_token(self):
+        every = self.data["every"]
+        self.assertEqual((len(every["done"]), len(every["coming"])), (45, 44))
 
     def test_a_skipped_card_wraps_out_left_and_back_in_from_the_right_while_others_slide(self):
         glides = self.data["glides"]

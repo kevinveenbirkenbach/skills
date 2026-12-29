@@ -20,7 +20,9 @@ tokens while nothing happens and no finding waits for a loop tick.
    agent acked becomes one radio call to the repository's owner, naming
    the tender skill (`kvb-ci-tend-prs`, `-issues`, `-security`) and the
    fingerprint, never the finding's text. Since 466 the new fingerprints
-   of one skill in one repository share a call.
+   of one skill in one repository share a call. Since issue 133 a call for
+   several names their number and the command that lists them, and an alert of
+   a rule on style calls nobody.
 4. **Delivery ack**: an owner who does not ack the fingerprint within 30
    minutes gets the call once more; the Tasks card of the repository then
    shows "agent not listening". Needs the self-renewing radio listener

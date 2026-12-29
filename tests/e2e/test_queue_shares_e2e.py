@@ -57,7 +57,7 @@ class TestQueueShares(HubCase):
         self.script = queue_kit.install(self, now)
         times = {RUNNING: {"enqueued": now - 900, "granted": now - 600, "run_s": 1200, "eta_source": "own", "priority": PRIORITY},
                  WAITING: {"enqueued": now - 60, "start_eta_s": 900, "run_s": 240, "eta_source": "kind"}}
-        shown = [{**row, **times.get(row["id"], {})} for row in mini.rows(False)]
+        shown = [{**row, **times.get(row["id"], {})} for row in mini.rows(False, mini.GONE)]
         (self.script.parent / "rows.json").write_text(json.dumps(shown), encoding="utf-8")
         self.httpd.hub.queue_order.stale()
         self.page_url = f"http://localhost:{self.port}/"

@@ -261,8 +261,8 @@ flowchart TD
       `agent` the card names "Stage 2.0".
 - [x] A decision rule whose glob matches "Main 2.0" does not accept a
       decision that B asked.
-- [x] `rule_request`, `review_request` and `review_withdraw` record the
-      bound name; `AGENT_CAP` counts per bound name.
+- [x] `rule_request`, `review_request`, `review_withdraw` and
+      `decision_withdraw` record the bound name; `AGENT_CAP` counts per bound name.
 
 ### Unsigned calls
 

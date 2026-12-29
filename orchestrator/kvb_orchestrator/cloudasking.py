@@ -10,7 +10,7 @@ from .cloudagents import CLOUD_FILE, OPERATOR, served
 from .github import GITHUB
 from .jobs import CLOUD_JOB
 from .records import digest, epoch, read_json
-from .reviewing import WITHDRAWN
+from .takingback import WITHDRAWN
 
 PREFIX = "cloud/"
 LABEL = re.compile(r"\baccount-[1-9][0-9]*\b")

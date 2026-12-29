@@ -277,6 +277,14 @@ const navigate = async (screen) => {
   orderDom.dragged = "Third";
   dropAgent("Fresh");
   out.widget.dragged = {rows: widgetRows().map((item) => item.attrs["data-name"]), moved: widgetRows().filter((item) => item.attrs["data-moved"] === true).map((item) => item.attrs["data-name"]), actions: widgetActions()};
+  resetAgentOrder();
+  const lost = widgetRows()[0];
+  lost.listeners.dragstart({dataTransfer: {setData: () => null}});
+  state.agent_order = ["Third", "Fresh", "Other"];
+  const homeNames = () => walk(homeOrderBox(), []).filter((item) => item.tag === "li").map((item) => item.attrs["data-name"]);
+  out.widget.while = homeNames();
+  lost.listeners.dragend({});
+  out.widget.lost = homeNames();
   console.log(JSON.stringify(out));
 })();
 `;
@@ -418,6 +426,11 @@ class TestAgentPriorityList(unittest.TestCase):
 
     def test_the_unassigned_row_is_a_faint_name_without_a_priority_avatar(self):
         self.assertEqual(self.data["unassigned"], [["Stage", None, 2, True], ["Unassigned", "order-unassigned", 1, False]])
+
+    def test_a_drag_dropped_outside_every_row_lets_the_home_widget_follow_the_order(self):
+        widget = self.data["widget"]
+        self.assertEqual(widget["while"], ["Fresh", "Other", "Third"])
+        self.assertEqual(widget["lost"], ["Third", "Fresh", "Other"])
 
     def test_the_home_widget_is_the_page_list_kept_in_one_box_with_drag_keys_save_and_reset(self):
         widget = self.data["widget"]

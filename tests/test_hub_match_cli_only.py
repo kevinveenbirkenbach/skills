@@ -91,7 +91,7 @@ vm.runInNewContext(`
   const tasks = navButtons.get("tasks").badge;
   const look = (badges, cli) => {
     state.badges = badges;
-    state.tasks_cli = cli;
+    Object.assign(state, {tasks_cli: cli, tasks_claude: 0});
     drawStatus();
     return [tasks.textContent, tasks.hidden, tasks.className, tasks.attrs["data-tip"], tasks.attrs["aria-label"]];
   };

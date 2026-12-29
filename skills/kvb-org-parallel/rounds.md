@@ -6,7 +6,9 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
 
 ## Before the start
 
-- The brief comes from `scripts/brief.py`, names its `owner:` (a name the
+- The brief comes from `scripts/brief.py` with `--ci-jobs N`, the CI jobs the
+  lane starts; without them it says `where: local`, and stderr names the
+  rule that keeps the lane local. It names its `owner:` (a name the
   radio knows, else its questions go to the coordinator) and lies in
   `rows/cloud-<round>/<topic>.txt` below the council root, with its start log
   in `logs/` there.
@@ -75,6 +77,11 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
 - The step of the opening still bounds all starts: the operator opens it with
   `cloud_round.py --step all`, so that the limit of Remote alone decides. No
   task starts while the stop is on.
+- One round alone starts by one operator row too: `scripts/cloud_round.py ROUND
+  --claude FILE`. ROUND is `round.json` beside the briefs; once it lies there,
+  `route.py resolve ... --round <round>` raises the row and pins the file, or
+  its `start:` line says what the row waits for. Take the list or this row,
+  never both for one round: with the list, call `route.py` without `--round`.
 
 ## Orders over the sealed postbox
 

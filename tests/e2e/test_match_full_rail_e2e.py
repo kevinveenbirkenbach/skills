@@ -19,6 +19,8 @@ OUT = base.OUT / "match-full-rail-shots"
 CHROMIUM = shutil.which("chromium")
 ROWS = 24
 DECIDE = 20
+MANY = 30
+EVERY = HERE / "probes" / "full_rail_every.js"
 RAIL = """(async () => {@HELPERS@@CARD@@SIDE@
   await screenShown(8000);
   if (!(await until(() => card() && toggle(), 8000))) {
@@ -60,17 +62,9 @@ class TestMatchFullRail(HubCase):
         super().setUp()
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
+        self.work = work.name
         now = time.time()
-        rows = {
-            f"operator/row-{index:02d}": {
-                "title": f"echo row {index}",
-                "workdir": work.name,
-                "description": f"row {index}",
-                "check": "done",
-                "roles": {"Skills": "A", "Operator": "R"},
-            }
-            for index in range(ROWS)
-        }
+        rows = self.rows(ROWS)
         claim = {
             "office": "work/s1",
             "session": "s1",
@@ -82,6 +76,39 @@ class TestMatchFullRail(HubCase):
         }
         self.write_council({"work/s1/claim.json": claim, "rasci.json": rows})
         self.base = f"http://{self.host}/"
+
+    def rows(self, count: int) -> dict:
+        """Args:
+            count: how many operator rows wait, one card each.
+        """
+        return {
+            f"operator/row-{index:02d}": {
+                "title": f"echo row {index}",
+                "workdir": self.work,
+                "description": f"row {index}",
+                "check": "done",
+                "roles": {"Skills": "A", "Operator": "R"},
+            }
+            for index in range(count)
+        }
+
+    def test_chromium_the_full_size_rail_holds_every_avatar_of_a_deck_the_strip_cuts(
+        self,
+    ):
+        self.write_council({"rasci.json": self.rows(MANY)})
+        OUT.mkdir(parents=True, exist_ok=True)
+        flow = f"(async () => {{{base.HELPERS}return ({EVERY.read_text(encoding='utf-8')})({{all, text, until}});}})()"
+        step = {
+            "width": 1366,
+            "height": 768,
+            "url": f"{self.base}?every#tasks/match",
+            "probe": flow,
+            "shot": str(OUT / "chromium-1366-every.png"),
+        }
+        (found,) = self.drive([step], None)["results"]
+        self.assertEqual(
+            found, {"normal": 25, "full": True, "every": MANY, "scrolls": True}
+        )
 
     def test_chromium_the_left_rail_scrolls_the_current_avatar_into_view_on_a_long_deck(
         self,

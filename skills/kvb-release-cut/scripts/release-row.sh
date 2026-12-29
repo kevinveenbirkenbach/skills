@@ -22,6 +22,7 @@ tree=$6
 pkgmgr=$7
 bump=$8
 message=$9
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null GIT_CONFIG_KEY_1=core.fsmonitor GIT_CONFIG_VALUE_1=false
 printf '%s  %s\n' "$digest" "$cut" | "$checker" --check --strict --status
 proof=("$python" -I "$cut" released --repo "$repo" --tree "$tree" --bump "$bump" --message="$message")
 before=0

@@ -12,7 +12,7 @@ from .handover import (
 from .records import digest
 
 HANDED_KINDS = ("queued", HANDED, "running", "needs_you", "failed", APPROVAL_EXPIRED)
-ROW_FACE = ("ref", "command", "directory", "sha256", "blocked", "blocked_by", "cli_since", "not_before", "awaits", "stale", "stale_reason")
+ROW_FACE = ("ref", "command", "directory", "sha256", "blocked", "declinable", "blocked_by", "cli_since", "not_before", "awaits", "stale", "stale_reason")
 
 
 def faced_id(face: dict, task: str) -> str:

@@ -60,26 +60,39 @@ flowchart TD
 
 ### Normal card
 
-- [ ] The header has two rows; row 1 holds `.match-who`, the kind and
+- [x] The header has two rows; row 1 holds `.match-who`, the kind and
       state chips and the score group in that order, row 2 the location
       chips in the order branch, repository, worktree, rules, place, then
       Audit.
-- [ ] A card without a score renders no `.match-score` ring and no `-`
+      (`tests/e2e/test_match_card_layout_e2e.py` and
+      `tests/test_hub_match_card_layout.py`; 393, decision 4, moved Audit into
+      the tool group of row one)
+- [x] A card without a score renders no `.match-score` ring and no `-`
       placeholder.
-- [ ] No two header elements overlap: their bounding boxes are disjoint at
+      (`tests/test_hub_match_card_layout.py`)
+- [x] No two header elements overlap: their bounding boxes are disjoint at
       1920, 1366 and 390 px.
-- [ ] A commit card shows its subject once.
+      (`tests/e2e/test_match_card_layout_e2e.py`)
+- [x] A commit card shows its subject once.
+      (`tests/e2e/test_match_card_layout_e2e.py` and
+      `tests/test_hub_match_card_layout.py`)
 
 ### Full-size view
 
-- [ ] `style-match.css` hides none of `.commit-message`, `.match-metrics`,
+- [x] `style-match.css` hides none of `.commit-message`, `.match-metrics`,
       `.match-place`, `.commit-parent`, `.match-stale`, `.match-release-hint`
       under `[data-full="true"]`.
-- [ ] Choices render stacked, each with its description, like the normal
+      (`tests/e2e/test_match_card_layout_e2e.py`: every field of a commit card
+      shows in full size too. In `style-match.css` the only rules that name
+      `.match-stale` and `.match-release-hint` set their font and colour)
+- [x] Choices render stacked, each with its description, like the normal
       card; no choice text is cut (`scrollWidth <= clientWidth` per choice).
-- [ ] The whole commit message is visible without an inner scroll bar.
-- [ ] At 1920 px the facts column sits right of the content column; at
+      (`tests/e2e/test_match_card_layout_e2e.py`)
+- [x] The whole commit message is visible without an inner scroll bar.
+      (`tests/e2e/test_match_card_layout_e2e.py`)
+- [x] At 1920 px the facts column sits right of the content column; at
       1000 px both stack in one column.
+      (`tests/e2e/test_match_card_layout_e2e.py`)
 
 ### Tests
 

@@ -13,7 +13,14 @@ from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import LOGIN_SHELL_STUB, OPERATOR, REPO_ROOT, bare_proof, runner
+from hub_support import (
+    LOGIN_SHELL_STUB,
+    OPERATOR,
+    REPO_ROOT,
+    bare_proof,
+    own_scratch,
+    runner,
+)
 from kvb_orchestrator.jobs import blocked_reasons, queue_waits, row_queue, runner_job
 from kvb_orchestrator.tasks import queue_row
 from stubs import STUBS, cool_sys, free_memory, stub
@@ -120,6 +127,7 @@ class TestHeld(unittest.TestCase):
 
 class TestRowsSideBySide(unittest.TestCase):
     def setUp(self):
+        own_scratch(self)
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.base = Path(tmp.name)
@@ -212,6 +220,7 @@ class TestQueueStore(unittest.TestCase):
         env = {"PATH": os.environ["PATH"], "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(self.root), "AGENTS_COUNCIL_CONFIG": str(config), "GIT_CEILING_DIRECTORIES": str(self.base.parent),
                "KVB_QUEUE_SYS": str(cool_sys(self.base)), **free_memory(self.base)}
         self.enterContext(mock.patch.dict(os.environ, env, clear=True))
+        own_scratch(self)
         self.host = runner.Host(shell=str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=self.root, markers=self.base / runner.MARKERS, session=dict, queue=QUEUE)
 
     def run_row(self, job_id: str, task: str, command: str, kind: str, directory: Path | None = None) -> tuple[int | None, str]:

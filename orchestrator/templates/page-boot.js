@@ -28,6 +28,7 @@
     openAccount(() => button);
   });
   document.getElementById("bubbles-toggle").addEventListener("click", toggleBubbles);
+  new MutationObserver(() => noticeTally(noticeStack())).observe(bubbleLayer(), {childList: true});
   startMaster();
   document.addEventListener("click", menuClick);
   document.addEventListener("toggle", menuLinger, true);

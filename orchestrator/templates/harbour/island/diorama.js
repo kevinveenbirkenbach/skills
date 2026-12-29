@@ -189,13 +189,14 @@ const HarbourDiorama = (() => {
    * @param {Object} THREE the three.js module.
    * @param {HTMLCanvasElement} canvas the canvas the diorama draws on, transparent so the sky behind shows.
    * @param {Object} table the pose table (poses.json).
+   * @param {Function} loaded runs each time a picture has loaded, so that a still island draws it.
    * @returns {Object} the diorama {sync, frame, resize, dispose}: sync(data) brings in {actors, repos, running}; frame({now,
    * camera, zoom, calm}) moves the camera toward the wanted view, walks, poses and bobs the figures, turns the belt and
    * the ships, draws, and returns the screen places [{id, x, y, top, face, shown, drawn}] of the figures for the DOM
    * overlay, drawn false while a figure's picture still loads; resize(w, h,
    * dpr) fits the canvas; dispose() frees the GPU.
    */
-  function create(THREE, canvas, table) {
+  function create(THREE, canvas, table, loaded) {
     const renderer = new THREE.WebGLRenderer({canvas, antialias: true, alpha: true});
     renderer.setClearColor(0x000000, 0);
     const scene = new THREE.Scene();
@@ -222,6 +223,7 @@ const HarbourDiorama = (() => {
           .then((blob) => createImageBitmap(blob, {imageOrientation: "flipY"})).then((bitmap) => {
             texture.image = bitmap;
             texture.needsUpdate = true;
+            loaded();
           }).catch((error) => HarbourRegistry.tell("picture", name, error));
       }
       return textures.get(name);

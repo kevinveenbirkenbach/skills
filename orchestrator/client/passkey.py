@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import hashlib
 import json
 import re
@@ -31,6 +32,7 @@ ASSERTION_KEYS = ("id", "clientDataJSON", "authenticatorData", "signature")
 CBOR_DEPTH = 16
 TIMEOUT = 30
 OPENSSL = "/usr/bin/openssl"
+FULL = (errno.ENOSPC, errno.EDQUOT)
 
 
 def b64decode(text: object, name: str) -> bytes:
@@ -255,10 +257,16 @@ def key_type(alg: int, spki: bytes) -> bool:
 
 
 def by_openssl(alg: int, spki: bytes, data: bytes, signature: bytes) -> bool:
+    """Raises:
+        Refused when the folder for its files is full or cannot be written,
+        naming a full one, since nothing says then whether signature holds.
+    """
     if not key_type(alg, spki):
         return False
+    place = None
     try:
-        with tempfile.TemporaryDirectory(prefix="kvb-orchestrator-verify-", dir=scratch_root()) as folder:
+        place = scratch_root() or tempfile.gettempdir()
+        with tempfile.TemporaryDirectory(prefix="kvb-orchestrator-verify-", dir=place) as folder:
             key, message, sealed = (Path(folder) / name for name in ("key.pem", "data.bin", "signature.bin"))
             key.write_text(f"-----BEGIN PUBLIC KEY-----\n{base64.encodebytes(spki).decode('ascii')}-----END PUBLIC KEY-----\n", encoding="ascii")
             message.write_bytes(data)
@@ -272,6 +280,8 @@ def by_openssl(alg: int, spki: bytes, data: bytes, signature: bytes) -> bool:
             except (OSError, subprocess.TimeoutExpired):
                 return False
     except OSError as error:
+        if error.errno in FULL:
+            raise Refused(f"the folder {place or error.filename} is full ({error.strerror}), so openssl cannot check the signature; free space there, then make the decision again") from None
         raise Refused(f"openssl found no writable temporary directory (TMPDIR): {error.strerror}") from None
     return done.returncode == 0
 

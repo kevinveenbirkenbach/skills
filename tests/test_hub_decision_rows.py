@@ -8,7 +8,7 @@ from hub_case import HubCase
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
+MODULES = ["page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "cardtext.js", "page-cardtext.js", "page-dialog.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-inbox.js", "page-grant.js", "page-mention.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");

@@ -35,6 +35,8 @@ from .oidc import DEFAULTS as SSO_DEFAULTS
 from .oidc import sso_setting
 from .openproject import DEFAULTS as OPENPROJECT_DEFAULTS
 from .openproject import openproject_setting
+from .pagedays import DEFAULTS as PAGES_DEFAULTS
+from .pagedays import pages_setting
 from .rates import METRICS, PERIOD_NAMES
 from .readonly import DEFAULTS as READONLY_DEFAULTS
 from .readonly import readonly_setting
@@ -69,7 +71,7 @@ TRENDS = ("off", "regression", "velocity")
 TREND_DAYS = (1, 365)
 THRESHOLDS = tuple(range(0, ALWAYS + 1, 10))
 WPM = (5, 40)
-LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review", "forget", "feedback", "models", "diffs", "sso", "readonly", "routing", "wip")
+LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review", "forget", "feedback", "models", "diffs", "sso", "readonly", "routing", "wip", "pages")
 BOARD_COLUMNS = ("open", "draft", "review", "changes", "queued", "running", "ready", "done")
 BOARD_LANES = ("priority", "repo", "account", "type", "none")
 BOOKMARKS_LIMIT = 40
@@ -132,6 +134,7 @@ SETTINGS = {
     "readonly": READONLY_DEFAULTS,
     "routing": ROUTING_DEFAULTS,
     "wip": WIP_DEFAULTS,
+    "pages": PAGES_DEFAULTS,
 }
 RATE_CHIP = (2, 9)
 SPACE_AXES = ("none", "time", "spawn")
@@ -353,6 +356,7 @@ def valid_settings(raw: object) -> dict:
         "readonly": readonly_setting(data["readonly"]),
         "routing": routing_setting(data["routing"]),
         "wip": wip_setting(data["wip"]),
+        "pages": pages_setting(data["pages"]),
     }
 
 

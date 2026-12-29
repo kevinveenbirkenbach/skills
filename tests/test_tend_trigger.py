@@ -15,6 +15,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 TEND = REPO_ROOT / "skills" / "kvb-ci-tend" / "scripts" / "tend.py"
 FP = "a1b2c3d4e5f6"
+WELL = {"add": 0, "poll": 0}
 
 
 def load():
@@ -48,7 +49,7 @@ class TestPoll(unittest.TestCase):
         self.root = Path(tmp.name)
         self.tend.write(self.root / "tend" / "registry.json", {"o/r": {"owner": "Skills", "deaf": False}})
         self.calls, self.marks, self.tracked = [], [], []
-        self.taken, self.codes = True, {}
+        self.taken, self.codes, self.alerts = True, {**WELL}, {}
         self.answers = {**dict.fromkeys(self.tend.AREAS, (304, "", None)), "prs": (200, "e1", [{"number": 7}])}
         self.findings = [f"{FP}\tcomments-x\tthread bob\t1\tsecret text of the finding"]
         patches = [
@@ -63,7 +64,26 @@ class TestPoll(unittest.TestCase):
 
     def fake_track(self, argv):
         self.tracked.append(argv)
-        return self.codes.get(argv[0], 0), "comments-x\n" if argv[0] == "add" else "\n".join(self.findings)
+        if argv[0] == "add":
+            return self.codes["add"], f"comments-x{argv[-1] if argv[-1].startswith('--') else ''}\n"
+        printed = dict.fromkeys(("", "codeql", "secrets", "dependabot"), self.findings) | self.alerts
+        return self.codes[argv[0]], "\n".join(printed[argv[1].partition("--")[2]])
+
+    def flood(self, count: int) -> dict[str, list[str]]:
+        """Returns:
+            The fingerprints of count new review threads and of as many code
+            scanning alerts plus one secret, all told by the next pass.
+        """
+        self.answers |= {"code scanning": (200, "e2", []), "secret scanning": (200, "e3", [])}
+        names = {area: [f"{place}{number:011x}" for number in range(count if area != "secrets" else 1)] for place, area in enumerate(("prs", "codeql", "secrets"))}
+        self.findings = [f"{name}\tcomments-x\tthread bob\t1\ttext" for name in names["prs"]]
+        self.alerts = {"codeql": [f"{name}\talerts-x\tcodeql py/injection\t1\ta.py:3" for name in names["codeql"]], "secrets": [f"{name}\talerts-x\tsecret some_token\t1\t.env:3" for name in names["secrets"]]}
+        return names
+
+    def found(self, repo: str, skill: str | None) -> list[list[str]]:
+        with redirect_stdout(io.StringIO()) as said:
+            self.assertEqual(self.tend.cmd_found(mock.Mock(repo=repo, skill=skill), self.root), 0)
+        return [line.split("\t") for line in said.getvalue().splitlines()]
 
     def ack(self, fp):
         self.tend.write(self.root / "track" / "acks.json", {fp: {"verdict": "fixed", "ts": 1}})
@@ -86,12 +106,65 @@ class TestPoll(unittest.TestCase):
         self.assertEqual(len(self.calls), 1)
         self.assertEqual(self.tend.read(self.root / "tend" / "etags.json"), {"o/r prs": "e1"})
 
-    def test_many_fingerprints_of_one_skill_travel_in_parts_the_radio_takes(self):
-        names = [f"{number:012x}" for number in range(2 * self.tend.BUNDLE + 1)]
-        self.findings = [f"{name}\tcomments-x\tthread bob\t1\ttext" for name in names]
+    def test_thousands_of_new_findings_cost_one_call_per_repository_and_kind_that_names_their_number_and_the_list(self):
+        names = self.flood(3000)
         self.tend.poll(self.root, 1000)
-        self.assertEqual([sum(name in text for name in names) for _, text in self.calls], [self.tend.BUNDLE, self.tend.BUNDLE, 1])
-        self.assertLess(max(len(text) for _, text in self.calls), 4000)
+        self.assertEqual([owner for owner, _ in self.calls], ["Skills", "Skills"])
+        for (_, text), count, skill in zip(self.calls, (3000, 3001), ("kvb-ci-tend-prs", "kvb-ci-tend-security"), strict=True):
+            self.assertIn(f"{count} new findings in o/r; tend.py found o/r --skill {skill} lists them, the newest first", text)
+            self.assertLess(len(text), 400)
+        self.assertEqual({row[0] for row in self.found("o/r", None)}, {name for some in names.values() for name in some})
+        self.assertEqual({row[0] for row in self.found("o/r", "kvb-ci-tend-prs")}, {*names["prs"]})
+        self.tend.poll(self.root, 1300)
+        self.assertEqual(len(self.calls), 2)
+
+    def test_a_pass_that_ends_between_two_calls_repeats_neither(self):
+        self.flood(3)
+        sent = self.root / "tend" / "sent.json"
+        with mock.patch.object(self.tend, "call", side_effect=[True, KeyboardInterrupt]), self.assertRaises(KeyboardInterrupt):
+            self.tend.poll(self.root, 1000)
+        self.assertEqual({entry["skill"] for entry in self.tend.read(sent).values() if entry["at"] == 1000}, {"kvb-ci-tend-prs"})
+        self.findings, self.alerts = [], {}
+        self.tend.poll(self.root, 1300)
+        self.assertEqual(["kvb-ci-tend-security" in text for _, text in self.calls], [True])
+
+    def test_a_kind_called_for_in_this_pass_waits_with_what_is_new_until_the_next_one(self):
+        self.tend.poll(self.root, 1000)
+        self.findings = [f"{'9' * 12}\tcomments-x\tthread eve\t1\ttext"]
+        later = 1000 + self.tend.RESEND
+        self.tend.poll(self.root, later)
+        self.assertEqual([f"{word} finding in o/r: {FP}" in text for (_, text), word in zip(self.calls, ("1 new", "1 unacked"), strict=True)], [True, True])
+        self.tend.poll(self.root, later + 300)
+        self.assertEqual((len(self.calls), "9" * 12 in self.calls[-1][1], FP in self.calls[-1][1]), (3, True, False))
+
+    def test_an_alert_of_a_style_rule_calls_nobody_while_security_and_secrets_do(self):
+        style, other = "e" * 12, ["c" * 12, "d" * 12]
+        self.answers |= {"prs": (304, "", None), "code scanning": (200, "e2", []), "secret scanning": (200, "e3", [])}
+        self.alerts = {"codeql": [f"{style}\talerts-x\tstyle clean.comment\t1\ta.py:3"]}
+        self.findings = []
+        self.tend.poll(self.root, 1000)
+        self.assertEqual((self.calls, self.found("o/r", None)), ([], []))
+        self.answers["code scanning"] = (200, "e4", [])
+        self.alerts = {"codeql": [f"{other[0]}\talerts-x\tcodeql security.shell\t1\ta.py:4"], "secrets": [f"{other[1]}\talerts-x\tsecret some_token\t1\t.env:3"]}
+        self.tend.poll(self.root, 1300)
+        self.assertEqual(([row[0] for row in self.found("o/r", None)], len(self.calls)), (other, 1))
+        self.assertIn("2 new findings", self.calls[0][1])
+
+    def test_the_list_shows_the_newest_call_first_and_no_cell_forges_a_line(self):
+        rows = {name * 12: {"repo": "o/r", "skill": "kvb-ci-tend-security", "at": at, "resent": False} for name, at in (("a", 1000), ("b", None), ("c", 5000))}
+        self.tend.write(self.root / "tend" / "sent.json", rows)
+        self.tend.write(self.root / "track" / "alerts-x.json", {"clusters": {"c" * 12: {"label": "codeql py/injection", "text": "a\x1b[2J\nforged\tkvb.py:3"}}})
+        self.assertEqual(self.found("o/r", None), [["b" * 12, "kvb-ci-tend-security", "-"], ["c" * 12, "kvb-ci-tend-security", "1970-01-01T01:23:20Z", "codeql py/injection", "a[2J forged kvb.py:3"], ["a" * 12, "kvb-ci-tend-security", "1970-01-01T00:16:40Z"]])
+
+    def test_an_alert_kept_before_its_rule_was_known_as_style_is_dropped_and_the_list_shows_what_track_knows(self):
+        rows = {name: {"repo": "o/r", "skill": "kvb-ci-tend-security", "at": None, "resent": False} for name in ("c" * 12, "d" * 12, "e" * 12)}
+        self.tend.write(self.root / "tend" / "sent.json", rows)
+        self.tend.write(self.root / "track" / "alerts-x.json", {"clusters": {"c" * 12: {"label": "codeql py/injection", "text": "a.py:3"}, "d" * 12: {"label": "codeql clean.comment", "text": "b.py:1"}, "e" * 12: {"label": "style py/unused-import", "text": "b.py:1"}}})
+        self.assertEqual(self.found("o/r", None), [["c" * 12, "kvb-ci-tend-security", "-", "codeql py/injection", "a.py:3"]])
+        self.assertRaises(self.tend.Usage, self.tend.cmd_found, mock.Mock(repo="o/other", skill=None), self.root)
+        self.answers["prs"] = (304, "", None)
+        self.tend.poll(self.root, 1000)
+        self.assertEqual(([("c" * 12) in text for _, text in self.calls], [*self.tend.read(self.root / "tend" / "sent.json")]), ([True], ["c" * 12]))
 
     def test_an_alert_source_that_is_off_or_unreachable_is_named_and_every_other_one_is_still_tracked(self):
         sources = {"code scanning": "--codeql", "secret scanning": "--secrets", "Dependabot": "--dependabot"}
@@ -129,7 +202,7 @@ class TestPoll(unittest.TestCase):
             self.answers = {**dict.fromkeys(self.tend.AREAS, (304, "", None)), area: (200, "new", [{"number": 7}])}
             for step, code in outcomes:
                 with self.subTest(area=area, step=step, code=code):
-                    self.codes = {step: code}
+                    self.codes = {**WELL, step: code}
                     self.tend.write(etags, {f"o/r {area}": "old"})
                     self.tend.poll(self.root, 1000)
                     self.assertEqual(self.tend.read(etags), {f"o/r {area}": "old" if code in (1, 2, 3) else "new"})

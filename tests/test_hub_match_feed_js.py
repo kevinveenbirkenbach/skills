@@ -11,7 +11,7 @@ TEMPLATES = HUB / "templates"
 NAMES = (
     "MATCH_TIMEOUT", "DROP_KEEP_MS", "HANDED_HOLD_MS", "HAND_MS", "SETTLE_MS", "fetchMatch", "heldCard", "settleDeck", "swapFront", "askedFor", "keepView", "takePlace", "noteVersions", "judgedOf", "focusedOn", "noteArrivals", "listedKey", "textless", "withText", "deckCard", "listedCards", "cardKey", "storeKey",
     "droppedKeys", "backlogWhy", "handedBack", "awaitingAgent", "matchCycle", "reachWords", "paintReach", "drawMatch",
-    "bareFiles", "matchDiff", "askAgain", "takeServed", "BUILD_FAILED", "brokenCard", "withUnshown", "bindRow", "bindKey", "signsAlone", "bindCards",
+    "bareFiles", "matchDiff", "askAgain", "takeServed", "BUILD_FAILED", "brokenCard", "withUnshown", "logStep", "undoStep", "bindRow", "bindKey", "signsAlone", "bindCards",
 )
 BIND_LEADS = "const cards = [...bindCards(matchFeed.served.bindings), ...(await listedCards(matchFeed.served.cards, epoch))];"
 NO_BINDS = "const cards = await listedCards(matchFeed.served.cards, epoch);"
@@ -26,7 +26,7 @@ const sandbox = {
   AbortController, TypeError, console, STORE: {dropped: "dropped", handed: "handed"}, storage: {}, swaps: [], sent: [], answers: [], refreshes: 0, now: 1e12,
   RELEASE: "release", listeners: new Set(), addEventListener: (type, run) => sandbox.listeners.add(run), removeEventListener: (type, run) => sandbox.listeners.delete(run),
   draftKeep: {cards: new Map()}, matchView: {cards: null, decisions: new Map(), judged: new Map(), order: [], shown: "", focus: null, drag: null, press: null, drafts: new Map(), history: [], loading: false, epoch: 0, fetched: 0, backlog: [], timer: null, turn: 0, dom: {stack: {isConnected: true, inert: false, contains: (node) => Boolean(node && node.inDeck)}, reach: {hidden: true, textContent: ""}}},
-  matchFeed: {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null}, toasts: [], settings: {match: {refresh: 5}},
+  matchFeed: {served: null, etag: "", unreachable: 0, diffs: new Map(), loads: new Set(), failed: new Map(), ids: null, hand: -Infinity, second: {held: "", asks: []}, settled: () => null, hushes: () => false}, toasts: [], settings: {match: {refresh: 5}},
   document: {hidden: false, querySelectorAll: () => []}, clock: {format: (date) => `${date.getTime()}`}, matchShown: () => false, matchRefresh: () => 5,
   prJoined: (card) => card, unshownOf: () => [], unshownWords: () => "", placeOf: () => "", signedSeen: async () => ({hunks: {}, whole: new Set()}), h: (tag, attrs, ...children) => ({tag, children}),
   emptyState: (title, text) => ({tag: "empty", children: [title, text]}), fadeSwap: (box, nodes) => sandbox.swaps.push(nodes),
@@ -191,14 +191,21 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
   timers.length = 0;
   sandbox.listeners.clear();
   out.promoted.push(await arrival(pair), sandbox.matchView.dom.stack.inert);
-  const pressed = (target) => {
+  const pressed = (target, key = "Tab") => {
     let stopped = false;
-    sandbox.listeners.forEach((run) => run({target, preventDefault: () => null, stopImmediatePropagation: () => { stopped = true; }}));
+    sandbox.listeners.forEach((run) => run({target, key, preventDefault: () => null, stopImmediatePropagation: () => { stopped = true; }}));
     return stopped;
   };
   out.keys = [pressed({inDeck: true}), pressed({inDeck: false})];
+  sandbox.toasts.length = 0;
+  out.said = [[{inDeck: true}, "F8"], [{inDeck: false}, "d"], [{inDeck: true}, "d"]].map(([target, key]) => {
+    pressed(target, key);
+    return sandbox.toasts.length;
+  });
+  out.pad = [sandbox.matchFeed.hushes({target: {inDeck: true}}, "d"), sandbox.matchFeed.hushes({target: {inDeck: false}}, "d"), sandbox.toasts.length];
   timers.filter((timer) => timer.ms === sandbox.SETTLE_MS).forEach((timer) => timer.run());
   out.promoted.push(sandbox.matchView.dom.stack.inert, sandbox.listeners.size);
+  out.pad.push(sandbox.matchFeed.hushes({target: {inDeck: true}}, "d"));
   out.left = [true, false].map((force) => {
     sandbox.swapFront(sandbox.matchView.dom.stack, {dataset: {}}, force);
     return sandbox.matchView.dom.stack.inert;
@@ -216,6 +223,32 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
   fresh(["review:a", "review:b", "ask:p1", "ask:p2"], {held: "review:a", asks: ["ask:p1", "ask:p2"]});
   sandbox.matchFeed.hand = -Infinity;
   out.moved = await arrival(pair);
+  out.behind = [];
+  for (const early of [true, false]) {
+    const both = [ask(`ask:${early}-1`, 1), ask(`ask:${early}-2`, 2)];
+    fresh(["review:c", "review:a", "review:b"], nobody);
+    Object.assign(sandbox.matchView, {shown: "review:c", undone: null});
+    const step = (id, order) => {
+      sandbox.logStep(id);
+      Object.assign(sandbox.matchView, {order, shown: order[0]});
+    };
+    if (early) {
+      step("review:c", ["review:a", "review:b", "review:c"]);
+    }
+    await arrival(both.slice(0, 1));
+    await arrival(both);
+    if (!early) {
+      step("review:c", [...both.map((one) => one.id), "review:a", "review:b", "review:c"]);
+      await arrival(both);
+    }
+    sandbox.undoStep();
+    sandbox.matchView.shown = sandbox.matchView.order[0];
+    const back = sandbox.matchView.order.join(" ");
+    const waits = await arrival(both);
+    sandbox.matchFeed.hand = -Infinity;
+    out.behind.push([back, waits, await arrival(both)]);
+  }
+  await arrival(pair);
   sandbox.matchShown = () => false;
   fresh(["review:a", "review:b"], nobody);
   out.away = await arrival([...pair, ask("ask:z", 3)]);
@@ -272,7 +305,7 @@ def probed(old: str = "", new: str = "") -> dict:
         if old not in match:
             raise AssertionError(f"page-match.js lost {old!r}")
         match = match.replace(old, new, 1)
-    script = f"{(TEMPLATES / 'matchclock.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'needsyou.js').read_text(encoding='utf-8')}\n{extracted(match)}"
+    script = f"{(TEMPLATES / 'matchclock.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'needsyou.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'shortcuts.js').read_text(encoding='utf-8')}\n{extracted(match)}"
     done = subprocess.run(["node", "-e", PROBE.replace("@DAY@", str(DAY_MS))], input=script, capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
@@ -355,12 +388,19 @@ class TestMatchFeed(unittest.TestCase):
     def test_an_ask_behind_a_held_card_comes_first_once_the_hand_rests_and_the_deck_takes_nothing_for_a_moment(self):
         self.assertEqual(self.data["promoted"], ["review:a ask:p1 ask:p2 review:b", "ask:p1 ask:p2 review:a review:b", True, False, 0])
         self.assertEqual(self.data["keys"], [True, False])
+        self.assertEqual((self.data["said"], self.data["pad"]), ([0, 0, 1], [True, False, 2, False]))
 
     def test_an_ask_the_operator_moved_meanwhile_is_not_pulled_forward(self):
         self.assertEqual(self.data["moved"], "review:a review:b ask:p1 ask:p2")
 
     def test_a_backspace_finds_a_new_ask_behind_the_card_it_brings_back(self):
         self.assertEqual(self.data["undone"], "review:b ask:p1 ask:p2 review:a")
+
+    def test_after_a_backspace_both_questions_that_came_one_after_the_other_wait_and_come_to_the_front(self):
+        for early, found in zip(("true", "false"), self.data["behind"], strict=True):
+            with self.subTest(arrived_after_the_step=early):
+                both = f"ask:{early}-1 ask:{early}-2"
+                self.assertEqual(found, [*[f"review:c {both} review:a review:b"] * 2, f"{both} review:c review:a review:b"])
 
     def test_while_another_page_is_open_a_new_ask_leads_whatever_the_hand_does(self):
         self.assertEqual(self.data["away"], "ask:z review:a review:b")

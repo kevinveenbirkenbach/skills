@@ -126,10 +126,10 @@ class TestTendPass(unittest.TestCase):
         for _ in range(2):
             self.tend("poll")
             self.assertEqual(self.called(), ["kvb-ci-tend-issues", *["kvb-ci-tend-prs"] * 2, "kvb-ci-tend-security"])
-        texts = [call["text"] for call in self.calls()]
         findings = json.loads((self.council / "tend" / "sent.json").read_text(encoding="utf-8"))
-        self.assertEqual([sum(fp in text for text in texts) for fp in findings], [1] * 6)
-        self.assertEqual(sum("3 new findings" in text for text in texts), 1)
+        self.assertEqual(sorted(int(re.search(r"tend: ([0-9]+) new findings? in o/r", call["text"])[1]) for call in self.calls()), [1, 1, 1, 3])
+        self.assertEqual({line.split("\t")[0] for line in self.tend("found", "o/r").stdout.splitlines()}, {*findings})
+        self.assertEqual((len(findings), [fp for fp, row in findings.items() if row["at"] is None or row["resent"]]), (6, []))
 
     def test_a_pass_that_is_killed_has_already_sent_what_the_last_one_left(self):
         self.tend("add", "o/r", "--owner", "Skills")

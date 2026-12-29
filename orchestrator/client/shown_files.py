@@ -1,8 +1,5 @@
 """
 Returns:
-    named_paths: the paths an operator command names.
-    places: those and, for a plain command, every other word that may be a file.
-    told: whether a command is so plain that its words name its files.
     listed: what lies at each of them on this host, as its Match card shows
         and binds it.
     payload_hash: the hash that card is signed for.
@@ -12,6 +9,7 @@ Returns:
 
 from __future__ import annotations
 
+import errno
 import functools
 import hashlib
 import itertools
@@ -21,6 +19,7 @@ import re
 import shlex
 from pathlib import Path
 
+import commandpaths
 import filemarks
 import sandbox_paths
 import shell_segments
@@ -40,27 +39,13 @@ PAYLOAD_LIMIT = 64 << 10
 PAYLOAD_FILES = 8
 SHOWN_ROOTS = ("/tmp", "~/.local/state/agents-shared/rows")  # nocheck: security.temp-path -- the two folders agents write a row's scripts and texts into; gettempdir() differs inside and outside the sandbox
 BOUND = 4
-EXTENSION = re.compile(r"[^/]+\.[A-Za-z0-9]{1,8}")
-URL = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
-JOINTS = re.compile(r"[=@,:#]|^-[A-Za-z]")
-OPERATORS = "();<>|&`"
-CUTS = re.compile(r"[\s'\"();<>|&`]+")
-EXPANDED = re.compile(r"[$`*?\[\]{}();<>|&!\n\\]|(?<=\S)~|~(?!/|\s|$)")
-INTERPRETER = re.compile(r"(?:ba)?sh|python3(?:\.\d+)?")
-FLAGS = re.compile(r"-[IBEuex]+")
-SCRIPT = re.compile(r"(?!.*://)[^-+~=][^=]*")
-PROGRAM = re.compile(r"[^=]*/[^/=]+\.[A-Za-z][A-Za-z0-9]{0,7}")
-GH = "gh"
-GLUED = re.compile(r"-[^-].")
-VALUE = re.compile(r"[=@]")
-VARIABLE = re.compile(r"(\$(?:\w+|\{[^}]*\}))", re.ASCII)
-MIXED = 4
-NAME_LIMIT = 255
-LIVE = re.compile(r"/+(?:dev/(?:stdin|stdout|stderr|fd)|proc/(?:self|thread-self))(?:/|$)")
-WORDS_LIMIT = 32 << 10
-STEP_LIMIT = 4096
 PATH_LIMIT = 128
 MARKS_LIMIT = 100_000
+SHEBANG = b"#!"
+LINE_LIMIT = 256
+PLAIN_LINE = re.compile(rb"#![ \t]*([\w./+-][\w./+ \t-]*)")
+SYSTEM = re.compile(r"/(?:usr/(?:local/)?)?bin/[^/]+")
+ENV = "env"
 NOTE = "the command does not tell all its files: it may open some this card does not list, or a listed one only after the check at its start"
 CROWDED = "the command names more files than a row can compare, so the row will not start"
 KEPT_OUT = {
@@ -80,163 +65,13 @@ UNTOLD = "refused: the signature does not say that the card listed no files; rel
 OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
-def split(command: str) -> list[str]:
-    """Raises:
-        ValueError for a quote or escape left open.
-    """
-    lexer = shlex.shlex(command, posix=True, punctuation_chars=OPERATORS)
-    lexer.whitespace_split = True
-    lexer.whitespace = " \t\n"
-    lexer.commenters = ""
-    return list(lexer)
-
-
-def words_of(command: str) -> list[str]:
+def lying(command: str, directory: str) -> list[str]:
     """Returns:
-        split() of the command; its pieces between quotes, operators and
-        blanks when a quote is left open or it is over WORDS_LIMIT long.
+        What a card lists: named_paths() and each other of the places() that
+        holds a file.
     """
-    pieces = [word for word in CUTS.split(command) if word]
-    try:
-        return split(command) if len(command) <= WORDS_LIMIT else pieces
-    except ValueError:
-        return pieces
-
-
-def parts_of(command: str) -> list[str]:
-    """Returns:
-        Every shell word of the command, cut at each unquoted operator, and
-        the words inside a quoted one, so the file in `bash -c "x.sh;y"` is
-        x.sh.
-    """
-    return [part for word in words_of(command) for part in (word, *(parts_of(word) if words_of(word) != [word] else ()))]
-
-
-def interpreted(program: str, words: list[str]) -> str | None:
-    """Returns:
-        The script a shell or python runs with these words, None when they
-        name none.
-    """
-    script = next((word for word in words if not FLAGS.fullmatch(word)), "")
-    named = "/" in script or EXTENSION.fullmatch(script) is not None
-    return script if named and "=" not in program and SCRIPT.fullmatch(script) else None
-
-
-def script_of(command: str) -> str | None:
-    """Returns:
-        The script a plain command runs, as in `bash row.sh`, `python3 -I
-        row.py` or `./row.sh`, "" for one of gh; None for every other
-        command, whose words need not tell which files it opens, or when.
-    """
-    if len(command) > STEP_LIMIT or EXPANDED.search(command):
-        return None
-    try:
-        first, *rest = split(command)
-    except ValueError:
-        return None
-    if first == GH:
-        return None if any(GLUED.match(word) for word in rest) else ""
-    if INTERPRETER.fullmatch(os.path.basename(first)):
-        return interpreted(first, rest)
-    return first if PROGRAM.fullmatch(first) and SCRIPT.fullmatch(first) else None
-
-
-def readings(word: str) -> dict[str, None]:
-    """Returns:
-        The word with each ~ and set $variable replaced and, as a quote may
-        have kept it, as it is; over MIXED variables only all or none.
-    """
-    parts = VARIABLE.split(word) if len(VARIABLE.findall(word)) <= MIXED else [word]
-    texts = map("".join, itertools.product(*((os.path.expandvars(part), part) for part in parts)))
-    return dict.fromkeys(form for text in texts for form in (os.path.expanduser(text), text))
-
-
-def joined(piece: str, directory: str) -> list[str]:
-    """Returns:
-        The absolute paths the readings() of a word name; one with .. stays
-        unshortened, since a link before it leads elsewhere; none for a
-        name no file can have, as one over NAME_LIMIT letters.
-    """
-    try:
-        found = [path for path in readings(piece) if max(map(len, os.fsdecode(os.fsencode(path)).split("/"))) <= NAME_LIMIT]
-    except ValueError:
-        return []
-    paths = [os.path.join(directory, path) for path in found]
-    return [path if ".." in path.split("/") else os.path.normpath(path) for path in paths]
-
-
-def pieces_of(word: str) -> list[str]:
-    """Returns:
-        The word, every piece of it around = @ , : # or after a one-letter
-        option, and for an option or a $ the rest from its first / on.
-    """
-    word = word.removeprefix("file://")
-    tail = word[word.index("/"):] if word.startswith(("-", "$")) and "/" in word else ""
-    return [piece for piece in dict.fromkeys((word, *JOINTS.split(word), tail)) if piece and not piece.startswith("-") and not URL.match(piece)]
-
-
-def names_path(piece: str) -> bool:
-    return "/" in piece or EXTENSION.fullmatch(piece) is not None
-
-
-def paths_of(command: str, directory: str) -> list[str]:
-    """Returns:
-        joined() of every pieces_of() the command's words that names a path:
-        one holding a / or ending in a file extension, no URL; each once, in
-        order; none for a directory that is not absolute.
-    """
-    if not directory.startswith("/"):
-        return []
-    words = [word for word in parts_of(command) if word.startswith("file://") or not URL.match(word)]
-    named = [piece for word in words for piece in filter(names_path, pieces_of(word))]
-    return list(dict.fromkeys(path for piece in named for path in joined(piece, directory)))
-
-
-def live(path: str) -> bool:
-    return LIVE.match(os.path.normpath(path)) is not None
-
-
-def named_paths(command: str, directory: str) -> list[str]:
-    """Returns:
-        The paths_of() the command but the LIVE ones, which are another file
-        for each program that looks.
-    """
-    return [path for path in paths_of(command, directory) if not live(path)]
-
-
-def values_of(word: str) -> list[str]:
-    """Returns:
-        The word as it is, all that follows each = or @ in it, each of
-        them also without its # label, and its pieces_of().
-    """
-    whole = [word, *(word[found.end():] for found in VALUE.finditer(word))]
-    return [value for value in dict.fromkeys((*whole, *(value.partition("#")[0] for value in whole), *pieces_of(word))) if value]
-
-
-def words_as_paths(command: str, directory: str) -> list[str]:
-    """Args:
-        command: one script_of() knows.
-
-    Returns:
-        joined() of all values_of() each of its words.
-    """
-    return [path for word in split(command) for value in values_of(word) for path in joined(value, directory)]
-
-
-def told(command: str, directory: str) -> bool:
-    return script_of(command) is not None and not any(live(path) for path in (*paths_of(command, directory), *words_as_paths(command, directory)))
-
-
-def places(command: str, directory: str) -> list[str]:
-    """Returns:
-        named_paths() and, for a command that is told(), values_of() each
-        word as files of the directory, as `notes` in
-        `gh pr create -F notes`.
-    """
-    named = named_paths(command, directory)
-    if not directory.startswith("/") or not told(command, directory):
-        return named
-    return list(dict.fromkeys((*named, *words_as_paths(command, directory))))
+    named = commandpaths.named_paths(command, directory)
+    return [*named, *(path for path in commandpaths.places(command, directory)[len(named):] if filemarks.mark_of(path, False) not in filemarks.NOTHING)]
 
 
 @functools.lru_cache(maxsize=1024)
@@ -256,9 +91,7 @@ def content_of(path: str, _stamp: str) -> dict:
         card read: refused when it is too large or no UTF-8 text; OSError
         when a folder on the way became a link since closed() looked.
     """
-    with open(os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK), "rb") as handle:
-        if os.readlink(f"/proc/self/fd/{handle.fileno()}") != path:
-            raise OSError(f"{path} leads elsewhere by now")
+    with open(filemarks.opened(path), "rb") as handle:
         data = handle.read(PAYLOAD_LIMIT + 1)
     if len(data) > PAYLOAD_LIMIT:
         return {"state": REFUSED, "reason": f"over the {PAYLOAD_LIMIT} bytes a card shows", "why": SIZE}
@@ -319,13 +152,87 @@ def entry_of(path: str, roots: list[str] | None, room: bool) -> dict:
         return unreadable
 
 
+@functools.lru_cache(maxsize=1024)
+def head_of(path: str, mark: str) -> bytes:
+    """Args:
+        mark: the filemarks.mark_of() with the content that the card binds.
+
+    Returns:
+        The first LINE_LIMIT bytes of the file that has this mark; OSError
+        for one that cannot be read or has another mark by now.
+    """
+    with open(os.open(path, os.O_RDONLY | os.O_NONBLOCK), "rb") as handle:
+        head = handle.read(LINE_LIMIT)
+        handle.seek(0)
+        if filemarks.content_mark(handle) != mark:
+            raise OSError(errno.ESTALE, os.strerror(errno.ESTALE), path)
+    return head
+
+
+def without_env(words: list[str]) -> list[str] | None:
+    """Args:
+        words: the program a first line names, by its path, with its options.
+
+    Returns:
+        They without env and its -S; None for a program outside the SYSTEM
+        folders and an env that names none.
+    """
+    if os.path.basename(words[0]) != ENV or not SYSTEM.fullmatch(words[0]):
+        return words if SYSTEM.fullmatch(words[0]) else None
+    named = words[2:] if words[1:2] == ["-S"] else words[1:]
+    return named if named and ("/" not in named[0] or SYSTEM.fullmatch(named[0])) else None
+
+
+def starter_of(head: bytes) -> list[str] | None:
+    """Args:
+        head: head_of() a file that is started directly.
+
+    Returns:
+        without_env() of its first line; [] for a text without one, which a
+        shell runs; None for a binary, a line the system may cut and one
+        with more than plain words.
+    """
+    line, end, _ = head.partition(b"\n")
+    if not line.startswith(SHEBANG):
+        return None if b"\0" in head else []
+    plain = PLAIN_LINE.fullmatch(line)
+    if plain is None or not (end or len(head) < LINE_LIMIT):
+        return None
+    return without_env(plain[1].decode("ascii").split())
+
+
+def begun(command: str, script: str, entries: list[dict]) -> str | None:
+    """Args:
+        command: one that is told().
+        script: the file it runs.
+        entries: entry_of() the files the card lists.
+
+    Returns:
+        The command as its script runs: one that starts it directly, led by
+        its starter_of(); None when that one is unknown, the card does not
+        bind the script or the sandbox rules keep it closed, and for an
+        interpreter outside the SYSTEM folders.
+    """
+    first = commandpaths.split(command)[0]
+    if commandpaths.script_of(command) != first:
+        return command if "/" not in first or SYSTEM.fullmatch(first) else None
+    entry = next((entry for entry in entries if entry["path"] == script), None)
+    if entry is None or entry["why"] == RULE:
+        return None
+    try:
+        starter = starter_of(head_of(script, entry["mark"]))
+    except OSError:
+        return None
+    return None if starter is None else " ".join((*starter, command))
+
+
 def unisolated(command: str) -> bool:
     """Returns:
         Whether a command that is told() runs python without -I, which loads
         modules from the script's folder that no card lists.
     """
-    first, *rest = split(command)
-    flags = itertools.takewhile(FLAGS.fullmatch, rest)
+    first, *rest = commandpaths.split(command)
+    flags = itertools.takewhile(commandpaths.FLAGS.fullmatch, rest)
     return first.endswith(".py") or (os.path.basename(first).startswith("python") and not any("I" in flag for flag in flags))
 
 
@@ -346,43 +253,56 @@ def veiled(command: str, directory: str) -> bool:
     return found is not None and found[1][0] in PREVIEWED and any(map(OBJECT_ID.fullmatch, found[1]))
 
 
+def tells_all(command: str, directory: str, entries: list[dict]) -> bool:
+    """Args:
+        command: one that is told().
+        entries: entry_of() the files the card lists.
+
+    Returns:
+        Whether it runs no script, or one that lies there and, as it is
+        begun(), is run by a program script_of() knows and not unisolated().
+    """
+    script = commandpaths.script_of(command)
+    if not script:
+        return True
+    found = next((path for path in commandpaths.joined(script, directory) if filemarks.is_file(filemarks.mark_of(path, False))), None)
+    run = None if found is None else begun(command, found, entries)
+    return run is not None and commandpaths.script_of(run) == script and not unisolated(run)
+
+
 def note_of(command: str, directory: str, entries: list[dict]) -> str:
     """Args:
         entries: entry_of() the files the card lists.
 
     Returns:
-        VEILED for a veiled() command, CROWDED when refusal() will find
-        too many names, NOTE when the command is not told(), is
-        unisolated() or no file lies where its script should, ""
-        otherwise.
+        CROWDED when refusal() will find too many names, VEILED for a
+        veiled() command, NOTE when the command is not told() or not
+        tells_all(), "" otherwise.
     """
-    if veiled(command, directory):
-        return VEILED
     here = [{"path": directory, "state": REFUSED, "reason": "", "mark": filemarks.FOLDER}]
     if crowded({"command": command, "directory": directory, "shown": {"files": bound([*here, *entries])}}):
         return CROWDED
-    script = script_of(command)
-    lies = not script or any(filemarks.is_file(filemarks.mark_of(path, False)) for path in joined(script, directory))
-    return "" if lies and told(command, directory) and not unisolated(command) else NOTE
+    if veiled(command, directory):
+        return VEILED
+    return "" if commandpaths.told(command, directory) and tells_all(command, directory, entries) else NOTE
 
 
 def listed(command: str, directory: str, roots: list[str] | None) -> list[dict]:
     """Returns:
-        entry_of() each of the first PATH_LIMIT named_paths() and each other
-        of the places() that holds a file, the first PAYLOAD_FILES readable
-        ones with their content; before them the directory with note_of()
-        the command, when it has one.
+        entry_of() each of the first PATH_LIMIT files lying() there, the
+        first PAYLOAD_FILES readable ones with their content; before them
+        the directory with note_of() the command, when it has one, and alone
+        when that is CROWDED, so the list always fits what the hub takes.
     """
-    named = named_paths(command, directory)
     entries: list[dict] = []
-    for path in dict.fromkeys((*named[:PATH_LIMIT], *(path for path in places(command, directory)[len(named):] if filemarks.mark_of(path, False) not in filemarks.NOTHING))):
+    for path in lying(command, directory)[:PATH_LIMIT]:
         entries.append(entry_of(path, roots, sum(entry["state"] == READ for entry in entries) < PAYLOAD_FILES))
     note = note_of(command, directory, entries) if directory.startswith("/") else ""
     if not note:
         return entries
     here = os.path.normpath(directory)
     top = {"path": here, "state": REFUSED, "reason": note, "why": STEPS, "mark": filemarks.mark_of(here, False), "size": 0, "content": ""}
-    return [top, *(entry for entry in entries if entry["path"] != here)]
+    return [top] if note == CROWDED else [top, *(entry for entry in entries if entry["path"] != here)]
 
 
 def bound(entries: list[dict]) -> list[list[str]]:
@@ -430,16 +350,16 @@ def marks_of(job: dict) -> list[list[str]]:
         return []
     marks = [[path, mark] for path, _, _, mark in job["shown"]["files"]]
     known = {path for path, _ in marks}
-    others = [(path, filemarks.mark_of(path, False)) for path in places(job["command"], job["directory"]) if path not in known]
+    others = [(path, filemarks.mark_of(path, False)) for path in commandpaths.places(job["command"], job["directory"]) if path not in known]
     return [*marks, *([path, mark if mark in filemarks.NOTHING else filemarks.ABSENT] for path, mark in others)]
 
 
 def crowded(job: dict) -> bool:
     """Returns:
-        Whether the command of marks_of() names over PATH_LIMIT files or its
-        marks are longer than runner-row can be handed.
+        Whether the command of marks_of() has over PATH_LIMIT files lying()
+        there or its marks are longer than runner-row can be handed.
     """
-    return len(named_paths(job["command"], job["directory"])) > PATH_LIMIT or len(json.dumps(marks_of(job))) > MARKS_LIMIT
+    return len(lying(job["command"], job["directory"])) > PATH_LIMIT or len(json.dumps(marks_of(job))) > MARKS_LIMIT
 
 
 def unlisted(job: dict) -> str | None:
@@ -448,7 +368,7 @@ def unlisted(job: dict) -> str | None:
         its card did not list, None when there is none.
     """
     known = {path for path, *_ in job["shown"]["files"]}
-    found = places(job["command"], job["directory"])
+    found = commandpaths.places(job["command"], job["directory"])
     return next((path for path in found if path not in known and filemarks.mark_of(path, False) not in filemarks.NOTHING), None)
 
 
@@ -481,16 +401,16 @@ def refusal(job: dict) -> str | None:
 
     Returns:
         Why it must not start: it is unsigned() or veiled(), the command
-        names a file the list lacks or too many of them, or one of them
-        changed; None otherwise.
+        names too many files, now or when its card said so, or one the list
+        lacks, or one of them changed; None otherwise.
     """
     reason = unsigned(job) or (f"refused: {VEILED}" if veiled(job["command"], job["directory"]) else None)
     if reason is not None or job["shown"] is None:
         return reason
+    if crowded(job) or any(reason == CROWDED for _, _, reason, _ in job["shown"]["files"]):
+        return TOO_MANY
     extra = unlisted(job)
     if extra is not None:
         return UNLISTED.format(repr(extra))
-    if crowded(job):
-        return TOO_MANY
     changed = filemarks.changed(marks_of(job))
     return None if changed is None else filemarks.CHANGED.format(repr(changed))

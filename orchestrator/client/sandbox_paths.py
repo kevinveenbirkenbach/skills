@@ -23,7 +23,7 @@ import json
 import os
 import re
 import stat
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 MANAGED = Path("/etc/claude-code")
@@ -214,3 +214,10 @@ def denied(path: str, roots: list[str]) -> bool:
         return True
     chain = [path, *map(str, Path(path).parents)]
     return any(fnmatch.fnmatchcase(link, root) for root in roots if GLOB.search(root) for link in chain)
+
+
+def closed(top: Path, roots: list[str]) -> Callable[[str], bool]:
+    """Returns:
+        Whether denied() holds for a path of a tree of top.
+    """
+    return lambda path: denied(os.path.join(top, path), roots)

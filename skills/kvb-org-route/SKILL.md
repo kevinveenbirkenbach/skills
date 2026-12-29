@@ -41,7 +41,9 @@ In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file 
    tracked, clean and pushed to an opted-in GitHub repository. Never start
    a cloud session yourself: the sandbox hides the Claude login.
    `start: operator-row <slug>` means the operator starts it from that row,
-   raised once per `--round`; `start: hub` means the hub starts it. Record
+   raised once per `--round`; `start: operator-row once ...` names what that
+   row waits for, such as its round file (`rounds.md` of
+   `kvb-org-parallel`); `start: hub` means the hub starts it. Record
    its URL with `route.py session <task> --harness <harness> --agent
    <subagent name> --url <URL>` and `--closed` once it ended. `where:
    local` spawns here as before; the reason line names the first check that

@@ -157,12 +157,17 @@ def operator_row(task: str, row: dict) -> dict:
         "recommended": recommended if recommended in [option["label"] for option in options] else "",
         "terminal": row.get("terminal") is True,
         "cli_why": shown(row.get("cli_why")) if row.get("terminal") is True and row.get("cli_why") else "",
-        "waits": shown(row.get("waits")) if row.get("waits") else "",
+        "waits": worded(row, "waits"),
+        "refused": worded(row, "refused"),
         "missed": row.get("missed") is True,
         "failed": failure_words(row) if failed_row(task, row) else "",
         "not_before": gate.get("not_before") if isinstance(gate := row.get("gate"), dict) and isinstance(gate.get("not_before"), int) else None,
         **script_fields(row),
     }
+
+
+def worded(row: dict, name: str) -> str:
+    return shown(row[name]) if row.get(name) else ""
 
 
 def operator_rows(tasks: dict[str, dict]) -> list[dict]:

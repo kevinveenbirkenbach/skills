@@ -197,6 +197,7 @@ import openproject
 import opscripts
 import prompts
 import pruning
+import rowverdict
 import runnercall
 import sandbox_paths
 import shown_files
@@ -793,14 +794,16 @@ def not_due(job: dict, now: float) -> bool:
 def files_shown(row: dict) -> dict | None:
     """Args:
         row: an open operator row with task, command, directory and files,
-            the hash of the list the hub holds, None for none.
+            the hash of the list the hub holds, None for none; an older hub,
+            which takes no list, sends no files.
 
     Returns:
         The list to post of the files the command names on this host
         (shown_files.listed()), with kind FILES_KIND; None while the hub
-        holds the same one, and for a row shown_merge.preview() previews.
+        holds the same one or takes none, and for a row
+        shown_merge.preview() previews.
     """
-    if shown_merge.named(row["command"], row["directory"]) is not None:
+    if "files" not in row or shown_merge.named(row["command"], row["directory"]) is not None:
         return None
     try:
         roots = sandbox_paths.denied_roots(Path(row["directory"]))
@@ -1063,7 +1066,9 @@ def execute(job: dict, host: Host, report: Callable[[dict], object], park: Park 
         command and environment from desktop.prepare(), so its password
         prompts show on the desktop, run as held() runs it; 1 at once with
         desktop.UNAVAILABLE and its cause when the command prompts and no
-        desktop can; None for a row held() refuses, reported refused.
+        desktop can; None for a row held() refuses and for one the wrapper
+        never started since what its card showed changed while it waited in
+        the queue (rowverdict), reported refused with the reason.
     """
     prepared = desktop.prepare(job["command"], os.environ, host.session())
     if isinstance(prepared, str):
@@ -1073,11 +1078,27 @@ def execute(job: dict, host: Host, report: Callable[[dict], object], park: Park 
     if isinstance(found, str):
         report({"output": found, "code": None, "refused": True})
         return None
+    argv, env = found
 
     def final(result: dict) -> object:
         return report({**result, "checked": checked(job, host)} if result["code"] == 0 else result)
 
-    return spawn(found[0], job["directory"], found[1], final, None, park)
+    if host.queue is None:
+        return spawn(argv, job["directory"], env, final, None, park)
+    try:
+        verdict = rowverdict.Verdict()
+    except OSError as error:
+        report({"output": f"refused: the runner cannot make the file the row's wrapper answers in: {error}", "code": None, "refused": True})
+        return None
+    with verdict:
+        ends: list[dict] = []
+        code = spawn(argv, job["directory"], {**env, **verdict.env}, lambda result: final(result) if result["code"] is None else ends.append(result), None, park)
+        reason = verdict.refusal()
+    if reason is not None:
+        report({"output": reason, "code": None, "refused": True})
+        return None
+    final(ends[-1])
+    return code
 
 
 def scripted(job: dict, host: Host, report: Callable[[dict], object]) -> int | None:

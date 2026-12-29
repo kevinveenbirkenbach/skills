@@ -25,9 +25,11 @@ from .leaks import NOT_NEEDED_LABEL
 from .messaging import PURPOSES
 from .multichoice import PICK_PROPERTIES
 from .optionscores import METRICS
+from .pictures import BYTES_LIMIT, PICTURE_CAP, PICTURE_FIELDS, PIXEL_LIMIT
 from .requesting import AGENT_CAP
 from .reviewing import GATES, TOKEN_BYTES
 from .rules import RULE_KINDS
+from .takingback import TOOL as TAKE_BACK
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -63,6 +65,18 @@ def visible_tool() -> dict:
     )
 
 
+def take_back_tool() -> dict:
+    return tool(
+        TAKE_BACK,
+        "Take back a decision you asked with decision_request, while the operator has not answered it: its card leaves the deck at once, and the operator reads in an open hub and in the "
+        "history that you took it back, when and why. Only the agent that asked it can; an answered one, one with a signed answer under way and one already withdrawn "
+        "stay as they are, and the tool says so. To ask the same thing anew, name the old card in replaces of decision_request instead.",
+        {"id": text_property("Decision id that decision_request returned."), "reason": text_property(f"Why the question is void, one line of at most {REASON_LIMIT} characters, shown to the operator."),
+         "agent": own_name("your agent name, the one that asked the decision")},
+        optional=("agent",),
+    )
+
+
 def cloud_tool() -> dict:
     return tool(
         MESSAGE_TOOL,
@@ -92,12 +106,16 @@ def steer_tool() -> dict:
     )
 
 
+PICTURES = {"type": "array", "maxItems": PICTURE_CAP, "items": {"type": "object", "additionalProperties": False, "required": list(PICTURE_FIELDS), "properties": {
+    "path": text_property("The absolute path of a PNG, JPEG or WebP file under <council root>/pages, the folder shared with the hub."),
+    "text": text_property("What the picture shows, one sentence, read aloud to who cannot see it.")}}}
 OPTION = {
     "type": "object",
     "properties": {
         "label": text_property("Button text, one line."),
         "description": text_property("What choosing it means; may be empty."),
         "preview": text_property("Optional multi-line mockup, snippet, diff or table shown in monospace beside the options while this option is focused; only for options that need a visual comparison."),
+        "pictures": {**PICTURES, "description": "Optional: pictures of this option, shown small beside it and large on a click."},
         "row": {"type": "object", "additionalProperties": False, "required": ["slug", "command", "dir", "reason"],
                 "description": "Optional: the action this option runs once picked, an operator row as operator.py add takes it; the card shows its command and directory, the pick signs it "
                                "with the choice under one passkey signature and the hub adds and runs it, so no second row is needed. A commit row is never bound here: it goes with its review.",
@@ -137,7 +155,7 @@ class Mcp:
                     "branch": text_property("The output of git symbolic-ref --short HEAD."),
                     "tree": text_property("The output of git write-tree for the staged index."),
                     "title": text_property("The commit subject."),
-                    "page": text_property(f"Absolute path of the pkgmgr review page, an .html file under {self.pages}."),
+                    "page": text_property(f"Absolute path of the pkgmgr review page, an .html file under {self.pages}, a copy and no hard link."),
                     "notes": text_property("Text shown with the review, such as the commit table; may be empty."),
                     "message": text_property("The whole commit message the commit gets; never empty."),
                     "gate": {"type": "string", "enum": list(GATES), "description": "pass when every gate the commit skill ran is green, else fail."},
@@ -174,20 +192,24 @@ class Mcp:
                     "options": {"type": "array", "minItems": 1, "maxItems": OPTION_LIMIT, "items": OPTION, "description": "The choices, at least one."},
                     "agent": own_name("your agent name, shown with the question; the operator's signed answer is a post to it"),
                     **PICK_PROPERTIES,
+                    "replaces": text_property("Optional: the id of your own open decision this one takes the place of; it leaves the deck as this one is listed. Refused with nothing asked once that one is answered."),
                     "documents": {"type": "array", "maxItems": DOCUMENT_CAP, "description": "Optional: the Markdown documents the decision is about, such as requirements up for approval; "
                                   "the card shows each rendered, Mermaid included.", "items": {"type": "object", "additionalProperties": False, "required": ["path", "text"],
                                   "properties": {"path": text_property("The repository-relative .md path."), "text": text_property("The file's whole text.")}}},
+                    "pictures": {**PICTURES, "description": f"Optional: pictures the whole question is about; at most {PICTURE_CAP} on the card and its options together, {BYTES_LIMIT} bytes and {PIXEL_LIMIT} pixels each. "
+                                 "The hub copies them now without place and camera data, and the operator's signature holds the digest of each."},
                     "scores": {"type": "object", "description": f"Optional: your own sub-scores per option label, metric ({', '.join(METRICS)}) to {{value 0-100, reason: one sentence}}; "
                                "the card draws a ring per option, the overall value by score.py, and the cheapest model fills the metrics you left out.",
                                "additionalProperties": {"type": "object", "additionalProperties": {"type": "object", "required": ["value", "reason"], "additionalProperties": False,
                                                                                                       "properties": {"value": {"type": "number", "minimum": 0, "maximum": 100}, "reason": text_property("One sentence.")}}}},
                 },
-                optional=("agent", "documents", "scores", "multi"),
+                optional=("agent", "documents", "pictures", "scores", "multi", "replaces"),
             ),
+            take_back_tool(),
             tool(
                 "decision_wait",
                 "Wait until the operator picks an option or the timeout passes, then return the status "
-                "(pending, decided), the chosen label or the operator's own one-line Other answer and, for a click, message and answer: the id and text of the operator's "
+                "(pending, decided, or withdrawn with withdrawn_reason), the chosen label or the operator's own one-line Other answer and, for a click, message and answer: the id and text of the operator's "
                 "passkey-signed answer, a radio call to the asking agent; check it with operator_message(message, answer, your name) "
                 f"before acting on the choice. Waits at most {MCP_WAIT_CAP} seconds.",
                 {"id": text_property("Decision id that decision_request returned."), "timeout_seconds": wait},
@@ -335,6 +357,7 @@ class Mcp:
             "review_withdraw": self.review_withdraw,
             "decision_request": lambda arguments: self.decision_request(arguments, ""),
             "decision_wait": self.decision_wait,
+            TAKE_BACK: self.decision_withdraw,
             "rule_request": self.rule_request,
             "rule_request_wait": self.rule_request_wait,
             "operator_message": self.operator_message,

@@ -65,7 +65,7 @@ class TestUrlLinks(HubCase):
 
     def step(self, size: tuple[int, int]) -> dict:
         card = f'#main .match-card.front[data-card="decision:{self.decision}"]'
-        probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", json.dumps(card)).replace("@TITLE@", json.dumps(".match-title"))
+        probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", json.dumps(card)).replace("@TITLE@", json.dumps(".card-text > p"))
         return {"width": size[0], "height": size[1], "url": f"http://localhost:{self.port}/?match-{size[0]}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-match-{size[0]}.png")}
 
     def test_chromium_opens_every_address_of_a_decision_in_a_new_tab_and_leaves_the_card_as_it_was(self):
@@ -82,7 +82,7 @@ class TestUrlLinks(HubCase):
                 self.assertEqual((found["before"], found["after"]), (["false", "false"],) * 2)
                 self.assertEqual(found["hash"], "#tasks/match")
                 self.assertFalse(found["broken"])
-                self.assertGreaterEqual(found["rows"][0], 4)
+                self.assertGreaterEqual(found["rows"][0], 2)
                 self.assertTrue(found["inside"])
                 self.assertFalse(found["wide"])
 

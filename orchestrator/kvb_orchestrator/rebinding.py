@@ -12,12 +12,14 @@ from .denying import requester_of
 from .errors import ToolError
 from .presence import read_snapshot
 from .skill_scripts import RADIO
+from .takingback import TOOL, asked_by
 
 CALLER_KIND = "caller"
 CALLER_SECONDS = 86400
 ALONE = "a binding that replaces a bound session key, or whose name another waiting session asks for too, is signed on its own: sign it apart from the others"
-REBOUND = ("; it replaces session key {0}, which is never taken again; open cards of {1} to follow up, withdrawn only through the hub "
-           "since their withdraw tokens left with that key: {2}")
+REBOUND = ("; it replaces session key {0}, which is never taken again; open cards of {1} to follow up, a review withdrawn only through the hub "
+           "since its withdraw token left with that key: {2}")
+OWN = f", yours to take back with {TOOL}"
 
 
 def alike(name: object) -> str:
@@ -170,13 +172,14 @@ class Rebinding:
             What its bound: call adds: "" for a plain binding, whose call so
             stays as it was; for a rebind the key it replaced and the id and
             title of every open review and decision card recorded under a
-            name alike() its own, so the new session follows them up (409).
+            name alike() its own, so the new session follows them up (409),
+            with OWN after each decision it may take back itself.
         """
         if "replaces" not in row:
             return ""
         name, now = alike(row["agent"]), time.time()
         cards = [f"review {review['id']} ({review['title']})" for review in self.reviews.pending() if alike(review.get("agent", "")) == name]
-        cards += [f"decision {decision['id']} ({decision['question']})" for decision in self.decisions.pending() if alike(decision["agent"]) == name and decision_status(decision, now) == "pending"]
+        cards += [f"decision {decision['id']} ({decision['question']}){OWN if asked_by(decision, row['agent']) else ''}" for decision in self.decisions.pending() if alike(decision["agent"]) == name and decision_status(decision, now) == "pending"]
         listed = ", ".join(" ".join(card.split()) for card in cards)
         return REBOUND.format(row["replaces"], row["agent"], listed if cards else "none")
 

@@ -16,8 +16,8 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+from _cloud_waiting_case import OLD, WAITING, CloudWaitingCase, number_of, ran
 from cloud_support import listed
-from cloud_waiting_case import OLD, WAITING, CloudWaitingCase, number_of, ran
 from hub_support import HUB
 from stubs import stub
 from test_cloud_round import DOOR, TOKEN

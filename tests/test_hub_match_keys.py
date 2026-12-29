@@ -172,7 +172,8 @@ class TestMatchKeys(unittest.TestCase):
     def test_the_map_keeps_the_arrows_micro_only_and_wasd_macro_only(self):
         macro, micro = self.data["map"]["macro"], self.data["map"]["micro"]
         self.assertEqual(macro, {"d": "accept", "a": "reject", "q": "later", "Backspace": "undo", "w": "before", "s": "after", "o": "github", "m": "merge", "r": "read", "l": "labels", "Shift+d": "acceptAll"})
-        self.assertEqual(set(micro), {"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Shift+Tab", "PageUp", "PageDown"})
+        self.assertEqual(set(micro), {"ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Tab", "Shift+Tab", "PageUp", "PageDown", "z"})
+        self.assertEqual(micro["z"], "picture")
         self.assertEqual((micro["PageUp"], micro["PageDown"]), ("headBefore", "headAfter"))
         self.assertFalse(set(macro) & set(micro))
         self.assertFalse({"accept", "reject", "later", "undo", "acceptAll", "before", "after"} & set(micro.values()))

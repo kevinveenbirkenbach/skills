@@ -11,8 +11,8 @@ import time
 import unittest
 import unittest.mock
 
+from _cloud_waiting_case import OLD, WAITING, WEEK, CloudWaitingCase, ran
 from cloud_support import listed
-from cloud_waiting_case import OLD, WAITING, WEEK, CloudWaitingCase, ran
 from test_cloud_round import DOOR
 
 sys.path.insert(0, str(WAITING.parent))

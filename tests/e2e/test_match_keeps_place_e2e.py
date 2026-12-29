@@ -16,6 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 import match_deck_kit as deck_kit
+from _probe_files import source
 from hub_case import HubCase
 from hub_support import iso
 from kvb_orchestrator import ledger
@@ -137,6 +138,10 @@ JUMPS = HEAD + """  const head = (page) => {
   found.d = await settle(12);
   deckKey("ArrowLeft");
   found.arrow = await settle(11);
+  await (@REMARK@)({card, deckKey, sleep, until});
+  found.a = await settle(12);
+  deckKey("PageDown");
+  found.skip = await settle(13);
   return found;
 })()"""
 WRITE = HEAD + """  if (!(await turnTo("e", 0))) {
@@ -267,7 +272,7 @@ def plain(path: str, text: str) -> dict:
 
 
 def flow(probe: str, card: str, cli: str = "") -> str:
-    return probe.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", card).replace("@CLI@", cli).replace("@FLIPS@", str(FLIPS)).replace("@DRAWS@", str(DRAWS_PER_FLIP))
+    return probe.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@CARD@", card).replace("@CLI@", cli).replace("@FLIPS@", str(FLIPS)).replace("@DRAWS@", str(DRAWS_PER_FLIP)).replace("@REMARK@", source("remark_on_a_file"))
 
 
 FIREFOX = ("bidi.mjs", os.environ.get("FIREFOX", "firefox"))
@@ -329,7 +334,7 @@ class TestMatchKeepsPlace(HubCase):
         self.assertEqual(redrawn["listeners"], 1, redrawn)
         self.assertEqual(redrawn["after"]["page"], redrawn["before"]["page"], redrawn)
         self.assertLessEqual(abs(redrawn["after"]["top"] - redrawn["before"]["top"]), 2, redrawn)
-        for move, page in (("dot", 10), ("s", 11), ("d", 12), ("arrow", 11)):
+        for move, page in (("dot", 10), ("s", 11), ("d", 12), ("arrow", 11), ("a", 12), ("skip", 13)):
             self.assertEqual(jumped[move][0], page, jumped)
             self.assertLessEqual(abs(jumped[move][1]), 2, jumped)
 

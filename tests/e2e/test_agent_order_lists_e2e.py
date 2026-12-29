@@ -18,6 +18,7 @@ from hub_case import HubCase
 from hub_support import iso
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "agent-order-shots")))
+UNSAVED = HERE / "probes" / "home_order_unsaved.js"
 LISTS = """(async () => {@HELPERS@@HOME@
   await ViewStore.update("home.pins", () => [{kind: "panel", id: "agents/order", w: 6, h: 4}, {kind: "panel", id: "agents/hierarchy", w: 12, h: 6}]);
   await go("agents/hierarchy");
@@ -83,7 +84,7 @@ HOME_DRAG = """(async () => {@HELPERS@@HOME@@WIDGET@
   const saved = await e2eWaits.until(async () => {
     const order = await signed();
     return JSON.stringify(order.slice(0, 2)) === JSON.stringify(moved.slice(0, 2)) ? order : null;
-  }, 20000);
+  }, @PATIENCE@);
   await rest();
   await go("agents/hierarchy");
   await until(() => all("#agent-order .order-list > li").length > 1, 8000);
@@ -101,8 +102,14 @@ HOME_RELOAD = """(async () => {@HELPERS@@HOME@@WIDGET@
 })()"""
 
 
-def widget_probe(source: str) -> str:
-    return source.replace("@HELPERS@", base.HELPERS).replace("@HOME@", dash.HOME).replace("@WIDGET@", WIDGET)
+PATIENCE = 20000
+
+
+def widget_probe(source: str, patience: int) -> str:
+    """Args:
+        patience: milliseconds the page is asked for the saved order.
+    """
+    return source.replace("@HELPERS@", base.HELPERS).replace("@HOME@", dash.HOME).replace("@WIDGET@", WIDGET).replace("@PATIENCE@", str(patience))
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -150,15 +157,29 @@ class TestAgentOrderListsE2E(HubCase):
         self.assertEqual(found["widgetTips"][:2], ["Open Beta · rank 1 of 4 · drag or Alt+↑/↓ to move", "Open Alpha · rank 2 of 4 · drag or Alt+↑/↓ to move"])
         self.assertEqual((found["widgetTitles"], found["digits"]), (0, False))
 
-    def test_a_drag_in_the_home_widget_saves_with_one_signature_and_the_agent_priority_page_shows_that_order(self):
+    def dragged(self, name: str, patience: int) -> list[dict]:
         self.write_council({"agent-order.json": {"agents": ["Beta", "Alpha"], "set": "2026-12-07T21:00:00+00:00"}})
-        base.land_orders(self)
-        steps = [{"width": 1366, "height": 900, "url": f"{self.base}?drag#stream", "probe": widget_probe(HOME_DRAG), "shot": str(OUT / "chromium-home-drag.png")},
-                 {"width": 1366, "height": 900, "url": f"{self.base}?drag-reload#stream", "probe": widget_probe(HOME_RELOAD), "shot": str(OUT / "chromium-home-reload.png")}]
+        steps = [{"width": 1366, "height": 900, "url": f"{self.base}?{name}#stream", "probe": widget_probe(HOME_DRAG, patience), "shot": str(OUT / f"chromium-home-{name}.png")},
+                 {"width": 1366, "height": 900, "url": f"{self.base}?{name}-reload#stream", "probe": widget_probe(HOME_RELOAD, PATIENCE), "shot": str(OUT / f"chromium-home-{name}-reload.png")}]
         data = self.drive(steps, self.authenticator())
-        (OUT / "chromium-home-drag.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        (OUT / f"chromium-home-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
-        found, reloaded = data["results"]
+        return data["results"]
+
+    def test_an_order_saved_two_seconds_late_is_waited_for(self):
+        base.land_orders_late(self, 2)
+        found = self.dragged("late", PATIENCE)[0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["saved"] or [])[:2], found["moved"][:2], found)
+
+    def test_an_order_that_never_lands_is_reported_as_not_saved(self):
+        found = self.dragged("never", 3000)[0]
+        self.assertNotIn("error", found, found)
+        self.assertIsNone(found["saved"], found)
+
+    def test_a_drag_in_the_home_widget_saves_with_one_signature_and_the_agent_priority_page_shows_that_order(self):
+        base.land_orders(self)
+        found, reloaded = self.dragged("drag", PATIENCE)
         self.assertNotIn("error", found, found)
         before = found["before"]
         self.assertEqual(found["moved"], [before[1], before[0], *before[2:]], found)
@@ -168,6 +189,23 @@ class TestAgentOrderListsE2E(HubCase):
         self.assertEqual(found["page"], found["moved"], found)
         self.assertNotEqual(found["unsaved"], found["moved"], found)
         self.assertEqual((reloaded["widget"], reloaded["save"]), (found["moved"], False), reloaded)
+
+    def test_an_order_not_saved_yet_shows_dashed_rows_in_the_home_widget(self):
+        stored = {"agents": ["Beta", "Alpha"], "set": "2026-12-07T21:00:00+00:00"}
+        self.write_council({"agent-order.json": stored})
+        flow = f"(async () => {{{base.HELPERS}return ({UNSAVED.read_text(encoding='utf-8')})({{all, until}});}})()"
+        step = {
+            "width": 1366,
+            "height": 900,
+            "url": f"{self.base}?unsaved#stream",
+            "probe": flow,
+            "shot": str(OUT / "chromium-home-unsaved.png"),
+        }
+        (found,) = self.drive([step], None)["results"]
+        self.assertNotIn("error", found, found)
+        still = [[False, "solid"]] * len(found["saved"])
+        self.assertEqual(found["saved"], still, found)
+        self.assertEqual(found["unsaved"], [[True, "dashed"]] * 2 + still[2:], found)
 
     def test_without_a_stored_order_the_lower_pin_leads(self):
         found = self.run_lists("unstored")
