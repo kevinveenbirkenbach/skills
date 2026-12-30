@@ -5,15 +5,15 @@
   },
   "metadata": {
     "description": "Skills for thinking, checking principles, clean code and refactoring that need no host of their own.",
-    "version": "0.4.0"
+    "version": "0.5.0"
   },
   "plugins": [
     {
       "name": "kvb-portable",
       "source": "./",
       "description": "Skills for thinking, checking principles, clean code and refactoring that need no host of their own.",
-      "version": "0.4.0",
-      "homepage": "https://github.com/kevinveenbirkenbach/skills/tree/v0.4.0",
+      "version": "0.5.0",
+      "homepage": "https://github.com/kevinveenbirkenbach/skills/tree/v0.5.0",
       "skills": [
         "./skills/kvb-check-principles",
         "./skills/kvb-code-clean",
