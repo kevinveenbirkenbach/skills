@@ -4,7 +4,7 @@ import json
 import shutil
 import unittest
 
-from forks_fake import FORK, ID, SILENT, UP, ForkCase
+from _forks_support import FORK, ID, SILENT, UP, ForkCase
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")

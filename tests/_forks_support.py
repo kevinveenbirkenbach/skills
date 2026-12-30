@@ -66,7 +66,7 @@ class GitHub:
     def listed(self, query: dict) -> list[dict]:
         return [pull for pull in reversed(self.pulls) if f"robot:{pull['head']['ref']}" == query["head"][0]][:1]
 
-    def get(self, path: str, query: dict):
+    def read(self, path: str, query: dict):
         if self.broken and re.search(self.broken, path):
             raise Fault(500)
         commit = path.split("/")[-2]
@@ -76,7 +76,7 @@ class GitHub:
             f"repos/{FORK}/pulls": lambda: self.listed(query),
             f"repos/{UP}/commits/{commit}/check-runs": lambda: {"check_runs": self.checks.get(commit, [])},
             f"repos/{UP}/commits/{commit}/status": lambda: {"statuses": self.statuses.get(commit, [])},
-            f"repos/{UP}/actions/runs": lambda: {"workflow_runs": self.runs.get(query.get("head_sha", [""])[0], [])},
+            f"repos/{UP}/actions/runs": lambda: {"workflow_runs": self.runs.get(query["head_sha"][0], [])},
         }
         if path in fixed:
             return fixed[path]()
@@ -121,7 +121,7 @@ def handler(hub: GitHub) -> type[BaseHTTPRequestHandler]:
             size = self.headers["Content-Length"]
             try:
                 if size is None:
-                    data = hub.get(path, parse_qs(parts.query))
+                    data = hub.read(path, parse_qs(parts.query))
                 else:
                     data = hub.write(self.command, path, json.loads(self.rfile.read(int(size))))
                 code = 200

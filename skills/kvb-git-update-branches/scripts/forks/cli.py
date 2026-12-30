@@ -39,7 +39,7 @@ from hub import Hub
 from ledger import recorded
 from moves import synced
 from pins import Refused, Settings, load, need
-from standing import BEHIND, DIVERGED, UNREADABLE, active, judged
+from standing import BEHIND, DIVERGED, UNREADABLE, Standing, active, judged
 from usable import AREAS, ASK, NO, YES, Wish, decided
 
 OK, ATTENTION, REFUSED, OPERATOR = 0, 1, 2, 3
@@ -48,6 +48,10 @@ SHA = re.compile(r"[0-9a-f]{40}")
 
 def show(data: object) -> None:
     print(json.dumps(data, indent=1, ensure_ascii=False))
+
+
+def stuck(row: Standing, moved: bool) -> bool:
+    return row.status in (DIVERGED, UNREADABLE) or (moved and row.status == BEHIND)
 
 
 def look(hub: Hub, settings: Settings, args: argparse.Namespace) -> int:
@@ -60,8 +64,7 @@ def look(hub: Hub, settings: Settings, args: argparse.Namespace) -> int:
         print("; ".join(lines) if lines else json.dumps({"wakeAgent": False}))
         return OK
     show([row._asdict() for row in seen])
-    stuck = any(row.status in (DIVERGED, UNREADABLE) or (row.status == BEHIND and args.command == "sync") for row in seen)
-    return ATTENTION if stuck else OK
+    return ATTENTION if any(stuck(row, args.command == "sync") for row in seen) else OK
 
 
 def start(hub: Hub, settings: Settings, args: argparse.Namespace) -> int:
@@ -114,7 +117,7 @@ def main() -> int:
         need(bool(token), "GITHUB_TOKEN is not set")
         return args.run(Hub(settings, token), settings, args)
     except (Refused, OSError) as error:
-        print(f"forks: {error}", file=sys.stderr)
+        print(f"forks: {error}; put that right and run the command again", file=sys.stderr)
         return REFUSED
 
 

@@ -47,24 +47,34 @@ def save(path: Path, data: dict) -> None:
     os.replace(name, path)
 
 
+def unread(before: dict, seen: Standing, stamp: str, counting: bool) -> dict:
+    return {
+        **seen._asdict(), **before, "status": seen.status, "problem": seen.problem, "reason": seen.reason,
+        "tried": stamp, "failed": before["failed"] + counting,
+    }
+
+
+def proposal(before: dict, seen: Standing) -> dict:
+    """Returns:
+        The pull request and the files in conflict, taken from the last run
+        where this one did not look; the files only while both sides stay.
+    """
+    if seen.status != DIVERGED or "status" not in before:
+        return {}
+    same = (before["upstream_sha"], before["fork_sha"]) == (seen.upstream_sha, seen.fork_sha)
+    return {"conflicts": before["conflicts"] if same and seen.conflicts is None else seen.conflicts, "pull": seen.pull or before["pull"]}
+
+
 def merged(old: dict | None, seen: Standing, stamp: str, counting: bool) -> dict:
     """Returns:
-        The new row. A failed read keeps the last known commits; the files in
-        conflict stay only as long as both sides do.
+        The new row. A failed read keeps the last known commits.
     """
     before = {"failed": 0, "told": [], "checked": None} if old is None else old
-    row = {**seen._asdict(), "checked": stamp, "tried": stamp, "failed": 0}
     if seen.problem == FAILED:
-        lasting = before["told"]
-        row = {**row, **before, "status": seen.status, "problem": seen.problem, "reason": seen.reason, "tried": stamp, "failed": before["failed"] + counting}
-    else:
-        still = LASTING.get(seen.problem or seen.status, ())
-        lasting = [alarm for alarm in before["told"] if alarm in still]
-    if seen.status == DIVERGED and before.get("status"):
-        same = (before["upstream_sha"], before["fork_sha"]) == (seen.upstream_sha, seen.fork_sha)
-        row["conflicts"] = before["conflicts"] if same and seen.conflicts is None else seen.conflicts
-        row["pull"] = seen.pull or before["pull"]
-    return {**row, "told": lasting}
+        return unread(before, seen, stamp, counting)
+    still = LASTING.get(seen.problem or seen.status, ())
+    told = [alarm for alarm in before["told"] if alarm in still]
+    return {**seen._asdict(), **proposal(before, seen), "checked": stamp, "tried": stamp, "failed": 0, "told": told}
 
 
 def alarm(row: dict) -> str:
