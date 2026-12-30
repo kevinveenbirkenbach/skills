@@ -35,6 +35,8 @@ def loaded(path: Path):
 
 BRIEF = loaded(BRIEF_PY)
 HANDBACK = loaded(HANDBACK_PY)
+CIRCLES = loaded(REPO_ROOT / "skills" / "kvb-dream" / "scripts" / "circles.py")
+MEMORY = Path(".claude/projects/-app/memory")
 
 
 def real_token() -> str:
@@ -57,7 +59,9 @@ class BriefCase(unittest.TestCase):
 
     def place(self, name: str, workdir: str) -> Path:
         place = self.base / name
-        (place / "memory").mkdir(parents=True)
+        kept = place / MEMORY
+        kept.mkdir(parents=True)
+        (place / "memory").symlink_to(kept)
         self.rasci(place, "set", TASK, "--objective", "Lanes start from one brief", "--branch", "cloud/brief-lane", "--base", "main", "--workdir", workdir)
         self.rasci(place, "kr", TASK, "add", "brief.py tests green")
         return place
@@ -65,6 +69,16 @@ class BriefCase(unittest.TestCase):
     def remember(self, place: Path, name: str, applies: str | None, *body: str) -> None:
         front = ["---", f"name: {name}", *([f"applies: {applies}"] if applies is not None else []), "---", "", *body]
         (place / "memory" / f"{name}.md").write_text("\n".join(front) + "\n", encoding="utf-8")
+        self.release(place, f"{name}.md")
+
+    def release(self, place: Path, name: str) -> None:
+        """Args:
+            name: a memory file of the place; a cloud lane gets no other one.
+        """
+        history = CIRCLES.sibling("history").History(place, place / ".local" / "state" / "agents-council")
+        history.folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+        history.keep(CIRCLES.sibling("history").STATUS, history.round({}))
+        CIRCLES.Ledger(history).keep_release(history.head(), str(MEMORY / name), "all", "")
 
     def run_brief(self, place: Path, *argv: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", str(BRIEF_PY), *argv], capture_output=True, text=True, encoding="utf-8", env=self.env(place), cwd=place, check=False)
@@ -104,6 +118,23 @@ class TestTags(BriefCase):
         report = self.run_brief(self.host, "--report", "--memory", str(self.host / "memory"))
         self.assertEqual(report.returncode, 0, report.stderr)
         self.assertEqual(report.stdout.splitlines(), [str(self.host / "memory" / name) for name in ("g-untagged.md", "h-unknown-kind.md")])
+
+
+    def test_a_cloud_lane_gets_no_note_the_operator_did_not_release_and_a_local_one_does(self):
+        self.remember(self.host, "a-released", "repo:*", "Released rule.")
+        (self.host / "memory" / "b-by-hand.md").write_text("---\nname: b\nlevel: all\napplies: repo:*\n---\nBy hand.\n", encoding="utf-8")
+        (self.host / "memory" / "a-released.md").write_text("---\nname: a\napplies: repo:*\n---\nChanged since.\n", encoding="utf-8")
+        cloud = self.brief(self.host, READS_ENV)
+        self.assertEqual(self.memory_part(cloud.stdout), [BRIEF.MEMORY_HEADER, "- Released rule."], cloud.stderr)
+        local = self.run_brief(self.host, TASK, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", "c", "--memory", str(self.host / "memory"), "--scratch", "/scratch", "--logs", "/logs")
+        self.assertEqual(self.memory_part(local.stdout), [BRIEF.MEMORY_HEADER, "- Changed since."], local.stderr)
+
+    def test_releases_that_cannot_be_read_are_said_and_no_leak(self):
+        self.remember(self.host, "a-released", "repo:*", "Released rule.")
+        (self.host / ".local" / "state" / "agents-council" / "memory-releases.json").write_text("{", encoding="utf-8")
+        done = self.brief(self.host, READS_ENV)
+        self.assertEqual((done.returncode, "Traceback" in done.stderr), (2, False), done.stderr)
+        self.assertIn("released notes cannot be read", done.stderr)
 
 
 class TestCaps(BriefCase):

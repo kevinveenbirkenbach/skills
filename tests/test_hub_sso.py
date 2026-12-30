@@ -356,9 +356,9 @@ class TestHandEditUnderSso(SsoCase):
         self.configure()
         self.principal("Kevin", "internal", ["operator"], SUBJECT)
 
-    def test_a_hand_edit_of_the_review_table_and_the_sso_section_adopts_the_table_and_keeps_the_gate_shut(self):
+    def test_a_hand_edit_of_the_review_and_the_sso_section_adopts_the_review_and_keeps_the_gate_shut(self):
         saved = self.hub.settings.get()
-        review = {**saved["review"], "harnesses": {**saved["review"]["harnesses"], "codex": {"models": ["o4-mini"], "lenses": {"full": {"standards": "o4-mini"}}}}}
+        review = {"lines": 250}
         self.hub.settings.file.write_text(json.dumps({**saved, "review": review, "sso": oidc.DEFAULTS}), encoding="utf-8")
         self.assertEqual(self.hub.settings.get()["review"], review)
         status, headers, _ = self.browse("GET", "/", None, {})

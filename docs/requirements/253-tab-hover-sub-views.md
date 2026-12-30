@@ -18,8 +18,9 @@ move and the dock below stays free for the filter.
    and the shortcuts. Stream: All, For you, Radio, Work, Transcripts,
    Audit; Controls: Overview, Tools, Rules, Schedules, Queue, Models,
    Diffs; Agents: Orbit, Chord, Swimlane, Tree, 3D, Hierarchy; Tasks:
-   List, Board, RASCI, Gantt, Burn, Graph, Repos, 3D; Artifacts and Data
-   by their views.
+   Match, List, Board, RASCI, Gantt, Burn, Graph, Repos, 3D, Queue;
+   Artifacts and Data by their views. Match leads the row since the
+   operator's word of 2026-12-29: the cards are always one click away.
 3. **Only in the nav; long-press on touch** (card 2317da9f855365dc):
    hovering or focusing a tab opens a flyout under it with one icon button
    per sub-view; a click opens that sub-view; the icon's tooltip names it.
@@ -65,7 +66,8 @@ flowchart TD
 - [x] Each flyout button is an icon with `aria-label` and tooltip; a click
       opens its route.
 - [x] A long-press on a tab (touch) opens its flyout; a tap opens the tab.
-- [x] No sub-view switcher remains in `#page-tools`.
+- [x] No sub-view switcher remains in `#page-tools`; the Match button of the
+      task bars (165) stays.
 
 ### Tests
 

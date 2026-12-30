@@ -18,14 +18,15 @@ WITHIN = 60
 START = 120
 SECONDS = 300
 TOLD = (0, 3)
-ENDING = 20
+ENDING = 45
 
 
 def ran(argv: list[str], env: dict[str, str]) -> tuple[int, str]:
     """Returns:
         (exit code, stderr) of argv; one that runs over SECONDS is asked to
         end, so it takes its clones and trust entries back first, and one
-        that does not end within ENDING is killed.
+        that does not end within ENDING, longer than a start and the lock of
+        its trust entry take together, is killed.
     """
     with subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, env=env) as program:
         try:

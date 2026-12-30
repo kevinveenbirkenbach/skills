@@ -4,6 +4,7 @@ import argparse
 import functools
 import math
 import os
+import re
 import shlex
 import signal
 import subprocess
@@ -82,6 +83,25 @@ from kvbq_store import (
 )
 from kvbq_turns import belled
 from kvbq_widen import ceiling
+
+REVIEW_RUN = "review.py run"
+REVIEW_PROGRAM = re.compile(r"(?:^|/)kvb-code-review/scripts/review\.py$")
+
+
+def refuse_review(command: list[str]) -> None:
+    """Args:
+        command: the command as held.
+
+    Raises:
+        SystemExit: 2 before the wait when it is `review.py run` of
+            kvb-code-review, which takes a hold of its own and would refuse
+            to start inside this one.
+    """
+    words = signing.command_words(command, watch)
+    if history.signature(words) != REVIEW_RUN or not any(REVIEW_PROGRAM.search(word) for word in words):
+        return
+    task = "" if any(word.split("=")[0] == "--task" for word in words) else " and pass it --task <register task>"
+    fail(f"{REVIEW_RUN} takes its own hold and refuses to run inside this one; start it without queue.py hold{task}")
 
 
 def check_hold(args: argparse.Namespace, cfg: dict, row: str | None, names: tuple[str, ...]) -> None:
@@ -415,6 +435,7 @@ def asked_fields(args: argparse.Namespace, here: str, names: tuple[str, ...], ro
 
 def cmd_hold(args: argparse.Namespace) -> int:
     title, called = title_of(sys.argv[2:]), time.time()
+    refuse_review(args.command)
     cfg = config()
     args.kind, explicit = split_kind(args.kind)
     if args.kind == REVIEW_KIND and inside_review():

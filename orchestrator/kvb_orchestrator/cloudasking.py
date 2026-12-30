@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .accounts import active, resolve
 from .cloudagents import CLOUD_FILE, OPERATOR, served
+from .frozen import derived
 from .github import GITHUB
 from .jobs import CLOUD_JOB
 from .records import digest, epoch, read_json
@@ -74,6 +75,10 @@ def card_of(record: dict | None) -> dict | None:
     return None if record is None else {"id": record["id"], "status": "pending" if record["status"] == "pending" else DELIVERY[record["sent"]]}
 
 
+def asked_in_lanes(decisions: list[dict]) -> dict[str, dict]:
+    return {record["lane"]: record for record in decisions if "lane" in record and record["status"] != WITHDRAWN}
+
+
 class CloudAsking:
     def signed_in(self) -> str:
         """Returns:
@@ -93,7 +98,7 @@ class CloudAsking:
             The decisions cloud agents asked, by question_key(), without the
             withdrawn ones.
         """
-        return {record["lane"]: record for record in self.decisions.copied(lambda record: "lane" in record and record["status"] != WITHDRAWN)}
+        return derived(self.decisions.rows(), asked_in_lanes)
 
     def cloud_agents(self) -> dict:
         """Returns:

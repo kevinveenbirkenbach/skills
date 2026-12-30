@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import queue_kit
 import test_home_bookmarks_e2e as bm
 import test_home_dashboard_e2e as dash
 import test_resources_view_e2e as res
@@ -323,6 +324,7 @@ class TestHomeTileOpen(HubCase):
             self.check_landed(found, f"{browser} new tab")
 
     def run_registry(self, driver: str, binary: str) -> None:
+        queue_kit.install(self, time.time())
         width, height = base.WIDTHS[0]
         steps = [
             {"width": width, "height": height, "url": f"{self.base}?every-clear#stream", "probe": bm.CLEAR, "shot": None},

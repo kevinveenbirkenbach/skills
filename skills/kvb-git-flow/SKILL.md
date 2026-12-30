@@ -1,5 +1,7 @@
 ---
 name: kvb-git-flow
+metadata:
+  cloud: false
 description: >
   Declare which branch flows into which; merge along those edges locally.
 ---

@@ -17,7 +17,7 @@ import unittest
 import unittest.mock
 
 import test_cloud_waiting_faults as faults
-from _cloud_waiting_case import WAITING
+from _cloud_waiting_case import WAITING, ran
 from test_cloud_round import DOOR
 
 sys.path.insert(0, str(WAITING.parent))
@@ -125,6 +125,92 @@ class TestSilence(faults.FaultCase):
         self.assertEqual(self.ask("withdraw", "fix-a").returncode, 0)
         self.fill()
         self.assertEqual(self.states(), {"fix-b": "starting"})
+
+    def test_a_clock_that_jumps_a_day_forward_frees_no_place_of_a_start_whose_session_may_run(self):
+        self.limit = 1
+        self.approved(self.task("fix-a"), self.task("fix-b"))
+        self.fill()
+        self.silent("fix-a")
+        self.jumps(24 * 60 + 1)
+        self.fill()
+        self.assertEqual((self.starts(), self.states()["fix-a"], self.rows()["fix-a"]["holds"]), (["fix-a"], "no sign of life", True))
+        self.later(24 * 60 + 1)
+        self.fill()
+        self.assertEqual((self.starts(), self.rows()["fix-a"]["holds"]), (["fix-a", "fix-b"], False))
+
+    def test_a_clock_that_jumps_before_the_next_look_frees_no_place_of_a_lane(self):
+        for words in ("SILENT", "Do it."):
+            with self.subTest(words=words):
+                case = faults.FaultCase()
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                case.keep("cloud-step.json", {"step": "one"})
+                case.sample()
+                case.start_as("account-1", 1 if words == "SILENT" else 20, case.lane("fix-a", words))
+                case.jumps(24 * 60 + 1)
+                case.sample()
+                self.assertIn("1 open already", case.start(case.lane("fix-b", "Do it.")).stderr)
+                self.assertEqual(case.starts(), ["fix-a"])
+
+    def test_a_start_from_a_time_ahead_falls_silent_once_the_clock_is_right_again(self):
+        self.approved(self.task("fix-a"))
+        self.fill()
+        self.jumps(-30 * 24 * 60)
+        self.agents.clear()
+        self.fill()
+        self.later(26)
+        self.fill()
+        self.assertEqual(self.states(), {"fix-a": "no sign of life"})
+
+    def test_a_place_comes_back_after_its_day_although_no_look_learns_what_became_of_the_start(self):
+        self.keep("cloud-step.json", {"step": "one"})
+        self.sample()
+        self.start_as("account-1", 1, self.lane("fix-a", "SILENT"))
+        for _ in range(2):
+            self.jumps(8 * 60)
+            self.restarts(-1000 * 60)
+            self.unheard()
+            self.later(16 * 60)
+            self.unheard()
+        self.sample()
+        self.assertEqual((self.start(self.lane("fix-b", "Do it.")).returncode, self.starts()), (0, ["fix-a", "fix-b"]))
+
+    def unheard(self) -> None:
+        self.sample()
+        self.keep("cloud-store.json", {})
+        ran(self.filling())
+        self.assertIn("nobody could read the packages", self.ledger()["reason"])
+
+    def test_a_silent_start_gives_its_place_back_on_a_host_that_is_switched_off_every_day(self):
+        self.limit = 1
+        self.approved(self.task("fix-a"), self.task("fix-b"))
+        self.fill()
+        self.silent("fix-a")
+        for day, started in enumerate((["fix-a"], ["fix-a", "fix-b"])):
+            with self.subTest(day=day):
+                self.jumps(8 * 60)
+                self.restarts(-1000 * 60)
+                self.fill()
+                self.assertEqual(self.starts(), ["fix-a"])
+                self.later(16 * 60)
+                self.fill()
+                self.assertEqual(self.starts(), started)
+
+    def test_a_ledger_of_an_earlier_version_begins_the_day_of_a_silent_start_anew(self):
+        self.limit = 1
+        self.approved(self.task("fix-a"), self.task("fix-b"))
+        self.fill()
+        self.silent("fix-a")
+        ledger = self.ledger()
+        for field in ("clock", "aged"):
+            ledger["starts"]["fix-a"].pop(field)
+        (self.home / DOOR / "cloud-queue.json").write_text(json.dumps(ledger), encoding="utf-8")
+        self.jumps(24 * 60 + 1)
+        self.fill()
+        self.assertEqual((self.starts(), self.rows()["fix-a"]["holds"]), (["fix-a"], True))
+        self.later(24 * 60 + 1)
+        self.fill()
+        self.assertEqual(self.starts(), ["fix-a", "fix-b"])
 
     def test_a_task_taken_off_the_list_before_it_fell_silent_can_be_withdrawn_later(self):
         self.approved(self.task("fix-a"))
@@ -281,6 +367,31 @@ class TestSilence(faults.FaultCase):
         self.lanes = None
         self.fill()
         self.assertEqual((self.starts(), self.ledger()["working"], "the board of the hub" in self.ledger()["reason"]), (["fix-a"], [], True))
+
+    def test_a_register_nobody_can_read_starts_nothing_and_loses_no_pin(self):
+        self.approved(self.task("fix-a"), self.task("fix-b"))
+        self.pins({"cloud/fix-b": 1})
+        register = self.council / "rasci.json"
+        whole = register.read_text(encoding="utf-8")
+        for text in (None, whole[:-1]):
+            with self.subTest(text=text):
+                register.unlink(missing_ok=True)
+                if text is not None:
+                    register.write_text(text, encoding="utf-8")
+                self.fill()
+                self.assertEqual((self.starts(), "the register of the tasks" in self.ledger()["reason"]), ([], True))
+        register.write_text(whole, encoding="utf-8")
+        self.limit = 1
+        self.fill()
+        self.assertEqual(self.starts(), ["fix-b"])
+
+    def test_a_register_without_tasks_names_none_that_still_counts(self):
+        self.approved(self.task("fix-a"), self.task("fix-b"))
+        self.pins({"cloud/fix-b": 1})
+        self.register({})
+        self.limit = 1
+        self.fill()
+        self.assertEqual(self.starts(), ["fix-a"])
 
     def test_a_silent_start_takes_one_place_back_once(self):
         self.limit = 10

@@ -1,5 +1,7 @@
 ---
 name: kvb-cleanup
+metadata:
+  cloud: false
 description: >
   Free /tmp, Docker and agent-dir space; delete only operator
   picks. Trigger on "aufräumen", "platte voll", "no space left on device".

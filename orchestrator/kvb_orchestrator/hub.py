@@ -30,6 +30,7 @@ from .cardpages import CardPages
 from .cardwork import CardWork
 from .chairman import ORDERS_FILE, Chairman, ChairOrders
 from .choosing import Choosing
+from .circles import CLIMB, CircleBook, Circles, ClimbDesk
 from .cleanup import Cleaning, Spool
 from .cloudasking import CloudAsking, CloudDesk
 from .cloudordering import CloudOrdering
@@ -60,10 +61,10 @@ from .icons import sheet
 from .inbox import Inbox
 from .jobcancel import JobCancelling, JobCancels
 from .joblogs import JobLogs, LogGrants
-from .jobs import Jobs
+from .jobs import Jobs, long_ended
 from .language import Language, Model
 from .leaks import LEAKS_FILE, Leaks
-from .ledger import Ledger, Marks, Reviews, Sealed
+from .ledger import Archived, Ledger, Marks, Reviews, Sealed
 from .limiting import Limiting
 from .livestate import LiveState
 from .machine import Machine
@@ -76,6 +77,7 @@ from .modelmap import ModelMap
 from .nameholds import NAME_HOLDS, NameHolds
 from .names import PIN_SCAN, Names
 from .needsyou import NeedsYou, PromptAnswers
+from .notes import Notes
 from .offices import Offices
 from .optionscores import OptionScoring
 from .passkeyswitch import PasskeySwitch, SigningState
@@ -170,7 +172,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -187,7 +189,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     templates: jinja2.Environment
     rules: Ledger
     offers: Offers
-    jobs: Ledger
+    jobs: Archived
     marks: Marks
     seen_hunks: SeenHunks
     opened_hunks: OpenedHunks
@@ -234,6 +236,8 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     schedule_settings: Schedules
     dismissals: Ledger
     humans: People
+    circle_book: CircleBook
+    climb_desk: ClimbDesk
     matrix: Ledger
     audit: Audit
     flows: Flows
@@ -366,7 +370,7 @@ def ledgers(state: Path) -> dict:
         "match_snapshots": Ledger(state / "match.json"),
         "merge_previews": Ledger(state / "previews.json"),
         "rules": Ledger(state / "rules.json"),
-        "jobs": Ledger(state / "jobs.json"),
+        "jobs": Archived(state / "jobs.json", long_ended),
         "marks": Marks(state / "marks.json"),
         "seen_hunks": SeenHunks(state / "seen-hunks.json"),
         "opened_hunks": OpenedHunks(state / "opened-hunks.json"),
@@ -379,6 +383,8 @@ def ledgers(state: Path) -> dict:
         "rule_requests": Ledger(state / "rule-requests.json"),
         "dismissals": Ledger(state / "dismissals.json"),
         "humans": People(state / PEOPLE_DB, state / "humans.json"),
+        "circle_book": CircleBook(state / PEOPLE_DB),
+        "climb_desk": ClimbDesk(state / CLIMB),
         "matrix": Ledger(state / "matrix.json"),
         "leaks": Ledger(state / LEAKS_FILE),
         "board_store": BoardStore(state / BOARD_FILE),
@@ -412,11 +418,25 @@ def trackers(state: Path, places: Places, live_ttl: float) -> dict:
     }
 
 
+def tell_refused(hub: Hub) -> None:
+    """Returns:
+        Nothing; the owner of every untold() job is told. One that cannot be
+        told is printed and keeps its mark, so the next start tries it again
+        and no single record keeps the hub from starting.
+    """
+    for job in hub.untold():
+        try:
+            hub.ended(job, False)
+        except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; one broken record must not keep the hub from starting
+            print(f"refused job {job['id']}: its owner is not told: {type(error).__name__}: {error}; check that job in jobs.json of the hub state, the next start of the hub tries it again", file=sys.stderr, flush=True)
+
+
 def settled(hub: Hub) -> Hub:
     hub.sweep_sealed()
     hub.mirror_never()
     hub.mirror_models()
     hub.access_records()
+    tell_refused(hub)
     hub.refuse_unshown()
     return hub
 

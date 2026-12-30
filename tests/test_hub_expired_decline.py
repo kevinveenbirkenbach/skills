@@ -120,6 +120,17 @@ class TestExpiredDecline(HandoverCase):
         since = datetime.datetime.fromtimestamp(expired, datetime.UTC).isoformat(timespec="seconds")
         return f"declined: commit-x (review {review_id}, tree {self.httpd.hub.reviews.get(review_id)['tree']}), approval expired {since}; feedback: {feedback}"
 
+    def test_the_badge_counts_the_card_only_once_its_approval_lapsed_and_until_it_is_declined(self):
+        lapse, before = self.lapse, []
+        with unittest.mock.patch.object(self, "lapse", lambda review_id: (before.append(self.httpd.hub.match_open([])), lapse(review_id))[1]):
+            review_id, _, signer = self.lapsed()
+        self.assertEqual((before, self.httpd.hub.match_open([])), ([(0, 0)], (1, 0)))
+        entry = self.decline(review_id, "")
+        with unittest.mock.patch.object(batches, "UNDO", 0.05):
+            self.assertEqual(self.approve(entry, self.signed(entry, signer))[0], 202)
+            self.drained()
+        self.assertEqual(self.httpd.hub.match_open([]), (0, 0))
+
     def test_the_release_calls_the_agent_once_with_the_feedback_and_takes_the_row_off_the_list(self):
         review_id, expired = self.released("rebase first")
         self.assertEqual(self.told(), [self.expected(review_id, expired, "rebase first")])

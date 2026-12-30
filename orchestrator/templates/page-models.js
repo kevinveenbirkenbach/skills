@@ -44,7 +44,7 @@
 
   function tierMap(view) {
     const rows = Object.entries(view.config.tiers).map(([owner, mapping]) => h("tr", {}, h("th", {scope: "row"}, owner),
-      view.tiers.map((tier) => h("td", {}, tier in mapping ? h("input", {class: "field", name: `model-${owner}-${tier}`, "data-no-history": "a model id is edited in place, never recalled", "aria-label": `${owner} ${tier} model`, value: mapping[tier]}) : h("span", {class: "muted"}, view.claude_tiers[tier] || "-")))));
+      view.tiers.map((tier) => h("td", {}, tier in mapping ? h("input", {class: "field", name: `model-${owner}-${tier}`, "data-no-history": "a model id is edited in place, never recalled", "aria-label": `${owner} ${tier} model`, placeholder: (view.shipped[owner] || {})[tier] ? `matrix: ${view.shipped[owner][tier]}` : "", value: mapping[tier]}) : h("span", {class: "muted"}, view.claude_tiers[tier] || "-")))));
     return h("div", {class: "data-scroll"}, h("table", {class: "table models-tiers"}, h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Provider"), view.tiers.map((tier) => h("th", {scope: "col"}, tier)))), h("tbody", {}, rows)));
   }
 
@@ -61,7 +61,8 @@
    * @returns {HTMLElement[]} one row per work class of view.defaults (350): the matrix's classes with tier, effort, pin,
    * agent place and job place, review-lens's small review with its tier and effort, and the hub's own classes with
    * tier and effort; a field shows the key the draft sets, else "inherit" with its default, and takes a value equal to
-   * the default as set, so the class keeps it when the matrix changes.
+   * the default as set, so the class keeps it when the matrix changes. A part of a review shows that its effort comes
+   * from the occasion, which nothing here sets (479).
    */
   function classRows(view, draft) {
     const none = () => h("td", {class: "muted"}, ROUTING_NONE);
@@ -69,7 +70,8 @@
       const saved = draft.general.classes[name] || {};
       const shipped = (view.matrix.classes || {})[name];
       const pick = (prefix, key, label, values, [set, base]) => h("td", {}, routingSelect(`${prefix}${CELL_FIELDS[key]}-${name}`, label, values, set[key], base[key] === null ? ROUTING_NONE : base[key]));
-      const sizes = (prefix, label, cells, tiers) => [pick(prefix, "tier", `${label} tier`, tiers, cells), pick(prefix, "effort", `${label} effort`, view.efforts, cells)];
+      const effort = (prefix, label, cells) => (view.efforts.includes(cells[1].effort) ? pick(prefix, "effort", `${label} effort`, view.efforts, cells) : h("td", {class: "muted"}, `by ${cells[1].effort}`));
+      const sizes = (prefix, label, cells, tiers) => [pick(prefix, "tier", `${label} tier`, tiers, cells), effort(prefix, label, cells)];
       if (!shipped) {
         return [h("tr", {"data-class": name}, h("th", {scope: "row"}, name), sizes("", name, [saved, defaults], [...view.tiers, view.local]), none(), h("td", {class: "muted"}, view.local), none(),
           liveCells(null))];

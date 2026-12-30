@@ -108,21 +108,21 @@ ROWS = {
     "post": {"class": "post", "source": "s2", "voice": "v2", "word": "", "rest": "Operator, Operator, this is Stage, ready, over"},
     "voiceless": {"class": "post", "source": "s3", "voice": "", "word": "", "rest": "x"},
 }
-LOG = [
+LOG = [{**row, "from_now": row["from"], "to_now": [name.replace("core-54", "Skills") for name in row["to"]]} for row in (
     {"ts": 10, "from": "Operator", "to": ["Stage"], "class": "post", "text": "rebase please"},
     {"ts": 20, "from": "Stage", "to": ["Operator"], "class": "call", "text": "gate red on main"},
     {"ts": 30, "from": "Docs", "to": [], "class": "newsletter", "text": "docs are green"},
-    {"ts": 40, "from": "Stage", "to": ["Skills"], "class": "post", "text": "rebase done"},
+    {"ts": 40, "from": "Stage", "to": ["core-54"], "class": "post", "text": "rebase done"},
     {"ts": 50, "from": "Operator", "to": [], "class": "broadcast", "text": "deploy now"},
     {"ts": 60, "from": "Docs", "to": ["Skills"], "class": "pan-pan", "text": "Gate slow"},
     {"ts": 70, "from": "Skills", "to": ["Docs"], "class": "call", "text": "which gate"},
     {"ts": 80, "from": "Operator", "to": [], "class": "broadcast", "text": "spoofed order"},
-]
+)]
 MESSAGES = [
-    {"id": "a" * 16, "to": "Stage", "text": "rebase please", "created_ts": 10, "class": "post", "voice": "v0"},
-    {"id": "b" * 16, "to": "*", "text": "deploy now", "created_ts": 50, "class": "broadcast", "voice": "v0"},
+    {"id": "a" * 16, "to": "Stage", "to_now": ["Stage"], "text": "rebase please", "created_ts": 10, "class": "post", "voice": "v0"},
+    {"id": "b" * 16, "to": "*", "to_now": [], "text": "deploy now", "created_ts": 50, "class": "broadcast", "voice": "v0"},
 ]
-TWINS = [*LOG, {"ts": 90, "from": "Docs", "to": [], "class": "newsletter", "text": "twin one"}, {"ts": 90, "from": "Docs", "to": [], "class": "broadcast", "text": "twin two"}]
+TWINS = [*LOG, {"ts": 90, "from": "Docs", "from_now": "Docs", "to": [], "to_now": [], "class": "newsletter", "text": "twin one"}, {"ts": 90, "from": "Docs", "from_now": "Docs", "to": [], "to_now": [], "class": "broadcast", "text": "twin two"}]
 
 
 TONES = ("mayday", "review", "direct", "radio")

@@ -145,3 +145,10 @@ flowchart TD
   the stream, S and W move between files, Esc returns, Approve stays
   disabled until every file is seen, a re-requested card opens with ○
   marks and one ◐ for the changed file; 306 design check green.
+- The keys of the focus mode have these tests: W and S in
+  `test_match_seen_walk_e2e.py`
+  (`test_chromium_w_and_s_step_files_in_one_stream_…`) and in
+  `tests/test_hub_match_focus.py`
+  (`test_in_file_mode_s_and_w_step_to_the_next_and_previous_file_…`,
+  `test_s_after_the_last_file_shows_the_summary_and_stays_on_the_card`),
+  E, Esc and the verdict keys in the same unit file.

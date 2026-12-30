@@ -37,7 +37,7 @@ from hub_e2e_inbox import (
     TASKS_FIT,
 )
 from hub_e2e_kit import CHOICE_CHANNELS, OUT, TASK_VIEWS, WIDTHS
-from hub_support import ASK, OPTIONS, RUNNER
+from hub_support import ASK, OPTIONS, RUNNER_ONCE
 from kvb_orchestrator import batches, skill_scripts
 from stubs import stub
 
@@ -113,7 +113,7 @@ class TestHubInbox(base.OrchestratorE2ECase):
 
         def run_jobs() -> None:
             if any(job["status"] == "queued" for job in self.httpd.hub.jobs.listed()):
-                subprocess.run([sys.executable, str(RUNNER), "--port", str(self.port), "--interval", "0.1", *trust, "--once"], capture_output=True, timeout=120, check=False, env={**os.environ, "SHELL": str(self.shell)})
+                subprocess.run([sys.executable, str(RUNNER_ONCE), str(self.masking), "--port", str(self.port), "--interval", "0.1", *trust, "--once"], capture_output=True, timeout=120, check=False, env={**os.environ, "SHELL": str(self.shell)})
 
         stub(GATE, self.outside / "gate")
         self.beside(run_jobs)

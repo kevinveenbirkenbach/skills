@@ -76,5 +76,6 @@ flowchart TD
 - Integration: n/a: keys are client-side; no API changes.
 - E2E:
   - [x] Chromium (`tests/e2e/test_match_ws_keys_e2e.py`): press W/S in each
-        of the four contexts and in focus mode, assert the shown card id;
-        press PageDown, assert the file head moved.
+        of the four contexts, assert the shown card id and that nothing is
+        decided; press PageDown and PageUp, assert the file head moved. The
+        keys of the focus mode belong to 321 and are tested there.

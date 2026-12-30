@@ -73,7 +73,7 @@ class TestModelsTab(HubCase):
         self.assertNotIn("error", found, found)
         matrix = json.loads((HERE.parents[1] / "skills" / "kvb-org-route" / "matrix.json").read_text(encoding="utf-8"))
         self.assertEqual(found["purposes"], list(routing.work_purposes(routing.class_cells(matrix, {}))))
-        self.assertEqual(found["harnesses"], ["claude-code", "codex", "hermes", "openclaw", "n8n"])
+        self.assertEqual(found["harnesses"], ["claude-code", "codex", "hermes", "openclaw", "gemini-cli", "n8n"])
         self.assertEqual(found["lookup"], "haiku")
         self.assertEqual((found["fields"], found["before"]), (0, 0))
         self.assertTrue(found["derived"], found)

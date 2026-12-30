@@ -24,6 +24,12 @@ const Receipts = (() => {
   }
 
   /**
+   * @param {object} row {to_now}: what the names a radio row was sent to go by now.
+   * @returns {string} who it went to by those names; all for a row to everyone.
+   */
+  const sentTo = (row) => (row.to_now.length ? row.to_now.join(", ") : "all");
+
+  /**
    * @param {object} entry a Stream entry.
    * @returns {string} its headline; a radio entry whose sender the route already shows names only the recipients.
    */
@@ -31,7 +37,7 @@ const Receipts = (() => {
     if (entry.kind !== "radio" || !entry.agent) {
       return entry.title;
     }
-    return `→ ${entry.ref.to.length ? entry.ref.to.join(", ") : "all"}`;
+    return `→ ${sentTo(entry.ref)}`;
   }
 
   /**
@@ -43,7 +49,7 @@ const Receipts = (() => {
     return rows.map((row) => `${(row.readers || []).map(read).join(",")}/${(row.acks || []).join(",")}`).join("|");
   }
 
-  return {SHOWN, strip, label, headline, signature};
+  return {SHOWN, strip, label, sentTo, headline, signature};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Receipts;

@@ -1,5 +1,7 @@
 ---
 name: kvb-check-ansible
+metadata:
+  cloud: false
 description: >
   Find where an Ansible run spends time: log ranking, controller
   profile, per-task bench. Trigger on a slow playbook or deploy.

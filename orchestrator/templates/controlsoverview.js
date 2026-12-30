@@ -6,6 +6,8 @@ const ControlsOverview = (() => {
     rules: "Allow, ask and deny rules, GitHub skips, the hub's own rules and the load limits",
     schedules: "Timers of the skills, the hub, Claude Code and the system",
     models: "Which model and effort each purpose runs on, per harness",
+    notes: "Every version of the agents' notes, the way back and the encrypted copies",
+    circles: "Who shares notes with whom, and the notes that could reach every agent",
     diffs: "When a card shows its diff, per card kind",
     keys: "Key and gamepad bindings of every action",
     machine: "Energy preference",

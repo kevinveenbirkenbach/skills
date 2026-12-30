@@ -3,10 +3,11 @@ from __future__ import annotations
 import json
 import random
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
-import hub_support  # noqa: F401
+from hub_case import HubCase
 from kvb_orchestrator import names
 from kvb_orchestrator.matching import born_of
 
@@ -60,6 +61,26 @@ class TestDirectoryLookups(unittest.TestCase):
             book.observe([("s1", "B", 3.0, "claim")], 30.0)
             self.assertIsNot(book.directory(), first)
             self.assertEqual(book.directory().now("s1"), "B")
+
+
+class TestRecipients(HubCase):
+    def test_a_message_to_a_renamed_agent_names_it_as_it_is_called_now_and_keeps_the_name_it_was_sent_to(self):
+        now = time.time()
+        self.httpd.hub.names.observe([("s1", "infinito-nexus-core-06", now - 900, "claim"), ("s1", "Wazuh", now - 600, "title")], now)
+        sent = {"ts": now - 60, "from": "Operator", "to": ["infinito-nexus-core-06", "Nobody", "Operator"], "text": "done", "class": "call", "v": 2}
+        self.write_council({"news.jsonl": self.jsonl([sent])})
+        shown = [row for row in self.snapshot()["radio"] if row["text"] == "done"]
+        shown += [row["ref"] for row in json.loads(self.get("/api/events")[2])["events"] if row["text"] == "done"]
+        self.assertEqual([(row["to"], row["to_now"]) for row in shown], [(sent["to"], ["Wazuh", "Nobody", "Operator"])] * 2)
+
+
+class TestCalledNow(unittest.TestCase):
+    def test_a_name_two_sessions_held_a_taken_operator_name_and_an_unknown_one_stay_and_two_names_of_one_agent_show_once(self):
+        held = (("s1", "Skills", 1), ("s1", "Tests", 9), ("s2", "Skills", 2), ("s3", "core-06", 1), ("s3", "Wazuh", 5), ("s4", "Mallory", 1), ("s4", "Operator", 6), ("name:Early", "Early", 1), ("s5", "Early", 2), ("s5", "Late", 7), ("s6", "Operator", 1), ("s6", "Rogue", 5))
+        directory = names.Directory([{"session": session, "name": name, "first_seen": ts, "source": "claim"} for session, name, ts in held])
+        for sent, ts, shown in ((["Skills"], 3, ["Skills"]), (["Skills"], 10, ["Skills"]), (["core-06", "Wazuh"], 6, ["Wazuh"]), (["Mallory"], 3, ["Mallory"]), (["Early"], 3, ["Late"]), (["Gone", "Operator"], 3, ["Gone", "Operator"])):
+            with self.subTest(sent=sent, ts=ts):
+                self.assertEqual(directory.called_now(sent, ts), shown)
 
 
 def lookups(entries: list[dict]) -> dict:

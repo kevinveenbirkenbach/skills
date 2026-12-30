@@ -162,7 +162,8 @@ flowchart TD
 - [ ] After the change each remote agent that worked before still shows its newest line.
 - [ ] A stopped task goes on under the new account from its saved state after one click, and
       without that click nothing starts.
-- [ ] With 25 remote agents at work no further one starts.
+- [ ] With as many remote agents at work as the places of an account allow
+      ([496](496-the-board-knows-every-account.md), 25 at the start), no further one starts on it.
 
 ### Tests
 

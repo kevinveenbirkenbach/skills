@@ -203,6 +203,12 @@ class TestReasons(CloudRoundCase):
         self.assertEqual(self.recorded("claude"), [])
         self.assert_clean()
 
+    def test_a_settings_folder_made_in_a_clone_since_refuses_no_later_lane(self):
+        self.claude = stub("cloud/makes-settings.sh", self.home / "bin" / "making")
+        done = self.start(self.lane("fix-a", "one"), self.lane("fix-b", "two"))
+        self.assertEqual((done.returncode, done.stderr, len(done.stdout.splitlines()), len(self.recorded("git"))), (0, "", 2, 1))
+        self.assert_clean()
+
     def test_every_other_cause_is_named_too(self):
         cases = {
             "Claude does not trust the clone of o/r": (self.lane("trust", "ASK Trust this folder?"), PATIENCE),

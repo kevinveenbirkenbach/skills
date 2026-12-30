@@ -181,7 +181,7 @@ console.log(JSON.stringify({
   audit: [Nav.hashOf("audit", null), Nav.tabOf("audit")],
   routes: ["#data", "#stream/audit", "#stream/rules", "#stream/schedules", "#stream/radio", "#audit"].map((hash) => Nav.route(hash, 0)),
   queue: {routes: ["#tasks/queue", "#rules/queue", "#rules/queue?open=panel:stream/queue"].map((hash) => Nav.route(hash, 0)), controls: Nav.subViews("rules").map(({id}) => id),
-    tasks: Nav.subViews("tasks").find(({id}) => id === "queue")},
+    tasks: Nav.subViews("tasks").find(({id}) => id === "queue"), match: Nav.subViews("tasks").find(({id}) => id === "match"), first: Nav.subViews("tasks")[0].id},
 }));
 """
 
@@ -233,6 +233,11 @@ class TestQueueUnderTasks(unittest.TestCase):
     def test_controls_no_longer_holds_the_queue(self):
         self.assertNotIn("queue", self.data["controls"])
         self.assertIn("schedules", self.data["controls"])
+
+    def test_match_leads_the_menu_of_tasks_and_opens_its_own_screen(self):
+        match = self.data["match"]
+        self.assertEqual(self.data["first"], "match")
+        self.assertEqual((match["route"], match["leaf"], match["screen"], match["view"], match["filter"]), ("#tasks/match", True, "match", None, None))
 
     def test_the_old_controls_hash_redirects_to_tasks_queue_keeping_an_open_key(self):
         self.assertEqual(self.data["routes"][1], {"screen": "tasks", "view": "queue", "redirect": "#tasks/queue"})

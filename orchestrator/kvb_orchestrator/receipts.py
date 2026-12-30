@@ -14,9 +14,11 @@ from pathlib import Path
 from types import ModuleType
 
 from .council import NEWS, RECEIPT
+from .frozen import derived
 from .names import PSEUDO, SESSION_ID, Directory, Names
 from .presence import fresh_snapshot, read_snapshot
-from .records import epoch, read_json, read_jsonl, read_regular, write_atomic
+from .records import epoch, read_json, read_regular, write_atomic
+from .sharedrows import read_rows, timed
 from .skill_scripts import RADIO, script_module
 
 SEEN = "radio-seen"
@@ -289,13 +291,26 @@ def owners(directory: Directory, sender: str, ts: float, sessions: set[str], fir
     return strict or held or ([sender] if sender in sessions else [])
 
 
-def acknowledged(radio: ModuleType, rows: list[dict], sessions: set[str], directory: Directory) -> dict[float, dict[str, float]]:
+def parted(news: list[dict], radio: ModuleType) -> tuple[list[tuple[float, float, str]], list[tuple[float, dict]]]:
+    """Returns:
+        (receipts, others) of the rows with a valid ts, in row order: (call,
+        ts, sender) of each receipt that names a call and its sender, and
+        (ts, row) of each row that is no receipt and shares its ts with none.
+    """
+    receipts, others = [], []
+    for ts, row in timed(news):
+        if radio.kind(row) != RECEIPT:
+            others.append((ts, row))
+        elif (call := epoch(row.get("call"))) is not None and isinstance(row.get("from"), str):
+            receipts.append((call, ts, row["from"]))
+    counts = Counter(ts for ts, _ in timed(news))
+    return receipts, [(ts, row) for ts, row in others if counts[ts] == 1]
+
+
+def acknowledged(receipts: list[tuple[float, float, str]], sessions: set[str], directory: Directory) -> dict[float, dict[str, float]]:
     found: dict[float, dict[str, float]] = {}
     first: dict[str, float] = {}
-    for row in rows:
-        call, sender, ts = epoch(row.get("call")), row.get("from"), epoch(row["ts"])
-        if radio.kind(row) != RECEIPT or call is None or not isinstance(sender, str):
-            continue
+    for call, ts, sender in receipts:
         for owner in owners(directory, sender, ts, sessions, first):
             found.setdefault(call, {}).setdefault(owner, ts)
     return found
@@ -341,14 +356,12 @@ def readers_and_acks(radio: ModuleType, news: list[dict], window: tuple[float, f
         replace nor lend its readers and acks.
     """
     begin, end = window
-    rows = [row for row in news if epoch(row.get("ts")) is not None]
-    shared = {ts for ts, count in Counter(epoch(row["ts"]) for row in rows).items() if count > 1}
-    acks = acknowledged(radio, rows, set(marks), directory)
+    receipts, others = derived(news, parted, radio)
+    acks = acknowledged(receipts, set(marks), directory)
     reach = {sid: max(radio.NEVER if prompt is None else prompt, radio.NEVER, *state.values()) for sid, (prompt, state) in marks.items()}
     found = {}
-    for row in rows:
-        ts = epoch(row["ts"])
-        if radio.kind(row) == RECEIPT or not begin <= ts <= end or ts in shared:
+    for ts, row in others:
+        if not begin <= ts <= end:
             continue
         acked = acks.get(ts, {})
         readers = [entry for sid, held in marks.items() if ts <= reach[sid] and (entry := reader(radio, row, sid, directory.at(sid, ts) or sid, held, acked, sighted))]
@@ -403,7 +416,7 @@ def sighting_pass(skills: Path, council: Path, store: ReceiptNames, reads: Recei
     if radio is None:
         reads.see(set(), now, now - window, False)
         return
-    found = readers_and_acks(radio, read_jsonl(council / NEWS), (now - window, now), read_marks(council, now), directory, {})
+    found = readers_and_acks(radio, read_rows(council / NEWS), (now - window, now), read_marks(council, now), directory, {})
     reads.see({(entry["session"], ts) for ts, row in found.items() for entry in row["readers"]}, now, now - window, sessions is not None)
 
 

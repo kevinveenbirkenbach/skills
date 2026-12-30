@@ -871,13 +871,15 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
 
 ### Phase 6: radio spot, compact menus, trend, ETA, Tasks 3D (S5.1)
 
-- [x] The toolbar radio button expands inline and sends a post, a call to
+- [ ] ~~The toolbar radio button expands inline and sends a post, a call to
       chosen agents and each to-all class, Record included; the Radio tab
-      shows no composer.
+      shows no composer.~~ superseded by 252 decisions 4 and 5 (the button is
+      gone, the Radio tab holds the composer)
 - [x] The radio gear holds the tones, squelch and read-aloud settings, the
       general settings no longer do, and a changed value survives a reload.
-- [x] Cancel mayday sits in the expanded radio spot and no longer in the
-      toolbar; it still needs its confirmation.
+- [ ] ~~Cancel mayday sits in the expanded radio spot and no longer in the
+      toolbar.~~ superseded by 252 decision 4 (there is no radio spot)
+- [x] Cancel mayday still needs its confirmation.
 - [x] The Day/Night menu shows only the badge and three buttons; hovering
       each shows its explanation.
 - [x] The Tasks toolbar is one row at 1920 and 1366 px; "Request choices" is
@@ -897,16 +899,20 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
 
 ### Phase 6: radio in the header (S5.4)
 
-- [x] The header shows Radio, Commands and Settings as icon buttons; Radio
+- [ ] ~~The header shows Radio, Commands and Settings as icon buttons; Radio
       opens the spot above the main area on Stream, Inbox, Agents, Artifacts
-      and Tasks, and closes it again.
-- [x] No Radio tab, no "Send …" button and no radio button in the Agents
+      and Tasks, and closes it again.~~ superseded by 252 decision 4 (Radio
+      is a tab with the route `#radio`)
+- [ ] ~~No Radio tab, no "Send …" button and no radio button in the Agents
       toolbar remain; `#stream/radio` lands on `#stream` with the spot open
-      and the message field focused.
+      and the message field focused.~~ superseded by 252 decision 4
+      (`#stream/radio` leads to `#radio`)
 - [x] Cancel mayday shows only its icon, keeps its tooltip, its confirmation
       and its passkey signature.
-- [x] The spot shows the speaking caption, the 004 radio log with its Sent
-      tab (004 decision 7) and the stations with play and stop.
+- [ ] ~~The spot shows the speaking caption, the 004 radio log with its Sent
+      tab (004 decision 7) and the stations with play and stop.~~ superseded
+      by 252 decision 5 (the Radio tab shows Speak and History, the menu of
+      the device holds the internet radio)
 
 ### Phase 6: agent states and 3D faces (S5.3)
 
@@ -996,13 +1002,16 @@ Replaced by [003 W4 Resources](003-operator-workbench.md#w4-resources).
   - [x] S5: Gantt with arrows, burndown and burnup, the estimation toggle,
         "Request estimates" and a signed bulk business value change, each at
         1920, 1366 and 390 px.
-  - [x] S5.1: radio spot (send, gear, cancel mayday), Day/Night tooltips,
-        one-row Tasks toolbar, trend and point tooltips, ETA column, Tasks
-        3D and a steady 3D camera, each at 1920, 1366 and 390 px.
-  - [x] S5.4: the header radio button opens the spot on every tab, every
+  - [ ] ~~S5.1: radio spot (send, gear, cancel mayday).~~ superseded by 252
+        decision 4 (there is no radio spot)
+  - [x] S5.1: Day/Night tooltips, one-row Tasks toolbar, trend and point
+        tooltips, ETA column, Tasks 3D and a steady 3D camera, each at 1920,
+        1366 and 390 px.
+  - [ ] ~~S5.4: the header radio button opens the spot on every tab, every
         class sends from it, the icon-only Cancel mayday, the speaking
         caption and the stations inside the spot, in Chromium and Firefox at
-        1920, 1366 and 390 px.
+        1920, 1366 and 390 px.~~ superseded by 252 decision 4 (the button and
+        the panel are gone, the Radio tab holds both)
   - [x] S5.3: state symbols in every Agents view and the panel, the Status
         menu toggles through a reload, 3D faces on and off, in Chromium and
         Firefox at 1920, 1366 and 390 px.

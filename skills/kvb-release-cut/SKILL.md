@@ -1,5 +1,7 @@
 ---
 name: kvb-release-cut
+metadata:
+  cloud: false
 description: >
   Cut a release: audit the range since the last tag, changelog, signed
   operator rows.
@@ -76,5 +78,5 @@ Print each row's slug, the attested tree, the attestation's `tokens` and
 seeds. Then offer `kvb-release` for the announcement.
 
 Never run `pkgmgr release`, tag, push or edit the attestation: the operator
-releases. Read `limits.md` beside this file when `cut.py` refuses a
+releases. Read `limits.md` when `cut.py` refuses a
 repository or the operator asks what the row does not guard.

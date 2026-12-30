@@ -75,9 +75,11 @@ flowchart TD
 
 - [x] A waiting job's sheet lists its sort keys as numbered sentences, the
       jobs ahead with their deciding key, and its current reason.
-- [x] A click on the agent order step opens that agent's rank field; on the
-      task rank step the task's priority pin; on a move or arrival step
-      the drag order; each change is one passkey signature.
+- [ ] ~~A click on the agent order step opens that agent's rank field.~~
+      superseded by 305 decision 6 (no rank numbers: the click marks the
+      agent's row in the Agent priority list)
+- [x] A click on the task rank step opens the task's priority pin; on a move
+      or arrival step the drag order; each change is one passkey signature.
 - [x] The hotfix step links the task and offers no switch.
 
 ### Tests
@@ -90,5 +92,6 @@ flowchart TD
         refreshed for the next state.
 - E2E:
   - [x] Chromium at 1366 and 390 px: Start now turns `Start asked…` at
-        once; a sheet shows the steps; clicking the agent step opens the
-        rank field; screenshots.
+        once; a sheet shows the steps; screenshots.
+  - [ ] ~~Clicking the agent step opens the rank field.~~ superseded by 305
+        decision 6 (the test finds the agent's row marked in the list)

@@ -1,5 +1,7 @@
 ---
 name: kvb-agent-resume
+metadata:
+  cloud: false
 description: >
   Resume this agent from kvb-agent-drain or kvb-agent-suspend into its old
   roles; kvb-org-resume sends it to all.

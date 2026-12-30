@@ -150,6 +150,15 @@ class TestPoll(unittest.TestCase):
         self.assertEqual(([row[0] for row in self.found("o/r", None)], len(self.calls)), (other, 1))
         self.assertIn("2 new findings", self.calls[0][1])
 
+    def test_an_alert_of_another_scanner_whose_rule_is_named_like_one_on_style_calls_its_owner(self):
+        scanned = self.tend.load("scanned", self.tend.SCANNED)
+        label = scanned.label({"rule": "test.world-writable", "tags": None, "category": "other"})
+        self.answers |= {"prs": (304, "", None), "code scanning": (200, "e2", [])}
+        self.alerts = {"codeql": [f"{'c' * 12}\talerts-x\t{label}\t1\ta.py:3"]}
+        self.findings = []
+        self.tend.poll(self.root, 1000)
+        self.assertEqual(([row[0] for row in self.found("o/r", None)], len(self.calls)), (["c" * 12], 1))
+
     def test_the_list_shows_the_newest_call_first_and_no_cell_forges_a_line(self):
         rows = {name * 12: {"repo": "o/r", "skill": "kvb-ci-tend-security", "at": at, "resent": False} for name, at in (("a", 1000), ("b", None), ("c", 5000))}
         self.tend.write(self.root / "tend" / "sent.json", rows)

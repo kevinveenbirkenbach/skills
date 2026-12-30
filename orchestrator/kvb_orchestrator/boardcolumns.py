@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import collections
 import re
+import time
 from pathlib import Path
 
 from .cloudagents import NOT_STARTED, SILENT
@@ -85,8 +86,13 @@ class BoardColumns:
     kept: Path
 
     def waiting_for_operator(self, tasks: dict[str, dict]) -> int:
-        ledgers = (self.reviews, self.asks, self.decisions, self.rule_requests)
-        return sum(len(ledger.pending()) for ledger in ledgers) + sum(is_open(task, row, True) for task, row in tasks.items() if task.startswith(OPERATOR))
+        """Returns:
+            How many cards and operator rows are open; an ask or a decision
+            that lapsed longer than LAPSE_WINDOW ago is none, as in the inbox.
+        """
+        now = time.time()
+        cards = (self.reviews.pending(), self.asks.waiting(now), self.decisions.waiting(now), self.rule_requests.pending())
+        return sum(map(len, cards)) + sum(is_open(task, row, True) for task, row in tasks.items() if task.startswith(OPERATOR))
 
     def own_tasks(self, tasks: dict[str, dict]) -> list[dict]:
         """Returns:

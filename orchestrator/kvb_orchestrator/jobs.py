@@ -7,9 +7,10 @@ from .assisting import KIND as ASSIST_KIND
 from .assisting import shown_output
 from .errors import Conflict, Missing, ToolError
 from .fields import bounded, decode, expect, field
+from .frozen import derived
 from .needsyou import NEEDS_YOU, cli_of, needs_of, prompts
 from .payloads import claimable
-from .records import iso_epoch
+from .records import epoch, iso_epoch
 from .register import (
     OPERATOR,
     REGISTER,
@@ -19,10 +20,11 @@ from .register import (
     read_register,
     runnable,
 )
-from .signed import agentstart, operator_signed, rowneed, signing
+from .signed import agentstart, notes, operator_signed, rowneed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
 JOB_OPEN = ("queued", "running")
+ARCHIVED_AFTER = 7 * 86400
 RUN_OUTPUT = 64 << 10
 CONSOLE = ("id", "status", "code", "output", "created_ts", "started", "finished")
 TASK_JOB = "task"
@@ -30,9 +32,10 @@ GATE_JOB = "gate"
 QUEUE_JOB = "queue"
 SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
+NOTES_JOB = notes.KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = "source"
-CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, GITHUB_JOB, SOURCE_JOB)
+CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB, GITHUB_JOB, SOURCE_JOB)
 AGENT_JOB = agentstart.KIND
 CLOUD_JOB = "cloud-answer"
 CLOUD_ORDER = "cloud-order"
@@ -53,6 +56,8 @@ RESTARTED = "the runner restarted while this job ran; run the row again"
 LAPSED = "the approval ran out while the row waited for a place; approve it again"
 UNSHOWN = "refused: it was approved before the hub was updated, when no job said what its card showed; approve its card again"
 REFUSED_LIMIT = 300
+OWNER_TOLD = "owner_told"
+UNTOLD = {"status": "refused", OWNER_TOLD: False}
 RESTART_DOCKER = signing.DOCKER_SCOPE
 CLI_FIELD = "cli"
 CLI = "cli"
@@ -173,7 +178,7 @@ def minutes_since(ts: float | None, now: float) -> int:
 
 def blocked_reasons(jobs: list[dict], now: float, waits: dict[str, dict] | None = None) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         waits: queue_waits() of the queue, none when omitted.
 
     Returns:
@@ -254,7 +259,7 @@ def cli_reasons(marks: dict[str, dict], now: float) -> dict[str, str]:
 
 def blocked_kinds(jobs: list[dict], marks: dict[str, dict]) -> dict[str, str]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every open one.
         marks: cli_marks() of the register.
 
     Returns:
@@ -359,9 +364,56 @@ def goes_on(job: dict) -> bool:
     return job.get("kind") == CLOUD_ORDER and job["item"]["action"] == signing.CLOUD_SWITCHES[0]
 
 
+def long_ended(job: dict, now: float) -> bool:
+    """Args:
+        job: a hub job record.
+        now: the current time in epoch seconds.
+
+    Returns:
+        Whether the job ended longer than ARCHIVED_AFTER ago.
+    """
+    ended = epoch(job.get("finished"))
+    return job["status"] not in JOB_OPEN and ended is not None and ended < now - ARCHIVED_AFTER
+
+
+def still_open(jobs: list[dict]) -> list[dict]:
+    return [job for job in jobs if job["status"] in JOB_OPEN]
+
+
+def open_of(jobs: list[dict]) -> list[dict]:
+    """Returns:
+        The queued and running ones of jobs, kept with them (derived()).
+    """
+    return derived(jobs, still_open)
+
+
+def open_tasks(jobs: list[dict]) -> set[str]:
+    return {job["task"] for job in open_of(jobs)}
+
+
+def newest_consoles(jobs: list[dict]) -> dict[str, dict]:
+    """Returns:
+        Per task its newest job, where the operator has not dismissed it. A
+        job queued before the inbox console carries no dismissed key and
+        stays out, so an upgrade does not flood the inbox.
+    """
+    latest: dict[str, dict] = {}
+    for job in sorted(jobs, key=lambda job: job["created_ts"]):
+        latest[job["task"]] = job
+    return {task: job for task, job in latest.items() if job.get("dismissed") is False}
+
+
+def consoles_of(jobs: list[dict]) -> dict[str, dict]:
+    """Returns:
+        Per task its newest job, where the operator has not dismissed it,
+        kept with jobs (derived()).
+    """
+    return derived(jobs, newest_consoles)
+
+
 class Jobs:
     def hub_jobs(self) -> set[str]:
-        return {job["task"] for job in self.jobs.copied(lambda job: job["status"] in JOB_OPEN)}
+        return open_tasks(self.jobs.rows())
 
     def cli_rows(self) -> dict[str, dict]:
         return cli_marks(read_register(self.council / REGISTER))
@@ -373,15 +425,15 @@ class Jobs:
         """
         return self.hub_jobs() | set(self.cli_rows())
 
-    def blocked_rows(self, now: float) -> dict[str, str]:
-        return {**cli_reasons(self.cli_rows(), now), **blocked_reasons(self.jobs.listed(), now, self.row_waits(now))}
+    def blocked_rows(self, jobs: list[dict], marks: dict[str, dict], now: float) -> dict[str, str]:
+        """Args:
+            jobs: one read of the hub jobs.
+            marks: cli_marks() of the register.
+        """
+        return {**cli_reasons(marks, now), **blocked_reasons(open_of(jobs), now, self.row_waits(jobs, now))}
 
     def consoles(self) -> dict[str, dict]:
-        latest: dict[str, dict] = {}
-        for job in sorted(self.jobs.listed(), key=lambda job: job["created_ts"]):
-            latest[job["task"]] = job
-        # Trip-wire: jobs queued before the inbox console carry no dismissed key and must not flood the inbox after an upgrade.
-        return {task: job for task, job in latest.items() if job.get("dismissed") is False}
+        return consoles_of(self.jobs.rows())
 
     def dismiss(self, body: bytes) -> dict:
         payload = decode(body)
@@ -523,11 +575,11 @@ class Jobs:
             stop = self.admission_stop(record)
             cancel = {"cancel": True, "why": stop} if stop else {"cancel": True} if self.job_cancels.take(job_id) else {}
             return {"id": job_id, "status": "running", "code": None, **({} if answer is None else {"answer": answer}), **cancel}
-        status = "refused" if refused else "failed" if cli or code != 0 else "done"
+        status = UNTOLD if refused else {"status": "failed" if cli or code != 0 else "done"}
         handed = {"cli": cli, NEEDS_YOU: needs} if cli else {NEEDS_YOU: None}
         if refused:
             self.shown_anew(record["task"])
-        job, changed = self.jobs.transition(job_id, "running", {"status": status, "code": code, "output": output, "finished": time.time(), "checked": checked is True, **handed})
+        job, changed = self.jobs.transition(job_id, "running", {**status, "code": code, "output": output, "finished": time.time(), "checked": checked is True, **handed})
         if not changed:
             raise Conflict({"id": job_id, "status": job["status"]})
         return self.ended(job, checked is True)
@@ -535,9 +587,12 @@ class Jobs:
     def refuse_unshown(self) -> None:
         for job in self.jobs.copied(lambda job: job["status"] == "queued" and not job.get("kind") and "shown" not in job):
             self.shown_anew(job["task"])
-            refused, changed = self.jobs.transition(job["id"], "queued", {"status": "refused", "output": UNSHOWN, "finished": time.time()})
+            refused, changed = self.jobs.transition(job["id"], "queued", {**UNTOLD, "output": UNSHOWN, "finished": time.time()})
             if changed:
                 self.ended(refused, False)
+
+    def untold(self) -> list[dict]:
+        return self.jobs.copied(lambda job: job["status"] == "refused" and job.get(OWNER_TOLD) is False and job.get("kind") != ASSIST_KIND)
 
     def restart_runner(self, body: bytes = b"{}") -> dict:
         """Args:
@@ -583,7 +638,9 @@ class Jobs:
             a cancel the runner never took is dropped, so is a Docker job's
             admission, which ends its queue hold, and a queue change
             drops the cached queue rows, so the next state shows it
-            (requirement 249).
+            (requirement 249). A refused job is marked OWNER_TOLD last, so a hub
+            that stopped before it tells the owner after its restart
+            (tell_refused()).
         """
         self.prompt_answers.take(job["id"])
         self.job_cancels.take(job["id"])
@@ -603,6 +660,8 @@ class Jobs:
         tail = "\n".join(job["output"].splitlines()[-20:])
         self.log.add({"kind": "run", "title": f"{status}: {job['command'][:200]}", "text": tail, "ref": {"job": job["id"], "task": job["task"], "code": code, "status": status}})
         told = self.tell_applied(job) if job.get("kind") == TASK_JOB else []
+        if job.get(OWNER_TOLD) is False:
+            self.jobs.change(job["id"], {OWNER_TOLD: True})
         return {"id": job["id"], "status": status, "code": code, "runs": runs, "told": told}
 
     def close_row(self, job: dict, status: str, code: int | None, checked: bool) -> list[dict]:

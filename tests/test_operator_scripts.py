@@ -358,7 +358,7 @@ class TestRunner(unittest.TestCase):
     def run_job(self, command: str, proof: dict | None) -> list[dict]:
         reports: list[dict] = []
         job = {"id": "j1", "task": TASK, "command": command, "directory": "/", "proof": proof}
-        runner.run(job, runner.Scripts(None, None, None, None, None), self.host, None, reports.append)
+        runner.run(job, runner.Scripts(None, None, None, None, None, None), self.host, None, reports.append)
         return reports
 
     def test_a_valid_card_runs_the_root_script_once_through_sudo_and_posts_its_output(self):

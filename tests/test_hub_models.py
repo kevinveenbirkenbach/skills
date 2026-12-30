@@ -26,7 +26,8 @@ TABLE = json.dumps({
 })
 STALE_ROUTE = "from types import SimpleNamespace\n\nEFFECTIVE = SimpleNamespace(INHERIT='inherit')\n"
 PRICES = {"families": {"opus": {"input": 15, "output": 75}, "sonnet": {"input": 3, "output": 15}, "haiku": {"input": 1, "output": 5}}}
-REVIEW = {"lines": 400, "harnesses": {"claude-code": {"models": ["opus"], "lenses": {"small": {"reviewer": "opus"}, "full": {"standards": "opus"}}}}}
+REVIEW = {"lines": 400}
+MATRIX = Path(__file__).resolve().parents[1] / "skills" / modelmap.PERFORM_SKILL
 MODELS = {
     "purposes": {
         "lookup": {"tier": "fast", "effort": "low"}, "mechanical-edit": {"tier": "fast", "effort": "low"}, "judgement": {"tier": "deep", "effort": "high"},
@@ -73,7 +74,7 @@ class TestDiscoveryOverFixtureSources(unittest.TestCase):
 
         Returns:
             A model map over the fixture's prices, models setting, kvb-org-route
-            matrix, review lenses, language model and engines.
+            matrix, language model and engines.
         """
         file = self.base / "settings.json"
         file.write_text(json.dumps({"models": MODELS, "review": REVIEW}), encoding="utf-8")
@@ -167,7 +168,7 @@ class TestHubModels(HubCase):
         self.assertEqual(view["config"], modelmap.DEFAULTS)
         self.assertEqual(mirrored["resolved"], view["resolved"])
         sources = {(row["source"], row["purpose"]): row["deviates"] for row in view["discovered"]}
-        self.assertLessEqual({(modelmap.PERFORM_LABEL, "lookup"), (modelmap.PERFORM_LABEL, "judgement"), ("review lenses small.reviewer", "review-small"), ("review lenses full.standards", "review-full")}, set(sources))
+        self.assertLessEqual({(modelmap.PERFORM_LABEL, "lookup"), (modelmap.PERFORM_LABEL, "judgement")}, set(sources))
         self.assertEqual(sum(purpose == "speech" for _, purpose in sources), 2)
         self.assertFalse(any(sources.values()), sources)
         self.assertEqual(view["note"], "")
@@ -176,7 +177,7 @@ class TestHubModels(HubCase):
                 done = subprocess.run([sys.executable, "-I", str(MODELS_PY), "resolve", "judgement", "--harness", harness, "--file", str(self.council / modelmap.MODELS)], capture_output=True, text=True, check=False)
                 self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
 
-    def test_a_saved_tier_table_rewrites_the_file_the_cli_reads_and_shows_the_lens_as_a_deviation(self):
+    def test_a_saved_tier_table_rewrites_the_file_the_cli_reads_and_shows_the_part_of_a_review_as_a_deviation(self):
         changed = copy.deepcopy(modelmap.DEFAULTS)
         changed["tiers"]["claude-code"]["standard"] = "sonnet-next"
         changed["tiers"]["litellm"]["deep"] = "ollama/qwen3"
@@ -187,8 +188,8 @@ class TestHubModels(HubCase):
         self.assertEqual(found.stdout, "sonnet-next\tmedium\tstandard\n", found.stderr)
         litellm = subprocess.run([*run, "render", "litellm", "--file", str(file)], capture_output=True, text=True, check=False)
         self.assertEqual(json.loads(litellm.stdout)["model_list"], [{"model_name": "kvb-deep", "litellm_params": {"model": "ollama/qwen3"}}])
-        [lens] = [row for row in self.models()["discovered"] if row["source"] == "review lenses full.standards"]
-        self.assertEqual((lens["value"], lens["resolved"], lens["deviates"]), (modelmap.DEFAULTS["tiers"]["claude-code"]["standard"], "sonnet-next", True))
+        [row] = [row for row in self.models()["discovered"] if (row["source"], row["purpose"]) == (modelmap.PERFORM_LABEL, "review-standards")]
+        self.assertEqual((row["value"], row["resolved"], row["deviates"]), (f"{json.loads(MATRIX.read_text(encoding='utf-8'))['adapters']['claude-code']['tiers']['balanced']} occasion", "sonnet-next occasion", True))
 
     def test_a_models_setting_still_naming_purposes_or_a_bad_tier_table_is_refused_and_leaves_the_file_alone(self):
         file = self.council / modelmap.MODELS

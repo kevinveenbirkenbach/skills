@@ -1,10 +1,19 @@
 space := $(subst ,, )
 
-.PHONY: install project cloud security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
+.PHONY: install project portable plugin cloud security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
 
 # Install the skills globally into $HOME (.agents/skills + .claude/skills).
 install:
 	@TARGET="$(HOME)" bash scripts/install.sh
+
+# Param: TAG the release vX.Y.Z the Claude Code plugin of the portable skills is; run it before that release is cut.
+plugin:
+	@test -n "$(TAG)" || { echo "usage: make plugin TAG=vX.Y.Z"; exit 2; }
+	@python3 -I cloud/plugin/build.py --root . write --tag "$(TAG)"
+
+# Copy only the portable skills into TARGET (default $HOME) for a harness without plugins.
+portable:
+	@TARGET="$(or $(TARGET),$(HOME))" bash scripts/install.sh --portable
 
 # Copy the skills into a project: make project TARGET=/path/to/repo
 project:
@@ -74,7 +83,7 @@ orchestrator-install:
 orchestrator-check:
 	@bash scripts/orchestrator.sh check
 
-# Param: CREDENTIAL the blob "Passkey registrieren" shows: make orchestrator-pin CREDENTIAL=<blob>
+# Param: CREDENTIAL the blob "Register passkey" shows: make orchestrator-pin CREDENTIAL=<blob>
 orchestrator-pin:
 	@bash scripts/orchestrator.sh pin "$(CREDENTIAL)"
 

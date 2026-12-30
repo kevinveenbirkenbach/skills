@@ -5,7 +5,7 @@ Args:
     --subject: the planned commit subject, compared with recent subjects.
     --offline: skip the open pull requests of origin and upstream and, in a
         cloud session, the look for branches that are not fetched; stderr
-        says so there.
+        says so.
     --json: print {"branch", "branch_match", "branch_ref", "branch_path",
         "history", "history_match", "history_sha", "history_why", "matches"}
         instead of two lines; ref, path, sha and why of the worst match feed
@@ -15,10 +15,11 @@ Args:
 Returns:
     score prints 🌿 Branch and 📜 History, 0 to 100 each; below GATE the
     caller stops the commit (kvb-git-commit-next step 2). Exit 0, 2 on a
-    repository without a staged change or, in a cloud session
-    (CLAUDE_CODE_REMOTE=true), on a shallow clone and, without --offline,
-    without a place for the index or when origin or GitHub does not answer: what nobody read would score as
-    100. There the open pull requests come over REST when `gh pr` is refused.
+    repository without a staged change, when a `gh` call fails and, in a
+    cloud session (CLAUDE_CODE_REMOTE=true), on a shallow clone, without a
+    place for the index or when origin does not answer: what nobody read
+    would score as 100. --offline asks neither gh nor origin. A cloud session
+    asks for the open pull requests over REST when `gh pr` is refused.
 """
 
 from __future__ import annotations
@@ -117,25 +118,34 @@ def branch_matches(db, repo: Path, key: str, change: dict, inside: set[str]) -> 
     return found
 
 
-def sidetree_matches(db, repo: Path, key: str, change: dict) -> list[dict]:
+def sidetrees(db, repo: Path, key: str) -> list[Path]:
+    """Returns:
+        The other worktrees of repo and every clone that scored before and
+        whose own settings store.quiet() finds harmless; repo itself is
+        entered as a clone for the next score.
+    """
     here = Path(store.text(repo, "rev-parse", "--show-toplevel").strip())
     trees = {Path(line.split(" ", 1)[1]) for line in store.text(repo, "worktree", "list", "--porcelain").splitlines() if line.startswith("worktree ")}
     db.execute("create table if not exists clones (repo text, path text, primary key (repo, path))")
     db.execute("insert or ignore into clones values (?, ?)", (key, str(here)))
     db.commit()
-    trees |= {Path(path) for (path,) in db.execute("select path from clones where repo = ?", (key,))}
+    trees |= {Path(path) for (path,) in db.execute("select path from clones where repo = ?", (key,)) if Path(path) not in trees and store.quiet(Path(path))}
+    return sorted(trees - {here})
+
+
+def sidetree_matches(db, repo: Path, key: str, change: dict) -> list[dict]:
     found = []
-    for tree in sorted(trees - {here}):
+    for tree in sidetrees(db, repo, key):
         if not (tree / ".git").exists():
             continue
-        status = store.text(tree, "status", "--porcelain=v1", "-uall", "--no-renames").splitlines()
+        status = store.text(tree, "status", "--porcelain=v1", "-uall", "--ignore-submodules=all", "--no-renames").splitlines()
         theirs = [line[3:] for line in status if line[:2] in ("A ", "AM", "??")]
         for path in change["added"]:
             for other in theirs:
                 if other == path or akin(path, other):
                     found.append({"kind": "sidetree", "sha": "", "path": f"{tree}:{other}"})
         edited = {line[3:] for line in status if line[:2] not in ("A ", "AM", "??")} & set(change["prints"])
-        prints = diff_prints(store.text(tree, "diff", "HEAD", "--no-renames", "--", *sorted(edited))) if edited else {}
+        prints = diff_prints(store.text(tree, "diff", *store.PLAIN, "--ignore-submodules=all", "HEAD", "--no-renames", "--", *sorted(edited))) if edited else {}
         found += [{"kind": "sidetree", "sha": "", "path": f"{tree}:{path}"} for path in sorted(edited) if near(change["prints"][path], prints.get(path, 0), SAME_PRINT)]
     return found
 
@@ -149,10 +159,22 @@ def slugs(repo: Path) -> list[str]:
 
 def gh(command: list[str]) -> str | None:
     """Returns:
-        What the command prints, None when a cloud session refuses it.
+        What the command prints, None when it failed and a cloud session can
+        still ask over REST.
+
+    Raises:
+        cloudside.Unanswered: the command failed or gh is not there.
     """
-    done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
-    return None if done.returncode != 0 and cloudside.cloud() else done.stdout
+    asked = " ".join(command[:4])
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, errors="replace", check=False)
+    except OSError as error:
+        raise cloudside.Unanswered(f"`{asked}` did not start: {error.strerror}") from error
+    if done.returncode == 0:
+        return done.stdout
+    if cloudside.cloud():
+        return None
+    raise cloudside.Unanswered(f"`{asked}` failed with exit {done.returncode}: {cloudside.plain(done.stderr.strip()[-200:])}".rstrip(": "))
 
 
 def open_pulls(slug: str, command: list[str]) -> list[dict]:
@@ -246,8 +268,8 @@ def complete(repo: Path, offline: bool) -> None:
     cloudside.refuse("aware", cloudside.shallow(repo))
     if not offline:
         cloudside.refuse("aware", cloudside.unfetched(repo))
-    elif cloudside.cloud():
-        print("aware: --offline: branches that are not fetched and open pull requests are not compared", file=sys.stderr)
+    else:
+        print(f"aware: --offline: {'branches that are not fetched and ' if cloudside.cloud() else ''}open pull requests are not compared; run it again without --offline to include them", file=sys.stderr)
 
 
 def score(args: argparse.Namespace) -> int:

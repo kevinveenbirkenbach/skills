@@ -1,8 +1,10 @@
 ---
 name: kvb-skill-silence
+metadata:
+  cloud: false
 description: >
   Cut the tokens and agent messages this repository's skills and the skills
-  repo cost. kvb-optimize runs it.
+  repo cost.
 ---
 
 Every word in the skill listing, a loaded SKILL.md or a hook's output is paid
@@ -28,8 +30,12 @@ not installed copies) and the skills repository. Measure before changing:
   (`log.py report` of the `kvb-org-perform` skill).
 - Context re-read per turn, from the transcripts Claude Code keeps:
   `${CLAUDE_SKILL_DIR}/scripts/context.py --root ~/.claude/projects --days 7
-  --threshold 300000 --threshold 500000` (turns, tokens, median, p90,
-  compactions, shares above each threshold, per day).
+  --threshold 280000 --wanted 280000` (turns, tokens, median, p90,
+  compactions, share above the threshold and cost of a turn, per day; each
+  session whose settings compact at another size, with the file that wins).
+- One session: the same with `--session <id>` instead of days: cost by kind,
+  repeated calls, the size compacting is cheapest at, scripts without a
+  skill. No word of a conversation is printed.
 
 ## Levers, in this order
 
@@ -52,11 +58,10 @@ not installed copies) and the skills repository. Measure before changing:
 6. **Hooks**: a hook prints nothing when nothing changed; a reminder fires
    once per window, not per turn.
 7. **Context window**: `make install` (`scripts/enable-plugins.js`) sets
-   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 300000 where it is unset. Propose a new value only with the
-   `context.py` series as evidence (tokens saved, compactions, and the
-   operator's corrections of agents that lost a detail after one); the
-   operator picks and changes it, because the settings are the operator's.
-   Never adjust it automatically.
+   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 280000 where it is unset. Propose a new value only with
+   `context.py` as evidence (cheapest size, compactions, and the operator's
+   corrections of agents that lost a detail after one); the operator picks
+   and changes it. Never adjust it automatically.
 
 ## Confirm and apply
 

@@ -76,7 +76,13 @@ MATCH = """(async () => {@HELPERS@@WEEK@
   const opened = {sub: listed("subagent-explore")};
   document.querySelector('#task-filter [data-life-pick="subagents"]').click();
   await rest();
-  return {widened, follow, picked, before, opened, life: await silent(), stale: document.getElementById("main").textContent.includes("stale-row"), stored: localStorage.getItem("kvb-orchestrator.agent-life"), wide: document.documentElement.scrollWidth > innerWidth + 1};
+  const life = await silent();
+  const inDeck = () => document.getElementById("main").textContent.includes("stale-row");
+  for (let step = 0; step < 3 && !inDeck(); step += 1) {
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "q", bubbles: true, cancelable: true}));
+    await rest();
+  }
+  return {widened, follow, picked, before, opened, life, stale: inDeck(), stored: localStorage.getItem("kvb-orchestrator.agent-life"), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 HIERARCHY = """(async () => {@HELPERS@@WEEK@
   await screenShown(8000);
@@ -139,7 +145,7 @@ class TestAgentLife(HubCase):
         })
         self.page_url = f"http://localhost:{self.port}/"
 
-    def test_48_h_hides_the_silent_agent_everywhere_and_the_subagent_folds_into_its_parent(self):
+    def test_48_h_hides_the_silent_agent_but_not_its_card_and_the_subagent_folds_into_its_parent(self):
         views = (("match", "tasks/match", MATCH), ("hierarchy", "agents/hierarchy", HIERARCHY), ("agents", "agents", AGENTS), ("stream", "stream", STREAM))
         steps = [{"width": width, "height": height, "url": f"{self.page_url}?{width}-{name}#{view}", "probe": probe(source), "shot": str(OUT / f"chromium-{width}-{name}.png")}
                  for width, height in WIDTHS for name, view, source in views]
@@ -160,7 +166,7 @@ class TestAgentLife(HubCase):
                 self.assertEqual(match["opened"], {"sub": True})
                 for found in (match, hierarchy, agents, stream):
                     self.assertEqual(found["life"], {"line": "Silent > 2 d: 1 hidden", "badge": "1", "lines": 0}, found)
-                self.assertFalse(match["stale"])
+                self.assertTrue(match["stale"], "a quiet agent waits for the operator, so its card stays")
                 self.assertEqual(json.loads(match["stored"]), {"follow": False, "span": 48 * 3600, "subagents": False})
                 self.assertIn("Fresh", hierarchy["names"])
                 self.assertNotIn("Stale", hierarchy["names"])

@@ -89,38 +89,52 @@ flowchart TD
 
 ### Levels and circles
 
-- [ ] The operator makes a circle, puts agents in and takes them out in the hub,
+- [x] The operator makes a circle, puts agents in and takes them out in the hub,
       each change signed; an agent can be in several.
-- [ ] A note of a circle reaches its members within a minute and no agent
+      Proof: `tests/test_hub_circles.py` `test_the_operator_makes_a_circle_puts_agents_in_and_takes_them_out_each_change_signed`, `test_a_change_without_the_passkey_stores_nothing`.
+- [x] A note of a circle reaches its members within a minute and no agent
       outside.
-- [ ] Without a signed release no note reaches the level repository or all, by
+      Proof: `tests/test_memory_circles.py` `test_a_note_of_a_circle_reaches_its_members_at_once_and_no_agent_outside`.
+- [x] Without a signed release no note reaches the level repository or all, by
       the hub or by writing the field by hand.
+      Proof: `tests/test_hub_circles.py` `test_a_change_without_the_passkey_stores_nothing`, `tests/test_memory_circles.py` `test_a_level_written_by_hand_is_ignored_until_a_release_is_there`.
 
 ### The climb
 
-- [ ] At most one card a day proposes notes, each with text, origin, evidence and
+- [x] At most one card a day proposes notes, each with text, origin, evidence and
       the leak check.
-- [ ] A note with a finding of the leak check cannot be released.
-- [ ] A release can be taken back, and the note is gone from the next pack.
+      Proof: `tests/test_hub_circles.py` `test_a_day_has_one_card_and_a_text_without_a_tick_is_not_asked_for_again`, `test_the_card_shows_text_origin_evidence_and_the_leak_check_of_a_note_two_circles_used`; the card stands on Controls › Circles.
+- [x] A note with a finding of the leak check cannot be released.
+      Proof: `tests/test_hub_circles.py` `test_a_note_with_a_finding_shows_it_without_its_text_and_cannot_be_released`, `test_a_secret_in_a_field_of_a_note_is_shown_nowhere`, `tests/test_memory_circles.py` `test_a_note_with_a_finding_of_the_leak_check_is_not_released`.
+- [x] A release can be taken back, and the note is gone from the next pack.
+      Proof: `tests/test_hub_circles.py` `test_a_note_used_in_two_circles_and_released_reaches_a_third_agent_and_a_cloud_pack`.
 
 ### Using
 
-- [ ] An agent that opens a file gets at most five notes, each with level, author
+- [x] An agent that opens a file gets at most five notes, each with level, author
       and date, within half a second.
-- [ ] The same note comes once per session unless it changed.
-- [ ] A note whose file changed after it was written says so.
-- [ ] A pack for the cloud holds released notes only.
-- [ ] The page of a circle names every task of its members and every script with
+      Proof: `tests/test_memory_circles.py` `test_at_most_five_notes_come_with_level_author_and_date_the_ones_about_the_file_first`, `test_a_file_among_two_thousand_notes_is_answered_within_half_a_second`; the hook is installed and starts nothing until its switch is signed.
+- [x] The same note comes once per session unless it changed.
+      Proof: `tests/test_memory_circles.py` `test_a_note_comes_once_per_session_unless_its_text_changed`.
+- [x] A note whose file changed after it was written says so.
+      Proof: `tests/test_memory_circles.py` `test_a_note_whose_file_changed_after_it_was_written_says_so_until_an_agent_confirms_it`, `tests/test_memory_circle_bounds.py` `test_a_released_note_keeps_its_author_its_day_and_the_mark_to_be_checked`.
+- [x] A pack for the cloud holds released notes only.
+      Proof: `tests/test_brief.py` `test_a_cloud_lane_gets_no_note_the_operator_did_not_release_and_a_local_one_does`.
+- [x] The page of a circle names every task of its members and every script with
       purpose and owner.
+      Proof: `tests/test_hub_circles.py` `test_the_page_names_every_open_task_of_the_members_and_every_script_with_purpose_and_owner`.
 
 ### Tests
 
 - Unit:
-  - [ ] Who sees which level, the choice of notes, the mark for changed files;
+  - [x] Who sees which level, the choice of notes, the mark for changed files;
         negative control: a level written by hand is ignored.
+        Proof: `tests/test_memory_circles.py` `TestLevels` and `TestHanding`, `tests/test_memory_circle_bounds.py`.
 - Integration:
-  - [ ] A note is written, used in two circles, released and reaches a third
+  - [x] A note is written, used in two circles, released and reaches a third
         agent and a cloud pack.
+        Proof: `tests/test_hub_circles.py` `TestWholeWay`.
 - E2E:
   - [ ] The operator moves an agent into a circle and releases a note, with
         pictures of the page and the card.
+        Open: `tests/e2e/test_circles_tab_e2e.py` is written and has not run yet; the e2e job of the workflow runs it.

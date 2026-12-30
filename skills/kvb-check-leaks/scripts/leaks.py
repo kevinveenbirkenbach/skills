@@ -46,11 +46,11 @@ SCAN_FILES = 5000
 SHAPES = {
     "token-prefix": re.compile(r"(?<![A-Za-z0-9])(?:gh[opusr]_|github_pat_|glpat-|xox[abposr]-|sk-|hf_|npm_|pypi-|AIza)[A-Za-z0-9_-]{20,}"),
     "aws-key-id": re.compile(r"(?<![A-Za-z0-9])(?:AKIA|ASIA)[0-9A-Z]{16}(?![A-Za-z0-9])"),
-    "private-key": re.compile(r"-----BEGIN[ A-Z0-9]*PRIVATE KEY"),
-    "jwt": re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}"),
+    "private-key": re.compile(r"-----(?:BEGIN|END)[ A-Z0-9]{0,40}PRIVATE KEY"),
+    "jwt": re.compile(r"(?:(?<![A-Za-z0-9_-])eyJ[A-Za-z0-9_-]{8,}|eyJ[A-Za-z0-9_-]{8,512})\.eyJ[A-Za-z0-9_-]{8,}"),
     "url-login": re.compile(r"[A-Za-z][A-Za-z0-9+.-]{0,30}://[^/\s:@'\"]+:[^/\s@'\"]+@"),
 }
-ASSIGNED = re.compile(r"(?i)(?:pass(?:word|wd)?|secret|token|api[_-]?key|credential)[A-Za-z0-9_.-]*['\"]?\s*[:=]\s*['\"]([A-Za-z0-9+=_/-]{20,})['\"]")
+ASSIGNED = re.compile(r"(?i)(?:pass(?:word|wd)?|secret|token|api[_-]?key|credential)[A-Za-z0-9_.-]{0,64}['\"]?\s{0,8}[:=]\s{0,8}['\"]([A-Za-z0-9+=_/-]{20,})['\"]")
 ASSIGNED_NAME = "assigned-secret"
 WORD = re.compile(r"[A-Za-z0-9+=_-]{20,}")
 HEX = re.compile(r"[0-9a-fA-F-]+")

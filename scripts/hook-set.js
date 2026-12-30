@@ -39,10 +39,22 @@ const SCRIPT_HOOKS = [
   ["kvb-agent-optimize/scripts/graph.py", "PreToolUse", "Read|Edit|Write|MultiEdit|NotebookEdit|Grep|Glob", "hook", { timeout: 30 }, OPTIONAL],
   ["kvb-org-organize/scripts/account.py", "SessionStart", null, "hook", {}, OPTIONAL],
 ];
+const HANDING = "memory-handing.on";
+const SWITCHED_HOOKS = [
+  ["kvb-dream/scripts/hand.py", "PreToolUse", "Read|Edit|Write|MultiEdit|NotebookEdit", "hook", { timeout: 10 }, OPTIONAL, HANDING],
+  ["kvb-dream/scripts/hand.py", "SessionStart", null, "hook", { timeout: 10 }, OPTIONAL, HANDING],
+];
 const COUNCIL_GATE = ["kvb-org-organize/scripts/council.py", "PreToolUse", "Edit|Write|MultiEdit|NotebookEdit", "gate"];
 
 const skillFile = (skills, script) => JSON.stringify(path.join(skills, ...script.split("/")));
 const scriptCommand = (file, sub) => `[ -f ${file} ] && ${PYTHON} -c ${AS_MAIN} ${file} ${sub}`;
+/**
+ * @param {string} file the quoted path of a script.
+ * @param {string} sub its subcommand.
+ * @param {string} name a file of the durable council root the operator's signed switch makes.
+ * @returns {string} the command that starts nothing and succeeds while that file or the script is missing.
+ */
+const switchedCommand = (file, sub, name) => `[ ! -f "\${XDG_STATE_HOME:-$HOME/.local/state}/agents-council/${name}" ] || [ ! -f ${file} ] || ${PYTHON} -c ${AS_MAIN} ${file} ${sub}`;
 const councilCommand = (file, sub) => `${PYTHON} ${file} ${sub}`;
 const ran = (hook, script, sub) => String(hook.command).includes(script) && String(hook.command).endsWith(` ${sub}`);
 const MUST_HAVE = [...SCRIPT_HOOKS.filter((row) => row[5]), COUNCIL_GATE].map(([script, event, , sub]) => [event, script, sub]);
@@ -138,7 +150,7 @@ const VERBS = {
   },
 };
 
-module.exports = { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, COUNCIL_GATE, MUST_HAVE, skillFile, scriptCommand, councilCommand, ran, mustHaveHooks, managedPath, readManaged, held, dropManaged };
+module.exports = { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, SWITCHED_HOOKS, COUNCIL_GATE, MUST_HAVE, skillFile, scriptCommand, switchedCommand, councilCommand, ran, mustHaveHooks, managedPath, readManaged, held, dropManaged };
 
 if (require.main === module) {
   const [verb, argument] = process.argv.slice(2);

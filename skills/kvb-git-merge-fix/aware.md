@@ -17,4 +17,7 @@ a file in an open pull request, a revert or re-apply, a re-add of a deleted
 file, churn, a repeated subject. Below 80 is a stop for the caller
 (kvb-git-commit-next step 2). `--json` prints `branch`, `branch_match`,
 `history`, `history_match` and every match. The pull request lists are cached
-for 15 minutes; `--offline` skips them.
+for 15 minutes; `--offline` skips them. When a `gh` call fails, it prints no
+score, names the call and exits 2, and the failed answer is not kept. Run it
+again with `--offline` then, and say beside the scores that the open pull
+requests were not searched.

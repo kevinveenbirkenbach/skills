@@ -30,8 +30,9 @@ from .firewall import settings_request
 from .gating import gate_request
 from .githubacting import github_request
 from .handing import rehanded, settle_rank, withheld
-from .handover import signed_parts
+from .handover import signed_of
 from .mastercleanup import master_request
+from .notes import notes_request
 from .offices import office_request
 from .passkeyswitch import UNSIGNED
 from .prunes import prune_request
@@ -95,13 +96,6 @@ def shown_subject(raw: dict, subject: dict) -> dict:
     if raw["sha256"] and raw["sha256"] != signing.item_hash(subject):
         raise ToolError(f"{raw['kind']} {raw['id']!s:.40} changed since the page showed it: reload the page")
     return subject
-
-
-def signed_of(items: list[dict]) -> list[dict]:
-    """Returns:
-        Every item the approval of items must list: signed_parts() of each.
-    """
-    return [entry for item in items for entry in signed_parts(item)]
 
 
 def distinct(keys: list[tuple[str, str]], words: str) -> list[tuple[str, str]]:
@@ -433,8 +427,7 @@ class Approving:
             return self.checked(raw)
         kept = [entry for entry in raw if not dismiss_entry(entry)]
         items = (self.checked(kept) if kept else []) + self.dismissable(dropped)
-        keys = [(item["kind"], item["id"]) for item in items]
-        if len(set(keys)) != len(keys):
+        if len({(item["kind"], item["id"]) for item in items}) != len(items):
             raise ToolError("items must be distinct")
         return items
 
@@ -462,6 +455,8 @@ class Approving:
             signed = self.source_changes(raw)
         elif schedule_request(raw):
             signed = self.schedule_changes(raw)
+        elif notes_request(raw):
+            signed = self.notes_changes(raw)
         elif prune_request(raw):
             signed = self.prune_changes(raw)
         elif settings_request(raw):
@@ -495,6 +490,5 @@ class Approving:
 
     def undo(self, batch_id: str) -> dict:
         batch = self.batches.undo(batch_id)
-        titles = ", ".join(item["title"][:80] for item in batch["items"])
-        self.log.add({"kind": "approval", "title": f"Undone: {titles}", "text": batch["source"], "ref": {"batch": batch_id}})
+        self.log.add({"kind": "approval", "title": f"Undone: {", ".join(item["title"][:80] for item in batch["items"])}", "text": batch["source"], "ref": {"batch": batch_id}})
         return {"id": batch_id, "status": "undone"}

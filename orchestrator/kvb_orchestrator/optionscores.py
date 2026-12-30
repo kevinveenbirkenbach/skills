@@ -225,13 +225,13 @@ class OptionScoring:
     def fill_harness(self) -> tuple[str, str] | None:
         """Returns:
             The first configured and installed harness with the model Controls
-            → Models resolves for score-fill on it, else its first review
-            model; None when none is installed.
+            → Models resolves for score-fill on it, else its weakest
+            model of harness_models(); None when none is installed.
         """
-        configured = self.settings.get()["review"]["harnesses"]
+        configured = self.harness_models()
         installed = set(self.runner_seen.harnesses)
         fill = self.model_table()[0].get("score-fill", {})
-        return next(((name, fill.get(name, {}).get("model") or entry["models"][0]) for name, entry in configured.items() if name in installed and entry["models"]), None)
+        return next(((name, fill.get(name, {}).get("model") or models[0]) for name, models in configured.items() if name in installed and models), None)
 
     def add_scores(self, record: dict, filled: dict[str, dict[str, dict]], source: str) -> dict:
         """Args:

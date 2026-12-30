@@ -87,7 +87,7 @@ class TestNeedsYouRunner(Answering):
 
     def cycle(self, rows: runner.Rows) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.state / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         runner.cycle(runner.hub_api.base_url(self.port), self.trust, scripts, self.host_runner, forged, rows)
 
     def job(self, job_id: str) -> dict:

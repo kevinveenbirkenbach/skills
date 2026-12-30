@@ -224,26 +224,35 @@ class TestAlertsAndIssues(Base):
 
     def test_an_alert_of_a_style_rule_says_so_unless_its_tool_marks_it_as_security(self):
         said = {
-            ("clean.comment", None, None): "style",
-            ("coding.import-both-forms", "[]", None): "style",
-            ("py/unused-import", '["maintainability", "useless-code"]', None): "style",
-            ("py/sql-injection", '["external/cwe/cwe-089", "security"]', "high"): "codeql",
-            ("py/bad-tag-filter", '["maintainability", "security"]', None): "security",
-            ("clean.inline-sql", None, "high"): "security",
-            ("coding.workflow-lint", None, None): "codeql",
-            ("coding.dockerfile", None, None): "codeql",
-            ("coding.structural", None, None): "codeql",
-            ("clean.refused-waiver", None, None): "codeql",
-            (None, None, None): "codeql",
-            ("security.shell", None, None): "codeql",
-            ("legal.licence", None, None): "codeql",
-            ("py/unknown", None, None): "codeql",
+            ("clean.comment", None, None, "quality/quality"): "style",
+            ("coding.import-both-forms", "[]", None, "quality/ruff"): "style",
+            ("py/unused-import", '["maintainability", "useless-code"]', None, None): "style",
+            ("py/sql-injection", '["external/cwe/cwe-089", "security"]', "high", None): "codeql",
+            ("py/bad-tag-filter", '["maintainability", "security"]', None, None): "security",
+            ("clean.inline-sql", None, "high", "quality/quality"): "security",
+            ("test.world-writable", None, None, ".github/workflows/other.yml:scan"): "scan",
+            ("clean.open-port", None, None, None): "scan",
+            ("coding.workflow-lint", None, None, "quality/zizmor"): "codeql",
+            ("coding.dockerfile", None, None, "quality/hadolint"): "codeql",
+            ("coding.structural", None, None, "quality/semgrep"): "codeql",
+            ("clean.refused-waiver", None, None, "quality/quality"): "codeql",
+            (None, None, None, None): "codeql",
+            ("security.shell", None, None, "quality/quality"): "codeql",
+            ("legal.licence", None, None, "quality/quality"): "codeql",
+            ("py/unknown", None, None, None): "codeql",
         }
         target = self.add("alerts", REPO, "--codeql")
-        alerts = [{"number": number, "rule": rule, "tags": json.loads(tags) if tags else None, "severity": severity, "path": "app.py", "line": 12} for number, (rule, tags, severity) in enumerate(said, start=1)]
+        alerts = [{"number": number, "rule": rule, "tags": json.loads(tags) if tags else None, "severity": severity, "path": "app.py", "line": 12, "category": category} for number, (rule, tags, severity, category) in enumerate(said, start=1)]
         gh = FakeGh({f"/repos/{REPO}/code-scanning/alerts?state=open&per_page=30": (0, "".join(json.dumps(alert) + "\n" for alert in alerts), "")})
         lines = self.poll(gh, target)[1]
-        self.assertEqual([line.split("\t")[2] for line in lines], [f"{kind} {rule}" for (rule, _, _), kind in said.items()])
+        self.assertEqual([line.split("\t")[2] for line in lines], [f"{kind} {rule}" for (rule, *_), kind in said.items()])
+
+    def test_an_alert_of_another_scanner_kept_as_style_by_its_name_is_printed_once_more(self):
+        target = self.add("alerts", REPO, "--codeql")
+        alert = {"number": 6, "rule": "test.world-writable", "tags": None, "severity": None, "path": "app.py", "line": 12}
+        source = f"/repos/{REPO}/code-scanning/alerts?state=open&per_page=30"
+        labels = [[line.split("\t")[2] for line in self.poll(FakeGh({source: (0, json.dumps({**alert, "category": category}) + "\n", "")}), target)[1]] for category in ("quality/quality", "other", "other")]
+        self.assertEqual(labels, [["style test.world-writable"], ["scan test.world-writable"], []])
 
     def test_an_alert_seen_as_style_is_printed_again_once_it_is_marked_as_security(self):
         target = self.add("alerts", REPO, "--codeql")

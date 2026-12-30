@@ -10,6 +10,7 @@ from .reviewmodels import MODEL
 from .routing import (
     EFFORTS,
     LOCAL,
+    OCCASION,
     REVIEW_PURPOSES,
     ROUTE_SCRIPT,
     RoutingMap,
@@ -30,21 +31,51 @@ PRICES = Path(__file__).with_name("prices.json")
 PERFORM_SKILL = "kvb-org-route/matrix.json"
 PERFORM_LABEL = "kvb-org-route matrix"
 TIERS = ("fast", "standard", "deep", "local")
-HARNESSES = ("claude-code", "codex", "hermes", "openclaw", "n8n")
+HARNESSES = ("claude-code", "codex", "hermes", "openclaw", "gemini-cli", "n8n")
 GATEWAY = "litellm"
+MATRIX_ALONE = ("gemini-cli",)
+INHERIT = "inherit"
 VIA_GATEWAY = ("hermes", "openclaw", "n8n")
 ALIAS = "kvb-{tier}"
 ROUTER_NEEDS = ("routed_tier", "Ask")
 RULES_NEED = ("effective", "spawned_model", "INHERIT", "UNSET")
 STALE_ROUTER = "The installed route.py predates the work classes (requirement 350): every model below comes from the tier table alone until the skills are installed again."
 NO_MATRIX = "No kvb-org-route matrix is installed: the work classes and their models show once the skills are installed."
+FILLED_IN = {
+    "claude-code": {("standard", "sonnet"), ("standard", "opus"), ("deep", "opus")},
+    "codex": {("fast", "gpt-6.3-astra"), ("standard", "gpt-6.3-astra"), ("deep", "gpt-6.3-astra")},
+}
 DEFAULTS = {
     "tiers": {
-        "claude-code": {"standard": "opus", "deep": "opus", "local": ""},
-        "codex": {"fast": "gpt-6.3-astra", "standard": "gpt-6.3-astra", "deep": "gpt-6.3-astra", "local": ""},
+        "claude-code": {"standard": "", "deep": "", "local": ""},
+        "codex": {"fast": "", "standard": "", "deep": "", "local": ""},
         GATEWAY: {"fast": "", "standard": "", "deep": "", "local": ""},
     },
 }
+
+
+def unfilled(owner: str, models: object) -> object:
+    """Returns:
+        The tiers of a harness with "" for each model FILLED_IN names there.
+    """
+    if owner not in FILLED_IN or not isinstance(models, dict):
+        return models
+    return {tier: "" if isinstance(model, str) and (tier, model) in FILLED_IN[owner] else model for tier, model in models.items()}
+
+
+def defaults_dropped(stored: object) -> object:
+    """Returns:
+        The stored settings with "" for every model the hub itself filled in
+        before the matrix was the one table (479): only a file from then
+        still holds the review table, and there FILLED_IN stood for a tier
+        nobody had set. A model the operator chose stays.
+    """
+    if not isinstance(stored, dict) or not isinstance(stored.get("review"), dict) or "harnesses" not in stored["review"]:
+        return stored
+    models = stored.get("models")
+    if not isinstance(models, dict) or not isinstance(models.get("tiers"), dict):
+        return stored
+    return {**stored, "models": {**models, "tiers": {owner: unfilled(owner, tiers) for owner, tiers in models["tiers"].items()}}}
 
 
 def cheapest(prices: dict) -> str:
@@ -59,8 +90,8 @@ def cheapest(prices: dict) -> str:
 def model_setting(raw: object) -> dict:
     """Args:
         raw: {"tiers"}: per claude-code, codex and the litellm gateway tier
-            to model name ("" for none), the one tier table; claude-code's
-            fast tier comes from prices.json and is not set. Tier and effort
+            to model name, "" for the one the installed matrix names (479);
+            claude-code's fast tier comes from prices.json and is not set. Tier and effort
             per purpose come from the routing work classes (requirement 350).
     """
     if isinstance(raw, dict) and "purposes" in raw:
@@ -78,6 +109,12 @@ def model_setting(raw: object) -> dict:
 
 
 def model_of(config: dict, prices: dict, harness: str, tier: str) -> str:
+    """Returns:
+        The model the hub's setting names for tier on harness, "" where it
+        names none; a harness of MATRIX_ALONE has its models in the matrix.
+    """
+    if harness in MATRIX_ALONE:
+        return ""
     if harness == "claude-code":
         return cheapest(prices) if tier == "fast" else config["tiers"]["claude-code"][tier]
     if harness in VIA_GATEWAY:
@@ -92,6 +129,29 @@ def tier_table(config: dict, prices: dict) -> dict[str, dict[str, str]]:
         and the Models page shows.
     """
     return {harness: {tier: model_of(config, prices, harness, tier) for tier in TIERS} for harness in HARNESSES}
+
+
+def matrix_tiers(matrix: dict, harness: str) -> dict[str, str]:
+    """Returns:
+        Model tier to the model the installed matrix names for harness; {}
+        for a harness without a column, no tier it leaves to the caller.
+    """
+    if "hub_tiers" not in matrix or harness not in matrix["adapters"]:
+        return {}
+    tiers = matrix["adapters"][harness]["tiers"]
+    return {hub: tiers[tier] for tier, hub in matrix["hub_tiers"].items() if tier in tiers and tiers[tier] != INHERIT}
+
+
+def filled(table: dict, matrix: dict) -> dict[str, dict[str, str]]:
+    """Args:
+        table: tier_table().
+        matrix: the installed route matrix, {} without one.
+
+    Returns:
+        table with each tier it names no model for on matrix_tiers()'s, so
+        an edit of the matrix is the only one a model needs (479).
+    """
+    return {harness: {**models, **{tier: model for tier, model in matrix_tiers(matrix, harness).items() if not models[tier]}} for harness, models in table.items()}
 
 
 def spawn_entry(models: dict, matrix: dict, adapter: dict | None, route: ModuleType | None, tier: str) -> dict:
@@ -198,13 +258,15 @@ def codex_profiles(table: dict, inherit: str) -> str:
             profile names.
 
     Returns:
-        One Codex profile per purpose whose codex entry names a model.
+        One Codex profile per purpose whose codex entry names a model, a
+        part of a review without an effort of its own.
     """
     lines = []
     for purpose, harnesses in table.items():
         entry = harnesses["codex"]
         if entry["model"] not in ("", inherit):
-            lines += [f"[profiles.kvb-{purpose}]", f'model = "{entry["model"]}"', f'model_reasoning_effort = "{entry["effort"]}"', ""]
+            effort = [] if entry["effort"] == OCCASION else [f'model_reasoning_effort = "{entry["effort"]}"']
+            lines += [f"[profiles.kvb-{purpose}]", f'model = "{entry["model"]}"', *effort, ""]
     return "\n".join(lines)
 
 
@@ -212,7 +274,8 @@ def perform_source(matrix: Path) -> dict[str, dict]:
     """Returns:
         Per task class of the kvb-org-route matrix its claude-code {model,
         effort}: the class's pin, else its tier's adapter model; "default"
-        for inherit or none; {} for a missing or unreadable matrix.
+        for inherit or none, OCCASION for a part of a review; {} for a
+        missing or unreadable matrix.
     """
     try:
         data = json.loads(matrix.read_text(encoding="utf-8"))
@@ -220,8 +283,8 @@ def perform_source(matrix: Path) -> dict[str, dict]:
         found = {}
         for name, entry in data["classes"].items():
             model = entry.get("pin") or adapter["tiers"].get(entry["tier"], "")
-            effort = adapter["efforts"].get(entry["effort"], "")
-            found[name] = {"model": model if model not in ("", "inherit") else "default", "effort": effort if effort not in ("", "inherit") else "default"}
+            effort = OCCASION if entry["effort"] == OCCASION else adapter["efforts"].get(entry["effort"], "")
+            found[name] = {"model": model if model not in ("", INHERIT) else "default", "effort": effort if effort not in ("", "inherit") else "default"}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return {}
     return found
@@ -289,7 +352,17 @@ class ModelMap(RoutingMap):
         """
         settings = self.settings.get()
         matrix = self.route_matrix()
-        return resolved(tier_table(settings["models"], self.prices()), settings["routing"], matrix, route, tasks) if matrix else {}
+        return resolved(filled(tier_table(settings["models"], self.prices()), matrix), settings["routing"], matrix, route, tasks) if matrix else {}
+
+    def harness_models(self) -> dict[str, list[str]]:
+        """Returns:
+            Per harness with a column in the installed matrix the models it
+            can run, weakest first: the column's strength, then what
+            tier_table() names besides; {} without a matrix.
+        """
+        table = tier_table(self.settings.get()["models"], self.prices())
+        return {name: list(dict.fromkeys([*column.get("strength", []), *(model for tier, model in table.get(name, {}).items() if model and tier != LOCAL)]))
+                for name, column in self.route_matrix().get("adapters", {}).items()}
 
     def model_table(self) -> tuple[dict, str]:
         """Returns:
@@ -321,12 +394,6 @@ class ModelMap(RoutingMap):
         """
         table = self.class_table(self.router()[0], no_runs)
         rows = source_rows(perform_source(self.scripts.skills / PERFORM_SKILL), table)
-        lenses = self.settings.get()["review"]["harnesses"].get("claude-code", {}).get("lenses", {})
-        for purpose, tier, lens in (("review-small", "small", "reviewer"), ("review-full", "full", "standards")):
-            model = lenses.get(tier, {}).get(lens, "")
-            if model and purpose in table:
-                want = table[purpose]["claude-code"]["model"]
-                rows.append({"source": f"review lenses {tier}.{lens}", "purpose": purpose, "value": model, "resolved": want, "deviates": model != want, "model": model, "effort": "", "adoptable": False})
         if self.model.model and "language" in table:
             want = table["language"]["hermes"]["model"]
             rows.append({"source": "hub language model", "purpose": "language", "value": self.model.model, "resolved": want, "deviates": self.model.model != want, "model": self.model.model, "effort": "",
@@ -337,12 +404,13 @@ class ModelMap(RoutingMap):
 
     def models_view(self) -> dict:
         """Returns:
-            {config, resolved, note, discovered, claude_tiers, hub_tiers,
-            defaults, tiers, efforts, harnesses}: what Controls → Models
+            {config, resolved, note, discovered, claude_tiers, shipped,
+            hub_tiers, defaults, tiers, efforts, harnesses}: what Controls → Models
             draws, the tier table editable and every purpose's tier, effort
             and models derived from the work classes of Rules › Routing, note
             naming why they are missing or from the tier table alone;
-            claude_tiers is tier_table()'s claude-code row and hub_tiers the
+            claude_tiers is filled()'s claude-code row, shipped the matrix's
+            model per tier where the table names none, and hub_tiers the
             matrix's routing tier to model tier, which Adopt maps a model back
             through, and defaults class_cells() with nothing set, the cell
             Adopt leaves a key to where it adopts its default.
@@ -350,5 +418,5 @@ class ModelMap(RoutingMap):
         config = self.settings.get()["models"]
         table, note = self.model_table()
         matrix = self.route_matrix()
-        return {"config": config, "resolved": table, "note": note, "discovered": self.discovered(), "claude_tiers": tier_table(config, self.prices())["claude-code"],
+        return {"config": config, "resolved": table, "note": note, "discovered": self.discovered(), "claude_tiers": filled(tier_table(config, self.prices()), matrix)["claude-code"], "shipped": {owner: matrix_tiers(matrix, owner) for owner in config["tiers"]},
                 "hub_tiers": matrix.get("hub_tiers", {}), "defaults": class_cells(matrix, {}) if matrix else {}, "tiers": list(TIERS), "efforts": list(EFFORTS), "harnesses": list(HARNESSES)}

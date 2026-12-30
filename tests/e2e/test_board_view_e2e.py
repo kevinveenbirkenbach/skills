@@ -85,6 +85,18 @@ class TestBoardRoom(BoardViewCase):
         self.assertFalse(opened["done"]["folded"])
 
 
+    def test_why_nothing_starts_and_the_use_of_each_account_stand_above_a_board_that_still_ends_at_the_bar(self):
+        _board_demo.fill(self, _board_demo.register(), _board_demo.REMOTE)
+        _board_demo.queue(self)
+        for size in SIZES:
+            with self.subTest(size=size):
+                frame, notes = self.walk(size, f"starts-{self.theme}", [{"probe": "[...document.querySelectorAll('.board-starts li')].map((node) => [node.dataset.tone || '', node.textContent, node.scrollWidth <= node.clientWidth])"}])
+                self.assertTrue(0 <= frame["below"] <= NEAREST, frame)
+                self.assertEqual((frame["broken"], frame["sideways"], frame["scrolls"], frame["cut"]), (0, 0, 0, 0), frame)
+                self.assertEqual([(tone, fits) for tone, _, fits in notes], [("warn", True), ("", True), ("warn", True)])
+                self.assertEqual([words.split(":")[0] for _, words, _ in notes][:1], ["No remote agent starts"])
+
+
 class TestBoardRoomInTheDark(TestBoardRoom):
     theme = "dark"
 

@@ -63,7 +63,10 @@ flowchart TD
 ### Menus
 
 - [x] Right-click on ring 1 lists the profiles, Normal, "Rank up" and
-      "Rank down"; a pick changes the ring or the rank once signed.
+      "Rank down"; a picked profile changes the ring once signed.
+- [ ] "Rank up" and "Rank down" change the rank once the passkey signed.
+      Decided, being built (owner 2026-12-29, issue 70): until then both
+      move the agent without a signature.
 - [x] Right-click on ring 3 sets or clears the belt override through the
       signed belt field; ring 3 then shows the overridden belt.
 - [x] Right-click on ring 2 shows the measured isolation and the next

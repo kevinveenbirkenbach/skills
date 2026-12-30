@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   Make a repository agent-friendly: a code graph index (codebase-memory-mcp),
-  lean agent instructions; kvb-optimize runs it.
+  lean agent instructions.
 ---
 
 A graph query reads a fraction of what exploring file by file reads, and

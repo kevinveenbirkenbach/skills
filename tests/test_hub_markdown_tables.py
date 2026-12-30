@@ -48,6 +48,13 @@ class TestMarkdownTables(unittest.TestCase):
         self.assertEqual(rows[0][3], [{"t": "text", "v": "po "}, {"t": "code", "v": "a|b"}, {"t": "text", "v": " clones"}])
         self.assertEqual(rows[1][2], [{"t": "strong", "v": "clean"}])
 
+    def test_a_link_inside_bold_or_slanted_words_opens_and_an_unsafe_one_stays_words(self):
+        link = {"t": "link", "v": "the pictures", "href": "https://claude.ai/a/b"}
+        for mark, kind in (("**", "strong"), ("__", "strong"), ("*", "em"), ("_", "em")):
+            with self.subTest(mark=mark):
+                self.assertEqual(rendering.inline(f"{mark}See [the pictures](https://claude.ai/a/b) now{mark}"), [{"t": kind, "v": "See "}, link, {"t": kind, "v": " now"}])
+                self.assertEqual(rendering.inline(f"{mark}[x](javascript:y){mark}"), [{"t": kind, "v": "x"}])
+
     def test_a_mermaid_fence_with_an_info_string_is_a_mermaid_block(self):
         self.assertEqual(self.blocks[3], {"type": "mermaid", "text": 'flowchart TD\n    A["🔎 Chunk"] --> B{"✅ clean?"}'})
         self.assertTrue(rendering.rendered("evidence.md", EVIDENCE)["mermaid"])

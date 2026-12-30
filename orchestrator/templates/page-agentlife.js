@@ -83,7 +83,7 @@
   }
 
   /**
-   * @param {...string} keys the agent a Stream, Queue, Match or Radio row belongs to, by name, node id or session id.
+   * @param {...string} keys the agent a Stream, Queue or Radio row belongs to, by name, node id or session id.
    * @returns {boolean} whether the row shows: a silent agent's rows go, a folded subagent's stay with its parent, and
    * the shared filter's agent: values hold (agentPicked()).
    */

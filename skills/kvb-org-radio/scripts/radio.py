@@ -56,8 +56,8 @@ Args:
         the call's text. Never fails. Both take, in the frame's room left,
         the due wake-list entries not addressed to their session under
         radio-wake.lock, oldest first, one taker per entry, as
-        untrusted.wake_line(); an entry taken WAKE_RETRY seconds ago is due
-        again, up to WAKE_TRIES takes, and the addressee's receipt of the
+        untrusted.wake_line(); an entry taken wakelist.RETRY seconds ago is
+        due again, up to wakelist.TRIES takes, and the addressee's receipt of the
         call removes it. Entries leave the list after WINDOW.
     listen: Stop hook, and SessionStart hook of a resumed session, with
         asyncRewake; polls every POLL_SECONDS until a radio row reaches this
@@ -152,8 +152,6 @@ SESSION_WAIT = 2
 KEPT = 500
 SILENCE_SECONDS = 7200
 NOTIFY_SECONDS = 10
-WAKE_RETRY = 180
-WAKE_TRIES = 5
 LISTEN_RENEW = 21000
 LISTEN_RETRIES = 5
 LISTEN_LOG_LIMIT = 65536
@@ -178,7 +176,7 @@ def loaded(folder: Path, name: str) -> ModuleType:
 
 organize = functools.partial(loaded, ORGANIZE)
 sibling = functools.partial(loaded, SELF.parent)
-untrusted = sibling("untrusted")
+untrusted, wakelist = sibling("untrusted"), sibling("wakelist")
 clip, clock = untrusted.text, untrusted.clock
 ROOT = organize("councilroot").root()
 NEWS = ROOT / "news.jsonl"
@@ -200,6 +198,15 @@ def council() -> ModuleType:
 
 def name_of(sid: str) -> str:
     return council().live_sessions().get(sid) or sid
+
+
+def names_of(sid: str) -> list[str]:
+    """Returns:
+        Every name a call reaches the session under: name_of(), its id and
+        acl.also(), the names of its claims.
+    """
+    live = council().live_sessions()
+    return [live.get(sid) or sid, sid, *sibling("acl").also(ROOT, sid, live, council().is_stale)]
 
 
 def items() -> list[dict]:
@@ -302,6 +309,17 @@ def for_me(row: dict, name: str, sid: str) -> bool:
     return row.get("from") != name and (not targets(row) or name in targets(row) or sid in sessions_of(row))
 
 
+def reaches(row: dict, names: list[str], sid: str) -> bool:
+    """Args:
+        names: names_of() the session.
+
+    Returns:
+        Whether the row is for the session under one of its names and not
+        one it sent.
+    """
+    return row.get("from") != names[0] and any(for_me(row, name, sid) for name in names)
+
+
 def read_json(path: Path) -> dict:
     try:
         data = json.loads(organize("nofollow").read_text(ROOT, path))
@@ -402,15 +420,10 @@ def unreached(cls: str, to: list[str], live: dict, sender: str, sessions: list[s
         takes the row for.
     """
     if cls in ADDRESSED:
-        targets = [(name, [*sessions, *(sid for sid, label in live.items() if name in (label, sid))]) for name in to]
+        targets = [(name, [*sessions, *(sid for sid, label in live.items() if name in (label, sid) or name in sibling("acl").also(ROOT, sid, live, council().is_stale))]) for name in to]
     else:
         targets = [(name or sid, [sid]) for sid, name in live.items() if sid != sender]
     return [name for name, sids in targets if not any(map(listening, sids))]
-
-
-def wake_entries(data: dict) -> list[dict]:
-    entries = data.get("entries")
-    return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
 
 
 @contextlib.contextmanager
@@ -421,34 +434,9 @@ def wake_list() -> Iterator[list[dict]]:
     """
     with organize("nofollow").locked(ROOT, WAKE_LOCK, 0o600, SESSION_WAIT):
         cutoff = time.time() - WINDOW
-        entries = [entry for entry in wake_entries(read_json(WAKE)) if isinstance(entry.get("since"), int | float) and entry["since"] >= cutoff]
+        entries = [entry for entry in wakelist.entries_of(read_json(WAKE)) if isinstance(entry.get("since"), int | float) and entry["since"] >= cutoff]
         yield entries
         write_atomic(WAKE, json.dumps({"entries": entries}))
-
-
-def addressees(entry: dict) -> set[str]:
-    return {value for value in (entry.get("session"), entry.get("to")) if isinstance(value, str)}
-
-
-def row_of(entry: dict) -> float | None:
-    row = entry.get("row")
-    return row if isinstance(row, int | float) else None
-
-
-def tries(entry: dict) -> int:
-    count = entry.get("tries")
-    return count if isinstance(count, int) else 0
-
-
-def due(entry: dict, sid: str, name: str, now: float) -> bool:
-    """Returns:
-        Whether the session may relay the entry now: it is not its
-        addressee, nobody took it within WAKE_RETRY seconds, and it was
-        taken fewer than WAKE_TRIES times.
-    """
-    taken = entry.get("taken")
-    recent = isinstance(taken, int | float) and now - taken < WAKE_RETRY
-    return not {sid, name} & addressees(entry) and not recent and tries(entry) < WAKE_TRIES
 
 
 def relay(sid: str, room: int) -> list[str]:
@@ -457,22 +445,22 @@ def relay(sid: str, room: int) -> list[str]:
         took, each marked taken by it, under the acl.present() name its to is
         acl.alike(), its session only while live, an external principal's
         marked; an entry whose to is alike() none leaves the list. A taken
-        entry is due again after WAKE_RETRY seconds until its addressee's
+        entry is due again after wakelist.RETRY seconds until its addressee's
         receipt clears it. Nothing while the list's lock stays held.
     """
-    seen_now = wake_entries(read_json(WAKE)) if room > 0 else []
+    seen_now = wakelist.entries_of(read_json(WAKE)) if room > 0 else []
     if not seen_now:
         return []
-    name, now = name_of(sid), time.time()
-    if not any(due(entry, sid, name, now) for entry in seen_now):
+    names, now = names_of(sid), time.time()
+    if not any(wakelist.due(entry, names, now) for entry in seen_now):
         return []
     known = list(itertools.chain(*sibling("acl").present(ROOT, live := council().live_sessions(), council().is_stale)))
     try:
         with wake_list() as entries:
             entries[:] = [entry for entry in entries if sibling("acl").alike(entry.get("to"), known) is not None]
-            taken = sorted((entry for entry in entries if due(entry, sid, name, now)), key=lambda entry: entry["since"])[:room]
+            taken = sorted((entry for entry in entries if wakelist.due(entry, names, now)), key=lambda entry: entry["since"])[:room]
             for entry in taken:
-                entry.update(taken=now, by=sid, tries=tries(entry) + 1)
+                entry.update(taken=now, by=sid, tries=wakelist.tries(entry) + 1)
     except OSError:
         return []
     return [untrusted.wake_line(sibling("acl").alike(entry["to"], known), next((one for one in live if one == entry.get("session")), None), sibling("acl").mark(entry)) for entry in taken]
@@ -480,11 +468,11 @@ def relay(sid: str, room: int) -> list[str]:
 
 def unwake(sid: str, calls: list[dict]) -> None:
     rows = {row["ts"] for row in calls}
-    if not any(row_of(entry) in rows for entry in wake_entries(read_json(WAKE))):
+    if not any(wakelist.row_of(entry) in rows for entry in wakelist.entries_of(read_json(WAKE))):
         return
-    me = {sid, name_of(sid)}
+    me = set(names_of(sid))
     with wake_list() as entries:
-        entries[:] = [entry for entry in entries if row_of(entry) not in rows or not me & addressees(entry)]
+        entries[:] = [entry for entry in entries if wakelist.row_of(entry) not in rows or not me & wakelist.addressees(entry)]
 
 
 def store(entries: list[dict]) -> float:
@@ -618,18 +606,18 @@ def seen(row: dict, name: str, sid: str, prompt: float, state: dict, since: floa
     return for_me(row, name, sid) and not row["ts"] > max(prompt, since, mark(state, channel(row)))
 
 
-def pending(sid: str, name: str, state: dict, family: str) -> list[dict]:
+def pending(sid: str, names: list[str], state: dict, family: str) -> list[dict]:
     prompt, since = prompt_mark(sid), time.time() - WINDOW
-    return [row for row in items() if channel(row) == family and for_me(row, name, sid) and not seen(row, name, sid, prompt, state, since)]
+    return [row for row in items() if channel(row) == family and reaches(row, names, sid) and not any(seen(row, name, sid, prompt, state, since) for name in names)]
 
 
-def missed(sid: str, name: str, state: dict) -> list[dict]:
+def missed(sid: str, names: list[str], state: dict) -> list[dict]:
     """Returns:
         The newest SHOWN calls a hook took since show last ran: the turn it
         spoke into may have been over.
     """
     prompt, since = prompt_mark(sid), max(time.time() - WINDOW, mark(state, "shown"))
-    return [row for row in items() if kind(row) == "call" and row["ts"] > since and seen(row, name, sid, prompt, state, NEVER)][-SHOWN:]
+    return [row for row in items() if kind(row) == "call" and row["ts"] > since and reaches(row, names, sid) and any(seen(row, name, sid, prompt, state, NEVER) for name in names)][-SHOWN:]
 
 
 def take(sid: str, family: str, wanted: Callable[[list[dict]], bool], room: int) -> tuple[list[dict], int]:
@@ -643,9 +631,9 @@ def take(sid: str, family: str, wanted: Callable[[list[dict]], bool], room: int)
         marked(): the rows taken, and how many it left out; a row left out
         unseen comes with the next delivery.
     """
-    name = name_of(sid)
+    names = names_of(sid)
     with session(sid) as state:
-        rows = pending(sid, name, state, family)
+        rows = pending(sid, names, state, family)
         if not wanted(rows):
             return [], 0
         taken = marked(state, family, rows, room)
@@ -701,7 +689,7 @@ def cmd_tool(_: argparse.Namespace) -> int:
         with session(sid) as state:
             mtime = news_mtime()
             if mtime is not None and mtime > mark(state, "mtime"):
-                found = pending(sid, name_of(sid), state, "radio")
+                found = pending(sid, names_of(sid), state, "radio")
                 rows, left = marked(state, "radio", found, untrusted.ROWS)
                 if not any(row["ts"] > mark(state, "radio") for row in found):
                     state["mtime"] = mtime
@@ -918,9 +906,9 @@ def cmd_show(args: argparse.Namespace) -> int:
         rows = items()
     else:
         sid, _ = council().caller(args.session)
-        name = name_of(sid)
+        names = names_of(sid)
         with session(sid) as state:
-            now, rows = time.time(), ordered(missed(sid, name, state) + pending(sid, name, state, "radio") + pending(sid, name, state, "mail"))
+            now, rows = time.time(), ordered(missed(sid, names, state) + pending(sid, names, state, "radio") + pending(sid, names, state, "mail"))
             if args.since is None:
                 save(sid, {**state, "shown": now})
     if args.since is not None:

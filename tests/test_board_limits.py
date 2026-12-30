@@ -17,6 +17,7 @@ from cloud_support import listed, write_list
 from hub_support import ASK, HUB
 from kvb_orchestrator import boardlimits, cloudagents, github, openproject, wiplimit
 from kvb_orchestrator.boardcolumns import cloud_column, package_column, task_column
+from kvb_orchestrator.ledger import LAPSE_WINDOW
 from kvb_org_queue.support import QUEUE, Commands, _load, stored
 from test_hub_agent_start import PREVIEW_ROUTE, START_ROUTE, TASK, StartCase
 from test_hub_kanban import change
@@ -245,6 +246,16 @@ class TestWorking(BoardCase):
         for number, wait in enumerate((lambda: self.decision("Wait"), lambda: self.request("feat: x", ""), lambda: self.create_ask(ASK), lambda: self.tool("rule_request", RULE)), 2):
             wait()
             self.assertEqual(self.board()["working"]["waits"], number)
+
+    def test_a_card_that_lapsed_long_ago_waits_for_nobody(self):
+        self.create_ask(ASK)
+        self.decision("Wait")
+        self.assertEqual(self.board()["working"]["waits"], 2)
+        hub, long_ago = self.httpd.hub, time.time() - LAPSE_WINDOW - 60
+        (ask,), (decision,) = hub.asks.pending(), hub.decisions.pending()
+        hub.asks.change(ask["id"], {"expires": long_ago})
+        hub.decisions.change(decision["id"], {"expires": long_ago})
+        self.assertEqual(self.board()["working"]["waits"], 0)
 
     def test_a_register_row_of_any_shape_leaves_the_board_open(self):
         for field in ("worker", "status", "prio", "start", "roles", "title"):

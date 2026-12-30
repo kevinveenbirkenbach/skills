@@ -91,36 +91,44 @@
   }
 
   /**
-   * @returns {HTMLElement} the Clock mode (316), the one dial of the page kept between draws: the jobs of the picked
+   * @param {Object} attrs further attributes of its box, such as the page's data-panel, by which the context menu pins
+   * the dial alone; a Home tile passes none.
+   * @returns {Object} {ring, centre, arc, box} of a new dial.
+   */
+  function newDial(attrs) {
+    const ring = h("ol", {class: "queue-clock-ring", "aria-label": "Queue jobs: the waiting ones in grant order from 12 o'clock, the running ones before it"});
+    const centre = h("div", {class: "queue-clock-centre", role: "status", "aria-label": "Running job, load and counts"});
+    const arc = h("span", {class: "queue-clock-arc", "aria-hidden": "true"});
+    return {ring, centre, arc, box: h("div", {class: "queue-clock", ...attrs}, h("span", {class: "queue-clock-noon", "aria-hidden": "true"}), arc, ring, h("div", {class: "queue-clock-hub"}, centre))};
+  }
+
+  /**
+   * @param {Object} dial newDial()'s, kept between draws by its owner: the queue page or the Home tile.
+   * @returns {HTMLElement} the Clock mode (316) drawn into it: the jobs of the picked
    * statuses and kinds (362) share its ring by slot (361), the waiting ones clockwise from 12 o'clock, the running ones
    * before it, as cards, above QueueClock.DOTS_ABOVE as dots whose card shows on hover and focus; its centre is
    * fillCentre()'s over every listed job. QueueClock.paint() moves the cards.
    */
-  function queueDial() {
+  function queueDial(dial) {
     const jobs = shownQueueJobs();
     const listed = listedQueueJobs();
     const cards = QueueTab.cards(jobs);
     const waiting = cards.filter((card) => card.status === "waiting").length;
-    if (!queueTab.dial) {
-      const ring = h("ol", {class: "queue-clock-ring", "aria-label": "Queue jobs: the waiting ones in grant order from 12 o'clock, the running ones before it"});
-      const centre = h("div", {class: "queue-clock-centre", role: "status", "aria-label": "Running job, load and counts"});
-      const arc = h("span", {class: "queue-clock-arc", "aria-hidden": "true"});
-      queueTab.dial = {ring, centre, arc, box: h("div", {class: "queue-clock"}, h("span", {class: "queue-clock-noon", "aria-hidden": "true"}), arc, ring, h("div", {class: "queue-clock-hub"}, centre))};
-    }
     const byId = new Map(jobs.map((job) => [job.id, job]));
-    QueueClock.paint(queueTab.dial.ring, QueueClock.layout(cards, jobs, nowSeconds()), {calm: calm.matches, make: (entry) => dialCard(entry.card, byId.get(entry.id), waiting)});
-    fillCentre(queueTab.dial.centre, QueueTab.cards(listed), listed);
-    fillArc(queueTab.dial.arc, listed.find((job) => job.status === "active"));
-    return queueTab.dial.box;
+    QueueClock.paint(dial.ring, QueueClock.layout(cards, jobs, nowSeconds()), {calm: calm.matches, make: (entry) => dialCard(entry.card, byId.get(entry.id), waiting)});
+    fillCentre(dial.centre, QueueTab.cards(listed), listed);
+    fillArc(dial.arc, listed.find((job) => job.status === "active"));
+    return dial.box;
   }
 
   function drawQueueNow() {
     const dom = queueTab.dom;
-    if (queueTab.mode !== "clock") {
+    if (queueTab.mode !== "clock" || state.queue_jobs === null) {
       fadeSwap(dom.jobs, [queueNow()]).then(() => queueRestoreIn(dom.jobs));
       return;
     }
-    const dial = queueDial();
+    queueTab.dial ||= newDial({"data-panel": CLOCK_PANEL});
+    const dial = queueDial(queueTab.dial);
     if (dom.jobs.firstElementChild !== dial || dom.jobs.childElementCount !== 1) {
       fadeSwap(dom.jobs, [dial]);
     }

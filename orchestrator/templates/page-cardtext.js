@@ -1,3 +1,18 @@
+  const NAMES_A_SITE = /:\/\/|[\p{L}\p{N}-][.。]\p{L}{2,}|localhost|\d+(?:\.\d+){3}/iu;
+
+  /**
+   * @param {Object} part a {tag: "a"} part of CardText.words().
+   * @returns {HTMLElement|string} its words as a link to a new tab with the host it opens beside them; the text as its agent wrote it when UrlLinks refuses the address or when the words themselves read like a site, so no link says another site than it opens. The rest of the address stands in the hint.
+   */
+  function namedLink(part) {
+    const [found, ...others] = UrlLinks.parts(part.address);
+    if (others.length || !found.href || NAMES_A_SITE.test(part.shown.normalize("NFKC"))) {
+      return revealedLines(part.whole);
+    }
+    const link = h("a", {class: "url-link", href: found.href, target: "_blank", rel: "noopener noreferrer", "data-tip": found.href, on: {click: (event) => event.stopPropagation()}}, revealed(part.shown));
+    return h("span", {class: "card-link"}, link, ` (${new URL(found.href).host})`);
+  }
+
   /**
    * @param {string} text a paragraph, a list item or the words of an option.
    * @returns {Array<HTMLElement|string>} CardText.words() drawn: a file opens in VS Code by a click that reaches no card, row or option around it; h() turns the web addresses into links.
@@ -5,6 +20,9 @@
   const cardWords = (text) => CardText.words(text).map((part) => {
     if (typeof part === "string") {
       return revealedLines(part);
+    }
+    if (part.tag === "a") {
+      return namedLink(part);
     }
     const run = h(part.tag, {class: part.path ? "path" : null}, revealed(part.shown));
     return part.path ? h("span", {class: "card-path", on: {click: (event) => event.stopPropagation()}}, pathLink(part.path, {class: "path-link", title: `${revealed(part.path)}: ${PATH_ACTIONS}`}, run)) : run;

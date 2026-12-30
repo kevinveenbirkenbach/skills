@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import re
 from typing import TYPE_CHECKING
@@ -7,6 +8,7 @@ from typing import TYPE_CHECKING
 from .council import agent
 from .errors import ToolError
 from .fields import NAME_LIMIT
+from .frozen import Rows, derived
 from .records import write_atomic
 from .reviewmodels import MODEL
 from .skill_scripts import script_module
@@ -21,6 +23,7 @@ ROUTE_SCRIPT = "kvb-org-route/scripts/route.py"
 TIERS = ("fast", "balanced", "deep")
 LOCAL = "local"
 EFFORTS = ("low", "medium", "high")
+OCCASION = "occasion"
 AGENT_PLACES = ("auto", LOCAL, "cloud")
 JOB_PLACES = ("auto", "queue", "vm", "ci")
 JOB = "auto"
@@ -31,7 +34,7 @@ REVIEW_PURPOSES = ("review-small", "review-full")
 REVIEW_SMALL = {"tier": "fast", "effort": "low"}
 INTERNAL = {"score-fill": {"tier": "fast", "effort": "low"}, "language": {"tier": "balanced", "effort": "low"}, "speech": {"tier": LOCAL, "effort": "low"}}
 MODES = ("serial", "parallel")
-HARNESSES = ("claude-code", "codex", "hermes", "openclaw")
+HARNESSES = ("claude-code", "codex", "hermes", "openclaw", "gemini-cli")
 WEIGHTS = ("quality", "speed", "tokens")
 LANES = (1, 16)
 CLASS = re.compile(r"[a-z][a-z0-9-]{0,39}")
@@ -164,14 +167,15 @@ def class_cells(matrix: dict, classes: dict) -> dict[str, dict]:
         Per class of matrix, then of INTERNAL, its cell: tier, effort, pin,
         agent place and job place, the matrix's or INTERNAL's under the keys
         set (requirement 350), a class of INTERNAL placed local without pin;
-        review-lens also small, REVIEW_SMALL under the small set. A class of
+        review-lens also small, REVIEW_SMALL under the small set. A part of
+        a review keeps the effort OCCASION (requirement 479). A class of
         a matrix older than 350, which names no agent place, has agent None
         until the skills are installed again.
     """
     found = {}
     for name, shipped in matrix["classes"].items():
         saved = classes.get(name, {})
-        cell = {"tier": shipped["tier"], "effort": shipped["effort"], "pin": shipped.get("pin"), "agent": shipped.get("agent"), "job": JOB, **saved}
+        cell = {"tier": shipped["tier"], "effort": shipped["effort"], "pin": shipped.get("pin"), "agent": shipped.get("agent"), "job": JOB, **saved, **({"effort": OCCASION} if shipped["effort"] == OCCASION else {})}
         found[name] = {**cell, SMALL: {**REVIEW_SMALL, **saved.get(SMALL, {})}} if name == REVIEW else cell
     for name, default in INTERNAL.items():
         found[name] = {**default, **classes.get(name, {}), "pin": None, "agent": LOCAL, "job": JOB}
@@ -383,6 +387,17 @@ def routing_lines(text: str) -> list[dict]:
     return found
 
 
+@functools.lru_cache(maxsize=1)
+def tail_rows(tail: bytes) -> Rows:
+    """Args:
+        tail: the last bytes of routing.jsonl.
+
+    Returns:
+        Its routing_lines(), the very same list as long as the bytes stay.
+    """
+    return Rows(routing_lines(tail.decode("utf-8", "replace")))
+
+
 def audit_rows(lines: list[dict]) -> list[dict]:
     """Returns:
         The last AUDIT_SHOWN decision lines, each cut to AUDIT_KEYS: names,
@@ -444,12 +459,12 @@ class RoutingMap:
     def routing_decisions(self) -> list[dict]:
         """Returns:
             The lines of the last DECISIONS_TAIL bytes of the routing.jsonl
-            route.py writes, [] without it.
+            route.py writes, [] without it, shared between callers.
         """
         try:
             with (self.council / DECISIONS).open("rb") as handle:
                 handle.seek(max(0, handle.seek(0, 2) - DECISIONS_TAIL))
-                return routing_lines(handle.read().decode("utf-8", "replace"))
+                return tail_rows(handle.read())
         except OSError:
             return []
 
@@ -458,7 +473,7 @@ class RoutingMap:
             cloud_sessions() of routing.jsonl: per agent its open cloud
             session's URL, which its avatar links to beside the cloud plate.
         """
-        return cloud_sessions(self.routing_decisions())
+        return derived(self.routing_decisions(), cloud_sessions)
 
     def routing_view(self) -> dict:
         """Returns:

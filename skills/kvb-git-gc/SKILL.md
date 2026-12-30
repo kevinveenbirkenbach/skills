@@ -1,5 +1,7 @@
 ---
 name: kvb-git-gc
+metadata:
+  cloud: false
 description: >
   Remove merged branches and worktrees. Trigger on "branches aufräumen",
   "worktrees aufräumen".

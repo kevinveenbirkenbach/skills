@@ -260,7 +260,7 @@ class TestRunnerQueue(HubCase):
         reason = runner.queue_refusal({"argv": ["hold", "--", "true"], "proof": None}, mock.Mock(), time.time())
         self.assertIn("queue.py override|jump|barrier <id>..., move <id> --before <id>, cancel <id> --operator --reason <text>, overrides set|reset, priority set|rm or config set", reason)
         with self.assertRaises(signing.Refused):
-            runner.queue({"argv": ["cancel", "test-1"]}, runner.Scripts(register=None, gates=None, queue=Path("/x/queue.py"), schedules=None, radio=None), print)
+            runner.queue({"argv": ["cancel", "test-1"]}, runner.Scripts(register=None, gates=None, queue=Path("/x/queue.py"), schedules=None, radio=None, notes=None), print)
 
 
 if __name__ == "__main__":

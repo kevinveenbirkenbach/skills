@@ -154,13 +154,13 @@ def append(root: Path, path: Path, text: str, mode: int) -> None:
         handle.write(text)
 
 
-def replace(root: Path, path: Path, text: str, mode: int) -> None:
+def replace(root: Path, path: Path, text: str | bytes, mode: int) -> None:
     """Replace a file below root atomically through a fresh temp file beside it.
 
     Args:
       root: the trusted directory.
       path: the file, below root; a symlink there is replaced, never followed.
-      text: the new content, UTF-8 encoded.
+      text: the new content, a str UTF-8 encoded, bytes as they are.
       mode: permission bits of the new file.
     """
     swap(root, path, text, mode, True)
@@ -179,20 +179,35 @@ def rewrite(root: Path, path: Path, text: str, mode: int) -> None:
     swap(root, path, text, mode, False)
 
 
-def swap(root: Path, path: Path, text: str, mode: int, create: bool) -> None:
+def swap(root: Path, path: Path, text: str | bytes, mode: int, create: bool) -> None:
     *dirs, name = parts_below(root, path)
     fd = directory(root, tuple(dirs), create)
     try:
-        temp = f".{name}.{os.urandom(8).hex()}"
+        temp = f".{os.urandom(16).hex()}.new"
         flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_CLOEXEC
         try:
-            with open(os.open(temp, flags, mode, dir_fd=fd), "w", encoding="utf-8") as handle:
-                handle.write(text)
+            with open(os.open(temp, flags, mode, dir_fd=fd), "wb") as handle:
+                handle.write(text if isinstance(text, bytes) else text.encode("utf-8"))
             os.replace(temp, name, src_dir_fd=fd, dst_dir_fd=fd)
         except BaseException:
             with contextlib.suppress(OSError):
                 os.unlink(temp, dir_fd=fd)
             raise
+    finally:
+        os.close(fd)
+
+
+def rmdir(root: Path, path: Path) -> None:
+    """Remove an empty folder below root; a filled one raises OSError.
+
+    Args:
+      root: the trusted directory.
+      path: the folder, below root.
+    """
+    *dirs, name = parts_below(root, path)
+    fd = directory(root, tuple(dirs), False)
+    try:
+        os.rmdir(name, dir_fd=fd)
     finally:
         os.close(fd)
 

@@ -388,16 +388,6 @@ svg .presence-dot { fill: var(--panel); stroke: currentColor; stroke-width: 1; }
 }
 /* !important: the global reduced-motion rule in index.html.j2 sets every animation-duration to 0s !important. */
 :where(.calm) { .is-working { animation-duration: 1.2s !important; } }
-.review-grid { display: grid; gap: var(--sp-1); overflow-x: auto; }
-.review-row { display: grid; grid-template-columns: minmax(9rem, 1.4fr) repeat(3, minmax(7rem, 1fr)); gap: var(--sp-2); align-items: center; }
-.review-row .field { width: 100%; min-width: 0; }
-.review-head { color: var(--muted); font-size: var(--fs-xs); font-weight: 650; text-transform: uppercase; }
-.review-add { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
-.review-add .field { flex: 1 1 12rem; min-width: 0; }
-@media (max-width: 640px) {
-  .review-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .review-row > :first-child { grid-column: 1 / -1; }
-}
 .fulltext { position: fixed; z-index: 90; box-sizing: border-box; width: max-content; max-width: 60vw; max-height: calc(100dvh - 16px); padding: 6px 22px 6px 10px; overflow: hidden; pointer-events: none; background: color-mix(in srgb, var(--panel) 30%, transparent); color: var(--text); border: 0; border-radius: var(--radius); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); font-size: 12px; line-height: 1.45; }
 .fulltext[hidden] { display: none; }
 .fulltext.fulltext-touch { pointer-events: auto; cursor: copy; }

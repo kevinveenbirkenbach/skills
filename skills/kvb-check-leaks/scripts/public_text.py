@@ -30,6 +30,7 @@ IPV6 = re.compile(r"(?<![0-9A-Za-z.:])[0-9A-Fa-f]{0,4}(?::[0-9A-Fa-f]{0,4}){2,7}
 HOME = tuple(map(ipaddress.ip_network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fe80::/10")))
 HOME_NAME = re.compile(r"(?i)\b[a-z0-9-]{1,63}\.(?:local|localdomain|lan|internal|intranet|home|home\.arpa|fritz\.box)\b(?![\w(-]|\.\w)")
 SESSION = re.compile(r"https://claude\.ai/code/session_01[A-Za-z0-9]{22}(?![\w-])")
+COMMIT = re.compile(r"(https?://[^\s\"'<>]{1,500}?[?&]rev=)([0-9a-f]{40})(?![\w-])")
 
 Place = tuple[int, int, str]
 
@@ -78,13 +79,18 @@ def personal(line: str) -> Iterator[Place]:
     yield from ((*found.span(), "a name of the home network") for found in HOME_NAME.finditer(line))
 
 
+def blank(found: re.Match) -> str:
+    return " " * len(found[0])
+
+
 def places(line: str, known: ModuleType) -> list[Place]:
     """Returns:
         Start, end and kind of everything in the line no public text may
         hold, each once and in its order. A session is private until its
-        owner shares it, so the id in its link is no key.
+        owner shares it, so the id in its link is no key; nor is the commit
+        an http address pins.
     """
-    open_part = SESSION.sub(lambda found: " " * len(found[0]), line)
+    open_part = COMMIT.sub(lambda found: found[1] + " " * len(found[2]), SESSION.sub(blank, line))
     return sorted({*keys(open_part, known), *personal(open_part)})
 
 

@@ -85,10 +85,13 @@ flowchart TD
 
 ### Measure
 
-- [ ] One command shows for a session the cost by kind, its repeated calls and its cheapest
+- [x] One command shows for a session the cost by kind, its repeated calls and its cheapest
       size to compact at.
-- [ ] Its output holds no word of a conversation, proven with a record that holds a marker.
-- [ ] A session whose limit differs from the wanted one is named with the file that sets it.
+      Proof: `context.py --session`, `test_spend.py`.
+- [x] Its output holds no word of a conversation, proven with a record that holds a marker.
+      Proof: `test_no_word_of_the_conversation_is_printed`.
+- [x] A session whose limit differs from the wanted one is named with the file that sets it.
+      Proof: `test_the_session_is_named_with_the_file_that_wins`.
 
 ### Scripts
 
@@ -101,10 +104,13 @@ flowchart TD
 
 ### Quiet
 
-- [ ] A session with two names that read a call under one of them is not woken for it again.
-- [ ] A post wakes nobody.
-- [ ] `queue.py hold` refuses a call that cannot run in under two seconds, before it takes a
+- [x] A session with two names that read a call under one of them is not woken for it again.
+      Proof: `test_a_call_read_under_one_name_wakes_the_session_under_none_of_its_others`.
+- [x] A post wakes nobody.
+- [x] `queue.py hold` refuses a call that cannot run in under two seconds, before it takes a
       place.
+      Proof: `kvb_org_queue/test_hold_review.py`,
+      `test_a_review_that_would_refuse_behind_the_wait_is_refused_before_it`.
 
 ### Cloud
 
@@ -121,9 +127,11 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Cost by kind from a made-up record; the cheapest size for three courses of a
+  - [x] Cost by kind from a made-up record; the cheapest size for three courses of a
         conversation; the file that wins among user, project and local settings.
+        Proof: `test_spend.py`.
 - Integration:
   - [ ] Two looks at one state, then one after a change.
-  - [ ] A call to a session with two names, read under one.
+  - [x] A call to a session with two names, read under one.
+        Proof: `test_radio_wake.py`.
 - E2E: n/a: no page changes.

@@ -125,8 +125,9 @@ flowchart TD
 - [ ] The page names the time of its state and warns when it is older than
       ten minutes; an open page renews itself and keeps filter, search and
       place.
-- [ ] No page, log or message holds a mail address, an id of an account or a
-      token.
+- [ ] The board, its logs and its messages hold no mail address, no id of an
+      account and no token; the chip and the Accounts table of
+      [110](110-account-usage-by-pace.md) keep the address they show.
 
 ### Tests
 

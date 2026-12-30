@@ -106,12 +106,14 @@ flowchart TD
 - [ ] A MEDUSA scan of the pinned commit is saved under
   `.state/evidence/tokeneconomizer/` and reports no critical finding, or the
   rollout stopped with the finding reported.
-- [ ] kvb-check-legal names the MIT licence of the pinned commit.
-- [ ] The regression tests of PR #261 (`tests/test_live_safety.py`) pass on
+- [x] kvb-check-legal names the MIT licence of the pinned commit.
+      Proof: read by hand on 2026-12-28 after the steps of kvb-check-legal: `LICENSE` of the pin b57d03f8 is MIT, its holder Microsoft (2026); its `pyproject.toml`, `package.json` and `plugin.json` say Apache-2.0. Both are permissive, the difference is upstream's to clear.
+- [x] The regression tests of PR #261 (`tests/test_live_safety.py`) pass on
   pin plus patch and fail on the bare pin: planted `json.py`, `runpy.py`,
   `sitecustomize.py` and `tokeneconomizer/` with no, an empty and a `.`
   `PYTHONPATH` element, a planted `aider/`, and symlinked temporary and
   settings files.
+      Proof: run on 2026-12-28 with the pin b57d03f8: 16 passed with `patches/tokeneconomizer.patch`, 7 failed on the bare pin.
 - [ ] Issue #260 and PR #261 are open on microsoft/TokenEconomizer.
 
 ### Install

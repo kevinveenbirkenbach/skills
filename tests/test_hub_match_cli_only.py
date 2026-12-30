@@ -32,7 +32,7 @@ const sandbox = {
   matchView: {cards: null, order: [], decisions: new Map(), history: [], dom: null},
   taskView: {q: ""},
   taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
-  agentRowShown: () => true,
+  agentPicked: () => true,
   refusedIds: new Map(),
   expiredWords: () => "expired 20:41, 3 minutes ago",
   drawMatch: () => null,

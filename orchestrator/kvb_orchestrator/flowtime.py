@@ -9,6 +9,7 @@ from pathlib import Path
 from .crons import outcome_of, queue_entries
 from .errors import ToolError
 from .fields import instant, single
+from .frozen import derived
 from .github import GITHUB, GITHUB_FILE, VERSION
 from .records import epoch, iso_epoch, read_json
 from .register import ENDED, REGISTER, read_register, status_of
@@ -338,6 +339,18 @@ def card_records(kind: str, cards: list[dict], title: str) -> list[dict]:
     return [one for one in found if one is not None]
 
 
+def measured_jobs(jobs: list[dict]) -> list[dict]:
+    return [measured(one) for one in row_records(jobs)]
+
+
+def measured_decisions(decisions: list[dict]) -> list[dict]:
+    return [measured(one) for one in card_records("decision", decisions, "question")]
+
+
+def measured_commits(reviews: list[dict]) -> list[dict]:
+    return [measured(one) for one in card_records("commit", reviews, "title")]
+
+
 def pr_records(folder: Path) -> list[dict]:
     """Args:
         folder: the kept directory holding github.json, as github.served()
@@ -420,18 +433,18 @@ class FlowTiming:
         operator row, decision card, commit card, pull request and
         subagent run the hub knows, one per item.
         """
-        found = [
-            *queue_records(
-                self.history.rows(), queue_entries(self.council, self.history.rows)
-            ),
-            *task_records(read_register(self.council / REGISTER)),
-            *row_records(self.jobs.listed()),
-            *card_records("decision", self.decisions.listed(), "question"),
-            *card_records("commit", self.reviews.listed(), "title"),
-            *pr_records(self.kept / GITHUB),
-            *run_records(self.spawn_lines()),
+        queue = queue_records(
+            self.history.rows(), queue_entries(self.council, self.history.rows)
+        )
+        tasks = task_records(read_register(self.council / REGISTER))
+        return [
+            *map(measured, queue + tasks),
+            *derived(self.jobs.rows(), measured_jobs),
+            *derived(self.decisions.rows(), measured_decisions),
+            *derived(self.reviews.rows(), measured_commits),
+            *map(measured, pr_records(self.kept / GITHUB)),
+            *map(measured, run_records(self.spawn_lines())),
         ]
-        return [measured(one) for one in found]
 
     def flow_view(self, query: dict[str, list[str]]) -> dict:
         """Args:
@@ -470,9 +483,14 @@ class FlowTiming:
         the centre of the queue clock (316); None while none is done.
         """
         begin = day_start(now)
+        ended = [
+            row
+            for row in self.history.rows()
+            if (end := epoch(row.get("end"))) is not None and end >= begin
+        ]
         done = [
             measured(one)
-            for one in queue_records(self.history.rows(), [])
+            for one in queue_records(ended, [])
             if one["done"] is not None and one["done"] >= begin
         ]
         return summary(done).get("queue")

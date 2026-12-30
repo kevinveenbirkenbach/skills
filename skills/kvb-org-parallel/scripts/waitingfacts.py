@@ -16,6 +16,8 @@ USE = "cloud-use.json"
 ROUNDS = "rows/cloud-*/"
 COLUMN = "remote"
 LANE = re.compile(r"P([0-9]{1,3})")
+REGISTER = "rasci.json"
+ENDED = ("done", "stopped")
 SKEW = 300
 
 
@@ -69,10 +71,24 @@ def listed_in(home: Path) -> dict:
     return listed
 
 
+def open_tasks() -> set[str]:
+    """Returns:
+        The tasks of the register that did not end.
+
+    Raises:
+        door.Closed: the register cannot be read.
+    """
+    register = door.read(council() / REGISTER)
+    if register is None:
+        raise door.Closed("the register of the tasks cannot be read, so nobody knows which lane of the board still counts and nothing new starts")
+    return {task for task, row in register.items() if isinstance(row, dict) and row.get("status") not in ENDED}
+
+
 def pins_in(board: dict) -> dict[str, int]:
     """Returns:
-        The pin of each task the operator or the chairman moved to a lane; a
-        pin any agent can write into the register moves no start (480).
+        The pin of each of open_tasks() the operator or the chairman moved to
+        a lane, for a lane stays signed after its task ended; a pin any agent
+        can write into the register moves no start (480).
 
     Raises:
         door.Closed: the board names no lanes.
@@ -80,7 +96,8 @@ def pins_in(board: dict) -> dict[str, int]:
     lanes = board.get("lanes")
     if not isinstance(lanes, dict):
         raise door.Closed("the board of the hub cannot be read, so nobody knows the lane of a task and nothing new starts")
-    return {task: int(pin[1]) for task, lane in lanes.items() if isinstance(lane, str) and (pin := LANE.fullmatch(lane))}
+    tasks = open_tasks() if lanes else set()
+    return {task: int(pin[1]) for task, lane in lanes.items() if task in tasks and isinstance(lane, str) and (pin := LANE.fullmatch(lane))}
 
 
 def epoch(stamp: str) -> float:

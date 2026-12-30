@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import importlib
 import sqlite3
 import tempfile
-import unittest
+import unittest.mock
+from collections.abc import Iterator
 from pathlib import Path
 
 importlib.import_module("hub_support")
@@ -44,6 +46,30 @@ class TestAuditChain(unittest.TestCase):
         self.assertEqual([row["seq"] for row in self.store.page(None, "", "agent-1", "")["rows"]], [4, 2])
         self.assertEqual([row["seq"] for row in self.store.page(None, "", "", "ROW 2")["rows"]], [3])
         self.assertEqual(self.store.page(None, "", "", "")["kinds"], ["decision.created", "score.set"])
+
+    def steps(self, kind: str) -> int:
+        """Returns:
+            How many instructions the store runs for one last_seq(kind).
+        """
+        ran = []
+        reading = self.store.reading
+
+        @contextlib.contextmanager
+        def counted() -> Iterator[sqlite3.Connection]:
+            with reading() as db:
+                db.set_progress_handler(lambda: ran.append(1), 1)
+                yield db
+
+        with unittest.mock.patch.object(self.store, "reading", counted):
+            self.store.last_seq(kind)
+        return len(ran)
+
+    def test_the_newest_row_of_a_kind_is_found_without_a_look_at_the_others(self):
+        self.assertEqual([self.store.last_seq(kind) for kind in ("score.set", "decision.created", "passkey.on")], [3, 4, 0])
+        self.assertEqual(self.store.last_seq("score.set", 3), 1)
+        before = [self.steps(kind) for kind in ("score.set", "passkey.on")]
+        self.store.extend("decision.created", "agent-1", [(f"decision:{index}", {}) for index in range(500)])
+        self.assertEqual([self.steps(kind) for kind in ("score.set", "passkey.on")], before)
 
 
 if __name__ == "__main__":

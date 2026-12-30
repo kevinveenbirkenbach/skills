@@ -115,7 +115,7 @@
     return !text || TaskQuery.matches(TaskQuery.parse(text), {task: card.id, worker: card.agent || "-", roles: {}, repo: card.repo || "", title: card.title || ""}, taskQueryContext());
   }
 
-  const shownCard = (card, hidden) => !hidden.has(card.kind) && !hidden.has(showState(card)) && GitHubMatch.sourceShown(card, hidden) && (["ask", "bind", "decision", "needs_you", "terminal"].some((word) => word === card.kind || word === card.blocked_kind) || (sharedShown(card) && agentRowShown(card.agent))) && expiryShown(card);
+  const shownCard = (card, hidden) => !hidden.has(card.kind) && !hidden.has(showState(card)) && GitHubMatch.sourceShown(card, hidden) && (["ask", "bind", "decision", "needs_you", "terminal"].some((word) => word === card.kind || word === card.blocked_kind) || (sharedShown(card) && agentPicked([card.agent].filter(Boolean)))) && expiryShown(card);
 
   /**
    * @param {Array<object>} open the undecided cards.

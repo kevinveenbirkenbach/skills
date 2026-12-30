@@ -90,6 +90,7 @@ EFFECTIVE = load(SCRIPTS, "effective")
 CLI = load(SCRIPTS, "cli")
 PLACE = load(SCRIPTS, "place")
 CLOUD_ROUND = load(SCRIPTS, "rounds")
+PARTS = load(SCRIPTS, "parts")
 CLOUD, LOCAL, ROW_START, HUB_START, STARTS = PLACE.CLOUD, PLACE.LOCAL, PLACE.ROW_START, PLACE.HUB_START, PLACE.STARTS
 cloud_setting, place, placed_why, secret_rule, rule_pattern = PLACE.cloud_setting, PLACE.place, PLACE.placed_why, PLACE.secret_rule, PLACE.rule_pattern
 INHERIT = EFFECTIVE.INHERIT
@@ -198,6 +199,8 @@ def routed_tier(matrix: dict, name: str, found: dict, ask: Ask, tasks: Callable[
         The tier of an unpinned class and why: the package's own tier, the
         planner's, one escalation on red, else the evidence over the allowed
         tiers starting from the class's tier, one lower for a checked class.
+        A part of a review stays on its own tier whatever the evidence says:
+        the next logged run could move it between its brief and its record.
     """
     tiers, cell = matrix["tiers"], matrix["classes"][name]
     if ask.planner:
@@ -210,8 +213,35 @@ def routed_tier(matrix: dict, name: str, found: dict, ask: Ask, tasks: Callable[
     if ask.red:
         return tier, f"{tier}: one escalation on red"
     point = found["point"][0]
-    tier, why = choose(tier, cells(tasks(name)), point, allowed)
+    tier, why = choose(tier, {} if cell.get("part") else cells(tasks(name)), point, allowed)
     return tier, f"{why}; point q={point['quality']} s={point['speed']} t={point['tokens']}"
+
+
+def picked(matrix: dict, name: str, harness: str, ask: Ask, found: dict) -> tuple[str, str, str, str, str]:
+    """Args:
+        matrix: the routing matrix.
+        name: the task class.
+        harness: the harness that spawns.
+        ask: what the spawn names beyond class and harness.
+        found: EFFECTIVE.effective() of the class.
+
+    Returns:
+        (harness, tier, model, source, why): the pin's harness and model,
+        else the model of routed_tier() on harness with its source as
+        EFFECTIVE.spawned_model() names it.
+
+    Raises:
+        LookupError: a pin names a harness without adapter.
+    """
+    pin, level = found["pin"]
+    if not pin or ask.planner:
+        tier, why = routed_tier(matrix, name, found, ask, perform("log").tasks)
+        model, source = model_of(matrix, harness, tier)
+        return harness, tier, model, source, f"{why}; model {model} ({source})"
+    target, model = pin.split(":", 1)
+    if target not in matrix["adapters"]:
+        raise LookupError(f"pin {pin!r} names a harness without adapter")
+    return target, "pin", model, "pin", f"pinned {pin} ({level})" + ("" if target == harness else f", not {harness}")
 
 
 def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str], dict]:
@@ -240,25 +270,16 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
         raise LookupError(f"class {name!r} is not planned; resolve it without --planner")
     routing = hub_routing()
     found = EFFECTIVE.effective(matrix, routing, name, ask.agent, ask.package)
-    pin = found["pin"][0]
-    lines = []
-    if pin and not ask.planner:
-        target, model = pin.split(":", 1)
-        if target not in adapters:
-            raise LookupError(f"pin {pin!r} names a harness without adapter")
-        tier, why = "pin", f"pinned {pin} ({found['pin'][1]})"
-        if target != harness:
-            lines.append(f"harness: {target}")
-            why += f", not {harness}"
-        harness = target
-    else:
-        tier, why = routed_tier(matrix, name, found, ask, perform("log").tasks)
-        model, source = model_of(matrix, harness, tier)
-        why += f"; model {model} ({source})"
+    target, tier, model, _, why = picked(matrix, name, harness, ask, found)
+    lines = [] if target == harness else [f"harness: {target}"]
+    harness = target
     if cell.get("planned") and not ask.planner:
         why += "; planned: the executor runs the brief of the planner --planner resolves"
     adapter = adapters[harness]
-    effort = adapter["efforts"][PLANNER[1] if ask.planner else found["effort"][0]]
+    wanted = PLANNER[1] if ask.planner else found["effort"][0]
+    effort = INHERIT if wanted == EFFECTIVE.OCCASION else adapter["efforts"][wanted]
+    if wanted == EFFECTIVE.OCCASION:
+        why += "; effort by the occasion of the review"
     if not adapter["verified"]:
         why += f"; {harness} adapter unverified"
     mode, mode_why = EVIDENCE.choose_mode(found["mode"][0], found["mode"][1] == "package", ask.files, ask.busy, cells(perform("log").packages(), "mode"), found["point"][0])
@@ -292,25 +313,6 @@ def appended(line: dict) -> None:
         print(f"route: the routing decision was not logged: {error}", file=sys.stderr)
 
 
-def raised_keys(name: str) -> set[str]:
-    """Returns:
-        The keys the hub file name records as raised, none without it.
-
-    Raises:
-        LookupError: the file exists but does not parse.
-    """
-    state = hub_file(name)
-    try:
-        return set(json.loads(state.read_text(encoding="utf-8"))) if state.exists() else set()
-    except (ValueError, TypeError) as error:
-        raise LookupError(f"{state}: {error}") from error
-
-
-def keep_raised(name: str, keys: set[str]) -> None:
-    state = hub_file(name)
-    state.parent.mkdir(parents=True, exist_ok=True)
-    state.write_text(json.dumps(sorted(keys)), encoding="utf-8")
-
 
 def started(matrix: dict, spawn: dict, task: str, ask: Ask) -> tuple[list[str], dict]:
     """Args:
@@ -337,14 +339,14 @@ def started(matrix: dict, spawn: dict, task: str, ask: Ask) -> tuple[list[str], 
         return [f"start: {ROW_START} {waits}"], {"start": ROW_START}
     argv = matrix["adapters"][spawn["harness"]]["cloud"]["starts"][STARTS[ROW_START]]
     command = shlex.join(item.format(starter=CLOUD_ROUND.STARTER, round=file) for item in argv)
-    raised, key = raised_keys(ROUNDS), f"{slug}:{digest}"
+    raised, key = EVIDENCE.raised_keys(hub_file(ROUNDS)), f"{slug}:{digest}"
     if key not in raised:
         argv = [sys.executable, str(OPERATOR), "add", slug, "--dir", os.getcwd(), "--command", command, "--pin", f"{file}={digest}", "--check", "manual", "--cli",
                 "--reason", f"cloud session for swarm round {rounds} ({spawn['harness']}): needs your login in the CLI"]
         done = subprocess.run(argv, capture_output=True, text=True, check=False)
         if done.returncode:
             raise LookupError(f"the operator row {slug} failed: {(done.stderr.strip().splitlines() or ['no output'])[0]}")
-        keep_raised(ROUNDS, raised | {key})
+        EVIDENCE.keep_raised(hub_file(ROUNDS), raised | {key})
     return [f"start: {ROW_START} {slug}"], {"start": ROW_START, "row": slug}
 
 
@@ -394,21 +396,6 @@ def logged(name: str, description: str, spawn: dict) -> None:
     log.record({"kind": "spawn", "time": now_iso(), "session": session_id(), "description": description, "subagent_type": "", "task_class": name, **shown, "where": spawn["place"]["where"]})
 
 
-def downgraded_text(text: str, name: str, old: str, new: str) -> str:
-    """Returns:
-        text with the tier of class name moved from old to new, the rest
-        byte for byte.
-
-    Raises:
-        LookupError: the class or its tier is not found.
-    """
-    start = text.find(json.dumps(name) + ": {")
-    found = re.compile(r'"tier":\s*"' + re.escape(old) + '"').search(text, start) if start >= 0 else None
-    if found is None:
-        raise LookupError(f"class {name!r} with tier {old!r} not found in the matrix")
-    return text[:found.start()] + f'"tier": "{new}"' + text[found.end():]
-
-
 def downgrade(path: Path, name: str, tier: str) -> str:
     matrix = load_matrix(path)
     if name not in matrix["classes"]:
@@ -417,7 +404,7 @@ def downgrade(path: Path, name: str, tier: str) -> str:
     if not held:
         raise LookupError(f"no evidence holds {name} on {tier}: it needs the next cheaper tier at {MIN_RUNS} tasks and {EVIDENCE.DOWNGRADE_OK:.0%} ok")
     old = matrix["classes"][name]["tier"]
-    text = downgraded_text(path.read_text(encoding="utf-8"), name, old, tier)
+    text = EVIDENCE.downgraded_text(path.read_text(encoding="utf-8"), name, old, tier)
     changed = json.loads(text)
     matrix["classes"][name]["tier"] = tier
     if changed != matrix:
@@ -449,7 +436,7 @@ def downgrades(matrix: dict, repo: Path | None) -> list[str]:
     lines = [f"{item['class']}\t{item['tier']}\t{item['to']}\t{item['runs']}\t{item['ok']:.0%}" for item in proposals]
     if repo is None:
         return lines
-    raised = raised_keys(RAISED)
+    raised = EVIDENCE.raised_keys(hub_file(RAISED))
     for item in proposals:
         key = f"{item['class']}:{item['to']}"
         if key in raised:
@@ -458,7 +445,7 @@ def downgrades(matrix: dict, repo: Path | None) -> list[str]:
         if done.returncode:
             raise LookupError(f"the decision row for {key} failed: {(done.stderr.strip().splitlines() or ['no output'])[0]}")
         raised.add(key)
-        keep_raised(RAISED, raised)
+        EVIDENCE.keep_raised(hub_file(RAISED), raised)
         lines.append(f"card: {key}")
     return lines
 

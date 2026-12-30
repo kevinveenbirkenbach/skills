@@ -5,8 +5,8 @@ runs and the share with the same result: completed, not redone, no failing
 test, no follow-up.
 
 Prices per million tokens in and out (claude-api reference, cached
-2026-10-06): Haiku 5.5 $0.10 / $0.50, Sonnet 5.5 $2 / $10, Opus 5.5 $4 / $20,
-Fable 5.1 $10 / $50.
+2026-12-10): Haiku 5.5 $0.10 / $0.50, Sonnet 5.6 $2 / $10, Opus 5.6 $4 / $20,
+Fable 5.2 $8 / $40.
 
 - A row is added, or a cheaper setting extended to a class, only when the
   report shows at least 90 % over at least 20 rated runs, and only after the

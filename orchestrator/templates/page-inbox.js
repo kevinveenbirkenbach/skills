@@ -587,7 +587,7 @@
    * (contentShown()); opened and revealed, the files opened and revealed when the operator signed (unopenedOf(),
    * unrevealedOf()).
    * @returns {Promise<Object>} {entries, items, diffs}: the entries, each review, ask, decision and rule request with the
-   * sha256 of the subject this page shows (approving.shown_subject()); the items approving.signed_of(released()) builds
+   * sha256 of the subject this page shows (approving.shown_subject()); the items handover.signed_of(released()) builds
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
    * {gone}, the entries whose request the page does not list; {refused, words}, the reason and what the toast
    * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), an approved commit

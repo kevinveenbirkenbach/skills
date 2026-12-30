@@ -76,18 +76,28 @@ flowchart TD
 
 ### Build
 
-- [ ] A build step writes `.claude-plugin/plugin.json` and
+- [x] A build step writes `.claude-plugin/plugin.json` and
       `.claude-plugin/marketplace.json` listing exactly the portable set.
-- [ ] The build refuses a skill whose SKILL.md names a host-bound tool or
+      Proof: `cloud/plugin/build.py write`, `tests/test_plugin_build.py` `test_both_manifests_list_exactly_the_portable_set_at_the_release`. Caveman and ponytail are not in the plugin: they are no files of this repository, and their own plugins run hooks (decision 6); `install.sh --portable` brings them.
+- [x] The build refuses a skill whose SKILL.md names a host-bound tool or
       path from decision 3.
-- [ ] The build refuses a SKILL.md frontmatter key outside decision 4.
-- [ ] The build refuses a hook, an MCP server, a `!` shell line or a
+      Proof: `tests/test_plugin_build.py` `test_each_gate_refuses_its_finding_by_skill_and_file_and_writes_nothing`; `kvb-think-choice` names `operator.py` beside its cloud way and is allowed in `cloud/plugin/portable.json`.
+- [x] The build refuses a SKILL.md frontmatter key outside decision 4.
+      Proof: the same test.
+- [x] The build refuses a hook, an MCP server, a `!` shell line or a
       network call in a portable skill (decision 6).
-- [ ] The build refuses a home path, hostname, session id, internal URL or
+      Proof: the same test.
+- [x] The build refuses a home path, hostname, session id, internal URL or
       person's name in a portable skill (decision 8).
-- [ ] The marketplace manifest names a release tag; a branch ref fails.
+      Proof: the same test; a person counts by the names in `cloud/plugin/portable.json`.
+- [x] The marketplace manifest names a release tag; a branch ref fails.
+      Proof: `test_a_branch_or_anything_else_than_a_release_tag_is_refused_and_writes_nothing`.
 
 ### Cloud
+
+Replaced by 347 decision 2 and 441: a claude.ai cloud environment loads no
+marketplace, `cloud/install.py` brings the skills there. The boxes stay open
+for that reason, nothing waits behind them.
 
 - [ ] A cloud session started after the marketplace was added on claude.ai
       lists the plugin's skills under the plugin's name.
@@ -95,18 +105,21 @@ flowchart TD
 
 ### Harnesses
 
-- [ ] `install.sh --portable` installs exactly the portable set into
+- [x] `install.sh --portable` installs exactly the portable set into
       `.agents/skills` for a non-Claude harness.
+      Proof: `test_install_sh_portable_leaves_exactly_the_portable_set_and_no_setting_in_the_target`.
 - [ ] Each supported harness has one recorded smoke test listing the
       portable skills; a harness without one is not listed as supported.
 
 ### Tests
 
 - Unit:
-  - [ ] Classification rule, manifest rendering, every build gate, negative
+  - [x] Classification rule, manifest rendering, every build gate, negative
         control with a host-bound reference.
+        Proof: `tests/test_plugin_build.py`, `test_a_host_bound_skill_outside_the_set_is_no_finding_and_a_pattern_without_a_skill_is` for the classification.
 - Integration:
-  - [ ] `claude plugin install` from the local marketplace path installs
+  - [x] `claude plugin install` from the local marketplace path installs
         the plugin and lists its skills.
+        Proof: `test_claude_installs_the_plugin_from_this_checkout_and_lists_exactly_the_portable_skills`, run with Claude Code 2.1.358 on 2026-12-28; it skips where `claude` is missing.
 - E2E:
   - [ ] One cloud session shows the plugin skills (operator check).

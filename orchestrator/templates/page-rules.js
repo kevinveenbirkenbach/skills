@@ -338,6 +338,8 @@
       "rules/routing": () => [routingPanel()],
       schedules: () => [schedulesPanel()],
       models: () => [modelsPanel()],
+      notes: () => [notesPanel()],
+      circles: () => [circlesPanel()],
       diffs: () => [diffsPanel()],
       keys: () => [keysPanel()],
       machine: () => [machineControls()],

@@ -76,37 +76,49 @@ flowchart TD
 
 ### History
 
-- [ ] A changed, a new and a deleted note stand in the history at most five
+- [x] A changed, a new and a deleted note stand in the history at most five
       minutes later, with the agent that wrote it.
-- [ ] A run without a change makes no commit.
-- [ ] A note with a finding of the leak check is kept on the laptop, is not
+      Proof: `tests/test_memory_history.py` `test_a_changed_a_new_and_a_deleted_note_stand_in_one_commit_per_agent_that_wrote`; `kvb-memory-history.timer` looks every four minutes.
+- [x] A run without a change makes no commit.
+      Proof: `test_a_round_without_a_change_makes_no_commit`.
+- [x] A note with a finding of the leak check is kept on the laptop, is not
       copied outside, and the hub names it without its text.
+      Proof: `tests/test_memory_copy.py` `test_a_note_with_a_secret_or_one_the_check_cannot_read_never_reaches_the_copy_even_once_it_was_there`, `tests/test_hub_notes.py` `test_a_secret_in_a_note_is_named_and_never_shown`.
 
 ### Copy outside
 
-- [ ] What arrives in the target cannot be read there: neither text nor file
+- [x] What arrives in the target cannot be read there: neither text nor file
       names.
-- [ ] A second run after one changed note writes less than a tenth of the first.
-- [ ] Target folder, interval and number of kept states are set in the hub with the
+      Proof: `tests/test_memory_copy.py` `test_the_copy_holds_neither_text_nor_names_in_the_clear_and_the_key_brings_the_note_back`, with the real restic.
+- [x] A second run after one changed note writes less than a tenth of the first.
+      Proof: `test_a_copy_after_one_changed_note_writes_less_than_a_tenth_of_the_first`.
+- [x] Target folder, interval and number of kept states are set in the hub with the
       passkey and hold for the next run; a folder that cannot be written is
       refused with the reason.
-- [ ] A copy older than twice the interval or a failed weekly restore becomes a
+      Proof: `tests/test_hub_notes.py` `test_signed_settings_reach_the_copies_and_a_refused_target_fails_the_job_with_its_reason`, `tests/test_memory_copy.py` `TestSetting`.
+- [x] A copy older than twice the interval or a failed weekly restore becomes a
       card.
-- [ ] Without a target the history on the laptop goes on.
+      Proof: `tests/test_hub_notes.py` `TestCards`.
+- [x] Without a target the history on the laptop goes on.
+      Proof: `test_without_a_target_the_history_goes_on_and_nothing_is_copied`.
 
 ### Bringing back
 
-- [ ] The hub lists the versions of a note with time and agent and shows what
+- [x] The hub lists the versions of a note with time and agent and shows what
       changed.
-- [ ] One note, or the whole memory of a point in time, comes back with one
+      Proof: `tests/test_hub_notes.py` `test_every_version_of_a_note_is_listed_with_its_agent_and_what_it_changed` and `TestPage`.
+- [x] One note, or the whole memory of a point in time, comes back with one
       passkey, and the state before it stays in the history.
+      Proof: `tests/test_hub_notes.py` `test_a_signed_version_comes_back_through_the_runner_and_the_wrong_text_stays_in_the_history`, `tests/test_memory_history.py` `test_the_whole_memory_of_a_point_in_time_comes_back`.
 
 ### Tests
 
 - Unit:
-  - [ ] New, changed, deleted, unchanged, and two agents in one round.
+  - [x] New, changed, deleted, unchanged, and two agents in one round.
+        Proof: `tests/test_memory_history.py`.
 - Integration:
-  - [ ] History, encrypted copy and restore run once with a folder as the server;
+  - [x] History, encrypted copy and restore run once with a folder as the server;
         a flipped byte in the copy is found.
+        Proof: `test_a_flipped_byte_in_the_copy_is_found_and_said_until_the_copy_is_whole_again` and `TestBringingBack` in `tests/test_memory_history.py`.
 - E2E:
   - [ ] The operator brings a note back in the hub, with pictures.

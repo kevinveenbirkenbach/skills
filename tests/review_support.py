@@ -16,6 +16,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILL = REPO_ROOT / "skills" / "kvb-code-review"
 COUNCILROOT = "kvb-org-organize/scripts/councilroot.py"
+NOFOLLOW = Path(COUNCILROOT).with_name("nofollow.py")
 CORES = "kvb-org-queue/scripts/cores.py"
 SHELF = "kvb-check-security/scripts/shelf.py"
 STORE = "council/review.sqlite3"
@@ -97,7 +98,10 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
     """
     shutil.copytree(SKILL, root / "skills" / "kvb-code-review", ignore=shutil.ignore_patterns("__pycache__"))
     (root / "skills" / COUNCILROOT).parent.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(REPO_ROOT / "skills" / COUNCILROOT, root / "skills" / COUNCILROOT)
+    for name in (COUNCILROOT, NOFOLLOW):
+        shutil.copy2(REPO_ROOT / "skills" / name, root / "skills" / name)
+    shutil.copytree(REPO_ROOT / "skills" / "kvb-org-route", root / "skills" / "kvb-org-route", ignore=shutil.ignore_patterns("__pycache__"))
+    shutil.copytree(REPO_ROOT / "skills" / "kvb-org-perform", root / "skills" / "kvb-org-perform", ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
     for name, script in LENS_SCRIPTS.items():
         path = root / "skills" / script
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -287,7 +291,7 @@ class ReviewCase(unittest.TestCase):
         return done.stdout
 
     def plan(self) -> dict:
-        return json.loads(self.ok("plan", "--repo", str(self.repo), "--target", self.target))
+        return json.loads(self.ok("plan", "--names", "--repo", str(self.repo), "--target", self.target))
 
     def record(self, lens: str, findings: list[dict]) -> None:
         path = self.root / f"{lens}.json"
@@ -306,3 +310,18 @@ class ReviewCase(unittest.TestCase):
 
     def lens(self, name: str) -> dict:
         return next(item for item in self.plan()["lenses"] if item["lens"] == name)
+
+
+class TierCase(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.env = install(self.root, False)
+        self.repo = fixture(self.root)
+        self.target = f"range {git(self.repo, 'rev-parse', '@{u}').strip()}..HEAD"
+
+    def plan(self, *extra: str) -> dict:
+        done = review(self.root, self.env, "plan", "--repo", str(self.repo), "--target", self.target, *extra)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)

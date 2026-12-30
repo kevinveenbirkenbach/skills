@@ -44,9 +44,19 @@ class CloudWaitingCase(CloudRoundCase):
         self.board = self.home / "hub" / "board-limits.json"
         self.board.parent.mkdir()
 
-    def pins(self, pins: dict[str, int]) -> None:
-        """The operator or the chairman gave each task its pin on the board."""
-        self.lanes = {topic: f"P{pin}" for topic, pin in pins.items()}
+    def pins(self, pins: dict[str, int], **status: str) -> None:
+        """Args:
+            pins: the pin the operator or the chairman gave each task on the
+                board, each one a row of the register.
+        """
+        self.lanes = {task: f"P{pin}" for task, pin in pins.items()}
+        self.register({task: "queued" for task in pins} | status)
+
+    def register(self, rows: dict[str, str]) -> None:
+        """Args:
+            rows: the status of each task the register holds from now on.
+        """
+        (self.council / "rasci.json").write_text(json.dumps({task: {"title": task, "status": status} for task, status in rows.items()}), encoding="utf-8")
 
     def task(self, topic: str, **fields: str) -> dict[str, str]:
         """Returns:
@@ -116,7 +126,30 @@ class CloudWaitingCase(CloudRoundCase):
         self.packages[topic] = {"order": "", "version": 1, "finished": True, "state": "ready", "at": time.time(), "paths": []}
 
     def later(self, minutes: float) -> None:
-        """Moves the clock: every time the program and the timer wrote lies that much further back."""
+        """Args:
+            minutes: how much time passes, on both clocks: what the program
+                and the timer wrote lies that much further back.
+        """
+        self.jumps(minutes)
+        self.restarts(minutes)
+
+    def restarts(self, minutes: float) -> None:
+        """Args:
+            minutes: how much less every start of the ledger holds of the
+                clock of the machine; below 0 as after a restart.
+        """
+        file = self.home / DOOR / "cloud-queue.json"
+        if file.exists():
+            ledger = json.loads(file.read_text(encoding="utf-8"))
+            for start in ledger["starts"].values():
+                start["clock"] = start["clock"] and start["clock"] - minutes * 60
+            file.write_text(json.dumps(ledger), encoding="utf-8")
+
+    def jumps(self, minutes: float) -> None:
+        """Args:
+            minutes: how far the wall clock alone moves, as a wrong time
+                server moves it.
+        """
         back = minutes * 60
         for name in ("cloud-limit.json", "cloud-queue.json", "cloud-starts.json", "cloud-waiting.json"):
             file = self.home / DOOR / name

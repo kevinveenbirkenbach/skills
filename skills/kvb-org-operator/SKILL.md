@@ -1,5 +1,7 @@
 ---
 name: kvb-org-operator
+metadata:
+  cloud: false
 description: >
   List every operator-only command of all agents: pushes, installs, settings,
   sandbox-blocked steps. Trigger on "was muss ich tun".

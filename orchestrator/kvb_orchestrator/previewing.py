@@ -250,7 +250,7 @@ class Previewing:
         return {
             "rows": [self.row_to_preview(row) for row in self.open_rows() if row["directory"].startswith("/")],
             "reviews": [self.review_to_preview(review) for review in self.reviews.pending() if review["worktree"].startswith("/") and not self.shipped(review["id"])],
-            "asks": [self.ask_to_preview(ask) for ask in self.asks.pending() if previewable(ask, now)],
+            "asks": [self.ask_to_preview(ask) for ask in self.asks.waiting(now) if previewable(ask, now)],
         }
 
     def record_ask_preview(self, payload: dict) -> dict:

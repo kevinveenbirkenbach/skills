@@ -27,6 +27,7 @@ class TestApt(unittest.TestCase):
         for name, source in (("apt-get", "ci/apt-get.sh"), ("sudo", "ci/sudo.sh"), ("timeout", "ci/timeout.sh"), ("sleep", "exit/0.sh"), ("xvfb-run", "ci/xvfb-run.sh"), *((name, "exit/0.sh") for name in ("pip", "npm", "pulseaudio"))):
             stub(source, self.bin / name)
         self.keep_silent("waits", update=0, install=0)
+        self.come_from("http://update.example:3128/ubuntu/pool")
         self.env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}", "HOME": str(self.base),
                     "GITHUB_WORKSPACE": str(self.base), "GITHUB_PATH": str(self.base / "path")}
 
@@ -38,6 +39,18 @@ class TestApt(unittest.TestCase):
             install: the same for the download of an install.
         """
         (self.bin / "silent").write_text(f"update {update} {how}\ninstall {install} {how}\n", encoding="utf-8")
+
+    def come_from(self, origin: str) -> None:
+        (self.bin / "origin").write_text(f"{origin}\n", encoding="utf-8")
+
+    def installed(self) -> list[str]:
+        """Returns:
+            The packages on this computer since the last call, [] for none.
+        """
+        found = self.bin / "installed"
+        packages = found.read_text(encoding="utf-8").splitlines() if found.exists() else []
+        found.unlink(missing_ok=True)
+        return packages
 
     def ran(self, *argv: str) -> subprocess.CompletedProcess:
         return subprocess.run(["bash", *argv], cwd=ROOT, env=self.env, stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=60, check=False)
@@ -54,7 +67,8 @@ class TestApt(unittest.TestCase):
     def test_mirrors_that_answer_are_asked_once_and_the_packages_are_installed(self):
         done = self.ran(str(APT), *PACKAGES)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
-        self.assertEqual(self.calls(), ["update -o APT::Update::Error-Mode=any", "install --yes --download-only --no-install-recommends xvfb", "install --yes --no-download --no-install-recommends xvfb"])
+        self.assertEqual(self.installed(), ["xvfb"])
+        self.assertEqual([call.split()[0] for call in self.calls()], ["update", "install", "install"])
 
     def test_a_mirror_that_stays_silent_is_asked_three_times_and_then_named(self):
         for how, (verb, update, install) in itertools.product(HOW, (("update", 600, 0), ("install", 0, 600))):
@@ -63,7 +77,7 @@ class TestApt(unittest.TestCase):
                 self.keep_silent(how, update, install)
                 self.assert_named(self.ran(str(APT), *PACKAGES), verb)
                 self.assertEqual([call.split()[0] for call in self.calls()].count(verb), TRIES)
-                self.assertNotIn("--no-download", " ".join(self.calls()))
+                self.assertEqual(self.installed(), [])
 
     def test_a_mirror_that_answers_the_next_try_is_enough(self):
         for how in HOW:
@@ -73,11 +87,35 @@ class TestApt(unittest.TestCase):
                 done = self.ran(str(APT), *PACKAGES)
                 self.assertEqual(done.returncode, 0, done.stderr)
                 self.assertEqual([call.split()[0] for call in self.calls()], ["update"] * TRIES + ["install"] * 3)
-                self.assertIn("--no-download", self.calls()[-1])
+                self.assertEqual(self.installed(), ["xvfb"])
 
     def test_a_mirror_that_answered_the_next_try_is_not_named_for_a_later_failure(self):
         self.keep_silent("waits", update=1, install=600)
         self.assert_named(self.ran(str(APT), *PACKAGES), "install")
+
+    def test_a_source_no_package_comes_from_fails_no_job_and_is_named(self):
+        mirrors = self.base / "apt-mirrors.txt"
+        mirrors.write_text("http://azure.example/ubuntu/\tpriority:1\nhttps://archive.example/ubuntu/\tpriority:2\n", encoding="utf-8")
+        for how, origin in itertools.product(HOW, ("http://answers.example/ubuntu/pool", f"mirror+file:{mirrors}/pool")):
+            with self.subTest(how=how, origin=origin):
+                self.keep_silent(how, update=600, install=0)
+                self.come_from(origin)
+                done = self.ran(str(APT), *PACKAGES)
+                self.assertEqual((done.returncode, self.installed()), (0, ["xvfb"]), done.stderr)
+                self.assertRegex(done.stderr, rf"(?m)^::warning::apt-get update failed {TRIES} times.* update\.example:3128; no package comes from them$")
+
+    def test_a_failed_source_ends_the_job_when_a_package_comes_from_it_or_nobody_can_tell(self):
+        mirrors = self.base / "apt-mirrors.txt"
+        mirrors.write_text("https://archive.example/ubuntu/\nhttp://update.example:3128/ubuntu/\n", encoding="utf-8")
+        self.keep_silent("gives-up", update=600, install=0)
+        for origin in (f"mirror+file:{mirrors}/pool", f"mirror+file:{self.base}/gone/pool", "cdrom:[Ubuntu]/pool", None):
+            with self.subTest(origin=origin):
+                if origin is None:
+                    (self.bin / "origin").unlink()
+                else:
+                    self.come_from(origin)
+                self.assert_named(self.ran(str(APT), *PACKAGES), "update")
+                self.assertEqual(self.installed(), [])
 
     def test_every_job_that_installs_packages_ends_at_a_silent_mirror_and_names_it(self):
         self.keep_silent("waits", update=600, install=0)

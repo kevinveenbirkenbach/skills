@@ -15,6 +15,7 @@ import hub_api
 import permission_hook
 from hub_case import HubCase
 from hub_support import HOOK_ONCE, server
+from kvb_orchestrator import asking
 from kvb_orchestrator.asking import TERMINAL
 from test_hub_questions import ASKED, PICK, QUESTION, SECOND
 from test_hub_questions import TestHubQuestions as Questions
@@ -123,6 +124,41 @@ class TestHookWhileTheHubIsAway(AwayCase):
         self.assertEqual(codes, [0])
         self.assertEqual(json.loads(printed.getvalue())["hookSpecificOutput"]["decision"]["updatedInput"]["answers"], {QUESTION["question"]: PICK})
 
+    def breaking(self) -> object:
+        """Returns:
+            The patches under which the connection breaks once, right after
+            the hub stored what the hook sent.
+        """
+        load, stored = hub_api.load, []
+
+        def broken(request: object, timeout: float) -> object:
+            said = load(request, timeout)
+            if request.get_method() == "POST" and not stored:
+                stored.append(said["id"])
+                raise ConnectionResetError
+            return said
+
+        return mock.patch.multiple(hub_api, load=broken, KNOCK=0.05)
+
+    def test_a_question_sent_again_after_a_break_is_one_card_whose_answer_arrives(self):
+        self.claim("s1", "Skills session")
+        signer, printed, codes = self.pin(), io.StringIO(), []
+        with self.breaking(), mock.patch.object(sys, "stdin", io.StringIO(json.dumps(SINGLE))), redirect_stdout(printed):
+            waiting = threading.Thread(target=lambda: codes.append(permission_hook.serve(permission_hook.arguments(self.options("60")), lambda: self.masking)))
+            waiting.start()
+            self.pick(self.waiting(1)[0]["id"], PICK, signer)
+            waiting.join(30)
+        self.assertEqual((codes, len(self.httpd.hub.decisions.listed())), ([0], 1))
+        self.assertEqual(json.loads(printed.getvalue())["hookSpecificOutput"]["decision"]["updatedInput"]["answers"], {QUESTION["question"]: PICK})
+
+    def test_an_ask_sent_again_after_a_break_is_one_card_and_the_same_ask_later_is_another(self):
+        ask = {"tool": "Bash", "command": "ls /elsewhere", "cwd": str(self.outside), "session": "s1", "agent": ""}
+        base, ids = hub_api.base_url(self.port), []
+        with self.breaking():
+            ids += [permission_hook.create(base, ask, 60.0, {}, permission_hook.called_fields("", False, "", False))[0] for _ in range(2)]
+        self.assertEqual(sorted(ids), sorted(kept["id"] for kept in self.httpd.hub.asks.listed()))
+        self.assertEqual(len(set(ids)), 2)
+
     def test_a_card_asked_late_ends_with_the_hook_that_waits_for_it(self):
         given = []
 
@@ -191,6 +227,34 @@ class TestOneRefusedOfTwo(AwayCase):
                 self.assertEqual((ran.wait(30), ran.stderr.read()), (0, ""))
                 kept = [record["status"] for ledger in (self.httpd.hub.asks, self.httpd.hub.decisions) for record in ledger.listed()]
                 self.assertEqual((kept, self.cards()), ([TERMINAL] * len(kept), []))
+
+
+class TestAHubFromBeforeTheIdOfAQuestion(AwayCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.enterContext(mock.patch.object(asking, "sent_of", lambda _payload: ""))
+        self.claim("s1", "Skills session")
+        self.signer = self.pin()
+
+    def test_a_question_still_gets_its_one_card_and_the_answer_arrives(self):
+        process = self.hook(SINGLE, "60")
+        self.pick(self.waiting(1)[0]["id"], PICK, self.signer)
+        self.assertEqual(self.answered(process), {QUESTION["question"]: PICK})
+        self.assertEqual(len(self.httpd.hub.decisions.listed()), 1)
+
+    def test_an_ask_and_a_call_only_its_dialog_answers_still_get_a_card(self):
+        process = self.hook({**ASKED, "tool_input": {"questions": [HIDDEN]}}, "60")
+        self.assertEqual((process.wait(30), process.stdout.read()), (0, ""))
+        told = [record["id"] for record in self.httpd.hub.asks.listed()]
+        self.assertEqual(len(told), 1)
+        ask = {"tool": "Bash", "command": "ls /elsewhere", "cwd": str(self.outside), "session": "s1", "agent": ""}
+        made = permission_hook.create(hub_api.base_url(self.port), ask, 60.0, {}, permission_hook.called_fields("", False, "", False))[0]
+        self.assertEqual(sorted(record["id"] for record in self.httpd.hub.asks.listed()), sorted([*told, made]))
+
+    def test_a_question_refused_for_another_reason_is_sent_once_and_the_reason_stays_readable(self):
+        with mock.patch.object(hub_api, "load", side_effect=urllib.error.HTTPError("", 400, "Bad Request", {}, io.BytesIO(b"question must not be empty"))) as load, self.assertRaises(urllib.error.HTTPError) as raised:
+            hub_api.posted(f"{hub_api.base_url(self.port)}/api/decisions", {"sent": "0" * 32}, 60.0)
+        self.assertEqual((load.call_count, permission_hook.refusal(raised.exception)), (1, "question must not be empty"))
 
 
 if __name__ == "__main__":

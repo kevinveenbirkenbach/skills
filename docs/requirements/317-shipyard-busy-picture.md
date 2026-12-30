@@ -241,6 +241,10 @@ flowchart TD
 - [x] The frame loop runs at no more than 30 fps, stops in a hidden tab, and
       lowers the detail level when a frame exceeds its budget (E2E with a
       throttled CPU).
+- [ ] The loop of the 3D island lowers its detail level too when a frame
+      exceeds its budget. Open again: since issue 70 it keeps the 30 fps, 10
+      on a hot processor, and rests in a hidden tab, but it has no lower
+      level to go to.
 
 ### F3 Steering and building
 

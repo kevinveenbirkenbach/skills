@@ -45,7 +45,7 @@ class TestWipBoard(HubCase):
         folder.mkdir(exist_ok=True)
         for session, rows in LEDGERS.items():
             (folder / f"{session}.json").write_text(json.dumps({"live": rows, "stopped": []}), encoding="utf-8")
-        payload = {**self.snapshot()["settings"], "board": {"columns": ["open", "queued", "running", "done"], "lanes": "none"}, "proof": None}
+        payload = {**self.snapshot()["settings"], "board": {"lanes": "none"}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
 
     def test_chromium_shows_n_of_limit_on_the_card_of_each_session_the_hub_sum_in_the_bar_and_the_wip_mark_at_the_limit(self):

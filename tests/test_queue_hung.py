@@ -31,9 +31,7 @@ GRACE = 0.5
 OUTLAST = HUNG + 0.5
 SAMPLE = {"free_gb": 50.0, "mem": 20.0, "cpu": 10.0}
 PROBE_KEYS = {"cpu_s", "read_bytes", "written_bytes", "still_min", "members", "tree"}
-OPEN_MEMORY = {
-    "available": -1, "swap_free": -1, "psi_some": 1000, "psi_full": 1000, "swap_out_mb_min": 1e9, "container_swap_gb": 1e9,
-}
+OPEN_MEMORY = {"available": -1, "swap_free": -1, "psi_some": 1000, "psi_full": 1000, "swap_out_mb_min": 1e9, "container_swap_gb": 1e9}
 SLEEP = "import time\ntime.sleep(60)\n"
 PRINT = (
     f"import sys, time\nend = time.monotonic() + {OUTLAST}\n"
@@ -307,6 +305,8 @@ class TestProbe(unittest.TestCase):
 class TestSupervise(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
+        base = Path(cls.enterClassContext(tempfile.TemporaryDirectory()))
+        cls.enterClassContext(mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(base / "council"), "AGENTS_COUNCIL_CONFIG": str(base / "config.json")}))
         cls.queue = _load(QUEUE)
 
     def start(self, code: str, *args: str) -> subprocess.Popen:

@@ -90,7 +90,7 @@ class RunnerCase(unittest.TestCase):
         docker = docker_jobs.Docker(workspaces=self.workspaces, policy=self.policy, review=lambda review_id: runner.call(base, f"/api/reviews/{review_id}", None), owner=os.getuid(), docker=str(self.docker_bin),
                                     admit=lambda job_id, payload: runner.call(base, f"/api/runner/{job_id}/admit", payload))
         host = runner.Host(shell=str(stub(LOGIN_SHELL_STUB, self.base / "shell")), operator=None, council=None, markers=self.base / "state" / runner.MARKERS, session=dict, docker=docker)
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
         runner.cycle(base, self.trust, scripts, host, forged)
 

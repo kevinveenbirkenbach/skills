@@ -100,8 +100,21 @@
   }
 
   /**
+   * @returns {string} why the strip shows no job: the queue gave the hub no answer, the filter or a quiet agent hides
+   * every job, or the queue is empty.
+   */
+  function queueNoneText() {
+    if (state.queue_jobs === null) {
+      return "The queue gave no answer; jobs may still wait. This page asks again by itself.";
+    }
+    const hidden = (state.queue_jobs || []).length;
+    return hidden ? `No job shows here: the filter or quiet agents hide ${hidden}` : "Nothing waits";
+  }
+
+  /**
    * @param {boolean} [home] whether the strip is the Home widget's (299, decision 2): then only the cards and the pause
-   * mark of 322, without the head strip and the batch bar.
+   * mark of 322, without the head strip and the batch bar. Without a card it shows
+   * queueNoneText().
    * @returns {HTMLElement} the strip of the Now sub-tab, marked as the pin area QueueTab.AREAS.strip with its card row
    * as QueueTab.AREAS.cards (301), so the context menu pins either; the jobs the one filter hides (queueJobShown()) and
    * those of hidden agents stay out.
@@ -111,7 +124,7 @@
     const cards = QueueTab.cards(jobs);
     const drawn = queueMoving(cards, jobs, home ? "home" : "page");
     if (!drawn.length) {
-      return h("div", {class: "stack", "data-area": QueueTab.AREAS.strip}, home ? queuePauseBadge() : null, h("p", {class: "muted queue-none", "data-area": QueueTab.AREAS.cards}, "Nothing waits"));
+      return h("div", {class: "stack", "data-area": QueueTab.AREAS.strip}, home ? queuePauseBadge() : null, h("p", {class: "muted queue-none", "data-area": QueueTab.AREAS.cards}, queueNoneText()));
     }
     const list = h("ul", {class: "queue-cards", "aria-label": "Running and waiting jobs in grant order", on: {
       scroll: (event) => {

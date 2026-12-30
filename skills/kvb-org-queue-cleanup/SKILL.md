@@ -1,5 +1,7 @@
 ---
 name: kvb-org-queue-cleanup
+metadata:
+  cloud: false
 description: >
   Twice daily, delete dead queue jobs.
 ---

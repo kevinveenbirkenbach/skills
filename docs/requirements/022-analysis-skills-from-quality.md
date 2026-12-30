@@ -153,8 +153,9 @@ flowchart TD
 
 ### Hub
 
-- [ ] Match cards show the eight metric chips and the gate, both from a
+- [x] Match cards show the eight metric chips and the gate, both from a
   Quality 006 block and from a commit message written before 2026-11-18.
+      Proof: `tests/test_hub_match_content.py` `TestChips` reads a block printed by `score.py --message-block` of Quality v1.9.0 and one line from before; the gate is the card's own field (`matching.py`), drawn as the pill `gate pass` in `page-match.js`.
 
 ### Tests
 

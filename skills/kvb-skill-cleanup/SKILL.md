@@ -1,5 +1,7 @@
 ---
 name: kvb-skill-cleanup
+metadata:
+  cloud: false
 description: >
   Delete legacy skills that renamed or removed skills left in Claude, Codex,
   agent and project dirs.
@@ -40,9 +42,10 @@ table (`| Root | Skill | Successor |`) and the `unknown` rows below it; the
   `--delete <path>` per confirmed row in place of `--json`. No installer
   does it: `make install` replaces only the folders it copies and leaves a
   renamed skill's old one in place.
-- A path it reports as `kept` holds a file that this repository never
-  shipped under that name, so somebody else wrote it: name it with the
-  reason and leave it. It goes only when the operator asks for that path.
+- A path it reports as `kept` holds a file, a link or an empty folder that
+  this repository never shipped under that name, so somebody else made it, or
+  something nobody may read: name it with the reason and leave it. It goes
+  only when the operator asks for that path.
 - Where the sandbox does not let the agent write, the same command goes to
   the `kvb-org-operator` skill as an operator command.
 - A settings file whose hook command still points into a deleted skill

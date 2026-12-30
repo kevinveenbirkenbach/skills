@@ -255,7 +255,7 @@ const RadioSet = (() => {
   }
 
   function sentRows(messages, human) {
-    return messages.map((message) => ({ts: message.created_ts, from: human, to: message.to === "*" ? [] : [message.to], class: message.class || "post", text: message.text, voice: message.voice, sent: true, id: message.id, readers: message.readers, acks: message.acks}));
+    return messages.map((message) => ({ts: message.created_ts, from: human, from_now: human, to: message.to === "*" ? [] : [message.to], to_now: message.to_now, class: message.class || "post", text: message.text, voice: message.voice, sent: true, id: message.id, readers: message.readers, acks: message.acks}));
   }
 
   /**
@@ -283,10 +283,10 @@ const RadioSet = (() => {
     const {chips, q} = entry;
     const words = q.trim().toLowerCase();
     return (!chips.class || row.class === chips.class)
-      && (!chips.from || row.from === chips.from)
-      && (!chips.to || row.to.includes(chips.to))
-      && (!chips.agent || row.from === chips.agent || row.to.includes(chips.agent))
-      && (!words || [row.text, row.from, ...row.to].join("\n").toLowerCase().includes(words));
+      && (!chips.from || row.from_now === chips.from)
+      && (!chips.to || row.to_now.includes(chips.to))
+      && (!chips.agent || row.from_now === chips.agent || row.to_now.includes(chips.agent))
+      && (!words || [row.text, row.from, row.from_now, ...row.to, ...row.to_now].join("\n").toLowerCase().includes(words));
   }
 
   /**
@@ -306,11 +306,11 @@ const RadioSet = (() => {
 
   function choices(rows) {
     const sorted = (values) => [...new Set(values.filter(Boolean))].sort((a, b) => a.localeCompare(b));
-    const names = rows.flatMap((row) => [row.from, ...row.to]);
+    const names = rows.flatMap((row) => [row.from_now, ...row.to_now]);
     return {
       class: CLASSES.filter((name) => rows.some((row) => row.class === name)).concat(sorted(rows.map((row) => row.class)).filter((name) => !CLASSES.includes(name))),
-      from: sorted(rows.map((row) => row.from)),
-      to: sorted(rows.flatMap((row) => row.to)),
+      from: sorted(rows.map((row) => row.from_now)),
+      to: sorted(rows.flatMap((row) => row.to_now)),
       agent: sorted(names),
     };
   }

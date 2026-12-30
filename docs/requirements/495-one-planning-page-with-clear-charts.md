@@ -44,7 +44,8 @@ everything I need" and are adjustable in great detail (decision
 1. **No second chart of a kind.** The page uses the Gantt, the board and the
    burn chart that exist and extends them; their own views stay as they are
    reached today and show the same drawing.
-2. **All numbers come from the forecast (494)** and the flow records
+2. **All numbers come from the forecast (494, which follows in a later
+   change)** and the flow records
    ([333](333-flow-time.md)). No chart computes a duration, a cost or a range
    of its own.
 3. **What holds up is computed** from the arrows of the Gantt: the longest

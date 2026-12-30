@@ -63,8 +63,10 @@ flowchart TD
 
 ### Priority
 
-- [x] ▲ moves the agent one rank up in the signed agent order and ▼ one
+- [ ] ▲ moves the agent one rank up in the signed agent order and ▼ one
       down; the rank text shows the new rank once the passkey signed.
+      Decided, being built (owner 2026-12-29, issue 70): until then both
+      move the agent without a signature.
 - [x] The profile menu lists every priority profile and Normal; a pick
       changes ring 1 of the avatar once signed.
 

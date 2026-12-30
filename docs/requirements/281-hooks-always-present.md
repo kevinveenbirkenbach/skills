@@ -101,10 +101,12 @@ flowchart TD
 - [x] A live listener's beat file is never older than 90 s.
 - [x] Killing a listener shows `radio deaf: <agent>` in the dock within
       3 minutes; a new listener clears it.
-- [ ] A session an editor restart resumes has a fresh beat before its first
+- [x] A session an editor restart resumes has a fresh beat before its first
       turn: `listen` also runs as the SessionStart hook of a resume. On
       2026-12-22 the restart at 14:45 left 12 idle sessions without one until
       their next turn ended.
+      Proof: `test_radio_wake.py`, `test_a_resumed_session_has_a_fresh_beat_before_its_first_turn`;
+      `test_managed_hooks.py`, `test_the_listener_starts_on_a_resume_exactly_as_after_a_turn`.
 
 ### Tests
 

@@ -48,11 +48,12 @@ flowchart TD
       superseded by 294 decision 1 (the head's agent fade over the top
       eighth replaces the bar; robot decision 2026-12-11)
 - [x] The head pattern's mask starts transparent at 0 px.
-- [x] The front card computes `overflow: visible`, so the 312 stamp avatar
+- [ ] ~~The front card computes `overflow: visible`, so the 312 stamp avatar
       hangs over its top edge, and only its `.match-body` scrolls
       (`overflow: auto`), no scrollbar through the edge (as built; robot
       decision 2026-12-11 over the 2026-12-09 pick `hidden auto`, which
-      312 replaced).
+      312 replaced).~~ superseded by 393 decision 4 (the avatar stands inside
+      the head bar, so the card computes `hidden auto` again and scrolls)
 
 ### Tests
 

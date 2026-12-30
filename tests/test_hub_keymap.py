@@ -154,6 +154,7 @@ class TestKeymap(unittest.TestCase):
         self.assertEqual(views["view-rules-keys"], "#rules/keys")
         self.assertEqual(views["view-tasks-board"], "#tasks/board")
         self.assertEqual(views["view-stream-audit"], "#stream/audit")
+        self.assertNotIn("view-tasks-match", views)
         self.assertEqual((views["go-harbour"], views["view-harbour-queue"]), (("harbour", None), "#harbour/queue"))
         self.assertEqual(len(views), len(self.data["views"]))
         self.assertEqual(self.data["viewsWithoutRegistry"], ["go-radio", "go-harbour", "go-leaks"])

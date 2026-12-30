@@ -9,8 +9,9 @@ from ..council import NEWS
 from ..github import GITHUB_FILE, VERSION, entry
 from ..harbour_release import CI_STATES, RELEASE, homes, mine
 from ..machine import number
-from ..records import epoch, iso_epoch, read_json, read_jsonl
+from ..records import epoch, iso_epoch, read_json
 from ..register import OPERATOR
+from ..sharedrows import read_rows
 
 WINDOW = 86400
 STATES = {"SUCCESS": "green", "FAILURE": "red", "ERROR": "red", "PENDING": "pending", "EXPECTED": "pending"}
@@ -215,7 +216,7 @@ def post_stamps(council: Path, now: float) -> list[tuple[str, float]]:
     """Returns:
         (text, ts) of every radio row sent in the window up to now.
     """
-    rows = ((row.get("text"), epoch(row.get("ts"))) for row in read_jsonl(council / NEWS))
+    rows = ((row.get("text"), epoch(row.get("ts"))) for row in read_rows(council / NEWS))
     return [(text, ts) for text, ts in rows if isinstance(text, str) and ts is not None and now - WINDOW <= ts <= now]
 
 

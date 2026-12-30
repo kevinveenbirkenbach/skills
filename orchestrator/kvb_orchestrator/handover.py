@@ -125,6 +125,13 @@ def signed_parts(item: dict) -> list[dict]:
     return [signed, *(item.get("bound") or ([signing.match_item(f"operator:{item['id']}", "")] if runs else []))]
 
 
+def signed_of(items: list[dict]) -> list[dict]:
+    """Returns:
+        Every item the approval of items must list: signed_parts() of each.
+    """
+    return [entry for item in items for entry in signed_parts(item)]
+
+
 def shown_options(decision_id: str, options: list[dict]) -> list[dict]:
     """Returns:
         The options of a decision as the page shows and signs them: a bound

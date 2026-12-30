@@ -67,7 +67,7 @@ from kvbq_overrides import kept_overrides, steered
 from kvbq_reasons import rejoin
 from kvbq_settings import band, fresh
 from kvbq_store import drop_log, living, seen_by, store
-from kvbq_turns import Share, explain, heard, publish, ring
+from kvbq_turns import Share, explain, heard, publish, ring, stands
 from kvbq_widen import budget_of, claimed, retarget_tree
 
 
@@ -226,18 +226,39 @@ def polled(cfg: dict, entry_id: str, seen: set[str], given: dict | None) -> tupl
         cfg: the config of this poll.
         entry_id: this hold's entry.
         seen: the failure lines logged before (failsafe.logged()).
-        given: the sampled() of the pass that gave this hold its turn; None
-            measures the load anew.
+        given: the sampled() of the pass that gave this hold its turn; None,
+            or one judged() refuses, measures the load anew.
+
+    Returns:
+        judged() of the one sample or the other.
+    """
+    taught = failsafe.attempted(lambda: learned(cfg, time.time(), LESSON_LAG))
+    found = None if given is None else judged(cfg, entry_id, seen, surrounded(cfg, given, taught))
+    return judged(cfg, entry_id, seen, surrounded(cfg, measured(cfg), taught)) if found is None else found
+
+
+def surrounded(cfg: dict, load: dict, taught: Callable[[], tuple]) -> dict:
+    """Returns:
+        passed()'s sample but now: load, taught as its learned, and the rest
+        read at this moment.
+    """
+    return {**load, "pressure": watch.memory(), "free": watch.disk(cfg)[0], "learned": taught, "swapped": swapgate.read(watch.ROOT, cfg, time.time())}
+
+
+def judged(cfg: dict, entry_id: str, seen: set[str], sample: dict) -> tuple | Outcome | None:
+    """Args:
+        cfg, entry_id, seen: as polled() takes them.
+        sample: surrounded(); one with a time at was taken over.
 
     Returns:
         wait()'s result once the entry was cancelled, else the Outcome of
         one pass under the store lock (passed() on a copy of the store,
-        failed() when it raises).
+        failed() when it raises); None, the store untouched, where a sample
+        taken over no longer stands() once the lock is held.
     """
-    taught = failsafe.attempted(lambda: learned(cfg, time.time(), LESSON_LAG))
-    sample = {**(measured(cfg) if given is None else given), "pressure": watch.memory(), "free": watch.disk(cfg)[0], "learned": taught}
-    sample["swapped"] = swapgate.read(watch.ROOT, cfg, time.time())
     with store() as data:
+        if "at" in sample and not stands(sample, data, cfg["load_limits"]["sample_seconds"]):
+            return None
         now = sample["now"] = time.time()
         sample.setdefault("at", now)
         sibling("quarantine").sound(data, now, ALIASES)

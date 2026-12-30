@@ -1,5 +1,7 @@
 ---
 name: kvb-git-commit-no-verify
+metadata:
+  cloud: false
 description: >
   Commit staged changes with --no-verify on request; invoking it IS that
   commit's authorization, never carried over.

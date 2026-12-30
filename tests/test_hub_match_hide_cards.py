@@ -26,7 +26,7 @@ const sandbox = {
   matchView: {decisions: new Map(), dom: null, counts: null},
   taskView: {q: ""},
   taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
-  agentRowShown: () => true,
+  agentPicked: () => true,
   document: {getElementById: () => ({textContent: JSON.stringify({funnel: {widgets: {}}})})},
   setTimeout: () => 0,
   clearTimeout: () => null,

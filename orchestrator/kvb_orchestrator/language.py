@@ -11,8 +11,8 @@ from .errors import ToolError
 from .events import VIEWS
 from .fields import bounded, decode, expect, message_text
 from .keys import bearer, sealed
-from .records import read_jsonl
 from .register import REGISTER, agent_order, read_register
+from .sharedrows import read_rows
 
 NL_LIMIT = 2000
 NL_ACTION_LIMIT = 20
@@ -260,7 +260,7 @@ class Language:
         now = time.time()
         claims = read_claims(self.council)
         tasks = read_register(self.council / REGISTER)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        directory = self.directory(claims, read_rows(self.council / NEWS), now)
         self.watch.see(tasks, now)
         items = self.inbox(now, tasks, directory)
         agents = ordered({claim["agent"] for claim in claims if claim["agent"]} | set(agent_order(tasks, [], [])) - {UNASSIGNED})

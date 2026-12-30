@@ -1,5 +1,7 @@
 ---
 name: kvb-org-organize
+metadata:
+  cloud: false
 description: >
   Stop parallel agents duplicating work: the first claim owns it. Run
   AUTOMATICALLY before work another agent might do.

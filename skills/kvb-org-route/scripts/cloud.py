@@ -7,27 +7,31 @@ from types import ModuleType
 
 HARNESS = "claude-code"
 LANES = 3
-MODELS = {"fast": "haiku", "balanced": "opus", "deep": "opus"}
-COSTS = ("haiku", "sonnet", "opus", "fable")
 LAPTOP = ("session", "downgrades", "downgrade")
 REFUSED = 2
 
 
-def family(model: str) -> str:
-    """Returns:
-        The family of COSTS a Claude model name or alias belongs to.
+def family(model: str, costs: list[str]) -> str:
+    """Args:
+        model: a Claude model name or alias.
+        costs: the families of the matrix, cheapest first.
+
+    Returns:
+        The family model belongs to.
 
     Raises:
-        argparse.ArgumentTypeError: model names none of them.
+        LookupError: model names none of them.
     """
-    found = next((name for name in COSTS if name in model.lower()), None)
+    found = next((name for name in costs if name in model.lower()), None)
     if found is None:
-        raise argparse.ArgumentTypeError(f"{model!r} is no Claude model; known: {', '.join(COSTS)}")
+        raise LookupError(f"{model!r} is no Claude model; known: {', '.join(costs)}")
     return found
 
 
-def model_of(tier: str, caller: str | None, inherit: str) -> tuple[str, str]:
+def model_of(adapter: dict, tier: str, caller: str | None, inherit: str) -> tuple[str, str]:
     """Args:
+        adapter: the matrix's column of HARNESS, whose strength lists its
+            families from the cheapest on.
         tier: the tier the class starts on.
         caller: the family of the model that spawns, None when not named.
         inherit: the word for a spawn without a model of its own.
@@ -35,13 +39,16 @@ def model_of(tier: str, caller: str | None, inherit: str) -> tuple[str, str]:
     Returns:
         The model of the spawn and why; never one that costs more than the
         caller's.
+
+    Raises:
+        LookupError: the model of the tier is of no family in strength.
     """
-    wanted = MODELS[tier]
-    if wanted == COSTS[0]:
+    wanted, costs = adapter["tiers"][tier], adapter["strength"]
+    if family(wanted, costs) == costs[0]:
         return wanted, f"{wanted} for small work"
     if caller is None:
         return inherit, f"your own model, since no --caller names it; --caller fable moves the spawn to {wanted}"
-    if COSTS.index(caller) < COSTS.index(wanted):
+    if costs.index(caller) < costs.index(family(wanted, costs)):
         return inherit, f"your own model, since {wanted} costs more than {caller}"
     return wanted, f"{wanted} for deep and normal work"
 
@@ -94,16 +101,17 @@ def resolved(route: ModuleType, matrix: dict, args: argparse.Namespace, caller: 
         raise LookupError(f"a cloud session runs {HARNESS} alone, not {args.harness!r}")
     if args.task_class not in matrix["classes"]:
         raise LookupError(f"unknown class {args.task_class!r}; known: {', '.join(matrix['classes'])}")
-    cell = matrix["classes"][args.task_class]
+    cell, adapter = matrix["classes"][args.task_class], matrix["adapters"][HARNESS]
     if args.planner and not cell.get("planned"):
         raise LookupError(f"class {args.task_class!r} is not planned; resolve it without --planner")
     tier = route.EFFECTIVE.start_tier(matrix["tiers"], cell["tier"], bool(cell.get("checked")), args.red)
     tier, effort = route.PLANNER if args.planner else (tier, cell["effort"])
-    model, model_why = model_of(tier, caller, route.INHERIT)
+    effort = route.INHERIT if effort == route.EFFECTIVE.OCCASION else effort
+    model, model_why = model_of(adapter, tier, caller, route.INHERIT)
     mode, mode_why = mode_of(args.files, args.busy)
     pin_why = f"; the pin {cell['pin']} counts on the laptop only" if cell.get("pin") else ""
     lines = [
-        *route.flags(matrix["adapters"][HARNESS], model, effort),
+        *route.flags(adapter, model, effort),
         f"mode: {mode}" + (f", lanes {LANES}" if mode == "parallel" else ""),
         f"where: {route.LOCAL}",
         f"reason: {args.task_class} in a cloud session: tier {tier}; model: {model_why}{pin_why}; mode: {mode_why}; where: a cloud session starts no other one",
@@ -135,7 +143,7 @@ def main(route: ModuleType, argv: list[str]) -> int:
         read; the commands of LAPTOP are refused.
     """
     own = argparse.ArgumentParser(prog="route.py", add_help=False, allow_abbrev=False)
-    own.add_argument("--caller", type=family)
+    own.add_argument("--caller")
     named, rest = own.parse_known_args(argv)
     args = route.CLI.parsed(rest, route.MATRIX)
     if args.command == "resolve" and (lost := outside(args.files + args.busy)):
@@ -146,7 +154,9 @@ def main(route: ModuleType, argv: list[str]) -> int:
     if args.command != "resolve":
         return route.main(rest)
     try:
-        lines, spawn = resolved(route, route.load_matrix(args.matrix), args, named.caller)
+        matrix = route.load_matrix(args.matrix)
+        caller = family(named.caller, matrix["adapters"][HARNESS]["strength"]) if named.caller else None
+        lines, spawn = resolved(route, matrix, args, caller)
     except LookupError as error:
         print(f"route: {error}", file=sys.stderr)
         return REFUSED

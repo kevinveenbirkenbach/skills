@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import datetime
+import importlib.util
 import json
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -57,6 +59,18 @@ class TestContext(unittest.TestCase):
             (today["day"], today["turns"], today["tokens"], today["compactions"], today["over"]["300000"]),
             (self.today, 3, 450_200, 1, {"turns": 33, "tokens": 22}),
         )
+
+    def test_a_long_transcript_loads_the_program_of_the_prices_once(self):
+        spec = importlib.util.spec_from_file_location("kvb_test_context", SCRIPT)
+        context = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(context)
+        usage = {"input_tokens": 1_000_000}
+        rows = [{"timestamp": f"{self.today}T10:00:00Z", "message": {"id": f"p{number}", "model": "claude-opus-5-6", "usage": usage}} for number in range(50)]
+        (self.root / "project" / "long.jsonl").write_text("\n".join(map(json.dumps, rows)) + "\n", encoding="utf-8")
+        families = context.part("spend").price_table(None)["families"]
+        with unittest.mock.patch.object(context.importlib.util, "module_from_spec", wraps=importlib.util.module_from_spec) as loaded:
+            mean = context.costs(self.root, self.today, families)
+        self.assertEqual((list(mean), loaded.call_count), ([self.today], 0))
 
     def test_usage_errors_exit_2(self):
         self.assertEqual(self._run("--days", "0", "--threshold", "1").returncode, 2)

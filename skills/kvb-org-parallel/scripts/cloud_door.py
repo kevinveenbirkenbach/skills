@@ -30,9 +30,9 @@ CLOSED = "one"
 STOPPED = ("on", "partly")
 OVER = frozenset({"merged", "closed", "done", "handed over", "failed", "start failed", "not started", "wrong user"})
 UNSTARTED = frozenset({"not started", "start failed"})
-FRESH = {"approved": None, "folder": "", "at": None, "url": "", "silent": False, "failed": 0, "again": 0, "reason": ""}
+FRESH = {"approved": None, "folder": "", "at": None, "clock": None, "aged": 0, "url": "", "silent": False, "failed": 0, "again": 0, "reason": ""}
 NUMBER = (int, float)
-START_FORM = {"approved": (*NUMBER, type(None)), "folder": str, "at": (*NUMBER, type(None)), "url": str, "silent": bool, "failed": int, "again": NUMBER, "reason": str}
+START_FORM = {"approved": (*NUMBER, type(None)), "folder": str, "at": (*NUMBER, type(None)), "clock": (*NUMBER, type(None)), "aged": NUMBER, "url": str, "silent": bool, "failed": int, "again": NUMBER, "reason": str}
 AGENT_MARKERS = ("CLAUDECODE", "SANDBOX_RUNTIME", "CODEX_SESSION_ID", "GEMINI_CLI")
 DAY = 86400
 STARTING = 180
@@ -42,6 +42,14 @@ GROW = 600
 
 class Closed(Exception):
     pass
+
+
+def clock() -> float:
+    """Returns:
+        The seconds this machine runs, asleep too where the system counts
+        that; no change of the wall clock moves it, a restart begins it anew.
+    """
+    return time.clock_gettime(time.CLOCK_BOOTTIME if hasattr(time, "CLOCK_BOOTTIME") else time.CLOCK_MONOTONIC)
 
 
 def helper(name: str) -> ModuleType:
@@ -68,16 +76,20 @@ def home() -> Path:
     return Path(helper("councilroot").durable()) / "github"
 
 
-def held(file: Path) -> dict:
+def read(file: Path) -> dict | None:
     """Returns:
-        The JSON object in file, {} for a missing or broken one and for a
+        The JSON object in file, None for a missing or broken one and for a
         link or a pipe in its place.
     """
     try:
         found = json.loads(nofollow().read_text(file.parent.resolve(), file.parent.resolve() / file.name))
     except (OSError, ValueError, RecursionError):
-        return {}
-    return found if isinstance(found, dict) else {}
+        return None
+    return found if isinstance(found, dict) else None
+
+
+def held(file: Path) -> dict:
+    return read(file) or {}
 
 
 def write(file: Path, data: dict) -> None:
@@ -225,11 +237,31 @@ def whole(ledger: dict) -> bool:
     return all(isinstance(start, dict) and all(name in start and isinstance(start[name], form) for name, form in START_FORM.items()) for start in starts.values())
 
 
+def clocked(starts: object) -> object:
+    """Returns:
+        starts, each one an earlier version wrote without its clock with None
+        and no age.
+    """
+    return {topic: {"clock": None, "aged": 0, **start} if isinstance(start, dict) else start for topic, start in starts.items()} if isinstance(starts, dict) else starts
+
+
+def aged(start: dict) -> dict:
+    """Returns:
+        start, begun now at the latest, with the seconds since its last look
+        added to its age by clock(); what passed between that look and a
+        restart of the machine counts nothing.
+    """
+    if start["at"] is None:
+        return start
+    now = clock()
+    return {**start, "at": min(start["at"], time.time()), "clock": now, "aged": start["aged"] + max(0, now - (now if start["clock"] is None else start["clock"]))}
+
+
 def ledger_in(folder: Path) -> dict:
     """Returns:
         What is known of each start, {starts, working} at least: by topic
         what FRESH names, and every topic whose start holds a place, also one
-        without a sign of life, whose session may run.
+        without a sign of life, whose session may run; each start aged().
 
     Raises:
         Closed: the ledger is there and cannot be read: a start it holds
@@ -239,9 +271,10 @@ def ledger_in(folder: Path) -> dict:
     if not os.path.lexists(file):
         return {"starts": {}, "working": []}
     ledger = held(file)
+    ledger |= {"starts": clocked(ledger.get("starts"))}
     if not whole(ledger):
         raise Closed(f"{file} cannot be read, so nobody knows which starts hold a place and nothing new starts")
-    return ledger
+    return ledger | {"starts": {topic: aged(start) for topic, start in ledger["starts"].items()}}
 
 
 def counted(folder: Path, starts: dict) -> set[str]:
@@ -280,13 +313,21 @@ def bound_of(folder: Path) -> tuple[int, str]:
     return min([*bounds, (MOST, f"at most {MOST} remote agents work at once (requirement 480)")], key=lambda bound: bound[0])
 
 
+def recent(folder: Path, now: float) -> dict[str, float]:
+    """Returns:
+        The starts of the last DAY by the wall clock or by their age.
+    """
+    young = {name for name, start in ledger_in(folder)["starts"].items() if start["at"] is not None and start["aged"] < DAY}
+    return {name: at for name, at in held(folder / STARTS).items() if isinstance(at, (int, float)) and (now - at < DAY or name in young)}
+
+
 def room(folder: Path, topic: str, now: float) -> dict[str, float]:
     """Args:
         topic: the lane that wants a place, whose own earlier try is no
             agent; whoever asks holds the door with alone().
 
     Returns:
-        The starts of the last DAY, once a place is free for topic.
+        recent(), once a place is free for topic.
 
     Raises:
         Closed: the stop is on, no place is left, or nobody knows how many
@@ -294,7 +335,7 @@ def room(folder: Path, topic: str, now: float) -> dict[str, float]:
     """
     if reason := stop_of(folder):
         raise Closed(reason)
-    starts = {name: at for name, at in held(folder / STARTS).items() if isinstance(at, (int, float)) and now - at < DAY}
+    starts = recent(folder, now)
     limit, word = bound_of(folder)
     try:
         count = len(counted(folder, starts) - {topic})
@@ -339,7 +380,7 @@ def enter(folder: Path, topic: str, lanes: Path) -> dict | None:
             raise Closed(f"a start of {topic} has no end yet: wait for it, or look for its session and withdraw it with cloud_waiting.py")
         admitted(folder, topic, now)
         before = ledger["starts"].get(topic)
-        ledger["starts"][topic] = {**FRESH, "folder": str(lanes), "at": now}
+        ledger["starts"][topic] = {**FRESH, "folder": str(lanes), "at": now, "clock": clock()}
         write(folder / QUEUE, ledger)
     return before
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -14,6 +15,7 @@ from _git_witness import signed, witness
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "skills" / "kvb-skill-cleanup" / "scripts" / "legacy.py"
+LIMITED = REPO_ROOT / "tests" / "fixtures" / "stubs" / "skills" / "git-limited.sh"
 REWORDED = """---
 name: {name}
 description: probe
@@ -176,6 +178,72 @@ class TestLegacy(unittest.TestCase):
         self.assertEqual((result.returncode, result.stdout), (1, f"deleted {self.home / 'gone'}\n"))
         self.assertIn("never held under this name: notes/mine.md;", result.stderr)
         self.assertTrue((self.home / "old" / "notes" / "mine.md").is_file())
+
+    def test_every_entry_nobody_ever_shipped_is_named(self):
+        old = self.home / "old"
+        (old / "scripts" / "__pycache__").mkdir(parents=True)
+        (old / "scripts" / "__pycache__" / "probe.cpython-312.pyc").write_bytes(b"cache")
+        (old / "scripts" / "__pycache__" / "todo.txt").write_text("mine\n", encoding="utf-8")
+        (old / "scripts" / "empty").mkdir()
+        (old / "nowhere").symlink_to("gone.md")
+        (old / "elsewhere").symlink_to(self.home / "mine")
+        os.mkfifo(old / "pipe")
+        result = self._deleted("old")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("never held under this name: elsewhere, nowhere, pipe, scripts/__pycache__/todo.txt, scripts/empty/;", result.stderr)
+        self.assertTrue((old / "SKILL.md").is_file())
+
+    def test_a_link_the_repository_shipped_itself_goes_with_its_skill(self):
+        shipped = self.repo / "skills" / "linked"
+        self._skill(shipped)
+        (shipped / "LICENSE").symlink_to("../../nowhere")
+        self._commit(self.repo, "a skill with a link")
+        shutil.copytree(shipped, self.home / "linked", symlinks=True)
+        shutil.rmtree(shipped)
+        self._commit(self.repo, "without it")
+        result = self._deleted("linked")
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertFalse((self.home / "linked").exists())
+
+    @unittest.skipIf(os.geteuid() == 0, "root reads and empties every folder")
+    def test_what_nobody_may_read_or_empty_keeps_the_skill_whole_and_is_named(self):
+        old = self.home / "old"
+        (old / "notes").mkdir()
+        (old / "notes" / "mine.md").write_text("mine\n", encoding="utf-8")
+        for path, mode, why in ((old / "notes", 0o000, "notes cannot be read"), (old / "notes", 0o500, "notes cannot be read or emptied"), (old / "notes" / "mine.md", 0o000, "notes/mine.md cannot be read"), (self.home, 0o500, f"nothing in {self.home} may be deleted")):
+            with self.subTest(path=path.name, mode=oct(mode)):
+                before = path.stat().st_mode
+                path.chmod(mode)
+                try:
+                    result = self._deleted("old")
+                finally:
+                    path.chmod(before)
+                self.assertEqual((result.returncode, result.stdout), (1, ""))
+                self.assertIn(f"kept {old}: {why}", result.stderr)
+                self.assertNotIn("SKILL.md", result.stderr)
+                self.assertTrue((old / "SKILL.md").is_file())
+
+    def test_a_git_that_fails_or_does_not_know_its_object_format_keeps_the_skill_and_is_named(self):
+        limited = Path(self.tmp.name) / "limited"
+        limited.mkdir()
+        shutil.copy(LIMITED, limited / "git")
+        self.env |= {"REAL_GIT": shutil.which("git"), "PATH": f"{limited}:{self.env['PATH']}"}
+        for lacks, why in (("format", "git does not name its object format"), ("log", "git log failed")):
+            with self.subTest(lacks=lacks):
+                self.env["LACKS"] = lacks
+                result = self._deleted("old")
+                self.assertEqual((result.returncode, result.stdout), (1, ""), result.stderr)
+                self.assertRegex(result.stderr, rf"(?m)^\S+: kept {self.home / 'old'}: .*{why};")
+                self.assertTrue((self.home / "old" / "SKILL.md").is_file())
+
+    def test_a_very_long_list_of_files_is_judged_like_a_short_one(self):
+        notes = self.home / "old" / "notes"
+        notes.mkdir()
+        for number in range(9000):
+            (notes / f"{number:05}-{'x' * 240}.md").write_text("mine\n", encoding="utf-8")
+        result = self._deleted("old")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn("never held under this name: notes/00000-", result.stderr)
 
     def test_only_a_listed_old_skill_can_be_deleted(self):
         for name, why in (("caveman", "the scan lists it as current"), ("mine", "the scan lists it as unknown"), ("../skills/old", "does not list it"), ("notaskill", "does not list it")):

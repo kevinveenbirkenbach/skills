@@ -193,8 +193,8 @@ class TestUsageArithmetic(unittest.TestCase):
         self.assertEqual(usage.PRICES, hub_support.HUB / "kvb_orchestrator" / "prices.json")
         families = usage.prices()["families"]
         row = {"model": "claude-opus-5-5", "input": 1_000_000, "output": 100_000, "cache_read": 2_000_000, "cache_write": 400_000}
-        self.assertAlmostEqual(usage.cost(row, families), 4 + 2 + 0.8 + 2)
-        self.assertAlmostEqual(usage.cost({**row, "model": "claude-fable-5-1", "output": 0, "cache_read": 0, "cache_write": 0}, families), 10)
+        self.assertAlmostEqual(usage.cost(row, families), 4 + 2 + 0.4 + 2)
+        self.assertAlmostEqual(usage.cost({**row, "model": "claude-fable-5-1", "output": 0, "cache_read": 0, "cache_write": 0}, families), 8)
         self.assertIsNone(usage.cost({**row, "model": "gpt-x"}, families))
         total = usage.blank()
         usage.added(total, usage.entry({"t": NOW, "model": "claude-haiku-5-5", "input": 1000}), families)
@@ -202,11 +202,11 @@ class TestUsageArithmetic(unittest.TestCase):
         usage.added(total, usage.entry({"t": NOW, "model": "gpt-x", "input": 1}), families)
         self.assertIsNone(usage.finished("k", total, 1001)["cost"])
 
-    def test_every_family_prices_cache_read_at_a_tenth_and_cache_write_at_one_and_a_quarter_of_input(self):
+    def test_every_family_prices_a_cache_read_at_a_tenth_of_input_at_most_and_a_cache_write_at_one_and_a_quarter(self):
         table = usage.prices()
-        self.assertEqual((table["date"], sorted(table["families"])), ("2026-10-06", ["fable", "haiku", "opus", "sonnet"]))
+        self.assertEqual((table["date"], sorted(table["families"])), ("2026-12-10", ["fable", "haiku", "opus", "sonnet"]))
         for name, found in table["families"].items():
-            self.assertAlmostEqual(found["cache_read"], found["input"] * 0.1, msg=name)
+            self.assertTrue(0 < found["cache_read"] <= found["input"] * 0.1, name)
             self.assertAlmostEqual(found["cache_write"], found["input"] * 1.25, msg=name)
 
     def test_the_cache_hit_rate_is_cache_read_over_input_plus_cache_read(self):

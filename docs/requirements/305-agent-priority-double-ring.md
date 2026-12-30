@@ -108,13 +108,16 @@ flowchart TD
 - [x] Three clicks within 1.5 s ask the passkey once and sign the final
       state only.
 - [x] No rank number shows; the tooltip names the rank.
-- [x] Save and Reset show only after a reorder; the order is signed only
+- [x] Save and Reset show only after a reorder; the order is taken over only
       after an explicit click on Save, never after a settle delay, and no
       10 second undo follows; until Save the moved rows are dashed, and ↺
-      or leaving the Agent priority view drops the unsaved order unsigned
+      or leaving the Agent priority view drops the unsaved order
       (operator pick 2026-12-09; `tests/test_hub_agent_priority_cycle.py`).
-- [x] Reloading the page drops an unsaved order unsigned and the list shows
-      the signed order (operator pick 2026-12-09;
+- [ ] The click on Save signs the order with the passkey. Decided, being
+      built (owner 2026-12-29, issue 70): until then it saves the order
+      without a signature.
+- [x] Reloading the page drops an unsaved order and the list shows the saved
+      order (operator pick 2026-12-09;
       `tests/e2e/test_agent_priority_cycle_e2e.py`, browser run only).
 - [x] The explanation sits in the ⓘ tooltip; no "agents hidden" line.
 

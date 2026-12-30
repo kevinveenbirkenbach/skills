@@ -35,6 +35,7 @@ console.log(JSON.stringify({
   blocks: given.texts.map(CardText.blocks), words: given.lines.map(CardText.words), stopped,
   shape: drawn.map((node) => [node.tag, node.attrs.class]), text: drawn.map(words).join("\n"),
   tags: nodes.filter((node) => ["h3", "ol", "ul", "li", "p"].includes(node.tag)).map((node) => node.tag + (node.attrs.value || "")),
+  named: nodes.some((node) => node.attrs.class === "card-link"),
   hrefs: nodes.filter((node) => node.tag === "a").map((node) => node.attrs.href),
 }));
 """
@@ -87,15 +88,38 @@ class TestCardText(unittest.TestCase):
         self.assertEqual(found["hrefs"], ["https://store.lab.example/", "vscode://file/home/k/notes.md", "vscode://file/srv/lab/run.log"])
         self.assertEqual(found["stopped"], 2)
 
+    def test_words_with_an_address_behind_them_are_a_link_that_names_its_host(self):
+        found = self.probe(question="See [the pictures](https://claude.ai/a/b) and [the lab](http://localhost:8790/x/).")
+        self.assertEqual(found["hrefs"], ["https://claude.ai/a/b", "http://localhost:8790/x/"])
+        self.assertEqual(found["text"], "See the pictures (claude.ai) and the lab (localhost:8790).")
+        self.assertTrue(found["named"])
+
+    def test_an_address_that_opens_something_else_than_it_shows_keeps_its_raw_text(self):
+        for raw in ("[x](javascript:alert(1))", "[x](https://github.com@evil.example/)", "[x](http://localhost.evil.example/)", "[github.com/org](https://evil.example/)", "[https://github.com/org](https://evil.example/)", "[github\u2024com/org](https://evil.example/)", "[localhost:8790](https://evil.example/)", "[127.0.0.1](https://evil.example/)"):
+            with self.subTest(raw=raw):
+                found = self.probe(question=raw)
+                self.assertEqual(found["text"], raw)
+                self.assertTrue(all(href in raw for href in found["hrefs"]), found["hrefs"])
+                self.assertFalse(found["named"])
+
     def test_only_a_whole_absolute_path_of_the_host_is_a_file(self):
         found = self.probe(lines=list(FILES))
         self.assertEqual([[part["path"] for part in parts if isinstance(part, dict) and "path" in part] for parts in found["words"]], list(FILES.values()))
 
     def test_words_between_two_stars_are_bold_and_a_pattern_of_folders_keeps_its_stars(self):
-        globs = ["delete build/**/cache/** now", "delete **/cache/** now", "copy **.py and **.js", "a**b**c", "2 ** 3 ** 4"]
+        globs = ["delete build/**/cache/** now", "delete **/cache/** now", "copy **.py and **.js", "a**b**c", "2 ** 3 ** 4", "copy **_test.py and test_** now", "move **-old.py and new_** away", "copy **main.py and test-** now"]
         found = self.probe(lines=["**Yes**, take (**this one**).", *globs])
         self.assertEqual([part["shown"] for part in found["words"][0] if isinstance(part, dict)], ["Yes", "this one"])
         self.assertEqual(found["words"][1:], [[line] for line in globs])
+
+    def test_one_word_that_begins_or_ends_with_a_hyphen_or_an_underscore_is_bold(self):
+        names = ["--offline", "-f", "__init__", "kvb-"]
+        found = self.probe(lines=[f"take **{name}** here" for name in names])
+        self.assertEqual(found["words"], [["take ", {"tag": "strong", "shown": name}, " here"] for name in names])
+
+    def test_bold_words_end_before_a_hyphen_or_an_ellipsis_too(self):
+        found = self.probe(lines=["**Pull**-Request", "**Note**… wait"])
+        self.assertEqual(found["words"], [[{"tag": "strong", "shown": "Pull"}, "-Request"], [{"tag": "strong", "shown": "Note"}, "… wait"]])
 
     def test_a_question_of_one_paragraph_stays_one_title(self):
         found = self.probe(question="May I merge pull request 7?")

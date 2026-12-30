@@ -49,7 +49,7 @@ Output:
     For a run or pull request the label is the job name without its variant
     decorations, the count its failed jobs and the text the masked,
     normalised failing line, followed by the first kvb-git-hotfix signature
-    that matches the masked line; for an alert the rule id behind the `codeql`, `style` or `security` of scanned.py, or secret type
+    that matches the masked line; for an alert the rule id behind the word label() of scanned.py gives it, or secret type
     and path:line, never a secret value, for a Dependabot one the advisory
     id with the manifest and package; for an issue `#<n>` and its masked
     title; for a comment `thread <login>` with path:line and the masked first

@@ -39,7 +39,9 @@ the code can use them.
 5. **An installer replaces and deletes only its own copies.** A folder of
    another owner, or without that file, stays and is named; the install goes
    on with the others and ends with an error. A copy from before this change
-   counts as its own once, when the prefix in the list belongs to it.
+   counts as its own once, when the prefix in the list belongs to it and its
+   files are those of a version of its repository. The prefix alone proves
+   nothing: an old folder that stays unclear is left alone and named.
 6. **The list is public**: it names prefix and repository, never what a
    private domain does.
 7. **A skill for people without the code** names in `compatibility` what it
@@ -79,7 +81,8 @@ flowchart TD
 - [ ] A skill that left its repository is removed by that repository's
       installer and by no other one.
 - [ ] The first install after this change takes over the copies made before
-      it and deletes none of another repository.
+      it whose files are those of a version of its repository, leaves every
+      other one alone and names it.
 - [ ] An install for one project follows the same rules.
 
 ### Skills without the code

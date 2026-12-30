@@ -1,0 +1,9 @@
+[Unit]
+Description=Memory history: commit what changed in the agents' notes
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-dream/scripts/history.py run
+Nice=10
+TimeoutStartSec=120

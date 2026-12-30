@@ -16,7 +16,9 @@ what I hid.
    target with the hidden-only view in the filter menu.
 2. **Top right** next to the filter funnel (219); the "21 hidden" text pill
    goes away.
-3. Same control wherever cards hide (Match, Tasks).
+3. Same control wherever cards hide (Match, Tasks). **Replaced by
+   [480](480-the-board-steers-all-work.md) for the board:** its columns fold
+   and hide no card, so the board of Tasks has no eye.
 
 ## Approach
 
@@ -43,14 +45,17 @@ flowchart TD
       `page-frame.js` hiddenEye, handed to `#page-hidden` through
       `PageBar.hidden()` by `page-match.js` matchScreen and `page-tasks.js`
       tasksScreen for the board; the "N hidden" and "N in hidden columns"
-      pills are gone).
+      pills are gone). For the board
+      replaced by [480](480-the-board-steers-all-work.md)
 - [x] A click on the eye unhides every card; the count disappears
       (`page-match.js` unhideAll: the Show filter, the shared agent: and
-      repo: values and the eye-hidden cards; `page-tasks-views.js` boardEye:
-      every column until the next Columns pick).
+      repo: values and the eye-hidden cards; ~~`page-tasks-views.js` boardEye:
+      every column until the next Columns pick~~).
+      replaced by [480](480-the-board-steers-all-work.md)
 - [x] A click on the count shows only the hidden cards; a second click shows
       the normal deck again (`page-match.js` dealt and showHiddenOnly,
-      `kanban.js` flowBoard hiddenOnly; Shift+C on the board).
+      ~~`kanban.js` flowBoard hiddenOnly; Shift+C on the board~~).
+      replaced by [480](480-the-board-steers-all-work.md)
 - [x] Without hidden cards a plain grey eye shows with "Nothing hidden"
       (`hiddeneye.js` HiddenEye.look, `style-frame.css` .hidden-eye).
 

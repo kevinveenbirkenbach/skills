@@ -24,6 +24,7 @@ SCHEMA = (
      "item TEXT NOT NULL, payload TEXT NOT NULL, prev TEXT NOT NULL, hash TEXT NOT NULL)"),
     "CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT, 'audit rows are append-only'); END",
     "CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT, 'audit rows are append-only'); END",
+    "CREATE INDEX IF NOT EXISTS audit_kind ON audit (kind)",
 )
 COLUMNS = ("seq", "ts", "kind", "actor", "item", "payload", "prev", "hash")
 SHA256 = re.compile(r"[0-9a-f]{64}")
@@ -145,13 +146,6 @@ def is_json(file: Path) -> bool:
     return file.suffix in (".json", ".jsonl")
 
 
-def store_rows(file: Path) -> int:
-    """Returns:
-        The records of a JSON store or the rows of every table of a SQLite one.
-    """
-    return len(json_records(file)) if is_json(file) else datapages.sqlite_rows(file)
-
-
 def changed_at(file: Path) -> float:
     """Returns:
         The newest mtime of file and its SQLite write-ahead log.
@@ -178,6 +172,20 @@ class Auditing:
             "register": (self.council / REGISTER, "kvb-org-rasci rasci.py"),
         }
 
+    def records_of(self, file: Path) -> list[dict]:
+        """Returns:
+            json_records() of the JSON store file, by id; of the job ledger
+            with the jobs its archive holds.
+        """
+        if file != self.jobs.file:
+            return json_records(file)
+        with self.jobs.changed:
+            found, moved = json_records(file), self.jobs.moved
+        if not moved:
+            return found
+        by_id = {**moved, **{row["id" if "id" in row else "key"]: row for row in found}}
+        return [by_id[item_id] for item_id in sorted(by_id)]
+
     def store_list(self) -> list[dict]:
         """Returns:
             One {name, file, rows, changed} per store, in stores() order; a
@@ -190,7 +198,7 @@ class Auditing:
                 listed.append({**entry, "created_by": creator})
                 continue
             try:
-                listed.append({**entry, "rows": store_rows(file), "changed": changed_at(file)})
+                listed.append({**entry, "rows": len(self.records_of(file)) if is_json(file) else datapages.sqlite_rows(file), "changed": changed_at(file)})
             except (sqlite3.Error, OSError, ValueError) as error:
                 listed.append({**entry, "changed": changed_at(file), "problem": str(error)[:200]})
         return listed
@@ -241,7 +249,7 @@ class Auditing:
         file = found[name][0]
         table = (query.get("table") or [""])[0]
         try:
-            pages = datapages.store_pages(file, json_records(file) if is_json(file) else None, table, datapages.wanted(query), CELL)
+            pages = datapages.store_pages(file, self.records_of(file) if is_json(file) else None, table, datapages.wanted(query), CELL)
         except (sqlite3.Error, OSError) as error:
             raise ToolError(f"{name}: {error}") from None
         return {"db": name, "table": table, **pages.get(table, datapages.EMPTY)} if table else {"db": name, "tables": pages}

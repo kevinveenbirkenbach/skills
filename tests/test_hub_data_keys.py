@@ -85,7 +85,7 @@ class TestDeclaredKeyColumns(HubCase):
             pass
         with mock.patch.dict(os.environ, {"AWARE_DB": str(files["aware"])}):
             aware_store().connect().close()
-        hub.record_harnesses(json.dumps({"installed": list(hub.settings.get()["review"]["harnesses"])}).encode())
+        hub.record_harnesses(json.dumps({"installed": list(hub.harness_models())}).encode())
         label = OPTIONS[0]["label"]
         asked = self.tool("decision_request", {"question": "Which columns stay wide?", "options": OPTIONS, "agent": "Skills", "recommended": label, "scores": {label: {METRICS[0]: {"value": 90, "reason": "fixture"}}}})
         self.assertFalse(asked["isError"], asked)

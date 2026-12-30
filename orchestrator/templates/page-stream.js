@@ -14,7 +14,7 @@
     stream.busy = true;
     try {
       const response = await fetch(`/api/events?${windowQuery()}&${filterQuery()}&after=${stream.last}`, {cache: "no-store", headers: stream.tag ? {"If-None-Match": stream.tag} : {}, signal: AbortSignal.timeout(STREAM_WAIT * 1000)});
-      stream.quiet = response.status === 304;
+      Object.assign(stream, {quiet: response.status === 304, gone: false});
       if (response.status === 304) {
         stream.error = "";
       } else if (response.ok) {
@@ -36,7 +36,7 @@
       if (error && error.name === "TimeoutError") {
         stream.error = `The hub did not answer within ${STREAM_WAIT} s; the next poll asks again.`;
       } else {
-        ui.offline = true;
+        [ui.offline, stream.gone, stream.error] = [true, true, ""];
       }
     }
     stream.busy = false;
@@ -332,7 +332,7 @@
         return ownerName(entry);
       },
       get to() {
-        return radio ? (ref.to.length ? ref.to.join(", ") : "all") : "";
+        return radio ? Receipts.sentTo(ref) : "";
       },
       get text() {
         return entryLine(entry);
@@ -413,6 +413,7 @@
   }
 
   const streamEmpty = () => (stream.error ? emptyState("Stream not readable", stream.error)
+    : stream.gone ? emptyState("No connection", "The hub does not answer; the page keeps asking.")
     : emptyState(stream.busy ? "Loading …" : "No entries", activeWaiting() ? "Nothing is waiting for you right now." : "Nothing in the chosen time range and filter."));
 
   /**
@@ -446,7 +447,7 @@
     if (stream.dom.footer) {
       drawStale(footer);
     }
-    drawRowBox(box, rows.map(entryRow), {polled: polled === true, fresh: polled !== true && polled !== "paged", range: streamRange(rows), note: null, mark: JSON.stringify([stream.error, rows.length ? null : [stream.busy, activeWaiting()], lifeSig()])});
+    drawRowBox(box, rows.map(entryRow), {polled: polled === true, fresh: polled !== true && polled !== "paged", range: streamRange(rows), note: null, mark: JSON.stringify([stream.error, rows.length ? null : [stream.busy, stream.gone, activeWaiting()], lifeSig()])});
     repaintConsoles(state.inbox);
   }
 
@@ -470,8 +471,8 @@
     stream.dom = {search, count, kinds, parts, saved, focus, list, options, box, views, footer: null, footing: ""};
     window.setTimeout(() => {
       drawFilters();
-      drawStream();
       fetchEvents();
+      drawStream();
     }, 0);
     return h("div", {class: "rows-screen"}, PageBar.tools("stream", boxHead("Stream", "filters stream-head", search, count, views.node)), list);
   }

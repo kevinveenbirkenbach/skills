@@ -29,6 +29,8 @@ SECRETS = {
     "a name of the home network": "ssh into nas.fritz.box",
 }
 MORE_SECRETS = {
+    "a token": ("key_ey" + "JhbGciOiJIUzI1NiJ9" + ".ey" + "JzdWIiOiIxMjM0In0",),
+    "what looks like a key": ("rev=" + "895030c18671f1269ebdd1444d23819b2b5f2b46", "see notes?rev=" + "895030c18671f1269ebdd1444d23819b2b5f2b46"),
     "a private network address": ("192.168.178.20:8080", "http://10.0.0.5:8080/x", "ip:10.0.0.5", "see fe80::1ff:fe23:4567:890a", "at 172.16.3.9."),
     "an address on the internet": ("the server 9.9.9.9 is slow", "http://9.9.9.9:9000"),
     "a name of the home network": ("it is nas.local.", "printer.home", "nas.home.arpa", "box.localdomain:22"),
@@ -41,6 +43,7 @@ HARMLESS = (
     "Use 127.0.0.1:8737, git@github.com:o/r.git and settings.local.json.", "Path.home() and threading.local() stay", "uses: actions/checkout@v4.2.1",
     "Co-Authored-By: Claude <noreply@anthropic.com>, see tests/test_hub_page_signatures.py::SignaturesTest", "version 7.3.4 at 12:30:15", "pin: digest, spin: 12345",
     "see https://claude.ai/code/session_01aB3dE6gH9jK2mN5pQ8sT1v",
+    "nix run 'git+https://example.org/quality?ref=main&rev=895030c18671f1269ebdd1444d23819b2b5f2b46&shallow=1'",
 )
 
 

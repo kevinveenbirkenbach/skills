@@ -39,6 +39,8 @@ COUNCIL_PARTS = (
     "skills/kvb-org-organize/scripts/parts/councilmove.py", "skills/kvb-org-organize/scripts/parts/councilcheck.py",
     "skills/kvb-org-organize/scripts/schedules.py", "skills/kvb-org-organize/scripts/parts/unitfiles.py",
     "skills/kvb-org-organize/scripts/parts/taskfiles.py", "skills/kvb-code-review/scripts/review_store.py",
+    "skills/kvb-code-review/scripts/review_table.py", "skills/kvb-code-review/scripts/review_tiers.py",
+    *(str(path.relative_to(REPO_ROOT)) for folder in ("kvb-org-route", "kvb-org-perform") for path in sorted((REPO_ROOT / "skills" / folder).rglob("*")) if path.suffix in (".py", ".json")),
 )
 LEGACY_CACHE = "Repositories/github.com/o/r/.git/kvb-review-cache.json"
 RUNNING_JOB = "0123456789abcdef"
@@ -53,6 +55,10 @@ HOME_STUBS = (
 HOME_UNITS = (
     "kvb-dream/systemd/kvb-dream-notify.service",
     "kvb-dream/systemd/kvb-dream-notify.timer",
+    "kvb-dream/systemd/kvb-memory-history.service",
+    "kvb-dream/systemd/kvb-memory-history.timer",
+    "kvb-dream/systemd/kvb-memory-copy.service",
+    "kvb-dream/systemd/kvb-memory-copy.timer",
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.service",
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.timer",
     "kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup.path",
@@ -257,7 +263,7 @@ class TestInstall(unittest.TestCase):
             root = Path(tmp)
             done, calls, _ = self.home_install(root, binary=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer", calls)
+            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer", calls)
             self.assertIn("--user start kvb-schedules.service", calls)
             self.assertFalse([call for call in calls if "enable" in call and "kvb-dream-notify" in call])
             units = root / "home" / ".config" / "systemd" / "user"

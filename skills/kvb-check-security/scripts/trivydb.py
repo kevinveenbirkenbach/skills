@@ -1,11 +1,14 @@
 from __future__ import annotations
 
 import contextlib
+import ctypes
 import fcntl
+import functools
 import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -21,12 +24,21 @@ LIFE_SECONDS = 24 * 3600
 DOWNLOAD_SECONDS = 600
 VERSION_SECONDS = 60
 RETRY_SECONDS = 0.1
+PR_SET_PDEATHSIG = 1
 VERSION = re.compile(r"^Version: ([0-9A-Za-z.+-]+)$", re.MULTILINE)
 DATABASE = "db-"
 PARTIAL = "partial-"
 FAILED = "failed"
 FALLBACK = "trivy's shared database is not usable; each scan's trivy fetches its own"
-BLIND = f"trivy finds nothing in a planted fault: let it reach its download server, or remove ~/{SHARED} when the database there is damaged"
+BLIND = f"trivy finds nothing in a planted fault: let it reach its download server, or, while no scan runs, remove ~/{SHARED} when the database there is damaged"
+
+
+def deathsig() -> functools.partial | None:
+    """Returns:
+        the preexec_fn that kills a child when this process dies, None for a libc without prctl.
+    """
+    prctl = getattr(ctypes.CDLL(None), "prctl", None)
+    return functools.partial(prctl, PR_SET_PDEATHSIG, int(signal.SIGKILL)) if prctl else None
 
 
 def opened(path: Path) -> IO[bytes]:
@@ -99,7 +111,7 @@ def downloaded(trivy: str, root: Path, prefix: str, env: dict[str, str]) -> Path
     with contextlib.suppress(OSError, subprocess.TimeoutExpired):
         done = subprocess.run(
             [trivy, "image", "--download-db-only", "--quiet", "--cache-dir", str(staging)], cwd=staging, env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, check=False, timeout=DOWNLOAD_SECONDS,
+            stdin=subprocess.DEVNULL, preexec_fn=deathsig(), capture_output=True, check=False, timeout=DOWNLOAD_SECONDS,
         )
         if done.returncode == 0 and fresh(staging):
             return staging.rename(root / f"{prefix}{staging.name.removeprefix(PARTIAL)}")
@@ -138,7 +150,10 @@ def current(trivy: str, root: Path, env: dict[str, str]) -> Path | None:
         starts within RECENT_SECONDS, so the parts of a review do not each
         wait for it.
     """
-    said = subprocess.run([trivy, "--version"], cwd=root, env=env, stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=VERSION_SECONDS)
+    said = subprocess.run(
+        [trivy, "--version"], cwd=root, env=env, stdin=subprocess.DEVNULL, preexec_fn=deathsig(),
+        capture_output=True, text=True, check=False, timeout=VERSION_SECONDS,
+    )
     version = VERSION.search(said.stdout)
     if said.returncode != 0 or version is None:
         return None
@@ -203,7 +218,7 @@ def blind(scratch: Path, env: dict[str, str]) -> bool:
     try:
         done = subprocess.run(
             [trivy, "fs", "--format", "json", "--quiet", "--scanners", "vuln", str(scratch)], cwd=scratch, env=env,
-            stdin=subprocess.DEVNULL, capture_output=True, text=True, check=False, timeout=DOWNLOAD_SECONDS,
+            stdin=subprocess.DEVNULL, preexec_fn=deathsig(), capture_output=True, text=True, check=False, timeout=DOWNLOAD_SECONDS,
         )
     except (OSError, subprocess.TimeoutExpired):
         return True

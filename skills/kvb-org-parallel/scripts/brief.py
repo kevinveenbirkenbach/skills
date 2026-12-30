@@ -13,7 +13,11 @@ Args:
         one without --scratch, also gets its owner, the register's A, and the
         lines cloudstat.py reads from its commits for the hub; --ci-jobs is
         the number of CI jobs it starts, without which it stays local, and
-        stderr names the rule that keeps it local. The same
+        stderr names the rule that keeps it local; of the folders
+        DIR it gets the texts alone the operator released for NAME or for
+        all (requirement 451), as they were released. A local lane gets the
+        notes its worker in the register may see, one without a worker those
+        every agent may. The same
         register state and arguments give the same brief; nothing is written
         but the repository visibility cache of the hub.
     --report --memory DIR ...: prints each memory file of DIR without an
@@ -35,7 +39,6 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
-import fnmatch
 import importlib.util
 import re
 import sys
@@ -52,10 +55,10 @@ REFUSED, USAGE = 1, 2
 COMMIT = re.compile(r"[0-9a-f]{7,40}")
 FENCE = "---"
 APPLIES = "applies:"
-RANK = {"path": 2, "area": 1, "repo": 0}
-FILE_KINDS = {"path", "area"}
 REQUIRED = ("objective", "branch", "base")
 MEMORY_HEADER = "Memory rules that apply, most specific first:"
+DREAM = SKILLS / "kvb-dream" / "scripts"
+RADIO_ACL = SKILLS / "kvb-org-radio" / "scripts" / "acl.py"
 LIMITS = (
     "Commit on {branch} only; push nothing unless your environment's contract asks for it, and then only {branch}; never merge or tag.",
     "Read-only probes on shared live systems; never print or commit a credential: name a leak and where it is, never its value.",
@@ -87,6 +90,8 @@ HANDBACK = load(SCRIPTS / "handback.py")
 LANES = load(SCRIPTS / "lanes.py")
 LEAKS = load(SKILLS / "kvb-check-leaks" / "scripts" / "leaks.py")
 ROUTE = load(SKILLS / "kvb-org-route" / "scripts" / "route.py")
+TAGS = load(SCRIPTS / "tags.py")
+HEADS = load(DREAM / "notehead.py")
 
 
 class Usage(Exception):
@@ -99,28 +104,26 @@ class Refused(Exception):
 
 class Rule(NamedTuple):
     path: Path
+    head: dict[str, str]
     tags: list[tuple[str, str]]
     lines: list[str]
 
 
-def tags_of(value: str) -> list[tuple[str, str]]:
-    words = re.split(r"[\s,]+", value.strip().removeprefix("[").removesuffix("]"))
-    pairs = (word.strip("'\"").partition(":") for word in words)
-    return [(kind, pattern) for kind, colon, pattern in pairs if kind in RANK and colon and pattern]
+def rule_of(path: Path, text: str) -> Rule | None:
+    """Args:
+        path: a memory file.
+        text: what it says.
 
-
-def rule_of(path: Path) -> Rule | None:
-    """Returns:
-        The applies: tags and the body lines but blank ones of the memory
-        file path; None for a file without frontmatter, which is no memory
-        file.
+    Returns:
+        The applies: tags and the body lines but blank ones of the text;
+        None for one without frontmatter, which is no memory file.
     """
-    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    lines = text.splitlines()
     fences = [number for number, line in enumerate(lines) if line.strip() == FENCE]
     if len(fences) < 2 or fences[0] != 0:
         return None
     value = next((line.strip()[len(APPLIES):] for line in lines[1 : fences[1]] if line.strip().startswith(APPLIES)), "")
-    return Rule(path, tags_of(value), [line.rstrip() for line in lines[fences[1] + 1 :] if line.strip()])
+    return Rule(path, HEADS.fields(text), TAGS.tags_of(value), [line.rstrip() for line in lines[fences[1] + 1 :] if line.strip()])
 
 
 def rules_of(folders: list[Path]) -> list[Rule]:
@@ -132,43 +135,77 @@ def rules_of(folders: list[Path]) -> list[Rule]:
         if not folder.is_dir():
             raise Usage(f"--memory {folder} is no folder")
         try:
-            found += [rule for path in sorted(folder.glob("*.md")) if (rule := rule_of(path))]
+            found += [rule for path in sorted(folder.glob("*.md")) if (rule := rule_of(path, path.read_text(encoding="utf-8", errors="replace")))]
         except OSError as error:
             raise Usage(f"a memory file cannot be read: {error}") from error
     return found
 
 
-def glob_match(parts: tuple[str, ...], pattern: tuple[str, ...]) -> bool:
-    if not pattern:
-        return not parts
-    if pattern[0] == "**":
-        return any(glob_match(parts[at:], pattern[1:]) for at in range(len(parts) + 1))
-    return bool(parts) and fnmatch.fnmatchcase(parts[0], pattern[0]) and glob_match(parts[1:], pattern[1:])
-
-
-def file_hit(kind: str, pattern: str, path: str) -> bool:
-    if kind == "path":
-        return glob_match(PurePosixPath(path).parts, PurePosixPath(pattern).parts)
-    return f"/{pattern.strip('/')}/" in f"/{PurePosixPath(path).parent.as_posix()}/"
-
-
-def tag_hit(kind: str, pattern: str, repo: str, files: list[str]) -> bool:
-    if kind == "repo":
-        return fnmatch.fnmatchcase(repo, pattern)
-    return any(file_hit(kind, pattern, path) for path in files)
-
-
-def rank(rule: Rule, repo: str, files: list[str]) -> int | None:
+def ledger() -> tuple[ModuleType, object]:
     """Returns:
-        The RANK of the most specific tag of rule that matches; None when a
-        tagged kind matches nothing: no repo tag matches repo, or no area or
-        path tag matches one of files.
+        kvb-dream's circles.py and its Ledger of this laptop.
     """
-    kinds = {kind for kind, _ in rule.tags}
-    hits = {kind for kind, pattern in rule.tags if tag_hit(kind, pattern, repo, files)}
-    if ("repo" in kinds and "repo" not in hits) or (kinds & FILE_KINDS and not hits & FILE_KINDS):
-        return None
-    return max((RANK[kind] for kind in hits), default=0)
+    circles = load(DREAM / "circles.py")
+    history = circles.sibling("history")
+    return circles, circles.Ledger(history.History(Path.home(), history.loaded(history.ORGANIZE / "councilroot.py").durable()))
+
+
+def released_rules(folders: list[Path], repo: str) -> list[Rule]:
+    """Returns:
+        The rules of the notes in folders the operator released for repo or
+        for all, each with exactly the text that was released.
+
+    Raises:
+        Usage: a folder that does not exist.
+    """
+    _, kept = ledger()
+    places = {}
+    for folder in folders:
+        if not folder.is_dir():
+            raise Usage(f"--memory {folder} is no folder")
+        places[folder.resolve()] = folder
+    found = []
+    for note, data in sorted(kept.released(repo).items()):
+        folder = places.get((kept.history.home / note).parent.resolve())
+        rule = rule_of(folder / Path(note).name, data.decode("utf-8", "replace")) if folder else None
+        found += [rule] if rule else []
+    return found
+
+
+def shared_rules(folders: list[Path], repo: str, row: dict) -> list[Rule]:
+    """Args:
+        row: registered() of the lane, whose worker is the agent, if it has
+            one.
+
+    Returns:
+        The rules of the notes in folders that agent may see: what lies in a
+        note now, else the text released for repo or for all. A note only its
+        author may see comes to the agent its by: names.
+
+    Raises:
+        Usage: from rules_of().
+    """
+    circles, kept = ledger()
+    rasci = load(SKILLS / "kvb-org-rasci" / "scripts" / "rasci.py")
+    levels, folded = circles.sibling("levels"), load(RADIO_ACL).folded
+    known = kept.circles()
+    agent = rasci.canonical_agent(row.get("worker"), {name for circle in known.values() for name in circle["agents"]})
+    reader = levels.Reader(folded(agent), levels.circles_of(known, agent, folded), repo)
+    seen = {rule.path: rule for rule in rules_of(folders) if levels.seen_as(rule.head, folded(rule.head.get("by", "")), reader)}
+    return list(({rule.path: rule for rule in released_rules(folders, repo)} | seen).values())
+
+
+def rules_for(args: argparse.Namespace, row: dict) -> list[Rule]:
+    """Returns:
+        shared_rules() for a local lane, released_rules() for a cloud one.
+
+    Raises:
+        Usage: from both, and when the circles or the releases cannot be read.
+    """
+    try:
+        return shared_rules(args.memory, args.repo, row) if args.scratch else released_rules(args.memory, args.repo)
+    except (OSError, ValueError, LookupError) as error:
+        raise Usage(f"the circles or the released notes cannot be read: {error}") from error
 
 
 def applying(rules: list[Rule], args: argparse.Namespace) -> list[Rule]:
@@ -176,7 +213,7 @@ def applying(rules: list[Rule], args: argparse.Namespace) -> list[Rule]:
         The tagged rules with a body that apply to args.repo and args.files,
         by rank, then by file name.
     """
-    ranked = [(found, rule) for rule in rules if rule.tags and rule.lines and (found := rank(rule, args.repo, args.files)) is not None]
+    ranked = [(found, rule) for rule in rules if rule.tags and rule.lines and (found := TAGS.rank(rule.tags, args.repo, args.files)) is not None]
     return [rule for _, rule in sorted(ranked, key=lambda item: (-item[0], item[1].path.name, str(item[1].path)))]
 
 
@@ -270,11 +307,13 @@ def brief(args: argparse.Namespace) -> list[str]:
         The lines of the brief; each memory rule left out is named on stderr.
 
     Raises:
-        Usage: from registered() and rules_of().
+        Usage: from registered() and rules_for().
         Refused: a leaks.py finding in a part, or more than BRIEF_BYTES.
     """
-    head, tail = framed(args, registered(args.task))
-    part, left = memory(rules_of(args.memory), args, BRIEF_BYTES - size(head + tail))
+    row = registered(args.task)
+    head, tail = framed(args, row)
+    rules = rules_for(args, row)
+    part, left = memory(rules, args, BRIEF_BYTES - size(head + tail))
     for path in left:
         print(f"brief: left out {path}: the memory part holds at most {MEMORY_LINES} lines and the brief {BRIEF_BYTES} bytes", file=sys.stderr)
     sections = head + part + tail

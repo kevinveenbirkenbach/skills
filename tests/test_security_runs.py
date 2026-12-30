@@ -4,6 +4,7 @@ import importlib.util
 import io
 import json
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -14,6 +15,8 @@ from pathlib import Path
 from _security_support import HAND, SECURITY, SecurityCase, security_module
 
 mock = unittest.mock
+LOADING = Path(__file__).resolve().parent / "fixtures" / "stubs" / "skills" / "loading-package.py"
+FOREIGN = ("kvb-security-cloud-abcdefgh", "kvb-security-abcdefgh", "kvb-security-notes", "kvb-security-scan-notes")
 
 
 def gone(pid: int, wait: float = 5.0) -> bool:
@@ -257,6 +260,60 @@ class TestSecurity(SecurityCase):
                 self.assertTrue(gone(medusa))
                 if number != signal.SIGKILL:
                     self.assertTrue(gone(child))
+
+    def stopped(self, number: int) -> list[str]:
+        """Args:
+            number: the signal that ends a scan whose medusa already started
+                or, for a medusa whose package never loads, one before that.
+
+        Returns:
+            The entries of the temporary folder after its end.
+        """
+        security = subprocess.Popen([sys.executable, str(SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.started("pid.txt")
+        self.assertEqual(len(self.left()), 1)
+        security.send_signal(number)
+        self.assertEqual(security.wait(timeout=20), -number)
+        (self.bin / "pid.txt").unlink()
+        return self.left()
+
+    def left(self) -> list[str]:
+        return sorted(path.name for path in Path(self.env["TMPDIR"]).iterdir())
+
+    def test_a_stopped_scan_leaves_no_folder_whatever_it_does_at_that_moment(self):
+        self.write("app.py", "print(2)\n")
+        scratch = self.base / "scratch"
+        scratch.mkdir()
+        self.env |= {"TMPDIR": str(scratch), "FAKE_MEDUSA_SLEEP": "30"}
+        for number in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            with self.subTest(during="medusa", signal=number.name):
+                self.assertEqual(self.stopped(number), [])
+        shutil.copy(LOADING, self.package / "__init__.py")
+        with self.subTest(during="the look for the package of medusa"):
+            self.assertEqual(self.stopped(signal.SIGTERM), [])
+
+    def test_a_new_scan_clears_the_folder_of_a_killed_one_and_no_other(self):
+        self.write("app.py", "print(2)\n")
+        scratch = self.base / "scratch"
+        self.env |= {"TMPDIR": str(scratch), "FAKE_MEDUSA_SLEEP": "30"}
+        for foreign in FOREIGN:
+            (scratch / foreign).mkdir(parents=True)
+        security = [subprocess.Popen([sys.executable, str(SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for _ in range(2)]
+        for process in security:
+            self.addCleanup(process.wait, 20)
+            self.addCleanup(process.kill)
+        until = time.monotonic() + 20
+        while len(self.left()) < len(FOREIGN) + 2 and time.monotonic() < until:
+            time.sleep(0.05)
+        self.started("pid.txt")
+        running = self.left()
+        security[0].kill()
+        security[0].wait(20)
+        self.assertEqual(self.left(), running)
+        result = subprocess.run([sys.executable, str(SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base, env={**self.env, "FAKE_MEDUSA_SLEEP": "0"}, capture_output=True, text=True, timeout=60, check=False)
+        self.assertIn("security 100 %", result.stdout)
+        kept = self.left()
+        self.assertEqual((len(kept), set(FOREIGN) < set(kept) < set(running), security[1].poll()), (len(FOREIGN) + 1, True, None))
 
     def test_the_cache_key_holds_the_timeout_medusa_got_not_the_callers(self):
         self.write("app.py", "print(2)\n")

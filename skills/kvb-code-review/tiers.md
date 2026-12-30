@@ -31,14 +31,18 @@ Every judging subagent, skeptic and harness skill runs at `low` for a
 
 ## Models
 
-The `review` section of the Orchestrator's
-`~/.local/state/kvb-orchestrator/settings.json` sets the model per harness
-(`--runtime`: `claude-code`, `codex`, `gemini-cli` or any other name), tier
-and lens (`reviewer`, `standards`, `legal`, `skeptic`, `blocker`), and the
-line limit of MEDIUM (`lines`). The hub's Settings, section "Code review",
-edit it; a hand edit works too, and it holds no secret. A lens without a model there runs on
-the harness default. Claude Code defaults: `reviewer` and `legal` Haiku,
-`standards`, `skeptic` and `blocker` Opus.
+The routing matrix of kvb-org-route (`matrix.json`, the hub's
+Controls > Rules > Routing) names the model of every part of a review, one
+class per part: `review-reader`, `review-standards`, `review-legal`,
+`review-skeptic` and `review-blocker`. The class names the tier of the model,
+the occasion the effort. `review.py plan --runtime <harness>` prints the model
+of each part or, where the harness has none for that tier, the sentence that
+says so; `brief`, `record` and `judge` stop with that sentence.
+
+The line limit of MEDIUM (`lines`) is in the `review` section of the
+Orchestrator's `~/.local/state/kvb-orchestrator/settings.json`, edited on the
+hub's Settings, section "Code review", or by hand. A model edited there before
+requirement 479 no longer counts; `make install` names each one with its row.
 
 ## Stamp
 

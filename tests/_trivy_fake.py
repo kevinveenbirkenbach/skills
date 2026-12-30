@@ -57,6 +57,9 @@ def scan(tree: Path) -> int:
 
 
 def main(args: list[str]) -> int:
+    if (HERE / "hangs").exists() and (HERE / "hangs").read_text(encoding="utf-8") == args[0]:
+        (HERE / "trivy.pid").write_text(str(os.getpid()), encoding="utf-8")
+        time.sleep(60)
     if args == ["--version"]:
         print("Version: " + (HERE / "version.txt").read_text(encoding="utf-8").strip())
         return 0

@@ -78,6 +78,9 @@ DEEP = """(async () => {@HELPERS@
     return {error: text(document.getElementById("main")).slice(0, 400)};
   }
   const newest = () => document.querySelector("#main .data-row").dataset.key;
+  const seat = () => (document.activeElement.closest(".data-row") || {dataset: {}}).dataset.key || null;
+  await need("the focus on the linked row", () => seat() === linked().dataset.key);
+  const drawn = linked();
   const before = newest();
   await fetch("/api/data?db=audit&table=audit&q=@TRIGGER@", {cache: "no-store"});
   if (!(await until(() => newest() !== before, 15000))) {
@@ -87,7 +90,7 @@ DEEP = """(async () => {@HELPERS@
   const scroll = document.querySelector("#main .data-scroll").getBoundingClientRect();
   const box = row.getBoundingClientRect();
   return {expanded: row.getAttribute("aria-expanded"), landed: row.classList.contains("data-landed"), json: Boolean(document.querySelector("#main .data-drawer:not([hidden]) pre.audit-payload")),
-    seen: box.top >= scroll.top && box.bottom <= scroll.bottom, current: document.querySelector('#main .data-store[aria-current="true"]').dataset.store};
+    redrawn: row !== drawn, seat: seat(), seen: box.top >= scroll.top && box.bottom <= scroll.bottom, current: document.querySelector('#main .data-store[aria-current="true"]').dataset.store};
 })()""".replace("@TRIGGER@", TRIGGER)
 
 
@@ -130,6 +133,7 @@ class TestDataBox(base.OrchestratorE2ECase):
                 self.assertNotIn("error", found, found)
                 if index % 2:
                     self.assertEqual((found["expanded"], found["landed"], found["json"], found["seen"], found["current"]), ("true", True, True, True, "audit"), found)
+                    self.assertEqual((found["redrawn"], found["seat"]), (True, str(self.old)), found)
                     continue
                 self.assertLessEqual(abs(found["fit"]["above"] - found["fit"]["below"]), 2, found["fit"])
                 self.assertEqual((found["fit"]["overflow"], found["fit"]["outside"]), ("hidden", 0), found["fit"])

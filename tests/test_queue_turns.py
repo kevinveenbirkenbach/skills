@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import fcntl
 import itertools
 import os
 import select
@@ -15,17 +14,17 @@ from collections.abc import Callable
 
 import _queue_counted
 import _stay_until
+from _linux_only import fcntl, sched_getaffinity, sched_setaffinity
 from kvb_org_queue import support as fixtures
-from queue_support import Polls, stored_yet
+from queue_support import CPU_SECONDS, Polls, cpu_seconds, stored_yet
 
 CROWD = 30
 POLL = 3.0
 SAMPLE = 0.1
 SLACK = 1.0
 INTERVALS = 4
-FOUR_CORES = unittest.skipIf(len(os.sched_getaffinity(0)) < 4, "the jobs of the test need three cores beside the one kept free")
-STORE = "queue.json"
-TARGET = "limits-target.json"
+FOUR_CORES = unittest.skipIf(len(sched_getaffinity(0)) < 4, "the jobs of the test need three cores beside the one kept free")
+STORE, TARGET = "queue.json", "limits-target.json"
 
 
 class Crowd(fixtures.Commands, unittest.TestCase):
@@ -58,12 +57,12 @@ class Crowd(fixtures.Commands, unittest.TestCase):
             join()'s pid, of a hold that may run on cores only, as one that
             a job on them starts.
         """
-        whole = os.sched_getaffinity(0)
-        os.sched_setaffinity(0, cores)
+        whole = sched_getaffinity(0)
+        sched_setaffinity(0, cores)
         try:
             return self.join(line, stop)
         finally:
-            os.sched_setaffinity(0, whole)
+            sched_setaffinity(0, whole)
 
     def crowd(self, lines: list[str]) -> list[int]:
         """Args:
@@ -134,9 +133,10 @@ class TestOneEvaluator(Crowd):
         waiting = self.crowd([f"line-{n % 3}" for n in range(CROWD)])
         self.reached(lambda: set(waiting) <= set(self.evaluators(0)))
         time.sleep(POLL)
-        since = time.time()
+        since, used = time.time(), cpu_seconds(waiting)
         time.sleep(INTERVALS * POLL)
         counted, intervals = Counter(what for _, _, what in self.log(since)), (time.time() - since) / POLL
+        self.assertLess((cpu_seconds(waiting) - used) / intervals, CPU_SECONDS)
         self.assertGreaterEqual(counted[_queue_counted.EVALUATED], INTERVALS / 2)
         for what in (_queue_counted.EVALUATED, STORE, TARGET):
             self.assertLessEqual(counted[what], 2 * intervals, counted)
@@ -148,19 +148,17 @@ class TestJoin(Crowd):
     def test_a_hold_stores_the_cores_it_may_run_on_before_its_first_pass(self) -> None:
         self.cfg["load_limits"]["sample_seconds"] = 60
         self.write_config()
-        self.join_pinned("line", "end", [max(os.sched_getaffinity(0))])
+        self.join_pinned("line", "end", [max(sched_getaffinity(0))])
         self.queued(1)
         [entry] = self.entries()
         self.assertNotIn("polled", entry)
-        self.assertEqual(entry["affinity"], [max(os.sched_getaffinity(0))])
+        self.assertEqual(entry["affinity"], [max(sched_getaffinity(0))])
 
 
 class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
-        self.start_polls()
-        self.tag, _ = self.enterContext(self.queue.holding())
-        self.enterContext(unittest.mock.patch.object(self.queue.watch, "load", return_value=(1.0, 20.0)))
+        self.start_turns()
         self.enterContext(unittest.mock.patch.object(self.queue.watch, "core_busy", return_value={}))
         self.cores = self.queue.cores.online()
 
@@ -297,7 +295,7 @@ class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
                 self.queue.polled(self.queue.config(), "deploy-2", set(), None)
                 self.assertEqual(self.store()["evaluated"]["tried"], ["deploy-2"], self.store()["entries"][1].get("reason"))
 
-    @unittest.skipIf(len(os.sched_getaffinity(0)) < 4, "two of the cores have to be a share that fits beside the running job")
+    @unittest.skipIf(len(sched_getaffinity(0)) < 4, "two of the cores have to be a share that fits beside the running job")
     def test_a_job_is_judged_by_the_cores_its_own_hold_may_use_now(self) -> None:
         self.places(3, 10)
         sleeper = subprocess.Popen(["sleep", "60"])
@@ -307,7 +305,7 @@ class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
                                          self.stored(3, "waiting", cpus=2, pid=sleeper.pid, pid_start=self.queue.identity(sleeper.pid))]})
         for cores, turn in ((self.cores[-1:], None), (self.cores, "deploy-3")):
             with self.subTest(cores=cores):
-                os.sched_setaffinity(sleeper.pid, cores)
+                sched_setaffinity(sleeper.pid, cores)
                 self.queue.polled(self.queue.config(), "deploy-2", set(), None)
                 self.assertEqual(self.store()["evaluated"]["turn"], turn, self.store()["entries"][2].get("reason"))
 
@@ -325,7 +323,7 @@ class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
         self.places(3, 10)
         pin = max(self.cores)
         self.addCleanup(os.sched_setaffinity, 0, self.cores)
-        os.sched_setaffinity(0, {pin})
+        sched_setaffinity(0, {pin})
         unseen = {"no pid is known": (None, None), "another process has its pid": (os.getppid(), "1")}
         for (name, (pid, start)), cpus in itertools.product(unseen.items(), (None, 2)):
             for stored, turn in (({"affinity": self.cores}, "deploy-3"), ({}, "deploy-3"), ({"affinity": [pin]}, None)):
@@ -397,7 +395,7 @@ class TestTakeover(Crowd):
         self.assertLess(self.log(died)[0][0] - died, POLL + SAMPLE + SLACK)
         self.reached(lambda: len(self.entries()[1:]) == len(waiting) - 1)
         (self.base / "end").touch()
-        self.reached(lambda: self.granted())
+        self.reached(lambda: set(self.granted()) & set(waiting))
 
     def test_a_stopped_evaluator_is_replaced_and_follows_once_it_runs_again(self) -> None:
         self.crowd(["line"] * 6)

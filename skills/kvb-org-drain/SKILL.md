@@ -1,5 +1,7 @@
 ---
 name: kvb-org-drain
+metadata:
+  cloud: false
 description: >
   Drain every agent but this session: finish its task, end loops, start
   nothing new. kvb-org-resume undoes it.

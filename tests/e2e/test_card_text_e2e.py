@@ -32,7 +32,7 @@ FROM NOW ON
 Every visible change that is ready comes as an update in the background.
 
 What do you want to tell me?"""
-OPTIONS = [{"label": "I cannot open the shop", "description": "Then you get the steps, see /srv/lab/login.md."}, {"label": "Seen, go on", "description": "Nothing is published by that."}]
+OPTIONS = [{"label": "I cannot open the shop", "description": "Then you get the steps, see /srv/lab/login.md."}, {"label": "Seen, go on", "description": "Nothing is published by that, see [the pictures](https://pictures.lab.example/a/b)."}]
 PROBE = """(async () => {@HELPERS@
   const root = await until(() => document.querySelector(@ROOT@), 10000);
   if (!root) {
@@ -42,6 +42,8 @@ PROBE = """(async () => {@HELPERS@
   window.addEventListener("click", (event) => event.target.closest("a") && event.preventDefault(), true);
   const inOption = root.querySelector("button.option a.path-link");
   inOption.click();
+  const named = root.querySelector("button.option .card-link");
+  named.querySelector("a").click();
   await rest();
   const box = root.getBoundingClientRect();
   const weight = (selector) => Number(getComputedStyle(root.querySelector(selector)).fontWeight);
@@ -50,7 +52,7 @@ PROBE = """(async () => {@HELPERS@
     heads: all(".card-text > h3", root).map(text), points: all(".card-text > ol", root).map((list) => list.children.length),
     links: all("a.url-link", root).map((link) => link.getAttribute("href")), files: all("a.path-link", root).map((link) => link.getAttribute("href")),
     pressed: all("button.option", root).map((node) => node.getAttribute("aria-pressed")),
-    marks: root.textContent.includes("U+"), weights: [weight(".match-title"), weight(".card-text > p")],
+    named: text(named), marks: root.textContent.includes("U+"), weights: [weight(".match-title"), weight(".card-text > p")],
     indented: marker.left > root.querySelector(".card-text > h3").getBoundingClientRect().left,
     inside: all(".card-text, .card-text *", root).every((node) => node.getBoundingClientRect().right <= box.right + 1),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -79,7 +81,8 @@ class TestCardText(HubCase):
             with self.subTest(found=found):
                 self.assertNotIn("error", found, found)
                 self.assertEqual((found["heads"], found["points"]), (["NEW IN THE LAB (28 December, about 13:30 UTC)", "GOOD TO KNOW", "FROM NOW ON"], [4, 4]))
-                self.assertEqual(found["links"], ADDRESSES)
+                self.assertEqual(found["links"], [*ADDRESSES, "https://pictures.lab.example/a/b"])
+                self.assertEqual(found["named"], "the pictures (pictures.lab.example)")
                 self.assertEqual(found["files"], ["vscode://file/home/k/repositories/lab/notes/what-comes-after-the-release.md", "vscode://file/srv/lab/login.md"])
                 self.assertEqual(found["pressed"], ["false", "false"])
                 self.assertFalse(found["marks"])

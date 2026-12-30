@@ -33,7 +33,7 @@ class TestRunnerAssistant(HubCase):
         self.assertEqual(self.runner("POST", "/api/runner/harnesses", {"installed": ["claude-code"]})[0], 200)
         self.assertEqual(self.post_json("/api/runner/harnesses", {"installed": ["codex"]}, guard)[0], 403)
         choices = json.loads(self.get("/api/rules/assist")[2])["harnesses"]
-        self.assertEqual([(entry["name"], entry["installed"], entry["models"][:1]) for entry in choices], [("claude-code", True, ["haiku"]), ("codex", False, []), ("gemini-cli", False, [])])
+        self.assertEqual([(entry["name"], entry["installed"], entry["models"][:1]) for entry in choices], [("claude-code", True, ["haiku"]), ("codex", False, ["gpt-6.3-astra"]), ("hermes", False, []), ("openclaw", False, []), ("gemini-cli", False, [])])
         for bad in ({"harness": "codex"}, {"model": "gpt-4"}, {"picks": ["literal"]}, {"message": "x" * 501}):
             with self.subTest(bad=bad):
                 self.assertEqual(self.post_json("/api/rules/assist", {**draft, **bad}, guard)[0], 400)

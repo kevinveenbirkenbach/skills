@@ -110,17 +110,23 @@ flowchart TD
 
 ### The set
 
-- [ ] A test names every skill whose head does not say where it runs.
-- [ ] The setup text installs exactly the skills marked for the cloud, the
+- [x] A test names every skill whose head does not say where it runs.
+      Proof: `cloud_skills/test_real_set.py`, `test_every_skill_says_where_it_runs`.
+- [x] The setup text installs exactly the skills marked for the cloud, the
       stand-ins and the rules. Where a program of the laptop runs in the
       cloud as it is, like the register, `carry` in `cloud/cloud.json` brings
       it along instead of a stand-in. A file names a tool or a path of the
       laptop only where `cloud/cloud.json` allows that file that name, and an
       allowance no file needs stops the installer.
+      Proof: `test_real_set.py`, `test_every_marked_skill_arrives_with_all_its_files_but_the_excluded_ones`;
+      `test_cloud_install.py`, `test_a_carried_file_comes_without_its_skill` and
+      `test_an_allowance_nothing_needs_stops_the_installer`.
 - [x] One changed byte in one loaded file stops the setup before anything is
       installed.
-- [ ] The setup ends within five minutes on a machine of the cloud's size, so
+- [x] The setup ends within five minutes on a machine of the cloud's size, so
       that the environment keeps it.
+      Measured on 2026-12-28 in a cloud session with four cores and an empty home: 13 seconds,
+      exit 0, 58 skills.
 
 ### The five skills
 
@@ -134,23 +140,27 @@ flowchart TD
 
 ### The duty
 
-- [ ] `cloud-agent finish` refuses while one of the five is missing for the
+- [x] `cloud-agent finish` refuses while one of the five is missing for the
       last commit, and names it.
+      Proof: `test_cloud_agent.py`, `test_the_end_needs_a_clean_pushed_tree_and_the_five_skills`.
 - [x] The merge gate on the laptop refuses the same pull request.
 
 ### The other skills
 
 - [x] Seven task texts stand ready, each with its own folders, at most
       6,144 bytes and a check that proves it done.
-- [ ] A text for GitHub leaves a cloud session only by `cloud-agent publish`,
+- [x] A text for GitHub leaves a cloud session only by `cloud-agent publish`,
       which refuses a key, a token and a mail address; without that tool
       nothing is published.
+      Proof: `test_cloud_publish.py`, `test_a_text_strangers_may_not_read_is_never_published`;
+      `test_cloud_agent.py`, `test_a_key_never_reaches_a_comment`.
 - [x] `cloud-agent` takes every call exactly as a page of a skill writes it.
 
 ### Tests
 
 - Unit:
-  - [ ] Heads, setup text, checksums, each stand-in, the duty.
+  - [x] Heads, setup text, checksums, each stand-in, the duty.
+        Proof: `cloud_skills/`, `test_cloud_setup.py`, `test_cloud_install.py`, `test_cloud_agent.py`.
 - Integration:
   - [ ] The setup text in a fresh Ubuntu 24.04 container, then the five skills.
 - E2E:

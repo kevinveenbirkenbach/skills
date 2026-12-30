@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import http.client
+import io
 import json
 import time
 import urllib.error
@@ -10,6 +11,7 @@ from collections.abc import Callable
 SLACK = 15.0
 AWAY = 120.0
 KNOCK = 0.5
+SENT = "sent"
 GUARD = {"X-Kvb-Orchestrator": "1"}
 
 
@@ -48,7 +50,8 @@ def awaited(send: Callable[[float], dict], deadline: float) -> dict:
     """Args:
         send: makes one request anew and returns its answer; it gets the
             seconds waited before it, 0.0 the first time. A hub that broke off
-            in the middle may have taken it, then it takes it twice.
+            in the middle may have taken it, so what it stores carries an id
+            of its own that every try repeats.
         deadline: the time.monotonic() the caller waits until.
 
     Returns:
@@ -69,3 +72,32 @@ def awaited(send: Callable[[float], dict], deadline: float) -> dict:
                 raise
         time.sleep(KNOCK)
         waited = time.monotonic() - started
+
+
+def posted(url: str, fields: dict, timeout: float) -> dict:
+    """Args:
+        fields: what a card needs beside its timeout.
+        timeout: the seconds the hook waits for its answer; the card gets
+            those left once a hub that was away takes it.
+
+    Returns:
+        The hub's answer, waited for as long as the card's and at least
+        SLACK seconds. A hub from before SENT refuses that field; it gets
+        the card once more without it.
+    """
+    kept = dict(fields)
+
+    def send(waited: float) -> dict:
+        left = max(timeout - waited, 0.0)
+        data = json.dumps({**kept, "timeout": left}).encode()
+        request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **GUARD}, method="POST")
+        try:
+            return call(request, max(left, SLACK))
+        except urllib.error.HTTPError as error:
+            said = error.read()
+            if SENT not in kept or f"unknown argument {SENT}".encode() not in said:
+                raise urllib.error.HTTPError(url, error.code, error.reason, error.headers, io.BytesIO(said)) from error
+        del kept[SENT]
+        return send(waited)
+
+    return awaited(send, time.monotonic() + timeout)

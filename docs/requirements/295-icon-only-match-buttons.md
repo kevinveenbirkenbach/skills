@@ -58,9 +58,10 @@ flowchart TD
 
 - [x] With a job of the shown card running, Accept keeps its green round
       shape and its click accepts the card.
-- [x] Its icon alternates between ✓ and the running figure with a 3 s
+- [ ] ~~Its icon alternates between ✓ and the running figure with a 3 s
       period (±0.3 s), as a crossfade (both icons partly visible during
-      the change).
+      the change).~~ superseded by 393 decision 6 (Accept steps between a
+      standing and a walking person, without ✓)
 - [x] When the job ends, the icon settles on ✓ within one poll cycle.
 - [x] A card without a running job shows ✓ only.
 

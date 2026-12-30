@@ -160,6 +160,7 @@ class TestInstall(Settings):
         ):
             (self.repo / part).parent.mkdir(parents=True, exist_ok=True)
             (self.repo / part).write_bytes((REPO_ROOT / part).read_bytes())
+        (self.repo / "skills/kvb-code-review/scripts/review_table.py").touch()
         stub("exit/0.sh", self.repo / "scripts" / "tokeneconomizer.sh")
         stubs = self.base / "bin"
         stub("install/council/npx.py", self.repo / "tools" / "skills-cli.sh")

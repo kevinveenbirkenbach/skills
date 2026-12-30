@@ -278,7 +278,7 @@
     if (id.startsWith(RESOURCE_PANEL)) {
       showResource(id.slice(RESOURCE_PANEL.length));
     }
-    const found = Panels.reveal(document, id);
+    const found = Panels.reveal(document, id) || showQueueClock(id);
     if (found) {
       found.scrollIntoView({block: "start"});
       const title = found.querySelector('[tabindex="-1"]');

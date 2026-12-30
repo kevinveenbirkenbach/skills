@@ -100,6 +100,7 @@ from sessions import closer_path, closer_token, read_closer, session_mode
 
 POLL = 25.0
 NAME_LIMIT = 200
+SENT_BYTES = 16
 COMMAND_LIMIT = 4000
 PATH_LIMIT = hub_limits.PATH_LIMIT
 LIMITS = {"tool": NAME_LIMIT, "command": COMMAND_LIMIT, "cwd": PATH_LIMIT, "session": NAME_LIMIT, "agent": NAME_LIMIT}
@@ -522,28 +523,11 @@ def called_fields(key: str, closers: bool, closer: str, raw: bool) -> dict:
             set, with no diff.
 
     Returns:
-        The fields create() sends beside the ask.
+        The fields create() sends beside the ask, with a sent of its own
+        that every try of hub_api.posted() repeats, so a hub that broke off after it
+        took the ask answers with that one.
     """
-    return {**({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {}), **({"raw": True} if raw else {})}
-
-
-def posted(url: str, fields: dict, timeout: float) -> dict:
-    """Args:
-        fields: what a card needs beside its timeout.
-        timeout: the seconds the hook waits for its answer; the card gets
-            those left once a hub that was away takes it.
-
-    Returns:
-        The hub's answer, waited for as long as the card's and at least
-        hub_api.SLACK seconds.
-    """
-    def send(waited: float) -> dict:
-        left = max(timeout - waited, 0.0)
-        data = encoded({**fields, "timeout": left})
-        request = urllib.request.Request(url, data=data, headers={"Content-Type": "application/json", **hub_api.GUARD}, method="POST")
-        return hub_api.call(request, max(left, hub_api.SLACK))
-
-    return hub_api.awaited(send, time.monotonic() + timeout)
+    return {"sent": secrets.token_hex(SENT_BYTES), **({"call_key": key} if key else {}), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {}), **({"raw": True} if raw else {})}
 
 
 def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> tuple[str, str]:
@@ -573,7 +557,7 @@ def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> t
         print(f"kvb-orchestrator: the ask goes without its diff, its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
         large = TOO_LARGE.format(f"its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}")
         fields, digest = {**ask, **called, "no_diff": large}, ""
-    ask_id = posted(f"{base}/api/asks", fields, timeout)["id"]
+    ask_id = hub_api.posted(f"{base}/api/asks", fields, timeout)["id"]
     if not isinstance(ask_id, str) or not signing.ID.fullmatch(ask_id):
         raise ValueError("the hub answered no ask id")
     return ask_id, digest
@@ -675,12 +659,16 @@ def ask_question(base: str, question: dict, hook: dict, timeout: float, closers:
             the decision, so the CLOSING events close it.
         closers: --bound, sent as bound only when set.
         closer: the session's closer_token(), sent only when not empty.
+
+    Returns:
+        The id of the decision; a sent of its own does for it what
+        called_fields() says of an ask.
     """
     options = [{key: option[key] for key in OPTION_KEYS if key in option} if isinstance(option, dict) else option for option in question["options"]]
     key, subagent = call_key_of(hook), str(hook.get("agent_type") or "")
-    tied = {**({"call_key": key} if key else {}), **({"subagent": subagent} if subagent else {}), **subagent_id(hook), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
+    tied = {"sent": secrets.token_hex(SENT_BYTES), **({"call_key": key} if key else {}), **({"subagent": subagent} if subagent else {}), **subagent_id(hook), **({"bound": True} if closers else {}), **({"closer": closer} if closer else {})}
     fields = {"question": question["question"], "options": options, "session": str(hook.get("session_id") or ""), "multi": question.get("multiSelect") is True, **tied}
-    decision_id = posted(f"{base}/api/decisions", fields, timeout)["id"]
+    decision_id = hub_api.posted(f"{base}/api/decisions", fields, timeout)["id"]
     if not isinstance(decision_id, str) or not signing.ID.fullmatch(decision_id):
         raise ValueError("the hub answered no decision id")
     return decision_id

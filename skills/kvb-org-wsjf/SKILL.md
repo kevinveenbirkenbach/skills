@@ -1,5 +1,7 @@
 ---
 name: kvb-org-wsjf
+metadata:
+  cloud: false
 description: >
   WSJF priority from Fibonacci estimates. Trigger on "wsjf", "priorisieren".
 ---

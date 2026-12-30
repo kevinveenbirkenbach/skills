@@ -11,7 +11,7 @@ from urllib.parse import urlsplit
 from . import agentaccess as access
 from . import agentkeys
 from .agentaccess import SCALAR, SCHEMA
-from .council import CLASSES, NEWS, message_rows
+from .council import CLASSES, NEWS
 from .errors import (
     Conflict,
     EngineError,
@@ -29,8 +29,9 @@ from .messaging import DIRECT, EVERYONE, TO_ALL, chosen, stored_ts
 from .people import EXTERNAL
 from .pictures import asked_pictures, without_pictures
 from .principals import ACT_LIMIT, ACT_WINDOW, DETAIL_LIMIT
-from .records import epoch, read_jsonl, read_regular
+from .records import epoch, read_regular
 from .register import REGISTER, read_register
+from .sharedrows import message_window, read_rows
 from .skill_scripts import RADIO, RASCI
 from .skillindex import SKILLS_INDEX, served
 from .tasks import editable
@@ -419,7 +420,7 @@ class PrincipalCalls:
         acl = self.radio_names()
         held = bool(self.hold(acl, caller["id"], caller["name"], self.live_claims(acl)))
         now = time.time()
-        rows = message_rows(read_jsonl(self.council / NEWS), max(since, now - READ_WINDOW), now)
+        rows = message_window(read_rows(self.council / NEWS), max(since, now - READ_WINDOW), now)
         entry = {"name": caller["name"], "read": caller["access"]["read"], "post": caller["access"]["post"]}
         untrusted = self.radio_untrusted()
         shown = [{key: value if key in ("ts", "principal") else [untrusted.text(part) for part in value] if isinstance(value, list) else untrusted.text(value) for key, value in row.items()}

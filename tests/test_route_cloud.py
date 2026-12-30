@@ -120,14 +120,30 @@ class CloudCase(unittest.TestCase):
         return [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()] if calls.exists() else []
 
 
+class TestCaller(unittest.TestCase):
+    def test_a_tier_set_to_a_whole_model_name_is_compared_by_its_family_and_an_unknown_one_is_said(self):
+        cloud = load(ROUTE_PY.with_name("cloud.py"), "kvb_test_cloud")
+        adapter = {"strength": ["haiku", "sonnet", "opus", "fable"], "tiers": {"balanced": "claude-opus-5-6", "deep": "vim"}}
+        self.assertEqual(cloud.model_of(adapter, "balanced", "fable", "inherit")[0], "claude-opus-5-6")
+        self.assertEqual(cloud.model_of(adapter, "balanced", "sonnet", "inherit")[0], "inherit")
+        with self.assertRaisesRegex(LookupError, "'vim' is no Claude model"):
+            cloud.model_of(adapter, "deep", "fable", "inherit")
+
+    def test_the_cheapest_family_is_taken_without_a_caller_also_by_its_whole_name(self):
+        cloud = load(ROUTE_PY.with_name("cloud.py"), "kvb_test_cloud")
+        adapter = {"strength": ["haiku", "sonnet", "opus", "fable"], "tiers": {"fast": "claude-haiku-4-5", "balanced": "claude-opus-5-6"}}
+        self.assertEqual([cloud.model_of(adapter, tier, None, "inherit")[0] for tier in adapter["tiers"]], ["claude-haiku-4-5", "inherit"])
+
+
 class TestAgentPlace(CloudCase):
-    def test_lookup_and_mechanical_edit_stay_local_by_their_agent_place_and_the_longer_classes_go_to_the_cloud(self):
+    def test_small_work_and_the_parts_of_a_review_stay_local_by_their_agent_place_and_the_longer_classes_go_to_the_cloud(self):
         clean = self.ready("a.py", READS_ENV)
-        for name in json.loads(MATRIX.read_text(encoding="utf-8"))["classes"]:
+        for name, cell in json.loads(MATRIX.read_text(encoding="utf-8"))["classes"].items():
             with self.subTest(name=name):
                 found = self.resolve(name, "claude-code", clean, extra=BRANCH)
-                self.assertIn("where: local" if name in ("lookup", "mechanical-edit") else "where: cloud", found)
-                self.assertEqual(self.decisions()[-1]["rule"], f"class:{name}" if name in ("lookup", "mechanical-edit") else "default")
+                local = name in ("lookup", "mechanical-edit") or "part" in cell
+                self.assertIn("where: local" if local else "where: cloud", found)
+                self.assertEqual(self.decisions()[-1]["rule"], f"class:{name}" if local else "default")
 
     def test_an_agent_place_set_in_the_hub_moves_its_class_at_the_next_resolve_and_auto_checks_as_cloud_does(self):
         clean = self.ready("a.py", READS_ENV)

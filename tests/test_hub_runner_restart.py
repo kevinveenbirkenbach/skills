@@ -12,7 +12,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL_STUB, bare_proof, runner
+from hub_support import LOGIN_SHELL_STUB, bare_proof, own_scratch, runner
 from stubs import stub
 
 JOB = "0123456789abcdef"
@@ -64,6 +64,7 @@ class TestRunnerRestart(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
+        own_scratch(self)
         self.base = Path(tmp.name)
         self.state = self.base / "state"
         self.state.mkdir()
@@ -93,7 +94,7 @@ class TestRunnerRestart(unittest.TestCase):
 
     def cycle(self, hub: FakeHub) -> None:
         with mock.patch.object(runner, "refusal", return_value=None):
-            runner.cycle(runner.hub_api.base_url(hub.server_address[1]), self.trust, runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None), self.host, runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS)))
+            runner.cycle(runner.hub_api.base_url(hub.server_address[1]), self.trust, runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None), self.host, runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS)))
 
     def finals(self, hub: FakeHub) -> dict[str, dict]:
         return {job_id: body for job_id, body in hub.reports if body["code"] is not None or body["refused"]}

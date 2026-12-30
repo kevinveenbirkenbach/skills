@@ -13,7 +13,8 @@
         actions change it through the skill scripts.
     --pages: directory every review page must lie in.
     --state: writable directory for reviews.json, asks.json, decisions.json,
-        messages.json, rules.json, jobs.json, marks.json, settings.json,
+        messages.json, rules.json, jobs.json with jobs-archive.jsonl for the
+        jobs that ended long ago, marks.json, settings.json,
         log.jsonl, the page copies, uploads/<id>/<name>, the operator's last
         50 voice recordings beside those a stored message carries as
         voice/<id>.wav and the replay store of the signatures the hub checks
@@ -87,6 +88,7 @@ from kvb_orchestrator.hub import Places, open_hub, pinning, releases, sighting, 
 from kvb_orchestrator.keys import key_from
 from kvb_orchestrator.language import Model
 from kvb_orchestrator.livestate import LIVE_TTL
+from kvb_orchestrator.notes import copy_watch
 from kvb_orchestrator.redirects import TIMEOUT, Redirects, dial
 from kvb_orchestrator.skill_scripts import Scripts
 from kvb_orchestrator.speechservice import Service
@@ -142,6 +144,7 @@ def main() -> int:
     releases(hub, threading.Event())
     pinning(hub, threading.Event())
     paging(hub, threading.Event())
+    copy_watch(hub, threading.Event())
     principaldoor.opened(args.bind, args.principal_port, hub)
     print(f"{NAME}: listening on {args.bind}:{args.listen_port}, public port {args.public_port}, principal door {args.bind}:{args.principal_port}", flush=True)
     server.serve_forever()

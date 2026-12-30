@@ -193,7 +193,7 @@ class AnswerCase(CloudCase):
 
     def cycle(self) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.state / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=runner.Register(RASCI, self.council), gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=runner.Register(RASCI, self.council), gates=None, queue=None, schedules=None, radio=None, notes=None)
         host = runner.Host(shell=str(self.shell), operator=None, council=self.council, markers=self.state / runner.MARKERS, session=dict)
         runner.cycle(runner.hub_api.base_url(self.port), self.trust, scripts, host, forged)
 

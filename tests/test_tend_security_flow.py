@@ -1,13 +1,17 @@
 from __future__ import annotations
 
 import json
+import shlex
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+import review_support
+from hub_support import REPO_ROOT
+from kvb_orchestrator import choosing
+
 SECURITY = REPO_ROOT / "skills" / "kvb-ci-tend-security" / "scripts" / "tend_security.py"
 TRACK = REPO_ROOT / "skills" / "kvb-ci-observe" / "scripts" / "track.py"
 VALUE = "ghp_fakeTokenValue1234567890abcdefABCD"
@@ -78,7 +82,7 @@ class TestSecurityFlow(unittest.TestCase):
     def dismiss_card(self, fp: str, number: str, *extra: str) -> tuple[subprocess.CompletedProcess, dict]:
         done = self.script(SECURITY, "dismiss-card", "o/r", "code-scanning", number, "--fp", fp, "--reason", "false positive",
                            "--evidence", "input sanitized at app.py:12", "--dir", str(self.base), "--session", "s-sec",
-                           "--title", "Dismiss this alert?", "--keep-label", "Keep open", "--dismiss-label", "Dismiss", *extra)
+                           "--title", "Dismiss this alert?", "--keep-label", "Keep open", "--dismiss-label", "Dismiss", "--recommend", "keep", *extra)
         self.assertEqual(done.returncode, 0, done.stderr)
         return done, json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))
 
@@ -106,6 +110,34 @@ class TestSecurityFlow(unittest.TestCase):
         self.dismiss_card(fp, "4")
         done, register = self.dismiss_card(fp, "4", "--session", "s-next", "--keep-label", "Dismiss", "--dismiss-label", "Keep open")
         self.assertEqual(sorted(row["recommended"] for row in self.rows(register, 4)), ["Dismiss", "Keep open"], done.stdout)
+
+    def test_only_the_signed_dismiss_answer_of_its_own_card_dismisses_an_alert(self):
+        done, register = self.dismiss_card(self.fingerprint(), "4")
+        [task] = [task for task in register if task.startswith("operator/dismiss-")]
+        call = shlex.split(done.stdout.split("then run: ", 1)[1].splitlines()[0])
+        self.env = review_support.session_home(self.base, self.env)
+        (self.base / "gh").write_text(GH_LOGGED.replace("sys.exit(1)", "sys.exit(0)"), encoding="utf-8")
+        log = self.base / "gh.calls"
+        answers = {"m-yes": "Dismiss", "m-keep": "Keep open", "m-unspent": "Dismiss"}
+        signed = {message: (choosing.row_answer_signed({"task": task}, "Skills", label)["text"], "Skills") for message, label in answers.items()}
+        signed["m-other"] = (signed["m-yes"][0].replace("/4-", "/6-"), "Skills")
+
+        def answered(message: str, asked: str, other: str) -> subprocess.CompletedProcess:
+            words = [other if word == asked else word for word in call]
+            return subprocess.run([*words[:words.index("--message")], "--message", message, "--agent", "Skills"], capture_output=True, text=True, env=self.env, check=False)
+
+        alone = answered("m-yes", "4", "4")
+        self.assertEqual((alone.returncode, "as an operator row" in alone.stderr), (1, True), alone.stderr)
+        with review_support.session(self.base, signed) as spend:
+            for message in ("m-yes", "m-keep", "m-other"):
+                spend(message, signed[message][0])
+            refused = [answered("m-keep", "4", "4"), answered("m-other", "4", "4"), answered("m-unspent", "4", "4"), answered("m-none", "4", "4"),
+                       answered("m-yes", "4", "6"), answered("m-yes", "--reason=false positive", "--reason=won't fix")]
+            self.assertEqual([run.returncode for run in refused], [1] * len(refused), refused)
+            self.assertFalse(log.exists())
+            run = answered("m-yes", "4", "4")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(log.read_text(encoding="utf-8").splitlines(), ["api -X PATCH repos/o/r/code-scanning/alerts/4 -f state=dismissed -f dismissed_reason=false positive"])
 
     def git(self, cwd: Path, *args: str) -> str:
         return subprocess.run(["git", *args], cwd=cwd, env={**self.env, **GIT_ENV}, capture_output=True, text=True, check=True).stdout.strip()

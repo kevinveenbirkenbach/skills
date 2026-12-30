@@ -12,10 +12,15 @@ import os
 import re
 import sqlite3
 import subprocess
+import sys
 import time
 from pathlib import Path
 
 ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
+GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false",
+       "-c", "hook.reference-transaction.enabled=false", "-c", "hook.post-index-change.enabled=false")
+PROGRAMS = r"^(filter\..*\.(clean|smudge|process)|hook\..*\.command|remote\..*\.uploadpack|extensions\.partialclone)$"
+PLAIN = ("--no-ext-diff", "--no-textconv")
 SCHEMA = """
 create table if not exists commits (repo text, sha text, patch text, subject text, ts integer, primary key (repo, sha));
 create table if not exists paths (repo text, sha text, path text, status text, print integer);
@@ -53,12 +58,30 @@ def connect() -> sqlite3.Connection:
     return db
 
 
+def run(repo: Path, args: tuple[str, ...], stdin: bytes | None) -> subprocess.CompletedProcess:
+    return subprocess.run([*GIT, *args], cwd=repo, capture_output=True, check=False, input=stdin, env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
+
+
 def git(repo: Path, *args: str, stdin: bytes | None = None) -> bytes:
-    return subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False, input=stdin).stdout
+    return run(repo, args, stdin).stdout
 
 
 def text(repo: Path, *args: str) -> str:
     return git(repo, *args).decode("utf-8", "replace")
+
+
+def quiet(tree: Path) -> bool:
+    """Returns:
+        Whether tree is a checkout whose own settings, unlike those of the
+        user, name none of PROGRAMS; one that does is named on stderr.
+    """
+    if not (tree / ".git").exists():
+        return False
+    done = run(tree, ("config", "--show-scope", "--includes", "--get-regexp", PROGRAMS), None)
+    if done.returncode in (0, 1) and all(row.partition(b"\t")[0] in (b"global", b"system") for row in done.stdout.splitlines()):
+        return True
+    print(f"{tree} is left out: its own git settings name a program or cannot be read; look at them with git config --list --show-origin", file=sys.stderr)
+    return False
 
 
 def root_commit(repo: Path) -> str:
@@ -91,7 +114,7 @@ def blob_print(repo: Path, sha: str, path: str) -> int:
 
 
 def patch_ids(repo: Path, shas: list[str]) -> dict[str, str]:
-    stream = git(repo, "log", "--no-walk=unsorted", "--stdin", "-p", "--format=commit %H", stdin="\n".join(shas).encode() + b"\n")
+    stream = git(repo, "log", "--no-walk=unsorted", "--stdin", "-p", *PLAIN, "--format=commit %H", stdin="\n".join(shas).encode() + b"\n")
     pairs = text_lines(git(repo, "patch-id", "--stable", stdin=stream))
     return {commit: patch for patch, commit in pairs}
 

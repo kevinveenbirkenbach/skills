@@ -104,13 +104,13 @@
   /**
    * @param {PointerEvent} event a press anywhere; a touch held ContextMenu.LONG_PRESS ms without moving opens the ring
    * of the element under it, except in a text field, inside the menu or on a Match code row, whose long press opens
-   * its line comment.
+   * its line comment, or a tab with sub-views, whose long press opens its flyout (253).
    */
   function ctxTouchDown(event) {
     ctxTouchCancel();
     ctxRadial.swallow = false;
     const target = event.target;
-    if (event.pointerType !== "touch" || !(target instanceof Element) || ctxField(target) || ctxInside(target) || matchView.press) {
+    if (event.pointerType !== "touch" || !(target instanceof Element) || ctxField(target) || ctxInside(target) || matchView.press || target.closest(".tab-group[data-flyout] > .tab-button")) {
       return;
     }
     const at = {x: event.clientX, y: event.clientY};

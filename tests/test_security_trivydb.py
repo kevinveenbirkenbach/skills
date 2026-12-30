@@ -5,6 +5,7 @@ import importlib.util
 import json
 import os
 import shutil
+import signal
 import subprocess
 import sys
 import threading
@@ -15,6 +16,7 @@ from pathlib import Path
 import _trivy_fake
 import test_security
 import test_security_answer
+import test_security_runs
 
 OPENSSL = shutil.which("openssl")
 TRIVY = Path(__file__).with_name("_trivy_fake.py")
@@ -224,6 +226,26 @@ class TestDownload(Shared):
         self.assertTrue(self.logged("scan")[-1][1])
         self.assertEqual(sorted(row[0] for row in self.scans()), alone)
         self.assertEqual(len(alone), 2)
+
+
+class TestStopped(Shared):
+    started = test_security_runs.TestSecurity.started
+
+    def test_a_scan_that_is_ended_takes_its_running_trivy_along(self):
+        cases = [("--version", signal.SIGTERM), ("image", signal.SIGTERM), ("image", signal.SIGINT), ("image", signal.SIGHUP), ("image", signal.SIGKILL), ("fs", signal.SIGTERM)]
+        for step, number in cases:
+            with self.subTest(step=step, signal=number.name):
+                shutil.rmtree(self.shared, ignore_errors=True)
+                (self.bin / "trivy.pid").unlink(missing_ok=True)
+                (self.bin / "hangs").write_text(step, encoding="utf-8")
+                scan = subprocess.Popen(
+                    [sys.executable, str(test_security_runs.SECURITY), "--repo", str(self.repo), "--base", "HEAD"], cwd=self.base,
+                    env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True,
+                )
+                [trivy] = self.started("trivy.pid")
+                scan.send_signal(number)
+                self.assertEqual(scan.wait(timeout=20), -number)
+                self.assertTrue(test_security_runs.gone(trivy))
 
 
 class TestFolders(Shared):

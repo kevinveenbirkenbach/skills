@@ -50,6 +50,7 @@ def shapes() -> dict[str, str]:
         "private key header": "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
         "RSA key header": "-----BEGIN " + "RSA PRIVATE KEY-----",
         "JWT": "ey" + "J" + "x" * 10 + "." + "ey" + "J" + "y" * 10 + ".sig",
+        "JWT glued to a name": "id_" + "ey" + "J" + "x" * 10 + "." + "ey" + "J" + "y" * 10 + ".sig",
         "URL login": "https://" + "bot:" + "pw" + "@example.org/repo",
         "high-entropy word": random_token(28),
     }

@@ -5,6 +5,19 @@ WEIGHTS = ("quality", "speed", "tokens")
 NONE = "-"
 INHERIT = "inherit"
 UNSET = "no hub model"
+OCCASION = "occasion"
+
+
+def with_set(shipped: dict, saved: dict) -> dict:
+    """Args:
+        shipped: a class of the matrix.
+        saved: the keys the hub's general setting sets for it.
+
+    Returns:
+        The class with those keys, but never another effort for a part of a
+        review (OCCASION): the occasion of the review sets that one.
+    """
+    return {**shipped, **saved, **({"effort": OCCASION} if shipped["effort"] == OCCASION else {})}
 
 
 def fraction(point: dict) -> dict:
@@ -48,7 +61,7 @@ def effective(matrix: dict, routing: dict | None, name: str, agent: str | None, 
     """
     routing = routing or {}
     general = routing.get("general") or {}
-    cell = {**matrix["classes"][name], **(general.get("classes") or {}).get(name, {})}
+    cell = with_set(matrix["classes"][name], (general.get("classes") or {}).get(name, {}))
     profile = (routing.get("agents") or {}).get(agent or "") or {}
     pack = (routing.get("packages") or {}).get(package or "") or {}
     if "point" in profile:

@@ -1,5 +1,7 @@
 ---
 name: kvb-org-artefacts
+metadata:
+  cloud: false
 description: >
   Artifacts of the kvb-org-rasci register per task: images, volumes,
   worktrees. Trigger on "artefakte".

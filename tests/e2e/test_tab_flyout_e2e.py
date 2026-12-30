@@ -26,7 +26,7 @@ OPEN_MS = 200
 PRESS_MS = (500, 900)
 JOIN_PX = 0.5
 APART_PX = 4
-CONTROL_ROW = ("overview", "tools", "rules", "schedules", "models", "diffs", "keys", "machine", "strip")
+CONTROL_ROW = ("overview", "tools", "rules", "schedules", "models", "notes", "circles", "diffs", "keys", "machine", "strip")
 RULE_ROW = ("rules/signed", "rules/skips", "rules/dialogs", "rules/settings", "rules/patterns", "rules/groups", "rules/limits", "rules/sets", "rules/routing")
 CONTROLS = "rules"
 BRANCH, BRANCH_LABEL = "rules", "Rules"
@@ -64,7 +64,7 @@ OPEN = """(async () => {@HELPERS@
   const edge = flyout.getBoundingClientRect();
   const buttons = all("button[data-sub-view]", flyout);
   return {
-    ms: at === null ? null : Math.round(at - started), soon, shown: !flyout.hidden, expanded: button.getAttribute("aria-expanded"), stayed: location.hash === before,
+    ms: at === null ? null : Math.round(at - started), soon, shown: !flyout.hidden, expanded: button.getAttribute("aria-expanded"), stayed: location.hash === before, ring: all(".ctx-radial").filter((node) => !node.hidden).length,
     inside: edge.left >= 0 && edge.top >= 0 && edge.right <= innerWidth && edge.bottom <= innerHeight,
     views: buttons.map((node) => node.dataset.subView),
     unnamed: buttons.filter((node) => !node.getAttribute("aria-label") || node.getAttribute("data-tip") !== node.getAttribute("aria-label") || node.hasAttribute("title") || !node.querySelector("svg.bi") || text(node) !== "").map((node) => node.id),
@@ -90,7 +90,7 @@ PICK = """(async () => {@HELPERS@
   const labels = new Set(all("button[data-sub-view]", flyout).map((node) => node.getAttribute("aria-label")));
   return {
     id, route, hash, closed, shown, current, left,
-    switcher: all('[role="tablist"], [role="tab"], .subtabs, .view-switch', tools).length + all("button, summary", tools).filter((node) => labels.has(name(node))).length,
+    switcher: all('[role="tablist"], [role="tab"], .subtabs, .view-switch', tools).length + all("button:not(.task-match), summary", tools).filter((node) => labels.has(name(node))).length,
   };
 })()"""
 TAP = """(async () => {@HELPERS@
@@ -254,6 +254,7 @@ class TestTabFlyout(HubCase):
                     if tab in SAMPLE_ROWS:
                         self.assertEqual(opened["views"], list(SAMPLE_ROWS[tab]), opened)
                     self.assertTrue(opened["soon"], opened)
+                    self.assertEqual(opened["ring"], 0, opened)
                     if touch:
                         self.assertGreaterEqual(opened["ms"], PRESS_MS[0], opened)
                 with self.subTest(width=width, tab=tab, part="sub-view"):

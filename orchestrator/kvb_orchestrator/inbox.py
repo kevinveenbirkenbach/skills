@@ -10,7 +10,15 @@ from .denying import requester_of
 from .errors import ToolError
 from .fields import decode, expect
 from .handover import handed_row, shown_options
-from .jobs import cli_fields, cli_marks, console_of, row_blocked
+from .jobs import (
+    cli_fields,
+    cli_marks,
+    console_of,
+    consoles_of,
+    open_tasks,
+    row_blocked,
+)
+from .ledger import LAPSE_WINDOW
 from .names import Directory
 from .pictures import shown_on
 from .records import digest, iso_epoch, linked_status
@@ -19,7 +27,6 @@ from .signed import signing
 from .skill_scripts import task_pattern
 
 SNOOZE_LIMIT = 8 * 86400
-LAPSE_WINDOW = 86400
 WAIVER_QUESTION = "Waive the review for the push of tree "
 
 
@@ -102,22 +109,20 @@ def decision_item(base: dict, decision: dict) -> dict:
 class Inbox:
     def inbox(self, now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
         self.ask_lanes()
+        return self.inbox_of(self.jobs.rows(), now, tasks, directory)
+
+    def inbox_of(self, jobs: list[dict], now: float, tasks: dict[str, dict], directory: Directory) -> list[dict]:
+        """Args:
+            jobs: one read of the hub jobs, the only one the items show, so
+                they fit whatever else the caller builds from it.
+        """
         claims = read_claims(self.council)
         base = item_base()
-        items = []
-        for review in self.reviews.pending():
-            created = iso_epoch(review["created"]) or now
-            gate = review.get("gate", "")
-            agent = review.get("agent", "")
-            fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass", "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": review.get("diff_files"), "stale": self.review_moved(review)}
-            items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
-        bound = self.bound_sessions(now)
-        items += [self.inbox_ask(ask, claims, directory, bound) for ask in self.asks.pending() if ask["expires"] > now]
-        items += [decision_item(base, decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending"]
-        held = self.open_jobs()
-        reasons = self.blocked_rows(now)
-        marks, hub = cli_marks(tasks), self.hub_jobs()
-        consoles = self.consoles()
+        items = self.review_items(base, now, claims) + self.open_dialogs(base, now, claims, directory)
+        marks, hub = cli_marks(tasks), open_tasks(jobs)
+        held = hub | set(marks)
+        reasons = self.blocked_rows(jobs, marks, now)
+        consoles = consoles_of(jobs)
         pattern = task_pattern(self.scripts.skills)
         rows = [row for row in operator_rows(tasks) if pattern is not None and pattern.fullmatch(row["task"])]
         for row in rows:
@@ -133,6 +138,21 @@ class Inbox:
                 items.append({**base, "kind": "operator", "id": task, "ts": job["created_ts"], **fields})
         items += self.request_items(base, now, claims)
         return self.marked_items(self.triaged(items), now)
+
+    def review_items(self, base: dict, now: float, claims: list[dict]) -> list[dict]:
+        items = []
+        for review in self.reviews.pending():
+            created = iso_epoch(review["created"]) or now
+            gate = review.get("gate", "")
+            agent = review.get("agent", "")
+            fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass", "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": review.get("diff_files"), "stale": self.review_moved(review)}
+            items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
+        return items
+
+    def open_dialogs(self, base: dict, now: float, claims: list[dict], directory: Directory) -> list[dict]:
+        bound = self.bound_sessions(now)
+        asks = [self.inbox_ask(ask, claims, directory, bound) for ask in self.asks.waiting(now) if ask["expires"] > now]
+        return asks + [decision_item(base, decision) for decision in self.decisions.waiting(now) if decision_status(decision, now) == "pending"]
 
     def marked_items(self, items: list[dict], now: float) -> list[dict]:
         for item in items:
@@ -159,8 +179,8 @@ class Inbox:
         claims = read_claims(self.council)
         base = item_base()
         bound = self.bound_sessions(now)
-        asks = [lapsed_item(self.inbox_ask(ask, claims, directory, bound), ask) for ask in lapsed_of(self.asks.pending(), now, True)]
-        decisions = [lapsed_item({**decision_item(base, decision), "to": requester_of(claims, decision["agent"])[0]}, decision) for decision in lapsed_of(self.decisions.pending(), now, False)]
+        asks = [lapsed_item(self.inbox_ask(ask, claims, directory, bound), ask) for ask in lapsed_of(self.asks.waiting(now), now, True)]
+        decisions = [lapsed_item({**decision_item(base, decision), "to": requester_of(claims, decision["agent"])[0]}, decision) for decision in lapsed_of(self.decisions.waiting(now), now, False)]
         return self.marked_items(self.triaged(asks + decisions), now)
 
     def linked(self, command: str) -> list[dict]:

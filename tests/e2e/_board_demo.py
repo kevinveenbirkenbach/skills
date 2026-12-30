@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -84,3 +85,18 @@ def fill(case: HubCase, rows: dict[str, dict], lanes: int) -> None:
     listed = case.kept / github.GITHUB
     listed.mkdir(parents=True, exist_ok=True)
     (listed / cloudagents.CLOUD_FILE).write_text(json.dumps(remote_agents(lanes)), encoding="utf-8")
+
+
+def queue(case: HubCase) -> None:
+    """Args:
+        case: gets a waiting list that starts nothing, with every place
+            taken and one account near its limit.
+    """
+    now = time.time()
+    warned = "account-2 has used 86 percent of its week; from 85 percent on the Regular lane starts nothing new"
+    accounts = [
+        {"label": "account-1", "week": 41.0, "measured": now, "resets": now + 300000, "out": None, "level": "open", "reason": ""},
+        {"label": "account-2", "week": 86.0, "measured": now, "resets": now + 300000, "out": now + 36000, "level": "warning", "reason": warned},
+    ]
+    reason = "25 places are free to use below the limit 25 of Remote, and 25 open already"
+    (case.kept / github.GITHUB / cloudagents.QUEUE_FILE).write_text(json.dumps({"v": 1, "at": now, "limit": 25, "places": 25, "reason": reason, "tasks": [], "accounts": accounts, "lanes": {}, "starts": {}, "working": []}), encoding="utf-8")

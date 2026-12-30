@@ -42,7 +42,7 @@ costs 50, 25, 10 and 2. Pass the value as `--security` and the `critical <n>`
 count as `--critical` to `score.py`. A complete run is cached per file. Run long
 files in the background, the log under `skills/.state`.
 trivy's vulnerability database is shared by all scans while it is valid, in
-`~/.cache/kvb-security/trivy` (about 2 GB per trivy version, safe to delete);
+`~/.cache/kvb-security/trivy` (about 2 GB per trivy version, delete only while no scan runs);
 what trivy keeps about scanned files is each scan's own. A download that failed
 is tried again after an hour. A shared folder that is or lies in a linked
 `kvb-security`, another user's, not writable or locked for ten minutes is not

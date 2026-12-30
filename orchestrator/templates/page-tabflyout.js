@@ -32,7 +32,8 @@
     if (tab === "rules") {
       return ui.screen === "rules" ? firewall.tab : "";
     }
-    return ui.screen === tab ? ui.views[tab] || "" : "";
+    const [home, pane] = Nav.PANES[ui.screen] || [];
+    return ui.screen === tab ? ui.views[tab] || "" : home === tab ? pane : "";
   }
 
   function placeFlyout(flyout) {

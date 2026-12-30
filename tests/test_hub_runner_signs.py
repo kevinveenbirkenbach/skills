@@ -10,7 +10,7 @@ from pathlib import Path
 from unittest import TestCase, main, mock
 
 from hub_case import HubCase, hostkey
-from hub_support import runner
+from hub_support import own_scratch, runner
 from kvb_orchestrator.containers import CONTAINERS_POST
 from kvb_orchestrator.runnerdoor import PREVIEWS_ROUTE, RESTART_ROUTE
 from stubs import stub
@@ -29,6 +29,7 @@ class RunnerCase(HubCase):
         door = mock.patch.object(runnercall, "DOOR", runnercall.Door())
         door.start()
         self.addCleanup(door.stop)
+        own_scratch(self)
 
     def job(self, command: str, status: str) -> str:
         now = time.time()

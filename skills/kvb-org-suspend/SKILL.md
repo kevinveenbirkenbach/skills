@@ -1,5 +1,7 @@
 ---
 name: kvb-org-suspend
+metadata:
+  cloud: false
 description: >
   Suspend every agent but this session: park work, write a handover,
   hold messages. kvb-org-resume undoes it.

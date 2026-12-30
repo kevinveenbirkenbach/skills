@@ -1,5 +1,7 @@
 ---
 name: kvb-git-push
+metadata:
+  cloud: false
 description: >
   Before every push or hand-over: review, secrets, short tests; the full gate
   where GitHub skips it, and before a release.

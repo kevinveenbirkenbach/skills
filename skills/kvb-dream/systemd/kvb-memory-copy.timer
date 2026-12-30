@@ -1,0 +1,10 @@
+[Unit]
+Description=Memory copy: ask every half hour whether a copy of the agents' notes is due
+
+[Timer]
+OnStartupSec=5min
+OnUnitActiveSec=30min
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

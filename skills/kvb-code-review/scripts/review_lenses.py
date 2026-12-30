@@ -475,19 +475,20 @@ def cited(lens: Lens, repo: Path, names: list[str]) -> tuple[str, str]:
     return "\n".join(part for part in (index(repo, names), rules) if part), f"{repo} and {TESTS}"
 
 
-def brief(lens: Lens, repo: Path, scope: review_scope.Scope, paths: list[str], names: list[str], run: tuple[str, str] = (review_tiers.DEFAULT_MODEL, review_tiers.EFFORT[review_tiers.PUSH])) -> str:
+def brief(found: dict, item: dict, run: tuple[str, str, str]) -> str:
     """Args:
-        paths: the files this subagent reviews, the ones the memory lacks.
-        names: the standards files of the change.
-        run: the model and effort the subagent is spawned with.
+        found: review.state() of the change.
+        item: its entry of the lens; missing names the files to review.
+        run: the model, effort and task class the subagent is spawned with.
 
     Returns:
         The subagent's brief: only the hunks of its files and the index of
         the sections it may cite, never a whole standards document.
     """
-    sections, source = cited(lens, repo, names)
+    lens, paths, repo, scope = item["lens"], item["missing"], found["repo"], found["scope"]
+    sections, source = cited(lens, repo, found["standards"])
     return "\n".join([
-        "task-class: judgement",
+        f"task-class: {run[2]}",
         f"model: {run[0]}; effort: {run[1]}",
         review_words.ORDER.format(lens=lens.name, spec=scope.spec),
         f"Files: {', '.join(paths) or 'none'}",
