@@ -174,17 +174,15 @@ class Auditing:
 
     def records_of(self, file: Path) -> list[dict]:
         """Returns:
-            json_records() of the JSON store file, by id; of the job ledger
-            with the jobs its archive holds.
+            json_records() of the JSON store file; of the job ledger with the
+            jobs its archive holds, oldest first.
         """
         if file != self.jobs.file:
             return json_records(file)
         with self.jobs.changed:
             found, moved = json_records(file), self.jobs.moved
-        if not moved:
-            return found
         by_id = {**moved, **{row["id" if "id" in row else "key"]: row for row in found}}
-        return [by_id[item_id] for item_id in sorted(by_id)]
+        return [job for _, job in sorted(by_id.items(), key=lambda entry: ("created_ts" in entry[1], entry[1].get("created_ts"), entry[0]))]
 
     def store_list(self) -> list[dict]:
         """Returns:

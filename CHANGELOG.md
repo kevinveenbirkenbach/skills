@@ -51,6 +51,7 @@ Fixed:
 - Hub: a row whose files changed comes back with the reason
 - Hub: an empty queue page says why it is empty
 - Hub: the data view shows jobs again when the file is over 16 MiB
+- Hub: the data view shows the newest job first and adds new ones live
 - Queue: the alarm of a queue that stands still is not lost
 - Install: *kvb-skill-cleanup* names every entry that was never shipped
 - Git: *kvb-git-merge-fix* names a failed *gh* call, no empty result
