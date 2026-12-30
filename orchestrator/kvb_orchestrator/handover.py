@@ -5,7 +5,7 @@ import re
 from .assisting import shown_output
 from .errors import ToolError
 from .fields import visible
-from .records import digest, shown
+from .records import digest, newest_of, shown
 from .signed import signing
 
 ROW_KEYS = ("slug", "command", "dir", "reason")
@@ -165,8 +165,7 @@ def latest_handed(jobs: list[dict]) -> dict[str, dict]:
         set); a task whose newest job is no handover's is left out, so a
         later run of the slug never shows under an older approved card.
     """
-    latest = {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
-    return {task: job for task, job in latest.items() if job.get("source")}
+    return {task: job for task, job in newest_of(jobs).items() if job.get("source")}
 
 
 def done_recently(job: dict, now: float) -> bool:

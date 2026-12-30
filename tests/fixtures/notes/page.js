@@ -12,9 +12,9 @@ const sent = [];
 const toasts = [];
 const stamp = (at) => `t${at}`;
 const context = vm.createContext({
-  Notes, SignItems, h, icon, dash: (value) => (value === "" ? "–" : value), Object, String, Array, Promise, encodeURIComponent, document: doc,
+  Notes, SignItems, Nav: require(`${dir}/nav.js`), h, icon, dash: (value) => (value === "" ? "–" : value), Object, String, Array, Promise, encodeURIComponent, document: doc,
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), when: (at) => h("time", {}, stamp(at)), stampOf: (at) => at, absolute: {format: stamp},
-  commandChip: (text) => h("code", {}, text), copyButton: (text) => h("button", {"data-copy": text}), window: {setTimeout: (run) => run()},
+  commandChip: (text) => h("code", {}, text), copyButton: (text) => h("button", {"data-copy": text}), window: {setTimeout: (run) => run(), innerHeight: 1080, requestAnimationFrame: () => 1},
   getJson: async (path) => {
     read.push(path);
     const data = answers[path];
@@ -30,7 +30,9 @@ const context = vm.createContext({
   },
   toast: (title, lines, good) => toasts.push([title, good]), fail: (result) => [result.text],
 });
-vm.runInContext(fs.readFileSync(`${dir}/page-notes.js`, "utf8"), context);
+for (const file of ["page-leafpager.js", "page-notes.js"]) {
+  vm.runInContext(fs.readFileSync(`${dir}/${file}`, "utf8"), context);
+}
 const settled = () => new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));
 const texts = (selector) => main.querySelectorAll(selector).map((node) => node.textContent);
 

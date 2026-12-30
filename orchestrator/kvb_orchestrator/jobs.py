@@ -10,7 +10,7 @@ from .fields import bounded, decode, expect, field
 from .frozen import derived
 from .needsyou import NEEDS_YOU, cli_of, needs_of, prompts
 from .payloads import claimable
-from .records import epoch, iso_epoch
+from .records import epoch, iso_epoch, newest_of
 from .register import (
     OPERATOR,
     REGISTER,
@@ -397,8 +397,7 @@ def newest_consoles(jobs: list[dict]) -> dict[str, dict]:
         job queued before the inbox console carries no dismissed key and
         stays out, so an upgrade does not flood the inbox.
     """
-    latest = {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
-    return {task: job for task, job in latest.items() if job.get("dismissed") is False}
+    return {task: job for task, job in newest_of(jobs).items() if job.get("dismissed") is False}
 
 
 def consoles_of(jobs: list[dict]) -> dict[str, dict]:

@@ -9,9 +9,9 @@ main.connected = true;
 const signed = [];
 const sent = [];
 const context = vm.createContext({
-  Circles, SignItems, h, icon, Object, String, Array, Promise, Boolean, document: Object.assign(doc, {getElementById: (id) => (id === "emoji-bases" ? {textContent: "[]"} : null)}),
+  Circles, SignItems, Nav: require(`${dir}/nav.js`), h, icon, Object, String, Array, Promise, Boolean, document: Object.assign(doc, {getElementById: (id) => (id === "emoji-bases" ? {textContent: "[]"} : null)}),
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), when: (at) => h("time", {}, `t${at}`),
-  window: {setTimeout: (run) => run()}, getJson: async () => ({ok: true, data: view, text: ""}),
+  window: {setTimeout: (run) => run(), innerHeight: 1080, requestAnimationFrame: () => 1}, getJson: async () => ({ok: true, data: view, text: ""}),
   proofFor: async (items, label, handled, expected) => {
     signed.push({argvs: items.map((item) => item.argv), label, same: JSON.stringify(items) === JSON.stringify(expected)});
     return {proof: {signed: label}};
@@ -22,7 +22,7 @@ const context = vm.createContext({
   },
   toast: () => null, fail: (result) => [result.text],
 });
-for (const file of ["page-reveal.js", "page-notes.js", "page-circles.js"]) {
+for (const file of ["page-reveal.js", "page-leafpager.js", "page-notes.js", "page-circles.js"]) {
   vm.runInContext(fs.readFileSync(`${dir}/${file}`, "utf8"), context);
 }
 const settled = () => new Promise((resolve) => setImmediate(() => setImmediate(() => setImmediate(resolve))));

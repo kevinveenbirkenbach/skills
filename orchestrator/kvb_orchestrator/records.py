@@ -100,6 +100,13 @@ def read_jsonl(path: Path) -> list[dict]:
         return []
 
 
+def newest_of(jobs: list[dict]) -> dict[str, dict]:
+    """Returns:
+        Per task its newest job.
+    """
+    return {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
+
+
 def epoch(value: object) -> float | None:
     if isinstance(value, bool) or not isinstance(value, int | float) or not 0 <= value < limits.EPOCH_LIMIT:
         return None
