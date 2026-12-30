@@ -87,6 +87,37 @@ class Directory:
         key = self.key(name, ts, pinned)
         return "" if not key or key.startswith(PSEUDO) else self.now(key) or (key if key == HUMAN else "")
 
+    def called_now(self, names: list[str], ts: float) -> list[str]:
+        """Args:
+            names: the names a message was sent to.
+            ts: the moment it was sent.
+
+        Returns:
+            What each of them goes by now, in order, each once. A name stays
+            as it was sent when no session or more than one held it then, when
+            its session took the operator's name, and when it is that name.
+        """
+        found = []
+        for name in names:
+            holders = [session for session in self.by_name.get(name, []) if not session.startswith(PSEUDO) and self.at(session, ts) == name]
+            now = self.now(holders[0]) if len(holders) == 1 else self.current(name, ts) if not holders else name
+            found.append(name if name == HUMAN or now in ("", HUMAN) else now)
+        return list(dict.fromkeys(found))
+
+    def reached(self, row: dict) -> dict:
+        """Returns:
+            {to_now, from_now}: what the recipients and the sender of a
+            radio row go by now.
+        """
+        return {"to_now": self.called_now(row["to"], row["ts"]), "from_now": self.called_now([row["from"]], row["ts"])[0]}
+
+    def addressed(self, message: dict) -> list[str]:
+        """Returns:
+            What the recipient of a stored message goes by now, [] for one to
+            all.
+        """
+        return [] if message["to"] == "*" else self.called_now([message["to"]], message["created_ts"])
+
     def label(self, key: str, ts: float) -> str:
         return self.at(key, ts) or key.removeprefix(PSEUDO)
 

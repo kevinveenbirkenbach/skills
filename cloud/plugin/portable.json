@@ -1,0 +1,14 @@
+{
+  "plugin": "kvb-portable",
+  "marketplace": "kvb-skills",
+  "owner": "Kevin Veen-Birkenbach",
+  "repository": "https://github.com/kevinveenbirkenbach/skills",
+  "license": "MIT",
+  "description": "Skills for thinking, checking principles, clean code and refactoring that need no host of their own.",
+  "skills": ["kvb-think-*", "kvb-check-principles", "kvb-code-clean", "kvb-code-refactor"],
+  "third_party": ["caveman", "ponytail"],
+  "people": ["Kevin", "Veen"],
+  "allow": {
+    "kvb-think-choice/SKILL.md": ["operator.py"]
+  }
+}

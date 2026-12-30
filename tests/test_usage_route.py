@@ -48,11 +48,11 @@ class TestUsageRoute(HubCase):
         costs = {row["key"]: row["cost"] for row in found["rows"]}
         self.assertIsNone(costs["i8-test"])
         self.assertAlmostEqual(costs[""], 0.041)
-        self.assertAlmostEqual(costs["kvb-help"], 0.007275)
+        self.assertAlmostEqual(costs["kvb-help"], 0.006675)
         self.assertIsNone(found["total"]["cost"])
         self.assertEqual(found["rows"][2]["hit_rate"], round(3000 / 4500, 4))
         self.assertFalse(found["split"])
-        self.assertEqual(found["prices"]["date"], "2026-10-06")
+        self.assertEqual(found["prices"]["date"], "2026-12-10")
         self.assertEqual(found["context"], [{"day": self.day, "agent": "Skills", "turns": 4, "median": 30000, "p90": 99000, "compactions": 2}])
 
     def test_a_filter_narrows_the_rows_and_group_tool_splits_a_message_of_several_tools(self):

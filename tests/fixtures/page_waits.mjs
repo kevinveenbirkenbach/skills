@@ -100,6 +100,19 @@ const cases = {
     clearInterval(hub);
     return [calm, reads < 8];
   },
+  async restBesideAMotionThatBeginsAgain() {
+    const fade = () => {
+      const motion = {playState: "running", playbackRate: 1, currentTime: 0, transitionProperty: "opacity", effect: {target: null, getComputedTiming: () => ({endTime: 60})}};
+      motion.finished = new Promise((resolve) => setTimeout(() => {
+        motions.splice(motions.indexOf(motion), 1);
+        fade();
+        resolve();
+      }, 60));
+      motions.push(motion);
+    };
+    fade();
+    return restWithin(5000);
+  },
   async restInVain() {
     window.fetch("/api/state", {method: "POST"});
     return restWithin(100);

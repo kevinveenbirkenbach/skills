@@ -1,5 +1,7 @@
 ---
 name: kvb-org-priority
+metadata:
+  cloud: false
 description: >
   Let the operator reorder the agents' tasks and grants. Trigger on
   "prioritaet", "reihenfolge der agents".

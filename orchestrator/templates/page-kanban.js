@@ -615,7 +615,7 @@
   /**
    * @param {Object[]} shown the rows the Tasks filter lets through.
    * @returns {HTMLElement} the board (480) in the whole room of the page: BoardRules.layout() of every task of every
-   * worker as boardGrid(), above it the staged moves, below it the pager of the lanes while they take several pages.
+   * worker as boardGrid(), above it the staged moves and boardStarts(), below it the pager of lanes that take several pages.
    */
   function kanbanBoard(shown) {
     const known = new Set(state.tasks.filter((row) => row.movable).map((row) => row.task));
@@ -635,5 +635,5 @@
     kanban.bar = bar;
     const {frame, pager} = boardGrid(flow, cards.tasks, pick.lanes);
     const away = ui.screen === "tasks" ? null : boardViewBar(pick);
-    return h("div", {class: "kanban-box"}, listed, away, frame, pager ? h("div", {class: "kanban-pager"}, pager) : null);
+    return h("div", {class: "kanban-box"}, listed, boardStarts(), away, frame, pager ? h("div", {class: "kanban-pager"}, pager) : null);
   }

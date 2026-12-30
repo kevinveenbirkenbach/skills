@@ -14,7 +14,13 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from hub_support import LOGIN_SHELL_STUB, REPO_ROOT, bare_proof, runner
+from hub_support import (
+    LOGIN_SHELL_STUB,
+    REPO_ROOT,
+    bare_proof,
+    own_scratch,
+    runner,
+)
 from stubs import STUBS, stub
 from test_hub_runner_restart import FakeHub
 
@@ -223,6 +229,7 @@ class TestGate(DrainCase):
 class TestServe(DrainCase):
     def setUp(self):
         super().setUp()
+        own_scratch(self)
         self.shell = stub(LOGIN_SHELL_STUB, self.base / "login-shell")
         self.enterContext(mock.patch.dict(os.environ, {"SHELL": str(self.shell)}))
         self.enterContext(mock.patch.object(runner, "refusal", return_value=None))

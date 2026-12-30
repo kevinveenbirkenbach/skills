@@ -11,7 +11,7 @@ from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
 MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "boardviews.js", "humanagents.js", "page-humans.js", "page-boardcard.js", "page-tasks-views.js")
-BOARD = {"columns": ["queued", "running", "done"], "lanes": "priority"}
+BOARD = {"lanes": "priority"}
 PROBE = r"""
 const vm = require("vm");
 const fs = require("fs");
@@ -121,10 +121,10 @@ class TestBoardViewsPage(unittest.TestCase):
     def setUpClass(cls):
         cls.data = probed(BOARD, {})
 
-    def test_the_lanes_picker_saves_to_the_hub_settings_and_leaves_the_kept_columns_alone(self):
-        self.assertEqual(self.data["pick"], {"columns": ["queued", "running", "done"], "lanes": "priority"})
+    def test_the_lanes_picker_saves_the_lanes_alone_to_the_hub_settings(self):
+        self.assertEqual(self.data["pick"], {"lanes": "priority"})
         self.assertEqual(self.data["shortcuts"], ["kanban-lanes"])
-        self.assertEqual(self.data["saved"], [{"columns": ["queued", "running", "done"], "lanes": "repo"}])
+        self.assertEqual(self.data["saved"], [{"lanes": "repo"}])
 
     def test_a_github_card_starts_folded_names_its_worker_links_to_github_edits_in_the_popup_and_never_glows(self):
         self.assertEqual(self.data["card"], ["o/r#1", "draft", "true", False])
@@ -147,7 +147,7 @@ class TestBoardViewsPage(unittest.TestCase):
         cases = {
             "flip": ("githubSort.descending = !githubSort.descending;", "githubSort.descending = false;", lambda data: data["flipped"] == ["o/r#9", "o/r#2", "o/r#1"]),
             "only": ("    kanban.only = column;", "    kanban.only = \"\";", lambda data: data["after"]["only"] == "review"),
-            "lanes": ("saveBoard({columns: pick.columns, lanes: event.target.value}", "saveBoard({columns: pick.columns, lanes: pick.lanes}", lambda data: data["saved"][-1]["lanes"] == "repo"),
+            "lanes": ("saveBoard({lanes: event.target.value}", "saveBoard({lanes: pick.lanes}", lambda data: data["saved"][-1]["lanes"] == "repo"),
         }
         for name, (old, new, holds) in cases.items():
             with self.subTest(name=name):

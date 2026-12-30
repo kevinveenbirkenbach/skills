@@ -154,14 +154,15 @@ export function pageWaits() {
   const owed = () => [
     ...open,
     ...(document.readyState === "complete" ? [] : [{label: () => "the page itself", done: heard(window, ["load"])}]),
-    ...document.getAnimations().filter((motion) => motion.playState === "running" && leftOf(motion) <= SHORT_MS).map((motion) => ({label: () => nameOf(motion), done: Promise.race([motion.finished.catch(() => null), sleep(leftOf(motion))])})),
+    ...document.getAnimations().filter((motion) => motion.playState === "running" && leftOf(motion) <= SHORT_MS).map((motion) => ({label: () => nameOf(motion), moves: true, done: Promise.race([motion.finished.catch(() => null), sleep(leftOf(motion))])})),
     ...[...document.scripts].filter((node) => node.src && !loaded.has(node)).map((node) => ({label: () => pathOf(node.src), done: heard(node, ["load", "error"])})),
   ];
 
   /**
    * @param ms the time to wait at most
    * @returns true once the page has nothing open any more and has drawn it: the hub has answered every request, the short
-   * timers have run, the transitions and the scrolling have ended; false after ms. It does not see a module fetched by
+   * timers have run, the transitions and the scrolling have ended; false after ms, and false with a sentence in late when a
+   * motion of one name begins again after ROUNDS rounds. It does not see a module fetched by
    * import(), a frame that loads and a motion the page draws by hand in requestAnimationFrame (the dial's hand, the 3D
    * camera): name what they bring with need()
    */
@@ -169,7 +170,9 @@ export function pageWaits() {
     const end = clock() + ms;
     const seen = [];
     let frames = SCROLL_FRAMES;
-    const waitedFor = () => owed().map((entry) => ({...entry, name: entry.label()})).filter((entry) => seen.filter((name) => name === entry.name).length < ROUNDS);
+    const spent = (entry) => seen.filter((name) => name === entry.name).length >= ROUNDS;
+    const named = () => owed().map((entry) => ({...entry, name: entry.label()}));
+    const waitedFor = () => named().filter((entry) => !spent(entry));
     for (let still = 0; still < QUIET_FRAMES;) {
       const work = waitedFor();
       const names = new Set(work.map((entry) => entry.name));
@@ -187,7 +190,11 @@ export function pageWaits() {
       frames -= 1;
       still = scrolled >= from && frames > 0 ? 0 : still + 1;
     }
-    return true;
+    const moving = new Set(named().filter((entry) => entry.moves && spent(entry)).map((entry) => entry.name));
+    if (moving.size) {
+      late.push(`the page still moved after ${ROUNDS} rounds: ${[...moving].join(", ")}`);
+    }
+    return !moving.size;
   };
 
   const rest = () => restWithin(OWED_MS);

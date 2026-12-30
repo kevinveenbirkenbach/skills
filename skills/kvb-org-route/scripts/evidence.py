@@ -1,5 +1,12 @@
 from __future__ import annotations
 
+import json
+import re
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
 MIN_RUNS = 20
 MIN_OK = 0.8
 DOWNGRADE_OK = 0.9
@@ -132,3 +139,39 @@ def downgrades(matrix: dict, tasks_of: object) -> list[dict]:
         if evidence and evidence["runs"] >= MIN_RUNS and evidence["ok"] >= DOWNGRADE_OK:
             found.append({"class": name, "tier": cell["tier"], "to": cheaper, "runs": evidence["runs"], "ok": round(evidence["ok"], 3)})
     return found
+
+
+def raised_keys(state: Path) -> set[str]:
+    """Args:
+        state: the file of the hub that keeps what was raised already.
+
+    Returns:
+        The keys it records, none without the file.
+
+    Raises:
+        LookupError: the file exists but does not parse.
+    """
+    try:
+        return set(json.loads(state.read_text(encoding="utf-8"))) if state.exists() else set()
+    except (ValueError, TypeError) as error:
+        raise LookupError(f"{state}: {error}") from error
+
+
+def keep_raised(state: Path, keys: set[str]) -> None:
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(json.dumps(sorted(keys)), encoding="utf-8")
+
+
+def downgraded_text(text: str, name: str, old: str, new: str) -> str:
+    """Returns:
+        text with the tier of class name moved from old to new, the rest
+        byte for byte.
+
+    Raises:
+        LookupError: the class or its tier is not found.
+    """
+    start = text.find(json.dumps(name) + ": {")
+    found = re.compile(r'"tier":\s*"' + re.escape(old) + '"').search(text, start) if start >= 0 else None
+    if found is None:
+        raise LookupError(f"class {name!r} with tier {old!r} not found in the matrix")
+    return text[:found.start()] + f'"tier": "{new}"' + text[found.end():]

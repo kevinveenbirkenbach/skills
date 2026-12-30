@@ -128,9 +128,12 @@ flowchart TD
 
 ### Limits
 
-- [x] A start is refused while the 5-hour window is at or above the
-      threshold, naming the reset time, and with "no data" while the hub
-      holds no captured rate limits.
+- [x] A start is refused with "no data" while the hub holds no captured rate
+      limits.
+      Evidence: limits.py usage_refusal; tests/test_route_cloud_gates.py.
+- [ ] A start is refused while the 5-hour window is at or above the
+      threshold, naming the reset time. Open again: the check stands and is
+      tested, but nothing writes the captured limits yet.
       Evidence: limits.py:45 usage_refusal reads the hub's rate-limits.json (the
       captured status line rate_limits); tests/test_route_cloud_gates.py:76, 86.
       The two files have no writer yet; the writers are open as a separate requirement (operator pick 74f215ab).

@@ -97,8 +97,9 @@ flowchart TD
 - [ ] The same holds for a change made outside the list.
 - [ ] Two starts of the hub during the change bring neither a second message
       nor a second card.
-- [ ] No page, log or message shows the id or the mail address of an
-      account.
+- [ ] The guided list, its logs and its messages show neither the id nor the
+      mail address of an account; the chip and the Accounts table of
+      [110](110-account-usage-by-pace.md) keep the address they show.
 
 ### Tests
 

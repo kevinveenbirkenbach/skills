@@ -16,7 +16,8 @@ const CloudBoard = (() => {
   const RUNS = [NEEDS, "needs an answer", "broken", SILENT, LIMIT, "working", "answered"];
   const UNDER_WAY = ["queued", "sent"];
   const CHECKS = {success: "checks green", failure: "checks red", error: "checks red", pending: "checks running", expected: "checks running", none: "no checks"};
-  const STEPS = {one: "one agent at a time", five: "at most five agents at once", all: "at most 25 agents at once"};
+  const MOST = 25;
+  const STEPS = {one: "one agent at a time", five: "at most five agents at once", all: `at most ${MOST} agents at once`};
   const KINDS = {say: "message", answer: "answer", handover: "request to hand over", stop: "stop", go: "go on"};
   const GAPS = [["open", "main is open in"], ["weaker", "the rule for main is too weak in"], ["unknown", "nobody could read the rule for main in"]];
   const PACKAGES = {
@@ -211,7 +212,7 @@ const CloudBoard = (() => {
    */
   const pullWords = (pull) => [`#${pull.number}${pull.draft ? " draft" : ""}`, CHECKS[pull.checks]].filter(Boolean).join(", ");
 
-  return {ICONS, KINDS, LIMIT, LOUD, OPERATOR, PACKAGES, STEPS, UNDER_WAY, age, count, epochOf, groups, isBare, life, markOf, ownerOf, postboxTold, pullWords, rulesTold, runs, share, silence, slots, stateOf, summary, talk};
+  return {ICONS, KINDS, LIMIT, LOUD, MOST, OPERATOR, PACKAGES, STEPS, UNDER_WAY, age, count, epochOf, groups, isBare, life, markOf, ownerOf, postboxTold, pullWords, rulesTold, runs, share, silence, slots, stateOf, summary, talk};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = CloudBoard;

@@ -70,8 +70,9 @@ flowchart TD
 
 ### Menus and tooltips
 
-- [x] The Limits menu hides and shows each level's lines; "Matrix…" and a
-      right click open the matrix.
+- [ ] ~~The Limits menu hides and shows each level's lines; "Matrix…" and a
+      right click open the matrix.~~ superseded by 313 decision 4 (the menu
+      goes, the leaf Limits shows lines, profiles and matrix)
 - [x] Each level name and line has a tooltip with its meaning and effect.
 - [x] The View menu toggles legend, queue markers, wait bands and limit
       lines, and the choice survives a reload.

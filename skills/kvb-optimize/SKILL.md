@@ -4,7 +4,6 @@ metadata:
   cloud: true
 description: >
   Run every optimization skill in one pass with one round of questions.
-  kvb-dream runs it.
 ---
 
 Collector for the optimization skills, so one pass needs one evidence

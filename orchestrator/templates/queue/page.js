@@ -1,6 +1,6 @@
   const QUEUE_REFRESH = 20000;
   const QUEUE_SUB_KEYS = {now: (attrs) => keyAttrs("queue-now", attrs), settings: (attrs) => keyAttrs("queue-settings", attrs)};
-  const queueTab = {data: null, priority: null, busy: false, staged: {}, dom: null, home: null, tune: null, at: 0, sub: QueueTab.sub(stored(QueueTab.KEY, null)), mode: QueueClock.mode(stored(QueueClock.KEY, null)), dial: null,
+  const queueTab = {data: null, priority: null, busy: false, staged: {}, dom: null, home: null, clockDial: null, clockTile: null, tune: null, at: 0, sub: QueueTab.sub(stored(QueueTab.KEY, null)), mode: QueueClock.mode(stored(QueueClock.KEY, null)), dial: null,
     selected: new Set(), cards: {}, pinned: {}, duration: QueueTab.DEFAULT_DURATION, open: null, page: null, asked: {}, askTimer: 0, dragged: null, draft: {agent: "", kind: "", subkind: "", mode: "flexible"}};
   const queueRow = {carousel: QueueTab.carousel(stored(QueueTab.CAROUSEL_KEY, null)), left: 0, hover: false, focus: false, timer: 0, motion: {page: null, home: null}};
 
@@ -132,7 +132,7 @@
 
   function repaintQueue() {
     drawQueueJobs();
-    if (queueTab.home && queueTab.home.isConnected) {
+    if ([queueTab.home, queueTab.clockTile].some((one) => one && one.isConnected)) {
       drawHome();
     }
     if (queueTab.tune && queueTab.tune.box.isConnected) {

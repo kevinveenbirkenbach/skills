@@ -12,6 +12,7 @@ from test_hub_match import MatchCase, git, merge_repo, move_head
 ORDER = ["fix", "break", "tokens", "velocity", "security", "legal", "architecture", "score"]
 FULL = "🎯 Fix: 95 % · 💥 Break: 3 % · 💸 Tokens: 100 % · ⏱️ Velocity: 100 % · 🛡️ Security: 99 · ⚖️ Legal: 98 · 🏛️ Architecture: 97 · 🏆 Score: 96"
 OLD = "🎯 Fix: 95 % · 💥 Break: 3 % · 💸 Tokens: 100 % · ⏱️ Velocity: 100 % · 🛡️ Security: 99 · 🏆 Score: 96"
+RELEASED = REPO_ROOT / "tests" / "fixtures" / "quality-1.9.0-message-block.txt"
 BUSY = ("operator/one", "operator/two", "operator/three")
 
 
@@ -91,6 +92,13 @@ class TestChips(unittest.TestCase):
     def test_legal_and_architecture_sit_between_security_and_score(self):
         self.assertEqual([chip["id"] for chip in scores.metric_chips(FULL, self.labels(), True)], ORDER)
         self.assertEqual([(chip["emoji"], chip["value"]) for chip in scores.metric_chips(FULL, self.labels(), True)][5:7], [("⚖️", "98"), ("🏛️", "97")])
+
+    def test_the_block_of_the_released_quality_shows_its_eight_metrics_and_no_chip_for_one_without_a_value(self):
+        chips = scores.metric_chips(RELEASED.read_text(encoding="utf-8"), self.labels(), True)
+        self.assertEqual([(chip["id"], chip["value"]) for chip in chips], list(zip(ORDER, ("95 %", "3 %", "100 %", "100 %", "100 %", "100 %", "97 %", "89"), strict=True)))
+
+    def test_a_text_without_a_block_shows_no_chip(self):
+        self.assertEqual(scores.metric_chips("Fix 2 tests, break nothing, score later", self.labels(), False), [])
 
     def test_a_score_without_them_shows_no_empty_legal_or_architecture_chip(self):
         self.assertEqual([chip["id"] for chip in scores.metric_chips(OLD, self.labels(), True)], [key for key in ORDER if key not in ("legal", "architecture")])

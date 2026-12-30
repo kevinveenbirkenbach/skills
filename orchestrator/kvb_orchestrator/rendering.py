@@ -169,6 +169,16 @@ def highlighted(text: str, language: str) -> list[list[list[str]]]:
     return lines
 
 
+def marked(kind: str, text: str) -> list[dict]:
+    """Returns:
+        The runs of a strong or em text: one of kind, or, with a link in it,
+        the link and what stands around it.
+    """
+    if "](" not in text:
+        return [{"t": kind, "v": text}]
+    return [{**run, "t": kind} if run["t"] == "text" else run for run in inline(text)]
+
+
 def inline(text: str) -> list[dict]:
     """Returns:
         The inline runs of a Markdown text: text, code, strong, em and link,
@@ -182,9 +192,9 @@ def inline(text: str) -> list[dict]:
         if code is not None:
             found.append({"t": "code", "v": code})
         elif strong is not None or bold is not None:
-            found.append({"t": "strong", "v": strong if strong is not None else bold})
+            found += marked("strong", strong if strong is not None else bold)
         elif em is not None or under is not None:
-            found.append({"t": "em", "v": em if em is not None else under})
+            found += marked("em", em if em is not None else under)
         elif SAFE_LINK.fullmatch(href):
             found.append({"t": "link", "v": label, "href": href})
         else:

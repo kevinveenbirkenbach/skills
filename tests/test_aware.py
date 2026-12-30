@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import contextlib
 import importlib
+import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -222,6 +225,25 @@ class TestSidetree(AwareCase):
         self.assertEqual(len(paths), 1, paths)
         self.assertTrue(paths[0].endswith("/clone:meta/lifecycle.yml"), paths)
 
+    def test_a_clone_whose_own_settings_name_a_program_is_left_out_and_named(self):
+        clone = Path(self.tmp.name) / "clone"
+        git(self.repo.parent, "clone", "-q", str(self.repo), str(clone))
+        self.stage({"meta/lifecycle.yml": LIFECYCLE}, clone)
+        self.scored(repo=clone)
+        self.stage({"meta/lifecycles.yml": LIFECYCLE})
+        self.assertTrue(self.store.quiet(clone))
+        for key in ("filter.tidy.clean", "hook.tidy.command", "remote.origin.uploadpack", "extensions.partialClone"):
+            with self.subTest(key=key), contextlib.redirect_stderr(io.StringIO()) as told:
+                git(clone, "config", key, "cat")
+                self.assertEqual(self.kinds(self.scored(), "sidetree"), [])
+                self.assertFalse(self.store.quiet(clone))
+                git(clone, "config", "--unset", key)
+            self.assertIn(str(clone), told.getvalue())
+        self.assertEqual(len(self.kinds(self.scored(), "sidetree")), 1)
+        (clone / ".git" / "config").write_text("[broken", encoding="utf-8")
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertFalse(self.store.quiet(clone))
+
 
 class TestPullRequests(GhCase):
     def test_an_open_pr_holding_the_added_path_counts_as_a_match_named_by_its_number(self):
@@ -270,6 +292,35 @@ class TestPullRequests(GhCase):
         self.stage({"tools/deploy.sh": "echo deploy\n"})
         found = self.scored()
         self.assertEqual((self.gh_calls(), self.kinds(found, "pr-path")), ([], []))
+
+    def test_a_failed_gh_call_ends_the_search_names_the_call_and_is_not_kept(self):
+        commit(self.repo, {"src/app.py": APP}, "app")
+        self.stage({"src/app.py": APP + RETRY})
+        argv = [sys.executable, str(SCRIPTS / "aware.py"), "score", "--repo", str(self.repo)]
+        env = {**os.environ, "CLAUDE_CODE_REMOTE": ""}
+        for verb, call in (("list", "gh pr list --repo"), ("diff", "gh pr diff 9")):
+            with self.subTest(verb=verb):
+                refusal = self.bin / f"refused-{verb}"
+                refusal.write_text("HTTP 429: rate limit", encoding="utf-8")
+                done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False, env=env)
+                refusal.unlink()
+                self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+                self.assertIn(f"`{call}` failed with exit 1: HTTP 429: rate limit", done.stderr)
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False, env=env)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual([call[1] for call in self.gh_calls()], ["list", "list", "diff", "diff"])
+
+    def test_without_gh_the_search_ends_and_offline_says_what_it_leaves_out(self):
+        self.stage({"tools/deploy.sh": "echo deploy\n"})
+        git_only = Path(self.tmp.name) / "git-only"
+        git_only.mkdir()
+        (git_only / "git").symlink_to(shutil.which("git"))
+        argv = [sys.executable, str(SCRIPTS / "aware.py"), "score", "--repo", str(self.repo)]
+        env = {**os.environ, "CLAUDE_CODE_REMOTE": "", "PATH": str(git_only)}
+        asked, offline = (subprocess.run([*argv, *flags], capture_output=True, text=True, timeout=120, check=False, env=env) for flags in ((), ("--offline",)))
+        self.assertEqual((asked.returncode, asked.stdout), (2, ""), asked.stderr)
+        self.assertIn("`gh pr list --repo` did not start", asked.stderr)
+        self.assertEqual((offline.returncode, offline.stderr), (0, "aware: --offline: open pull requests are not compared; run it again without --offline to include them\n"))
 
 
 class TestScoreFormula(AwareCase):

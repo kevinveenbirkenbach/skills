@@ -22,13 +22,15 @@ from hub_support import HUB
 from stubs import stub
 from test_cloud_round import DOOR, TOKEN
 
-sys.path.insert(0, str(HUB / "client"))
+sys.path[:0] = [str(HUB / "client"), str(WAITING.parent)]
+import cloud_round
 import cloudpart_calls
 import cloudpart_packages
 import cloudpart_store
 import cloudpart_waiting
 import cloudparts
 import github
+import startterminal
 
 DAY = 86400
 PATCH = "diff --git a/src/login.py b/src/login.py\n--- a/src/login.py\n+++ b/src/login.py\n"
@@ -347,6 +349,9 @@ class TestFilling(TimerCase):
         self.assertIn("nobody could read the packages", self.ledger()["reason"])
         self.assertIn("curl exit 7", self.held("cloud-store.json")["error"])
         self.assertEqual(self.starts(), [])
+
+    def test_a_list_gets_the_longest_time_a_start_and_the_lock_of_its_trust_entry_take_to_end(self):
+        self.assertGreater(cloudpart_waiting.ENDING, 2 * startterminal.END_SECONDS + cloud_round.LOCK_SECONDS)
 
     def test_a_list_that_ignores_the_end_it_is_asked_for_is_killed_and_what_it_said_is_kept(self):
         with unittest.mock.patch.object(cloudpart_waiting, "SECONDS", 1), unittest.mock.patch.object(cloudpart_waiting, "ENDING", 0.2):

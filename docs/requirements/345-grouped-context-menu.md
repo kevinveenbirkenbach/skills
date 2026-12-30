@@ -15,7 +15,8 @@ As the operator, I want one hub-wide right-click menu in fixed groups with key h
    (less spatial).
 2. **Pad and touch**: L3 on a gamepad (requirement 344) or a long press
    opens the same groups as a radial menu of 6 to 8 segments, picked with
-   the stick.
+   the stick. A long press on a tab with sub-views opens its flyout
+   instead (253).
 3. **Hub-wide refactor**: every existing right-click menu (Match deck and
    show filter of requirement 097, board, agents, funnel menu of 142, field
    history, Harbour objects of 346) moves onto this one component; their

@@ -282,15 +282,15 @@ def clones() -> Iterator[Path]:
 def cloned(root: Path, lane: dict[str, str]) -> Path:
     """Returns:
         The trusted clone of the lane's base, with the files of its top
-        folder only.
+        folder only. One an earlier lane used is taken as it is: a settings
+        folder made there since came from no base.
 
     Raises:
         Failed: git made none, or the base keeps its settings folder as a
             file or a link, which this clone would bring along.
     """
     clone = root / f"{lane['repository']}/{lane['base']}".replace("/", "--")
-    fresh = not clone.is_dir()
-    if fresh:
+    if not clone.is_dir():
         argv = ["git", "clone", "--quiet", "--depth", "1", "--filter=blob:none", "--sparse", "--single-branch", "--branch", lane["base"], f"git@github.com:{lane['repository']}.git", str(clone)]
         try:
             done = subprocess.run(argv, capture_output=True, text=True, check=False, timeout=CLONE_SECONDS)
@@ -298,9 +298,8 @@ def cloned(root: Path, lane: dict[str, str]) -> Path:
             raise Failed(f"{lane['repository']} {lane['base']} was not cloned within {CLONE_SECONDS} s") from None
         if done.returncode:
             raise Failed(f"{lane['repository']} {lane['base']} was not cloned: {startlog.public(' '.join(done.stderr.split()))}")
-    if os.path.lexists(clone / SETTINGS):
-        raise Failed(f"{lane['repository']} {lane['base']} keeps {SETTINGS} as a file or a link, so its clone is not trusted")
-    if fresh:
+        if os.path.lexists(clone / SETTINGS):
+            raise Failed(f"{lane['repository']} {lane['base']} keeps {SETTINGS} as a file or a link, so its clone is not trusted")
         entrust(root, clone)
     return clone
 

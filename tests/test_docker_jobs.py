@@ -44,7 +44,7 @@ class TestAdmission(AdmissionCase):
             "mismatch": self.signed(fixture.command(self.repo, "f" * 40, self.commit, ARGV)),
             "vm-only": self.signed(fixture.command(self.repo, self.tree, self.commit, ["make", "swarm-zombie", "app=web-app-matomo"])),
         }
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
         old = {name: runner.refused(job, fixture.pinned_trust(self.base / name), scripts, forged) for name, job in jobs.items()}
         self.assertEqual(old, dict.fromkeys(jobs))

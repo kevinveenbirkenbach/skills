@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-tend-prs
+metadata:
+  cloud: false
 description: >
   On a tend call: answer every PR review thread, then add the Merge card.
 ---

@@ -1,5 +1,7 @@
 ---
 name: kvb-git-commit-next
+metadata:
+  cloud: false
 description: >
   Search every branch for the staged fix, commit it --no-verify, then
   stage and brief the next bundle.
@@ -10,7 +12,9 @@ description: >
    skill's `aware.py score --subject '<planned subject>'` (🌿 Branch over
    every ref, sibling worktree and open pull request; 📜 History over
    reverts, re-adds and churn) and hunt the staged fix with its
-   `find_fix.py` (by `--grep`, by `-S`, by `--path`). Only the search runs
+   `find_fix.py` (by `--grep`, by `-S`, by `--path`). Exit 2 of the score
+   because a `gh` call failed: run it with `--offline` and say beside the
+   scores that the open pull requests were not searched. Only the search runs
    here: never cherry-pick or merge, never touch the staging index or the
    tree.
 2. 🌿 Branch or 📜 History below 80, or a similar fix on another branch, is

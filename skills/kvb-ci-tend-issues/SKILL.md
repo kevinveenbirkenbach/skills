@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-tend-issues
+metadata:
+  cloud: false
 description: >
   On a tend call: triage a new issue; close or solve it.
 ---

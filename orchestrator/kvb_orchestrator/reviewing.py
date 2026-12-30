@@ -151,6 +151,10 @@ def withdraw_arguments(arguments: dict, names: tuple[str, ...]) -> tuple[str, ob
     return field(arguments, "reason"), arguments.get("token")
 
 
+def withdrawn(reviews: list[dict]) -> list[dict]:
+    return [review for review in reviews if review["status"] == WITHDRAWN]
+
+
 def withdrawn_rows(reviews: list[dict], begin: float, end: float) -> list[dict]:
     """Returns:
         id, by (withdrawn_by: how the withdraw was proven), title, reason

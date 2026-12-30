@@ -11,7 +11,7 @@ from hub_support import HUB, QUEUE_PAGES, signing
 QUEUE_FILES = tuple(HUB / "templates" / name for name in QUEUE_PAGES)
 START_BLOCKS = ("showAsked", "askOverride", "actRefused", "startArrow", "startNow", "queueAct", "queueActionButton", "repaintQueue")
 GREEN = 'const look = action.verb === "override" ? "primary" : "ghost";'
-WIDGET = "if (queueTab.home && queueTab.home.isConnected) {"
+WIDGET = "if ([queueTab.home, queueTab.clockTile].some((one) => one && one.isConnected)) {"
 START_PROBE = r"""
 const vm = require("vm");
 const calls = [];

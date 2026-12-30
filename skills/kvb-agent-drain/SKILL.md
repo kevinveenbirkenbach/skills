@@ -1,5 +1,7 @@
 ---
 name: kvb-agent-drain
+metadata:
+  cloud: false
 description: >
   Drain this agent on kvb-org-drain: finish its task, end its loops, start
   nothing new.

@@ -1,5 +1,7 @@
 ---
 name: kvb-git-pr-merge
+metadata:
+  cloud: false
 description: >
   Gate every PR merge: every check green, threads resolved,
   comments answered. Run before any merge step or row.

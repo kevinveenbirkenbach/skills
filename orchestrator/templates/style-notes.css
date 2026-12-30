@@ -1,0 +1,16 @@
+.note-columns { --note-list-w: 180px; display: grid; grid-template-columns: minmax(var(--note-list-w), 1fr) minmax(0, 3fr); align-items: start; gap: var(--sp-2); }
+.note-columns > * { min-width: 0; }
+.note-list { --note-list-h: 640px; max-height: min(60vh, var(--note-list-h)); margin: 0; padding: 0; overflow: auto; list-style: none; }
+.note-list .btn { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+.note-versions tr.picked { background: color-mix(in srgb, var(--accent) 10%, var(--panel)); }
+.note-ways { white-space: nowrap; }
+.note-changes { --note-changes-h: 480px; max-height: min(50vh, var(--note-changes-h)); margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.note-changes [data-kind="add"] { color: var(--ok); }
+.note-changes [data-kind="del"] { color: var(--bad); }
+.note-changes [data-kind="hunk"] { color: var(--muted); }
+.note-copies th[scope="row"] { overflow-wrap: anywhere; }
+.note-numbers { --note-number-w: 150px; display: grid; grid-template-columns: repeat(auto-fit, minmax(var(--note-number-w), 1fr)); gap: var(--sp-2); }
+@media (max-width: 720px) {
+  .note-columns { grid-template-columns: minmax(0, 1fr); }
+  .note-list { max-height: 30vh; }
+}

@@ -8,8 +8,9 @@ Args:
     --root: a skills directory to classify, repeatable.
     --json: print the rows as JSON instead of tab-separated lines.
     --delete: a path the scan listed as legacy or removed, repeatable; it is
-        deleted when skills-repo once held each of its files under that name,
-        a link without its target. Every other path is kept with the
+        deleted when skills-repo once held each of its files and links under
+        that name and every folder in it can be read and emptied, a link
+        without its target. Every other path is kept whole with the
         reason on stderr, so a skill somebody else installed under a name
         this repository gave up stays.
 
@@ -24,13 +25,20 @@ Exit codes:
 from __future__ import annotations
 
 import argparse
+import errno
+import functools
+import hashlib
 import json
 import os
 import shutil
 import subprocess
 import sys
+from collections.abc import Iterable, Iterator
+from itertools import filterfalse
 from pathlib import Path
 
+CHUNK = 1 << 20
+FORMATS = ("sha1", "sha256")
 SIMILARITY = "40%"
 OLD = ("legacy", "removed")
 GIT = ("git", "--no-pager", "--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false")
@@ -123,34 +131,105 @@ def classify(root: Path, current: set[str], history: dict[str, str | None]) -> l
     return rows
 
 
+def answered(skills_repo: Path, *args: str) -> str:
+    """Raises:
+        OSError, its filename skills_repo, when git fails there.
+    """
+    out = git(skills_repo, *args)
+    if out is None:
+        raise OSError(errno.EIO, f"git {args[0]} failed", str(skills_repo))
+    return out
+
+
+def object_format(skills_repo: Path) -> str:
+    """Raises:
+        OSError, its filename skills_repo, when git does not tell; a git that
+        does not know the question repeats it as its answer.
+    """
+    form = answered(skills_repo, "rev-parse", "--show-object-format").strip()
+    if form not in FORMATS:
+        raise OSError(errno.EIO, "git does not name its object format", str(skills_repo))
+    return form
+
+
 def held(skills_repo: Path, name: str) -> set[str]:
     """Returns:
         The blob of every file skills_repo ever held in the skill name.
+
+    Raises:
+        OSError as answered() does.
     """
-    out = git(skills_repo, "log", "--no-renames", "--raw", "--no-abbrev", "--format=", "--", f":(literal)skills/{name}") or ""
+    out = answered(skills_repo, "log", "--no-renames", "--raw", "--no-abbrev", "--format=", "--", f":(literal)skills/{name}")
     return {blob for line in out.splitlines() for blob in line.split()[2:4]}
 
 
-def files_of(skill: Path) -> list[Path]:
-    """Returns:
-        The files that go with skill, without Python's cache; of a link only
-        SKILL.md, as its target stays.
+def raised(error: OSError) -> None:
+    raise error
+
+
+def cached(path: Path) -> bool:
+    return path.parent.name == "__pycache__" and path.suffix == ".pyc" and path.is_file() and not path.is_symlink()
+
+
+def entries_of(skill: Path) -> Iterator[Path]:
+    """Yields:
+        What goes with skill: every file and link, and every folder without
+        an entry, but no cache file of Python; of a link only SKILL.md, as
+        its target stays.
+
+    Raises:
+        OSError, its filename the folder nobody may list or empty.
     """
     if skill.is_symlink():
-        return [skill / "SKILL.md"]
-    return sorted(path for path in skill.rglob("*") if path.is_file() and "__pycache__" not in path.parts)
+        yield skill / "SKILL.md"
+        return
+    for name, folders, files in os.walk(skill, onerror=raised):
+        folder = Path(name)
+        if not os.access(folder, os.R_OK | os.W_OK | os.X_OK):
+            raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), name)
+        if not folders and not files and folder.name != "__pycache__":
+            yield folder
+        yield from filter(Path.is_symlink, map(folder.joinpath, folders))
+        yield from filterfalse(cached, map(folder.joinpath, files))
+
+
+def blob_of(size: int, chunks: Iterable[bytes], form: str) -> str:
+    """Args:
+        size: the bytes of chunks together.
+        form: the object format of the repository, sha1 or sha256.
+    """
+    digest = hashlib.new(form, f"blob {size}\0".encode(), usedforsecurity=False)
+    for chunk in chunks:
+        digest.update(chunk)
+    return digest.hexdigest()
+
+
+def blobs_of(entry: Path, form: str) -> Iterator[str]:
+    """Yields:
+        The blobs git would hold entry as: a link by its text and by the file
+        it leads to; none for a folder and what git never holds.
+    """
+    if entry.is_symlink():
+        text = os.fsencode(entry.readlink())
+        yield blob_of(len(text), [text], form)
+    if entry.is_file():
+        with entry.open("rb") as opened:
+            yield blob_of(os.fstat(opened.fileno()).st_size, iter(functools.partial(opened.read, CHUNK), b""), form)
 
 
 def strangers(skills_repo: Path, skill: Path) -> list[str]:
     """Returns:
-        The files of skill that skills_repo never held, byte for byte, under
-        the skill's name.
+        The entries of skill that skills_repo never held, byte for byte,
+        under the skill's name, a folder with a / behind it.
+
+    Raises:
+        OSError, its filename the entry nobody may read, or skills_repo when
+        git fails there.
     """
-    files = files_of(skill)
-    names = [path.relative_to(skill).as_posix() for path in files]
     known = held(skills_repo, skill.name)
-    mine = git(skills_repo, "hash-object", "--no-filters", "--", *(str(path.resolve()) for path in files))
-    return names if mine is None else [name for name, blob in zip(names, mine.split(), strict=True) if blob not in known]
+    form = object_format(skills_repo)
+    strange = [entry for entry in entries_of(skill) if known.isdisjoint(blobs_of(entry, form))]
+    return sorted(f"{entry.relative_to(skill).as_posix()}{'/' if entry.is_dir() and not entry.is_symlink() else ''}" for entry in strange)
 
 
 def refusal(skills_repo: Path, path: str, verdicts: dict[str, str]) -> str | None:
@@ -164,7 +243,13 @@ def refusal(skills_repo: Path, path: str, verdicts: dict[str, str]) -> str | Non
     verdict = verdicts.get(path)
     if verdict not in OLD:
         return f"the scan lists it as {verdict}" if verdict else "the scan of these roots does not list it"
-    strange = strangers(skills_repo, Path(path))
+    skill = Path(path)
+    try:
+        strange = strangers(skills_repo, skill)
+    except OSError as error:
+        return f"{os.path.relpath(error.filename or path, path)} cannot be read or emptied: {error.strerror}"
+    if not skill.is_symlink() and not os.access(skill.parent, os.W_OK | os.X_OK):
+        return f"nothing in {skill.parent} may be deleted"
     if "SKILL.md" in strange:
         return f"its SKILL.md is none that {skills_repo} ever held under this name"
     return f"it holds files that {skills_repo} never held under this name: {', '.join(strange)}" if strange else None

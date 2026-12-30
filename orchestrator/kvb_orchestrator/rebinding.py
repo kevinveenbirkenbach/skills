@@ -179,7 +179,7 @@ class Rebinding:
             return ""
         name, now = alike(row["agent"]), time.time()
         cards = [f"review {review['id']} ({review['title']})" for review in self.reviews.pending() if alike(review.get("agent", "")) == name]
-        cards += [f"decision {decision['id']} ({decision['question']}){OWN if asked_by(decision, row['agent']) else ''}" for decision in self.decisions.pending() if alike(decision["agent"]) == name and decision_status(decision, now) == "pending"]
+        cards += [f"decision {decision['id']} ({decision['question']}){OWN if asked_by(decision, row['agent']) else ''}" for decision in self.decisions.waiting(now) if alike(decision["agent"]) == name and decision_status(decision, now) == "pending"]
         listed = ", ".join(" ".join(card.split()) for card in cards)
         return REBOUND.format(row["replaces"], row["agent"], listed if cards else "none")
 

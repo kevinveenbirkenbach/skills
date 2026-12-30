@@ -204,7 +204,7 @@ class TestRunnerLaunch(StartCase):
 
     def cycle(self, host: object) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.state / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         rows = runner.Rows(1)
         runner.cycle(runner.hub_api.base_url(self.port), self.trust, scripts, host, forged, rows)
         rows.join()

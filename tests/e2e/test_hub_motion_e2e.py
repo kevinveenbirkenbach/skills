@@ -16,6 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import test_board_running_e2e as running
 import test_match_release_card_e2e as deck
+from _probe_files import source
 from hub_case import HubCase
 from kvb_orchestrator import batches
 
@@ -87,11 +88,7 @@ MOTION = """(async () => {@HELPERS@@CARD@@STEPS@@WATCH@
     spread: (Math.max(...first.map((rect) => rect.right)) - Math.min(...first.map((rect) => rect.left))) / innerWidth,
   };
   const gaps = () => bits().map((rect) => Math.round(rect.bottom - innerHeight));
-  await until(() => gaps().every((gap) => Math.abs(gap) <= 2), CONFETTI_MAX);
-  confetti.landed = gaps();
-  confetti.resting = Number(getComputedStyle(layer).opacity);
-  await until(() => !rain(), CONFETTI_MAX);
-  confetti.gone = rain() ? null : Math.round(performance.now() - appeared);
+  Object.assign(confetti, await (@CONFETTI_END@)({began: appeared, max: CONFETTI_MAX}, {until, gaps, resting: () => Number(getComputedStyle(layer).opacity), rain}));
   confetti.left = all(".confetti-rain, .confetti-rain i").length;
   const risk = document.querySelector('#main .match-decision[data-card="@RED@"] .match-accept-risk');
   if (risk) {
@@ -198,14 +195,14 @@ BEAT = """(async () => {@HELPERS@
 
 def probe(template: str, **names: str) -> str:
     """Args:
-        template: a probe with @WATCH@, @WORKING@, @STILL@, CONFETTI_MAX and
+        template: a probe with @WATCH@, @WORKING@, @STILL@, @CONFETTI_END@, CONFETTI_MAX and
             the placeholders deck.probe() fills.
         names: further @NAME@ placeholders and their values.
 
     Returns:
         The probe with every placeholder filled.
     """
-    filled = template.replace("@WATCH@", WATCH).replace("@WORKING@", json.dumps(WORKING)).replace("@STILL@", json.dumps(STILL)).replace("CONFETTI_MAX", str(CONFETTI_MAX_MS))
+    filled = template.replace("@WATCH@", WATCH).replace("@WORKING@", json.dumps(WORKING)).replace("@STILL@", json.dumps(STILL)).replace("@CONFETTI_END@", source("confetti_end")).replace("CONFETTI_MAX", str(CONFETTI_MAX_MS))
     return deck.probe(filled, **names)
 
 
@@ -234,6 +231,7 @@ class TestHubMotion(deck.ReleaseDeck):
         self.assertGreaterEqual(confetti["below"], -1, confetti)
         self.assertGreaterEqual(confetti["layerTop"], -1, confetti)
         self.assertGreaterEqual(confetti["spread"], 0.9, confetti)
+        self.assertIsNone(confetti["over"], f"the {confetti['over']} of the confetti ran past the {CONFETTI_MAX_MS} ms it shares: {confetti}")
         self.assertTrue(all(abs(gap) <= 2 for gap in confetti["landed"]), confetti)
         self.assertEqual(confetti["resting"], 1, confetti)
         self.assertIsNotNone(confetti["gone"], confetti)

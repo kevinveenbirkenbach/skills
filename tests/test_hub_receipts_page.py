@@ -89,13 +89,13 @@ def readers(count: int) -> list[dict]:
 
 PING, LATER = "abcdef0123456789", "0123456789abcdef"
 SENT = [
-    {"id": PING, "to": "Two", "text": "ping", "created_ts": 1000, "class": "call", "voice": "", "readers": [{"session": "s2", "name": "Two", "read": 1000.6, "approximate": False}], "acks": ["s2"]},
-    {"id": LATER, "to": "Two", "text": "unread", "created_ts": 1010, "class": "post", "voice": "", "readers": [], "acks": []},
+    {"id": PING, "to": "Two", "to_now": ["Two"], "text": "ping", "created_ts": 1000, "class": "call", "voice": "", "readers": [{"session": "s2", "name": "Two", "read": 1000.6, "approximate": False}], "acks": ["s2"]},
+    {"id": LATER, "to": "Two", "to_now": ["Two"], "text": "unread", "created_ts": 1010, "class": "post", "voice": "", "readers": [], "acks": []},
 ]
 RELAYS = [
-    {"ts": 1000.1, "from": "Operator", "to": ["Two"], "class": "call", "text": f"[kvb-orchestrator msg {PING}] ping", "source": "Operator", "targets": ["s2"], "readers": [{"session": "s3", "name": "Three", "read": None}], "acks": []},
-    {"ts": 1005, "from": "Mallory", "to": ["Two"], "class": "post", "text": f"[kvb-orchestrator msg {LATER}] forged", "source": "s9", "targets": ["s2"], "readers": [{"session": "s2", "name": "Two", "read": 1006}], "acks": ["s2"]},
-    {"ts": 1010.1, "from": "Operator", "to": ["Two"], "class": "post", "text": f"[kvb-orchestrator msg {LATER}] unread", "source": "Operator", "targets": ["s2"], "readers": [], "acks": []},
+    {"ts": 1000.1, "from": "Operator", "from_now": "Operator", "to": ["Two"], "to_now": ["Two"], "class": "call", "text": f"[kvb-orchestrator msg {PING}] ping", "source": "Operator", "targets": ["s2"], "readers": [{"session": "s3", "name": "Three", "read": None}], "acks": []},
+    {"ts": 1005, "from": "Mallory", "from_now": "Mallory", "to": ["Two"], "to_now": ["Two"], "class": "post", "text": f"[kvb-orchestrator msg {LATER}] forged", "source": "s9", "targets": ["s2"], "readers": [{"session": "s2", "name": "Two", "read": 1006}], "acks": ["s2"]},
+    {"ts": 1010.1, "from": "Operator", "from_now": "Operator", "to": ["Two"], "to_now": ["Two"], "class": "post", "text": f"[kvb-orchestrator msg {LATER}] unread", "source": "Operator", "targets": ["s2"], "readers": [], "acks": []},
 ]
 
 
@@ -103,15 +103,15 @@ class TestReceiptsPage(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         two = [{"session": "s2", "name": "Two", "read": 1004}, {"session": "s3", "name": "Three", "read": None}]
-        call = {"id": "radio:1002:0", "ts": 1002, "kind": "radio", "part": "call", "agent": "Skills", "now": "Skills", "session": "s1", "sub": "", "title": "Skills → Main, Two", "text": "gate red", "waiting": False, "ref": {"to": ["Main", "Two"], "class": "call", "targets": [], "readers": two, "acks": ["s2"]}}
-        crowd = {**call, "id": "radio:1003:1", "part": "broadcast", "title": "Skills → all", "ref": {"to": [], "class": "broadcast", "targets": [], "readers": readers(10), "acks": ["r9"]}}
+        call = {"id": "radio:1002:0", "ts": 1002, "kind": "radio", "part": "call", "agent": "Skills", "now": "Skills", "session": "s1", "sub": "", "title": "Skills → Main, Two", "text": "gate red", "waiting": False, "ref": {"to": ["Main", "Two"], "to_now": ["Main", "Two"], "class": "call", "targets": [], "readers": two, "acks": ["s2"]}}
+        crowd = {**call, "id": "radio:1003:1", "part": "broadcast", "title": "Skills → all", "ref": {"to": [], "to_now": [], "class": "broadcast", "targets": [], "readers": readers(10), "acks": ["r9"]}}
         unnamed = {**call, "id": "radio:1004:2", "agent": "", "title": "? → Main", "ref": {**call["ref"], "readers": []}}
         review = {**call, "id": "review:x", "kind": "review", "title": "Merge the hub", "ref": {"status": "pending"}}
-        log = {"ts": 1002, "from": "Skills", "to": ["Main"], "class": "call", "text": "gate red", "readers": two, "acks": ["s2"]}
+        log = {"ts": 1002, "from": "Skills", "from_now": "Skills", "to": ["Main"], "to_now": ["Main"], "class": "call", "text": "gate red", "readers": two, "acks": ["s2"]}
         cls.data = page({
             "people": {"s2": {"name": "Two", "now": "Two", "names": ["Two"]}},
-            "events": [call, crowd, unnamed],
-            "logs": [log, {**log, "readers": [], "acks": []}, {**log, "readers": readers(9), "acks": []}, {**log, "from": "Two", "source": "s2"}, {**log, "source": "s5"}],
+            "events": [call, crowd, unnamed, {**call, "ref": {**call["ref"], "to_now": ["Main", "Wazuh"]}}],
+            "logs": [log, {**log, "readers": [], "acks": []}, {**log, "readers": readers(9), "acks": []}, {**log, "from": "Two", "from_now": "Two", "source": "s2"}, {**log, "source": "s5"}],
             "strips": [{"readers": readers(8), "acks": ["r7", "gone"]}, {"readers": readers(9), "acks": []}, {}],
             "labels": [{"name": "Two", "read": 1004, "acked": True}, {"name": "Three", "read": None, "acked": False}, {"name": "Four", "read": 1007, "approximate": True, "acked": False}],
             "signatures": [
@@ -123,12 +123,13 @@ class TestReceiptsPage(unittest.TestCase):
         cls.review = page({"people": {}, "events": [review], "logs": [], "strips": [], "labels": [], "signatures": []})
 
     def test_the_stream_header_names_the_sender_once_and_the_route_its_recipients(self):
-        call, crowd, unnamed = self.data["events"]
+        call, crowd, unnamed, renamed = self.data["events"]
+        self.assertEqual(renamed["route"], "Skills→ Main, Wazuh")
         self.assertEqual(call["route"], "Skills→ Main, Two")
         self.assertEqual(call["route"].count("Skills"), 1)
         self.assertEqual(crowd["route"], "Skills→ all")
         self.assertEqual(unnamed["route"], "s1? → Main")
-        self.assertEqual(self.data["module"]["headlines"], ["→ Main, Two", "→ all", "? → Main"])
+        self.assertEqual(self.data["module"]["headlines"], ["→ Main, Two", "→ all", "? → Main", "→ Main, Wazuh"])
         self.assertEqual(self.review["events"][0]["route"], "SkillsMerge the hub")
 
     def test_under_each_message_one_avatar_per_reader_with_the_badge_where_a_receipt_exists(self):

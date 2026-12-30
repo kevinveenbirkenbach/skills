@@ -4,10 +4,10 @@
 .tab-group[data-flyout]:has(> .tab-flyout[data-shifted="true"]) > .tab-button[aria-expanded="true"]::before { position: absolute; bottom: 0; width: 10px; height: 10px; pointer-events: none; content: ""; }
 .tab-group[data-flyout] > .tab-button[aria-expanded="true"]::after { left: 100%; background: radial-gradient(circle at 100% 0, transparent 10px, var(--glass-card) 10.5px); }
 .tab-group[data-flyout]:has(> .tab-flyout[data-shifted="true"]) > .tab-button[aria-expanded="true"]::before { right: 100%; background: radial-gradient(circle at 0 0, transparent 10px, var(--glass-card) 10.5px); }
-.tab-flyout { position: absolute; top: 100%; left: 0; z-index: 30; display: grid; gap: 2px; width: max-content; padding: 4px; background: var(--glass-card); border-radius: 0 var(--radius) var(--radius) var(--radius); box-shadow: var(--shadow-lift); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
+.tab-flyout { position: absolute; top: 100%; left: 0; z-index: 30; display: grid; gap: calc(var(--sp-1) / 2); width: max-content; max-width: calc(100vw - 2 * var(--sp-2)); padding: var(--sp-1); background: var(--glass-card); border-radius: 0 var(--radius) var(--radius) var(--radius); box-shadow: var(--shadow-lift); -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur); }
 .tab-flyout[data-shifted="true"] { border-top-left-radius: var(--radius); }
 .tab-flyout[hidden] { display: none; }
-.tab-row { display: flex; gap: 2px; }
+.tab-row { display: flex; flex-wrap: wrap; gap: calc(var(--sp-1) / 2); }
 .tab-row + .tab-row { padding-top: 2px; border-top: 1px solid var(--line); }
 .tab-flyout button { padding: var(--sp-2); }
 .tabs .tab-flyout button[aria-current="true"] { background: var(--hover); color: var(--text); }

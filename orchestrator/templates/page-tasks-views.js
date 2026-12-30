@@ -9,13 +9,12 @@
   };
 
   /**
-   * @returns {Object} {columns, lanes} of the board as the hub settings keep them (127): the lane mode, priority where
-   * they name none or an unknown one; columns goes back unread, the cards decide which columns stand (480).
+   * @returns {Object} {lanes} of the board as the hub settings keep it (127): the lane mode, priority where they name
+   * none or an unknown one; the cards decide which columns stand (480).
    */
   function boardPick() {
-    const saved = settings.board || {columns: [], lanes: "priority"};
-    const lanes = Kanban.LANE_MODES.some(([id]) => id === saved.lanes) ? saved.lanes : "priority";
-    return {columns: saved.columns, lanes};
+    const saved = settings.board || {lanes: "priority"};
+    return {lanes: Kanban.LANE_MODES.some(([id]) => id === saved.lanes) ? saved.lanes : "priority"};
   }
 
   /**
@@ -28,7 +27,7 @@
   }
 
   /**
-   * @param {Object} next the board section {columns, lanes} to keep.
+   * @param {Object} next the board section {lanes} to keep.
    * @param {string} words the toast once the hub stored it.
    * Stores it in the hub settings with the passkey; the board redraws either way, so a declined passkey shows the
    * stored choice again.
@@ -41,7 +40,7 @@
   }
 
   function lanesPicker(pick) {
-    const change = (event) => saveBoard({columns: pick.columns, lanes: event.target.value}, `Lanes: ${Kanban.LANE_MODES.find(([id]) => id === event.target.value)[1]}`);
+    const change = (event) => saveBoard({lanes: event.target.value}, `Lanes: ${Kanban.LANE_MODES.find(([id]) => id === event.target.value)[1]}`);
     return h("label", {class: "kanban-lanes-pick"}, h("span", {class: "tool-word"}, "Lanes"),
       h("select", {class: "field", id: "kanban-lanes", ...keyAttrs("kanban-lanes", named("Lanes", "Lanes: Priority, Repository, Account, Type or None; kept in the hub settings with the passkey")), on: {change}},
         Kanban.LANE_MODES.map(([id, label]) => h("option", {value: id, selected: id === pick.lanes}, label))));

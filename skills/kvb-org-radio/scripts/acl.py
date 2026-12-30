@@ -170,6 +170,22 @@ def claims(root: Path) -> list[dict]:
     return found
 
 
+def also(root: Path, sid: str, live: dict, stale: Callable[[dict, dict], bool]) -> list[str]:
+    """Args:
+        live: by session id, the name of every live session, None for one
+            without.
+        stale: kvb-org-organize's council.is_stale().
+
+    Returns:
+        The names the claims() of the session carry beside its own; one that
+        another live session or a claim of another session stale() holds live
+        carries is not among them, for a call to it is not for this one.
+    """
+    held = [found for found in claims(root) if found["session"] == sid or not stale(found, live)]
+    others = {*(name for other, name in live.items() if other != sid), *(found["name"] for found in held if found["session"] != sid)}
+    return sorted({found["name"] for found in held if found["session"] == sid} - others - {live.get(sid)})
+
+
 def present(root: Path, live: dict, stale: Callable[[dict, dict], bool]) -> tuple[list[str], list[str]]:
     """Args:
         live: by session id, the name of every live session, None for one

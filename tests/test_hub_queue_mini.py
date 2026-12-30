@@ -112,9 +112,19 @@ clock.off = ["docs"];
 P.queueRow.motion.page = null;
 out.filtered = strip(P.queueNow()).cards;
 clock.off = [];
+const docs = given.jobs.filter((job) => job.id === "w-2");
 given.jobs.length = 0;
 P.queueRow.motion.page = null;
 out.empty = strip(P.queueNow());
+const words = () => walk(P.queueNow()).find(classed("queue-none"))?.textContent;
+out.words = [words()];
+scope.state.queue_jobs = null;
+out.words.push(words());
+scope.state.queue_jobs = docs;
+clock.off = ["docs"];
+out.words.push(words());
+clock.off = [];
+scope.state.queue_jobs = given.jobs;
 
 const entries = (ids) => ids.map((id) => ({...BASE_JOB, id, status: "waiting", position: ids.indexOf(id) + 1}));
 const BASE_JOB = {kind: "test", agent: "Stage", title: "", cmd: "", class: "feature", reason: "", override: false};
@@ -323,6 +333,9 @@ class TestQueueStrips(unittest.TestCase):
 
     def test_an_empty_strip_keeps_both_pin_areas(self):
         self.assertEqual((self.data["empty"]["area"], self.data["empty"]["areas"]), ("Queue strip", ["Queue cards"]))
+
+    def test_an_empty_queue_a_silent_one_and_hidden_jobs_read_differently(self):
+        self.assertEqual(len(set(self.data["words"])), 3, self.data["words"])
 
     def test_the_one_filter_hides_the_cards_of_a_hidden_kind(self):
         self.assertEqual(self.data["filtered"], ["r-1", "w-1"])

@@ -1,0 +1,10 @@
+[Unit]
+Description=Memory history: keep every change of the agents' notes, looked at every 4 minutes
+
+[Timer]
+OnStartupSec=1min
+OnUnitActiveSec=4min
+AccuracySec=15s
+
+[Install]
+WantedBy=timers.target

@@ -45,7 +45,8 @@ const sandbox = {
   matchView: {cards: null, order: [], decisions: new Map(), history: []},
   taskView: {q: ""},
   taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
-  agentRowShown: () => true,
+  agentRowShown: (agent) => agent !== "Quiet",
+  agentPicked: ([agent]) => agent !== "Unpicked",
   refusedIds: new Map(),
   expiredWords: () => "expired 20:41, 3 minutes ago",
   acceptGate: () => ({disabled: false, label: "Accept", hint: ""}),
@@ -112,6 +113,8 @@ vm.runInNewContext(`
   out.cleaned = [...matchHidden()];
   ViewStore.start({funnel: {widgets: {"tasks/match": {show: {ask: true}}}}});
   out.notList = [...matchHidden()];
+  setShow([]);
+  out.agents = ids(showSplit([card("q1", "commit", {agent: "Quiet"}), card("q2", "command", {agent: "Quiet"}), card("u1", "commit", {agent: "Unpicked"})], matchHidden()).shown);
   setShow(["commit", "command", "ask", "decision", "rule", HIDDEN_CARDS]);
   const drawn = draws;
   matchShowItems().find((item) => item.label === "Show all").run();
@@ -209,7 +212,7 @@ const sandbox = {
   RELEASE: "release", DAY: 86400, STORE: {hiddenCards: "kvb-orchestrator.match-hidden-cards"}, storage: {}, swaps: [], eye: null, matchFeed: {unreachable: 0}, clock: {format: () => "10:00"},
   document: {getElementById: () => ({textContent: JSON.stringify({funnel: {widgets: {}}})})}, setTimeout: () => 0, clearTimeout: () => null,
   matchView: {decisions: new Map()}, taskView: {q: ""}, taskQueryContext: () => ({me: "Operator", stale: () => false, running: () => false}),
-  agentRowShown: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
+  agentPicked: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
   fetchMatch: () => null, matchOrder: (cards) => cards, githubCards: () => [], settleDrafts: () => null, toast: () => null, rowTitle: String, releasedRows: () => [],
   NeedsYou: {front: (order) => order}, ReleaseStates: {cardShows: () => false}, focusedOn: () => false, followFile: () => null, liveJob: () => null, awaitedOf: () => null,
   deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null,peeksShown: () => false, vanish: () => null, icon: (name) => node("svg", {"data-icon": name}, []),
@@ -296,6 +299,9 @@ class TestMatchShowFilter(unittest.TestCase):
 
     def test_a_hidden_state_leaves_the_deck_whatever_the_kind(self):
         self.assertEqual(self.data["stateSplit"], ["commit:c1", "ask:a1", "ask:a2", "ask:a3"])
+
+    def test_the_cards_of_a_quiet_agent_stay_and_only_a_picked_agent_narrows_the_deck(self):
+        self.assertEqual(self.data["agents"], ["commit:q1", "command:q2"])
 
     def test_unknown_or_malformed_stored_values_are_ignored(self):
         self.assertEqual(self.data["cleaned"], ["ask"])

@@ -53,8 +53,9 @@ class Declining:
             its approval has expired, so that run would only skip it, and no
             job of it runs, neither in the hub nor in a terminal.
         """
-        active = self.jobs.copied(lambda job: job["task"] == row["task"] and job["status"] == "running")
-        return not active and row["task"] not in self.cli_rows() and bool(self.lapsed_approvals(row))
+        if not self.lapsed_approvals(row) or row["task"] in self.cli_rows():
+            return False
+        return not self.jobs.copied(lambda job: job["task"] == row["task"] and job["status"] == "running")
 
     def end_waiting(self, row: dict) -> bool:
         """Args:

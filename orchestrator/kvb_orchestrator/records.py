@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import tempfile
+from collections.abc import Iterator
 from pathlib import Path
 
 from .clientload import limits
@@ -44,14 +45,14 @@ def write_atomic(path: Path, data: bytes) -> None:
     os.replace(handle.name, path)
 
 
-def read_regular(path: Path, limit: int | None) -> str:
+def read_bytes(path: Path, limit: int | None) -> bytes:
     """Args:
         path: the file; a link, FIFO or other non-regular file raises OSError
             without blocking.
         limit: the most bytes to accept, more raise OSError; None for any size.
 
     Returns:
-        The file's text, UTF-8 decoded.
+        The file's bytes.
     """
     fd = os.open(path, READ_FLAGS)
     try:
@@ -63,7 +64,14 @@ def read_regular(path: Path, limit: int | None) -> str:
         os.close(fd)
     if limit is not None and len(data) > limit:
         raise OSError(errno.EFBIG, f"larger than {limit} bytes", str(path))
-    return data.decode("utf-8")
+    return data
+
+
+def read_regular(path: Path, limit: int | None) -> str:
+    """Returns:
+        The text of read_bytes(), UTF-8 decoded.
+    """
+    return read_bytes(path, limit).decode("utf-8")
 
 
 def read_json(path: Path) -> object:
@@ -81,12 +89,22 @@ def parse_line(line: str) -> dict | None:
     return row if isinstance(row, dict) else None
 
 
+def rows_in(text: str) -> Iterator[dict]:
+    return (row for row in map(parse_line, text.splitlines()) if row is not None)
+
+
 def read_jsonl(path: Path) -> list[dict]:
     try:
-        lines = read_regular(path, None).splitlines()
+        return list(rows_in(read_regular(path, None)))
     except (OSError, ValueError):
         return []
-    return [row for row in map(parse_line, lines) if row is not None]
+
+
+def newest_of(jobs: list[dict]) -> dict[str, dict]:
+    """Returns:
+        Per task its newest job.
+    """
+    return {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
 
 
 def epoch(value: object) -> float | None:

@@ -1,12 +1,14 @@
 ---
 name: kvb-git-branch-cleanup
+metadata:
+  cloud: false
 description: >
   Remove merged branches outside worktrees.
 ---
 
 `pkgmgr branch cleanup` decides what is merged and does the removing; this
-skill decides what may go and who has to agree first. The dry run changes
-nothing, and nothing is removed before the operator's pick in this run. The
+skill decides what may go and who agrees first. The dry run changes
+nothing, and nothing goes before the operator's pick in this run. The
 `kvb-git-worktree-cleanup` and `kvb-git-gc` skills run these steps with their
 own command.
 

@@ -52,20 +52,26 @@ flowchart TD
 
 ### Menu
 
-- [x] The Resources toolbar holds `.res-limits-menu` after the View menu;
-      no `.limit-metrics` row remains above the Hardware chart.
-- [x] The menu shows the sections Metric, Lines, Profile and Matrix… in
-      this order; picking a metric redraws the chart's limit lines.
-- [x] A right click on the Hardware chart opens the same menu at the
+- [ ] ~~The Resources toolbar holds `.res-limits-menu` after the View menu;
+      no `.limit-metrics` row remains above the Hardware chart.~~ superseded
+      by 313 decision 4 (the menu goes, the limits stand in Controls › Rules)
+- [ ] ~~The menu shows the sections Metric, Lines, Profile and Matrix… in
+      this order; picking a metric redraws the chart's limit lines.~~
+      superseded by 313 decision 4 (lines, profiles and matrix form the leaf
+      Limits)
+- [ ] ~~A right click on the Hardware chart opens the same menu at the
       pointer; Escape and a click outside close it; the arrow keys move
-      between its entries and Enter picks one.
+      between its entries and Enter picks one.~~ superseded by 313 decision 4
+      (the right-click menu offers no Limits section)
 - [x] The staged-lines bar still shows above the chart after a dragged
       line.
 
 ### Meanings
 
 - [x] CPU, RAM, Swap, Disk and PSI carry a tooltip naming what they
-      measure in the menu, the Matrix row heads and the series chips.
+      measure in the Matrix row heads and the series chips.
+- [ ] ~~The entries of the menu carry it too.~~ superseded by 313 decision 4
+      (the menu goes)
 
 ### Tests
 
@@ -74,6 +80,7 @@ flowchart TD
 - Integration:
   - n/a: no server change.
 - E2E:
-  - [x] `tests/e2e/test_resource_limits_e2e.py`: the toolbar menu, the
+  - [ ] ~~`tests/e2e/test_resource_limits_e2e.py`: the toolbar menu, the
         right-click menu at the pointer, the metric switch and the
-        tooltips.
+        tooltips.~~ superseded by 313 decision 4 (the same file tests the
+        leaf Limits)

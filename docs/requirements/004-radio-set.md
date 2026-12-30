@@ -221,10 +221,12 @@ flowchart TD
       "speaking", keeps the spoken line at least 4rem wide with an ellipsis,
       and its Stop speaking button stays clickable at 24 × 24 px.~~
       superseded by 252 (operator pick 2026-12-09)
-- [x] Under the MAYDAY banner the open radio keeps the `#main` floor and the
+- [ ] ~~Under the MAYDAY banner the open radio keeps the `#main` floor and the
       12 % Orbit stage: in the packed layout a fit view
       with the open radio pads `#main` by 12 px and the shell bottom by
-      16 px instead of 24 px and 32 px. The banner keeps one line at any
+      16 px instead of 24 px and 32 px.~~ superseded by 252 decision 4 (no
+      radio panel opens above a view)
+- [x] The banner keeps one line at any
       text length: the text ends in an ellipsis, carries the full text in
       its title and in the alert region, and Cancel mayday stays visible.
       The state poll redraws the banner only when the MAYDAY changes: an
@@ -250,8 +252,9 @@ flowchart TD
       resolves to itself once page scroll brings it into view. At 800 × 600,
       1024 × 600, 1280 × 600 and 1366 × 657 this holds in the six states.~~
       superseded by 252 (operator pick 2026-12-09)
-- [x] A closed radio spot takes no box at any width, and closing it in a
-      fit view gives the Orbit stage its height back.
+- [ ] ~~A closed radio spot takes no box at any width, and closing it in a
+      fit view gives the Orbit stage its height back.~~ superseded by 252
+      decision 4 (there is no radio spot to close)
 - [x] Every history row has the same height, below two text lines, with
       `white-space: nowrap`; a long text shows an ellipsis (`scrollWidth`
       above `clientWidth`) and every row keeps at least 30 px of text.
@@ -279,8 +282,9 @@ flowchart TD
 - [x] Reply closes the popup and prefills the Speak card of the same radio:
       channel Post, recipient the sender, focus in the message field. A row
       of a pinned Home tile fills the composer of that tile, else a pinned
-      Home Speak or Radio tile, and opens the radio spot only when Home holds
-      no composer.
+      Home Speak or Radio tile.
+- [ ] ~~Such a row opens the radio spot only when Home holds no composer.~~
+      superseded by 252 decision 4 (it opens the Radio tab then)
 - [x] Esc and a click outside the popup close it.
 - [x] The whole radio, the Device card, the Speak card and the History card
       each carry a Home star (`radio`, `radio-device`, `radio-speak`,

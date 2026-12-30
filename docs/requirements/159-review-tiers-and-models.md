@@ -16,12 +16,15 @@ it pays.
    pick on every review.
 2. **SMALL**: every deterministic script lens plus one Haiku reviewer for
    standards and legal together; a skeptic only for a critical or high
-   finding; no harness skills.
+   finding; no harness skills. The model's name is replaced by the row
+   `review-reader` of the routing matrix (479).
 3. **MEDIUM**: for a diff over 400 lines (configurable) or risky paths
    (hooks, permission and sandbox config, signing and approval code, CI,
    secret handling): the script lenses, standards on Sonnet, legal on Haiku,
    the harness `code-review`, `security-review` only for risky paths,
-   skeptics only for critical or high findings.
+   skeptics only for critical or high findings. The models' names are
+   replaced by the rows `review-standards` and `review-legal` of the routing
+   matrix (479).
 4. **FULL**: today's review with every lens, harness skill and skeptic,
    only for a merge into the default branch and for a release or tag push.
 5. **Effort by occasion**: low for a push review (SMALL and MEDIUM), high
@@ -30,11 +33,13 @@ it pays.
 6. **Model table**: one table sets the model per lens and tier; defaults:
    legal Haiku, standards Sonnet, skeptics Sonnet with Opus only in the
    blocker role on a critical finding. Rejected: the default model
-   everywhere.
+   everywhere. Replaced by requirement 479: the routing matrix holds one row
+   per part of a review.
 7. **Editable for every harness**: the Orchestrator's settings edit the
    table for Claude Code, Codex, Gemini CLI and any other harness, each with
    its own editable model list, every model selectable per lens; the table
    is a host file that can also be edited by hand and holds no secret.
+   Replaced by requirement 479: the hub edits the rows of the routing matrix.
 
 ## Approach
 

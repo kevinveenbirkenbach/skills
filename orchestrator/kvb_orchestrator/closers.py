@@ -37,6 +37,25 @@ def agent_id_of(payload: dict) -> str:
     return found
 
 
+def sent_of(payload: dict) -> str:
+    """Returns:
+        The optional sent of a registration, one id for every time the hook
+        sends the same question, popped from payload; empty when absent, as
+        an older hook sends it.
+    """
+    found = field(payload, "sent") if "sent" in payload else ""
+    payload.pop("sent", None)
+    return found
+
+
+def taken_before(records: list[dict], sent: str, session: str) -> dict | None:
+    """Returns:
+        The record a question of session made the first time it was sent;
+        None for one the hub never took.
+    """
+    return next((record for record in records if sent and record.get("sent") == sent and record["session"] == session), None)
+
+
 def closer_of(payload: dict) -> str:
     """Args:
         payload: a registration or a close report, holding the optional

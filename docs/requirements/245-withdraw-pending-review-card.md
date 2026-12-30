@@ -128,7 +128,10 @@ flowchart TD
 ### Hub
 
 - [x] The card leaves Waits on Operator and the Match deck within one
-      poll; an open hub shows `withdrawn by <agent>: <reason>`.
+      poll.
+- [ ] An open hub shows `withdrawn by <agent>: <reason>`. Open again: a card
+      taken back over HTTP, as `approval.py withdraw` does, reads `withdrawn
+      by token over HTTP`, since the token names no agent (decision 2).
 - [x] The history lists the card as withdrawn with its reason.
 
 ### Decision cards

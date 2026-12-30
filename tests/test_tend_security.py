@@ -33,7 +33,7 @@ SLUG = r"\A[a-z0-9][a-z0-9._-]*(/[a-z0-9][a-z0-9._-]*)*\Z"
 
 def card_args(**changed: object) -> argparse.Namespace:
     given = {"repo": "o/r", "kind": "code-scanning", "number": 4, "reason": "false positive", "evidence": "sanitized at app.py:12", "dir": "/work",
-             "title": "Dismiss this alert?", "keep_label": "Keep open", "dismiss_label": "Dismiss"}
+             "title": "Dismiss this alert?", "keep_label": "Keep open", "dismiss_label": "Dismiss", "recommend": None}
     return argparse.Namespace(**{**given, **changed})
 
 
@@ -50,11 +50,12 @@ class TestDismissCard(unittest.TestCase):
                 self.assertNotRegex(" ".join(argv[2:]), r"o/r#\d")
                 self.assertEqual(values(argv, "--check"), ["decision"])
 
-    def test_the_card_recommends_to_keep_the_alert_open_as_requirement_209_decides(self):
-        for keep, dismiss in (("Keep open", "Dismiss"), ("Leave it open", "Close the alarm")):
-            with self.subTest(keep=keep):
-                argv = tend_security.card_argv(card_args(keep_label=keep, dismiss_label=dismiss))
-                self.assertEqual(values(argv, "--recommended"), [keep])
+    def test_the_card_recommends_the_answer_the_caller_states_and_none_without_one(self):
+        for kind, reason in (("code-scanning", "false positive"), ("dependabot", "not_used"), ("secret-scanning", "false_positive")):
+            for stated, recommended in (("keep", ["Leave it open"]), ("dismiss", ["Close the alarm"]), (None, [])):
+                with self.subTest(kind=kind, stated=stated):
+                    argv = tend_security.card_argv(card_args(kind=kind, reason=reason, keep_label="Leave it open", dismiss_label="Close the alarm", recommend=stated))
+                    self.assertEqual(values(argv, "--recommended"), recommended)
 
     def test_the_title_and_the_answers_are_the_callers_words_and_the_dismiss_answer_holds_the_command(self):
         argv = tend_security.card_argv(card_args(title="Is this a false alarm?", keep_label="Leave it open", dismiss_label="Close the alarm"))
@@ -98,6 +99,11 @@ class TestDismissCard(unittest.TestCase):
             with self.subTest(keep=keep, dismiss=dismiss), self.assertRaises(ValueError):
                 tend_security.card_argv(card_args(keep_label=keep, dismiss_label=dismiss))
         self.assertEqual(len(values(tend_security.card_argv(card_args(keep_label="No", dismiss_label="Dismiss")), "--option")), 2)
+
+    def test_two_labels_the_hub_cannot_tell_apart_are_refused_and_blanks_count_once(self):
+        with self.assertRaisesRegex(ValueError, "read the same"):
+            tend_security.card_argv(card_args(keep_label="Leave it", dismiss_label="Leave  it"))
+        self.assertEqual(values(tend_security.card_argv(card_args(keep_label="Keep  it\nopen")), "--option")[0], "Keep it open")
 
     def test_an_empty_text_a_pull_request_form_or_a_label_that_starts_a_description_is_refused(self):
         for changed in ({"evidence": "  "}, {"title": ""}, {"keep_label": " "}, {"dismiss_label": ""},

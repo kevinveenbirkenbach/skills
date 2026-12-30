@@ -62,7 +62,7 @@ const ROW = {task: "probe/one", worker: "Probe", kind: "task", repo: "probe/repo
 const CARD = {id: "commit:probe", agent: "Probe", repo: "probe/repo", title: "Probe card", kind: "commit"};
 const JOB = {id: "job-1", session: "s-probe", agent: "Probe", class: "gate"};
 const ENTRY = {id: "radio:1", ts: 100, kind: "radio", waiting: false, text: "probe", session: "s-probe", agent: "Probe"};
-const CALL = {ts: 100, from: "Probe", source: "Probe", to: ["Operator"], class: "call", text: "probe"};
+const CALL = {ts: 100, from: "Probe", from_now: "Probe", source: "Probe", to: ["Operator"], to_now: ["Operator"], class: "call", text: "probe"};
 const LOG = {tabs: {children: []}, chips: {children: []}, search: {value: ""}, list: {lines: 0}};
 const session = (name) => ({id: `s-${name.toLowerCase()}`, kind: "session", label: name, names: [name], seen: NOW, subagent: false, parent: null});
 state.graph = {nodes: [{id: "Operator", kind: "operator", label: "Operator", names: [], seen: NOW, subagent: false, parent: null}, session("Probe")]};
@@ -365,7 +365,7 @@ class TestViewKeys(unittest.TestCase):
 
     def test_the_agent_filter_hides_no_card_that_stands_still_until_the_operator_acts_but_the_show_filter_does(self):
         self.assertEqual(self.data["still"], ["ask", "choice", "bind", "cli", "claude", "input"])
-        self.assertEqual(self.data["silent"], self.data["still"])
+        self.assertEqual(self.data["silent"], [*self.data["still"], "commit", "rule", "row", "running"])
         self.assertEqual(self.data["shut"], [])
 
     def test_a_top_level_or_on_a_keyed_page_is_reported_unused(self):

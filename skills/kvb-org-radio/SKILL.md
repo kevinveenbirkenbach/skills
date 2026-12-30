@@ -1,5 +1,7 @@
 ---
 name: kvb-org-radio
+metadata:
+  cloud: false
 description: >
   Default agent channel: post waits for the turn's end, radio
   (call, broadcast, security, pan-pan, mayday) is immediate.

@@ -11,12 +11,14 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from unittest import mock
 
 from kvb_org_queue import support as fixtures
 
 STOPPED = 128 + signal.SIGTERM
 POLL = 0.5
 LOAD = (1.0, 20.0)
+CPU_SECONDS = 0.25
 NO_DEFECT = "-"
 DEFECT = "defect"
 HARNESS = (
@@ -45,6 +47,11 @@ HARNESS = (
 
 
 class Polls:
+    def start_turns(self) -> None:
+        self.start_polls()
+        self.tag, _ = self.enterContext(self.queue.holding())
+        self.enterContext(mock.patch.object(self.queue.watch, "load", return_value=LOAD))
+
     def start_polls(self) -> None:
         """Args:
             self: a unittest.TestCase whose setUp ran
@@ -96,6 +103,15 @@ class Polls:
 
         with fixtures.everywhere(self.queue, "pause", side_effect=pause):
             return self.queue.wait(self.queue.config(), entry_id, caught, -1)[0]
+
+
+def cpu_seconds(pids: list[int]) -> float:
+    """Returns:
+        The CPU seconds the processes pids and the children they waited for
+        have used so far.
+    """
+    used = [Path(f"/proc/{pid}/stat").read_text(encoding="utf-8").rpartition(")")[2].split()[11:15] for pid in pids]
+    return sum(int(ticks) for fields in used for ticks in fields) / os.sysconf("SC_CLK_TCK")
 
 
 def stored_yet(condition: Callable[[], bool]) -> bool:

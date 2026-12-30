@@ -96,7 +96,7 @@ def answerable(needs: dict | None) -> bool:
 
 def needs_rows(jobs: list[dict]) -> list[dict]:
     """Args:
-        jobs: every hub job record.
+        jobs: the hub job records, at least every running one.
 
     Returns:
         One {job, task, command, kind, prompt, code, url, enter, until} per

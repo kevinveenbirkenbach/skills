@@ -22,7 +22,9 @@ second list under every view.
    top, only a header counter.
 2. **Kanban column first** (card dac9ec43): "🙋 Waits on you" is the first
    column on the left, before Open, Running, Blocked and Done. Rejected:
-   between Running and Done, last.
+   between Running and Done, last. **Replaced by
+   [480](480-the-board-steers-all-work.md) in one point:** the columns after
+   it come from the shown cards; Laptop, Remote and Done always stand.
 3. **At its task** (card c135b41e): an item with a task hangs under that
    task as a sub-item (opened on click), and the task carries a waving
    🙋 badge with the count; in Kanban the task stands in the 🙋 column while

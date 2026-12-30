@@ -2,14 +2,31 @@
 # Param: $@ - as apt-get takes them; its requests go to stderr as with Debug::Acquire::http, to answers.example and to one more host
 #             named after the verb.
 # Environment:
-#   silent  a file beside it, "<verb> <n> <how>" per line: the first n calls of update or of a download whose own mirror fails;
-#           how is waits, for good, trickles, which begins an answer and waits then, or gives-up, after which an update ends with 0 unless its errors count in any mode.
-#   calls   a file beside it, one line per call.
+#   silent      a file beside it, "<verb> <n> <how>" per line: the first n calls of update or of a download whose own mirror fails;
+#               how is waits, for good, trickles, which begins an answer and waits then, or gives-up, after which an update ends with 0 unless its errors count in any mode.
+#   origin      a file beside it, the address the lists of this computer name for every package; without it they name none.
+#   calls       a file beside it, one line per call but for --print-uris.
+#   downloaded  a file beside it, the packages of the last download; one asked for without --no-install-recommends brings a recommended one.
+#   installed   a file beside it, the packages an install found there.
 set -euo pipefail
 here="$(dirname -- "$0")"
 while [ "$1" = -o ]; do shift 2; done
+packages=()
+for word in "${@:2}"; do
+	case "$word" in
+	-*) ;;
+	*) packages+=("$word") ;;
+	esac
+done
+if [[ " $* " == *" --print-uris "* ]]; then
+	origin="$(cat "$here/origin")" || exit 100
+	for package in "${packages[@]}"; do echo "'$origin/$package.deb' $package.deb 1 SHA256:0"; done
+	exit 0
+fi
 echo "$*" >>"$here/calls"
 if [ "$1" = install ] && [[ " $* " == *" --no-download "* ]]; then
+	for package in "${packages[@]}"; do grep -qx -- "$package" "$here/downloaded" || exit 100; done
+	cp -- "$here/downloaded" "$here/installed"
 	exit 0
 fi
 printf 'GET /ubuntu/dists/noble/InRelease HTTP/1.1\r\nHost: answers.example\r\n\r\n\nAnswer for: http://answers.example/ubuntu/dists/noble/InRelease\nHTTP/1.1 200 OK\r\n' >&2
@@ -26,3 +43,7 @@ if [ "$(grep -c "^$1" "$here/calls")" -le "$count" ]; then
 	exit 100
 fi
 answered "$1"
+if [ "$1" = install ]; then
+	printf '%s\n' "${packages[@]}" >"$here/downloaded"
+	if [[ " $* " != *" --no-install-recommends "* ]]; then echo recommended >>"$here/downloaded"; fi
+fi

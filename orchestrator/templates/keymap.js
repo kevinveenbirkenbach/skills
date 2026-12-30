@@ -16,11 +16,13 @@ const Keymap = (() => {
    * @param {Function} subViewsOf Nav.subViews of requirement 253: a tab id to its sub-views, each {id, label, icon, route}.
    * @param {Array<object>} table the shortcut table, Shortcuts.TABLE.
    * @returns {Array<object>} one general action per tab the table opens with no entry of its own (id go-<tab>, go
-   * [tab, null]) and one per sub-view (id view-<tab>-<sub>, route the sub-view's hash), all without a default key.
+   * [tab, null]) and one per sub-view (id view-<tab>-<sub>, route the sub-view's hash) but a pane the table opens
+   * already, such as Match, all without a default key.
    */
   function views(tabs, subViewsOf, table) {
     const opened = new Set(table.filter((item) => item.go && item.go[1] === null).map((item) => item.go[0]));
     const ids = new Set(table.map((item) => item.id));
+    const panes = new Set(tabs.map(([tab]) => tab));
     const found = [];
     const add = (action) => {
       if (!ids.has(action.id)) {
@@ -32,7 +34,7 @@ const Keymap = (() => {
       if (!opened.has(tab)) {
         add({id: `go-${tab}`, page: "general", keys: [], label: `Go to ${label}`, go: [tab, null]});
       }
-      for (const sub of subViewsOf(tab) || []) {
+      for (const sub of (subViewsOf(tab) || []).filter((one) => panes.has(one.screen) || !opened.has(one.screen))) {
         add({id: `view-${tab}-${String(sub.id).toLowerCase().replace(ACTION_ID, "-")}`, page: "general", keys: [], label: `Go to ${label} › ${sub.label}`, route: sub.route});
       }
     }

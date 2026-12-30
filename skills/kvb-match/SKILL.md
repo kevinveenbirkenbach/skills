@@ -1,5 +1,7 @@
 ---
 name: kvb-match
+metadata:
+  cloud: false
 description: >
   Add finished stages as hub Match cards.
 ---

@@ -1,5 +1,7 @@
 ---
 name: kvb-check-gate
+metadata:
+  cloud: false
 description: >
   Prove 90/5: every `make test*` target green on the exact HEAD. Trigger
   before declaring 90/5 or on "gate status".

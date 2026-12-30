@@ -1,5 +1,7 @@
 ---
 name: kvb-org-queue
+metadata:
+  cloud: false
 description: >
   Queue heavy jobs (gate, deploy, build, swarm) without the chair: hotfix,
   then rank; FIFO per worktree.
@@ -32,11 +34,11 @@ Park one that waits for an event (`order.md` Parked).
   137 and logs `capped`; the peak is learned. `--seed-gb <N>` books N GiB
   until then (`learning.md`).
 - A job starts once its kind's min cores are free, runs pinned to up to
-  its max, widens while it runs and gives surplus back to a floor first in
+  its max, widens while running and gives surplus back to a floor first in
   line; read `cores.md` before changing spans, pins or worker counts. Its
   worker variables hold its span max and `KVB_QUEUE_JOB` its id. Each
   poll appends its load line to `<council>/load-history.jsonl` (newest
-  4 MiB at most).
+  4 MiB).
 - The Bash call's description becomes the job's hub title.
 - Start hold in the job's worktree: its git toplevel is the workdir. Other
   runtimes add `--session <id>`.

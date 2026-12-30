@@ -1,12 +1,14 @@
 ---
 name: kvb-git-worktree-orphans
+metadata:
+  cloud: false
 description: >
   Find abandoned branches and worktrees.
 ---
 
 `pkgmgr worktree orphans` finds merged branches and worktrees and those with
-open changes nobody works on any more, and proposes a step for each; it only
-reads, apart from its fetch. Nothing goes without the operator's pick in this
+open changes nobody works on, and proposes a step for each; it only
+reads and fetches. Nothing goes without the operator's pick in this
 run.
 
 ## When

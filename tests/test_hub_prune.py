@@ -384,7 +384,7 @@ class TestRunnerPrune(PruneCase):
         self.assertTrue(runner.not_due(apply, now))
         self.assertFalse(runner.not_due(apply, now + 600))
         self.assertFalse(runner.not_due(announce, now))
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=Path("/x/radio.py"))
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=Path("/x/radio.py"), notes=None)
         with self.assertRaises(signing.Refused):
             runner.prune({"argv": ["rm", "work/a"]}, scripts, print)
 

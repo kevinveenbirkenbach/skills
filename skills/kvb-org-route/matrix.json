@@ -35,12 +35,33 @@
     "judgement": {
       "task": "Everything else: root cause, a skeptic or review without a fixed brief, security or legal checks, design, new or multi-file code, writing tests, performance work",
       "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud"
+    },
+    "review-reader": {
+      "task": "The one reader of a SMALL review of kvb-code-review: standards and legal",
+      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "reviewer"
+    },
+    "review-standards": {
+      "task": "The standards reader of a MEDIUM or FULL review of kvb-code-review",
+      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "standards"
+    },
+    "review-legal": {
+      "task": "The legal reader of a MEDIUM or FULL review of kvb-code-review",
+      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "legal"
+    },
+    "review-skeptic": {
+      "task": "The skeptic of a finding of kvb-code-review",
+      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "skeptic"
+    },
+    "review-blocker": {
+      "task": "The second skeptic of a critical or high finding of kvb-code-review",
+      "tier": "deep", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "blocker"
     }
   },
   "adapters": {
     "claude-code": {
       "verified": true,
       "tiers": {"fast": "haiku", "balanced": "opus", "deep": "opus"},
+      "strength": ["haiku", "sonnet", "opus", "fable"],
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
@@ -54,6 +75,7 @@
     "codex": {
       "verified": true,
       "tiers": {"fast": "gpt-6.3-astra", "balanced": "gpt-6.3-astra", "deep": "gpt-6.3-astra"},
+      "strength": ["gpt-6.3-astra"],
       "efforts": {"low": "low", "medium": "medium", "high": "high"},
       "model_flag": "-c model={model}",
       "effort_flag": "-c model_reasoning_effort={effort}",
@@ -62,6 +84,7 @@
     "hermes": {
       "verified": false,
       "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "strength": [],
       "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
       "model_flag": "model: {model}",
       "effort_flag": "effort: {effort}",
@@ -70,8 +93,18 @@
     "openclaw": {
       "verified": false,
       "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "strength": [],
       "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
       "model_flag": "model: {model}",
+      "effort_flag": "effort: {effort}",
+      "cloud": null
+    },
+    "gemini-cli": {
+      "verified": false,
+      "tiers": {"fast": "", "balanced": "", "deep": ""},
+      "strength": [],
+      "efforts": {"low": "inherit", "medium": "inherit", "high": "inherit"},
+      "model_flag": "--model {model}",
       "effort_flag": "effort: {effort}",
       "cloud": null
     }

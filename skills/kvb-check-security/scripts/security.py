@@ -149,10 +149,8 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import ctypes
 import datetime
 import fcntl
-import functools
 import hashlib
 import importlib.util
 import json
@@ -162,10 +160,9 @@ import shutil
 import signal
 import subprocess
 import sys
-import tempfile
 import time
 from collections import Counter
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from fnmatch import fnmatchcase
 from pathlib import Path, PurePosixPath
 from types import ModuleType
@@ -194,6 +191,7 @@ SHELF = Path(__file__).resolve().with_name("shelf.py")
 LAUNCH = SHELF.with_name("launch.py")
 TRIVYDB = SHELF.with_name("trivydb.py")
 LITERALS = SHELF.with_name("literals.py")
+SCRATCH = SHELF.with_name("scratch.py")
 WAIVED = {"MEDUSA-MM-SCAN-058": "PLA", "MEDUSA-WM-SCAN-354": "ELS"}
 SHA1 = re.compile(r"[0-9a-f]{40}")
 TIMED = re.compile(r"scanner error\(s\)/timeout\(s\) during scan")
@@ -205,7 +203,6 @@ CAPPED = (
 )
 ERRED = "scanner error (no scanner reached the {cap} s cap): rerun when idle"
 STOPS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
-PR_SET_PDEATHSIG = 1
 SKIP = re.compile(r"Skipped .+ exceeds .+ limit")
 RULES = {
     "core/parallel.py": {
@@ -689,14 +686,6 @@ def halt(group: list[int], handled: Iterable[int]) -> None:
             os.killpg(pid, signal.SIGKILL)
 
 
-def deathsig() -> functools.partial | None:
-    """Returns:
-        the preexec_fn that kills medusa when this process dies, None for a libc without prctl.
-    """
-    prctl = getattr(ctypes.CDLL(None), "prctl", None)
-    return functools.partial(prctl, PR_SET_PDEATHSIG, int(signal.SIGKILL)) if prctl else None
-
-
 def shared_cpus() -> set[int]:
     """Returns:
         The CPUs medusa and every process it forks may use: scan_workers() of
@@ -710,9 +699,9 @@ def shared_cpus() -> set[int]:
 def confined() -> Callable[[], None]:
     """Returns:
         the preexec_fn that pins medusa to shared_cpus(), inherited by every
-        child, and kills it when this process dies (deathsig()).
+        child, and kills it when this process dies (deathsig() of trivydb.py).
     """
-    cpus, killed = shared_cpus(), deathsig()
+    cpus, killed = shared_cpus(), imported("kvb_security_trivydb", TRIVYDB).deathsig()
 
     def start() -> None:
         os.sched_setaffinity(0, cpus)
@@ -740,14 +729,18 @@ def await_band() -> None:
             told = True
 
 
-def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: int) -> tuple[int, str, float]:
-    """Returns:
-        medusa's exit code, stdout and seconds. medusa runs in its own process
-        group, dies with this process (deathsig) and its group is killed past
-        deadline seconds (Incomplete), on a STOPS signal the caller does not
-        ignore (Stopped) or on any other exception.
+@contextlib.contextmanager
+def stoppable(group: list[int]) -> Iterator[list[int]]:
+    """Args:
+        group: the process groups halt() ends on a stop, filled while the
+            block runs.
+
+    Yields:
+        The STOPS signals the caller does not ignore. The first of them raises
+        Stopped while the block runs, which ends a subprocess.run() and its
+        child, and the others are ignored. What the block blocks of them comes
+        through once their own handlers are back.
     """
-    group: list[int] = []
     previous = {number: signal.getsignal(number) for number in STOPS}
     previous = {number: handler for number, handler in previous.items() if handler not in (signal.SIG_IGN, None)}
 
@@ -757,9 +750,46 @@ def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: in
 
     for number in previous:
         signal.signal(number, stop)
+    try:
+        yield list(previous)
+    finally:
+        for number, handler in previous.items():
+            signal.signal(number, handler)
+        signal.pthread_sigmask(signal.SIG_UNBLOCK, previous)
+
+
+@contextlib.contextmanager
+def scratched() -> Iterator[Path]:
+    """Yields:
+        The folder of one scan, gone once the block ends or a stop
+        (stoppable()) ends it, in whatever phase; the folders of killed scans
+        go first (clear_ended() of scratch.py).
+    """
+    scratch = imported("kvb_security_scratch", SCRATCH)
+    scratch.clear_ended()
+    with stoppable([]) as handled:
+        signal.pthread_sigmask(signal.SIG_BLOCK, handled)
+        folder, end = scratch.claimed()
+        try:
+            signal.pthread_sigmask(signal.SIG_UNBLOCK, handled)
+            yield Path(folder.name)
+        finally:
+            signal.pthread_sigmask(signal.SIG_BLOCK, handled)
+            folder.cleanup()
+            os.close(end)
+
+
+def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: int) -> tuple[int, str, float]:
+    """Returns:
+        medusa's exit code, stdout and seconds. medusa runs in its own process
+        group, dies with this process (confined()) and its group is killed
+        past deadline seconds (Incomplete), on a stop (stoppable()) or on any
+        other exception.
+    """
+    group: list[int] = []
     start = time.monotonic()
     try:
-        with subprocess.Popen(
+        with stoppable(group) as handled, subprocess.Popen(
             command, cwd=work, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env,
             start_new_session=True, preexec_fn=confined(),  # noqa: PLW1509
         ) as process:
@@ -767,15 +797,12 @@ def medusa_run(command: list[str], work: Path, env: dict[str, str], deadline: in
             try:
                 out, _ = process.communicate(timeout=deadline)
             except BaseException:
-                halt(group, previous)
+                halt(group, handled)
                 raise
     except subprocess.TimeoutExpired:
         raise Incomplete(
             f"medusa ran past its {deadline} s --deadline: rerun it in the background with --deadline raised, up to {CEILING}"
         ) from None
-    finally:
-        for number, handler in previous.items():
-            signal.signal(number, handler)
     return process.returncode, out.decode(errors="replace"), time.monotonic() - start
 
 
@@ -925,7 +952,8 @@ def handed(work: Path, home: Path, timeout: int) -> dict[str, str]:
 
 def run_over(change: Change) -> list[dict]:
     """Returns:
-        the findings of a complete medusa run over the files still in the tree.
+        the findings of a complete medusa run over the files still in the
+        tree; a stop meanwhile ends the running trivy too (scratched()).
     """
     tree, reports = change.work / "tree", change.work / "reports"
     await_band()
@@ -982,8 +1010,7 @@ def scan(medusa: str, root: Path, paths: list[str], store: ModuleType | None, li
         the count of scanned files, their findings and the repository paths
         of the copied files no scanner reads.
     """
-    with tempfile.TemporaryDirectory(prefix="kvb-security-") as scratch:
-        work = Path(scratch)
+    with scratched() as work:
         tree, home = work / "tree", work / "home"
         tree.mkdir()
         home.mkdir()

@@ -5,10 +5,12 @@ Args:
     target --repo <root>: prints the recommended target: staged, pr <n>,
         branch <default>, range <a>..<b>, range root..HEAD before a first
         push, range for the operator to name, or merge <sha> (remerge.py).
-    plan --repo <root> --target <spec> [--harness <name>]...: prints as JSON
-        what the memory holds and what still has to run: per lens its
-        status, the files a judging lens lacks, and every finding with the
-        skeptic roles it still needs.
+    plan --repo <root> --target <spec> [--harness <name>]... [--names]:
+        prints as JSON what the memory holds and what still has to run: per
+        lens its status, how many files it lacks and its model or, where the
+        routing matrix names none, the sentence that says so, and every
+        finding with the skeptic roles it still needs; --names lists those files and the ones
+        left out instead of counting them.
     run --repo <root> --target <spec> [--task <register task>]
         [--measure <command>] [--dry-run]: takes one queue.py hold
         (review_lenses.hold()) under the register task --task names (refused
@@ -107,6 +109,7 @@ import review_judged
 import review_lenses
 import review_memory
 import review_own
+import review_plan
 import review_run
 import review_scope
 import review_stamp
@@ -167,11 +170,11 @@ def required(found: dict, lens: review_lenses.Lens) -> dict | None:
         model the table names for it and the occasion's effort; None for a
         script lens, which no model or effort changes.
     """
-    return None if lens.script else review_tiers.level(model_of(found, lens.name), found["effort"], found["tier"])
+    return None if lens.script else review_tiers.level(review_plan.model_of(found, lens.name), found["effort"], found["tier"])
 
 
 def role_level(found: dict, role: str) -> dict:
-    return review_tiers.level(model_of(found, "blocker" if role == "blocker" else "skeptic"), found["effort"], found["tier"])
+    return review_tiers.level(review_plan.model_of(found, review_plan.part_of(role)), found["effort"], found["tier"])
 
 
 def lens_state(connection: sqlite3.Connection, found: dict, lens: review_lenses.Lens, files: dict[str, str], patch: str, context: str) -> dict:
@@ -224,13 +227,12 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     sent = review_scope.sent(repo, scope)
     names = review_lenses.standards(repo, list(files))
     context = review_lenses.standards_digest(repo, names)
-    models = review_tiers.table()
     occasion, runtime = review_tiers.asked(tiering, "occasion", review_tiers.PUSH), review_tiers.asked(tiering, "runtime", review_tiers.RUNTIME)
-    tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(models), review_tiers.asked(tiering, "tier", None))
-    github = review_github.quality_left(repo, scope, occasion)
+    tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(review_tiers.TABLE), review_tiers.asked(tiering, "tier", None))
+    github, models = review_github.quality_left(repo, scope, occasion), review_tiers.models(runtime)
     scan = review_answer.left(repo, scope, tiering)
     found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "scan": scan, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
-             "runtime": runtime, "models": models, "order": review_tiers.ranks(models, runtime)}
+             "runtime": runtime, "models": models, "order": models["order"]}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
         lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
@@ -241,10 +243,6 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     return {**found, "lenses": lenses, "findings": findings, "verdicts": verdicts}
 
 
-def model_of(found: dict, lens: str) -> str:
-    return review_tiers.model(found["models"], found["runtime"], found["tier"], lens)
-
-
 def item_of(found: dict, name: str) -> dict:
     matches = [item for item in found["lenses"] if item["lens"].name == name]
     if not matches:
@@ -252,32 +250,16 @@ def item_of(found: dict, name: str) -> dict:
     return matches[0]
 
 
-def needed(entry: dict, verdicts: dict, tier: str) -> list[str]:
-    roles = review_tiers.skeptic_roles(entry["severity"], tier, review_lenses.BLOCKING)
-    return [role for role in roles if f"{entry['key']}:{role}" not in verdicts]
-
-
 def cmd_target(args: argparse.Namespace) -> int:
     print(review_scope.detect(args.repo))
     return OK
 
 
-def skeptic_models(found: dict, roles: list[str]) -> dict[str, str]:
-    return {role: model_of(found, "blocker" if role == "blocker" else "skeptic") for role in roles}
-
-
 def cmd_plan(args: argparse.Namespace) -> int:
     found = state(args.repo, args.target, args.harness, args)
-    lenses = [{
-        "lens": item["lens"].name, "script": item["lens"].script, "version": item["version"],
-        "status": "run" if item["missing"] else "skipped" if item["skipped"] else "cached",
-        "missing": item["missing"], **({"reason": item["skipped"]} if item["skipped"] else {}),
-        **({} if item["lens"].script else {"model": model_of(found, item["lens"].name), "effort": found["effort"]}),
-    } for item in found["lenses"]]
-    skeptics = [{**{key: entry[key] for key in ("key", "lens", "severity", "path", "line", "message")}, "roles": roles, "models": skeptic_models(found, roles)}
-                for entry in found["findings"] if (roles := needed(entry, found["verdicts"], found["tier"]))]
+    told = (lambda names: names) if args.names else len
     print(json.dumps({"target": args.target, "tier": found["tier"], "occasion": found["occasion"], "effort": found["effort"], "runtime": found["runtime"],
-                      "files": len(found["files"]), "left_out": found["left_out"], "left_to_github": found["github"], "scan_left_to_github": found["scan"], "standards": found["standards"], "lenses": lenses, "skeptics": skeptics}, indent=1))
+                      "files": len(found["files"]), "left_out": told(found["left_out"]), "left_to_github": found["github"], "scan_left_to_github": found["scan"], "standards": found["standards"], "lenses": [review_plan.lens_row(found, item, told) for item in found["lenses"]], "skeptics": review_plan.skeptic_rows(found)}, indent=1))
     return OK
 
 
@@ -328,7 +310,8 @@ def cmd_brief(args: argparse.Namespace) -> int:
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: run it with review.py run")
-    text = review_lenses.brief(item["lens"], args.repo, found["scope"], item["missing"], found["standards"], (model_of(found, item["lens"].name), found["effort"]))
+    review_plan.runnable(found, [args.lens])
+    text = review_lenses.brief(found, item, (review_plan.model_of(found, args.lens), found["effort"], review_tiers.task_class(found["models"], args.lens)))
     review_judged.told(item)
     print(text)
     return OK
@@ -346,6 +329,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     item = item_of(found, args.lens)
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: review.py run records it")
+    review_plan.runnable(found, [args.lens])
     entries = [{**parsers.finding(args.lens, entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or ""), str(entry.get("message") or "")), "evidence": str(entry.get("evidence") or "")}
                for entry in loaded(args.findings)]
     review_judged.kept(item, entries)
@@ -359,6 +343,7 @@ def cmd_record_verdicts(args: argparse.Namespace) -> int:
         if entry.get("role") not in ROLES or entry.get("verdict") not in (review_stamp.CONFIRMED, review_stamp.REFUTED) or not isinstance(entry.get("key"), str):
             raise ValueError(f"a verdict needs key, role lens|blocker and verdict confirmed|refuted: {entry}")
     found = state(args.repo, args.target, [], args)
+    review_plan.runnable(found, sorted({review_plan.part_of(entry["role"]) for entry in entries}))
     rows = [(f"{entry['key']}:{entry['role']}", {"verdict": entry["verdict"], "evidence": str(entry.get("evidence") or "")}, role_level(found, entry["role"])) for entry in entries]
     with review_store.opened() as connection:
         review_store.written(connection, "verdicts", rows)
@@ -455,7 +440,7 @@ def parser() -> argparse.ArgumentParser:
     main_parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = main_parser.add_subparsers(dest="cmd", required=True)
     for name, func, flags in (
-        ("target", cmd_target, ()), ("plan", cmd_plan, ("target", "harness", "tiering")), ("run", cmd_run, ("target", "task", "measure", "dry-run", "tiering")),
+        ("target", cmd_target, ()), ("plan", cmd_plan, ("target", "harness", "tiering", "names")), ("run", cmd_run, ("target", "task", "measure", "dry-run", "tiering")),
         ("brief", cmd_brief, ("target", "lens", "tiering")), ("record", cmd_record, ("target", "lens", "findings", "harness", "tiering")),
         ("judge", cmd_record_verdicts, ("target", "verdicts", "tiering")), ("verdict", cmd_verdict, ("target", "harness", "tiering")),
         ("stamp", cmd_stamp, ("target", "harness", "tiering")), ("status", cmd_status, ()), ("question", cmd_question, ()),
@@ -472,8 +457,8 @@ def parser() -> argparse.ArgumentParser:
                 command.add_argument("--tier", choices=review_tiers.TIERS, default=None)
                 command.add_argument("--runtime", default=review_tiers.RUNTIME)
                 command.add_argument("--here", action="store_true")
-            elif flag == "dry-run":
-                command.add_argument("--dry-run", action="store_true")
+            elif flag in ("dry-run", "names"):
+                command.add_argument(f"--{flag}", action="store_true")
             elif flag in ("task", "measure"):
                 command.add_argument(f"--{flag}", default="")
             elif flag in ("findings", "verdicts", "hub"):

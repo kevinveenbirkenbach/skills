@@ -129,14 +129,23 @@
 
   /**
    * @returns {Object[]} a card per remote agent of the list the host's GitHub timer wrote (464); asks the hub for it anew
-   * once it is CLOUD_POLL seconds old, and draws again for a newer one only.
+   * once it is CLOUD_POLL seconds old, and draws again for another answer only.
    */
   function boardRemote() {
     if (nowSeconds() - cloudBoard.at >= CLOUD_POLL) {
-      const before = cloudBoard.data.t;
-      fetchCloudAgents().then(() => cloudBoard.data.t !== before && boardHost().redraw());
+      const before = JSON.stringify(cloudBoard.data);
+      fetchCloudAgents().then(() => JSON.stringify(cloudBoard.data) !== before && boardHost().redraw());
     }
     return BoardRules.remoteCards(cloudBoard.data, state.tasks);
+  }
+
+  /**
+   * @returns {HTMLElement|null} above the board of the Tasks page why no remote agent starts and the use of each account
+   * (480), null while the hub says neither.
+   */
+  function boardStarts() {
+    const notes = ui.screen === "tasks" ? BoardRules.startNotes(cloudBoard.data, nowSeconds()) : [];
+    return notes.length ? h("ul", {class: "cloud-notes board-starts", "aria-label": "Starts of remote agents"}, notes.map(({sign, words, tone}) => cloudNote(sign, words, tone))) : null;
   }
 
   /**

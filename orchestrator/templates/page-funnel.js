@@ -4,7 +4,7 @@
   const GITHUB_FUNNEL = "github";
   const GITHUB_WIDGETS = ["tasks/match", "tasks/list", "tasks/board", "stream"];
   const QUEUE_WIDGET = "rules/queue";
-  const TILE_SECTIONS = {"panel:stream/queue": QUEUE_WIDGET};
+  const TILE_SECTIONS = {"panel:stream/queue": QUEUE_WIDGET, "panel:stream/queue-clock": QUEUE_WIDGET};
   const RETIRED_PICKS = ["panel:resources-accounts"];
   const funnelView = {legends: new Map()};
   const QUERY_READS = [MATCH_QUERY, TASK_QUERY, QUEUE_QUERY, AGENT_QUERY];

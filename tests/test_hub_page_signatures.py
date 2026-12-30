@@ -28,7 +28,7 @@ from kvb_orchestrator import (
     triage,
 )
 from kvb_orchestrator.requesting import RULE_FIELDS
-from kvb_orchestrator.signed import pruning, review_signed
+from kvb_orchestrator.signed import notes, pruning, review_signed
 
 TEMPLATES = HUB / "templates"
 EXPECTED_AT = {"signedProof": 4, "prove": 4, "proofFor": 3, "signedRule": 3}
@@ -203,6 +203,7 @@ CASES = [
     ("gate", [["rule", "drop", "--repo", "/r", "--branch", "b", "--action", "push"]], signing.gate_item(["rule", "drop", "--repo", "/r", "--branch", "b", "--action", "push"])),
     ("queue", [["override", "gate-12"]], signing.queue_item(["override", "gate-12"])),
     ("schedule", [["timer", "x.timer", "--off"]], signing.schedule_item(["timer", "x.timer", "--off"])),
+    ("notes", [["back", "c" * 40]], notes.notes_item(["back", "c" * 40])),
     ("prune", [["announce", "x"], None], pruning.prune_item(["announce", "x"], None)),
     ("prune", [["prune", "x"], 1900000000], pruning.prune_item(["prune", "x"], 1900000000)),
     ("github", [{"kind": "github", "action": "comment", "repo": "o/r", "number": 7, "target": "pr", "head": "", "base": "", "body": "ok", "comments": [], "labels": []}], signing.github_item(signing.GithubItem("comment", "o/r", 7, "pr", "", "", "ok", [], []))),

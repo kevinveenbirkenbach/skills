@@ -16,7 +16,6 @@ from .council import (
     NEWS,
     agent,
     grants,
-    message_rows,
     night_mode,
     night_parts,
     read_claims,
@@ -29,12 +28,13 @@ from .engines import pitch_of, sound_of
 from .errors import ToolError
 from .events import KINDS, VIEWS
 from .fields import decode, instant, single
+from .frozen import derived
 from .github import GITHUB
 from .graph import Scene, graph
 from .handedits import based
 from .harbour_mail import mail_rows
 from .hookhealth import hooks_down
-from .jobs import JOB_OPEN, queue_waits
+from .jobs import open_of, queue_waits
 from .listenbeat import deaf_agents
 from .messaging import message_row
 from .needsyou import needs_rows
@@ -44,7 +44,7 @@ from .presence import Reading, beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .queuewaits import with_waits
 from .receipts import inline, read_of
-from .records import epoch, iso_epoch, read_jsonl, write_atomic
+from .records import epoch, iso_epoch, write_atomic
 from .register import (
     REGISTER,
     current_order,
@@ -54,7 +54,7 @@ from .register import (
     read_register,
     renamed,
 )
-from .reviewing import WITHDRAWN_SHOWN, review_row, withdrawn_rows
+from .reviewing import WITHDRAWN_SHOWN, review_row, withdrawn, withdrawn_rows
 from .rules import renewal
 from .running import runner_down, running_jobs
 from .settings import (
@@ -65,6 +65,7 @@ from .settings import (
     station_origins,
     valid_settings,
 )
+from .sharedrows import message_window, read_rows, timed
 from .signed import limits, signing, verifier
 from .skill_scripts import RASCI
 from .tasks import queue_chain, queue_line, task_edges, task_rows
@@ -103,23 +104,34 @@ def in_claude(lapsed: list[dict], waits: Callable[[dict], bool]) -> int:
     return sum(1 for item in lapsed if item.get("claude") and waits(item))
 
 
+def first_ts(rows: list[dict]) -> float | None:
+    return min((ts for ts, _ in timed(rows)), default=None)
+
+
+def within(inlined: dict[float, dict], window: tuple[float, float]) -> dict[float, dict]:
+    return {ts: entry for ts, entry in inlined.items() if window[0] <= ts <= window[1]}
+
+
 def badges(cards: int, claims: list[dict], jobs: list[dict], now: float) -> dict[str, int]:
     return {
         "tasks": cards,
         "agents": len({claim["agent"] for claim in claims if claim["beat"] is not None and claim["beat"] >= now - ACTIVE}),
-        "artifacts": sum(1 for job in jobs if job["status"] in JOB_OPEN),
+        "artifacts": len(open_of(jobs)),
     }
 
 
 class View:
-    def row_waits(self, now: float) -> dict[str, dict]:
-        """Returns:
+    def row_waits(self, jobs: list[dict], now: float) -> dict[str, dict]:
+        """Args:
+            jobs: one read of the hub jobs.
+
+        Returns:
             queue_waits() of the live queue entries in queue.py's order, read
             through queue_order (cached, ORDER_SECONDS), which the row view
             shows as the queue position of a running hub row (requirement
             279); none while no hub job runs, so no queue is read then.
         """
-        if not any(job["status"] == "running" for job in self.jobs.listed()):
+        if not any(job["status"] == "running" for job in open_of(jobs)):
             return {}
         return queue_waits(self.queue_order.get(live_ids(queue_entries(self.council, self.history.rows)), now))
 
@@ -159,13 +171,32 @@ class View:
             inline() of the rows; empty when it fails, so the state builds
             without readers.
         """
+        return self.readers(news, window, now) or {}
+
+    def readers(self, news: list[dict], window: tuple[float, float], now: float) -> dict[float, dict] | None:
+        """Returns:
+            inline() of the rows, None when it fails.
+        """
         try:
             return inline(self.scripts.skills, self.council, self.receipt_names, self.receipt_reads, self.agent_sessions, news, window, now)
         except Exception:  # noqa: BLE001
-            return {}
+            return None
+
+    def inlined_twice(self, news: list[dict], window: tuple[float, float], now: float) -> tuple[dict[float, dict], dict[float, dict]]:
+        """Returns:
+            inlined() of window and of the last RADIO_WINDOW before now, from
+            one pass over both while they meet, as they do on every page but
+            one that looks further back. When that pass fails each window
+            gets its own, so a row only one of them holds fails that one.
+        """
+        day = (now - RADIO_WINDOW, now)
+        both = self.readers(news, (min(window[0], day[0]), max(window[1], now)), now) if window[1] >= day[0] else None
+        if both is None:
+            return self.inlined(news, window, now), self.inlined(news, day, now)
+        return within(both, window), within(both, day)
 
     def first(self, news: list[dict], history: list[dict], claims: list[dict], now: float) -> float:
-        moments = [epoch(row.get("ts")) for row in news] + [epoch(row.get("start")) for row in history]
+        moments = [derived(news, first_ts)] + [epoch(row.get("start")) for row in history]
         moments += [iso_epoch(claim["since"]) for claim in claims] + [self.transcripts.first()]
         moments += [ledger.earliest() for ledger in (self.reviews, self.asks, self.decisions, self.messages)]
         return min([now, *(moment for moment in moments if moment is not None)])
@@ -178,7 +209,7 @@ class View:
         so a read of the state writes no store.
         """
         claims = read_claims(self.council)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
+        directory = self.directory(claims, read_rows(self.council / NEWS), now)
         pins, unresolved = migration(read_register(self.council / REGISTER), self.council, directory, now)
         if pins:
             run = self.scripts.run(RASCI, ["agents", "pin", json.dumps(pins, sort_keys=True)])
@@ -190,15 +221,15 @@ class View:
 
     def state(self, begin: float, end: float, now: float, steps: int) -> dict:
         register = read_register(self.council / REGISTER)
-        news = read_jsonl(self.council / NEWS)
+        news = read_rows(self.council / NEWS)
         history = self.history.rows()
         claims = read_claims(self.council)
         names = sessions(claims)
         directory = self.directory(claims, news, now)
         tasks = renamed(register, directory, now)
         radio = []
-        inlined = self.inlined(news, (begin, end), now)
-        for row in message_rows(news, begin, end):
+        inlined, daily = self.inlined_twice(news, (begin, end), now)
+        for row in message_window(news, begin, end):
             source = directory.key(row["from"], row["ts"])
             targets = [directory.key(name, row["ts"]) for name in row["to"]]
             called = [directory.at(key, row["ts"]) or name for key, name in zip(targets, row["to"], strict=True)]
@@ -206,29 +237,30 @@ class View:
             word, rest = phrase_parts(row["class"], speaker, called, row["text"])
             spoken = {"word": word, "rest": rest, "voice": self.speech.voice_of(source), "pitch": pitch_of(source), **sound_of(source), "speaker": speaker, "called": called}
             read = read_of(inlined, row["ts"])
-            radio.append({**row, "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
+            radio.append({**row, **directory.reached(row), "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(register, now)
-        jobs = [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in self.jobs.listed()[-JOBS_SHOWN:]]
         drawn = graph(Scene(radio=radio, grant_rows=grant_rows, tasks=tasks, claims=claims, span=(begin, end), directory=directory))
         first = self.first(news, history, claims, now)
         drawn["track"] = track(Sampling(nodes=drawn["nodes"], radio=radio, tasks=tasks, claims=claims, span=(min(max(begin, first), end), end), directory=directory, steps=steps))
         people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
         settings = self.settings.get()
-        inbox = self.inbox(now, tasks, directory)
-        decide, cli = self.match_open(inbox)
-        lapsed = self.lapsed_items(now, directory)
-        claude = in_claude(lapsed, self.waits)
+        self.ask_lanes()
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = current_stored(self.council, directory, now)
         ordered = current_order(tasks, claims, self.council, directory, now)
         rows = task_rows(tasks, queue, self.tree.get())
         chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
-        stored = self.messages.listed()
+        stored = self.messages.rows()
         snapshot = read_snapshot(self.agent_sessions, now)
-        signs = Signs(beats(snapshot, claims), news, self.asks.listed(), self.decisions.listed(), self.reviews.listed(), queue, self.watch.listed())
+        signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
+        jobs = self.jobs.rows()
+        inbox = self.inbox_of(jobs, now, tasks, directory)
+        decide, cli = self.match_open(inbox)
+        lapsed = self.lapsed_items(now, directory)
+        claude = in_claude(lapsed, self.waits)
         return {
             "settings": settings,
             "stopped": lastrun.read(self.settings.file.parent / lastrun.NOTICE),
@@ -239,13 +271,13 @@ class View:
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": lapsed,
-            "badges": badges(decide + cli + claude, claims, self.jobs.listed(), now),
+            "badges": badges(decide + cli + claude, claims, jobs, now),
             "tasks_cli": cli,
             "tasks_claude": claude,
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
             "approvers": self.keys(),
-            "jobs": jobs,
+            "jobs": [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in jobs[-JOBS_SHOWN:]],
             "views": VIEWS,
             "kinds": dict(KINDS),
             "llm": self.model.enabled(),
@@ -255,11 +287,11 @@ class View:
             "first": first,
             "alarm_since": end - MAYDAY_ACTIVE,
             "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
-            "withdrawn": withdrawn_rows([*self.reviews.listed(), *self.taken_back()], end - WITHDRAWN_SHOWN, end),
-            "asks": [ask_row(ask, names) for ask in self.asks.pending() if ask["expires"] > now and ask["created_ts"] <= end],
-            "decisions": [decision_row(decision) for decision in self.decisions.pending() if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
-            "messages": [{**message_row(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
-            "reasons": recent_reasons(stored),
+            "withdrawn": withdrawn_rows([*derived(self.reviews.rows(), withdrawn), *self.taken_back()], end - WITHDRAWN_SHOWN, end),
+            "asks": [ask_row(ask, names) for ask in self.asks.waiting(now) if ask["expires"] > now and ask["created_ts"] <= end],
+            "decisions": [decision_row(decision) for decision in self.decisions.waiting(now) if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
+            "messages": [{**message_row(message), "to_now": directory.addressed(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
+            "reasons": derived(stored, recent_reasons),
             "operator": operator_rows(tasks),
             "tasks": rows,
             "task_edges": task_edges(rows, chain),
@@ -270,14 +302,14 @@ class View:
             "radio": radio,
             "claims": named_claims(claims, snapshot),
             "grants": grant_rows,
-            "mail": mail_rows(message_rows(news, now - RADIO_WINDOW, now), self.inlined(news, (now - RADIO_WINDOW, now), now), directory),
+            "mail": mail_rows(message_window(news, now - RADIO_WINDOW, now), daily, directory),
             "night": night_mode(self.council),
             "night_parts": night_parts(self.council),
             "presence": presence(Reading(sessions=snapshot, parts=night_parts(self.council), mode=night_mode(self.council), claims=claims, news=news, now=now)),
             "beats": beats(snapshot, claims),
-            "runner": running_jobs(self.runner_markers, self.jobs.listed()),
-            "runner_down": runner_down(self.jobs.listed(), self.runner_seen.at, now),
-            "needs_you": needs_rows(self.jobs.listed()),
+            "runner": running_jobs(self.runner_markers, jobs),
+            "runner_down": runner_down(open_of(jobs), self.runner_seen.at, now),
+            "needs_you": needs_rows(open_of(jobs)),
             "leaks": self.leak_view(),
             "cloud": self.cloud_view(),
             "hooks_down": hooks_down(snapshot, self.hook_seen, now),

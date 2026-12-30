@@ -15,6 +15,7 @@ matcher = client_module("rule_match", {"gh_calls": gh_calls, "hub_limits": limit
 passkey = client_module("passkey", {"signing": signing})
 verifier = client_module("verifier", {"signing": signing, "passkey": passkey, "rule_match": matcher, "shell_segments": segments})
 pruning = client_module("pruning", {"signing": signing})
+notes = client_module("notes", {"signing": signing})
 suggester = client_module("rules", {"hub_limits": limits, "signing": signing, "shell_segments": segments, "rule_match": matcher})
 opscripts = client_module("opscripts", {})
 agentstart = client_module("agentstart", {})

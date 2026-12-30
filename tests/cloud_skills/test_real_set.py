@@ -13,6 +13,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
+
 from cloud_skills.realset import CLOUD, REPO_ROOT, install
 
 sys.path[:0] = [str(CLOUD / "agent"), str(REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts"), str(REPO_ROOT / "skills" / "kvb-org-route" / "scripts")]
@@ -20,7 +22,6 @@ import cloudlanes
 import place
 import words
 
-MARKED = re.compile(r"^---\n(?:.*\n)*?metadata:\n  cloud: true\n(?:.*\n)*?---\n")
 CALL = re.compile(r"`cloud-agent ([^`]+)`|^ *cloud-agent ((?:.*\\\n)*.+)$", re.MULTILINE)
 CHOICE = re.compile(r"([\w-]+)(?:\|[\w-]+)+")
 BESIDE = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/(\w[\w./-]*\w)(?=[`\s])")
@@ -29,6 +30,22 @@ NEXT_DOOR = re.compile(r"\$\{CLAUDE_SKILL_DIR\}/(\.\./\w[\w./-]*\w)(?=[`\s])")
 
 def files(root: Path) -> set[str]:
     return {path.relative_to(root).as_posix() for path in root.rglob("*") if path.is_file() and "__pycache__" not in path.parts}
+
+
+def runs_in_cloud(page: Path) -> object:
+    """Returns:
+        What the head of a SKILL.md gives as cloud: in its metadata, None
+        without one.
+    """
+    head = yaml.safe_load(page.read_text(encoding="utf-8").split("---\n", 2)[1])
+    return head["metadata"].get("cloud") if "metadata" in head else None
+
+
+def silent(skills: Path) -> list[str]:
+    """Returns:
+        The skills whose head says neither cloud: true nor cloud: false.
+    """
+    return sorted(page.parent.name for page in skills.glob("*/SKILL.md") if not isinstance(runs_in_cloud(page), bool))
 
 
 def filled(call: str) -> list[str]:
@@ -66,9 +83,20 @@ class TestRealSet(unittest.TestCase):
         cls.addClassCleanup(tmp.cleanup)
         cls.skills = install(Path(tmp.name))
 
+    def test_every_skill_says_where_it_runs(self):
+        self.assertEqual(silent(REPO_ROOT / "skills"), [])
+
+    def test_a_skill_that_does_not_say_where_it_runs_is_named(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for name, head in {"laptop": "metadata:\n  cloud: false\n", "quiet": "", "text": "description: >\n  cloud: true\n", "maybe": "metadata:\n  cloud: later\n"}.items():
+                page = Path(folder) / name / "SKILL.md"
+                page.parent.mkdir()
+                page.write_text(f"---\nname: {name}\n{head}---\nText\n", encoding="utf-8")
+            self.assertEqual(silent(Path(folder)), ["maybe", "quiet", "text"])
+
     def test_every_marked_skill_arrives_with_all_its_files_but_the_excluded_ones(self):
         config = json.loads((CLOUD / "cloud.json").read_text(encoding="utf-8"))
-        marked = [page.parent for page in (REPO_ROOT / "skills").glob("*/SKILL.md") if MARKED.match(page.read_text(encoding="utf-8"))]
+        marked = [page.parent for page in (REPO_ROOT / "skills").glob("*/SKILL.md") if runs_in_cloud(page) is True]
         self.assertTrue(marked)
         wanted = {f"{skill.name}/{name}" for skill in marked for name in files(skill)} - set(config["exclude"])
         self.assertEqual(files(self.skills), wanted | set(config["carry"]))

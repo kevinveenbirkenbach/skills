@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import fcntl
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -146,6 +147,72 @@ class TestWakeList(unittest.TestCase):
             fcntl.flock(lock, fcntl.LOCK_EX)
             self.assertIn(RESULT, self._hook("hook", "s2").stdout)
         self.assertEqual((self._entries(), self._wakes("s3")), ([], []))
+
+    def _claim(self, sid: str, name: str, runtime: str, office: str = "") -> None:
+        office = office or name.lower()
+        folder = self.root / "work" / office
+        folder.mkdir(parents=True, exist_ok=True)
+        claim = {"office": f"work/{office}", "session": sid, "runtime": runtime, "name": name, "since": time.time(), "beat": time.time()}
+        (folder / "claim.json").write_text(json.dumps(claim), encoding="utf-8")
+
+    def _call(self, *names: str) -> list[str]:
+        sent = self._run(RADIO, self.hub, None, "", "send", "call", *(f"--to={name}" for name in names), "--session=Operator", RESULT)
+        self.assertEqual(sent.returncode, 0, sent.stderr)
+        return unframed(sent.stdout)[1:]
+
+    def test_a_call_read_under_one_name_wakes_the_session_under_none_of_its_others(self):
+        self._claim("s2", "Second", "claude")
+        self.assertEqual(len(self._call("Two", "Second", "s2")), 4)
+        self.assertEqual([entry["to"] for entry in self._entries()], ["Two", "Second", "s2"])
+        self.assertIn(RESULT, self._hook("hook", "s2").stdout)
+        self.assertEqual((self._entries(), self._wakes("s3")), ([], []))
+
+    def test_a_call_to_the_name_of_a_claim_reaches_the_listener_of_its_session(self):
+        self._claim("s2", "Second", "claude")
+        self._beat("s2")
+        sent = self._run(RADIO, self.home, "s1", "", "send", "call", "--to=Second", RESULT)
+        self.assertEqual(unframed(sent.stdout)[1:], ["sent call to Second"])
+        self.assertIn(RESULT, "".join(self._context("s2")))
+        self.assertEqual(self._context("s3"), [])
+
+    def test_a_claim_under_the_name_of_another_session_takes_none_of_its_calls(self):
+        self._claim("s2", "Three", "claude")
+        self._call("Two", "Three")
+        self.assertIn(RESULT, self._hook("hook", "s2").stdout)
+        self.assertEqual([entry["to"] for entry in self._entries()], ["Three"])
+        self._call("Three")
+        self.assertEqual(self._hook("hook", "s2").stdout, "")
+
+    def test_a_claim_a_dead_session_left_behind_takes_no_call_from_the_one_that_goes_on(self):
+        self._claim("s2", "Second", "claude")
+        self._claim("dead", "Second", "claude-code", office="old")
+        self._call("Second")
+        self.assertIn(RESULT, self._hook("hook", "s2").stdout)
+
+    def test_a_post_wakes_nobody(self):
+        sent = self._run(RADIO, self.home, "s1", "", "post", RESULT, "--to=Two")
+        self.assertEqual((sent.returncode, unframed(sent.stdout)[1:]), (0, ["sent post to Two"]))
+        self.assertEqual((self._entries(), self._wakes("s3")), ([], []))
+        self.assertEqual((self._hook("hook", "s2").stdout, self._context("s2")), ("", []))
+
+    def test_a_resumed_session_has_a_fresh_beat_before_its_first_turn(self):
+        self._beat("s2")
+        pidfile, silent = self.root / "radio-listen" / "s2.pid", time.time() - 3600
+        os.utime(pidfile, (silent, silent))
+        payload = self.base / "resume.json"
+        payload.write_text(json.dumps({"session_id": "s2", "hook_event_name": "SessionStart", "source": "resume"}), encoding="utf-8")
+        with payload.open(encoding="utf-8") as stdin:
+            listener = subprocess.Popen([sys.executable, str(RADIO), "listen"], stdin=stdin, stderr=subprocess.PIPE, text=True, env=self._env(self.home, None))
+        self.addCleanup(listener.stderr.close)
+        self.addCleanup(listener.wait)
+        self.addCleanup(listener.kill)
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline and pidfile.read_text(encoding="utf-8") != str(listener.pid):
+            time.sleep(0.02)
+        self.assertLess(time.time() - pidfile.stat().st_mtime, 90)
+        self.assertEqual(self._operator_call("Two", "s2"), ["sent call to Two"])
+        self.assertIn(RESULT, listener.communicate(timeout=30)[1])
+        self.assertEqual(listener.returncode, 2)
 
     def test_a_planted_wake_list_never_breaks_a_hook(self):
         self.root.mkdir(mode=0o700)

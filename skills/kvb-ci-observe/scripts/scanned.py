@@ -1,4 +1,5 @@
-FIELDS = ".[] | {number, rule: .rule.id, tags: .rule.tags, severity: .rule.security_severity_level, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line}"
+FIELDS = ".[] | {number, rule: .rule.id, tags: .rule.tags, severity: .rule.security_severity_level, path: .most_recent_instance.location.path, line: .most_recent_instance.location.start_line, category: .most_recent_instance.category}"
+QUALITY = "quality/"
 STYLE = (
     "architecture.", "clean.", "convention.", "spot.", "test.",
     "coding.all-imported-name", "coding.env-value-whitespace", "coding.implicit-namespace", "coding.import-both-forms", "coding.import-order",
@@ -23,12 +24,16 @@ def label(item: dict) -> str:
 
     Returns:
         The label of a code scanning alert, its rule behind "style" when it is
-        styled() or its tool tagged it maintainability, behind "security" when
-        that one is marked as security all the same, else behind "codeql".
+        styled() and its category starts with QUALITY, under which only the
+        Quality tool uploads, or its tool tagged it maintainability, behind
+        "security" when that one is marked as security all the same, behind
+        "scan" when another tool's rule only has such a name, else behind
+        "codeql".
     """
     rule, tags = str(item["rule"]), item["tags"] if isinstance(item.get("tags"), list) else []
-    if not styled(rule) and "maintainability" not in tags:
-        return f"codeql {rule}"
+    named = styled(rule) and str(item.get("category")).startswith(QUALITY)
+    if not named and "maintainability" not in tags:
+        return f"{'scan' if styled(rule) else 'codeql'} {rule}"
     marked = item.get("severity") is not None or "security" in tags
     return f"{'security' if marked else 'style'} {rule}"
 

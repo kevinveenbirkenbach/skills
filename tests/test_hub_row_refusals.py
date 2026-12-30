@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import io
 import json
 import time
+from contextlib import redirect_stderr
 from unittest import main, mock
 
 from hub_support import files_read, runner, signing
@@ -48,7 +50,7 @@ class RowCase(OneConfirmationCase):
         host = runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.state / runner.MARKERS)
         trust = runner.verifier.Trust(approvers=self.approvers, replay=self.replay / "runner.json", origin=self.origin)
         with mock.patch.object(runner, "time", clock):
-            runner.cycle(runner.hub_api.base_url(self.port), trust, runner.Scripts(None, None, None, None, None), host, runner.Forge(None, None, None, None, None))
+            runner.cycle(runner.hub_api.base_url(self.port), trust, runner.Scripts(None, None, None, None, None, None), host, runner.Forge(None, None, None, None, None))
 
 
 class TestLateResults(RowCase):
@@ -109,6 +111,36 @@ class TestJobOfAnOlderHub(RowCase):
         job = self.queued()
         self.reopen()
         self.assertEqual([found["id"] for found in self.runner_jobs()], [job["id"]])
+
+
+class TestStoppedBeforeTheMessage(RowCase):
+    def stopped(self) -> dict:
+        """Returns:
+            The refused job of a hub that stopped before it told the owner.
+        """
+        job, hub = self.queued(), self.httpd.hub
+        hub.jobs.transition(job["id"], "queued", {"status": "running"})
+        body = json.dumps({"output": f"refused: {signing.EXPIRED}", "code": None, "refused": True}).encode()
+        with mock.patch.object(type(hub), "ended", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            hub.report(job["id"], body)
+        self.assertEqual((hub.jobs.get(job["id"])["status"], self.told()), ("refused", []))
+        return job
+
+    def test_a_hub_that_stopped_after_the_mark_tells_the_owner_once_after_its_restart(self):
+        self.stopped()
+        for _ in range(2):
+            self.reopen()
+            self.assertEqual(self.told(), [f"⛔ push did not start: {jobs.LAPSED}"])
+        self.assertEqual(self.row()["refused"], jobs.LAPSED)
+
+    def test_a_job_whose_owner_cannot_be_told_keeps_no_hub_from_starting_and_is_told_at_a_later_start(self):
+        job = self.stopped()
+        with mock.patch.object(type(self.httpd.hub), "close_row", side_effect=KeyError("command")), redirect_stderr(io.StringIO()) as said:
+            self.reopen()
+        self.assertRegex(said.getvalue(), rf"refused job {job['id']}: its owner is not told: KeyError")
+        self.assertEqual(self.told(), [])
+        self.reopen()
+        self.assertEqual(self.told(), [f"⛔ push did not start: {jobs.LAPSED}"])
 
 
 class TestUnreadCard(RowCase):

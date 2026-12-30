@@ -11,7 +11,8 @@ A subagent runs on the caller's model and effort unless the spawn names
 others. `matrix.json` beside this file is the one table: per task class a
 tier (`fast`, `balanced`, `deep`), an effort (`low`, `medium`, `high`), an
 optional pin `harness:model`, the flags `planned` and `checked`, and the
-agent place `local` or `cloud`.
+agent place `local` or `cloud`. A class with a `part` is a part of a code
+review; its effort comes from the occasion of the review.
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file first.
 
 ## Spawn
@@ -21,7 +22,7 @@ In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file 
    `judgement`.
 2. Start the brief with `task-class: <class>`.
 3. Run `${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness
-   <claude-code|codex|hermes|openclaw> --agent <you> --package <task id>
+   <claude-code|codex|hermes|openclaw|gemini-cli> --agent <you> --package <task id>
    --files <paths> --busy <paths of running packages> --log
    "<description>" [--branch feature/<topic>]` and set exactly the model and
    effort lines it prints; a

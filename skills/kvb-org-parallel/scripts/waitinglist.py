@@ -172,9 +172,10 @@ def unended(topic: str, start: dict, facts: Facts) -> bool:
 def stands(topic: str, start: dict, facts: Facts) -> bool:
     """Returns:
         Whether the start of topic still takes a place: until a sign of its
-        end, and without a sign of life for a day at most.
+        end, and without a sign of life until its age is a day, which no
+        jump of the wall clock moves.
     """
-    return unended(topic, start, facts) and (not settled(topic, start, facts)["silent"] or facts.now - start["at"] < door.DAY)
+    return unended(topic, start, facts) and (not settled(topic, start, facts)["silent"] or start["aged"] < door.DAY)
 
 
 def silence_of(start: dict) -> str:

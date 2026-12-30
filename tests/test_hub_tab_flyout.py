@@ -155,10 +155,18 @@ click("sub-tasks-board");
 click("sub-stream-funk");
 click("sub-stream-audit");
 click("sub-tasks-queue");
+click("sub-tasks-match");
 context.onControls = true;
 click("sub-rules-diffs");
 out.picks = [...calls];
 out.closedAfterPick = flyoutOf("tasks").hidden;
+out.marks = [["match", "tasks"], ["tasks", "tasks"], ["inbox", "tasks"], ["audit", "tasks"]].map(([screen, tab]) => {
+  const kept = context.ui.screen;
+  context.ui.screen = screen;
+  const shown = context.shownSubView(tab);
+  context.ui.screen = kept;
+  return shown;
+});
 calls.length = 0;
 context.onControls = false;
 click("sub-rules-rules");
@@ -355,9 +363,12 @@ class TestTopTabsAndFlyout(unittest.TestCase):
 
     def test_a_flyout_click_on_a_leaf_opens_its_sub_view_and_closes_the_flyout(self):
         self.assertEqual(self.data["picks"], [
-            ["go", "tasks", "board"], ["view", "funk"], ["go", "audit", None], ["go", "tasks", "queue"], ["pick", "diffs"],
+            ["go", "tasks", "board"], ["view", "funk"], ["go", "audit", None], ["go", "tasks", "queue"], ["go", "match", None], ["pick", "diffs"],
         ])
         self.assertTrue(self.data["closedAfterPick"])
+
+    def test_the_menu_marks_match_while_match_shows(self):
+        self.assertEqual(self.data["marks"], ["match", "list", "operator", ""])
 
     def test_picking_an_entry_with_children_attaches_their_row_below_and_opens_nothing(self):
         expanded = self.data["expanded"]

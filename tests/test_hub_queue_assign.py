@@ -96,6 +96,18 @@ class TestHubAssign(HubCase):
             (skill_scripts.RADIO, ["post", "--to", "Docs", "--session", "Operator", told]),
         ])
 
+    def test_a_batch_with_a_refused_change_tells_the_worker_of_the_applied_one_once_in_either_order(self):
+        self.setup_agents()
+        refused, done = {"code": None, "refused": True}, {"code": 0, "refused": False, "checked": True}
+        for answers in ((refused, done), (done, refused)):
+            with self.subTest(first=answers[0]):
+                self.scripts.calls.clear()
+                fields = {"kind": "task", "task": "work/a", "command": "x", "directory": "", "sha256": "", "status": "running", "proof": None, "batch": str(len(answers[0])), "code": None, "output": "", "started": None, "finished": None}
+                batch = [self.httpd.hub.jobs.add({**fields, "argv": ["set", "work/a", "--prio", str(answer["code"])], "created_ts": time.time()})["id"] for answer in answers]
+                for job, answer in zip(batch, answers, strict=True):
+                    self.httpd.hub.report(job, json.dumps({"output": "", **answer}).encode())
+                self.assertEqual(self.scripts.calls, [(skill_scripts.RADIO, ["post", "--to", "Stage session", "--session", "Operator", f"{tasking.TOLD}: rasci.py set work/a --prio 0"])])
+
     def test_the_hub_refuses_an_unknown_name_the_current_worker_an_ended_and_an_operator_task(self):
         self.setup_agents()
         for argv, code in (

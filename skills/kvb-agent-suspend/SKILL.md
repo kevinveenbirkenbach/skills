@@ -1,5 +1,7 @@
 ---
 name: kvb-agent-suspend
+metadata:
+  cloud: false
 description: >
   Suspend this agent on kvb-org-suspend: park work, end loops, write a
   handover, stay idle.

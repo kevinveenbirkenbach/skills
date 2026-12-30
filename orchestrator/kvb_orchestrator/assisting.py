@@ -240,29 +240,29 @@ class Assisting:
 
     def assist_choices(self) -> dict:
         """Returns:
-            {"harnesses": [{name, models, installed}]}: every harness of the
-            review settings (159) in their order, cheapest model first, and
-            whether the runner reported it installed.
+            {"harnesses": [{name, models, installed}]}: every harness of
+            harness_models() in the order of the matrix, weakest model
+            first, and whether the runner reported it installed.
         """
-        configured = self.settings.get()["review"]["harnesses"]
+        configured = self.harness_models()
         installed = set(self.runner_seen.harnesses)
-        return {"harnesses": [{"name": name, "models": entry["models"], "installed": name in installed} for name, entry in configured.items()]}
+        return {"harnesses": [{"name": name, "models": models, "installed": name in installed} for name, models in configured.items()]}
 
     def harness_checked(self, harness: object, model: object) -> None:
         """Raises:
             ToolError unless harness is configured and installed on the
-            runner host and its review list names model.
+            runner host and harness_models() lists model for it.
         """
-        configured = self.settings.get()["review"]["harnesses"]
+        configured = self.harness_models()
         if harness not in configured or harness not in self.runner_seen.harnesses:
             raise ToolError("harness must be configured and installed on the runner host")
-        if not isinstance(model, str) or not MODEL.fullmatch(model) or model not in configured[harness]["models"]:
-            raise ToolError(f"model must be one of the models review.harnesses.{harness} lists")
+        if not isinstance(model, str) or not MODEL.fullmatch(model) or model not in configured[harness]:
+            raise ToolError(f"model must be one of the models the routing matrix and Controls → Models name for {harness}")
 
     def assist_rule(self, body: bytes) -> dict:
         """Args:
             body: ASSIST_INPUT: ask, the id of a stored ask; harness and
-                model, an installed harness and a model of its review list;
+                model, an installed harness and a model harness_models() lists;
                 picks, the dialog's current picks or its read-only form as
                 readonly.PREFIX plus the id; message, the operator's
                 sentence or ""; history, earlier {message, reply}.

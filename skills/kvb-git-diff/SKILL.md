@@ -1,5 +1,7 @@
 ---
 name: kvb-git-diff
+metadata:
+  cloud: false
 description: >
   Approve staged commits in the Orchestrator; commit skills run it.
 ---
@@ -23,9 +25,9 @@ lifetime: `${CLAUDE_SKILL_DIR}/reference.md`; commit table:
 
    Exit 1 lists each added text-presence or value-pinning waiver: delete
    its test (`../kvb-code-review/tests.md`), restage; no card before
-   exit 0. Then prepare the review in the worktree (`<gate>`: `pass` if
-   every gate the calling skill ran is green, else `fail`; `<agent>`: the
-   name your session is bound to):
+   exit 0. Then prepare in the worktree (`<gate>`: `pass` if
+   every gate of the calling skill is green, else `fail`; `<agent>`: the
+   name your session carries):
 
    ```bash
    python3 ~/.local/share/kvb-orchestrator/client/approval.py request --port 8737 --title "<subject>" --page <pages>/<repo>-<branch>.html --notes <table> --message <message> --gate <gate> --score "<score line>" --agent "<agent>"

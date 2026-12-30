@@ -40,7 +40,7 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
   task with a pin P1 to P3, goes first, the Regular lane after it, each in the
   order of the list. A pin counts here once the operator or the chairman set
   it on the board or with `board_steer`; one any agent writes with `rasci.py`
-  orders the register alone.
+  orders the register alone, and one of a row that ended counts no more.
 - Places are counted once, for the list and a round alike: they begin two
   below the limit of the column Remote, which counts up to 25 at most, and
   grow by one every ten minutes. A
@@ -53,11 +53,12 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
 - A sign of life is a package, a push or a status. A start without one for 25
   minutes, or one that showed no session address, may have a session that
   runs: the task shows `no sign of life`, never starts again by itself and
-  keeps its place until a sign of its end, a withdrawal or one day. Look for
-  the session first; then `withdraw TOPIC`, a row of the operator, frees the
-  place and lets a new approval start the task anew, also after that day. The
-  chairman asks for that row. While the store lists a package of it and does
-  not give it out, the start stands and says why.
+  keeps its place until a sign of its end, a withdrawal or one day, which a
+  jump of the clock does not shorten and which stands still while the host is
+  switched off. Look for the session first; then `withdraw TOPIC`, a row of
+  the operator, frees the place and lets a new approval start the task anew,
+  also after that day. The chairman asks for that row. While the store lists
+  a package of it and does not give it out, the start stands and says why.
 - The same holds for each lane of a round: its start is written down before it
   begins, so a round that is killed loses none. From the next `fill` on `show`
   names it until it ends, the list starts nothing beside it, and the row of the

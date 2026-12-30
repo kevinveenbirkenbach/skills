@@ -14,14 +14,19 @@ I see what is open across repositories or within one at a glance.
    requested, Waiting (checks running), Ready to merge and Done (merged or
    closed); issues to Open, Running (a linked PR is open) and Done. One
    mapping function per type. Rejected: a board per type; a fixed union
-   without picker.
+   without picker. **Replaced by [480](480-the-board-steers-all-work.md) in one point:**
+   Waits on you, Laptop, Remote and Done always stand, any other column
+   while a shown card is in it.
 2. **Column picker**: a `Columns` menu on the board head ticks the shown
    columns; presets `Agents`, `PRs`, `Issues` and `All` set them in one
-   click; kept in the hub settings.
+   click; kept in the hub settings. **Replaced by [480](480-the-board-steers-all-work.md):**
+   the cards decide which columns stand, nobody picks them.
 3. **Hidden columns**: a card whose column is hidden is not drawn; the
    hidden eye of [221](221-hidden-eye.md) in the header counts them, and a
    click on the count shows them (221 replaced the former `N in hidden
    columns` text). Rejected: folding cards into a neighbour column.
+   **Replaced by [480](480-the-board-steers-all-work.md):** no column hides a card, an empty one folds to a
+   strip.
 4. **Switchable lanes**: `Lanes: Priority | Repository | Account | Type |
    None`, Priority as today by default, kept in the hub settings; the repo
    and account filters still narrow the board.
@@ -75,10 +80,12 @@ flowchart TD
 - [x] Fixture items land in their columns: a draft PR in Draft, a PR with
       requested changes in Changes requested, a merged PR in Done, an issue
       with an open linked PR in Running, an agent task as today.
-- [x] The preset `PRs` shows exactly Draft, Review, Changes requested,
-      Waiting, Ready to merge and Done; a reload keeps the choice.
-- [x] With Draft hidden, the hidden eye (221) shows the count 1 for one
-      draft PR and a click on the count shows it.
+- [x] ~~The preset `PRs` shows exactly Draft, Review, Changes requested,
+      Waiting, Ready to merge and Done; a reload keeps the choice.~~
+      replaced by [480](480-the-board-steers-all-work.md)
+- [x] ~~With Draft hidden, the hidden eye (221) shows the count 1 for one
+      draft PR and a click on the count shows it.~~
+      replaced by [480](480-the-board-steers-all-work.md)
 - [x] `Lanes: Repository` draws one lane per repository; `None` draws one
       lane.
 - [ ] Decision 6 (6a49bc23): with more lanes than the leaf holds, the
@@ -98,10 +105,12 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [x] The mapping per type, the picker presets, hidden counts and lane
+  - [x] The mapping per type, ~~the picker presets, hidden counts~~
+        replaced by [480](480-the-board-steers-all-work.md), and lane
         grouping (node).
 - Integration:
   - n/a: the views read the items of 124 through the existing API.
 - E2E:
-  - [x] A Tasks spec with fixtures switches presets, lanes and views and
-        checks columns, the hidden count, a graph edge and a matrix click.
+  - [x] A Tasks spec with fixtures switches ~~presets,~~ lanes and views and
+        checks columns, ~~the hidden count,~~ a graph edge and a matrix click;
+        replaced by [480](480-the-board-steers-all-work.md)

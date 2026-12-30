@@ -60,6 +60,10 @@ class TestPageWaits(unittest.TestCase):
         told = self.page("restBesideAPoll")
         self.assertEqual((told["found"], told["late"]), ([True, True], []))
 
+    def test_a_motion_that_begins_again_after_the_last_round_is_told(self):
+        told = self.page("restBesideAMotionThatBeginsAgain")
+        self.assertEqual((told["found"], told["late"]), (False, ["the page still moved after 3 rounds: motion opacity of nothing"]))
+
     def test_rest_gives_up_with_the_names_of_what_the_page_still_has_open(self):
         told = self.page("restInVain")
         self.assertEqual((told["found"], told["late"]), (False, ["the page still had open after 100 ms: POST /api/state"]))
@@ -136,6 +140,16 @@ class TestSettle(unittest.TestCase):
         signed = []
         with unittest.mock.patch.object(hub_case.time, "monotonic", side_effect=[0, 0, 11]), self.assertRaisesRegex(AssertionError, "10 s went by without: self.settle.lambda: signed"):
             self.settle(lambda: signed)
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestConfettiEnd(unittest.TestCase):
+    def test_the_landing_and_the_fading_share_one_deadline_and_the_one_that_ran_over_is_named(self):
+        for land, fade, over in ((400, 400, None), (1200, 100, "landing"), (600, 600, "fading"), (100, 5000, "fading")):
+            with self.subTest(land=land, fade=fade):
+                done = subprocess.run(["node", str(PROGRAMS / "confetti_end.js"), str(land), str(fade)], capture_output=True, text=True, timeout=60, check=False)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(json.loads(done.stdout)["over"], over)
 
 
 class TestReport(unittest.TestCase):

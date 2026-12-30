@@ -36,7 +36,7 @@ def setting(**cells: dict) -> dict:
 
 
 def resolve(data: dict, routing: dict, route: object) -> dict:
-    return modelmap.resolved(modelmap.tier_table(data, PRICES), routing, MATRIX, route, modelmap.no_runs)
+    return modelmap.resolved(modelmap.filled(modelmap.tier_table(data, PRICES), MATRIX), routing, MATRIX, route, modelmap.no_runs)
 
 
 def mirrored(data: dict, route: object) -> dict:
@@ -63,10 +63,20 @@ def failed_lookups(task_class: str) -> list[dict]:
 class TestResolver(unittest.TestCase):
     def test_fast_is_the_cheapest_family_and_the_other_tiers_come_from_the_map(self):
         self.assertEqual(modelmap.cheapest(PRICES), "tiny")
-        table = resolve(config(codex=NO_CODEX), setting(), None)
+        with without_codex():
+            table = resolve(config(codex=NO_CODEX, claude_code={"deep": "big"}), setting(), None)
         self.assertEqual(table["lookup"]["claude-code"], {"tier": "fast", "effort": "low", "model": "tiny"})
-        self.assertEqual(table["judgement"]["claude-code"]["model"], modelmap.DEFAULTS["tiers"]["claude-code"]["deep"])
+        self.assertEqual(table["judgement"]["claude-code"]["model"], "big")
         self.assertEqual(table["judgement"]["codex"]["model"], "")
+
+    def test_a_tier_the_hub_leaves_empty_follows_one_edit_of_the_matrix_and_one_it_sets_does_not(self):
+        tiers = MATRIX["adapters"]["claude-code"]["tiers"]
+        for route in (ROUTE, None):
+            for edited in ("mid", "big"):
+                with self.subTest(router=route is not None, edited=edited), unittest.mock.patch.dict(tiers, {"balanced": edited, "deep": edited}):
+                    table = resolve(config(claude_code={"deep": "own"}), setting(), route)
+                    self.assertEqual((table["review-standards"]["claude-code"]["model"], table["review-blocker"]["claude-code"]["model"]), (edited, "own"))
+        self.assertEqual(modelmap.filled(modelmap.tier_table(config(), PRICES), {}), modelmap.tier_table(config(), PRICES))
 
     def test_gateway_harnesses_use_the_alias_only_once_litellm_maps_the_tier(self):
         self.assertEqual(resolve(config(), setting(), None)["judgement"]["hermes"]["model"], "")
@@ -82,7 +92,7 @@ class TestResolver(unittest.TestCase):
 
     def test_an_agent_class_takes_the_adapters_inherit_a_tier_without_model_stays_unset_and_a_hub_class_takes_the_tier_table_alone(self):
         with unittest.mock.patch.dict(MATRIX["adapters"]["claude-code"]["tiers"], {"deep": ROUTE.EFFECTIVE.INHERIT}), without_codex():
-            table = resolve(config(claude_code={"standard": ""}, codex=NO_CODEX), setting(language={"tier": "deep"}, verify={"tier": "balanced"}), ROUTE)
+            table = resolve(config(claude_code={"standard": "", "deep": "opus"}, codex=NO_CODEX), setting(language={"tier": "deep"}, verify={"tier": "balanced"}), ROUTE)
         self.assertEqual((table["judgement"]["claude-code"]["model"], table["language"]["claude-code"]["model"]), (ROUTE.EFFECTIVE.INHERIT, "opus"))
         self.assertEqual((table["verify"]["claude-code"]["model"], table["review-full"]["claude-code"]["model"]), (MATRIX["adapters"]["claude-code"]["tiers"]["balanced"],) * 2)
         self.assertEqual((table["judgement"]["codex"]["model"], table["judgement"]["n8n"]["model"]), ("", ""))
@@ -116,7 +126,7 @@ class TestResolver(unittest.TestCase):
         table = modelmap.tier_table(data, PRICES)
         self.assertEqual({harness: set(models) for harness, models in table.items()}, {harness: set(modelmap.TIERS) for harness in modelmap.HARNESSES})
         self.assertEqual((table["codex"]["standard"], table["hermes"]["local"], table["claude-code"]["fast"]), ("gpt-5", "kvb-local", "tiny"))
-        resolved = resolve(data, setting(review_lens={"tier": "deep"}, spec_fix={"tier": "fast"}, language={"tier": "fast"}), ROUTE)
+        resolved = resolve(data, setting(review_lens={"tier": "deep"}, review_standards={"tier": "deep"}, review_skeptic={"tier": "deep"}, spec_fix={"tier": "fast"}, language={"tier": "fast"}), ROUTE)
         self.assertNotIn("standard", {entry["tier"] for harnesses in resolved.values() for entry in harnesses.values()})
 
     def test_the_setting_accepts_the_defaults_and_refuses_each_bad_shape(self):
@@ -133,7 +143,9 @@ class TestModelsCli(unittest.TestCase):
     def setUp(self):
         self.folder = Path(tempfile.mkdtemp())
         self.file = self.folder / "models.json"
-        self.file.write_text(json.dumps(mirrored(config(codex={**NO_CODEX, "deep": "gpt-5"}, litellm={"fast": "ollama/llama3"}), None)), encoding="utf-8")
+        with without_codex():
+            table = mirrored(config(codex={**NO_CODEX, "deep": "gpt-5"}, litellm={"fast": "ollama/llama3"}), None)
+        self.file.write_text(json.dumps(table), encoding="utf-8")
 
     def run_cli(self, *args: str) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, "-I", str(MODELS_PY), *args, "--file", str(self.file)], capture_output=True, text=True, check=False)

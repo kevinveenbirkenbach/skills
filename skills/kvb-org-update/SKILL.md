@@ -1,5 +1,7 @@
 ---
 name: kvb-org-update
+metadata:
+  cloud: false
 description: >
   Tell every agent which skills changed, as one newsletter. Run after
   installing skills.

@@ -6,6 +6,7 @@ from . import pictures
 from .choosing import decision_status
 from .errors import Conflict, ToolError
 from .fields import expect, field
+from .frozen import derived
 from .records import iso_epoch
 
 WITHDRAWN = "withdrawn"
@@ -28,12 +29,24 @@ def withdrawal(record: dict) -> dict:
     return {"withdrawn_reason": record["withdrawn_reason"], "withdrawn_by": record["withdrawn_by"], "withdrawn_ts": iso_epoch(record["decided"])}
 
 
+def retracted(decisions: list[dict]) -> list[dict]:
+    """Returns:
+        The decisions their agents took back, each with its question as title,
+        as reviewing.withdrawn_rows() reads them.
+    """
+    return [{**record, "title": record["question"]} for record in decisions if withdrawal(record)]
+
+
 def asked_by(record: dict, asker: str) -> bool:
     """Returns:
         Whether asker asked the decision with decision_request, under exactly
         this name and through none of the OTHER_DOORS.
     """
     return record["agent"] == asker and not any(record.get(door) for door in OTHER_DOORS)
+
+
+def ending(reason: str, asker: str) -> dict[str, str]:
+    return {"status": WITHDRAWN, "withdrawn_reason": reason, "withdrawn_by": asker}
 
 
 class TakingBack:
@@ -71,9 +84,13 @@ class TakingBack:
         """
         with self.decisions.changed:
             self.own_open(decision_id, asker)
-            record, _ = self.decisions.decide(decision_id, {"status": WITHDRAWN, "withdrawn_reason": reason, "withdrawn_by": asker})
-        self.audit.append(AUDIT, asker, f"decision:{decision_id}", {"by": asker, "reason": reason, "title": record["question"]})
+            record, _ = self.decisions.decide(decision_id, ending(reason, asker))
+        self.told_back(record)
         return record
+
+    def told_back(self, record: dict) -> None:
+        asker, reason = record["withdrawn_by"], record["withdrawn_reason"]
+        self.audit.append(AUDIT, asker, f"decision:{record['id']}", {"by": asker, "reason": reason, "title": record["question"]})
 
     def put_in_place(self, fields: dict, shown: list[tuple[dict, bytes]], replaced: str) -> dict:
         """Args:
@@ -83,17 +100,18 @@ class TakingBack:
                 "" for none.
 
         Returns:
-            The new decision, pending; the other one is withdrawn under the
-            same lock, so no reader sees both or none.
+            The new decision, pending; the other one is withdrawn in the same
+            write, so neither a reader nor a restart sees both or none.
         """
         with self.decisions.changed:
             if replaced:
                 self.own_open(replaced, fields["agent"])
             decision_id = self.decisions.fresh()
             pictures.store(self.reviews.pages, decision_id, shown)
-            record = self.decisions.insert(decision_id, {**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()})
-            if replaced:
-                self.withdraw_own(replaced, fields["agent"], REPLACED.format(decision_id))
+            decided = {replaced: ending(REPLACED.format(decision_id), fields["agent"])} if replaced else {}
+            record = self.decisions.insert_for(decision_id, {**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()}, decided)
+        if replaced:
+            self.told_back(self.decisions.get(replaced))
         return record
 
     def still_open(self, items: list[dict]) -> None:
@@ -119,10 +137,9 @@ class TakingBack:
 
     def taken_back(self) -> list[dict]:
         """Returns:
-            The decisions their agents took back, each with its question as
-            title, as reviewing.withdrawn_rows() reads them.
+            retracted() of the stored decisions, computed once per change.
         """
-        return [{**record, "title": record["question"]} for record in self.decisions.copied(lambda record: bool(withdrawal(record)))]
+        return derived(self.decisions.rows(), retracted)
 
     def decision_withdraw(self, arguments: dict) -> dict:
         expect(arguments, ("id", "reason", "agent"))

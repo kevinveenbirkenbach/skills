@@ -28,6 +28,9 @@
     --radio: the installed radio script, e.g.
         ~/.claude/skills/kvb-org-radio/scripts/radio.py; optional, stale
         task prunes need it, --rasci and --council.
+    --notes: the folder of the installed history.py and backup.py, e.g.
+        ~/.claude/skills/kvb-dream/scripts; optional, bringing back a note
+        and setting the copies need it, --rasci and --council.
     --operator: the installed operator script, e.g.
         ~/.claude/skills/kvb-org-operator/scripts/operator.py; optional,
         without it no row closes done after exit 0. With --council, before
@@ -193,6 +196,7 @@ import github_actions
 import github_owners
 import hub_api
 import hub_limits
+import notes
 import openproject
 import opscripts
 import prompts
@@ -243,14 +247,18 @@ FILES_KIND = "files"
 SAFE_PATH = "/usr/bin:/bin"
 TASK_JOB = "task"
 TASK_LIMIT = 30.0
+NOTES_LIMIT = 180.0
+NOTES_NEED = ("XDG_STATE_HOME", "SSH_AUTH_SOCK")
+NOTES_PATH = f"/usr/local/bin:{SAFE_PATH}"
 GATE_JOB = "gate"
 QUEUE_JOB = "queue"
 SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
+NOTES_JOB = notes.KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = source_items.KIND
 HEADLESS = {agentrun.KIND: agentrun, cloudanswer.KIND: cloudanswer}
-DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB})
+DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB})
 DETAILS_WANTED = "/api/sources/wanted"
 DETAILS_POST = "/api/sources/details"
 DETAILS_LIMIT = 5
@@ -266,6 +274,7 @@ UNGATED = "refused: this runner was started without --gates; reinstall its unit 
 UNQUEUED = "refused: this runner was started without --queue and --council; reinstall its unit with make orchestrator-runner"
 UNSCHEDULED = "refused: this runner was started without --schedules and --council; reinstall its unit with make orchestrator-runner"
 UNPRUNED = "refused: this runner was started without --radio, --rasci and --council; reinstall its unit with make orchestrator-runner"
+UNNOTED = "refused: this runner was started without --notes, --rasci and --council; reinstall its unit with make orchestrator-runner"
 UNFORGED = "refused: this runner was started without --github, --gh and --sources; reinstall its unit with make orchestrator-runner"
 UNSOURCED = "refused: a GitHub write needs --github, --gh and --sources, an OpenProject write --openproject and --op-config; reinstall the runner unit with make orchestrator-runner"
 UNKINDED = "refused: this row names no queue kind, so the runner cannot hold it in the queue; add it again with operator.py add --kind <kind>"
@@ -290,6 +299,7 @@ class Scripts(NamedTuple):
     queue: Path | None
     schedules: Path | None
     radio: Path | None
+    notes: Path | None
 
 
 class Host(NamedTuple):
@@ -524,6 +534,19 @@ def schedule_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None
         accepts its argv and a pinned key signed it.
     """
     return argv_refusal(job, trust, now, signing.schedule_argv, signing.schedule_item)
+
+
+def notes_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
+    """Args:
+        job: the claimed notes change with argv and proof.
+        trust: the pinned keys, the runner's replay store and the origin.
+        now: the current time in epoch seconds.
+
+    Returns:
+        Why the change must not run, or None when notes.notes_argv() accepts
+        its argv and a pinned key signed it.
+    """
+    return argv_refusal(job, trust, now, notes.notes_argv, notes.notes_item)
 
 
 def prune_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
@@ -1398,6 +1421,26 @@ def schedule(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int
     return council_script(scripts.schedules, signing.schedule_argv(job["argv"]), scripts, report)
 
 
+def note(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
+    """Args:
+        job: the claimed and verified notes change with argv.
+        scripts: the runner's scripts; notes and the register's council set.
+        report: called with {"output", "code", "refused"}.
+
+    Returns:
+        The exit code of the script notes.SCRIPTS names for the argv, which
+        gets NOTES_LIMIT seconds, for a target may be a server, the
+        NOTES_NEED of this process, by which its timer finds the same store
+        and the same keys, and NOTES_PATH, on which that timer finds restic.
+
+    Raises:
+        signing.Refused for an argv of any other shape.
+    """
+    argv = notes.notes_argv(job["argv"])
+    needs = {name: os.environ[name] for name in NOTES_NEED if name in os.environ}
+    return spawn(isolated(scripts.notes / notes.SCRIPTS[argv[0]], argv), "/", {**needs, **council_env(scripts), "PATH": NOTES_PATH}, report, NOTES_LIMIT)
+
+
 def prune(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
     """Args:
         job: the claimed and verified prune job with argv and not_before.
@@ -1418,6 +1461,18 @@ def prune(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
     return council_script(scripts.register.rasci, argv, scripts, report)
 
 
+def isolated(script: Path, argv: list[str]) -> list[str]:
+    return [sys.executable, "-I", "-B", str(script), *argv]
+
+
+def council_env(scripts: Scripts) -> dict[str, str]:
+    """Returns:
+        The operator's HOME and the council as AGENTS_COUNCIL_ROOT, all a
+        skill script gets of this process.
+    """
+    return {"PATH": SAFE_PATH, "HOME": str(Path.home()), "AGENTS_COUNCIL_ROOT": str(scripts.register.council)}
+
+
 def council_script(script: Path, argv: list[str], scripts: Scripts, report: Callable[[dict], None]) -> int:
     """Args:
         script: the skill script to run.
@@ -1427,11 +1482,9 @@ def council_script(script: Path, argv: list[str], scripts: Scripts, report: Call
 
     Returns:
         The exit code of `python3 -I -B <script> <argv>`, run from / without
-        a shell with the operator's HOME and the council as its
-        AGENTS_COUNCIL_ROOT, killed after TASK_LIMIT seconds.
+        a shell in council_env(), killed after TASK_LIMIT seconds.
     """
-    env = {"PATH": SAFE_PATH, "HOME": str(Path.home()), "AGENTS_COUNCIL_ROOT": str(scripts.register.council)}
-    return spawn([sys.executable, "-I", "-B", str(script), *argv], "/", env, report, TASK_LIMIT)
+    return spawn(isolated(script, argv), "/", council_env(scripts), report, TASK_LIMIT)
 
 
 class Waiting:
@@ -1657,6 +1710,8 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
         return UNQUEUED if scripts.queue is None or register is None else council_refusal(register.council) or queue_refusal(claimed, trust, time.time())
     if kind == SCHEDULE_JOB:
         return UNSCHEDULED if scripts.schedules is None or register is None else council_refusal(register.council) or schedule_refusal(claimed, trust, time.time())
+    if kind == NOTES_JOB:
+        return UNNOTED if scripts.notes is None or register is None else council_refusal(register.council) or notes_refusal(claimed, trust, time.time())
     if kind == PRUNE_JOB:
         return UNPRUNED if scripts.radio is None or register is None else council_refusal(register.council) or prune_refusal(claimed, trust, time.time())
     return refusal(claimed, trust, time.time())
@@ -1680,6 +1735,8 @@ def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callab
         queue(claimed, scripts, send)
     elif kind == SCHEDULE_JOB:
         schedule(claimed, scripts, send)
+    elif kind == NOTES_JOB:
+        note(claimed, scripts, send)
     elif kind == PRUNE_JOB:
         prune(claimed, scripts, send)
     elif host.docker is not None:
@@ -1803,6 +1860,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--queue", type=Path)
     parser.add_argument("--schedules", type=Path)
     parser.add_argument("--radio", type=Path)
+    parser.add_argument("--notes", type=Path)
     parser.add_argument("--operator", type=Path)
     parser.add_argument("--github", type=Path)
     parser.add_argument("--gh", type=Path)
@@ -1828,12 +1886,13 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     """
     base, runnercall.DOOR.secret_tool = hub_api.base_url(args.port), args.secret_tool
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
-    scripts = Scripts(register=Register(rasci=args.rasci, council=args.council) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio)
+    scripts = Scripts(register=Register(rasci=args.rasci, council=args.council) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio, notes=args.notes)
     host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base, rules=rules)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)
     told, previewed, swept, rows, holds = "", None, None, Rows(ROWS), Rows(HOLDS)
     restart(base, host.markers)
+    rowverdict.clear_ended()
     drain.resume(host.drain)
     hub_reset(host)
     lane = cloud_lane(base, trust, host, forged, scripts)

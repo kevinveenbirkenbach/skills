@@ -117,7 +117,9 @@ flowchart TD
 - [ ] With fewer it says that there is none yet.
 - [ ] The page names the account that is filled up next, with day and time.
 - [ ] It names one account to take now with the reason, or says that every
-      account is used up and when the first one is filled again.
+      account is used up and when the first one is filled again. When every
+      account has a reset that was not read since, it says that the use is
+      unknown and names none.
 - [x] Requirements 028, 069 and 110 name this one at the replaced decisions.
 
 ### Tests

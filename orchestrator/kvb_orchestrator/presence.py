@@ -4,7 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .council import HUMAN, MODES, agent
+from .frozen import derived
 from .records import epoch, read_json
+from .sharedrows import timed
 
 STATES = ("sleeping", "suspending", "alive", "working", "dead", "unreachable")
 STALE = 15 * 60
@@ -91,18 +93,25 @@ def beats(sessions: dict[str, dict], claims: list[dict]) -> dict[str, float]:
     return found
 
 
-def receipts_in(news: list[dict]) -> set[tuple[str, float]]:
+def answered_calls(news: list[dict]) -> frozenset[tuple[str, float]]:
     """Returns:
         (agent, call time) of every receipt.
     """
-    return {(agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt"}
+    return frozenset((agent(row.get("from")), round(epoch(row.get("call")) or 0, 3)) for row in news if row.get("class") == "receipt")
 
 
-def waiting(row: dict, call: float, receipts: set[tuple[str, float]], answered: set[float]) -> list[str]:
+def named_calls(news: list[dict]) -> list[tuple[float, dict]]:
+    """Returns:
+        (ts, row) of every call with a valid ts and a list of callees.
+    """
+    return [(ts, row) for ts, row in timed(news) if row.get("class") == "call" and isinstance(row.get("to"), list)]
+
+
+def waiting(row: dict, call: float, receipts: frozenset[tuple[str, float]], answered: set[float]) -> list[str]:
     """Args:
         row: a call of the radio.
         call: its time as receipts name it.
-        receipts: receipts_in() the news.
+        receipts: answered_calls() of the news.
         answered: the calls any receipt names.
 
     Returns:
@@ -120,12 +129,11 @@ def unanswered(news: list[dict], now: float) -> list[tuple[str, float]]:
         (callee, call time) of every call older than UNANSWERED without a
         receipt, one per callee waiting() names.
     """
-    receipts = receipts_in(news)
+    receipts = derived(news, answered_calls)
     answered = {call for _, call in receipts}
     late = []
-    for row in news:
-        ts = epoch(row.get("ts"))
-        if row.get("class") != "call" or ts is None or now - ts < UNANSWERED or not isinstance(row.get("to"), list):
+    for ts, row in derived(news, named_calls):
+        if now - ts < UNANSWERED:
             continue
         late += [(callee, ts) for callee in waiting(row, round(ts, 3), receipts, answered)]
     return late

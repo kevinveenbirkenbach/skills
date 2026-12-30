@@ -23,7 +23,7 @@
 #   start   start them again, the units only while enabled
 #   check    image imports, container, logs, HTTP, pinned keys, hook, runner,
 #            disk; exit 1 when a check fails
-#   pin      pin the credential blob the "Passkey registrieren" settings show
+#   pin      pin the credential blob the "Register passkey" settings show
 #   runner   refuse like idle (inside the drain of an install above: wait like drain wait), else install, enable and restart the runner
 #            user service; inside a drained install an active runner that holds rows
 #            restarts itself once they ended instead (drain.py swap); disable it and exit 1
@@ -239,7 +239,7 @@ install_hub() {
 	bash "${REPO_ROOT}/scripts/client-venv.sh" "${HUB}" || warn "skills: building ${HUB}/client-venv failed; the connections service cannot start until an install builds it."
 	python3 -c 'import json, sys; open(sys.argv[1], "w", encoding="utf-8").write(json.dumps({"repo": sys.argv[2]}) + "\n")' "${STATE}/source.json" "${REPO_ROOT}"
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
-	log "skills: approvals need a pinned passkey: settings, 'Passkey registrieren', then 'make orchestrator-pin CREDENTIAL=<blob>'; until then every executor refuses"
+	log "skills: approvals need a pinned passkey: settings, 'Register passkey', then 'make orchestrator-pin CREDENTIAL=<blob>'; until then every executor refuses"
 	mkdir -p "$(dirname -- "${QUEUE_CONFIG}")"
 	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG_NAME=%s\nKVB_ORCHESTRATOR_OPERATOR_SCRIPTS=%s\nKVB_ORCHESTRATOR_CPUS=%s\n' \
 		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" "${REPO_ROOT}/operator-scripts" "$(($(nproc) < CPUS ? $(nproc) : CPUS))" >>"${HUB}/.env"
@@ -572,7 +572,7 @@ docker_runner_state() {
 check_keys() {
 	local file="${APPROVERS}/approvers.json"
 	if [[ ! -f "${file}" ]]; then
-		todo "no pinned passkey: settings, 'Passkey registrieren', then make orchestrator-pin CREDENTIAL=<blob>"
+		todo "no pinned passkey: settings, 'Register passkey', then make orchestrator-pin CREDENTIAL=<blob>"
 		return 0
 	fi
 	local modes
@@ -655,7 +655,7 @@ check() {
 
 pin() {
 	[[ -n "${1:-}" ]] || {
-		warn "usage: make orchestrator-pin CREDENTIAL=<blob from 'Passkey registrieren'>"
+		warn "usage: make orchestrator-pin CREDENTIAL=<blob from 'Register passkey'>"
 		exit 2
 	}
 	python3 "${HUB}/client/approval.py" pin --port "$(port_of "${HUB}/.env")" --approvers "${APPROVERS}/approvers.json" --credential "$1"

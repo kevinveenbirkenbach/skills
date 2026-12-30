@@ -1,8 +1,12 @@
 from __future__ import annotations
 
+import functools
+import importlib.util
 import json
 import re
+import sys
 from pathlib import Path
+from types import ModuleType
 
 SMALL = "small"
 MEDIUM = "medium"
@@ -18,6 +22,7 @@ TABLE = Path.home() / ".local" / "state" / "kvb-orchestrator" / "settings.json"
 SECTION = "review"
 RUNTIME = "claude-code"
 DEFAULT_MODEL = "default"
+FREE = "judgement"
 CODE_REVIEW = "code-review"
 SECURITY_REVIEW = "security-review"
 RISKY = re.compile(
@@ -28,21 +33,8 @@ RISKY = re.compile(
 TAGS = ("--tags", "--follow-tags")
 TAG = re.compile(r"refs/tags/.*|v\d+(\.\d+)+([-+.]\S*)?")
 HEAD_REF = "refs/heads/"
-DEFAULTS = {
-    "lines": 400,
-    "harnesses": {
-        "claude-code": {
-            "models": ["haiku", "sonnet", "opus"],
-            "lenses": {
-                SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
-                MEDIUM: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
-                FULL: {"standards": "opus", "legal": "haiku", "skeptic": "opus", "blocker": "opus"},
-            },
-        },
-        "codex": {"models": [], "lenses": {}},
-        "gemini-cli": {"models": [], "lenses": {}},
-    },
-}
+LINES = 400
+ROUTE = Path(__file__).resolve().parents[2] / "kvb-org-route" / "scripts" / "route.py"
 
 
 def risky(paths: list[str]) -> bool:
@@ -86,56 +78,86 @@ def skeptic_roles(severity: str, tier: str, blocking: tuple[str, ...]) -> tuple[
     return ("lens",) if tier == FULL else ()
 
 
-def merged(base: dict, given: object) -> dict:
-    if not isinstance(given, dict):
-        return base
-    out = dict(base)
-    for key, value in given.items():
-        if isinstance(value, dict) and isinstance(base.get(key), dict):
-            out[key] = merged(base[key], value)
-        elif isinstance(value, (str, int, list, dict)) and not isinstance(value, bool):
-            out[key] = value
-    return out
-
-
-def table(path: Path = TABLE) -> dict:
+def limit_of(path: Path) -> int:
     """Args:
         path: the Orchestrator's settings.json, whose SECTION the hub's
             settings edit and a hand edit may change.
 
     Returns:
-        DEFAULTS with that section's values laid over them; a missing or
-        unreadable file or section leaves the defaults.
+        The line count above which a push review is MEDIUM: that section's
+        lines, LINES without a whole number above 0 there.
     """
     try:
-        given = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        given = None
-    return merged(DEFAULTS, given.get(SECTION) if isinstance(given, dict) else None)
+        value = json.loads(path.read_text(encoding="utf-8"))[SECTION]["lines"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return LINES
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else LINES
 
 
-def limit_of(found: dict) -> int:
-    value = found.get("lines")
-    return value if isinstance(value, int) and value > 0 else DEFAULTS["lines"]
-
-
-def model(found: dict, runtime: str, tier: str, lens: str) -> str:
-    harness = found.get("harnesses", {}).get(runtime, {})
-    picked = harness.get("lenses", {}).get(tier, {}).get(lens) if isinstance(harness, dict) else None
-    return picked if isinstance(picked, str) and picked else DEFAULT_MODEL
-
-
-def ranks(found: dict, runtime: str) -> list[str]:
+@functools.cache
+def router() -> ModuleType:
     """Returns:
-        The runtime's models from weakest to strongest, as its `models`
-        list in the table names them; empty for a runtime without one.
+        The route.py of kvb-org-route, whose matrix is the one table of
+        models (requirement 479).
     """
-    harness = found.get("harnesses", {}).get(runtime, {})
-    listed = harness.get("models") if isinstance(harness, dict) else None
-    return [name for name in listed if isinstance(name, str)] if isinstance(listed, list) else []
+    spec = importlib.util.spec_from_file_location("kvb_review_route", ROUTE)
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    return module
 
 
-def level(model_name: str, effort: str, tier: str) -> dict:
+def models(runtime: str) -> dict:
+    """Args:
+        runtime: the harness the review runs on.
+
+    Returns:
+        {"parts", "order"}: per part of a review its class of the routing
+        matrix with the model route.py resolve names or the sentence why it
+        has none, and the runtime's models from weakest to strongest.
+
+    Raises:
+        ValueError: the matrix or a file of the hub does not parse.
+    """
+    route = router()
+    try:
+        return {"parts": route.PARTS.review_parts(route, runtime), "order": route.PARTS.strength(route, runtime)}
+    except LookupError as error:
+        raise ValueError(str(error)) from error
+
+
+def model(found: dict, part: str) -> str | None:
+    """Args:
+        found: models().
+        part: a part of a review or a harness skill.
+
+    Returns:
+        The model it runs on: DEFAULT_MODEL, the harness's own, for a
+        harness skill or where the matrix inherits, None where the matrix
+        names none.
+    """
+    if part not in found["parts"]:
+        return DEFAULT_MODEL
+    picked = found["parts"][part]["model"]
+    return DEFAULT_MODEL if picked == router().INHERIT else picked
+
+
+def problem(found: dict, part: str) -> str | None:
+    """Returns:
+        Why the matrix names no model for part, None where it does.
+    """
+    return found["parts"].get(part, {}).get("problem")
+
+
+def task_class(found: dict, part: str) -> str:
+    """Returns:
+        The class of the routing matrix part runs under, FREE for a harness
+        skill, which has none of its own.
+    """
+    return found["parts"][part]["class"] if part in found["parts"] else FREE
+
+
+def level(model_name: str | None, effort: str, tier: str) -> dict:
     return {"model": model_name, "effort": effort, "tier": tier}
 
 
@@ -145,7 +167,7 @@ def reaches(stored: dict | None, required: dict | None, order: list[str]) -> boo
             levels, which counts as a review at the lowest effort by any model.
         required: the level the review needs now; None for a script lens,
             whose result no model or effort changes.
-        order: ranks() of the runtime.
+        order: the order of models().
 
     Returns:
         Whether the record is as good as a new review: its effort at or above

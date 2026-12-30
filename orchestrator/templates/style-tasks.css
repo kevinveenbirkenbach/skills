@@ -247,6 +247,7 @@ body.fit .tasks-body:has(.queue-clock), body.fit .tasks-body > .queue-tab:has(.q
 body.fit .tasks-body > .queue-tab:has(.queue-clock), .queue-tab:has(.queue-clock) > [role="tabpanel"] { flex: 1 0 auto; }
 .queue-now:has(> .queue-clock) { flex: 1 1 0; min-block-size: 16rem; container-type: size; }
 .queue-clock { --r: 36cqi; position: relative; container-type: inline-size; inline-size: min(100cqi, 100cqb, 36rem); aspect-ratio: 1; margin: 0 auto; }
+.queue-clock-tile { block-size: 100%; container-type: size; }
 .queue-clock-noon { position: absolute; top: 0; left: 50%; inline-size: 2px; block-size: .75rem; border-radius: 1px; background: var(--line-strong); transform: translateX(-50%); }
 .queue-clock-ring { position: absolute; inset: 0; margin: 0; padding: 0; list-style: none; }
 .queue-clock-ring::before { content: ""; position: absolute; inset: calc(50% - var(--r)); border: 1px dashed var(--line); border-radius: 50%; }

@@ -1,0 +1,14 @@
+Metrics:
+🎯 Fix: 95 %
+💥 Break: 3 %
+💸 Tokens: 100 %
+⏱️ Velocity: 100 %
+🛡️ Security: 100 %
+⚖️ Legal: 100 %
+🏛️ Architecture: 97 %
+✨ UX: –
+🌿 Branch: –
+📜 History: –
+🏆 Score: 89
+
+🚦 Gate: ⚠️ ask: architecture 97 % < 100

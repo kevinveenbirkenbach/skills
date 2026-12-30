@@ -18,7 +18,7 @@ const Nav = (() => {
   const HARBOUR_QUEUE = "queue";
   const STREAM_VIEWS = [["all", "All", "bi-collection"], ["fuer-dich", "For you", "bi-person-check"], ["funk", "Radio", "bi-broadcast"], ["arbeit", "Work", "bi-briefcase"], ["transkripte", "Transcripts", "bi-chat-left-text"]];
   const RULE_SECTIONS = [["signed", "Hub rules", "bi-shield-check"], ["skips", "GitHub skip rules", "bi-github"], ["dialogs", "Undo, dialogs and review", "bi-sliders"], ["settings", "Settings files", "bi-file-earmark-code"], ["patterns", "Never granted", "bi-slash-circle"], ["groups", "Agent groups", "bi-people"], ["limits", "Limits", "bi-distribute-vertical"], ["sets", "Rule sets", "bi-collection"], ["routing", "Routing", "bi-signpost-split"]];
-  const CONTROL_VIEWS = [["overview", "Overview", "bi-grid"], ["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock", RULE_SECTIONS], ["schedules", "Schedules", "bi-clock"], ["models", "Models", "bi-cpu"], ["diffs", "Diffs", "bi-file-diff"], ["keys", "Keys", "bi-keyboard"], ["machine", "Machine", "bi-thermometer-sun"], ["strip", "Strip", "bi-segmented-nav"]];
+  const CONTROL_VIEWS = [["overview", "Overview", "bi-grid"], ["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock", RULE_SECTIONS], ["schedules", "Schedules", "bi-clock"], ["models", "Models", "bi-cpu"], ["notes", "Notes", "bi-journal-text"], ["circles", "Circles", "bi-people"], ["diffs", "Diffs", "bi-file-diff"], ["keys", "Keys", "bi-keyboard"], ["machine", "Machine", "bi-thermometer-sun"], ["strip", "Strip", "bi-segmented-nav"]];
   const RESOURCE_VIEWS = [["overview", "Overview", "bi-graph-up"], ["machine", "Machine", "bi-thermometer-half"]];
   const LEAF_FIRST = ["resources"];
   const iconed = (views) => views.map(([id, label]) => [id, label, ICONS[id]]);
@@ -27,7 +27,7 @@ const Nav = (() => {
     rules: CONTROL_VIEWS,
     agents: iconed([...VIEWS, ...OWN.agents]),
     artifacts: iconed(VIEWS),
-    tasks: iconed(TASK_VIEWS),
+    tasks: iconed([["match", "Match"], ...TASK_VIEWS]),
     resources: RESOURCE_VIEWS,
     harbour: [["bay", "Bay", ICONS.harbour], ["galaxy", "Galaxy", "bi-stars"], ["island", "Island", "bi-globe-americas"], [HARBOUR_QUEUE, "Crane queue", ICONS.queue]],
   };
@@ -38,7 +38,8 @@ const Nav = (() => {
   const PAGE_MIN = 4;
   const childrenOf = (entry) => entry[3] || [];
   const split = (view) => (view ? String(view).split(SEP) : []);
-  const viewsOf = (screen) => (SUB_VIEWS[screen] || []).map(([id, label]) => [id, label]);
+  const paneOf = (tab, id) => Object.keys(PANES).find((screen) => PANES[screen][0] === tab && PANES[screen][1] === id) || null;
+  const viewsOf = (screen) => (SUB_VIEWS[screen] || []).filter(([id]) => !paneOf(screen, id)).map(([id, label]) => [id, label]);
 
   /**
    * @param {string} tab a tab id of TABS.
@@ -102,7 +103,7 @@ const Nav = (() => {
    * @param {Object} [registry] the registry of this module when left out.
    * @returns {Object[]} {id, label, icon, path, leaf, route, screen, view, filter} per child in registry order, [] under
    * a leaf, an unknown path or a tab without sub-views: path is the ids from the first level joined by /, leaf whether
-   * it has no children, route its hash; screen and view are what go() opens; filter names the Stream view whose filter
+   * it has no children, route its hash; screen and view are what go() opens, a pane's own screen without a view; filter names the Stream view whose filter
    * a Stream sub-view other than Audit sets, else null.
    */
   function subViews(tab, above = null, registry = SUB_VIEWS) {
@@ -110,9 +111,10 @@ const Nav = (() => {
     return (entriesAt(tab, parent, registry) || []).map(([id, label, icon, children]) => {
       const path = [...parent, id].join(SEP);
       const stream = tab === "stream";
-      const filter = stream && id !== AUDIT ? id : null;
-      const screen = stream ? (filter ? "stream" : AUDIT) : tab;
-      return {id, label, icon, path, leaf: !(children && children.length), route: stream ? `#stream/${id}` : hashOf(screen, path), screen, view: stream ? null : path, filter};
+      const pane = paneOf(tab, path);
+      const filter = stream && !pane ? id : null;
+      const screen = pane || tab;
+      return {id, label, icon, path, leaf: !(children && children.length), route: stream ? `#stream/${id}` : hashOf(screen, path), screen, view: stream || pane ? null : path, filter};
     });
   }
 
@@ -234,7 +236,7 @@ const Nav = (() => {
     if (head === "stream" && STREAM_VIEWS.some(([id]) => id === sub)) {
       return {screen: "stream", view: null, redirect: "#stream", filter: sub};
     }
-    const pane = Object.keys(PANES).find((screen) => PANES[screen][0] === head && PANES[screen][1] === sub);
+    const pane = paneOf(head, sub);
     if (pane || (head === "stream" && sub === "inbox")) {
       return {screen: pane || "inbox", view: null, redirect: pane ? null : hashOf("inbox", null)};
     }

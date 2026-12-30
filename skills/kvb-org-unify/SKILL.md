@@ -1,5 +1,7 @@
 ---
 name: kvb-org-unify
+metadata:
+  cloud: false
 description: >
   Merge a swarm's branches, gate once, land on the operator's word, then clean up.
 ---

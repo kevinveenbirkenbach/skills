@@ -1,12 +1,14 @@
 ---
 name: kvb-check-efficiency
+metadata:
+  cloud: false
 description: >
   Token cost of skill edits, CPU, RAM and wall-clock velocity of code edits.
 ---
 
 💸 Tokens is the share of the base's resources a change uses: under 100 %
-it saves, over 100 % it costs more. Paste the script's lines, never a
-paragraph about them. `<ref>` is where the change starts: `HEAD` for
+it saves, above it costs more. Paste the script's lines, never a
+paragraph about them. `<ref>`, the change's start: `HEAD` for
 uncommitted work, else the merge base with the default branch.
 
 ## Skills: tokens

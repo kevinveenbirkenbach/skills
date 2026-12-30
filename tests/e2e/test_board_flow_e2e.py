@@ -118,7 +118,7 @@ class TestBoardFlow(HubCase):
         folder = self.kept / github.GITHUB
         folder.mkdir(parents=True, exist_ok=True)
         (folder / github.GITHUB_FILE).write_text(json.dumps(SAMPLE), encoding="utf-8")
-        payload = {**self.snapshot()["settings"], "board": {"columns": ["open", "draft", "review", "changes", "queued", "running", "ready", "done"], "lanes": "priority"}, "proof": None}
+        payload = {**self.snapshot()["settings"], "board": {"lanes": "priority"}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
 
     def steps(self) -> list[dict]:

@@ -32,7 +32,9 @@ that matter now.
 5. **Everywhere agents show**: the Hierarchy (organigram and Agent
    Priority; priority pins stay unchanged, hidden agents are only not
    drawn), the Agents overview and pages, the filter's own agent list,
-   Stream, Queue, Match, Radio and the charts.
+   Stream, Queue, Radio and the charts. Match keeps every card of a silent
+   agent, because the agent stands still until the operator decides
+   (operator, chat 2026-12-29).
 6. **Visible**: the filter badge counts hidden agents, and each area shows
    one line such as "12 agents hidden (silent > 48 h, subagents)" with
    Show all.
@@ -56,7 +58,7 @@ flowchart TD
     end
     A4 -- "🟢 yes" --> B1
     subgraph B["🗺️ B · Every area"]
-        B1["🏛️ Hierarchy, Agents, filter list"] --> B2["📰 Stream, Queue, Match, Radio, charts"]
+        B1["🏛️ Hierarchy, Agents, filter list"] --> B2["📰 Stream, Queue, Radio, charts"]
         B2 --> B3["🙈 N agents hidden line + Show all"]
         B3 --> B4{"🧪 E2E green?"}
         B4 -- "🔴 no: fix" --> B1
@@ -88,8 +90,8 @@ flowchart TD
 
 - [x] Hierarchy: neither the organigram nor Agent Priority draws a hidden
       agent; `rasci.py agents` order and pins are unchanged.
-- [x] Agents overview, the filter's agent list, Stream, Queue, Match,
-      Radio and the charts leave hidden agents out.
+- [x] Agents overview, the filter's agent list, Stream, Queue, Radio and
+      the charts leave hidden agents out; Match keeps their cards.
 - [ ] ~~Each area shows "N agents hidden (…)" with Show all while one is
       hidden.~~ superseded by 298 (operator pick 2026-12-09)
 
@@ -103,5 +105,5 @@ flowchart TD
         whether it is a subagent with its parent.
 - E2E:
   - [x] Chromium at 1366 and 390 px: 48 h hides an agent silent for 3 days
-        in Hierarchy, Agents, Stream and Match; the subagent switch folds
+        in Hierarchy, Agents and Stream; the subagent switch folds
         a subagent into its parent; screenshots.

@@ -310,7 +310,7 @@ class Mcp:
                     "purpose": {
                         "type": "string",
                         "enum": list(PURPOSES),
-                        "description": f"{PURPOSES[0]} (the default) for a delivered row; {PURPOSES[1]} only from review.py waive; {PURPOSES[2]} only from the push row check of that waiver.",
+                        "description": f"{PURPOSES[0]} (the default) for a delivered row; {PURPOSES[1]} only for review.py waive or tend_security.py dismiss; {PURPOSES[2]} only from the check that follows it.",
                     },
                 },
                 ("to", "purpose"),

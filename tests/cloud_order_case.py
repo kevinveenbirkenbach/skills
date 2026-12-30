@@ -109,7 +109,7 @@ class OrderCase(HubCase):
             the test.
         """
         forged = runner.Forge(sample=self.kept / "github" / "github.json", gh=None, audit=self.state / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=runner.Register(self.rasci, self.council), gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=runner.Register(self.rasci, self.council), gates=None, queue=None, schedules=None, radio=None, notes=None)
         host = runner.Host(shell=str(self.shell), operator=None, council=self.council, markers=self.state / runner.MARKERS, session=dict, drain=self.replay)
         lane = runner.cloud_lane(runner.hub_api.base_url(self.port), self.trust, host, forged, scripts)
         lane.desk = lane.desk._replace(gh=self.gh)

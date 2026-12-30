@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-tend-security
+metadata:
+  cloud: false
 description: >
   On a tend call: fix a real Dependabot or scanning alert, card every dismiss.
 ---
@@ -10,7 +12,7 @@ fingerprint.
 ```bash
 tend_security.py secret <owner/repo> <number> --fp <fp>
 tend_security.py fix <owner/repo> dependabot|code-scanning <number> --fp <fp> --evidence "<call chain>" --dir <clone> --base <ref> --path <dir>
-tend_security.py dismiss-card <owner/repo> dependabot|code-scanning|secret-scanning <number> --fp <fp> --reason <r> --evidence "<text>" --dir <dir> --title "<question>" --keep-label "<answer>" --dismiss-label "<answer>"
+tend_security.py dismiss-card <owner/repo> dependabot|code-scanning|secret-scanning <number> --fp <fp> --reason <r> --evidence "<text>" --dir <dir> --title "<question>" --keep-label "<answer>" --dismiss-label "<answer>" [--recommend keep|dismiss]
 ```
 
 ## Secret alerts first
@@ -39,11 +41,15 @@ dependency tree.
 - **False positive or unreachable**: `dismiss-card`, a decision card that
   links the alert. Write `--title` and both answer labels in the operator's
   language, each label naming what it does, never Yes and No. The question
-  says what the evidence shows, such as a false alarm or unreachable code;
-  the card always recommends keeping the alert open. Other words, labels or
-  evidence make a new card. Only the operator's signed
-  dismiss answer dismisses the alert: then run the command the output of
-  `dismiss-card` names, which also stands on that answer of the card. Never
-  dismiss an alert yourself.
+  says what the evidence shows, such as a false alarm or unreachable code,
+  and `--recommend` names the answer it supports; leave it out when the
+  evidence supports neither. Other words, labels or evidence make a new card.
+  Only the operator's signed dismiss answer dismisses the alert: check it with
+  your own MCP call `operator_message`, purpose `waive`, then run the `dismiss`
+  call the output of `dismiss-card` names. It dismisses only that alert, once
+  the hub proves that answer to that card. Where it says that no proxy
+  answers, as in a sandbox, hand the command on the card over as an operator
+  row (`kvb-org-operator`). Never dismiss an alert yourself, also not with that
+  command.
 
 Each command acks the fingerprint.

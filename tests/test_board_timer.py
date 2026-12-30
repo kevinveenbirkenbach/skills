@@ -2,8 +2,13 @@
 
 from __future__ import annotations
 
+import json
+import os
+import shutil
+import subprocess
 import sys
 import unittest
+import unittest.mock
 
 from _board_case import CHAIR, BoardCase
 from hub_support import HUB, REPO_ROOT
@@ -21,7 +26,8 @@ class TestTimer(BoardCase):
         return waitingfacts.limit_in(self.read())
 
     def pins(self) -> dict[str, int]:
-        return waitingfacts.pins_in(self.read())
+        with unittest.mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.council)}):
+            return waitingfacts.pins_in(self.read())
 
     def read(self) -> dict:
         """Returns:
@@ -41,6 +47,14 @@ class TestTimer(BoardCase):
         self.assertEqual(self.limit(), 4)
         self.set_limit("remote", 4, None)
         self.assertEqual(self.limit(), 25)
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_the_hub_the_page_and_the_door_name_the_same_highest_number_of_remote_starts(self):
+        asked = [{"call": "limitOf", "args": [{"limits": {"remote": None}, "working": {}}, {"id": "remote", "label": "Remote", "count": 0, "cards": 0}]}]
+        done = subprocess.run(["node", str(REPO_ROOT / "tests" / "board_rules.js"), str(HUB / "templates")], input=json.dumps(asked), capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"of which at most {cloud_door.MOST} are started", json.loads(done.stdout)[0]["hint"])
+        self.assertEqual(boardlimits.DEFAULTS[boardlimits.REMOTE], cloud_door.MOST)
 
     def test_the_timer_goes_by_a_lane_the_operator_or_the_chairman_set_and_by_none_of_an_agent(self):
         self.assertEqual((self.pin_of("work/pinned"), self.pins()), (2, {}))

@@ -1,5 +1,7 @@
 ---
 name: kvb-ci-tend
+metadata:
+  cloud: false
 description: >
   Register repositories for a host timer tending PRs, issues, alerts; owner
   woken only on news.

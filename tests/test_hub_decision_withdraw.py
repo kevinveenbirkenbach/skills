@@ -232,21 +232,22 @@ class TestReplace(DecisionCase):
         gone = self.stored(old)
         self.assertEqual((gone["status"], gone["withdrawn_by"], gone["withdrawn_reason"]), ("withdrawn", ASKER, takingback.REPLACED.format(new)))
 
-    def test_no_reader_sees_both_or_none(self):
-        hub, seen = self.httpd.hub, []
+    def test_neither_a_reader_nor_a_restart_after_any_write_sees_both_or_none(self):
+        hub, seen, stored = self.httpd.hub, [], []
         old = self.asked(ASKER)
         write = hub.decisions.write
 
         def watched(items: dict) -> None:
             write(items)
+            stored.append([key for key, record in json.loads(hub.decisions.file.read_text(encoding="utf-8")).items() if record["status"] == "pending"])
             reader = threading.Thread(target=lambda: seen.append([record["id"] for record in hub.decisions.pending()]))
             reader.start()
             reader.join(0.2)
 
         with unittest.mock.patch.object(hub.decisions, "write", watched):
             new = self.ask(ASKER, {"replaces": old})["structuredContent"]["id"]
-        self.settle(lambda: len(seen) == 2)
-        self.assertEqual(seen, [[new], [new]])
+        self.settle(lambda: len(seen) == len(stored))
+        self.assertEqual((stored, seen), ([[new]], [[new]]))
 
     def test_a_card_that_cannot_be_taken_back_is_not_replaced_and_nothing_is_asked(self):
         signer = self.pin()

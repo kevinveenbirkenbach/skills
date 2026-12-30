@@ -55,7 +55,7 @@
   const iconBtn = (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, ...named(label, hint), on: {click: run}}, icon(name));
   const boxHead = (label, cls, ...children) => h("div", {class: cls ? `box-head ${cls}` : "box-head", role: children.flat(Infinity).some((child) => child instanceof Node && child.getAttribute("role") === "toolbar") ? "group" : "toolbar", "aria-label": label}, ...children);
   const dash = (value) => (value === "" || value === "-" || value === null || value === undefined ? "–" : value);
-  const targetsOf = (row) => (row.to.length ? row.to.join(", ") : "all");
+  const targetsOf = (row) => Receipts.sentTo(row);
   const fixed = (value) => value.toFixed(1);
   const short = (text) => (text.length > 80 ? `${text.slice(0, 80)}…` : text);
   const btn = (label, cls, run) => h("button", {type: "button", class: cls, on: {click: run}}, label);

@@ -1,5 +1,7 @@
 ---
 name: kvb-org-queue-estimate
+metadata:
+  cloud: false
 description: >
   Ask all agents once to estimate the unestimated tasks.
 ---

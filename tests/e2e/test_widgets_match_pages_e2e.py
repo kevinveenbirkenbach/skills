@@ -95,6 +95,10 @@ PAGES = """(async () => {@HELPERS@@HOME@@KIT@
     if (id === "stream/queue" && sub && sub.getAttribute("aria-selected") !== "true") {
       sub.click();
     }
+    const row = document.querySelector('#main .queue-modes [data-mode="row"]');
+    if (id === "stream/queue" && row && row.getAttribute("aria-pressed") !== "true") {
+      row.click();
+    }
     await until(() => itemsIn(Panels.reveal(document, id), items).length, 8000);
     await sleep(1200);
     const root = Panels.reveal(document, id);

@@ -1,5 +1,7 @@
 ---
 name: kvb-git-worktree-cleanup
+metadata:
+  cloud: false
 description: >
   Remove merged or pushed clean worktrees.
 ---

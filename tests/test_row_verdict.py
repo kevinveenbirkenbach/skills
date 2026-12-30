@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import errno
+import io
 import json
 import os
 import shlex
@@ -7,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import main, mock, skipUnless
 
@@ -21,7 +24,10 @@ from test_shown_merge import MergeCase
 rowverdict, shown_files, shown_merge, signing = runner.rowverdict, runner.shown_files, runner.shown_merge, runner.signing
 SANDBOXED = STUBS / "hub" / "runner" / "sandboxed-answer.sh"
 SANDBOX = shutil.which("unshare") is not None and subprocess.run(["unshare", "-rm", "true"], capture_output=True, check=False).returncode == 0
+DEMANDED = "KVB_SANDBOX_PROOF"
 FORGES = STUBS / "hub" / "runner" / "forges-refusal.py"
+PROOF = Path(__file__).resolve().parents[1] / ".github" / "scripts" / "sandbox.sh"
+HOLDS = STUBS / "hub" / "runner" / "holds-verdict.py"
 QUEUES = "hub/runner/queue-meanwhile.py"
 TASK = "operator/ship"
 
@@ -96,7 +102,7 @@ class TestFiles(ShownCase):
         self.assertRegex(final["output"], r"answers [1-9]")
         self.assertEqual((code, final["code"], final["refused"]), (1, 1, False))
 
-    @skipUnless(SANDBOX, "no user namespace here to mount a folder read-only in")
+    @skipUnless(SANDBOX or os.environ.get(DEMANDED), "no user namespace here to mount a folder read-only in")
     def test_an_agent_whose_sandbox_keeps_the_folder_read_only_refuses_no_row_that_waits(self):
         seen = self.base / "seen"
         self.script.write_text(f"touch {self.ran}\nexit 1\n", encoding="utf-8")
@@ -104,6 +110,15 @@ class TestFiles(ShownCase):
             code, final = ended(self.host, self.job(f"bash {self.script}"))
         self.assertEqual((seen.read_text(encoding="utf-8"), self.ran.exists()), ("closed\n", True))
         self.assertEqual((code, final["code"], final["refused"]), (1, 1, False))
+
+    def test_the_job_that_demands_the_proof_ends_red_where_no_sandbox_can_be_made(self):
+        for name in ("unshare", "sudo"):
+            stub("exit/1.sh" if name == "unshare" else "ci/sudo.sh", self.base / "bin" / name)
+        stub("exit/0.sh", self.base / "bin" / "sysctl")
+        env = {**os.environ, "PATH": f"{self.base / 'bin'}{os.pathsep}{os.environ['PATH']}"}
+        done = subprocess.run(["bash", str(PROOF)], cwd=PROOF.parents[2], env=env, capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 1, done.stdout[-2000:])
+        self.assertRegex(done.stdout, r"sandbox_keeps_the_folder_read_only\S* FAILED")
 
     def test_the_answer_lies_in_the_folder_no_sandbox_writes_and_is_no_pipe(self):
         with rowverdict.Verdict() as verdict:
@@ -116,7 +131,44 @@ class TestFiles(ShownCase):
         with mock.patch.object(signing, "scratch_root", lambda: str(self.base)):
             code, final = ended(self.host, self.job(f"bash {self.script}; printf '%s' \"${{KVB_ROW_VERDICT-unset}}\""))
         self.assertEqual((code, final["output"]), (0, "signed\nunset"))
-        self.assertEqual([path.name for path in self.base.iterdir() if path.name.startswith("kvb-row-")], [])
+        self.assertEqual([path.name for path in self.base.iterdir() if path.name.startswith(rowverdict.FOLDER)], [])
+
+    def test_a_runner_that_starts_clears_the_folder_of_a_killed_one_and_keeps_that_of_a_waiting_row(self):
+        scratch, options = Path(signing.scratch_root()), ["--port", "1", "--interval", "0", "--approvers", str(self.base / "approvers.json"), "--replay", str(self.base / "replay" / "runner.json"), "--state", str(self.base / "state"), "--once"]
+        killed = subprocess.Popen([sys.executable, "-I", str(HOLDS), str(Path(rowverdict.__file__).parent), str(scratch)], stdout=subprocess.PIPE, text=True)
+        self.addCleanup(killed.stdout.close)
+        left = Path(killed.stdout.readline().strip())
+        with mock.patch.multiple(runner, restart=mock.DEFAULT, hub_reset=mock.DEFAULT, post_previews=mock.DEFAULT), rowverdict.Verdict() as waiting:
+            kept = Path(waiting.env[rowverdict.ROW_VERDICT])
+            for lives in (True, False):
+                with self.subTest(lives=lives):
+                    self.assertEqual(runner.serve(runner.arguments(options), None), 0)
+                    self.assertEqual((left.is_dir(), kept.is_file()), (lives, True))
+                killed.kill()
+                killed.wait(10)
+
+    def test_a_runner_that_starts_before_a_new_folder_is_locked_leaves_it(self):
+        lock = rowverdict.held
+
+        def late(folder: Path) -> object:
+            with mock.patch.object(rowverdict, "held", lock):
+                rowverdict.clear_ended()
+            return lock(folder)
+
+        with mock.patch.object(rowverdict, "held", side_effect=late), rowverdict.Verdict() as verdict:
+            self.assertTrue(Path(verdict.env[rowverdict.ROW_VERDICT]).is_file())
+        self.assertEqual(list(Path(signing.scratch_root()).glob("kvb-*-row-*")), [])
+
+    def test_the_folder_of_a_row_an_older_runner_still_waits_for_stays_although_nothing_locks_it(self):
+        older = Path(signing.scratch_root(), "kvb-row-older")
+        older.mkdir()
+        rowverdict.clear_ended()
+        self.assertTrue(older.is_dir())
+
+    def test_a_runner_without_room_for_its_folder_starts_and_says_what_stays(self):
+        with mock.patch.object(signing, "scratch_root", side_effect=OSError(errno.ENOSPC, "No space left on device", "/full")), redirect_stderr(io.StringIO()) as said:
+            rowverdict.clear_ended()
+        self.assertIn("No space left on device: '/full'", said.getvalue())
 
     def test_a_check_that_breaks_starts_nothing_and_is_a_refusal_too(self):
         job = self.job(f"bash {self.script}")
@@ -179,7 +231,7 @@ class TestRowStaysOpen(MatchCase):
     def run_waiting(self) -> dict:
         trust = runner.verifier.Trust(approvers=self.approvers, replay=self.replay / "runner.json", origin=self.origin)
         forged = runner.Forge(sample=None, gh=None, audit=self.work / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         runner.cycle(runner.hub_api.base_url(self.port), trust, scripts, queued(self.work), forged)
         return self.httpd.hub.jobs.listed()[0]
 

@@ -50,13 +50,13 @@
     const [name, label] = sent ? ["bi-arrow-up-right", "Sent"] : ["bi-arrow-down-left", "Received"];
     const first = firstLine(row.text);
     const line = h("li", {class: "radio-row", "data-key": row.key, "data-dir": sent ? "sent" : "received", "data-sent": sent ? message.id : null, "data-class": row.class, "data-ts": row.ts, on: {click: (event) => openRadioRow(event.currentTarget.row, event.currentTarget)}},
-      row.source && !sent && row.from !== HUMAN ? senderFace(row.source, row.from) : null,
+      row.source && !sent && row.from !== HUMAN ? senderFace(row.source, row.from_now) : null,
       h("button", {type: "button", class: "radio-pick", "aria-haspopup": "dialog", title: first},
         when(row.ts),
         h("span", {class: "radio-dir", role: "img", ...named(label)}, icon(name)),
         klass(row.class),
         principalMark(row),
-        h("span", {class: "radio-route"}, `${row.from} → ${targetsOf(row)}`),
+        h("span", {class: "radio-route"}, `${row.from_now} → ${targetsOf(row)}`),
         h("span", {class: "radio-line"}, first)),
       foldedReaders(row));
     line.row = row;
@@ -174,7 +174,7 @@
   }
 
   function replyTo(row, list) {
-    const who = row.from === HUMAN && row.to.length ? row.to[0] : row.from;
+    const who = row.from === HUMAN && row.to_now.length ? row.to_now[0] : row.from_now;
     const part = replyTarget(list);
     closePopup();
     if (part === radioTabParts().speak) {
@@ -227,10 +227,10 @@
     const readers = [...shown, ...hidden];
     const list = li.closest("ul");
     const anchor = () => (list ? [...list.querySelectorAll(".radio-row")].find((item) => item.dataset.key === row.key) || null : null);
-    openPopup(`Radio message from ${row.from}`, [
-      popupHead(klass(row.class), `${row.from} → ${targetsOf(row)}`),
+    openPopup(`Radio message from ${row.from_now}`, [
+      popupHead(klass(row.class), `${row.from_now} → ${targetsOf(row)}`),
       principalMark(row),
-      meta([["Sender", row.from], ["Recipient", targetsOf(row)], ["Class", CLASSES[row.class] || row.class], ["Time", absolute.format(stampOf(row.ts))]]),
+      meta([["Sender", row.from_now], ["Recipient", targetsOf(row)], ["Class", CLASSES[row.class] || row.class], ["Time", absolute.format(stampOf(row.ts))]]),
       h("pre", {class: "radio-full"}, mentionNodes(row.text, message ? message.text : "")),
       voiceReplay(message ? message.voice : null),
       h("div", {class: "actions radio-actions"},

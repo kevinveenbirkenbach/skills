@@ -1,5 +1,7 @@
 ---
 name: kvb-agent-workspace
+metadata:
+  cloud: false
 description: >
   Code OSS write access to a repository: workspace folder,
   additionalDirectories, restart. Trigger on "darf nicht schreiben", "Ordner hinzufügen".

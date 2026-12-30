@@ -1,5 +1,7 @@
 ---
 name: kvb-git-worktree-up
+metadata:
+  cloud: false
 description: >
   Check a branch out into a worktree.
 ---

@@ -94,6 +94,17 @@ class TestRoutingSetting(unittest.TestCase):
         self.assertEqual(routing.purposes_dropped(stored), {**stored, "models": modelmap.DEFAULTS})
         self.assertEqual(routing.purposes_dropped({"models": []}), {"models": []})
 
+    def test_a_model_the_hub_filled_in_before_the_one_table_no_longer_hides_the_matrix_and_a_chosen_one_stays(self):
+        tiers = {"claude-code": {"standard": "opus", "deep": "fable", "local": ""}, "codex": {"fast": "gpt-6.3-astra", "standard": "gpt-next", "deep": "gpt-6.3-astra", "local": ""}, "litellm": {"fast": "", "standard": "", "deep": "", "local": ""}}
+        wanted = {**tiers, "claude-code": {"standard": "", "deep": "fable", "local": ""}, "codex": {"fast": "", "standard": "gpt-next", "deep": "", "local": ""}}
+        older = {**tiers, "claude-code": {"standard": "sonnet", "deep": "sonnet", "local": ""}}
+        oldest = {**wanted, "claude-code": {"standard": "", "deep": "sonnet", "local": ""}}
+        for saved, review, kept in ((tiers, {"lines": 400, "harnesses": {}}, wanted), (tiers, {"lines": 400}, tiers), (older, {"lines": 400, "harnesses": {}}, oldest)):
+            with self.subTest(review=review, saved=saved), tempfile.TemporaryDirectory() as folder:
+                file = Path(folder) / "settings.json"
+                file.write_text(json.dumps({"models": {"tiers": saved}, "review": review}), encoding="utf-8")
+                self.assertEqual(Settings(file).get()["models"]["tiers"], kept)
+
     def test_the_weights_are_whole_percent_and_always_sum_to_100(self):
         for point in ({"quality": 50, "speed": 20, "tokens": 31}, {"quality": 0.5, "speed": 0.2, "tokens": 0.3}, {"quality": 101, "speed": 0, "tokens": -1}, {"quality": True, "speed": 49, "tokens": 50}, {"quality": 100}):
             with self.subTest(point=point), self.assertRaises(ToolError):
@@ -229,12 +240,13 @@ class TestHubRouting(HubCase):
         downgraded = self.council.parent / "matrix.json"
         downgraded.write_text(json.dumps(matrix), encoding="utf-8")
         tiers = json.loads((self.council / "models.json").read_text(encoding="utf-8"))["tiers"]["claude-code"]
-        self.assertEqual(self.route_model("verify", "claude-code", "--matrix", str(downgraded)), tiers[matrix["hub_tiers"]["balanced"]])
+        self.assertEqual(tiers[matrix["hub_tiers"]["balanced"]], "")
+        self.assertEqual(self.route_model("verify", "claude-code", "--matrix", str(downgraded)), matrix["adapters"]["claude-code"]["tiers"]["balanced"])
 
     def test_a_tier_no_work_class_uses_reaches_route_py_from_the_tier_table_the_models_page_edits(self):
         self.signer = self.pin()
         setting = copy.deepcopy(routing.DEFAULTS)
-        setting["general"]["classes"] = {"review-lens": {"tier": "deep"}, "spec-fix": {"tier": "fast"}, "language": {"tier": "fast"}}
+        setting["general"]["classes"] = {**{name: {"tier": "deep"} for name in ("review-lens", "review-standards", "review-skeptic")}, "spec-fix": {"tier": "fast"}, "language": {"tier": "fast"}}
         setting["packages"] = {"t1": {"tier": "balanced"}}
         models = copy.deepcopy(modelmap.DEFAULTS)
         models["tiers"]["claude-code"]["standard"] = "sonnet-next"

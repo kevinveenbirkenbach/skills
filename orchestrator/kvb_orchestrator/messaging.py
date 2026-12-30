@@ -10,8 +10,9 @@ from .council import HUMAN, NEWS, agent, read_claims
 from .errors import Conflict, Missing, ToolError
 from .fields import NAME_LIMIT, ORDER_NAME, decode, expect, field, message_text, single
 from .nights import ALONE, NIGHTS, night_targets, reached
-from .records import epoch, iso_epoch, read_jsonl, stamp, write_atomic
+from .records import epoch, iso_epoch, stamp, write_atomic
 from .register import REGISTER, current_order, order_pins, read_register, renamed
+from .sharedrows import read_rows
 from .signed import message_signed, signing
 from .skill_scripts import ESTIMATE, NIGHT, RADIO, RADIO_UNTRUSTED, RASCI, script_module
 
@@ -118,8 +119,8 @@ class Messaging:
     def operator_message(self, arguments: dict) -> dict:
         """Args:
             arguments: id, text and to, and purpose: read (absent) for a
-                delivered row, waive for review.py waive, waived for the push
-                row check of a waiver review.py waive spent; read and waive
+                delivered row, waive for review.py waive or tend_security.py
+                dismiss, waived for the check that follows it; read and waive
                 of a recipient each match once, waived never spends.
 
         Returns:
@@ -386,7 +387,7 @@ class Messaging:
         """
         targets = [part for address in relay_targets(record) for part in ("--to", address)]
         run = self.scripts.run(RADIO, [*command, *targets, "--session", HUMAN, self.relay_text(record)])
-        relay = self.relay_ts(record, read_jsonl(self.council / NEWS), stored_ts(run["stdout"]))
+        relay = self.relay_ts(record, read_rows(self.council / NEWS), stored_ts(run["stdout"]))
         if relay is not None:
             with contextlib.suppress(OSError):
                 self.messages.change(record["id"], {"relay_ts": relay})

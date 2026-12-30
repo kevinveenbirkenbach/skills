@@ -185,7 +185,7 @@
       h("div", {class: "popup-body"}, h("h3", {}, "Latest messages", counter(messages.length)),
         messages.length ? h("ul", {class: "mini"}, messages.map((row) => h("li", {},
           h("div", {class: "row"}, klass(row.class), when(row.ts)),
-          h("span", {class: "muted"}, `${dash(row.from)} → ${targetsOf(row)}`),
+          h("span", {class: "muted"}, `${dash(row.from_now)} → ${targetsOf(row)}`),
           h("span", {}, row.text)))) : h("p", {class: "muted"}, "No messages in the chosen time range.")),
     ];
   }

@@ -7,7 +7,7 @@ const CardText = (() => {
   const MARKED = /^#{1,4}\s+(\S.*)$/u;
   const PATH = String.raw`\/(?:home|tmp|etc|opt|srv|usr|var|root|mnt|run)\/[^\s<>"'\x60|\\^{}⟨⟩«»“”„]+`;
   const WHOLE_PATH = new RegExp(`^${PATH}$`, "u");
-  const WORDS = new RegExp(String.raw`\x60([^\x60\n]+)\x60|(?<=^|[\s(\["'„“])\*\*(?=[^\s\/.])([^*\n]+?)(?<=[^\s\/])\*\*(?=$|[\s.,;:!?)\]"'”“])|(?<=^|[\s(\["'„“])(${PATH})`, "gmu");
+  const WORDS = new RegExp(String.raw`\x60([^\x60\n]+)\x60|(?<=^|[\s(\["'„“])\*\*(?=[^\s\/.])([^*\s]+|[^*\s_\-][^*\n]*[^*_\-])(?<=[^\s\/])\*\*(?=$|[\s.,;:!?)\]"'”“…\-])|(?<=^|[\s(\["'„“])(${PATH})|\[([^\[\]\n]+)\]\((https:\/\/[^\s()]+|http:\/\/localhost[:\/][^\s()]*)\)`, "gmu");
   const ENDS = /[.,;:!?)\]*]+$/u;
   const PLACE = /(?::\d+){1,2}$/u;
   const HIDDEN = /[…\p{Cc}\p{Cf}\p{Default_Ignorable_Code_Point}]/u;
@@ -70,13 +70,18 @@ const CardText = (() => {
 
   /**
    * @param {string} text a paragraph, a list item or the words of an option.
-   * @returns {Array<string|Object>} text in order: plain words as they are, {tag: "code"|"strong", shown} for a marked run, and {tag, shown, path} for the absolute path of a file, path being without a line number behind it. A shortened path stays text.
+   * @returns {Array<string|Object>} text in order: plain words as they are, {tag: "code"|"strong", shown} for a marked run, two stars beside a slash, or of several words beside an underscore or a hyphen, being a pattern and no mark, and {tag, shown, path} for the absolute path of a file, path being without a line number behind it. A shortened path stays text. "[words](address)" is {tag: "a", shown, address, whole}, whole being the text it stands for; an address is https or http://localhost.
    */
   function words(text) {
     const out = [];
     let at = 0;
     for (const found of text.matchAll(WORDS)) {
-      const [whole, code, strong, bare] = found;
+      const [whole, code, strong, bare, label, address] = found;
+      if (label) {
+        out.push(text.slice(at, found.index), {tag: "a", shown: label, address, whole});
+        at = found.index + whole.length;
+        continue;
+      }
       const shown = code || strong || bare.replace(ENDS, "");
       const path = strong ? "" : pathOf(shown);
       if (!bare || path) {

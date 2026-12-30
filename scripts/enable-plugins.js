@@ -67,9 +67,9 @@ for (const [plugin, marketplace] of Object.entries(RETIRED_PLUGINS)) {
   delete data.extraKnownMarketplaces[marketplace];
 }
 data.env = data.env || {};
-if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "300000";
+if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "280000";
 const hookSet = require("./hook-set");
-const { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, COUNCIL_GATE, skillFile, scriptCommand, councilCommand, ran } = hookSet;
+const { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, SWITCHED_HOOKS, COUNCIL_GATE, skillFile, scriptCommand, switchedCommand, councilCommand, ran } = hookSet;
 const managed = hookSet.readManaged();
 const ABSOLUTE = { python3: PYTHON, bash: "/usr/bin/bash" };
 require("./council-deny").withCouncilDeny(data);
@@ -139,11 +139,11 @@ for (const [script, event, sub] of DISPATCHED) {
     .filter((entry) => !Array.isArray(entry.hooks) || entry.hooks.length > 0);
 }
 const managedDropped = hookSet.dropManaged(data, managed);
-for (const [script, event, matcher, sub, extra] of SCRIPT_HOOKS) {
+for (const [script, event, matcher, sub, extra, , name] of [...SCRIPT_HOOKS, ...SWITCHED_HOOKS]) {
   if (hookSet.held(managed, event, script, sub)) continue;
   data.hooks[event] = data.hooks[event] || [];
   const file = skillFile(skills, script);
-  const command = scriptCommand(file, sub);
+  const command = name ? switchedCommand(file, sub, name) : scriptCommand(file, sub);
   const legacy = [SITED, PYTHON].flatMap((python) => [`${python} ${file} ${sub}`, `[ -f ${file} ] && ${python} ${file} ${sub}`])
     .concat(`[ -f ${file} ] && ${SITED} -c ${AS_MAIN} ${file} ${sub}`);
   const owner = data.hooks[event].find((entry) => (entry.hooks || []).some((hook) => ran(hook, script, sub)));
@@ -158,4 +158,4 @@ for (const [script, event, matcher, sub, extra] of SCRIPT_HOOKS) {
 }
 
 fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2) + "\n");
-console.log(`skills: enabled the caveman and ponytail plugins (plugin skill copies dropped from this .claude), the ${REMINDERS.join(" + ")} reminders, the kvb-org-organize claim gate, resource watch and session account hook, the kvb-org-radio hooks, the kvb-org-perform log, the kvb-agent-optimize code graph hook, one Bash hook dispatcher (radio, watch, queue, graph, log) per event and the queue's load band gate on Agent spawns in ${settingsPath}; the must-have hooks ${hookSet.managedPath()} holds stay out of it (${managedDropped} dropped here)`);
+console.log(`skills: enabled the caveman and ponytail plugins (plugin skill copies dropped from this .claude), the ${REMINDERS.join(" + ")} reminders, the kvb-org-organize claim gate, resource watch and session account hook, the kvb-org-radio hooks, the kvb-org-perform log, the kvb-agent-optimize code graph hook, the kvb-dream notes hooks that wait for their switch, one Bash hook dispatcher (radio, watch, queue, graph, log) per event and the queue's load band gate on Agent spawns in ${settingsPath}; the must-have hooks ${hookSet.managedPath()} holds stay out of it (${managedDropped} dropped here)`);

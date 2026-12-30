@@ -3,8 +3,7 @@ name: kvb-git-pr-label
 metadata:
   cloud: true
 description: >
-  Label pull requests `🚑 hotfix` and `🎯 90/5` from evidence;
-  kvb-git-pr-create runs it.
+  Label pull requests `🚑 hotfix` and `🎯 90/5` from evidence.
 ---
 
 Two labels, each set only with its evidence and removed when it no longer

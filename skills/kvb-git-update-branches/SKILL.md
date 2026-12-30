@@ -1,5 +1,7 @@
 ---
 name: kvb-git-update-branches
+metadata:
+  cloud: false
 description: >
   Merge main into open PRs or branches: the operator's own directly, others
   after consent.

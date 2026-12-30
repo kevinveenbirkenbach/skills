@@ -123,7 +123,7 @@ class TestOpenProjectBoard(HubCase):
         op_folder = self.kept / openproject.OPENPROJECT
         op_folder.mkdir(parents=True, exist_ok=True)
         client.sample(op_folder, write_config(self.kept / "op-host.json", [1, 2], [4]), keyring, Stub(), SAMPLED)
-        payload = {**self.snapshot()["settings"], "board": {"columns": ["open", "draft", "review", "changes", "queued", "running", "ready", "done"], "lanes": "none"}, "proof": None}
+        payload = {**self.snapshot()["settings"], "board": {"lanes": "none"}, "proof": None}
         self.assertEqual(self.post_json("/api/settings", payload, self.guard(self.host))[0], 200)
 
     def steps(self) -> list[dict]:

@@ -13,6 +13,8 @@ from .closers import (
     closes,
     ran_answers,
     ran_closes,
+    sent_of,
+    taken_before,
 )
 from .council import agent, read_claims
 from .diffs import (
@@ -182,6 +184,8 @@ class Asking:
                 signing.raw_digest() as diff_sha256; a commit ask without a
                 diff keeps no_diff, why the hook sent none. No rule answers an ask whose
                 timeout is 0, which only its dialog can (permission_hook.told()).
+                An ask sent again under its sent (sent_of()) is the one the
+                hub took before (taken_before()).
         """
         payload = decode(body)
         shipped = shipped_diff(payload, self.settings.get()["diffs"]["never"])
@@ -190,7 +194,7 @@ class Asking:
         payload.pop("call_key", None)
         agent_id, repo = agent_id_of(payload), scopes.repo_field(payload)
         bound, raw = flag_of(payload, "bound"), flag_of(payload, "raw")
-        closer = closer_of(payload)
+        closer, sent = closer_of(payload), sent_of(payload)
         no_diff = bounded(payload, "no_diff", limits.NO_DIFF_LIMIT) if "no_diff" in payload else ""
         payload.pop("no_diff", None)
         expect(payload, ("tool", *ASK_TEXTS, "timeout"))
@@ -200,8 +204,10 @@ class Asking:
         digests = raw_digests(raw, tool, diff, digests)
         lifetime = seconds(payload, "timeout", ASK_LIFETIME)
         created = time.time()
-        fields = {**values, "tool": tool, "call_key": key, "agent_id": agent_id, "bound": bound, "raw": raw, "closer_digest": closer, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), "no_diff": no_diff if diff is None else "", **repo, **digests}
+        fields = {**values, "tool": tool, "call_key": key, "agent_id": agent_id, "bound": bound, "raw": raw, "closer_digest": closer, "sent": sent, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), "no_diff": no_diff if diff is None else "", **repo, **digests}
         with self.asks.changed:
+            if before := taken_before(self.asks.listed(), sent, values["session"]):
+                return {"id": before["id"], "status": before["status"]}
             self.forget_lapsed(created)
             ask_id = self.asks.fresh()
             store_shipped(self.reviews.pages, ask_id, shipped)
@@ -398,8 +404,9 @@ class Asking:
                 call's signing.call_key() and subagent, the agent_type of a
                 subagent's call, by which ask_ran() closes it, agent_id
                 (agent_id_of()), bound (flag_of()) and closer (closer_of()),
-                whose digest alone the decision keeps as closer_digest; an
-                older hook leaves them out.
+                whose digest alone the decision keeps as closer_digest, and
+                sent (sent_of()), by which a question sent again is the one
+                the hub took before; an older hook leaves them out.
         """
         payload = decode(body)
         key = field(payload, "call_key") if "call_key" in payload else ""
@@ -407,7 +414,7 @@ class Asking:
         visible({"subagent": subagent})
         agent_id = agent_id_of(payload)
         bound = flag_of(payload, "bound")
-        closer = closer_of(payload)
+        closer, sent = closer_of(payload), sent_of(payload)
         for name in ("call_key", "subagent"):
             payload.pop(name, None)
         expect(payload, ("question", "options", "session", "timeout", "multi"))
@@ -423,8 +430,12 @@ class Asking:
             raise ToolError(f"the asking session's name holds {EVERYONE}")
         marked = [option["label"] for option in parsed if option["label"].endswith(RECOMMENDED)]
         recommended = PICKED.join(marked) if multi else next(iter(marked), "")
-        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "session": session, "hooked": True, "multi": multi, "call_key": key, "subagent": subagent, "agent_id": agent_id, "bound": bound, "closer_digest": closer}
-        record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "proof": None, "created_ts": created, "expires": created + seconds(payload, "timeout", ASK_LIFETIME)})
+        fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "session": session, "hooked": True, "multi": multi, "call_key": key, "subagent": subagent, "agent_id": agent_id, "bound": bound, "closer_digest": closer, "sent": sent}
+        expires = created + seconds(payload, "timeout", ASK_LIFETIME)
+        with self.decisions.changed:
+            if before := taken_before(self.decisions.listed(), sent, session):
+                return {"id": before["id"], "status": before["status"]}
+            record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "proof": None, "created_ts": created, "expires": expires})
         self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended})
         return {"id": record["id"], "status": record["status"]}
 

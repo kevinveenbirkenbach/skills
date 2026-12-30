@@ -48,7 +48,7 @@ class TestMergeTarget(unittest.TestCase):
         return review(self.root, self.env, *args, "--repo", str(self.repo), "--tier", "full")
 
     def planned_files(self) -> list[str]:
-        done = self.call("plan", "--target", TARGET)
+        done = self.call("plan", "--names", "--target", TARGET)
         self.assertEqual(done.returncode, 0, done.stderr)
         return next(item for item in json.loads(done.stdout)["lenses"] if item["lens"] == "standards")["missing"]
 
@@ -84,7 +84,7 @@ class TestMergeTarget(unittest.TestCase):
 
     def test_an_unpushed_unstamped_second_parent_is_refused_by_name_until_stamped(self):
         self.merged("feature and line\n")
-        done = self.call("plan", "--target", TARGET)
+        done = self.call("plan", "--names", "--target", TARGET)
         self.assertEqual(done.returncode, 2)
         self.assertIn(self.line, done.stderr)
         stored_stamp(self.root, self.rev(f"{self.line}^{{tree}}"), {"verdict": "clean"})
@@ -95,7 +95,7 @@ class TestMergeTarget(unittest.TestCase):
         change(self.repo, {"e.txt": "e\n"}, "unpushed")
         first = self.rev("HEAD")
         self.merged("feature and line\n")
-        done = self.call("plan", "--target", TARGET)
+        done = self.call("plan", "--names", "--target", TARGET)
         self.assertEqual(done.returncode, 2)
         self.assertIn(first, done.stderr)
 

@@ -17,6 +17,7 @@ from kvbq_common import (
     GRANTED,
     HOLDS,
     LEASE,
+    LOCK,
     POLL_SECONDS,
     SAMPLE,
     TAG,
@@ -295,6 +296,21 @@ def left_for(data: dict, entry_id: str) -> tuple[dict, dict] | None:
     return None if own is None or failsafe.UNGRANTED in own or own.get(AFFINITY) != cores.online() else (last, own)
 
 
+def stands(sample: dict, data: dict, window: float) -> bool:
+    """Args:
+        sample: the load a pass measured, at: when.
+        data: the store data now.
+        window: load_limits.sample_seconds.
+
+    Returns:
+        Whether a turn may still be decided on sample: it is younger than
+        window and no grant came after it. A start in the lane for short
+        jobs is no such grant.
+    """
+    granted = data.get(GRANTED)
+    return 0 <= time.time() - sample["at"] < window and (granted is None or isinstance(granted, int | float) and granted < sample["at"])
+
+
 def sampled(data: dict, window: float) -> dict | None:
     """Args:
         data: the store data that gave a hold its turn.
@@ -302,14 +318,11 @@ def sampled(data: dict, window: float) -> dict | None:
 
     Returns:
         The SAMPLE of the pass that gave the turn, its busy cores by number,
-        while it is younger than window and no grant came after it, so the
-        turn is decided on the load that opened it; else None, also for one
-        no pass wrote. A start in the lane for short jobs is no such grant.
+        while it stands(), so the turn is decided on the load that opened
+        it; else None, also for one no pass wrote.
     """
-    kept, granted = data.get(SAMPLE), data.get(GRANTED)
-    if not shaped(kept, MEASURED) or not isinstance(granted, int | float | None):
-        return None
-    if not 0 <= time.time() - kept["at"] < window or granted is not None and granted >= kept["at"]:
+    kept = data.get(SAMPLE)
+    if not shaped(kept, MEASURED) or not stands(kept, data, window):
         return None
     if not all(core.isdecimal() and isinstance(share, int | float) for core, share in kept["busy"].items()):
         return None
@@ -356,8 +369,8 @@ class Share:
     def leads(self) -> bool:
         """Returns:
             Whether this hold evaluates for all: it holds LEASE, taken now
-            where it was free, or the council takes no such file. A lease
-            another hold took over (seize()) is given up.
+            where it was free and renewed at once, or the council takes no
+            such file. A lease another hold took over (seize()) is given up.
         """
         if self.lease is not None and named(self.lease):
             return True
@@ -365,6 +378,9 @@ class Share:
         try:
             self.lease = os.fdopen(nofollow.open_below(watch.ROOT, LEASE, os.O_WRONLY | os.O_CREAT, 0o600), "w", encoding="utf-8")
             taken = nofollow.try_lock(self.lease)
+            if taken:
+                os.utime(self.lease.fileno())
+                taken = named(self.lease)
         except OSError:
             self.release()
             return True
@@ -372,10 +388,18 @@ class Share:
             self.release()
         return taken
 
-    def seize(self) -> None:
-        with contextlib.suppress(OSError):
-            nofollow.unlink(watch.ROOT, LEASE)
-        self.leads()
+    def seize(self) -> bool:
+        """Returns:
+            leads(), after LEASE made way for a new one under the store
+            lock; one that another hold renewed() before stays, so of
+            several holds that found the same old lease one evaluates.
+        """
+        with contextlib.suppress(OSError), nofollow.locked(watch.ROOT, LOCK, 0o600, None):
+            if not renewed():
+                with contextlib.suppress(OSError):
+                    nofollow.unlink(watch.ROOT, LEASE)
+            return self.leads()
+        return self.leads()
 
     def release(self) -> None:
         if self.lease is not None:
@@ -400,8 +424,8 @@ class Share:
             None when this hold evaluates now: it is new, it leads, a pass
             gave it the turn, it has no reason or no bell (follows()), left_for() wants a
             pass of its own, or no pass ended for one and a half
-            POLL_SECONDS and no other hold leads since (renewed()), so it
-            leads from now on (seize()).
+            POLL_SECONDS and no other hold leads since, so it leads from
+            now on (seize()).
         """
         leads, self.sample = self.leads(), None
         due, self.new = self.new or leads and not self.rung, False
@@ -413,8 +437,7 @@ class Share:
         if last["turn"] == self.entry_id:
             self.sample = sampled(data, window)
             return None
-        if not leads and not 0 <= time.time() - last["at"] < 1.5 * POLL_SECONDS and not renewed():
-            self.seize()
+        if not leads and not 0 <= time.time() - last["at"] < 1.5 * POLL_SECONDS and self.seize():
             return None
         if not follows(own):
             return None

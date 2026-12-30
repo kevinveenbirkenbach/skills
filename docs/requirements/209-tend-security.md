@@ -18,7 +18,9 @@ waiving its own findings.
 4. **Dismiss is the operator's**: a false positive or an unreachable alert
    becomes a decision card with the evidence and the restrictive option
    recommended. Rejected: the agent dismissing with a reason (an agent
-   waiving its own findings).
+   waiving its own findings). *(Issue 97 replaced the fixed recommendation:
+   the card recommends the answer the agent names from the evidence, or
+   none.)*
 5. **Secrets at once**: a secret scanning alert is a radio call to the
    operator naming the secret type and where to rotate it, never its
    value.

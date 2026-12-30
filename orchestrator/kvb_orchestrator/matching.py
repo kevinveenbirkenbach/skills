@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Container
 
 from . import readonly
 from .asking import IN_CLAUDE, IN_CLAUDE_WORDS
@@ -11,6 +12,7 @@ from .diffs import bound_diff, stored_diff
 from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect, field
 from .foldreasons import diff_folds, payload_folds
+from .frozen import derived
 from .github import GITHUB
 from .handover import (
     APPROVAL_EXPIRED,
@@ -25,6 +27,9 @@ from .jobs import (
     blocked_kinds,
     cli_fields,
     cli_marks,
+    consoles_of,
+    open_of,
+    open_tasks,
     row_blocked,
     row_blocked_by,
     row_blocked_kind,
@@ -34,11 +39,12 @@ from .payloads import awaited_in, drawn, listing_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .progresscards import Backdrop, done_card, handover_of, progress_card
-from .records import digest, iso_epoch, linked_status, read_jsonl
+from .records import digest, iso_epoch, linked_status
 from .register import REGISTER, adder, operator_rows, read_register
 from .scores import metric_chips, score_labels
 from .scriptpicks import choices
 from .seen import hunks_of
+from .sharedrows import read_rows
 from .signed import segments, signing
 from .sudoflag import hands_sudo, runs_sudo
 from .tree import inside
@@ -175,22 +181,22 @@ class Matching:
         labels = score_labels(self.scripts.skills)
         senders = {review["id"]: review.get("agent", "") for review in reviews}
         hidden = self.hidden_refs()
-        consoles = self.consoles()
+        jobs = self.jobs.rows()
+        consoles = consoles_of(jobs)
         cards = [{**self.commit_card(review, born_of(senders[review["id"]], names, claims), labels), "to": requester_of(claims, senders[review["id"]])[0]} for review in reviews if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"])]
         tasks = read_register(self.council / REGISTER)
-        directory = self.directory(claims, read_jsonl(self.council / NEWS), now)
-        items = self.inbox(now, tasks, directory)
-        blocked = self.blocked_rows(now)
-        marks = cli_marks(tasks)
-        hub = self.hub_jobs()
-        kinds = blocked_kinds(self.jobs.listed(), marks)
+        directory = self.directory(claims, read_rows(self.council / NEWS), now)
+        self.ask_lanes()
+        items = self.inbox_of(jobs, now, tasks, directory)
+        marks, hub = cli_marks(tasks), open_tasks(jobs)
+        blocked, kinds = self.blocked_rows(jobs, marks, now), blocked_kinds(open_of(jobs), marks)
         rows = [row for row in operator_rows(tasks) if row["check"] != "decision"]
         releasing = {f"operator:{row['task']}" for row in rows if self.batches.holds("operator", row["task"])} | {f"operator:{task}" for task in self.replaced_rows(tasks, items)}
         scan = self.tree.get()
         verified = {review_id for row in rows for review_id in signing.verified_reviews(row["command"])}
         approved = {review_id for review_id in verified if (review := self.reviews.get(review_id)) is not None and review["status"] == "approved"}
         expired = {review_id for review_id in approved if linked_status(self.reviews.get(review_id), now) == EXPIRED}
-        handed = latest_handed(self.jobs.listed())
+        handed = derived(jobs, latest_handed)
         backdrop = Backdrop(names, claims, scan, labels)
         for row in rows:
             if f"operator:{row['task']}" in releasing or self.row_hidden(hidden, row, consoles):
@@ -328,13 +334,25 @@ class Matching:
             return self.waiting_card(item, born_of(decision["agent"], backdrop.names, backdrop.claims), backdrop.scan, backdrop.labels)
         return None
 
+    def decidable(self, row: dict, held: Container[str]) -> bool:
+        """Args:
+            row: an operator row whose card the deck may show.
+            held: the tasks an open job holds.
+
+        Returns:
+            Whether its card can be decided: declined (declinable()), also
+            while a job of it waits, or accepted, without a row_blocked()
+            reason once the runner has read its files or merge
+            (awaits_files()).
+        """
+        return self.declinable(row) if row["task"] in held else not row_blocked(row, {}) and (not self.awaits_files(row) or self.declinable(row))
+
     def match_open(self, inbox: list[dict]) -> tuple[int, int]:
         """Returns:
             How many cards match_cards() lists that wait on the operator, by
             its filters without building them, as (decide, cli): decide the
-            cards that can be decided, pending reviews, open command rows
-            without a row_blocked() reason whose files or merge the runner
-            has read (awaits_files()), the inbox items waits() keeps
+            cards that can be decided, pending reviews, command rows that are
+            decidable(), the inbox items waits() keeps
             and the sessions that wait for the passkey, each a Bind card
             (385 decision 6); cli the command cards of terminal rows (CLI
             only), which row_blocked() keeps out of decide.
@@ -342,8 +360,10 @@ class Matching:
         hidden, replaced = self.hidden_refs(), self.replaced_rows(read_register(self.council / REGISTER), inbox)
         consoles = self.consoles()
         reviews = sum(1 for review in self.reviews.pending() if not self.batches.holds("review", review["id"]) and not self.review_hidden(hidden, review["id"]))
-        rows = [row for row in self.open_rows() if row["task"] not in replaced and not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
-        free = sum(1 for row in rows if not row_blocked(row, {}) and not self.awaits_files(row))
+        held = self.open_jobs()
+        dealt = [row for row in operator_rows(read_register(self.council / REGISTER)) if row["check"] != "decision" and row["task"] not in replaced and not self.batches.holds("operator", row["task"]) and not self.row_hidden(hidden, row, consoles)]
+        rows = [row for row in dealt if row["task"] not in held]
+        free = sum(1 for row in dealt if self.decidable(row, held))
         binds = len(self.callers_view()["pending"])
         return reviews + free + binds + sum(1 for item in inbox if self.waits(item)), sum(1 for row in rows if row["terminal"])
 

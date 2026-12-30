@@ -217,7 +217,7 @@
 
   /**
    * @returns {HTMLElement} the hub's own rules on the Rules page (167): the undo window, the Claude dialog wait, the
-   * days a card page stays (477) and the code review table, saved with one signature.
+   * days a card page stays (477) and the code review's line limit, saved with one signature.
    */
   function hubRulesForm() {
     const undo = undoDial(settings.undo, "Undo window in seconds");

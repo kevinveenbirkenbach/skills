@@ -161,7 +161,7 @@ class TestRowsSideBySide(unittest.TestCase):
 
     def cycle(self, hub: FakeHub, rows: runner.Rows | None = None) -> None:
         forged = runner.Forge(sample=None, gh=None, audit=self.base / runner.AUDIT, sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
-        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+        scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
         with mock.patch.object(runner, "refusal", return_value=None), mock.patch.object(runner.shown_files, "marks_of", return_value=[]):
             runner.cycle(runner.hub_api.base_url(hub.server_address[1]), self.trust, scripts, self.host, forged, rows)
 

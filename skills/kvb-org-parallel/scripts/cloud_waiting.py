@@ -337,7 +337,7 @@ def take(home: Path, board: object, taking: bool) -> dict | None:
                 task = approved(home, row["topic"])
                 door.admitted(home, row["topic"], now)
                 row |= {"state": waiting.STARTS, "reason": "", "started": now}
-                ledger["starts"][row["topic"]] |= {"folder": task["folder"], "at": now, "url": "", "reason": ""}
+                ledger["starts"][row["topic"]] |= {"folder": task["folder"], "at": now, "clock": door.clock(), "aged": 0, "url": "", "reason": ""}
                 ledger["working"] = sorted({*ledger["working"], row["topic"]})
         except door.Closed as error:
             task, reason = None, str(error)

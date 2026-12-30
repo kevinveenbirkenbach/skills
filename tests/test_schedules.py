@@ -495,7 +495,7 @@ class TestRunnerSchedule(HubCase):
         reason = runner.schedule_refusal({"argv": ["run"], "proof": None}, mock.Mock(), time.time())
         self.assertIn("timer <unit> change or cron <file> <id> change", reason)
         with self.assertRaises(signing.Refused):
-            runner.schedule({"argv": ["timer", HUB_UNIT, "--off"]}, runner.Scripts(register=None, gates=None, queue=None, schedules=HELPER, radio=None), print)
+            runner.schedule({"argv": ["timer", HUB_UNIT, "--off"]}, runner.Scripts(register=None, gates=None, queue=None, schedules=HELPER, radio=None, notes=None), print)
 
 
 @unittest.skipUnless(shutil.which("node"), "node not installed")

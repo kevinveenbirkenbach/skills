@@ -4,11 +4,21 @@
 # equip that project. Skills land in <TARGET>/.agents/skills and are
 # mirrored to <TARGET>/.claude/skills. A project install links every skill
 # the global install in $HOME already holds to that copy instead.
+# Param: $1 - --portable copies the skills of cloud/plugin/portable.json alone, without a hook, service or setting.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd -- "${SCRIPT_DIR}/.." && pwd)"
 TARGET="${TARGET:-${HOME}}"
+portable=0
+case "${1:-}" in
+"") ;;
+--portable) portable=1 ;;
+*)
+	printf 'usage: [TARGET=DIR] install.sh [--portable]\n' >&2
+	exit 2
+	;;
+esac
 
 log() { printf '%s\n' "$*"; }
 warn() { printf '%s\n' "$*" >&2; }
@@ -17,12 +27,26 @@ if [[ ! -d "${TARGET}" ]]; then
 	warn "skills: TARGET does not exist: ${TARGET}"
 	exit 2
 fi
+if [[ "${TARGET}" != /* ]]; then TARGET="$(CDPATH="" cd -- "${TARGET}" && pwd)"; fi
+
+restore_locked() {
+	"${REPO_ROOT}/tools/skills-cli.sh" experimental_install --frozen-lockfile
+	if [[ ! -d .agents/skills ]]; then
+		warn "skills: ${REPO_ROOT}/.agents/skills not found after install."
+		exit 1
+	fi
+}
+if ((portable)); then
+	cd "${REPO_ROOT}"
+	restore_locked
+	exec python3 -I "${REPO_ROOT}/cloud/plugin/build.py" --root "${REPO_ROOT}" install --third "${REPO_ROOT}/.agents/skills" --target "${TARGET}"
+fi
 
 council_root="${REPO_ROOT}/skills/kvb-org-organize/scripts/councilroot.py"
 has_user_systemd() { command -v systemctl &>/dev/null && systemctl --user show-environment &>/dev/null; }
 resume_units() {
 	bash "${REPO_ROOT}/scripts/orchestrator.sh" start || true
-	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer || true; fi
+	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer || true; fi
 }
 # Args: extra councilroot.py migrate arguments. Returns its exit code; on 3
 # or 5 every file it left behind or kept beside its namesake is named on stderr.
@@ -72,12 +96,7 @@ if [[ -d "${src}" ]]; then
 	find "${src}" -mindepth 1 -maxdepth 1 "${locked[@]}" -exec rm -rf {} +
 fi
 log "skills: restoring from skills-lock.json..."
-"${REPO_ROOT}/tools/skills-cli.sh" experimental_install --frozen-lockfile
-
-if [[ ! -d "${src}" ]]; then
-	warn "skills: ${src} not found after install."
-	exit 1
-fi
+restore_locked
 
 if [[ -d "${REPO_ROOT}/skills" ]]; then
 	log "skills: adding first-party skills from skills/..."
@@ -87,7 +106,7 @@ fi
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	install -d -m 0700 "$(python3 "${council_root}" durable)"
 	if has_user_systemd; then
-		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service kvb-orchestrator-merge.timer kvb-orchestrator-merge.service &>/dev/null || true
+		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service kvb-orchestrator-merge.timer kvb-orchestrator-merge.service kvb-memory-history.timer kvb-memory-history.service kvb-memory-copy.timer kvb-memory-copy.service &>/dev/null || true
 	fi
 	if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" stop; then
 		resume_units
@@ -111,6 +130,10 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 		resume_units
 		warn "skills: install refused before copying anything: the review store migration failed; run the install again once the reason above is gone."
 		exit 1
+	fi
+	if ! python3 -I "${REPO_ROOT}/skills/kvb-code-review/scripts/review_table.py" --settings "${HOME}/.local/state/kvb-orchestrator/settings.json"; then
+		warn "skills: the review models of before could not be compared with the routing matrix, for the reason above; the install goes on."
+		status=1
 	fi
 fi
 
@@ -174,18 +197,19 @@ fi
 
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	if has_user_systemd; then
-		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timers"
+		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers and the history of the agents' notes"
 		units="${HOME}/.config/systemd/user"
 		mkdir -p "${units}"
 		cp -f "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.service" "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.timer" "${units}/"
+		cp -f "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-memory-"{history,copy}.{service,timer} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-organize/systemd/kvb-schedules."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-ci-tend/systemd/kvb-orchestrator-"{tend,merge}.{service,timer} "${units}/"
 		systemctl --user daemon-reload
-		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer
+		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer
 		systemctl --user start kvb-schedules.service || warn "skills: the first kvb-schedules round failed; its timer retries in 5 minutes."
 	else
-		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler and the kvb-ci-tend timers."
+		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers and the history of the agents' notes."
 	fi
 	bash "${REPO_ROOT}/scripts/agent-scopes.sh" install || warn "skills: the claude-scope launcher and agents.slice stay uninstalled (see above)."
 	if command -v docker &>/dev/null; then

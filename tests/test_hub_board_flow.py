@@ -179,13 +179,12 @@ class TestBoardSetting(unittest.TestCase):
         data = probed({})
         self.assertEqual(list(settings.BOARD_COLUMNS), data["flow"])
         self.assertEqual(list(settings.BOARD_LANES), data["lanes"])
-        self.assertEqual(settings.SETTINGS["board"], {"columns": data["flow"], "lanes": "priority"})
+        self.assertEqual(settings.SETTINGS["board"], {"lanes": "priority"})
         self.assertIn("board", settings.LATE)
 
-    def test_the_board_setting_is_checked_and_kept_in_column_order(self):
-        self.assertEqual(settings.board_setting({"columns": ["done", "draft"], "lanes": "repo"}), {"columns": ["draft", "done"], "lanes": "repo"})
-        for raw in ({"columns": [], "lanes": "none"}, {"columns": ["mars"], "lanes": "none"}, {"columns": ["done", "done"], "lanes": "none"}, {"columns": ["done"], "lanes": "owner"},
-                    {"columns": "done", "lanes": "none"}, {"columns": ["done"]}, {"columns": ["done"], "lanes": "none", "extra": 1}):
+    def test_the_board_setting_is_checked_and_holds_the_lanes_alone(self):
+        self.assertEqual(settings.board_setting({"lanes": "repo"}), {"lanes": "repo"})
+        for raw in ({"lanes": "owner"}, {"lanes": ["repo"]}, {}, {"lanes": "none", "columns": ["done"]}, {"lanes": "none", "extra": 1}):
             with self.subTest(raw=raw), self.assertRaises(ToolError):
                 settings.board_setting(raw)
 
@@ -194,14 +193,19 @@ class TestBoardSetting(unittest.TestCase):
             file = Path(scratch) / "settings.json"
             store = settings.Settings(file)
             self.assertEqual(store.get()["board"], settings.SETTINGS["board"])
-            picked = {"columns": ["draft", "review", "changes", "queued", "ready", "done"], "lanes": "repo"}
+            picked = {"lanes": "repo"}
             store.put({**store.get(), "board": picked}, store.get())
             self.assertEqual(settings.Settings(file).get()["board"], picked)
             stored = json.loads(file.read_text(encoding="utf-8"))
+            file.write_text(json.dumps({**stored, "undo": 7, "board": {"columns": ["draft", "done"], "lanes": "repo"}}), encoding="utf-8")
+            earlier = settings.Settings(file).get()
+            self.assertEqual((earlier["board"], earlier["undo"]), (picked, 7), "a file with the old columns keeps every other choice")
             stored.pop("board")
             file.write_text(json.dumps(stored), encoding="utf-8")
             self.assertEqual(settings.Settings(file).get()["board"], settings.SETTINGS["board"])
             self.assertEqual(settings.completed({key: value for key, value in store.get().items() if key != "board"}, store.get())["board"], picked)
+            older = {**store.get(), "undo": 9, "board": {"columns": ["draft"], "lanes": "repo"}}
+            self.assertEqual(settings.valid_settings(settings.completed(older, store.get())), {**store.get(), "undo": 9, "board": picked}, "a page loaded before the update still saves")
 
 
 if __name__ == "__main__":

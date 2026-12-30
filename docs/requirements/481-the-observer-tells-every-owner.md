@@ -59,6 +59,15 @@ first message to Skills named five open points in one line.
    agents out of the radio.
 2. **A style rule wakes nobody.** Notices of style rules count on the page only.
 
+## Added on 28 December 2026 (from the review of pull request 135, not yet confirmed by the operator)
+
+1. **Bundling names no channel.** The one call for a repository of 27 December means one
+   bundled message for each channel. The class says how it goes out: P0 as a call, P1, P2 and
+   P3 together as a post. Thousands of notices without a P0 among them are one post.
+2. **Several owners of one repository.** When its points belong to more than one owner by
+   the one table, each owner gets the bundle of their own points. Urgent points of two
+   owners are therefore two calls, one to each.
+
 ## Approach
 
 ```mermaid
@@ -76,7 +85,7 @@ flowchart TD
     end
     A4 -- "🟢 yes" --> B1
     subgraph B["📣 B · Tell"]
-        B1["✉️ One message per owner"] --> B2["🖥️ Page: open points"]
+        B1["✉️ One bundle per owner and channel"] --> B2["🖥️ Page: open points"]
         B2 --> B3["🧹 List of old branches"]
         B3 --> B4{"💬 Operator feedback?"}
         B4 -- "✏️ changes" --> B2
@@ -89,19 +98,25 @@ flowchart TD
 ### Look
 
 - [ ] A new issue, comment, security notice or red run in any repository of both accounts is
-      told within 60 minutes, in core within ten.
+      told within 60 minutes, in core within ten; a notice of a style rule only counts on
+      the page.
 - [ ] The timer runs after a restart of the computer without an open session.
 - [ ] A repository the login may not read stands on the page with the reason.
 - [ ] A round over 150 repositories stays below a tenth of the hourly limit of GitHub.
 
 ### Tell
 
-- [ ] A point is told once to its owner; a second round with the same state tells nobody.
+- [ ] A point, but no notice of a style rule, is told once to its owner; a second round with
+      the same state tells nobody.
 - [ ] A point without an owner reaches the session that holds the office of chairman.
-- [ ] The most urgent class stands first, and one round sends at most one message per owner.
+- [ ] The most urgent class stands first, and one round sends an owner at most one call, which
+      holds P0 only, and one post with the rest.
+- [ ] Urgent points of one repository that belong to two owners reach each of them in a call
+      with their own points only.
 - [ ] No message and no line of the page holds words from a comment, a title or a notice.
-- [ ] A repository with several thousand new notices causes one call in a round, and the call
-      names how many there are.
+- [ ] A repository with several thousand new notices causes one bundled message per owner and
+      channel in a round, a call for P0 and a post for the rest, and it names how many there
+      are.
 - [ ] A round that is stopped halfway tells nobody the same point again in the next round.
 
 ### Page

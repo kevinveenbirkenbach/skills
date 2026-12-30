@@ -140,6 +140,27 @@ class TestPlaces(CloudWaitingCase):
         self.assertEqual((self.starts(), {topic: row["lane"] for topic, row in self.rows().items()}), (["fix-b"], {"fix-a": "regular", "fix-b": "priority", "fix-c": "regular"}))
 
 
+    def test_the_pin_of_a_task_that_ended_moves_no_later_task_of_the_same_last_name(self):
+        for rows in ({"laptop/fix-b": "done"}, {"laptop/fix-b": "stopped"}, {}):
+            with self.subTest(rows=rows):
+                case = CloudWaitingCase()
+                case.setUp()
+                self.addCleanup(case.doCleanups)
+                case.pins({"laptop/fix-b": 1})
+                case.register({"cloud/fix-c": "queued", **rows})
+                case.lanes["cloud/fix-c"] = "P3"
+                case.limit = 1
+                case.approved(*(case.task(topic) for topic in ("fix-a", "fix-b", "fix-c")))
+                case.fill()
+                self.assertEqual((case.starts(), {topic: row["lane"] for topic, row in case.rows().items()}), (["fix-c"], {"fix-a": "regular", "fix-b": "regular", "fix-c": "priority"}))
+
+    def test_a_named_row_and_one_that_did_not_end_still_lift_their_task(self):
+        self.pins({"laptop/fix-b": 2, "other/name": 1})
+        self.approved(self.task("fix-a"), self.task("fix-b"), self.task("fix-c", task="other/name"))
+        self.limit = 0
+        self.fill()
+        self.assertEqual({topic: row["lane"] for topic, row in self.rows().items()}, {"fix-a": "regular", "fix-b": "priority", "fix-c": "priority"})
+
 
 class TestStarts(CloudWaitingCase):
     def quiet_after(self, minutes: float) -> None:

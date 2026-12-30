@@ -38,13 +38,15 @@
     const rows = Object.entries(view.resolved).map(([purpose, harnesses]) => h("tr", {"data-purpose": purpose}, h("th", {scope: "row"}, purpose),
       h("td", {"data-field": "tier"}, spawnedValue(harnesses[view.harnesses[0]], "tier")), h("td", {"data-field": "effort"}, harnesses[view.harnesses[0]].effort),
       view.harnesses.map((harness) => h("td", {"data-harness": harness}, spawnedValue(harnesses[harness], "model")))));
+    const body = h("tbody", {});
+    const pages = pagedInto("models-matrix", body, rows);
     return h("div", {class: "stack-tight"}, h("p", {class: "muted models-source"}, "Tier and effort come from the work classes; edit them under Rules › Routing."),
-      h("div", {class: "data-scroll"}, h("table", {class: "table models-matrix"}, h("thead", {}, head), h("tbody", {}, rows))));
+      h("div", {class: "data-scroll"}, h("table", {class: "table models-matrix"}, h("thead", {}, head), body)), pages);
   }
 
   function tierMap(view) {
     const rows = Object.entries(view.config.tiers).map(([owner, mapping]) => h("tr", {}, h("th", {scope: "row"}, owner),
-      view.tiers.map((tier) => h("td", {}, tier in mapping ? h("input", {class: "field", name: `model-${owner}-${tier}`, "data-no-history": "a model id is edited in place, never recalled", "aria-label": `${owner} ${tier} model`, value: mapping[tier]}) : h("span", {class: "muted"}, view.claude_tiers[tier] || "-")))));
+      view.tiers.map((tier) => h("td", {}, tier in mapping ? h("input", {class: "field", name: `model-${owner}-${tier}`, "data-no-history": "a model id is edited in place, never recalled", "aria-label": `${owner} ${tier} model`, placeholder: owner in view.shipped && view.shipped[owner][tier] ? `matrix: ${view.shipped[owner][tier]}` : "", value: mapping[tier]}) : h("span", {class: "muted"}, view.claude_tiers[tier] || "-")))));
     return h("div", {class: "data-scroll"}, h("table", {class: "table models-tiers"}, h("thead", {}, h("tr", {}, h("th", {scope: "col"}, "Provider"), view.tiers.map((tier) => h("th", {scope: "col"}, tier)))), h("tbody", {}, rows)));
   }
 
@@ -61,7 +63,8 @@
    * @returns {HTMLElement[]} one row per work class of view.defaults (350): the matrix's classes with tier, effort, pin,
    * agent place and job place, review-lens's small review with its tier and effort, and the hub's own classes with
    * tier and effort; a field shows the key the draft sets, else "inherit" with its default, and takes a value equal to
-   * the default as set, so the class keeps it when the matrix changes.
+   * the default as set, so the class keeps it when the matrix changes. A part of a review shows that its effort comes
+   * from the occasion, which nothing here sets (479).
    */
   function classRows(view, draft) {
     const none = () => h("td", {class: "muted"}, ROUTING_NONE);
@@ -69,7 +72,8 @@
       const saved = draft.general.classes[name] || {};
       const shipped = (view.matrix.classes || {})[name];
       const pick = (prefix, key, label, values, [set, base]) => h("td", {}, routingSelect(`${prefix}${CELL_FIELDS[key]}-${name}`, label, values, set[key], base[key] === null ? ROUTING_NONE : base[key]));
-      const sizes = (prefix, label, cells, tiers) => [pick(prefix, "tier", `${label} tier`, tiers, cells), pick(prefix, "effort", `${label} effort`, view.efforts, cells)];
+      const effort = (prefix, label, cells) => (view.efforts.includes(cells[1].effort) ? pick(prefix, "effort", `${label} effort`, view.efforts, cells) : h("td", {class: "muted"}, `by ${cells[1].effort}`));
+      const sizes = (prefix, label, cells, tiers) => [pick(prefix, "tier", `${label} tier`, tiers, cells), effort(prefix, label, cells)];
       if (!shipped) {
         return [h("tr", {"data-class": name}, h("th", {scope: "row"}, name), sizes("", name, [saved, defaults], [...view.tiers, view.local]), none(), h("td", {class: "muted"}, view.local), none(),
           liveCells(null))];
@@ -157,7 +161,7 @@
     }
     const blocks = [modelMatrix(view), h("div", {class: "stack-tight"}, h("h3", {}, "Tiers"), tierMap(view)), h("div", {class: "stack-tight"}, h("h3", {}, "Deviations"), deviations(view))];
     const form = pagedBlocks("models", h("form", {class: "settings stack models-form", "aria-label": "Models"}), blocks,
-      [h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary icon-only", "aria-label": "Save models", "data-tip": "Save models"}, icon("bi-floppy")))]);
+      [h("div", {class: "toolbar"}, h("button", {type: "submit", class: "btn primary icon-only", "aria-label": "Save models", "data-tip": "Save models"}, icon("bi-floppy")))], {});
     form.addEventListener("submit", (event) => {
       event.preventDefault();
       saveModels({models: formModels(blocks, view)}, "Models saved");

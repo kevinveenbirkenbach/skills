@@ -19,7 +19,7 @@ from .github import (
 )
 from .handedits import SettingsFile
 from .modelmap import DEFAULTS as MODEL_DEFAULTS
-from .modelmap import model_setting
+from .modelmap import defaults_dropped, model_setting
 from .notices import (
     AGENTS_LIMIT,
     CHANNELS,
@@ -124,7 +124,7 @@ SETTINGS = {
     "github": sources.DEFAULTS,
     "skips": SKIPS,
     "blocking_labels": BLOCKING,
-    "board": {"columns": list(BOARD_COLUMNS), "lanes": "priority"},
+    "board": {"lanes": "priority"},
     "openproject": OPENPROJECT_DEFAULTS,
     "review": REVIEW_DEFAULTS,
     "feedback": FEEDBACK_DEFAULTS,
@@ -251,17 +251,13 @@ def bookmarks_setting(raw: object) -> list[dict]:
 
 def board_setting(raw: object) -> dict:
     """Args:
-        raw: {"columns", "lanes"} of the Tasks board (requirement 127):
-            columns 1 to all of BOARD_COLUMNS, distinct, kept in that
-            order; lanes one of BOARD_LANES.
+        raw: {"lanes"} of the Tasks board (requirement 127), one of
+            BOARD_LANES.
     """
     entry = section(raw, "board", tuple(SETTINGS["board"]))
-    columns = entry["columns"]
-    if not columns or not distinct_of(columns, BOARD_COLUMNS):
-        raise ToolError(f"board.columns must list 1 to {len(BOARD_COLUMNS)} distinct of {', '.join(BOARD_COLUMNS)}")
     if not isinstance(entry["lanes"], str) or entry["lanes"] not in BOARD_LANES:
         raise ToolError(f"board.lanes must be one of {', '.join(BOARD_LANES)}")
-    return {"columns": [column for column in BOARD_COLUMNS if column in columns], "lanes": entry["lanes"]}
+    return {"lanes": entry["lanes"]}
 
 
 def accounts_setting(raw: object) -> dict:
@@ -364,9 +360,9 @@ def completed(raw: object, saved: dict) -> object:
     """Returns:
         raw with the saved value of each LATE section it names none of, as a
         page loaded before the rates chip or the Morse speed existed sends
-        it; anything else unchanged.
+        it, and columns_dropped(); anything else unchanged.
     """
-    return {**{key: saved[key] for key in LATE if key not in raw}, **raw} if isinstance(raw, dict) else raw
+    return {**{key: saved[key] for key in LATE if key not in raw}, **columns_dropped(raw)} if isinstance(raw, dict) else raw
 
 
 def radio_moved(stored: object) -> object:
@@ -398,14 +394,26 @@ def notify_moved(stored: object) -> object:
     return {"channels": {**CHANNELS, "browser": stored["notify"]}, **kept}
 
 
+def columns_dropped(stored: object) -> object:
+    """Returns:
+        The stored settings without board.columns: the cards decide which
+        columns stand since requirement 480.
+    """
+    board = stored.get("board") if isinstance(stored, dict) else None
+    if not isinstance(board, dict) or "columns" not in board:
+        return stored
+    return {**stored, "board": {key: value for key, value in board.items() if key != "columns"}}
+
+
 def migrated(stored: object) -> object:
     """Returns:
-        The stored settings in the current shape: the radio set moved to the browser, the models purposes
-        dropped (purposes_dropped()), a stream saved before redirect resolution with via []: it may have been
+        The stored settings in the current shape: the radio set moved to the browser, the models purposes and the
+        board columns dropped (purposes_dropped(), columns_dropped()), the models the hub had filled in itself unset
+        (defaults_dropped()), a stream saved before redirect resolution with via []: it may have been
         saved without the passkey, so the hub never dials it unsigned; re-adding it with the passkey resolves its
         redirects.
     """
-    stored = purposes_dropped(notify_moved(radio_moved(stored)))
+    stored = columns_dropped(defaults_dropped(purposes_dropped(notify_moved(radio_moved(stored)))))
     streams = stored.get("streams") if isinstance(stored, dict) else None
     if not isinstance(streams, list):
         return stored

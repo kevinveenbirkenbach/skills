@@ -109,7 +109,7 @@ def serve(args: argparse.Namespace, owner: int) -> int:
     docker = docker_jobs.Docker(workspaces=args.workspaces, policy=args.policy, review=lambda review_id: runner.call(base, f"/api/reviews/{review_id}", None), owner=owner, docker=args.docker,
                                 admit=lambda job_id, payload: runner.call(base, f"/api/runner/{job_id}/admit", payload))
     host = runner.Host(shell=os.environ.get("SHELL") or "/bin/sh", operator=None, council=None, markers=args.state / runner.MARKERS, session=dict, docker=docker)
-    scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None)
+    scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
     forged = runner.Forge(sample=None, gh=None, audit=args.replay.with_name(runner.AUDIT), sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
     env = {"PATH": runner.SAFE_PATH, **docker_jobs.job_env(dict(os.environ))}
     rows, sampled = runner.Rows(runner.ROWS), None

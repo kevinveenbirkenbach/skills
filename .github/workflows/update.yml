@@ -32,7 +32,7 @@ jobs:
         run: |
           pip install --require-hashes --requirement requirements-ci.txt
           pip install --require-hashes --requirement orchestrator/requirements.txt
-          bash .github/scripts/apt.sh shellcheck gettext
+          bash .github/scripts/apt.sh shellcheck gettext restic
           npm ci --ignore-scripts --prefix tools
           echo "${GITHUB_WORKSPACE}/tools/node_modules/.bin" >> "${GITHUB_PATH}"
 

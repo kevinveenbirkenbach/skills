@@ -1,15 +1,17 @@
 ---
 name: kvb-org-rasci
+metadata:
+  cloud: false
 description: >
   RASCI/OKR register of tasks: roles, key results, worker, status.
   Trigger on "rasci", "raci", "zuständigkeiten".
 ---
 
-The register is the organisation's single point of truth: every agent
+The register is the organisation's single truth: every agent
 records what it works on. `${CLAUDE_SKILL_DIR}/scripts/rasci.py` keeps it in
 `<council root>/rasci.json`. A `kvb-org-organize` claim enters its task by
 itself (holder as R and A, `running`, start, workdir, branch); its release
-sets `done` and the end, or `stopped` while a key result is still open.
+sets `done` and the end, or `stopped` while a key result is open.
 
 ```bash
 rasci.py set <task> --title <t> --objective <o> --description <d> --prio <n> --status queued|running|blocked|done|stopped --worker "<agent | subagent <type> (<model>)>" --workdir <dir> --branch <b> --base <upstream branch> --artifact <kind>:<ref> --tool <script or command> --after <task> [--start <iso>] [--end <iso>] [--drop-artifact <a>] [--drop-tool <t>] [--drop-after <task>] [--kind <kind>] [--for-repo <host>/<owner>/<repository>]

@@ -32,8 +32,8 @@ refused unless both parents are pushed or stamped clean.
 `review.py plan --target <spec> --harness <name> ... --occasion <o>
 --runtime <harness>` with one `--harness` per read-only
 review skill the harness lists (Claude Code: `code-review`,
-`security-review`). `tiers.md` explains the tier, effort and
-models the plan names; later steps pass the same flags. A lens or finding
+`security-review`). `tiers.md` explains tier, effort and
+models. It counts files; `--names` lists them. Later steps pass the same flags. A lens or finding
 the memory holds at the same or a higher model and effort is never rerun or
 rejudged; every clone on the host shares one memory.
 

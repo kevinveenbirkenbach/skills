@@ -83,7 +83,7 @@ class TestWaiverLens(ReviewCase):
 
 class TestReviewLevels(ReviewCase):
     def planned(self, *extra: str) -> dict:
-        return json.loads(self.ok("plan", "--repo", str(self.repo), "--target", self.target, *extra))
+        return json.loads(self.ok("plan", "--names", "--repo", str(self.repo), "--target", self.target, *extra))
 
     def missing(self, lens: str, *extra: str) -> list[str]:
         return next(item for item in self.planned(*extra)["lenses"] if item["lens"] == lens)["missing"]
@@ -107,18 +107,19 @@ class TestReviewLevels(ReviewCase):
         self.assertEqual(self.missing("reviewer", "--tier", "small"), [])
 
     def test_a_verdict_counts_only_where_its_model_ranks_at_or_above_the_required_one(self):
-        table = self.root / "home" / ".local" / "state" / "kvb-orchestrator" / "settings.json"
-        table.parent.mkdir(parents=True)
+        path = self.root / "skills" / "kvb-org-route" / "matrix.json"
+        matrix = json.loads(path.read_text(encoding="utf-8"))
+        matrix["classes"]["review-skeptic"]["tier"] = "deep"
         left = []
-        for skeptic in ("sonnet", "opus"):
-            lenses = {tier: {"skeptic": skeptic} for tier in ("small", "full")}
-            table.write_text(json.dumps({"review": {"harnesses": {"claude-code": {"lenses": lenses}}}}), encoding="utf-8")
+        for skeptic in ("sonnet", "opus", "haiku"):
+            matrix["adapters"]["claude-code"]["tiers"]["deep"] = skeptic
+            path.write_text(json.dumps(matrix), encoding="utf-8")
             if not left:
                 self.reviewed([MEDIUM])
                 key = self.plan()["skeptics"][0]["key"]
                 self.judge([{"key": key, "role": "lens", "verdict": "confirmed", "evidence": "read"}])
             left.append([item["key"] for item in self.plan()["skeptics"]])
-        self.assertEqual(left, [[], [key]])
+        self.assertEqual(left, [[], [key], []])
 
     def test_a_second_clone_of_the_same_change_starts_no_lens(self):
         self.reviewed([])

@@ -243,8 +243,7 @@ def grants(rows: list[dict], window: tuple[float, float], claims: list[dict], ta
     found = []
     for row in rows:
         start = epoch(row.get("start"))
-        holder = home(row.get("workdir"), homes)
-        if start is not None and begin <= start <= end and holder:
+        if start is not None and begin <= start <= end and (holder := home(row.get("workdir"), homes)):
             found.append({"ts": start, "to": holder, "kind": shown(row.get("kind")), "id": shown(row.get("id"))})
     return found[-GRANT_LIMIT:]
 

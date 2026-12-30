@@ -21,7 +21,7 @@ const BoardRules = (() => {
   const OPEN_LIMIT = 40;
   const HELD = ["laptop", REMOTE];
   const LIMIT_MOST = 999;
-  const REMOTE_MOST = 25;
+  const UNSEEN = 600;
   const CARD = {height: 52, gap: 5, pad: 6, pager: 30, width: 300};
   const LANE = {toggle: 26, frame: 38, gap: 4, between: 6};
   const isHelper = (row) => sourceOf(row) === HELPER;
@@ -229,6 +229,31 @@ const BoardRules = (() => {
   }
 
   /**
+   * @param {Object} account a row of use of /api/cloud-agents.
+   * @param {number} now the time now in epoch seconds.
+   * @returns {string} what the waiting list says of its use, else the share of its week, and when it is used up.
+   */
+  function useWords({label, week, out, reason}, now) {
+    const said = reason || (week === null ? `nobody measured the use of ${label}` : `${label} has used ${Math.floor(week)} percent of its week`);
+    return out === null || out <= now ? said : `${said}; used up in ${Cloud.age(now, out)} at this pace`;
+  }
+
+  /**
+   * @param {Object} data the answer of /api/cloud-agents.
+   * @param {number} now the time now in epoch seconds.
+   * @returns {Object[]} {sign, words, tone}: why no remote agent starts, then the use of each account; one alone once
+   * nobody looked at the waiting list for UNSEEN seconds, as its word is old then; none before it was filled first.
+   */
+  function startNotes({queue, use}, now) {
+    if (queue && queue.at !== null && now - queue.at > UNSEEN) {
+      return [{sign: "bi-moon", words: `Nothing looked at the waiting list for ${Cloud.age(queue.at, now)}, so it starts no remote agent`, tone: "warn"}];
+    }
+    const why = queue && queue.reason ? [{sign: "bi-sign-stop", words: `No remote agent starts: ${queue.reason}`, tone: "warn"}] : [];
+    const account = (one) => ({sign: one.level === "open" ? "bi-speedometer2" : "bi-battery", words: useWords(one, now), tone: one.level === "open" ? null : "warn"});
+    return [...why, ...(use || []).map(account)];
+  }
+
+  /**
    * @param {Object[]} tasks the shown agent task rows, in the order of the board.
    * @param {Object[]} sessions the sessions with live helpers of Kanban.wipBoard().
    * @param {Function} keyOf (name) => the session of that agent.
@@ -385,7 +410,7 @@ const BoardRules = (() => {
    * @param {number|null} limit its limit.
    * @returns {string} how many remote agents the timer starts where the limit names more than requirement 480 allows.
    */
-  const cappedWord = (column, limit) => (column.id === REMOTE && (limit === null || limit > REMOTE_MOST) ? `, of which at most ${REMOTE_MOST} are started` : "");
+  const cappedWord = (column, limit) => (column.id === REMOTE && (limit === null || limit > Cloud.MOST) ? `, of which at most ${Cloud.MOST} are started` : "");
 
   /**
    * @param {Object|null} view the answer of /api/board, null without one.
@@ -422,7 +447,7 @@ const BoardRules = (() => {
   }
 
   return {CARD, HELPER, LANE, OPERATOR, REMOTE, WORKERS, columnOf, foldedColumns, heightFor, helperCards, idOf, kept, laneName, lanesIn, layout, limitFrom, limitOf, nameOf, pageOf, pinFor,
-    plan, remoteCard, remoteCards, seated, shares, steering, wordOf, workerOf};
+    plan, remoteCard, remoteCards, seated, shares, startNotes, steering, wordOf, workerOf};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = BoardRules;

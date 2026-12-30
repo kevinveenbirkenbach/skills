@@ -13,34 +13,34 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 from hub_case import HubCase
-from kvb_orchestrator.reviewmodels import DEFAULTS
+from review_support import fixture, git, install, review
 
-OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-159-review-models-shots")))
+OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-479-review-models-shots")))
 WIDTHS = ((1920, 1080), (390, 844))
-EDIT = """(async () => {@HELPERS@
+PARTS = ["review-reader", "review-standards", "review-legal", "review-skeptic", "review-blocker"]
+SETTINGS = """(async () => {@HELPERS@
   const section = await untilPaged(() => document.querySelector("#main form.hub-rules .review-models"), 8000);
   if (!section) {
     return {error: "no review section in the hub rules"};
   }
-  const harness = section.querySelector(".review-harness");
-  const before = {harnesses: [...harness.options].map((option) => option.value), rows: all(".review-row:not(.review-head) [role=rowheader]", section).map(text),
-    small: section.querySelector('select[data-tier="small"][data-lens="reviewer"]').value, standards: section.querySelector('select[data-tier="full"][data-lens="standards"]').value};
-  harness.value = "codex";
-  harness.dispatchEvent(new Event("change", {bubbles: true}));
-  const models = section.querySelector(".review-model-list");
-  models.value = "codex-a, codex-b";
-  models.dispatchEvent(new Event("change", {bubbles: true}));
-  const pick = section.querySelector('select[data-tier="full"][data-lens="standards"]');
-  pick.value = "codex-a";
-  pick.dispatchEvent(new Event("change", {bubbles: true}));
   section.scrollIntoView();
   const box = section.getBoundingClientRect();
-  const sheet = section.closest("form");
-  const wide = sheet ? sheet.scrollWidth > sheet.clientWidth + 1 : true;
-  sheet.querySelector('button[type="submit"]').click();
-  const saved = await until(() => text(document.body).includes("Hub rules saved"), 8000);
-  return {before, options: [...pick.options].map((option) => option.value), saved: Boolean(saved), inside: box.left >= 0 && box.right <= innerWidth + 1, wide};
-})()"""
+  return {fields: [...section.querySelectorAll("input, select, textarea")].map((field) => field.getAttribute("aria-label")), inside: box.left >= 0 && box.right <= innerWidth + 1};
+})()""".replace("@HELPERS@", base.HELPERS)
+ROUTING = """(async () => {@HELPERS@
+  if (!(await controlsTab("rules/routing"))) return {error: "no routing leaf"};
+  const form = () => document.querySelector("#main form.routing-form");
+  if (!(await until(form, 8000))) return {error: "no routing form"};
+  const rows = [...form().querySelectorAll('.routing-matrix tr[data-class^="review-"]')].filter((row) => !row.querySelector('[name^="small-"]') && row.dataset.class !== "review-lens");
+  const parts = rows.map((row) => row.dataset.class);
+  const efforts = rows.map((row) => Boolean(row.querySelector('select[name^="effort-"]')));
+  const said = rows.map((row) => row.textContent.includes("by occasion"));
+  form().querySelector('select[name="tier-review-standards"]').value = "fast";
+  form().requestSubmit();
+  const stored = async () => (await (await fetch("/api/routing", {credentials: "same-origin"})).json()).setting.general.classes;
+  await until(async () => (await stored())["review-standards"], 15000);
+  return {parts, efforts, said, classes: await stored()};
+})()""".replace("@HELPERS@", base.HELPERS)
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -48,25 +48,42 @@ class TestReviewModels(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
 
-    def test_chromium_edits_a_codex_model_per_lens_and_the_hub_stores_it_at_1920_and_390(self):
+    def setUp(self):
+        super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        local = f"http://localhost:{self.port}/"
-        preset = DEFAULTS["harnesses"]["claude-code"]["lenses"]
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tree = Path(tmp.name)
+        self.env = {**install(self.tree, False), "AGENTS_COUNCIL_ROOT": str(self.council)}
+        self.repo = fixture(self.tree)
+        self.target = f"range {git(self.repo, 'rev-parse', '@{u}').strip()}..HEAD"
+
+    def standards(self) -> str:
+        """Returns:
+            The model the plan of a FULL review names for its standards lens.
+        """
+        done = review(self.tree, self.env, "plan", "--repo", str(self.repo), "--target", self.target, "--tier", "full")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return next(item["model"] for item in json.loads(done.stdout)["lenses"] if item["lens"] == "standards")
+
+    def test_the_settings_page_holds_the_line_limit_and_no_second_table_of_models_at_1920_and_390(self):
         for width, height in WIDTHS:
             with self.subTest(width=width):
-                steps = [{"width": width, "height": height, "url": f"{local}?{width}#rules/rules/dialogs", "probe": EDIT.replace("@HELPERS@", base.HELPERS),
-                          "shot": str(OUT / f"chromium-{width}-review-models.png")}]
-                data = self.drive(steps, self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
-                (OUT / f"chromium-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+                step = {"width": width, "height": height, "url": f"http://localhost:{self.port}/?{width}#rules/rules/dialogs", "probe": SETTINGS, "shot": str(OUT / f"chromium-{width}-review.png")}
+                data = self.drive([step], self.authenticator(), "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))
                 self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
-                found = data["results"][0]
-                self.assertNotIn("error", found, found)
-                self.assertEqual(found["before"]["harnesses"], ["claude-code", "codex", "gemini-cli"], found)
-                self.assertEqual((found["before"]["small"], found["before"]["standards"]), (preset["small"]["reviewer"], preset["full"]["standards"]), found)
-                self.assertEqual(found["options"], ["", "codex-a", "codex-b"], found)
-                self.assertEqual((found["saved"], found["inside"], found["wide"]), (True, True, False), found)
-                review = self.httpd.hub.settings.get()["review"]
-                self.assertEqual(review["harnesses"]["codex"], {"models": ["codex-a", "codex-b"], "lenses": {"full": {"standards": "codex-a"}}})
+                self.assertEqual(data["results"][0], {"fields": ["MEDIUM above this many changed lines"], "inside": True})
+
+    def test_the_routing_table_shows_each_part_of_a_review_and_an_edit_there_reaches_the_next_plan(self):
+        self.assertEqual(self.standards(), "opus")
+        step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?routing#rules", "probe": ROUTING, "shot": str(OUT / "chromium-review-routing.png")}
+        data = self.drive([step], self.authenticator())
+        self.assertEqual(data["errors"], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["parts"], found["efforts"], found["said"]), (PARTS, [False] * len(PARTS), [True] * len(PARTS)))
+        self.assertEqual(found["classes"], {"review-standards": {"tier": "fast"}})
+        self.assertEqual(self.standards(), "haiku")
 
 
 if __name__ == "__main__":

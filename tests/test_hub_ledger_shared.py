@@ -3,6 +3,7 @@ from __future__ import annotations
 import copy
 import json
 import pickle
+import sys
 import tempfile
 import threading
 import time
@@ -12,8 +13,9 @@ from unittest import TestCase, main, mock
 
 from hub_case import HubCase
 from kvb_orchestrator import ledger
-from kvb_orchestrator.frozen import frozen
+from kvb_orchestrator.frozen import FrozenDict, FrozenList, frozen
 from kvb_orchestrator.records import iso_epoch
+from kvb_orchestrator.register import read_register
 
 NESTED = {"status": "pending", "options": [{"label": "Merge now", "rows": ["a"]}], "proof": {"payload": {"items": ["x"]}}, "place": ({"repo": "one"},)}
 DICT_WRITES = {
@@ -69,6 +71,16 @@ class TestFrozen(TestCase):
         source["place"][0]["repo"] = "two"
         self.assertEqual(held, NESTED)
         self.assertIs(frozen({**held, "status": "decided"})["options"], held["options"])
+
+    def test_a_value_nested_deeper_than_calls_may_go_is_frozen_to_its_last_level(self):
+        depth = 3 * sys.getrecursionlimit()
+        for name, text in {"lists": "[" * depth + "]" * depth, "dicts": '{"a": ' * depth + "0" + "}" * depth}.items():
+            with self.subTest(nested=name):
+                level, levels = frozen(json.loads(text)), 0
+                while level:
+                    self.assertIsInstance(level, FrozenDict | FrozenList)
+                    level, levels = level["a"] if isinstance(level, dict) else level[0], levels + 1
+                self.assertGreaterEqual(levels, depth - 1)
 
     def test_a_copy_of_a_frozen_value_is_plain_and_the_callers_own(self):
         held = frozen(NESTED)
@@ -205,6 +217,20 @@ class TestAnswerOverALongHistory(HubCase):
             answer = hub.state(now - 60, now + 1, now, 0)
             self.assertEqual([row["id"] for row in answer["decisions"]], [asked["id"]])
             self.assertEqual(shelves.call_count, 1)
+
+
+class TestSharedRegister(TestCase):
+    def test_no_caller_changes_the_rows_the_others_read(self):
+        with tempfile.TemporaryDirectory() as folder:
+            file = Path(folder) / "rasci.json"
+            stored = {"work/alpha": {"status": "running", "roles": {"Ada": "R"}, "options": ["Merge now"]}}
+            file.write_text(json.dumps(stored), encoding="utf-8")
+            row = read_register(file)["work/alpha"]
+            for part, writes in ((row, DICT_WRITES), (row["roles"], DICT_WRITES), (row["options"], LIST_WRITES)):
+                for name, write in writes.items():
+                    with self.subTest(part=type(part).__name__, write=name), self.assertRaises(TypeError):
+                        write(part)
+            self.assertEqual(read_register(file), stored)
 
 
 if __name__ == "__main__":

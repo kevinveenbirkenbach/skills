@@ -12,7 +12,16 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from review_support import SKILL, change, fixture, git, install, review, stored_stamp
+from review_support import (
+    SKILL,
+    TierCase,
+    change,
+    fixture,
+    git,
+    install,
+    review,
+    stored_stamp,
+)
 from stubs import STUBS
 
 sys.path.insert(0, str(SKILL / "scripts"))
@@ -100,69 +109,37 @@ class TestDestination(unittest.TestCase):
                 self.assertEqual(tiers.covers(entry, occasion), covered)
 
 
-class TestModelTable(unittest.TestCase):
-    def test_without_settings_claude_code_runs_its_own_table_and_another_harness_its_default(self):
-        found = tiers.table(Path("/nonexistent/settings.json"))
-        for tier, picked in tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"].items():
-            self.assertEqual({lens: tiers.model(found, tiers.RUNTIME, tier, lens) for lens in picked}, picked)
-        self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), tiers.DEFAULT_MODEL)
-        self.assertEqual(tiers.limit_of(found), LIMIT)
-
-    def test_a_hand_edit_overrides_one_lens_and_keeps_the_rest(self):
+class TestLineLimit(unittest.TestCase):
+    def test_a_hand_edit_sets_the_limit_and_anything_else_leaves_the_usual_one(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
-            path.write_text(json.dumps({"review": {"lines": 250, "harnesses": {"codex": {"models": ["codex-model"], "lenses": {"full": {"standards": "codex-model"}}}}}}), encoding="utf-8")
-            found = tiers.table(path)
-        self.assertEqual(tiers.model(found, "codex", tiers.FULL, "standards"), "codex-model")
-        self.assertEqual(tiers.model(found, tiers.RUNTIME, tiers.FULL, "standards"), tiers.DEFAULTS["harnesses"][tiers.RUNTIME]["lenses"][tiers.FULL]["standards"])
-        self.assertEqual(tiers.limit_of(found), 250)
+            self.assertEqual(tiers.limit_of(path), LIMIT)
+            for text, limit in ((json.dumps({"review": {"lines": 250}}), 250), (json.dumps({"review": {"lines": True}}), LIMIT), (json.dumps({"review": {"lines": 0}}), LIMIT), ("[]", LIMIT), ("{", LIMIT)):
+                with self.subTest(text=text):
+                    path.write_text(text, encoding="utf-8")
+                    self.assertEqual(tiers.limit_of(path), limit)
 
 
 class TestHubSetting(unittest.TestCase):
-    def test_the_hub_and_the_skill_share_one_default_table(self):
-        self.assertEqual(reviewmodels.DEFAULTS, tiers.DEFAULTS)
+    def test_the_hub_and_the_skill_share_one_line_limit(self):
+        self.assertEqual(reviewmodels.DEFAULTS["lines"], tiers.LINES)
         self.assertEqual(reviewmodels.review_setting(reviewmodels.DEFAULTS), reviewmodels.DEFAULTS)
 
-    def test_a_lens_model_outside_its_harness_list_is_refused(self):
-        bad = {"lines": 400, "harnesses": {"codex": {"models": ["a"], "lenses": {"full": {"standards": "b"}}}}}
-        with self.assertRaises(ToolError):
-            reviewmodels.review_setting(bad)
-        with self.assertRaises(ToolError):
-            reviewmodels.review_setting({**reviewmodels.DEFAULTS, "lines": 0})
+    def test_a_limit_outside_its_range_and_an_unknown_key_are_refused(self):
+        for bad in ({"lines": 0}, {"lines": True}, {}, {"lines": 400, "token": "x"}):
+            with self.subTest(bad=bad), self.assertRaises(ToolError):
+                reviewmodels.review_setting(bad)
 
-    def test_a_queued_lens_list_saved_by_requirement_257_is_dropped(self):
-        self.assertNotIn("queued", tiers.DEFAULTS)
-        self.assertEqual(reviewmodels.review_setting({**reviewmodels.DEFAULTS, "queued": ["security"]}), reviewmodels.DEFAULTS)
-
-    def test_a_stored_file_with_a_queued_list_keeps_every_other_saved_setting(self):
+    def test_a_stored_file_with_a_table_or_a_queued_list_of_its_own_keeps_every_other_saved_setting(self):
+        own = {"claude-code": {"models": ["opus"], "lenses": {"small": {"reviewer": "opus"}}}}
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / "settings.json"
-            path.write_text(json.dumps({"undo": 7, "review": {**reviewmodels.DEFAULTS, "queued": ["security"]}}), encoding="utf-8")
+            path.write_text(json.dumps({"undo": 7, "review": {"lines": 250, "harnesses": own, "queued": ["security"]}}), encoding="utf-8")
             held = settings.Settings(path).get()
-        self.assertEqual((held["undo"], held["review"]), (7, reviewmodels.DEFAULTS))
-
-    def test_negative_control_the_table_without_queued_is_kept(self):
-        self.assertEqual(reviewmodels.review_setting({"lines": 400, "harnesses": {}}), {"lines": 400, "harnesses": {}})
-
-    def test_a_new_harness_with_its_own_models_is_kept(self):
-        given = {"lines": 300, "harnesses": {"aider": {"models": ["m1", "m2"], "lenses": {"small": {"reviewer": "m1"}}}}}
-        self.assertEqual(reviewmodels.review_setting(given), given)
+        self.assertEqual((held["undo"], held["review"]), (7, {"lines": 250}))
 
 
-class TestReviewCli(unittest.TestCase):
-    def setUp(self):
-        self.tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(self.tmp.cleanup)
-        self.root = Path(self.tmp.name)
-        self.env = install(self.root, False)
-        self.repo = fixture(self.root)
-        self.target = f"range {git(self.repo, 'rev-parse', '@{u}').strip()}..HEAD"
-
-    def plan(self, *extra: str) -> dict:
-        done = review(self.root, self.env, "plan", "--repo", str(self.repo), "--target", self.target, *extra)
-        self.assertEqual(done.returncode, 0, done.stderr)
-        return json.loads(done.stdout)
-
+class TestReviewCli(TierCase):
     def test_a_small_push_runs_one_haiku_reviewer_at_low_effort_and_no_harness(self):
         found = self.plan("--harness", "code-review", "--harness", "security-review")
         judges = {item["lens"]: (item["model"], item["effort"]) for item in found["lenses"] if not item["script"]}
@@ -224,14 +201,6 @@ class TestReviewCli(unittest.TestCase):
         done = subprocess.run(["/usr/bin/python3", "-I", str(script)], input=event, env=self.env, capture_output=True, text=True, timeout=120, check=False)
         self.assertEqual((done.returncode, "never runs approval.py push itself" in done.stderr), (2, True), done.stderr)
 
-    def test_the_table_file_sets_the_model_the_codex_brief_names(self):
-        table = self.root / "home" / ".local" / "state" / "kvb-orchestrator" / "settings.json"
-        table.parent.mkdir(parents=True)
-        table.write_text(json.dumps({"review": {"harnesses": {"codex": {"models": ["codex-model"], "lenses": {"full": {"standards": "codex-model"}}}}}}), encoding="utf-8")
-        done = review(self.root, self.env, "brief", "--repo", str(self.repo), "--target", self.target, "--lens", "standards", "--tier", "full", "--runtime", "codex")
-        self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertIn("model: codex-model; effort: low", done.stdout)
-
 
 class TestHubTableToBrief(HubCase):
     def setUp(self):
@@ -239,7 +208,7 @@ class TestHubTableToBrief(HubCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.env = install(self.root, False)
+        self.env = {**install(self.root, False), "AGENTS_COUNCIL_ROOT": str(self.council)}
         self.repo = fixture(self.root)
         self.target = f"range {git(self.repo, 'rev-parse', '@{u}').strip()}..HEAD"
         shared = self.root / "home" / ".local" / "state" / "kvb-orchestrator"
@@ -247,63 +216,66 @@ class TestHubTableToBrief(HubCase):
         shared.symlink_to(self.state, target_is_directory=True)
         self.file = self.state / "settings.json"
 
-    def with_codex(self, model: str) -> dict:
-        current = self.snapshot()["settings"]
-        harnesses = {**current["review"]["harnesses"], "codex": {"models": [model], "lenses": {"full": {"standards": model}}}}
-        return {**current, "review": {**current["review"], "harnesses": harnesses}}
+    def with_lines(self, lines: int) -> dict:
+        return {**self.snapshot()["settings"], "review": {"lines": lines}}
+
+    def tier(self) -> str:
+        done = review(self.root, self.env, "plan", "--repo", str(self.repo), "--target", self.target)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)["tier"]
 
     def brief(self) -> str:
         done = review(self.root, self.env, "brief", "--repo", str(self.repo), "--target", self.target, "--lens", "standards", "--tier", "full", "--runtime", "codex")
         self.assertEqual(done.returncode, 0, done.stderr)
         return done.stdout
 
-    def test_a_hub_save_reaches_the_codex_brief_through_the_table_file(self):
-        self.assertNotIn("model: gpt-5-codex;", self.brief())
-        status, _, body = self.post_json("/api/settings", {**self.with_codex("gpt-5-codex"), "proof": None}, self.guard(self.host))
+    def test_a_hub_save_of_the_tier_table_reaches_the_next_brief_and_the_router(self):
+        self.assertNotIn("model: gpt-next;", self.brief())
+        current = self.snapshot()["settings"]
+        table = {**current["models"]["tiers"], "codex": {**current["models"]["tiers"]["codex"], "standard": "gpt-next"}}
+        status, _, body = self.post_json("/api/settings", {**current, "models": {"tiers": table}, "proof": None}, self.guard(self.host))
         self.assertEqual(status, 200, body)
-        self.assertEqual(json.loads(self.file.read_text(encoding="utf-8"))["review"]["harnesses"]["codex"]["lenses"], {"full": {"standards": "gpt-5-codex"}})
-        self.assertIn("model: gpt-5-codex; effort: low", self.brief())
+        self.assertIn("model: gpt-next; effort: low", self.brief())
 
     def test_a_hand_edit_landing_right_after_a_hub_save_is_adopted_and_not_taken_for_the_save(self):
         written = handedits.write_atomic
-        foreign = json.dumps(self.with_codex("o3"))
+        foreign = json.dumps(self.with_lines(300))
 
         def save_then_edit(path: Path, data: bytes) -> None:
             written(path, data)
             path.write_text(foreign, encoding="utf-8")
 
         with mock.patch.object(handedits, "write_atomic", save_then_edit):
-            status, _, body = self.post_json("/api/settings", {**self.with_codex("o4-mini"), "proof": None}, self.guard(self.host))
+            status, _, body = self.post_json("/api/settings", {**self.with_lines(200), "proof": None}, self.guard(self.host))
         self.assertEqual(status, 200, body)
-        self.assertEqual(self.snapshot()["settings"]["review"]["harnesses"]["codex"]["models"], ["o3"])
+        self.assertEqual(self.snapshot()["settings"]["review"], {"lines": 300})
 
-    def test_a_hand_edit_of_the_table_file_shows_in_the_hub_and_reaches_the_brief(self):
-        self.file.write_text(json.dumps(self.with_codex("o4-mini")), encoding="utf-8")
-        shown = self.snapshot()["settings"]["review"]["harnesses"]["codex"]
-        self.assertEqual(shown, {"models": ["o4-mini"], "lenses": {"full": {"standards": "o4-mini"}}})
-        self.assertIn("model: o4-mini; effort: low", self.brief())
-        self.file.write_text(json.dumps(self.with_codex("o3")), encoding="utf-8")
-        self.assertEqual(self.snapshot()["settings"]["review"]["harnesses"]["codex"]["models"], ["o3"])
+    def test_a_hand_edit_of_the_line_limit_shows_in_the_hub_and_reaches_the_plan(self):
+        self.assertEqual(self.tier(), tiers.SMALL)
+        self.file.write_text(json.dumps(self.with_lines(1)), encoding="utf-8")
+        self.assertEqual(self.snapshot()["settings"]["review"], {"lines": 1})
+        self.assertEqual(self.tier(), tiers.MEDIUM)
+        self.file.write_text(json.dumps(self.with_lines(300)), encoding="utf-8")
+        self.assertEqual(self.snapshot()["settings"]["review"], {"lines": 300})
 
     def test_a_hand_edited_table_with_a_key_it_does_not_know_is_never_adopted_and_the_next_valid_one_is(self):
         before = self.snapshot()["settings"]["review"]
-        edited = self.with_codex("o4-mini")
+        edited = self.with_lines(250)
         self.file.write_text(json.dumps({**edited, "review": {**edited["review"], "token": "sk-hand-edited"}}), encoding="utf-8")
         shown = self.snapshot()["settings"]
         self.assertEqual(shown["review"], before)
         self.assertNotIn("sk-hand-edited", json.dumps(shown))
         self.file.write_text(json.dumps(edited), encoding="utf-8")
-        self.assertEqual(self.snapshot()["settings"]["review"]["harnesses"]["codex"]["models"], ["o4-mini"])
+        self.assertEqual(self.snapshot()["settings"]["review"], {"lines": 250})
 
-    def test_a_hand_edited_table_still_holding_a_queued_list_is_adopted_without_it(self):
-        edited = self.with_codex("o4-mini")
-        self.file.write_text(json.dumps({**edited, "review": {**edited["review"], "queued": ["security"]}}), encoding="utf-8")
-        shown = self.snapshot()["settings"]["review"]
-        self.assertEqual((shown["harnesses"]["codex"]["models"], "queued" in shown), (["o4-mini"], False))
+    def test_a_hand_edited_table_still_holding_a_queued_list_and_models_is_adopted_without_them(self):
+        edited = self.with_lines(250)
+        self.file.write_text(json.dumps({**edited, "review": {**edited["review"], "queued": ["security"], "harnesses": {}}}), encoding="utf-8")
+        self.assertEqual(self.snapshot()["settings"]["review"], {"lines": 250})
 
     def test_a_save_built_on_a_view_older_than_a_hand_edit_is_refused_and_one_on_a_fresh_view_passes(self):
         shown = self.snapshot()["settings"]
-        self.file.write_text(json.dumps(self.with_codex("o4-mini")), encoding="utf-8")
+        self.file.write_text(json.dumps(self.with_lines(250)), encoding="utf-8")
         edited = self.file.read_bytes()
         flipped = {"bubbles": not shown["bubbles"]}
         for route, extra in (("/api/settings/sign", {}), ("/api/settings", {"proof": None})):
@@ -315,7 +287,7 @@ class TestHubTableToBrief(HubCase):
         status, _, body = self.post_json("/api/settings", {**fresh, **flipped, "proof": None, "base": fresh}, self.guard(self.host))
         self.assertEqual(status, 200, body)
         stored = json.loads(self.file.read_text(encoding="utf-8"))
-        self.assertEqual((stored["bubbles"], stored["review"]["harnesses"]["codex"]["models"]), (flipped["bubbles"], ["o4-mini"]))
+        self.assertEqual((stored["bubbles"], stored["review"]), (flipped["bubbles"], {"lines": 250}))
 
     def test_a_save_refused_with_409_spends_its_proof_so_a_fresh_base_cannot_reuse_it_while_an_unspent_proof_passes(self):
         signer = self.pin()
@@ -328,7 +300,7 @@ class TestHubTableToBrief(HubCase):
 
         shown = self.snapshot()["settings"]
         _, spent = muted(shown)
-        self.file.write_text(json.dumps(self.with_codex("o4-mini")), encoding="utf-8")
+        self.file.write_text(json.dumps(self.with_lines(250)), encoding="utf-8")
         edited = self.file.read_bytes()
         fresh = self.snapshot()["settings"]
         changed, unspent = muted(fresh)

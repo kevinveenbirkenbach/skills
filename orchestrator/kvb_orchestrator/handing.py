@@ -6,6 +6,7 @@ from .choosing import decision_status
 from .council import agent as radio_name
 from .errors import Conflict, ToolError
 from .fields import decode, expect, field
+from .frozen import derived
 from .handover import (
     SOURCES,
     add_args,
@@ -210,7 +211,7 @@ class Handing:
         record, specs = self.handed_source(source)
         if not specs:
             raise Conflict({"id": source, "status": "not approved"})
-        handed, running = latest_handed(self.jobs.listed()), self.open_jobs()
+        handed, running = derived(self.jobs.rows(), latest_handed), self.open_jobs()
         items = [item for item in (handover_item(source, spec) for spec in specs) if task in ("", item["id"]) and item["id"] not in running]
         item = next((item for item in items if failed_job(handed.get(item["id"]), source)), None)
         if item is None:

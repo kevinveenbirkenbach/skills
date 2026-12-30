@@ -92,8 +92,13 @@ class TestCards(QueueCase):
         Returns:
             {cards, links}: the words on each remote card and on the links of each opened task.
         """
-        asked = json.dumps({"data": data, "tasks": tasks, "column": "queued", "pulls": pulls})
-        done = subprocess.run(["node", str(Path(__file__).resolve().parent / "board_card.js"), str(HUB / "templates")], input=asked, capture_output=True, text=True, timeout=60, check=False)
+        return self.harness("board_card.js", {"data": data, "tasks": tasks, "column": "queued", "pulls": pulls})
+
+    def harness(self, script: str, asked: dict) -> dict:
+        """Returns:
+            What the node script beside this file answers to asked.
+        """
+        done = subprocess.run(["node", str(Path(__file__).resolve().parent / script), str(HUB / "templates")], input=json.dumps(asked), capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr)
         return json.loads(done.stdout)
 
@@ -122,6 +127,48 @@ class TestCards(QueueCase):
         self.assertEqual([(row["label"], row["week"], row["out"], row["level"]) for row in found["use"]], [("account-1", 86.5, 5.0, "warning"), ("account-2", None, None, "unknown")])
         self.assertIn("nobody measured", found["use"][1]["reason"])
         self.assertEqual((found["queue"]["reason"], found["queue"]["limit"], found["queue"]["places"], found["lanes"]), ("the emergency stop is on", 25, 23, None))
+
+    def polled(self, answers: list[dict], screen: str) -> dict:
+        """Args:
+            answers: what the hub says about the remote agents, one per look.
+            screen: the page the operator looks at.
+
+        Returns:
+            {drawn, notes}: the remote cards of each time the board drew again
+            by itself, and what stands above the board after the last look.
+        """
+        return self.harness("board_starts.js", {"answers": answers, "screen": screen, "now": 1000.0})
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_a_new_waiting_task_is_on_the_board_with_the_next_answer_although_the_list_of_agents_is_the_same(self):
+        self.write(listed("walle-tv"))
+        before = self.answer()
+        self.queue(tasks=[self.task("walle-new", "waiting")])
+        after = self.answer()
+        self.assertEqual(before["t"], after["t"])
+        self.assertEqual(self.polled([before, before, after, after], "tasks")["drawn"], [["walle-tv", "walle-new"]])
+
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_the_board_says_why_nothing_starts_and_how_much_of_its_week_each_account_used(self):
+        self.write(listed("walle-tv"))
+        self.queue(reason="the emergency stop is on", accounts=[
+            {"label": "account-1", "week": 41.9, "measured": 1.0, "resets": 9000.0, "out": 8200.0, "level": "open", "reason": ""}, {"label": "account-2", "week": 12.0, "measured": 1.0, "resets": 9000.0, "out": None, "level": "open", "reason": ""},
+            {"label": "account-3", "week": 86.5, "measured": 1.0, "resets": 9000.0, "out": 2800.0, "level": "warning", "reason": "account-3 has used 86 percent of its week; from 85 percent on the Regular lane starts nothing new"},
+            {"label": "account-4", "week": None, "measured": None, "resets": None, "out": None, "level": "unknown", "reason": ""},
+        ])
+        found = self.answer()
+        self.assertEqual(self.polled([found], "tasks")["notes"], [
+            "No remote agent starts: the emergency stop is on", "account-1 has used 41 percent of its week; used up in 2 h at this pace", "account-2 has used 12 percent of its week",
+            "account-3 has used 86 percent of its week; from 85 percent on the Regular lane starts nothing new; used up in 30 min at this pace", "nobody measured the use of account-4",
+        ])
+        self.assertEqual(self.polled([found], "home")["notes"], [])
+        used = {"label": "account-1", "week": 100.0, "measured": 1.0, "resets": 9000.0, "out": 990.0, "level": "stopped", "reason": "account-1 has used 100 percent of its week"}
+        for at, notes in ((400.0, ["No remote agent starts: no place", used["reason"]]), (1.0, ["Nothing looked at the waiting list for 16 min, so it starts no remote agent"])):
+            with self.subTest(at=at):
+                self.queue(at=at, reason="no place", accounts=[used])
+                self.assertEqual(self.polled([self.answer()], "tasks")["notes"], notes)
+        self.queue()
+        self.assertEqual(self.polled([self.answer()], "tasks")["notes"], [])
 
     def test_a_missing_or_broken_queue_leaves_the_list_as_it_is(self):
         self.write(listed("walle-tv"))
