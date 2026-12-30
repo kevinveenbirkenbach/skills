@@ -502,7 +502,7 @@ make project TARGET=/path/to/repo
 
 Only the portable skills, those that need no host of their own (`cloud/plugin/portable.json`), come two ways:
 
-- **Claude Code** adds this repository as a marketplace at a release tag, never at a branch, and leaves auto-update off (the release after 0.4.0 is the first whose tag holds the plugin): `claude plugin marketplace add https://github.com/kevinveenbirkenbach/skills.git#vX.Y.Z`, then `claude plugin install kvb-portable@kvb-skills`. The plugin holds skills and their scripts, no hook and no MCP server; it leaves out caveman and ponytail, which are not files of this repository.
+- **Claude Code** adds this repository as a marketplace at a release tag, never at a branch, and leaves auto-update off (0.5.0 is the first release whose tag holds the plugin): `claude plugin marketplace add https://github.com/kevinveenbirkenbach/skills.git#vX.Y.Z`, then `claude plugin install kvb-portable@kvb-skills`. The plugin holds skills and their scripts, no hook and no MCP server; it leaves out caveman and ponytail, which are not files of this repository.
 - **Any other harness** that reads `.agents/skills` takes the same skills with caveman and ponytail: `make portable TARGET=/path`. No harness besides Claude Code has a recorded smoke test yet, so none is listed as supported.
 
 `make plugin TAG=vX.Y.Z` writes `.claude-plugin/` for the release about to be cut and refuses a skill that names a host tool, a home path, a person, a hook, an MCP server or a network call.

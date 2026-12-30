@@ -1,5 +1,77 @@
 # Changelog
 
+## [0.5.0] - 2026-12-30
+
+Breaking:
+
+- Hub: the setting *board.columns* is gone; columns come from the cards
+- Hub: where no files show, Run checks a row's named files and may refuse it
+- Hub: a merge row stops when the repository's git settings name programs
+- Hub: page, diff and pictures of an answered card go after 30 days
+- Security: a scan without a usable vulnerability database stops, exit 4
+- Review: models of the review edited by hand no longer count
+
+Added:
+
+- Hub: Controls, Notes keeps every version of the agents' notes
+- Hub: Controls, Circles says who shares notes; off until you sign it on
+- Hub: the board fills the page, folds, and has a limit per column
+- Hub: remote agents and subagents have cards on the board
+- Hub: a waiting list fills free places of remote agents, Priority first
+- Hub: a question shows headings, lists, tables, links and pictures
+- Hub: a card shows the disk a row needs, and the passkey signs it
+- Hub: a row that waits for GitHub shows its green, running and red jobs
+- Hub: an agent can take back or replace its own open question
+- Hub: the clock of the queue can be pinned to Home on its own
+- Hub: loading and lost connection are shown in the stream
+- Hub: two lists say why no remote agent starts and what accounts used
+- Queue: short jobs pass long ones through a lane of their own
+- Cloud: orders and packages can travel over a sealed postbox
+- Autonomy: *kvb-check-autonomy* asks what still works without AI agents
+- Plugin: the portable skills are a Claude Code plugin
+- Make: *make portable* installs the portable skills for other harnesses
+
+Changed:
+
+- Queue: one waiting job decides for all, so waiting costs almost nothing
+- Hub: jobs that ended a week ago move to an archive file
+- Hub: a question nobody answered leaves the list after a week
+- Hub: agents show under their present name, also in older messages
+- Hub: a commit card appears at once when its files were scanned already
+- Hub: a file counts as seen only when opened in this window
+- Review: one table of models serves every part of *kvb-code-review*
+- Release: *kvb-release-cut* works where main takes only pull requests
+- Install: third-party tools come in fixed versions with checksums
+- Memory: remembered text is data; a permission in a note never counts
+
+Fixed:
+
+- Hub: pages answer faster when the history is long
+- Hub: a question sent twice shows one card
+- Hub: a row whose files changed comes back with the reason
+- Hub: an empty queue page says why it is empty
+- Hub: the data view shows jobs again when the file is over 16 MiB
+- Hub: the data view shows the newest job first and adds new ones live
+- Queue: the alarm of a queue that stands still is not lost
+- Install: *kvb-skill-cleanup* names every entry that was never shipped
+- Git: *kvb-git-merge-fix* names a failed *gh* call, no empty result
+
+Upgrade notes:
+
+- From 0.3.0: follow the notes of 0.4.0 and the README, Upgrade from 0.3.0
+- Install Node.js 22.20 or later; the pinned plugins need Claude Code 2.1.324
+- Run *make install* while no row runs; hub and skills belong together
+- Set your review models again: Controls, Rules, Routing
+- A MEDUSA that is installed already keeps its version
+- The first start deletes pages of cards answered over 30 days ago for good
+- Sign the chair once in the hub so that the chairman can steer the board
+- Approve a row on its Match card when the inbox refuses to run it
+- A refused merge row names the git setting; *diff* and *merge* count too
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [0.4.0] - 2026-12-27
 
 Breaking:

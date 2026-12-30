@@ -270,6 +270,14 @@ class TestPages(HubCase):
         with mock.patch.object(hub.jobs, "moved", {"2": job("2", 60, output="old")}):
             self.assertEqual(hub.records_of(hub.jobs.file)[1]["output"], hub.jobs.get("2")["output"])
 
+    def test_the_data_view_shows_the_newest_job_first_whatever_its_id_is(self):
+        hub = self.httpd.hub
+        now = time.time()
+        for number, item_id in enumerate(("f", "0", "8")):
+            hub.jobs.items[item_id] = {**job(item_id, -60), "created_ts": now + number}
+        hub.jobs.write(hub.jobs.items)
+        self.assertEqual(json.loads(self.get("/api/data?db=jobs&table=rows")[2])["keys"][:3], ["8", "0", "f"])
+
     def test_the_data_view_shows_a_job_that_leaves_the_archive_while_it_reads(self):
         hub = self.httpd.hub
         hub.jobs.write(hub.jobs.items)
