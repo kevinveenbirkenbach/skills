@@ -99,7 +99,7 @@
     const op = opView.data || {};
     const label = {"aria-label": field.label, "data-source-field": field.key};
     const choose = (options, chosen, cast) => {
-      const node = h("select", {class: "field", ...label}, h("option", {value: ""}, "none"), options.map(([id, name]) => h("option", {value: String(id), selected: String(id) === String(chosen)}, revealed(name))));
+      const node = h("select", {class: "field", ...label}, h("option", {value: ""}, "none"), SourceEdit.choicesOf(options, chosen).map(([id, name]) => h("option", {value: String(id), selected: String(id) === String(chosen)}, revealed(name))));
       return {node, read: () => (node.value === "" ? null : cast(node.value))};
     };
     if (field.type === "textarea") {
@@ -210,7 +210,8 @@
    * Opens the task popup of requirement 151 for a source row: every editable field, Save as one signed job, the comment
    * thread with a reply, the link picker and, for a work package, Delete; the runner reads body, version and thread.
    * The read details swap each field together with its mic frame: micSweep() drops a frame whose mic belongs to another
-   * field, and a new field put inside the old frame went with it.
+   * field, and a new field put inside the old frame went with it. Save compares what the inputs held at first with
+   * what they hold now, never with the source: an input nobody touched is not sent, however it shows its value.
    */
   function srcSelect(row, anchor) {
     const key = SourceEdit.rowKey(row);
@@ -224,12 +225,13 @@
     const waiting = h("p", {class: "muted src-wait"}, start.full ? "" : "Reading the body and the version on the host; Save waits for them.");
     let dirty = false;
     const values = () => Object.fromEntries([...inputs].map(([field, input]) => [field, input.read()]));
+    let opened = values();
     const save = async () => {
       if (!start.full) {
         toast("Save: waits", ["The host has not read the body and the version yet."], false);
         return;
       }
-      const changes = SourceEdit.diff(start.values, values());
+      const changes = SourceEdit.diff(opened, values());
       if (!Object.keys(changes).length) {
         toast("Save: nothing changed", [], false);
         return;
@@ -260,6 +262,7 @@
           (micFramed(input.node) ? input.node.parentElement : input.node).replaceWith(fresh.node);
           inputs.set(field, fresh);
         }
+        opened = values();
         waiting.textContent = "";
       }
       fadeSwap(status, srcStatus(SourceEdit.lastJob(srcView.data, key)));

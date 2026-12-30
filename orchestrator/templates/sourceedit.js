@@ -83,6 +83,17 @@ const SourceEdit = (() => {
     return {version: known ? String(detail.version || "") : "", values: known ? {...own, ...detail.values} : own, full: Boolean(known && detail.version)};
   }
 
+  /**
+   * @param {Array[]} options [id, name] of each choice the last reading holds.
+   * @param {*} chosen the value of the field now.
+   * @returns {Array[]} options and, when none of them is chosen, chosen itself: a value the reading lacks is shown
+   * as it is, not as "none".
+   */
+  function choicesOf(options, chosen) {
+    const held = chosen === null || chosen === undefined || chosen === "" || options.some(([id]) => String(id) === String(chosen));
+    return held ? options : [...options, [chosen, `${chosen} (not in the last reading)`]];
+  }
+
   const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
 
   /**
@@ -261,7 +272,7 @@ const SourceEdit = (() => {
     return last ? {...last, busy: OPEN.includes(last.status), conflict: conflictOf(last.output)} : null;
   }
 
-  return {KIND, CREATE, ONE_WAY, sourceOf, targetOf, keyOf, rowKey, fieldsOf, valuesOf, diff, item, editItem, createItem, commentItem, statusFor, dropPlan, refOf, linkPlan, needsAllow, lineOf, conflictOf, lastJob};
+  return {KIND, CREATE, ONE_WAY, sourceOf, targetOf, keyOf, rowKey, fieldsOf, valuesOf, choicesOf, diff, item, editItem, createItem, commentItem, statusFor, dropPlan, refOf, linkPlan, needsAllow, lineOf, conflictOf, lastJob};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SourceEdit;

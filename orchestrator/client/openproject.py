@@ -197,7 +197,8 @@ def discover(client: Client) -> tuple[list[dict], list[dict]]:
         boards of the first DISCOVERY_LIMIT projects.
     """
     projects = shaped(client.projects(), project)
-    boards = [found for entry in projects[:DISCOVERY_LIMIT] for raw in client.boards(entry) if (found := board(raw, entry)) is not None]
+    listed = projects[:DISCOVERY_LIMIT]
+    boards = [found for entry, raws in zip(listed, together(client.boards, listed), strict=True) for raw in raws if (found := board(raw, entry)) is not None]
     return projects, boards
 
 
@@ -344,13 +345,13 @@ def schemas_of(client: Client, elements: dict[int, dict]) -> list[dict | None]:
 
 def fields_of(client: Client, found: Fetched, previous: dict) -> dict:
     """Returns:
-        The schema fields of this run, over those of previous, the last
-        openproject.json, when a source or a schema could not be read.
+        The schema fields of this run, united with those of previous, the
+        last openproject.json, when a source or a schema could not be read.
     """
     read = schemas_of(client, found.elements)
     partly = None in read or any(entry["error"] for entry in found.sources)
     known = previous.get("schema") if partly else None
-    return {**(known if isinstance(known, dict) else {}), **merged_schema([entry for entry in read if entry is not None])}
+    return merged_schema([*([known] if isinstance(known, dict) else []), *(schema_fields(entry) for entry in read if entry is not None)])
 
 
 def linked(client: Client, items: list[dict], raws: dict[int, dict], previous: dict) -> None:
@@ -417,10 +418,13 @@ def sample(out: Path, config_path: Path, token_of: Callable[[str], tuple[str, st
         send: send_http() or a stand-in.
 
     Returns:
-        The openproject.json this run wrote into out.
+        The openproject.json this run wrote into out; what a failed read
+        keeps of the last run is never that of another instance.
     """
     config, problem = host_config(config_path)
     url, previous = config["url"], last_run(out)
+    if url and previous.get("url") != url:
+        previous = {}
     result = carried(config, problem, previous, now)
     token, failure = token_for(url, problem, token_of)
     if not token:

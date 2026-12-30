@@ -218,6 +218,17 @@ class TestSample(unittest.TestCase):
         found = client.sample(self.folder, write_config(self.folder / "host.json", [1, 2], []), keyring, send, NOW)
         self.assertEqual([entry["error"] for entry in found["sources"]], ["", ""])
 
+    def test_the_boards_are_discovered_side_by_side(self):
+        both, stub = threading.Barrier(2, timeout=20), Stub()
+
+        def send(method, url, headers, body):
+            if url.split("?")[0].endswith("/grids"):
+                both.wait()
+            return stub(method, url, headers, body)
+
+        found = client.sample(self.folder, write_config(self.folder / "host.json", [1], []), keyring, send, NOW)
+        self.assertEqual((found["error"], [entry["id"] for entry in found["discovered"]["boards"]]), ("", [4]))
+
     def test_a_reading_that_runs_out_of_time_still_writes_what_it_has(self):
         sampled(self.folder, Stub(), [1, 2], [])
         clock, stub = [0.0], Stub()
@@ -240,6 +251,20 @@ class TestSample(unittest.TestCase):
         self.assertIn("customField9", sampled(self.folder, first, [1, 2], [])["schema"])
         found = sampled(self.folder, Stub(failing=("/work_packages/schemas/2-1",)), [1, 2], [], LATER)
         self.assertEqual(found["schema"]["customField9"]["name"], "Region")
+
+    def test_a_shared_field_keeps_the_values_only_the_failed_schema_lists(self):
+        sampled(self.folder, Stub(), [1, 2], [])
+        found = sampled(self.folder, Stub(failing=("/work_packages/schemas/2-1",)), [1, 2], [], LATER)
+        self.assertEqual(found["schema"]["customField3"]["values"], ["Critical", "High", "Low"])
+
+    def test_nothing_of_another_instance_is_kept(self):
+        sampled(self.folder, Stub(), [1, 2], [])
+        broken = Stub(failing=("/work_packages/123/github_pull_requests", "/work_packages/schemas/1-1", "/principals"))
+        config = write_config(self.folder / "host.json", [1], [], url="https://other.example.org")
+        locked = client.sample(self.folder, config, lambda _: ("", "no token"), Stub(), LATER)
+        self.assertEqual((locked["error"], locked["work_packages"], locked["sources"]), ("no token", [], []))
+        found = client.sample(self.folder, config, lambda _: (TOKEN, ""), broken, LATER)
+        self.assertEqual((found["work_packages"][0]["id"], found["work_packages"][0]["github"], found["schema"], found["users"]), (123, [], {}, []))
 
     def test_a_field_the_instance_no_longer_has_leaves_with_a_whole_reading(self):
         first = Stub()
