@@ -26,7 +26,7 @@ OPENED = """(async () => {@HELPERS@
   if (!(await until(matrix, 8000))) return {error: "no models matrix"};
 """
 PROBE = OPENED + """  const config = async () => (await (await fetch("/api/models", {credentials: "same-origin"})).json()).config.tiers.litellm.deep;
-  const purposes = [...matrix().querySelectorAll("tbody tr")].map((row) => row.dataset.purpose);
+  const purposes = await pagedAll(() => all("tbody tr", matrix()).map((row) => row.dataset.purpose));
   const harnesses = [...matrix().querySelectorAll("thead th")].slice(3).map((cell) => cell.textContent);
   const cell = (purpose, harness) => matrix() && matrix().querySelector(`tr[data-purpose="${purpose}"] td[data-harness="${harness}"]`);
   const lookup = cell("lookup", "claude-code").textContent;

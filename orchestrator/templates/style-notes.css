@@ -1,4 +1,4 @@
-.note-columns { --note-list-w: 180px; display: grid; grid-template-columns: minmax(var(--note-list-w), 1fr) minmax(0, 3fr); gap: var(--sp-2); }
+.note-columns { --note-list-w: 180px; display: grid; grid-template-columns: minmax(var(--note-list-w), 1fr) minmax(0, 3fr); align-items: start; gap: var(--sp-2); }
 .note-columns > * { min-width: 0; }
 .note-list { --note-list-h: 640px; max-height: min(60vh, var(--note-list-h)); margin: 0; padding: 0; overflow: auto; list-style: none; }
 .note-list .btn { width: 100%; justify-content: flex-start; overflow-wrap: anywhere; text-align: left; white-space: normal; }

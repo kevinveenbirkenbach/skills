@@ -10,6 +10,7 @@
 
   async function openNote(note) {
     Object.assign(notesPage, {note, versions: null, commit: "", changes: null});
+    showRow("note-versions", 0);
     drawNotes();
     const found = await getJson(`/api/notes/versions?note=${encodeURIComponent(note)}`);
     if (notesPage.note !== note) {
@@ -59,10 +60,10 @@
   function versionLine(row, at) {
     const {name} = Notes.parts(notesPage.note);
     const stamp = absolute.format(stampOf(row.at));
-    const one = at === 0 || row.gone ? null : h("button", {type: "button", class: "btn small accept", "data-note-back": row.commit, on: {click: () => signNotes(Notes.back(row.commit, notesPage.note), `Bring back ${name} of ${stamp}`)}}, icon("bi-arrow-counterclockwise"), "Bring back");
+    const one = at === 0 || row.gone ? null : h("button", {type: "button", class: "btn small accept", "data-note-back": row.commit, "data-tip": "Makes this version the newest one, with your passkey", on: {click: () => signNotes(Notes.back(row.commit, notesPage.note), `Bring back ${name} of ${stamp}`)}}, icon("bi-arrow-counterclockwise"), "Bring back");
     const all = h("button", {type: "button", class: "btn small ghost", "data-memory-back": row.commit, "data-tip": "Every note of every project as it was then", on: {click: () => signNotes(Notes.back(row.commit, ""), `Bring back every note of ${stamp}`)}}, "All notes of then");
     return h("tr", {"data-version": row.commit, class: row.commit === notesPage.commit ? "picked" : null},
-      h("td", {}, h("button", {type: "button", class: "btn small ghost", "aria-pressed": String(row.commit === notesPage.commit), on: {click: () => openChanges(row.commit)}}, when(row.at))),
+      h("td", {}, h("button", {type: "button", class: "btn small ghost", "aria-pressed": String(row.commit === notesPage.commit), "data-tip": "Shows what this version changed", on: {click: () => openChanges(row.commit)}}, when(row.at))),
       h("td", {}, row.agent), h("td", {}, row.gone ? pill("deleted", "warn") : null), h("td", {class: "note-ways"}, one, all));
   }
 
@@ -87,17 +88,27 @@
       return h("div", {class: "stack"}, head, h("p", {class: "muted"}, "Reading its versions."));
     }
     const {versions, more} = notesPage.versions;
+    const body = h("tbody", {});
+    const pages = pagedInto("note-versions", body, versions.map(versionLine));
     return h("div", {class: "stack", "data-note": notesPage.note}, head,
-      h("div", {class: "data-scroll"}, h("table", {class: "table note-versions", "aria-label": `Versions of ${name}`}, h("thead", {}, h("tr", {}, ["Changed", "Agent", "", "Way back"].map((cell) => h("th", {scope: "col"}, cell)))), h("tbody", {}, versions.map(versionLine)))),
+      h("div", {class: "data-scroll"}, h("table", {class: "table note-versions", "aria-label": `Versions of ${name}`}, h("thead", {}, h("tr", {}, ["Changed", "Agent", "", "Way back"].map((cell) => h("th", {scope: "col"}, cell)))), body)), pages,
       more ? h("p", {class: "muted"}, `${more} older versions are in the history of the laptop.`) : null, changesBox());
   }
 
+  /**
+   * @returns {Element[]} the names of the notes the search finds, one page of them, and the pager.
+   */
   function noteList() {
-    const rows = Notes.found(notesPage.view.notes, notesPage.search);
-    return h("ul", {class: "note-list", "aria-label": "Notes"}, rows.map((row) => {
+    const names = h("ul", {class: "note-list", "aria-label": "Notes"});
+    return [names, pagedInto("note-list", names, Notes.found(notesPage.view.notes, notesPage.search).map((row) => {
       const {project, name} = Notes.parts(row.note);
-      return h("li", {}, h("button", {type: "button", class: "btn ghost", "data-open-note": row.note, "aria-pressed": String(row.note === notesPage.note), on: {click: () => openNote(row.note)}}, name, " ", h("span", {class: "muted"}, project), row.gone ? pill("deleted", "warn") : null));
-    }));
+      return h("li", {}, h("button", {type: "button", class: "btn ghost", "data-open-note": row.note, "data-tip": "Shows the versions of this note", "aria-pressed": String(row.note === notesPage.note), on: {click: () => openNote(row.note)}}, name, " ", h("span", {class: "muted"}, project), row.gone ? pill("deleted", "warn") : null));
+    }))];
+  }
+
+  function pagedLines(key, lines) {
+    const list = h("ul", {});
+    return [list, pagedInto(key, list, lines)];
   }
 
   function historyBlock() {
@@ -110,11 +121,12 @@
     const list = h("div", {class: "note-pick"}, noteList());
     const search = h("input", {class: "field", type: "search", value: notesPage.search, placeholder: "Find a note", "aria-label": "Find a note", "data-no-history": "filters the list while typing", on: {input: () => {
       notesPage.search = search.value;
-      list.replaceChildren(noteList());
+      showRow("note-list", 0);
+      list.replaceChildren(...noteList());
     }}});
     return h("section", {class: "card stack", "aria-label": "History"}, h("h2", {}, "History"), h("p", {class: "muted", "data-looked": String(looked)}, looked ? ["Looked at ", when(view.round.at)] : "The first look at the notes has not ended yet, the next one follows within four minutes", ". A version brought back becomes the newest one; nothing is lost by it."),
-      held.length ? h("div", {class: "stack-tight", "data-held": String(held.length)}, h("p", {}, "The leak check names these notes, so they stay out of every copy:"), h("ul", {}, held.map((row) => h("li", {}, `${row.note}, line ${row.line}: ${row.name}`)))) : null,
-      unread.length ? h("div", {class: "stack-tight"}, h("p", {}, "No version is kept of these, they are no plain files of their own:"), h("ul", {}, unread.map((row) => h("li", {}, `${row.note}: ${row.reason}`)))) : null,
+      held.length ? h("div", {class: "stack-tight", "data-held": String(held.length)}, h("p", {}, "The leak check names these notes, so they stay out of every copy:"), pagedLines("notes-held", held.map((row) => h("li", {}, `${row.note}, line ${row.line}: ${row.name}`)))) : null,
+      unread.length ? h("div", {class: "stack-tight"}, h("p", {}, "No version is kept of these, they are no plain files of their own:"), pagedLines("notes-unread", unread.map((row) => h("li", {}, `${row.note}: ${row.reason}`)))) : null,
       h("div", {class: "note-columns"}, h("div", {class: "stack"}, search, list), noteBox()));
   }
 
@@ -131,7 +143,7 @@
   function copiesBlock() {
     const {copies} = notesPage.view;
     const numbers = Object.fromEntries(Notes.NUMBERS.map((name) => [name, h("input", {class: "field", type: "number", min: "1", max: "999", value: String(copies[name]), name, "data-no-history": "a number edited in place", "aria-label": NOTES_LABELS[name]})]));
-    const paused = h("input", {type: "checkbox", role: "switch", name: "paused", checked: copies.paused ? true : null});
+    const paused = h("input", {type: "checkbox", role: "switch", name: "paused", "aria-label": "Pause the copies", checked: copies.paused ? true : null});
     const targets = h("textarea", {class: "field", name: "targets", rows: "3", spellcheck: "false", "data-no-history": "folders edited in place", "aria-label": "Target folders, one per line", placeholder: "/media/disk/notes\nsftp:me@server:/srv/notes"}, copies.targets.map((row) => row.target).join("\n"));
     const save = () => signNotes(Notes.set({...Object.fromEntries(Notes.NUMBERS.map((name) => [name, numbers[name].value])), paused: paused.checked, targets: Notes.targets(targets.value)}), "Set the copies of the notes");
     return h("section", {class: "card stack", "aria-label": "Copies"}, h("h2", {}, "Copies outside the laptop"),
@@ -142,8 +154,8 @@
         event.preventDefault();
         save();
       }}}, h("label", {}, "Target folders, one per line", targets), h("div", {class: "note-numbers"}, Notes.NUMBERS.map((name) => h("label", {}, NOTES_LABELS[name], numbers[name]))), h("label", {class: "row"}, paused, " Pause the copies"),
-      h("div", {class: "actions"}, h("button", {type: "submit", class: "btn accept"}, icon("bi-key"), "Save with the passkey"))),
-      h("p", {class: "muted"}, "restic encrypts every copy. Keep its key in your password safe as well; this prints it: ", commandChip(NOTES_KEY), copyButton(NOTES_KEY)));
+      h("div", {class: "actions"}, h("button", {type: "submit", class: "btn accept", "data-tip": "Signs where, how often and how many copies are kept"}, icon("bi-key"), "Save with the passkey"))),
+      h("p", {class: "muted"}, "restic encrypts every copy. Keep its key in your password safe as well; this prints it: ", h("code", {}, NOTES_KEY), " ", copyButton(NOTES_KEY)));
   }
 
   function drawNotes() {
@@ -151,7 +163,7 @@
       return;
     }
     const problem = notesPage.problem ? h("p", {class: "pill", "data-tone": "bad", role: "alert"}, notesPage.problem) : null;
-    notesPage.dom.replaceChildren(...[problem, ...(notesPage.view ? [historyBlock(), copiesBlock()] : [])].filter(Boolean));
+    notesPage.dom.replaceChildren(...[problem, notesPage.view && sectionPages("rules/notes", [historyBlock(), copiesBlock()])].filter(Boolean));
   }
 
   /**

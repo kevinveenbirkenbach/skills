@@ -397,9 +397,7 @@ def newest_consoles(jobs: list[dict]) -> dict[str, dict]:
         job queued before the inbox console carries no dismissed key and
         stays out, so an upgrade does not flood the inbox.
     """
-    latest: dict[str, dict] = {}
-    for job in sorted(jobs, key=lambda job: job["created_ts"]):
-        latest[job["task"]] = job
+    latest = {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
     return {task: job for task, job in latest.items() if job.get("dismissed") is False}
 
 

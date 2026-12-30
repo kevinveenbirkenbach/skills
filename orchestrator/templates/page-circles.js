@@ -38,10 +38,17 @@
       if (member) {
         signCircles([Circles.set(circle.id, Circles.moved(circle.members, kind, member, true))], `Put ${memberName(kind, member)} into ${circle.name}`);
       }
-    }}}, pick, typed, h("button", {type: "submit", class: "btn small accept"}, icon("bi-key"), "Put in"));
+    }}}, pick, typed, h("button", {type: "submit", class: "btn small accept", "data-tip": "Puts them into this circle, with your passkey"}, icon("bi-key"), "Put in"));
   }
 
-  const circleList = (title, rows, line) => (rows.length ? h("div", {class: "stack-tight"}, h("h4", {}, title), h("ul", {}, rows.map(line))) : null);
+  function circleList(circle, title, rows, line) {
+    if (!rows.length) {
+      return null;
+    }
+    const list = h("ul", {});
+    const pages = pagedInto(`circle:${circle.id}:${title}`, list, rows.map(line));
+    return h("div", {class: "stack-tight"}, h("h4", {}, title), list, pages);
+  }
 
   function circleCard(circle) {
     const drop = () => signCircles([["drop", circle.id]], `Remove the circle ${circle.name}`);
@@ -49,14 +56,14 @@
       h("h3", {}, circle.name, " ", circle.waits ? pill("waits for the laptop", "warn") : null),
       h("ul", {class: "circle-members", "aria-label": `Members of ${circle.name}`}, CIRCLE_KINDS.flatMap(([kind, noun]) => circle.members[kind].map((member) => circleMember(circle, kind, noun, member)))),
       joinForm(circle),
-      circleList("Who works on what", circle.tasks, (row) => h("li", {"data-task": row.task}, `${row.agent}: ${row.task}`, row.what ? h("span", {class: "muted"}, ` ${row.what}`) : null)),
-      circleList("Newest lessons", circle.lessons, (row) => h("li", {"data-lesson": row.note}, row.name || row.note, row.what ? `: ${row.what}` : "", h("span", {class: "muted"}, ` ${row.author}, `), when(row.at))),
-      circleList("Scripts", circle.scripts, (row) => h("li", {"data-script": row.script}, h("code", {}, row.script), ` ${row.purpose} `, h("span", {class: "muted"}, `of ${row.owner}`))),
-      h("div", {class: "actions"}, h("button", {type: "button", class: "btn small ghost", "data-drop": circle.id, on: {click: drop}}, "Remove this circle")));
+      circleList(circle, "Who works on what", circle.tasks, (row) => h("li", {"data-task": row.task}, `${row.agent}: ${row.task}`, row.what ? h("span", {class: "muted"}, ` ${row.what}`) : null)),
+      circleList(circle, "Newest lessons", circle.lessons, (row) => h("li", {"data-lesson": row.note}, row.name || row.note, row.what ? `: ${row.what}` : "", h("span", {class: "muted"}, ` ${row.author}, `), when(row.at))),
+      circleList(circle, "Scripts", circle.scripts, (row) => h("li", {"data-script": row.script}, h("code", {}, row.script), ` ${row.purpose} `, h("span", {class: "muted"}, `of ${row.owner}`))),
+      h("div", {class: "actions"}, h("button", {type: "button", class: "btn small ghost", "data-drop": circle.id, "data-tip": "Ends this circle, with your passkey", on: {click: drop}}, "Remove this circle")));
   }
 
   function circlesBlock() {
-    const {circles, leaving, first, handing} = circlesPage.view;
+    const {leaving, first, handing} = circlesPage.view;
     const name = h("input", {class: "field", name: "name", placeholder: "Name of a new circle", "aria-label": "Name of a new circle", "data-no-history": "one name typed once"});
     const make = (event) => {
       event.preventDefault();
@@ -68,11 +75,10 @@
     const turn = () => signCircles([["handing", handing ? "off" : "on"]], handing ? "Hand out no notes" : "Hand notes to agents");
     return h("section", {class: "stack", "aria-label": "Circles"}, h("div", {class: "card stack"}, h("h2", {}, "Circles"),
       h("p", {class: "muted"}, "Inside a circle agents share their notes at once. A circle is no lock: the notes are files every agent on the laptop can open."),
-      first.length ? h("div", {class: "actions"}, h("button", {type: "button", class: "btn accept", "data-first": String(first.length), on: {click: () => signCircles(Circles.made(first), `Make the first ${first.length} circles`)}}, icon("bi-key"), `Make the first ${first.length}: ${first.map((row) => row.name).join(", ")}`)) : null,
-      h("form", {class: "circle-join", "data-new": "", on: {submit: make}}, name, h("button", {type: "submit", class: "btn small accept"}, icon("bi-key"), "Make")),
-      h("p", {"data-handing": String(handing)}, handing ? "Agents get up to five fitting notes when they open a file. " : "No agent is handed notes by itself. ", h("button", {type: "button", class: "btn small ghost", "data-turn": handing ? "off" : "on", on: {click: turn}}, icon("bi-key"), handing ? "Switch it off" : "Switch it on"))),
-    leaving.length ? h("p", {"data-leaving": String(leaving.length)}, `Still in force until the laptop takes the change: ${leaving.join(", ")} `, pill("waits for the laptop", "warn")) : null,
-    h("div", {class: "circle-cards"}, circles.map(circleCard)));
+      first.length ? h("div", {class: "actions"}, h("button", {type: "button", class: "btn accept", "data-first": String(first.length), "data-tip": "Makes all of them at once, with your passkey", on: {click: () => signCircles(Circles.made(first), `Make the first ${first.length} circles`)}}, icon("bi-key"), `Make the first ${first.length}: ${first.map((row) => row.name).join(", ")}`)) : null,
+      h("form", {class: "circle-join", "data-new": "", on: {submit: make}}, name, h("button", {type: "submit", class: "btn small accept", "data-tip": "Makes an empty circle, with your passkey"}, icon("bi-key"), "Make")),
+      h("p", {"data-handing": String(handing)}, handing ? "Agents get up to five fitting notes when they open a file. " : "No agent is handed notes by itself. ", h("button", {type: "button", class: "btn small ghost", "data-turn": handing ? "off" : "on", "data-tip": "Decides for all agents, with your passkey", on: {click: turn}}, icon("bi-key"), handing ? "Switch it off" : "Switch it on"))),
+    leaving.length ? h("p", {"data-leaving": String(leaving.length)}, `Still in force until the laptop takes the change: ${leaving.join(", ")} `, pill("waits for the laptop", "warn")) : null);
   }
 
   const climbLocked = (row) => row.held.length > 0 || Boolean(row.hidden) || row.released;
@@ -114,8 +120,10 @@
   }
 
   function climbBlock() {
-    const {climb, released} = circlesPage.view;
+    const {climb} = circlesPage.view;
     const open = climb.filter((row) => !climbLocked(row));
+    const list = h("ul", {class: "climb-list"});
+    const pages = pagedInto("circles-climb", list, climb.map(climbRow));
     const send = () => {
       const ticked = open.filter((row) => (circlesPage.picks[row.commit + row.note] || {}).ticked);
       if (ticked.length) {
@@ -127,11 +135,16 @@
     };
     return h("section", {class: "card stack", "aria-label": "Notes that could climb"}, h("h2", {}, "Notes that could climb"),
       climb.length
-        ? h("div", {class: "stack"}, h("p", {class: "muted"}, "One card a day. A tick releases exactly this text, on the laptop and in the cloud. Without a tick it stays where it is."), h("ul", {class: "climb-list"}, climb.map(climbRow)),
-          open.length ? h("div", {class: "actions"}, h("button", {type: "button", class: "btn accept", "data-release": "", on: {click: send}}, icon("bi-key"), "Release the ticked ones")) : null)
-        : h("p", {class: "muted", "data-no-climb": ""}, "Nothing today. A note comes here when agents of two circles used it, or two agents wrote down the same."),
-      circleList("Released", released, (row) => h("li", {"data-released": row.note}, `${row.note}: ${row.level === "all" ? "every agent" : row.repository} `, row.changed ? pill("the note changed since; the released text stays as it was", "warn") : null, " ",
-        h("button", {type: "button", class: "btn small ghost", "data-recall": row.note, on: {click: () => signCircles([["recall", row.note]], `Take back ${row.note}`)}}, "Take back"))));
+        ? h("div", {class: "stack"}, h("p", {class: "muted"}, "One card a day. A tick releases exactly this text, on the laptop and in the cloud. Without a tick it stays where it is."), list, pages,
+          open.length ? h("div", {class: "actions"}, h("button", {type: "button", class: "btn accept", "data-release": "", "data-tip": "Releases exactly the texts you ticked, with your passkey", on: {click: send}}, icon("bi-key"), "Release the ticked ones")) : null)
+        : h("p", {class: "muted", "data-no-climb": ""}, "Nothing today. A note comes here when agents of two circles used it, or two agents wrote down the same."));
+  }
+
+  function releasedBlock() {
+    const list = h("ul", {});
+    const pages = pagedInto("circles-released", list, circlesPage.view.released.map((row) => h("li", {"data-released": row.note}, `${row.note}: ${row.level === "all" ? "every agent" : row.repository} `, row.changed ? pill("the note changed since; the released text stays as it was", "warn") : null, " ",
+        h("button", {type: "button", class: "btn small ghost", "data-recall": row.note, "data-tip": "Ends the release of this note, with your passkey", on: {click: () => signCircles([["recall", row.note]], `Take back ${row.note}`)}}, icon("bi-arrow-counterclockwise"), "Take back"))));
+    return h("section", {class: "card stack", "aria-label": "Released"}, h("h2", {}, "Released"), list, pages);
   }
 
   function drawCircles() {
@@ -139,12 +152,13 @@
       return;
     }
     const problem = circlesPage.problem || (circlesPage.view && circlesPage.view.problem);
-    circlesPage.dom.replaceChildren(...[problem ? h("p", {class: "pill", "data-tone": "bad", role: "alert"}, problem) : null, ...(circlesPage.view ? [climbBlock(), circlesBlock()] : [])].filter(Boolean));
+    const sections = () => [climbBlock(), circlesBlock(), ...circlesPage.view.circles.map(circleCard), ...(circlesPage.view.released.length ? [releasedBlock()] : [])];
+    circlesPage.dom.replaceChildren(...[problem ? h("p", {class: "pill", "data-tone": "bad", role: "alert"}, problem) : null, circlesPage.view && sectionPages("rules/circles", sections())].filter(Boolean));
   }
 
   /**
-   * @returns {HTMLElement} Controls › Circles (451): the notes that could climb with their release, and the circles
-   * with their members, tasks, lessons and scripts.
+   * @returns {HTMLElement} Controls › Circles (451): the notes that could climb with their release, the switch, and
+   * one page per circle with its members, tasks, lessons and scripts.
    */
   function circlesPanel() {
     circlesPage.dom = h("div", {class: "stack"});

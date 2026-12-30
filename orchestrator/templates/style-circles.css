@@ -1,6 +1,7 @@
-.circle-cards { --circle-w: 340px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--circle-w)), 1fr)); gap: var(--sp-2); }
-.circle-cards > *, .climb-row { min-width: 0; overflow-wrap: anywhere; }
+[data-circle], .climb-row { min-width: 0; overflow-wrap: anywhere; }
 .circle-members { display: flex; flex-wrap: wrap; gap: var(--sp-1); margin: 0; padding: 0; list-style: none; }
 .circle-join { display: flex; flex-wrap: wrap; gap: var(--sp-1); }
 .circle-join .field { --member-w: 160px; flex: 1 1 var(--member-w); min-width: 0; }
 .climb-list { margin: 0; padding: 0; list-style: none; }
+.circles-panel :is(h2, h3, h4, p), .notes-panel :is(h2, h3, p) { margin: 0; }
+.climb-row .note-changes { max-height: 25vh; }

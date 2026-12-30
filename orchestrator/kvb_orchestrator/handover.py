@@ -165,9 +165,7 @@ def latest_handed(jobs: list[dict]) -> dict[str, dict]:
         set); a task whose newest job is no handover's is left out, so a
         later run of the slug never shows under an older approved card.
     """
-    latest: dict[str, dict] = {}
-    for job in sorted(jobs, key=lambda job: job["created_ts"]):
-        latest[job["task"]] = job
+    latest = {job["task"]: job for job in sorted(jobs, key=lambda job: job["created_ts"])}
     return {task: job for task, job in latest.items() if job.get("source")}
 
 

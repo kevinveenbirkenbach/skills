@@ -12,6 +12,7 @@ from hub_e2e_browser import needs_chromium, shots
 from test_hub_circles import CORE, STORE, CirclesCase, head
 
 OUT = shots("hub-451-shots")
+PHONE = 720
 PRESS = (HERE.parent / "fixtures" / "circles" / "press.js").read_text(encoding="utf-8")
 
 
@@ -19,6 +20,7 @@ PRESS = (HERE.parent / "fixtures" / "circles" / "press.js").read_text(encoding="
 class TestCirclesTab(CirclesCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
+    counted = 0
 
     def pressed(self, name: str, what: str, sizes: list[tuple[int, int]]) -> list[dict]:
         """Args:
@@ -28,7 +30,8 @@ class TestCirclesTab(CirclesCase):
         """
         probe = PRESS.replace("PAGE_HELPERS;", base.HELPERS).replace("@WHAT@", what)
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?{name}-{width}#rules/circles", "probe": probe, "shot": str(OUT / f"chromium-{width}-{name}.png")} for width, height in sizes]
-        data = self.drive(steps, self.authenticator())
+        self.counted += 100
+        data = self.drive(steps, {**self.authenticator(), "signCount": self.counted})
         self.assertEqual(data["errors"], [])
         for found in data["results"]:
             self.assertNotIn("error", found, found)
@@ -47,8 +50,11 @@ class TestCirclesTab(CirclesCase):
         self.assertIn("used by Ada (Core) and Bo (Store)", before["climb"][0])
         self.assertEqual(self.run_notes_runner(*self.flags())["status"], "done")
         self.assertEqual([(row["note"], row["level"]) for row in self.view()["released"]], [(note, "all")])
-        for found in self.pressed("circles", "nothing", base.WIDTHS):
+        opened = self.pressed("circles", "nothing", base.WIDTHS)
+        for found in opened:
             self.assertEqual((found["members"], found["released"], found["wide"]), (["Ada", "Cy", "Bo"], 1, False))
+        fits = dict.fromkeys(("Notes that could climb", "Released", "Circles", "Core", "Store"), True)
+        self.assertEqual([found["fits"] for (width, _), found in zip(base.WIDTHS, opened, strict=True) if width > PHONE], [fits, fits])
 
 
 if __name__ == "__main__":

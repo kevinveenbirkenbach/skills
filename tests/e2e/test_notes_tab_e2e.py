@@ -20,7 +20,7 @@ OPEN = """(async () => {@HELPERS@
   const target = panel().querySelector("[data-no-target]");
   panel().querySelector("[data-open-note]").click();
   await until(() => panel().querySelector(".note-changes"), 8000);
-  const seen = {agents: all("[data-version] td:nth-child(2)", panel()).map((cell) => text(cell)), changes: text(panel().querySelector(".note-changes")), target: target ? text(target) : ""};
+  const seen = {agents: (await pagedAll(() => all("[data-version]", panel()).map((row) => [row.dataset.version, text(row.cells[1])]))).map(([, agent]) => agent), changes: text(panel().querySelector(".note-changes")), target: target ? text(target) : ""};
   const back = panel().querySelector("[data-note-back]");
   if (@PRESS@) {
     back.click();
@@ -28,7 +28,8 @@ OPEN = """(async () => {@HELPERS@
       return {error: `the hub took no change: ${all("#toasts .toast").map(text).join(" ")}`};
     }
   }
-  return {...seen, ways: all("[data-note-back]", panel()).length, wide: document.documentElement.scrollWidth > window.innerWidth};
+  const ways = await pagedAll(() => all("[data-note-back]", panel()).map((node) => node.dataset.noteBack));
+  return {...seen, ways: ways.length, wide: document.documentElement.scrollWidth > window.innerWidth};
 })()"""
 
 

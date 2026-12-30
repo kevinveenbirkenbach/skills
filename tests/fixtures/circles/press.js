@@ -23,5 +23,11 @@
       return {error: `the hub took no change: ${all("#toasts .toast").map(text).join(" ")}`};
     }
   }
-  return {...seen, wide: document.documentElement.scrollWidth > window.innerWidth};
+  const main = document.getElementById("main");
+  const fits = {};
+  for (const name of all('[data-pager="rules/circles"] .leaf-pager-dot').map((dot) => dot.getAttribute("aria-label"))) {
+    document.querySelector(`[data-pager="rules/circles"] .leaf-pager-dot[aria-label="${name}"]`).click();
+    fits[name] = Boolean(await until(() => main.scrollHeight <= main.clientHeight, 3000));
+  }
+  return {...seen, wide: document.documentElement.scrollWidth > window.innerWidth, fits};
 })()

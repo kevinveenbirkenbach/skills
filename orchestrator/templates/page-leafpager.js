@@ -152,6 +152,30 @@
     return box;
   }
 
+  /**
+   * @param {string} key the leaf.
+   * @param {Element[]} sections its sections in order, each with an aria-label.
+   * @returns {Element} a box that shows one section per page, each named by a dot.
+   */
+  const sectionPages = (key, sections) => pagedBlocks(key, h("div", {class: "stack"}), sections, [], {fixed: 1, label: ([section]) => section.getAttribute("aria-label")});
+
+  /**
+   * @param {string} key the list.
+   * @param {Element} box the list's own element, such as a ul or a tbody: gets the rows of the shown page.
+   * @param {Element[]} rows its rows in order; one off the shown page keeps what was typed in it.
+   * @returns {Element} what stands below the list: its ◀ n/m ▶ pager while it takes more than one page.
+   */
+  function pagedInto(key, box, rows) {
+    const pages = h("div", {"data-paged": key});
+    const draw = () => {
+      const {shown, pager} = pagedRows(key, rows, draw);
+      box.replaceChildren(...shown);
+      pages.replaceChildren(...(pager ? [pager] : []));
+    };
+    draw();
+    return pages;
+  }
+
   function repageLeaf() {
     window.clearTimeout(leafPaging.timer);
     leafPaging.timer = window.setTimeout(() => {
@@ -191,6 +215,16 @@
   const fitListed = (key) => document.querySelector(`#main [data-pager="${CSS.escape(key)}"], #main [data-paged="${CSS.escape(key)}"]`);
 
   /**
+   * @param {string} key a paged list.
+   * @returns {boolean} whether it stands in a section off the shown page: no room it gives up counts there, so
+   * fitLeaf() and growLeaf() leave it until its section is shown.
+   */
+  const fitAside = (key) => {
+    const node = fitListed(key);
+    return Boolean(node && node.closest("[hidden]"));
+  };
+
+  /**
    * @param {Object} kept the list's leafPages entry.
    * @param {number} size its new page size.
    * @returns {Object} the entry under the new size: pagedRows() opens the page that holds the first row kept showed, or
@@ -209,7 +243,7 @@
   function growLeaf(over) {
     const most = Nav.pageSize(window.innerHeight);
     const full = (key) => `${fitStuck(key)}:${Math.round(over)}`;
-    const open = (key) => leafPages[key] && leafPages[key].size < most && !leafPages[key].tail && leafPaging.full.get(key) !== full(key) && fitListed(key);
+    const open = (key) => leafPages[key] && leafPages[key].size < most && !leafPages[key].tail && leafPaging.full.get(key) !== full(key) && fitListed(key) && !fitAside(key);
     const lastOf = (key) => Number(leafPaging.first.has(key));
     for (let tries = 0; tries < FIT_TRIES; tries += 1) {
       const key = [...leafPaging.shown.keys()].sort((one, two) => lastOf(one) - lastOf(two)).find(open);
@@ -246,7 +280,7 @@
       const before = new Map();
       for (let tries = 0; over > 0 && tries < FIT_TRIES; tries += 1) {
         const firstOf = ([key]) => Number(leafPaging.first.has(key));
-        const ranked = [...leafPaging.shown].filter(([key, rows]) => rows > 1 && leafPaging.stuck.get(key) !== fitStuck(key)).sort((one, two) => firstOf(two) - firstOf(one) || two[1] - one[1]);
+        const ranked = [...leafPaging.shown].filter(([key, rows]) => rows > 1 && leafPaging.stuck.get(key) !== fitStuck(key) && !fitAside(key)).sort((one, two) => firstOf(two) - firstOf(one) || two[1] - one[1]);
         if (!ranked.length) {
           break;
         }

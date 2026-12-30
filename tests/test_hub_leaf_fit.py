@@ -24,13 +24,18 @@ class El {
     }
   }
   get textContent() { return this.children.map((kid) => (kid instanceof El ? kid.textContent : String(kid))).join(""); }
-  append(...kids) { this.children.push(...kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false)); }
+  append(...kids) {
+    const added = kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false);
+    added.filter((kid) => kid instanceof El).forEach((kid) => { kid.parent = this; });
+    this.children.push(...added);
+  }
+  closest() { return this.hidden ? this : this.parent ? this.parent.closest() : null; }
   replaceChildren(...kids) { this.children = []; this.append(...kids); }
   all() { return this.children.filter((kid) => kid instanceof El).flatMap((kid) => [kid, ...kid.all()]); }
 }
 const h = (tag, attrs, ...kids) => { const node = new El(tag, attrs); node.append(...kids); return node; };
 const sized = (tag, px, id) => Object.assign(new El(tag, {"data-id": id}), {px});
-const height = (node) => (node.px !== undefined ? node.px : String(node.attrs.class || "").includes("leaf-pager") ? PAGER : node.children.filter((kid) => kid instanceof El).reduce((sum, kid) => sum + height(kid), 0));
+const height = (node) => (node.px !== undefined ? node.px : String(node.attrs.class || "").includes("leaf-pager") ? PAGER : node.children.filter((kid) => kid instanceof El && !kid.hidden).reduce((sum, kid) => sum + height(kid), 0));
 const root = new El("div");
 const world = {client: 400, boxes: []};
 const main = {
@@ -142,6 +147,17 @@ const scenes = {
     const weight = (row) => (row === "c" ? 5 : 1);
     return {packed: context.weightedPages(["a", "b", "c", "d", "e"], 3, weight), empty: context.weightedPages([], 3, weight)};
   },
+  aside: () => {
+    const [tall, late, box] = [sized("section", 700, "tall"), new El("section"), new El("div")];
+    const slot = list("A", 30, late);
+    root.append(box);
+    context.pagedBlocks("leaf", box, [tall, late], [], {fixed: 1, label: ([block]) => (block === tall ? "Tall" : "Late")});
+    runFrames();
+    const first = {over: over(), stuck: context.paging.stuck.has("A")};
+    box.all().find((node) => node.attrs["aria-label"] === "Late").listeners.click();
+    runFrames();
+    return {first, list: read(slot), over: over()};
+  },
   stray: () => {
     world.client = 600;
     world.boxes = [{scrollHeight: 500, clientHeight: SCROLLER, overflowY: "auto", closest: () => null}];
@@ -157,7 +173,7 @@ console.log(JSON.stringify(found));
 
 def scene(name: str, mode: str = "fitted") -> dict:
     """Args:
-        name: one, two, gone, blocks, code, inner, regrow, first, dots, spare, weights or stray, the scenes of HARNESS.
+        name: one, two, gone, blocks, code, inner, regrow, first, dots, spare, weights, aside or stray, the scenes of HARNESS.
         mode: fitted runs page-leafpager.js as it is, unfitted with fitLeaf() doing nothing.
 
     Returns:
@@ -213,6 +229,12 @@ class TestLeafFit(unittest.TestCase):
 
     def test_spare_entries_leave_the_pages_only_while_the_list_takes_more_than_one_page(self):
         self.assertEqual(scene("spare"), {"paged": ["a", "b"], "fits": ["x0", "a", "x1", "b", "c"]})
+
+    def test_a_list_in_a_section_off_the_page_waits_and_shrinks_once_its_section_is_shown(self):
+        found = scene("aside")
+        self.assertGreater(found["first"]["over"], 0, found)
+        self.assertEqual((found["first"]["stuck"], found["over"]), (False, 0), found)
+        self.assertLess(found["list"]["rows"], 10, found)
 
     def test_a_list_whose_smaller_page_frees_no_pixel_keeps_its_page_beside_a_box_that_overflows_alone(self):
         self.assertEqual(scene("stray"), {"list": {"rows": 8, "at": None}, "shown": 8})
