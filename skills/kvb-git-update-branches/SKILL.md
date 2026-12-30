@@ -3,9 +3,12 @@ name: kvb-git-update-branches
 metadata:
   cloud: false
 description: >
-  Merge main into open PRs or branches: the operator's own directly, others
-  after consent.
+  Merge main into open PRs or branches; bring forks level with their
+  upstream.
 ---
+
+For a fork, and before any work in one, read `forks.md` next to this file;
+the steps below are for branches.
 
 Invoking this skill authorizes the merge commits it makes; pushing stays the
 operator's. Branches are merged, never rebased.
