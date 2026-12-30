@@ -71,6 +71,8 @@ class TestLeads(AutonomyCase):
             with self.subTest(base=base):
                 done = self.call("leads", "--repo", str(self.repo), f"--base={base}")
                 self.assertEqual((done.returncode, done.stdout), (2, ""))
+                self.assertTrue(done.stderr.startswith("autonomy: "), done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
 
 
 class TestScore(AutonomyCase):

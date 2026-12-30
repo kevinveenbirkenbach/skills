@@ -123,6 +123,14 @@ class TestHubSetting(unittest.TestCase):
         self.assertEqual(reviewmodels.DEFAULTS, tiers.DEFAULTS)
         self.assertEqual(reviewmodels.review_setting(reviewmodels.DEFAULTS), reviewmodels.DEFAULTS)
 
+    def test_autonomy_defaults_are_independent_per_tier(self):
+        for defaults in (reviewmodels.DEFAULTS, tiers.DEFAULTS):
+            lenses = defaults["harnesses"][tiers.RUNTIME]["lenses"]
+            self.assertNotIn("autonomy", lenses[tiers.SMALL])
+            self.assertIsNot(lenses[tiers.MEDIUM], lenses[tiers.FULL])
+            for tier in (tiers.MEDIUM, tiers.FULL):
+                self.assertEqual(lenses[tier]["autonomy"], "sonnet")
+
     def test_a_lens_model_outside_its_harness_list_is_refused(self):
         bad = {"lines": 400, "harnesses": {"codex": {"models": ["a"], "lenses": {"full": {"standards": "b"}}}}}
         with self.assertRaises(ToolError):

@@ -28,15 +28,15 @@ RISKY = re.compile(
 TAGS = ("--tags", "--follow-tags")
 TAG = re.compile(r"refs/tags/.*|v\d+(\.\d+)+([-+.]\S*)?")
 HEAD_REF = "refs/heads/"
+COMMON_LENSES = {"skeptic": "opus", "blocker": "opus"}
 DEFAULTS = {
     "lines": 400,
     "harnesses": {
-        "claude-code": {
+        RUNTIME: {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
-                SMALL: {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
-                MEDIUM: {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
-                FULL: {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
+                SMALL: {"reviewer": "haiku", **COMMON_LENSES},
+                **{tier: {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", **COMMON_LENSES} for tier in (MEDIUM, FULL)},
             },
         },
         "codex": {"models": [], "lenses": {}},

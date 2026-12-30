@@ -13,6 +13,7 @@ HARNESS_LIMIT = 12
 MODELS_LIMIT = 20
 HARNESS = re.compile(r"[a-z0-9][a-z0-9-]{0,39}")
 MODEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@-]{0,79}")
+MULTI_LENS = {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"}
 DEFAULTS = {
     "lines": 400,
     "harnesses": {
@@ -20,8 +21,8 @@ DEFAULTS = {
             "models": ["haiku", "sonnet", "opus"],
             "lenses": {
                 "small": {"reviewer": "haiku", "skeptic": "opus", "blocker": "opus"},
-                "medium": {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
-                "full": {"standards": "opus", "legal": "haiku", "autonomy": "sonnet", "skeptic": "opus", "blocker": "opus"},
+                "medium": MULTI_LENS.copy(),
+                "full": MULTI_LENS.copy(),
             },
         },
         "codex": {"models": [], "lenses": {}},

@@ -51,10 +51,10 @@ class Refused(Exception):
 
 
 def git(repo: Path, *args: str) -> str:
-    done = subprocess.run(["git", *args], cwd=repo, capture_output=True, text=True, check=False)
-    if done.returncode != 0:
-        raise Refused(done.stderr.strip())
-    return done.stdout
+    try:
+        return subprocess.check_output(["git", *args], cwd=repo, stderr=subprocess.PIPE, text=True)
+    except subprocess.CalledProcessError as error:
+        raise Refused(error.stderr.strip()) from error
 
 
 def listed(repo: Path, base: str | None) -> list[str]:
@@ -135,17 +135,20 @@ def report_of(repo: Path, text: str) -> tuple[dict[str, str], list[dict]]:
     return phases, findings
 
 
+def score_status(counts: Counter, fallback: int) -> int:
+    return CRITICAL if counts["critical"] else fallback
+
+
 def score(phases: dict[str, str], findings: list[dict]) -> tuple[int, str]:
     """Returns:
         The exit code and the line to paste.
     """
     counts = Counter(entry["severity"] for entry in findings)
     shown = ", ".join(f"{name} {counts[name]}" for name in WEIGHTS)
-    code = CRITICAL if counts["critical"] else OK
     if open_phases := [phase for phase in PHASES if phases[phase] == UNCHECKED]:
-        return code or NO_NUMBER, f"🔌 autonomy – ({shown}; unchecked: {', '.join(open_phases)})"
+        return score_status(counts, NO_NUMBER), f"🔌 autonomy – ({shown}; unchecked: {', '.join(open_phases)})"
     value = max(0, FULL - sum(WEIGHTS[name] * number for name, number in counts.items()))
-    return code or (OK if value == FULL else BELOW), f"🔌 autonomy {value} % ({shown})"
+    return score_status(counts, OK if value == FULL else BELOW), f"🔌 autonomy {value} % ({shown})"
 
 
 def parsed() -> argparse.Namespace:
