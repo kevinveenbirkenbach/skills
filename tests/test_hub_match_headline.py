@@ -33,7 +33,7 @@ class TestHeadline(unittest.TestCase):
         address = "https://github.com/acme/tool/pull/7"
         cases = {
             "Publish pkgmgr 2.27.0. It needs one click.": "Publish pkgmgr 2.27.0.",
-            "Nimmt z. B. zwei Zweige auf. Danach nichts.": "Nimmt z. B. zwei Zweige auf.",
+            "Takes the patch of J. Doe. Nothing after that.": "Takes the patch of J. Doe.",
             "Ready to merge? Every check is green.": "Ready to merge?",
             "No end in sight\nsecond line": "No end in sight",
             f"Merge [pull request 7]({address}) with **one click**. Then `make install`.": "Merge pull request 7 with one click.",

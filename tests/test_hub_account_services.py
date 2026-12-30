@@ -16,6 +16,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import HUB, hostkey, key, seal
 from kvb_orchestrator import connections as hub_connections
+from test_hub_connections import SecretService
 
 connections = importlib.import_module("connections")
 client_signing = importlib.import_module("signing")
@@ -94,6 +95,7 @@ const [passkeyFile, payload, expected, challenge] = process.argv.slice(1);
 const seen = {gets: 0, toasts: []};
 const bytes = new Uint8Array([1]).buffer;
 const context = vm.createContext({
+  ui: {aged: false},
   window: {location: {hostname: "localhost", port: "1", pathname: "/", hash: ""}}, document: {body: null},
   navigator: {credentials: {get: async () => { seen.gets += 1; return {rawId: bytes, response: {clientDataJSON: bytes, authenticatorData: bytes, signature: bytes}}; }}},
   sendJson: async () => ({ok: true, data: {payload: JSON.parse(payload), challenge, credentials: ["AA"]}}),
@@ -111,21 +113,6 @@ vm.runInContext(`${fs.readFileSync(passkeyFile, "utf8")}\\nthis.signedProof = si
 def node(script: str) -> dict:
     done = subprocess.run(["node", "-e", script, str(TEMPLATES / "connections.js")], capture_output=True, text=True, timeout=60, check=True)
     return json.loads(done.stdout)
-
-
-class SecretService:
-    def __init__(self) -> None:
-        self.items: dict[tuple[str, ...], str] = {}
-        self.stored: list[tuple[list[str], str]] = []
-
-    def run(self, argv: list[str], **options) -> subprocess.CompletedProcess:
-        if argv[1] == "store":
-            self.items[tuple(argv[3:])] = options["input"]
-            self.stored.append((argv, options["input"]))
-            return subprocess.CompletedProcess(argv, 0, "", "")
-        found = self.items.get(tuple(argv[2:]))
-        out = found or ""
-        return subprocess.CompletedProcess(argv, 0 if found else 1, out if options.get("text") else out.encode(), "")
 
 
 class Services:
@@ -182,7 +169,7 @@ class TestPopupModel(unittest.TestCase):
     def test_every_open_the_page_step_names_the_exact_page(self):
         found = self.found
         self.assertEqual(found["element"], ["https://element.infinito.nexus", "https://app.element.io"])
-        self.assertEqual(found["tokenPage"], "https://op.example/my/access_token")
+        self.assertEqual(found["tokenPage"], "https://op.example/my/access_tokens")
         self.assertEqual(found["github"], ["https://github.com/settings/personal-access-tokens/new", [["Issues", "Read-only"], ["Pull requests", "Read and write"], ["Contents", "Read-only"]]])
         self.assertEqual(found["first"], {"matrix": "server", "openproject": "server", "github": "create", "gravatar": "email"})
 

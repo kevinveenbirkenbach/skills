@@ -362,7 +362,7 @@ class TestAccountServices(base.OrchestratorE2ECase):
                 self.assertEqual((typed["kept"], typed["list"]), ("https://matrix.example", True), typed)
                 self.assertEqual(others["order"][:2], ["Sign in with OpenProject", "Use an API token instead"], others)
                 self.assertEqual(others["client"], "infinito-hub", others)
-                self.assertEqual(others["opOut"], ["https://op.example/my/access_token", "_blank", "noopener noreferrer"], others)
+                self.assertEqual(others["opOut"], ["https://op.example/my/access_tokens", "_blank", "noopener noreferrer"], others)
                 self.assertEqual(others["opSubmit"], "Connect with token", others)
                 self.assertEqual(others["ghOut"], ["https://github.com/settings/personal-access-tokens/new", "_blank", "noopener noreferrer"], others)
                 self.assertEqual(others["permissions"], ["Issues: Read-only", "Pull requests: Read and write", "Contents: Read-only"], others)

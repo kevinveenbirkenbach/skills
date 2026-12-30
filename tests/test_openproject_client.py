@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import http.client
 import json
 import socket
 import subprocess
 import tempfile
+import threading
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -147,6 +150,17 @@ class TestNormalizers(unittest.TestCase):
         self.assertNotIn(TOKEN, str(raised.exception))
         self.assertIn("a header cannot be sent", str(raised.exception))
 
+    def test_an_answer_that_breaks_off_is_an_api_error(self):
+        for error in (http.client.IncompleteRead(b"{", 9), http.client.BadStatusLine("")):
+            with self.subTest(error=type(error).__name__), mock.patch.object(halclient.OPENER, "open", side_effect=error), self.assertRaises(halclient.ApiError):
+                halclient.send_http("GET", f"{BASE}/api/v3/statuses", {}, None)
+
+    def test_an_error_answer_that_breaks_off_keeps_its_status(self):
+        broken = mock.Mock(read=mock.Mock(side_effect=http.client.IncompleteRead(b"{", 9)))
+        error = urllib.error.HTTPError(BASE, 502, "Bad Gateway", {}, broken)
+        with mock.patch.object(halclient.OPENER, "open", side_effect=error):
+            self.assertEqual(halclient.send_http("GET", f"{BASE}/api/v3/statuses", {}, None), (502, b""))
+
     def test_a_redirect_is_refused_so_the_token_never_follows_it(self):
         handler = halclient.NoRedirect()
         self.assertIsNone(handler.redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/"))
@@ -192,6 +206,47 @@ class TestSample(unittest.TestCase):
         found = sampled(self.folder, Stub(failing=("/projects/2/work_packages",)), [1, 2], [], LATER)
         self.assertEqual([(entry["id"], entry["error"]) for entry in found["sources"]], [("project:1", ""), ("project:2", "GET /projects/2/work_packages: HTTP 500: Internal error")])
         self.assertIn(201, [item["id"] for item in found["work_packages"]])
+
+    def test_the_sources_are_read_side_by_side(self):
+        both, stub = threading.Barrier(2, timeout=20), Stub()
+
+        def send(method, url, headers, body):
+            if url.split("?")[0].endswith("/versions"):
+                both.wait()
+            return stub(method, url, headers, body)
+
+        found = client.sample(self.folder, write_config(self.folder / "host.json", [1, 2], []), keyring, send, NOW)
+        self.assertEqual([entry["error"] for entry in found["sources"]], ["", ""])
+
+    def test_a_reading_that_runs_out_of_time_still_writes_what_it_has(self):
+        sampled(self.folder, Stub(), [1, 2], [])
+        clock, stub = [0.0], Stub()
+
+        def send(method, url, headers, body):
+            if url.endswith("/principals") or "/principals?" in url:
+                clock[0] += client.READING_SECONDS
+            return stub(method, url, headers, body)
+
+        with mock.patch.object(halclient.time, "monotonic", lambda: clock[0]):
+            found = client.sample(self.folder, self.folder / "host.json", keyring, send, LATER)
+        self.assertEqual((found["error"], found["t"], [item["id"] for item in found["work_packages"]]), ("", LATER, [123, 124, 125, 201]))
+        self.assertNotIn("/work_packages/123/github_pull_requests", [path for _, path, _, _ in stub.calls])
+        self.assertEqual([link["number"] for link in found["work_packages"][0]["github"]], [101])
+
+    def test_a_schema_the_run_did_not_get_keeps_its_fields(self):
+        sampled(self.folder, Stub(), [1, 2], [])
+        first = Stub()
+        first.routes["/work_packages/schemas/2-1"] = {"_type": "Schema", "customField9": {"type": "String", "name": "Region"}}
+        self.assertIn("customField9", sampled(self.folder, first, [1, 2], [])["schema"])
+        found = sampled(self.folder, Stub(failing=("/work_packages/schemas/2-1",)), [1, 2], [], LATER)
+        self.assertEqual(found["schema"]["customField9"]["name"], "Region")
+
+    def test_a_field_the_instance_no_longer_has_leaves_with_a_whole_reading(self):
+        first = Stub()
+        first.routes["/work_packages/schemas/2-1"] = {"_type": "Schema", "customField9": {"type": "String", "name": "Region"}}
+        self.assertIn("customField9", sampled(self.folder, first, [1, 2], [])["schema"])
+        self.assertIn("customField9", sampled(self.folder, Stub(failing=("/projects/2/work_packages",)), [1, 2], [], LATER)["schema"])
+        self.assertNotIn("customField9", sampled(self.folder, Stub(), [1, 2], [], LATER)["schema"])
 
     def test_without_a_url_or_a_token_nothing_is_asked(self):
         stub = Stub()

@@ -132,7 +132,7 @@ const Connections = (() => {
     return found ? `https://element.${found[1]}` : ELEMENT_FALLBACK;
   }
 
-  const tokenPage = (url) => `${address(url)}/my/access_token`;
+  const tokenPage = (url) => `${address(url)}/my/access_tokens`;
 
   /**
    * @param {Object} result a failed read or send: its status (0 for no answer) and text.

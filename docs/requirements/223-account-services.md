@@ -24,7 +24,7 @@ each up right there, so that a missing connection never leaves me at
 5. **OpenProject: Sign in first, token as fallback** (card a6c4cbfd02654467):
    after the URL a large "Sign in with OpenProject" (OAuth, client
    `infinito-hub` of the core branch prefilled, client id under Advanced);
-   below it "Use an API token instead", which opens `<url>/my/access_token`
+   below it "Use an API token instead", which opens `<url>/my/access_tokens`
    in a new tab and shows one paste field. Rejected: segmented switch,
    token only.
 6. **Matrix: both ways** (card 33b5e577ed3eaaed): homeserver prefilled
