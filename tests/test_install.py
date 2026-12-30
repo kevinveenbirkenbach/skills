@@ -69,6 +69,8 @@ HOME_UNITS = (
     "kvb-ci-tend/systemd/kvb-orchestrator-tend.timer",
     "kvb-ci-tend/systemd/kvb-orchestrator-merge.service",
     "kvb-ci-tend/systemd/kvb-orchestrator-merge.timer",
+    "kvb-check-security/systemd/kvb-trivy-database.service",
+    "kvb-check-security/systemd/kvb-trivy-database.timer",
 )
 
 
@@ -263,7 +265,7 @@ class TestInstall(unittest.TestCase):
             root = Path(tmp)
             done, calls, _ = self.home_install(root, binary=True)
             self.assertEqual(done.returncode, 0, done.stderr)
-            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer", calls)
+            self.assertIn("--user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer kvb-trivy-database.timer", calls)
             self.assertIn("--user start kvb-schedules.service", calls)
             self.assertFalse([call for call in calls if "enable" in call and "kvb-dream-notify" in call])
             units = root / "home" / ".config" / "systemd" / "user"

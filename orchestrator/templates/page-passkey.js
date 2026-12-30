@@ -42,6 +42,7 @@
 
   let signing = false;
   const SIGNED_ELSE = "The hub asked to sign something else.";
+  const AGED_PAGE = "This page is older than the hub, so it signs nothing. Reload it: decided cards and notes stay, other forms you have not sent do not.";
   const PLAIN_DECIMAL = 1e-4;
   const hexOf = (buffer) => Array.from(new Uint8Array(buffer), (byte) => byte.toString(16).padStart(2, "0")).join("");
 
@@ -216,6 +217,10 @@
   }
 
   async function exclusive(label, run) {
+    if (ui.aged) {
+      toast("Not signed", [AGED_PAGE], false);
+      return null;
+    }
     if (signing) {
       toast(`${typeof label === "function" ? "Passkey signature" : label}: not signed`, ["Another passkey signature is still open: finish or cancel it first; nothing was sent."], false);
       return null;

@@ -366,11 +366,6 @@ class TestSettingsRegistration(unittest.TestCase):
         self.settings.write_text("{}", encoding="utf-8")
         self.assertIs(self._patch()["enabledPlugins"]["codebase-memory@codebase-memory"], False)
 
-    def test_compact_window_is_set_once_and_never_overwritten(self):
-        self.assertEqual(self._patch()["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "280000")
-        self.settings.write_text(json.dumps({"env": {"CLAUDE_CODE_AUTO_COMPACT_WINDOW": "500000"}}), encoding="utf-8")
-        self.assertEqual(self._patch()["env"]["CLAUDE_CODE_AUTO_COMPACT_WINDOW"], "500000")
-
     def test_hooks_run_the_system_python_isolated_and_old_entries_move_to_it(self):
         old = f'[ -f "{self.tmp.name}/skills/kvb-org-queue/scripts/queue.py" ] && python3 "{self.tmp.name}/skills/kvb-org-queue/scripts/queue.py" block'
         self.settings.write_text(

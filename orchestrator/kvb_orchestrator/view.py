@@ -262,6 +262,7 @@ class View:
         lapsed = self.lapsed_items(now, directory)
         claude = in_claude(lapsed, self.waits)
         return {
+            "page": self.bundles.js.name,
             "settings": settings,
             "stopped": lastrun.read(self.settings.file.parent / lastrun.NOTICE),
             "schedules": self.schedule_settings.view(),

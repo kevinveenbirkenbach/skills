@@ -21,6 +21,8 @@ vm.runInContext(`
   out.commit = releasedWhat(commit, {verdict: "accept"});
   out.command = releasedWhat(command, {verdict: "accept"});
   out.need = releasedWhat({...command, need_gb: 0}, {verdict: "accept"});
+  out.titled = releasedWhat({...command, title: "Install the tools."}, {verdict: "accept"});
+  out.tooled = releasedWhat({...ask, title: "Bash: gh api repos"}, {verdict: "accept"});
   out.ask = releasedWhat(ask, {verdict: "accept"});
   out.pick = releasedWhat(choice, {verdict: "accept", label: "Split by lifetime, the long one with every detail"});
   out.reject = releasedWhat(commit, {verdict: "reject", feedback: "the tree misses the test"});
@@ -75,6 +77,11 @@ class TestReleaseSheetTooltip(unittest.TestCase):
     def test_an_ask_names_its_command_without_an_empty_directory_line(self):
         self.assertIn("gh api repos", self.data["ask"])
         self.assertNotIn("", self.data["ask"].split("\n"))
+
+    def test_a_command_names_its_title_once_and_an_ask_only_its_command(self):
+        self.assertEqual(self.data["titled"].split("\n")[1:3], ["Install the tools.", "Command: make install"])
+        self.assertEqual(self.data["command"].count("make install"), 1)
+        self.assertEqual(self.data["tooled"].count("gh api repos"), 1)
 
     def test_a_pick_shows_in_full(self):
         self.assertIn("Split by lifetime, the long one with every detail", self.data["pick"])

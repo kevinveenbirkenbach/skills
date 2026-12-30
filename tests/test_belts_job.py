@@ -34,19 +34,19 @@ FIGURES = {
     "alice": {
         **EMPTY,
         "merged": [
-            {"repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"merged_at": iso(NOW - 3 * DAY)}, "closed_at": iso(NOW - 3 * DAY)},
-            {"repository_url": "https://api.github.com/repos/alice/tools", "pull_request": {"merged_at": None}, "closed_at": iso(NOW - 40 * DAY)},
+            {"url": "issues/1", "repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"merged_at": iso(NOW - 3 * DAY)}, "closed_at": iso(NOW - 3 * DAY)},
+            {"url": "issues/2", "repository_url": "https://api.github.com/repos/alice/tools", "pull_request": {"merged_at": None}, "closed_at": iso(NOW - 40 * DAY)},
         ],
         "reviewed": [
-            {"repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"url": PULL}, "user": {"login": "carol"}, "created_at": iso(NOW - 90 * DAY), "updated_at": iso(NOW - DAY)},
-            {"repository_url": "https://api.github.com/repos/alice/tools", "pull_request": {"url": OWN_PULL}, "user": {"login": "alice"}, "created_at": iso(NOW - 9 * DAY), "updated_at": iso(NOW - DAY)},
+            {"url": "issues/3", "repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"url": PULL}, "user": {"login": "carol"}, "created_at": iso(NOW - 90 * DAY), "updated_at": iso(NOW - DAY)},
+            {"url": "issues/4", "repository_url": "https://api.github.com/repos/alice/tools", "pull_request": {"url": OWN_PULL}, "user": {"login": "alice"}, "created_at": iso(NOW - 9 * DAY), "updated_at": iso(NOW - DAY)},
         ],
     },
     "kvb": {
         **EMPTY,
         "merged": [
-            {"repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"merged_at": iso(NOW - 10 * DAY)}},
-            {"repository_url": "https://api.github.com/repos/infinito-nexus/gui", "pull_request": {"merged_at": iso(NOW - 35 * DAY)}},
+            {"url": "issues/5", "repository_url": "https://api.github.com/repos/infinito-nexus/core", "pull_request": {"merged_at": iso(NOW - 10 * DAY)}},
+            {"url": "issues/6", "repository_url": "https://api.github.com/repos/infinito-nexus/gui", "pull_request": {"merged_at": iso(NOW - 35 * DAY)}},
         ],
     },
     "carol": {**EMPTY, "authored": [{"created_at": iso(NOW - 29 * DAY)}]},
@@ -280,24 +280,28 @@ class TestBeltsJob(unittest.TestCase):
         self.assertEqual(self.run_job(GitHub({})), 0)
         self.assertIn(ALICE, self.scores())
 
-    def test_a_full_page_asks_for_the_next_one(self):
-        pages = []
+    def _shown(self, pulls: list[dict]) -> forge.Get:
+        """A search over pulls that shows only its first 1000 results, as GitHub does."""
+        def get(url: str) -> dict:
+            asked = {key: values[0] for key, values in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
+            self.assertEqual((asked["sort"], asked["order"]), ("created", "asc"))
+            since = asked["q"].partition(" created:>=")[2]
+            size, page = int(asked["per_page"]), int(asked["page"])
+            self.assertLessEqual(size * page, 1000)
+            return {"items": [pull for pull in pulls if pull["created_at"] >= since][size * (page - 1):size * page]}
+        return get
 
-        def paged(url: str) -> dict:
-            pages.append(urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)["page"][0])
-            return {"items": FIGURES["alice"]["merged"][:1] * (forge.PER_PAGE if len(pages) == 1 else 1)}
+    def test_a_search_of_more_results_than_github_shows_goes_on_by_date_and_counts_each_once(self):
+        for count in (1, 100, 101, 999, 1000, 1001, 2345):
+            pulls = [{"url": f"{PULL}{number}", "created_at": iso(NOW + number // 3)} for number in range(count)]
+            with self.subTest(count=count):
+                self.assertEqual(forge.searched("q", self._shown(pulls)), pulls)
 
-        self.assertEqual(len(forge.searched(rules.search_query("alice"), paged)), forge.PER_PAGE + 1)
-        self.assertEqual(pages, ["1", "2"])
-
-    def test_search_results_beyond_the_page_cap_fail_the_lookup_naming_how_many(self):
-        def full(total: int):
-            return lambda _url: {"total_count": total, "items": FIGURES["alice"]["merged"][:1] * forge.PER_PAGE}
-
-        self.assertEqual(len(forge.searched("q", full(forge.PAGES * forge.PER_PAGE))), forge.PAGES * forge.PER_PAGE)
-        with self.assertRaises(forge.SourceFailed) as failed:
-            forge.searched("q", full(forge.PAGES * forge.PER_PAGE + 5))
-        self.assertIn(" 5 ", str(failed.exception))
+    def test_a_search_that_cannot_go_on_by_date_fails_the_lookup(self):
+        for created in (iso(NOW), ""):
+            pulls = [{"url": f"{PULL}{number}", "created_at": created} for number in range(1001)]
+            with self.subTest(created=created), self.assertRaises(forge.SourceFailed):
+                forge.searched("q", self._shown(pulls))
 
     def test_reviews_beyond_the_page_cap_fail_the_lookup(self):
         page = [{"user": {"login": "alice"}, "state": "APPROVED", "submitted_at": iso(NOW)}] * forge.PER_PAGE

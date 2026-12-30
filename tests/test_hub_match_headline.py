@@ -29,13 +29,37 @@ class TestHeadline(unittest.TestCase):
         cut = headline({"title": "a" * 500})
         self.assertEqual(cut["title"], "a" * (HEADLINE - 1) + "…")
 
+    def test_a_command_card_is_titled_by_the_first_sentence_of_its_reason(self):
+        address = "https://github.com/acme/tool/pull/7"
+        cases = {
+            "Publish pkgmgr 2.27.0. It needs one click.": "Publish pkgmgr 2.27.0.",
+            "Nimmt z. B. zwei Zweige auf. Danach nichts.": "Nimmt z. B. zwei Zweige auf.",
+            "Ready to merge? Every check is green.": "Ready to merge?",
+            "No end in sight\nsecond line": "No end in sight",
+            f"Merge [pull request 7]({address}) with **one click**. Then `make install`.": "Merge pull request 7 with one click.",
+        }
+        for reason, title in cases.items():
+            with self.subTest(reason=reason):
+                card = headline({"kind": "command", "title": LONG, "reason": reason})
+                self.assertEqual((card["title"], card["title_full"], card["reason"]), (title, LONG, reason))
+
+    def test_a_first_sentence_that_is_too_long_is_cut_like_any_title(self):
+        card = headline({"kind": "command", "title": "make ship", "reason": "word " * 60})
+        self.assertLessEqual(len(card["title"]), HEADLINE)
+        self.assertTrue(card["title"].endswith("…"))
+        self.assertEqual(card["title_full"], "make ship")
+
+    def test_only_a_command_card_with_a_reason_changes_its_title(self):
+        for card in ({"kind": "command", "title": "make ship", "reason": "-"}, {"kind": "command", "title": "make ship", "reason": ""}, {"kind": "commit", "title": "fix: x", "reason": "Why. More."}):
+            with self.subTest(card=card):
+                self.assertIs(headline(card), card)
+
 
 class TestHeadlineCard(MatchCase):
-    def test_a_long_command_card_carries_the_cut_title_the_full_command_and_the_uncut_hash(self):
+    def test_a_long_command_card_carries_its_reason_as_title_the_full_command_and_the_uncut_hash(self):
         self.operator_row("operator/steer", LONG, str(self.work))
         card = self.card("operator:operator/steer")
-        self.assertLessEqual(len(card["title"]), HEADLINE)
-        self.assertEqual((card["command"], card["title_full"]), (LONG, LONG))
+        self.assertEqual((card["title"], card["command"], card["title_full"]), ("ship the release notes", LONG, LONG))
         self.assertEqual(card["hash"], payloads.shown_files.payload_hash(LONG, str(self.work), payloads.shown_files.bound(payloads.shown_files.listed(LONG, str(self.work), []))))
 
 

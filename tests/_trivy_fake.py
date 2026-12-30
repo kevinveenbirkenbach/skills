@@ -28,7 +28,7 @@ def fetch(cache: Path) -> None:
 
 
 def download(cache: Path) -> int:
-    note("image", str(cache))
+    note("image", str(cache), "SESSION_KEY" in os.environ)
     if (HERE / "offline").exists():
         (cache / "db").mkdir(parents=True)
         (cache / "db" / "trivy.db").write_text("half", encoding="utf-8")

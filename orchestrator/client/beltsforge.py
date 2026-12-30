@@ -155,23 +155,39 @@ def items_of(answer: object) -> list[dict]:
     return [item for item in items if isinstance(item, dict)]
 
 
-def searched(query: str, get: Get) -> list[dict]:
+def window(query: str, get: Get) -> tuple[list[dict], bool]:
     """Returns:
-        The items of an issue search, up to PAGES pages of PER_PAGE;
-        SourceFailed naming how many results lay beyond them (GitHub's
-        total_count), so no figure is cut short silently.
+        The oldest PAGES pages of PER_PAGE items of an issue search, all that
+        GitHub shows of one search, and whether they are all of its items.
     """
     found = []
     for page in range(1, PAGES + 1):
-        answer = get(f"{API}?{urllib.parse.urlencode({'q': query, 'per_page': PER_PAGE, 'page': page})}")
+        answer = get(f"{API}?{urllib.parse.urlencode({'q': query, 'sort': 'created', 'order': 'asc', 'per_page': PER_PAGE, 'page': page})}")
         found += items_of(answer)
         if len(answer["items"]) < PER_PAGE:
-            return found
-    total = answer.get("total_count")
-    left = total - len(found) if isinstance(total, int) and not isinstance(total, bool) else None
-    if left is None or left > 0:
-        raise SourceFailed(f"GitHub search {query!r}: {'more' if left is None else left} results beyond {PAGES * PER_PAGE} left out")
-    return found
+            return found, True
+    return found, False
+
+
+def searched(query: str, get: Get) -> list[dict]:
+    """Returns:
+        Every item of an issue search, each once: past what GitHub shows of
+        one search, the next one starts at the time the last item was created.
+        SourceFailed when that brings nothing new, so no figure is cut short
+        silently.
+    """
+    found, since = {}, ""
+    while True:
+        items, whole = window(f"{query}{since}", get)
+        known = len(found)
+        for item in items:
+            found.setdefault(item.get("url"), item)
+        if whole:
+            return list(found.values())
+        last = items[-1].get("created_at") if len(found) > known else None
+        if iso_epoch(last) is None:
+            raise SourceFailed(f"GitHub search {query!r}: results beyond {len(found)} left out")
+        since = f" created:>={last}"
 
 
 def merged_prs(login: str, get: Get) -> list[dict]:

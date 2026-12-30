@@ -18,6 +18,23 @@ the card before I see its place, kind and buttons.
 3. **Binding unchanged**: the card hash is computed from the uncut title and
    command, so cutting changes no signature and no stale check.
 
+## Decisions (operator-confirmed 2026-12-30; do not re-litigate)
+
+1. **The title of a command card is no command**: it says in short what the click
+   does, and costs few tokens (operator chat, with a picture of the card). This
+   replaces decision 1 of 2026-11-28 for command cards with a reason.
+
+## Decisions of the agent (not confirmed)
+
+1. **The title is the first sentence of the row's reason**, cut like any title.
+   The agent wrote it already, so it costs no token. Rejected: a small model that
+   sums up the command, which costs tokens per card and can say something wrong
+   above a button that signs.
+2. **Nothing is said twice**: the reason below the title leaves that sentence out,
+   unless the title had to shorten it or dropped its link, code or bold marks.
+   A reason of more than eight lines scrolls, so the command stays near.
+3. **Without a reason** the command stays the title.
+
 ## Approach
 
 ```mermaid
@@ -51,12 +68,21 @@ flowchart TD
 
 - [x] The headline of a cut card has a tooltip with the full title.
 
+### Command cards
+
+- [x] A command card with a reason has its first sentence as title and the command
+      only in its box.
+- [x] A version number or a short form such as "z. B." does not end the sentence.
+- [x] What the passkey signs stays the command, not the title.
+
 ### Tests
 
 - Unit:
   - [x] `headline()` on short, long, single-word and exact-limit titles.
+  - [x] `tests/test_hub_match_reason.py`: the reason without the title's sentence.
 - Integration:
-  - [x] A command card from the hub's Match view carries the cut title and
-        the full command.
+  - [x] A command card from the hub's Match view carries the sentence of its
+        reason as title and the full command.
 - E2E:
-  - n/a: the existing Match E2E specs render the cut title; no new spec.
+  - [x] `tests/e2e/test_match_review_e2e.py`: title, reason and command of a row in
+        a real browser.
