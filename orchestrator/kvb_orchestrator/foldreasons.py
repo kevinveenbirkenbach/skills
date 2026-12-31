@@ -70,11 +70,12 @@ def diff_reason(entry: dict) -> str:
 
 def payload_reason(entry: dict) -> str:
     """Args:
-        entry: a payload file of a command card (payloads.drawn()).
+        entry: a payload file of a command card (scriptpins.pages()).
 
     Returns:
-        "" for a file read, else the why it was refused with; unshown for
-        an entry a snapshot kept from before the why was recorded.
+        "" for a file read or a pinned one that differs or is missing, else
+        the why it was refused with; unshown for an entry a snapshot kept
+        from before the why was recorded.
     """
     if entry["state"] == "read":
         return ""

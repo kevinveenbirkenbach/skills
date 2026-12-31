@@ -1,6 +1,6 @@
   const HARBOUR_ISLAND = "island";
   const ISLAND_THREE = "/vendor/three.module.js";
-  const islandView = {dom: null, diorama: null, three: null, camera: HarbourIsland.CAMERAS[0].id, zoom: 1, frame: 0, pace: HarbourPace.create(), failed: false, faces: new Map(), spots: new Map()};
+  const islandView = {dom: null, diorama: null, three: null, camera: HarbourIsland.CAMERAS[0].id, zoom: 1, frame: 0, pace: HarbourPace.create(), detail: HarbourPace.TOP, failed: false, faces: new Map(), spots: new Map()};
 
   const islandOn = () => Boolean(islandView.dom && islandView.dom.stage.isConnected);
 
@@ -67,7 +67,7 @@
     const stage = h("div", {class: "harbour-stage", tabindex: "0", ...named("Harbour island", "Keys 1, 2 and 3 pick the camera, + and - zoom; Tab walks every principal"),
       on: {keydown: islandKey}}, canvas, layer);
     const screen = h("section", {class: "harbour-screen harbour-island", "aria-label": "Harbour island", "data-panel": `harbour/${HARBOUR_ISLAND}`, "data-camera": islandView.camera,
-      "data-zoom": islandView.zoom.toFixed(3), "data-ready": "false"});
+      "data-zoom": islandView.zoom.toFixed(3), "data-ready": "false", "data-detail": String(HarbourPace.TOP)});
     const {bar, cams} = islandBar();
     const back = h("a", {class: "btn small", href: Nav.hashOf("harbour", "bay"), ...named("Map", "The flat harbour map")}, icon("bi-map"), " Map");
     screen.append(...[PageBar.hidden("harbour", bar), PageBar.tools("harbour", boxHead("Harbour island", "filters harbour-tools", back)), stage].filter(Boolean));
@@ -77,6 +77,7 @@
     document.addEventListener("visibilitychange", islandPaint);
     systemCalm.addEventListener("change", islandPaint);
     HarbourPace.reset(islandView.pace);
+    islandView.detail = HarbourPace.TOP;
     islandStart();
     return screen;
   }
@@ -102,12 +103,30 @@
     islandPaint();
   }
 
+  function islandFit() {
+    const {stage} = islandView.dom;
+    islandView.diorama.resize(stage.clientWidth, stage.clientHeight, (window.devicePixelRatio || 1) / (islandView.detail < HarbourPace.TOP ? 2 : 1));
+  }
+
   function islandResize() {
-    const dom = islandView.dom;
-    if (dom && islandView.diorama) {
-      islandView.diorama.resize(dom.stage.clientWidth, dom.stage.clientHeight, window.devicePixelRatio || 1);
+    if (islandView.dom && islandView.diorama) {
+      islandFit();
       islandPaint();
     }
+  }
+
+  /**
+   * @param {number} now the animation frame's time, milliseconds; a level that changed takes hold before the frame draws.
+   * @returns {boolean} whether the island stands still: under reduced motion and at the lowest detail level.
+   */
+  function islandStill(now) {
+    const detail = HarbourPace.detail(islandView.pace, now);
+    if (islandView.detail !== detail) {
+      islandView.detail = detail;
+      islandView.dom.screen.dataset.detail = String(detail);
+      islandFit();
+    }
+    return calm.matches || detail === 0;
   }
 
   function islandDraw() {
@@ -167,7 +186,8 @@
       islandPaint();
       return;
     }
-    const spots = islandView.diorama.frame({now, camera: islandView.camera, zoom: islandView.zoom, calm: calm.matches});
+    const still = islandStill(now);
+    const spots = islandView.diorama.frame({now, camera: islandView.camera, zoom: islandView.zoom, calm: still, effects: islandView.detail >= HarbourPace.TOP});
     const drawn = String(spots.filter((spot) => spot.drawn).length);
     if (islandView.dom.screen.dataset.drawn !== drawn) {
       islandView.dom.screen.dataset.drawn = drawn;
@@ -192,7 +212,8 @@
         }
       }
     }
-    if (!calm.matches) {
+    HarbourPace.took(islandView.pace, now, performance.now());
+    if (!still) {
       islandPaint();
     }
   }

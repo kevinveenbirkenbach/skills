@@ -57,6 +57,8 @@ if not taken:
 report = {{"findings": findings, "scan_summary": {{"files_scanned": taken, "lines_scanned": counted}}}}
 if os.environ.get("FAKE_MEDUSA_SHAPE") == "other":
     report = {{"issues": findings}}
+if os.environ.get("FAKE_MEDUSA_SHAPE") == "nofile":
+    report["findings"] = [{{key: value for key, value in found.items() if key != "file"}} for found in findings]
 if os.environ.get("FAKE_MEDUSA_SHAPE") == "nocounts":
     report = {{"findings": findings, "scan_summary": {{"files_scanned": taken}}}}
 (out / "medusa-scan-20261104-120000.json").write_text(json.dumps(report))

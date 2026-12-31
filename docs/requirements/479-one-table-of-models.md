@@ -57,7 +57,8 @@ flowchart TD
       Proof: `tests/test_review_plan.py` `test_the_install_names_each_model_edited_by_hand_with_its_row_and_nothing_else`, over the installer `tests/test_install_review_models.py` `test_the_home_install_names_each_review_model_edited_by_hand_with_its_row_and_changes_nothing`.
 - [x] A kept answer of a stronger model still counts after the table names a weaker one, the other way round it does not.
       Proof: `tests/test_code_review_stamp.py` `test_a_verdict_counts_only_where_its_model_ranks_at_or_above_the_required_one`.
-- [ ] The settings page shows the parts of a review in the routing table and has no second table for them.
+- [x] The settings page shows the parts of a review in the routing table and has no second table for them.
+      Proof: `tests/e2e/test_review_models_e2e.py` `test_the_settings_page_holds_the_line_limit_and_no_second_table_of_models_at_1920_and_390` and the test of the last box.
 - [x] Requirement 159 names this one at its decisions 2, 3, 6 and 7.
       Proof: `159-review-tiers-and-models.md`, decisions 2, 3, 6 and 7.
 
@@ -70,4 +71,5 @@ flowchart TD
   - [x] one edit of the matrix, then the plan of a review and the route of a subagent.
         Proof: `tests/test_review_plan.py` `test_the_plan_names_for_each_part_the_model_the_router_names_before_and_after_one_edit_of_the_matrix` runs both programs.
 - E2E:
-  - [ ] the settings page shows one table, and an edit there reaches the next plan.
+  - [x] the settings page shows one table, and an edit there reaches the next plan.
+        Proof: `tests/e2e/test_review_models_e2e.py` `test_the_routing_table_shows_each_part_of_a_review_and_an_edit_there_reaches_the_next_plan`.

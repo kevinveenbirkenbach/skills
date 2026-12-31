@@ -18,7 +18,7 @@ const CloudBoard = (() => {
   const CHECKS = {success: "checks green", failure: "checks red", error: "checks red", pending: "checks running", expected: "checks running", none: "no checks"};
   const MOST = 25;
   const STEPS = {one: "one agent at a time", five: "at most five agents at once", all: `at most ${MOST} agents at once`};
-  const KINDS = {say: "message", answer: "answer", handover: "request to hand over", stop: "stop", go: "go on"};
+  const KINDS = {say: "message", answer: "answer", handover: "request to hand over", takeover: "take-over", stop: "stop", go: "go on"};
   const GAPS = [["open", "main is open in"], ["weaker", "the rule for main is too weak in"], ["unknown", "nobody could read the rule for main in"]];
   const PACKAGES = {
     asked: {sign: "bi-hourglass-split", words: "asked to hand over", tone: null}, "on-its-way": {sign: "bi-truck", words: "package on its way", tone: null}, checked: {sign: "bi-check2-square", words: "package checked", tone: "ok"},

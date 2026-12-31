@@ -4,21 +4,9 @@ import hashlib
 import re
 from pathlib import Path
 
-from .payloads import words_of
+from .scriptpins import pins_of
 
 SUDO = re.compile(r"\bsudo\b")
-PIN = "--pin"
-END = "--"
-
-
-def pins_of(command: str) -> list[tuple[str, str]]:
-    """Returns:
-        The (path, sha256) pairs of the --pin options a pins.py run command
-        lists before its -- separator, [] for a command without any.
-    """
-    words = words_of(command)
-    head = words[: words.index(END)] if END in words else []
-    return [(head[at + 1], head[at + 2]) for at in range(len(head) - 2) if head[at] == PIN]
 
 
 def pin_runs_sudo(path: str, digest: str) -> bool:

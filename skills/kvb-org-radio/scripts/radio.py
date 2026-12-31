@@ -17,7 +17,7 @@ Environment:
 
 Args:
     send <class> "<text>" [--to <name> ...] [--wake] [--sid <id>]
-        [--no-silence] [--session <id>] [--principal <id>]: the radio,
+        [--no-silence] [--once-since <ts>] [--session <id>] [--principal <id>]: the radio,
         delivered at the addressee's next tool step and waking it.
         --principal sends for an external principal (requirement 318) within
         the post list of its <root>/radio-acl.json entry, under its name.
@@ -35,8 +35,10 @@ Args:
         addressee in <root>/radio-wake.json (to, session, since, row: the
         row's ts, principal) for the hooks of the live agents to relay. --sid pins a call
         with a single --to to that session as in feedback send; a text
-        untrusted.refused() exits 2, unstored.
-    post "<text>" [--to <name> ...] [--session <id>] [--principal <id>]: the post, delivered
+        untrusted.refused() exits 2, unstored. --once-since stores and wakes
+        nothing when the same text of the same sender to the same addressees
+        is stored since <ts>, and prints `sent before to ...`.
+    post "<text>" [--to <name> ...] [--once-since <ts>] [--session <id>] [--principal <id>]: the post, delivered
         when the addressee's turn ends, never waking it: post with --to,
         newsletter without; prints `ts: <ts>` and refuses a long text as send does.
     clear [--force] [--session <id>]: end radio silence; its sender may,
@@ -120,7 +122,8 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
+from typing import NamedTuple
 
 # Every agent on the host must agree on one council directory and one config without being told.
 CONFIG = Path(
@@ -132,10 +135,9 @@ RADIO = ("mayday", "pan-pan", "security", "call", "broadcast")
 MAIL = ("post", "newsletter", "receipt")
 ALARMS = ("mayday", "pan-pan", "security")
 ADDRESSED = ("call", "post", "receipt")
-SEND = ("call", "broadcast", "security", "pan-pan", "mayday", "direct")
-FEEDBACKS = ("post", "call")
 VERSION = 2
 STORED = "ts: "
+BEFORE = "sent before to "
 WRITERS = ("Edit", "Write", "MultiEdit", "NotebookEdit")
 SHELL = re.compile(r"[;&|`$()<>\n\r\\\"]")
 SINGLE_QUOTED = re.compile(r"'[^']*'")
@@ -156,8 +158,6 @@ LISTEN_RENEW = 21000
 LISTEN_RETRIES = 5
 LISTEN_LOG_LIMIT = 65536
 NEVER = 0.0
-DURATION = re.compile(r"(\d+)([smhd])")
-UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 HOOKS = ("hook", "tool", "mailbox", "listen", "block")
 
 
@@ -491,10 +491,31 @@ def store(entries: list[dict]) -> float:
     return entries[-1]["ts"]
 
 
-def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: list[str], silencing: bool, principal: str | None) -> int:
+def sent_before(sender: str, to: list[str], text: str, since: float) -> bool:
+    return any((row.get("from"), row.get("to"), row.get("text")) == (sender, to, text) and row["ts"] >= since for row in items())
+
+
+class Message(NamedTuple):
     """Args:
+        cls: the class of the row.
+        to: the names of its addressees.
+        text: its words.
         sessions: the session ids of the addressees, kept under
             `to_sessions` beside their names; none keeps the row as before.
+        once_since: a time from which on the log must not hold this text of
+            this sender to these addressees yet; it is not sent again when it
+            does. None sends it in any case.
+    """
+
+    cls: str
+    to: list[str]
+    text: str
+    sessions: list[str]
+    once_since: float | None = None
+
+
+def transmit(message: Message, caller: str | None, silencing: bool, principal: str | None) -> int:
+    """Args:
         silencing: whether a mayday sets radio silence; it never replaces
             the active silence of another sender, and renewing its own keeps
             its helpers. A mayday that sets no silence runs the notify argv
@@ -502,6 +523,7 @@ def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: l
         principal: the external principal acl.posting() admits the row for,
             None for a plain sender; its row, silence and wake entries carry it.
     """
+    cls, to, text, sessions, once_since = message
     if cls in ADDRESSED and not to:
         fail(f"{cls} needs --to")
     if cls not in ADDRESSED and to:
@@ -517,6 +539,9 @@ def transmit(cls: str, to: list[str], text: str, caller: str | None, sessions: l
     own = {"principal": principal} if principal else {}
     ROOT.mkdir(parents=True, exist_ok=True)
     with organize("nofollow").locked(ROOT, LOCK, 0o600, None):
+        if once_since is not None and sent_before(sender, to, text, once_since):
+            print(f"{BEFORE}{', '.join(map(untrusted.name, to))}")
+            return 0
         ts = store([{"from": sender, "to": to, "text": text, "class": cls, "v": VERSION, **({"to_sessions": sessions} if sessions else {}), **own}])
         print(f"{STORED}{ts!r}", flush=True)
         active = (silence() or {}) if cls == "mayday" else {}
@@ -551,11 +576,11 @@ def cmd_send(args: argparse.Namespace) -> int:
         fail("--sid takes a call with a single --to")
     if args.no_silence and cls != "mayday":
         fail("--no-silence goes with mayday only")
-    return transmit(cls, args.to or [], args.text, args.session, [args.sid] if args.sid else [], not args.no_silence, args.principal)
+    return transmit(Message(cls, args.to or [], args.text, [args.sid] if args.sid else [], args.once_since), args.session, not args.no_silence, args.principal)
 
 
 def cmd_post(args: argparse.Namespace) -> int:
-    return transmit("post" if args.to else "newsletter", args.to or [], args.text, args.session, [], False, args.principal)
+    return transmit(Message("post" if args.to else "newsletter", args.to or [], args.text, [], args.once_since), args.session, False, args.principal)
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
@@ -661,8 +686,25 @@ def acknowledge(sid: str, rows: list[dict]) -> None:
         store(receipts)
 
 
+class Unheard(contextlib.AbstractContextManager):
+    """Returns:
+        A block of a hook whose Exception ends the block alone, so the hook
+        never holds a session up; failed says so afterwards, and stderr names
+        the fault, which the runtime keeps in its log of the hooks. A lock
+        held too long is none: its holder reads the rows of this session.
+    """
+
+    failed = False
+
+    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> bool:
+        self.failed = isinstance(error, Exception)
+        if self.failed and not isinstance(error, TimeoutError):
+            print(f"kvb-org-radio: this session hears no message now: {error!r}; run radio.py show to read them", file=sys.stderr)
+        return self.failed
+
+
 def cmd_hook(_: argparse.Namespace) -> int:
-    try:
+    with Unheard():
         sid = hook_session()
         if not sid:
             return 0
@@ -675,13 +717,11 @@ def cmd_hook(_: argparse.Namespace) -> int:
             print("\n".join(out))
         notify_once(active)
         acknowledge(sid, rows)
-    except Exception:  # noqa: BLE001
-        return 0
     return 0
 
 
 def cmd_tool(_: argparse.Namespace) -> int:
-    try:
+    with Unheard():
         sid = hook_session()
         if not sid:
             return 0
@@ -701,18 +741,15 @@ def cmd_tool(_: argparse.Namespace) -> int:
             if any(kind(row) == "mayday" for row in rows):
                 notify_once(silence())
             acknowledge(sid, rows)
-    except Exception:  # noqa: BLE001
-        return 0
     return 0
 
 
 def cmd_mailbox(_: argparse.Namespace) -> int:
-    try:
+    out = []
+    with Unheard():
         sid = hook_session()
         rows, left = take(sid, "mail", letters, untrusted.ROWS) if sid else ([], 0)
         out = capped(rows, left, [], relay(sid, untrusted.ROWS - len(rows)) if sid else [], "mail")
-    except Exception:  # noqa: BLE001
-        return 0
     if not out:
         return 0
     print("\n".join(out), file=sys.stderr)
@@ -758,14 +795,14 @@ def heartbeat(pidfile: Path, mine: str) -> str:
 
 
 def cmd_listen(_: argparse.Namespace) -> int:
-    try:
+    with Unheard() as start:
         sid = hook_session()
         if not sid:
             return 0
         pidfile = LISTEN / f"{sid}.pid"
         mine = str(os.getpid())
         write_atomic(pidfile, mine)
-    except Exception:  # noqa: BLE001
+    if start.failed:
         return 0
     listen_note(sid, "start")
     parent = os.getppid()
@@ -877,13 +914,6 @@ def cmd_block(_: argparse.Namespace) -> int:
     return 2
 
 
-def duration(text: str) -> int:
-    match = DURATION.fullmatch(text)
-    if match is None:
-        raise argparse.ArgumentTypeError(f"{text!r} is no duration like 30m, 2h or 1d")
-    return int(match[1]) * UNITS[match[2]]
-
-
 def summary(rows: list[dict]) -> list[str]:
     """Returns:
         One line per class and sender, a principal's after MARK: the count
@@ -945,7 +975,7 @@ def cmd_feedback_send(args: argparse.Namespace) -> int:
         fail("--sid takes a single --to")
     chosen = read_json(FEEDBACK)
     for name in args.to:
-        transmit(feedback_of(chosen, args.sid or name), [name], args.text, args.session, [args.sid] if args.sid else [], False, None)
+        transmit(Message(feedback_of(chosen, args.sid or name), [name], args.text, [args.sid] if args.sid else []), args.session, False, None)
     return 0
 
 
@@ -961,55 +991,10 @@ def main() -> int:
     hooks = dict(zip(HOOKS, (cmd_hook, cmd_tool, cmd_mailbox, cmd_listen, cmd_block), strict=True))
     if len(sys.argv) == 2 and sys.argv[1] in hooks:
         return guarded(argparse.Namespace(command=sys.argv[1], func=hooks[sys.argv[1]]))
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    sub = parser.add_subparsers(dest="command", required=True)
-    p = sub.add_parser("send")
-    p.add_argument("cls", metavar="class", choices=SEND)
-    p.add_argument("text")
-    p.add_argument("--to", action="append")
-    p.add_argument("--wake", action="store_true")
-    p.add_argument("--sid")
-    p.add_argument("--no-silence", action="store_true")
-    p.add_argument("--session")
-    p.add_argument("--principal")
-    p.set_defaults(func=cmd_send)
-    p = sub.add_parser("post")
-    p.add_argument("text")
-    p.add_argument("--to", action="append")
-    p.add_argument("--session")
-    p.add_argument("--principal")
-    p.set_defaults(func=cmd_post)
-    p = sub.add_parser("clear")
-    p.add_argument("--force", action="store_true")
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_clear)
-    p = sub.add_parser("assist")
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_assist)
-    for name, func in hooks.items():
-        sub.add_parser(name).set_defaults(func=func)
-    p = sub.add_parser("show")
-    p.add_argument("--all", action="store_true")
-    p.add_argument("--since", type=duration)
-    p.add_argument("--summary", action="store_true")
-    p.add_argument("--full", action="store_true")
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_show)
-    feedback = sub.add_parser("feedback").add_subparsers(dest="action", required=True)
-    p = feedback.add_parser("set")
-    p.add_argument("channel", choices=FEEDBACKS)
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_feedback_set)
-    p = feedback.add_parser("show")
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_feedback_show)
-    p = feedback.add_parser("send")
-    p.add_argument("text")
-    p.add_argument("--to", action="append", required=True)
-    p.add_argument("--sid")
-    p.add_argument("--session")
-    p.set_defaults(func=cmd_feedback_send)
-    args = parser.parse_args()
+    args = sibling("options").parsed(__doc__.splitlines()[0], hooks, {
+        "send": cmd_send, "post": cmd_post, "clear": cmd_clear, "assist": cmd_assist, "show": cmd_show,
+        "feedback set": cmd_feedback_set, "feedback show": cmd_feedback_show, "feedback send": cmd_feedback_send,
+    })
     if getattr(args, "text", None) == "-":
         args.text = sys.stdin.read().strip()
     return guarded(args)

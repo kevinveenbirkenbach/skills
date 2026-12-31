@@ -159,6 +159,19 @@ class TestHookWhileTheHubIsAway(AwayCase):
         self.assertEqual(sorted(ids), sorted(kept["id"] for kept in self.httpd.hub.asks.listed()))
         self.assertEqual(len(set(ids)), 2)
 
+    def test_other_words_under_a_known_id_are_a_card_of_their_own_and_the_same_words_are_none(self):
+        self.claim("s1", "Skills session")
+        asked = {"question": "Which way?", "options": [{"label": "Left", "description": ""}, {"label": "Right", "description": ""}], "session": "s1", "timeout": 60, "multi": False, "sent": "0" * 32}
+        ask = {"tool": "Bash", "command": "ls /elsewhere", "cwd": str(self.outside), "session": "s1", "agent": "", "timeout": 60, "sent": "1" * 32}
+        others = [{**asked, "question": "Which way now?"}, {**asked, "options": [{"label": "Left", "description": ""}, {"label": "Back", "description": ""}]}, {**asked, "multi": True}]
+        for route, first, changed in (("/api/decisions", asked, others), ("/api/asks", ask, [{**ask, "command": "ls /srv"}, {**ask, "cwd": "/srv"}])):
+            with self.subTest(route=route):
+                ids = [json.loads(self.post_json(route, body, self.local())[2])["id"] for body in (first, *changed)]
+                self.assertEqual(len(set(ids)), len(changed) + 1)
+                self.reopen()
+                again = [json.loads(self.post_json(route, body, self.local())[2])["id"] for body in (first, *changed)]
+                self.assertEqual(again, ids)
+
     def test_a_card_asked_late_ends_with_the_hook_that_waits_for_it(self):
         given = []
 

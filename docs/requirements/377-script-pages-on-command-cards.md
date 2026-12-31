@@ -63,32 +63,42 @@ flowchart TD
 
 - [x] `payloads.named_paths` returns `<path>` for the operand
       `--pin <path>=<sha256>` and keeps the pinned sha256 with it.
-- [ ] A command `bash <rows dir>/x.sh` with `--pin <rows dir>/x.sh=<sha>`
+      (now `shown_files.named_paths` with `scriptpins.pins_of`;
+      `tests/test_pinned_scripts.py`)
+- [x] A command `bash <rows dir>/x.sh` with `--pin <rows dir>/x.sh=<sha>`
       yields one card file with state `ok`, its content and its sha256.
+      (the state is called `read`; `tests/test_pinned_scripts.py`)
 - [ ] A script under the installed operator scripts directory is read the
-      same way.
+      same way. (open: the list an approval signs would change with it;
+      until then its page shows both hashes and no text, and its pin
+      counts)
 - [x] A script under `~/.ssh` or any other `denyRead` root yields state
       `refused` with the reason and no content.
-- [ ] A script outside the three roots yields state `refused`.
+- [x] A script outside the three roots yields state `refused`.
+      (`tests/test_pinned_scripts.py`)
 - [x] A script over 64 KiB yields state `refused` with its size.
 
 ### Pin check
 
-- [ ] A pinned script whose sha256 differs from the pin yields state
+- [x] A pinned script whose sha256 differs from the pin yields state
       `mismatch`, and the card's Accept is refused with "script differs
-      from its pin".
-- [ ] A pinned script that is missing yields state `missing` and blocks
-      Accept the same way.
+      from its pin". (`tests/test_pinned_scripts.py`)
+- [x] A pinned script that is missing yields state `missing` and blocks
+      Accept the same way. (`tests/test_pinned_scripts.py`)
 - [x] Changing the script after the card was drawn changes the card's
       payload hash and re-issues the card with that page partly new.
 
 ### Card
 
-- [ ] The script shows as a page of the card with its own dot, its path
+- [x] The script shows as a page of the card with its own dot, its path
       in the header, its content, its sha256 and the pinned sha256.
-- [ ] Fine, Flag and the went-over mark work on the script page as on a
+      (`tests/e2e/test_match_script_pages_e2e.py`, Chromium)
+- [x] Fine, Flag and the went-over mark work on the script page as on a
       diff file and are stored as in 376.
-- [ ] A mismatch page is drawn red and its dot is red.
+      (`tests/e2e/test_match_script_pages_e2e.py`, Chromium, after a
+      reload)
+- [x] A mismatch page is drawn red and its dot is red.
+      (`tests/e2e/test_match_script_pages_e2e.py`, Chromium)
 
 ### Tests
 

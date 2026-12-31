@@ -12,11 +12,15 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import _probe_files as probe_files
 import hub_e2e_kit as base
 import queue_kit
+import test_harbour_steer_e2e as steer
 import test_home_dashboard_e2e as dash
 from hub_case import HubCase
+from hub_support import REPO_ROOT
 from queue_fake import LEARNED
+from test_hub_queue_controls import QUEUE
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-322-shots")))
 OPEN = """
@@ -139,6 +143,39 @@ class TestQueuePause(HubCase):
         self.assertIn("Paused by Operator since", found["row"]["label"])
         self.assertEqual(found["row"]["resume"], "resume")
         self.assertEqual((found["clock"], found["home"]), (found["row"]["text"], found["row"]["text"]))
+
+
+class TestQueuePauseApplied(HubCase):
+    drive = base.OrchestratorE2ECase.drive
+    authenticator = base.OrchestratorE2ECase.authenticator
+    step = TestQueuePause.step
+    run_queue = steer.TestHarbourQueueTwins.run_queue
+
+    def setUp(self):
+        super().setUp()
+        OUT.mkdir(parents=True, exist_ok=True)
+        self.page_url = f"http://localhost:{self.port}/"
+        self.home = self.outside / "home"
+        config = self.home / ".claude" / "agents-council" / "config.json"
+        config.parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json", config)
+        self.write_council({"queue.json": {"seq": 0, "entries": []}})
+        order = self.httpd.hub.queue_order
+        order.script, order.home = QUEUE, self.home
+
+    def test_a_mode_and_a_switch_changed_in_the_menu_show_on_reload_once_the_runner_applied_them(self):
+        before = self.drive([self.step("fresh", MENU)], None)["results"][0]
+        self.assertEqual((before.get("who"), dict(before.get("switches", []))), (["1"], {"start_now": False, "light": False, "card_rows": False}), before)
+        source = probe_files.source("queue_pause_mode")
+        applied = f"(async () => {{{base.HELPERS}return ({source})({json.dumps({'who': 2, 'turned': 'light'})}, {{queuePage, rest, screenShown, until}});}})()"
+        found = self.drive([self.step("mode", applied)], self.authenticator())["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual(found["signs"], [[{"kind": "queue", "argv": ["config", "set", "pause.who", "2"]}, {"kind": "queue", "argv": ["config", "set", "pause.light", "1"]}]])
+        self.run_queue()
+        self.assertEqual([job["status"] for job in self.httpd.hub.jobs.listed()], ["done"] * 2)
+        self.httpd.hub.queue_order.stale()
+        after = self.drive([self.step("reload", MENU)], None)["results"][0]
+        self.assertEqual((after.get("who"), dict(after.get("switches", []))), (["2"], {"start_now": False, "light": True, "card_rows": False}), after)
 
 
 if __name__ == "__main__":

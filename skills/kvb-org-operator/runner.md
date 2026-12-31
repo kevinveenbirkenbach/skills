@@ -17,7 +17,11 @@ State only what the command really takes: the queue page shows it.
 A command naming a script this sandbox can change (`.sh`, `.py`, `.js`,
 `.mjs` or executable, file or folder writable) needs `--pin <abs
 path>=<sha256>`, its absolute path as the word; `add` refuses it without
-one and prints the pin. The runner runs only those bytes.
+one and prints the pin. The runner runs only those bytes: every pinned file
+the command runs or reads is handed over as a private copy, under another
+path. Only the files of a `git add`, also behind `git -C <dir>`, keep their
+own path, since git stages them by it; a changed one, in the folder or in
+the index, still stops the row.
 
 Eight rows run side by side. One that waits for something outside, such as
 a green run on GitHub, prints `KVB-WAITS <what for>` on every look: while

@@ -195,10 +195,20 @@ flowchart TD
 - [ ] Within one poll after the start, the agent shows on the agent faces
       with the "started from the hub" mark, its radio name is claimed, and
       the task's worker is that name.
-- [ ] The run's output streams into a hub job log while it runs, and the
+- [x] The run's output streams into a hub job log while it runs, and the
       job ends when the task's turn ends.
-- [ ] Stop ends the agent's process tree without a passkey prompt and
+      Evidence: tests/test_hub_agent_start.py,
+      test_the_output_shows_while_the_agent_runs_and_stop_ends_its_whole_process_tree and
+      test_the_runner_starts_one_headless_run_in_the_box_with_the_prompt_on_its_input_and_its_output_in_the_job_log.
+      (`tests/test_hub_agent_start.py`
+      test_the_output_reaches_the_job_log_while_the_run_goes_on_and_the_job_ends_with_the_run,
+      against a stand-in runtime).
+- [x] Stop ends the agent's process tree without a passkey prompt and
       writes an audit row.
+      Evidence: tests/test_hub_agent_start.py,
+      test_the_output_shows_while_the_agent_runs_and_stop_ends_its_whole_process_tree,
+      test_stop_ends_a_queued_start_without_a_passkey_and_writes_one_audit_row and
+      test_stop_of_a_running_start_reaches_the_runner_at_its_next_report.
 
 ### Harbour
 

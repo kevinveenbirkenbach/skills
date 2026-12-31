@@ -1,6 +1,6 @@
 const HarbourOverlay = (() => {
   "use strict";
-  const RANK = ["station", "railway", "pier", "boat", "operator", "person", "worker", "bench", "apprentice", "guest", "crate", "boom"];
+  const RANK = ["station", "railway", "pier", "boat", "operator", "person", "worker", "bench", "apprentice", "guest", "crate", "boom", "review"];
   const MIN_PX = 18;
   const SPOT = "harbour-spot";
   const WORDS = "harbour-tag-text";
@@ -15,7 +15,7 @@ const HarbourOverlay = (() => {
   /**
    * @param {Object[]} entities the scene's entities.
    * @returns {Object[]} them in the order Tab walks them: stations, the crane queue, piers, boats, the operator, people,
-   * workers, benches, apprentices, guests, crates, booms, the rest; within a kind left to right, then top to bottom,
+   * workers, benches, apprentices, guests, crates, booms, review runs, the rest; within a kind left to right, then top to bottom,
    * then by id; an entity whose owner names another entity right after that one.
    */
   function order(entities) {
@@ -70,12 +70,13 @@ const HarbourOverlay = (() => {
   }
 
   function label(node, entity) {
+    const said = [entity.label, entity.note].filter(Boolean).join(" · ");
     mark(node, "data-problem", String(entity.problem));
-    mark(node, "aria-label", entity.label);
-    mark(node, "data-tip", entity.label);
+    mark(node, "aria-label", said);
+    mark(node, "data-tip", said);
     const words = node.firstElementChild.lastElementChild;
-    if (words.textContent !== entity.label) {
-      words.textContent = entity.label;
+    if (words.textContent !== said) {
+      words.textContent = said;
     }
   }
 

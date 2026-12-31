@@ -81,6 +81,16 @@ SLICE = """(async () => {@HELPERS@
   await rest();
   const system = all("#main .galaxy-spot").map((node) => node.dataset.id);
   const named = all("#main .galaxy-spot").map((node) => node.getAttribute("aria-label") || "");
+  const globe = spot(SKILLS).getBoundingClientRect();
+  spot(SKILLS).dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: globe.left + globe.width / 2, clientY: globe.top + globe.height / 2}));
+  await until(() => document.querySelector(".ctx-menu .ctx-item"), 4000);
+  const offered = all(".ctx-menu .ctx-item").map((node) => node.textContent);
+  all(".ctx-menu .ctx-item").find((node) => node.textContent.includes("Build order")).click();
+  const opened = await until(() => document.querySelector("#main .galaxy-order"), 4000);
+  const own = opened && {reach: spot(SKILLS).contains(document.elementFromPoint(globe.left + globe.width / 2, globe.top + globe.height / 2)), head: opened.querySelector(".galaxy-order-head strong").textContent,
+    talks: ["title", "intent"].map((field) => all("button.mic", opened).filter((mic) => mic.getAttribute("aria-controls") === opened.querySelector(`.galaxy-order-${field}`).id).length)};
+  key("Escape", opened);
+  await until(() => !document.querySelector("#main .galaxy-order"), 4000);
   spot(SKILLS).dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
   const z2 = await until(() => screen().dataset.level === "z2" && screen().dataset.planet, 10000);
   await need("the building sites of the surface", () => all('#main .galaxy-spot[data-kind="site"]').length && spot("requirement-library"));
@@ -136,7 +146,7 @@ SLICE = """(async () => {@HELPERS@
   });
   const middle = spot("citadel") ? centre(spot("citadel")) : null;
   const three = performance.getEntriesByType("resource").filter((entry) => entry.name.includes("three.module.js")).length;
-  return {z0, z1, system, named, z2, sites, buildings, fields, before, still, titled, after, told, asked, kept, closed, home, middle, size: [frame.width, frame.height], three};
+  return {z0, z1, system, named, offered, own, z2, sites, buildings, fields, before, still, titled, after, told, asked, kept, closed, home, middle, size: [frame.width, frame.height], three};
 })()"""
 HOME = """(async () => {@HELPERS@
   await screenShown(8000);
@@ -285,6 +295,8 @@ class TestHarbourGalaxySlice(base.OrchestratorE2ECase):
         self.assertEqual(found["z1"], MINE, found)
         self.assertEqual(set(found["system"]), {MINE, SKILLS, COSMOS, MOON, f"{SKILLS}@main", f"{SKILLS}@feature/far", f"{COSMOS}@main", "host:example", f"pr:{SKILLS}#1"}, found)
         self.assertTrue(all(name.split(" ", 1)[0] in ("Sun", "Planet", "Moon", "Station", "Ship") for name in found["named"]), found)
+        self.assertEqual(sum(label.startswith("Build order") for label in found["offered"]), 1, found["offered"])
+        self.assertEqual(found["own"], {"reach": True, "head": f"Build order · {SKILLS.rsplit('/', 1)[-1]}", "talks": [1, 1]}, found)
         self.assertEqual(found["z2"], SKILLS, found)
         self.assertEqual(found["buildings"], BUILDINGS, found)
         self.assertEqual(found["sites"], ["Building site Harbour galaxy · scaffold · 3 of 9", "Building site Strategy view · blueprint"], found)

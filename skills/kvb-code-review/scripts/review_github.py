@@ -75,5 +75,6 @@ def left_aside(found: dict) -> list[str]:
     github = [f"left to GitHub: quality: {found['github']} checks every pull request"] if found["github"] else []
     names = {item["lens"].name for item in found["lenses"]}
     scan = [f"left to GitHub: security: {found['scan']} scans the pushed branch; take its answer with review_answer.py before the merge"] if found["scan"] and "security" not in names else []
+    accepted = [f"accepted: {len(found['accepted'])} finding(s) the operator accepted; review.py findings names them"] if found["accepted"] else []
     skipped = [f"skipped: {item['lens'].name}: {item['skipped']}" for item in found["lenses"] if item["skipped"]]
-    return [*skipped, *github, *scan, *(f"left out: {path}: {reason}" for path, reason in sorted(found["left_out"].items()))]
+    return [*skipped, *github, *scan, *accepted, *(f"left out: {path}: {reason}" for path, reason in sorted(found["left_out"].items()))]

@@ -78,7 +78,7 @@ import os
 import sys
 import time
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, TracebackType
 from typing import NoReturn, Protocol
 
 SKILLS = Path(__file__).resolve().parents[2]
@@ -181,7 +181,7 @@ def hushed() -> str | None:
 def send(cls: str, to: list[str], text: str) -> str | None:
     for part in radio.untrusted.parts(text):
         try:
-            radio.transmit(cls, to, part, STATION, [], True, None)
+            radio.transmit(radio.Message(cls, to, part, []), STATION, True, None)
         except SystemExit:
             return f"the radio refused the {cls}"
     return None
@@ -311,16 +311,31 @@ def halt(state: dict, problem: str) -> int:
     return finish(state, {f"not deleted, {problem}": idents(state["jobs"])}, "stopped")
 
 
+class Lost(contextlib.AbstractContextManager):
+    """Returns:
+        A block whose Exception ends the block alone and is kept in errors.
+    """
+
+    def __init__(self) -> None:
+        self.errors: list[str] = []
+
+    def __exit__(self, kind: type[BaseException] | None, error: BaseException | None, trace: TracebackType | None) -> bool:
+        if isinstance(error, Exception):
+            self.errors.append(repr(error))
+        return isinstance(error, Exception)
+
+
 def abort(state: dict, error: BaseException) -> int:
     why = f"queue cleanup {state['round']}: the round failed ({type(error).__name__}); nothing more is deleted"
     state.update(phase="stopped", result=why, end=time.time())
-    with contextlib.suppress(Exception):
+    lost = Lost()
+    with lost:
         publish(state)
-    with contextlib.suppress(Exception):
+    with lost:
         send("post", [state["chair"]], why)
-    with contextlib.suppress(Exception):
+    with lost:
         register(state, "stopped")
-    print(f"queue-cleanup: {why}: {error!r}", file=sys.stderr)
+    print(f"queue-cleanup: {why}: {error!r}" + "".join(f"; not told everywhere: {one}" for one in lost.errors), file=sys.stderr)
     return FAILED
 
 

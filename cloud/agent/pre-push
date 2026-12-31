@@ -1,0 +1,16 @@
+#!/usr/bin/env python3
+"""Keep a push back once somebody took the draft over, or a stop stands (requirement 458).
+
+Exit codes:
+    0 the push goes on, 1 it does not; stderr says why.
+"""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import holder
+import words
+
+sys.exit(holder.asked(lambda: words.main(["read"])))

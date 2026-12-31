@@ -69,7 +69,10 @@ def probe(template: str, ids: dict[str, str]) -> str:
 class TestAccountsCalendar(HubCase):
     drive = base.OrchestratorE2ECase.drive
     sample = w4.TestWorkbenchResources.sample
-    setUp = inline.TestAccountsInline.setUp
+
+    def setUp(self):
+        inline.TestAccountsInline.setUp(self)
+        acc.read_by_the_host(self.kept / "resources", {acc.EMAIL: (4, 4.2)}, self.httpd.hub.accounts.ledger.listed()[0]["reset"])
 
     def steps(self, browser: str) -> list[dict]:
         width, height = base.WIDTHS[0]

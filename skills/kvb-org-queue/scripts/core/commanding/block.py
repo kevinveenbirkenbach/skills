@@ -348,6 +348,24 @@ def cli() -> argparse.ArgumentParser:
     override = sub.add_parser("override")
     override.add_argument("ids", nargs="+")
     override.add_argument("--mode", default=priorities.FLEXIBLE)
+    priority_parsers(sub)
+    sub.add_parser("jump").add_argument("ids", nargs="+")
+    barrier = sub.add_parser("barrier")
+    barrier.add_argument("ids", nargs="+")
+    barrier.add_argument("--lift", action="store_true")
+    value_parsers(sub)
+    sub.add_parser("learned").add_argument("--json", action="store_true", required=True)
+    setter = sub.add_parser("config").add_subparsers(dest="action", required=True).add_parser("set")
+    setter.add_argument("key")
+    setter.add_argument("value")
+    setter.add_argument("more", nargs="*")
+    sub.add_parser("ended").add_argument("--session")
+    for name in ("history", "resume", "block", "gate", "session-start"):
+        sub.add_parser(name)
+    return parser
+
+
+def priority_parsers(sub: argparse._SubParsersAction) -> None:
     ruling = sub.add_parser("priority").add_subparsers(dest="action", required=True)
     for action in ("set", "rm"):
         rule = ruling.add_parser(action)
@@ -369,10 +387,9 @@ def cli() -> argparse.ArgumentParser:
     shaping.add_parser("rm").add_argument("name")
     shaping.add_parser("reset")
     shaping.add_parser("list").add_argument("--json", action="store_true")
-    sub.add_parser("jump").add_argument("ids", nargs="+")
-    barrier = sub.add_parser("barrier")
-    barrier.add_argument("ids", nargs="+")
-    barrier.add_argument("--lift", action="store_true")
+
+
+def value_parsers(sub: argparse._SubParsersAction) -> None:
     values = sub.add_parser("overrides").add_subparsers(dest="action", required=True)
     pinning = values.add_parser("set")
     pinning.add_argument("scope")
@@ -388,14 +405,6 @@ def cli() -> argparse.ArgumentParser:
     resetting = values.add_parser("reset")
     resetting.add_argument("ids", nargs="*")
     resetting.add_argument("--all", action="store_true")
-    sub.add_parser("learned").add_argument("--json", action="store_true", required=True)
-    setter = sub.add_parser("config").add_subparsers(dest="action", required=True).add_parser("set")
-    setter.add_argument("key")
-    setter.add_argument("value")
-    setter.add_argument("more", nargs="*")
-    for name in ("history", "resume", "block", "gate"):
-        sub.add_parser(name)
-    return parser
 
 
 def parking_parsers(sub: argparse._SubParsersAction) -> None:

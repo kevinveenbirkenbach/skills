@@ -12,13 +12,14 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 import door
+import holder
 import lane
 import leak
 import memory
 import parcel
 import talk
 
-DONE, SILENT, REFUSED, STOPPED = 0, 1, 2, 3
+DONE, SILENT, REFUSED = holder.DONE, holder.SILENT, 2
 TOPIC = re.compile(r"[a-z0-9][a-z0-9-]{0,60}")
 BRANCH = re.compile(r"(?!chore/(?:lifecycle-wave-|i18n-autotranslate))(?:feature|fix|chore|documentation|agent)(?:/[a-z0-9]+(?:[._-][a-z0-9]+)*(?<!\.lock))+")
 DUTY = ("kvb-code-review", "kvb-check-security", "kvb-code-clean", "kvb-check-legal", "kvb-create-requirement")
@@ -32,10 +33,8 @@ HOOK_PAUSE = 60
 HOOK_SECONDS = 10
 TEXT = 500
 PUBLIC = 60_000
-WHILE_STOPPED = ("read", "status", "wait")
 MUST_ARRIVE = ("handover", "finish")
 NOT_OPEN = "nothing is open here: start with cloud-agent open"
-REST = "stopped: put your work down, push nothing, and use `cloud-agent wait --minutes 9` until a go comes"
 
 
 def line(text: str, limit: int) -> str:
@@ -63,7 +62,7 @@ def branch_of(branch: str, base: str) -> str:
             door.git("switch", "--create", branch, start)
     if door.git("rev-list", "--count", f"{start}..HEAD") == "0":
         door.git("commit", "--allow-empty", "--message", f"chore: open {branch}")
-    door.git("push", "origin", f"HEAD:refs/heads/{branch}")
+    door.push(branch)
     return branch
 
 
@@ -89,16 +88,17 @@ def owned(agent: lane.Lane, pull: dict) -> bool:
     return pull["user"]["login"].lower() == agent.settings["cloud_login"].lower()
 
 
-def stays(agent: lane.Lane, repo: str, pull: dict | None) -> bool:
+def stays(agent: lane.Lane, branch: str, repo: str, pull: dict | None) -> bool:
     """Returns:
         Whether a stop keeps this agent from leaving for another pull
-        request, also for a new one on the same topic. It looks there once
+        request, also for a new one on the same topic, or a take-over from
+        opening a new one on the same branch. It looks there once
         more and leaves only when what waits for its status was written.
     """
     if not agent.ready() or (pull and (agent.notes["repo"], agent.notes["number"]) == (repo, pull["number"])):
         return False
     agent.heard()
-    stopped = agent.notes["stopped"]
+    stopped = agent.notes["stopped"] or (holder.taken(agent.notes) is not None and branch == agent.notes["branch"])
     if agent.notes["waits"]:
         (partial(told, agent) if stopped else agent.write)(lane.AT_ONCE)
     return stopped
@@ -116,22 +116,24 @@ def spelled(args: argparse.Namespace) -> None:
 
 def opened(agent: lane.Lane, args: argparse.Namespace) -> int:
     """Returns:
-        DONE, or STOPPED when a stop stands there already or on the pull
-        request this agent comes from: then nothing was pushed. A pull
-        request of somebody else is left alone; only a draft this very call
-        made under the wrong user is closed.
+        DONE, or the code of holder.ended() when a stop or a take-over
+        stands there already or on the pull request this agent comes from:
+        then nothing was pushed. A pull request of somebody else is left
+        alone; only a draft this very call made under the wrong user is
+        closed.
     """
     spelled(args)
     repo = args.into or door.repository()
     pull = standing(repo, args.branch)
-    if stays(agent, repo, pull):
-        return ended(agent)
+    if stays(agent, args.branch, repo, pull):
+        return holder.ended(agent.notes)
     leak.checked(args.title)
     if pull is not None:
         if not owned(agent, pull):
             raise door.Refused(f"{pull['html_url']} on {args.branch} belongs to {pull['user']['login']}, not to {agent.settings['cloud_login']}: take another branch")
         begun(agent, args, repo, pull)
-    if pull is None or not agent.notes["stopped"]:
+    holder.hung()
+    if pull is None or holder.code(agent.notes) == DONE:
         branch_of(args.branch, args.base)
     if pull is None:
         pull = drafted(repo, args)
@@ -140,7 +142,7 @@ def opened(agent: lane.Lane, args: argparse.Namespace) -> int:
         turned_away(agent, repo, pull)
     agent.write(lane.AT_ONCE)
     print(f"open: {pull['html_url']}")
-    return ended(agent)
+    return holder.ended(agent.notes)
 
 
 def turned_away(agent: lane.Lane, repo: str, pull: dict) -> None:
@@ -154,13 +156,6 @@ def turned_away(agent: lane.Lane, repo: str, pull: dict) -> None:
     agent.write(lane.AT_ONCE)
     door.api("PATCH", f"repos/{repo}/pulls/{pull['number']}", {"state": "closed"}, "")
     raise door.Refused(f"you write as {pull['user']['login']}, not as {agent.settings['cloud_login']}: account {agent.settings['account']} is connected to the wrong GitHub user; the draft is closed, stop here")
-
-
-def ended(agent: lane.Lane) -> int:
-    if not agent.notes["stopped"]:
-        return DONE
-    print(REST, file=sys.stderr)
-    return STOPPED
 
 
 def step(agent: lane.Lane, args: argparse.Namespace) -> str:
@@ -203,10 +198,12 @@ def skill(agent: lane.Lane, args: argparse.Namespace) -> str:
 
 def handover(agent: lane.Lane, args: argparse.Namespace) -> str:
     topic, commit = agent.status["topic"], door.git("rev-parse", "HEAD")
+    away = holder.taken(agent.notes) is not None
     if urlsplit(agent.settings["upload"]).scheme != "https":
-        raise door.Refused(f"this environment has no {memory.UPLOAD} with an https address, so nothing can be handed over; push your branch and name in your last answer what is missing")
+        raise door.Refused(f"this environment has no {memory.UPLOAD} with an https address, so nothing can be handed over; {f'push nothing, your last commit is {commit}' if away else 'push your branch'} and name in your last answer what is missing")
     parcel.contents(args.folder)
-    door.git("push", "origin", f"HEAD:refs/heads/{agent.notes['branch']}")
+    if not away:
+        door.push(agent.notes["branch"])
     package = parcel.packed(args.folder, topic, time.time())
     door.upload(package, agent.settings["upload"])
     agent.closed(agent.notes["handovers"])
@@ -316,11 +313,11 @@ def spoken(args: argparse.Namespace) -> int:
         if not agent.ready():
             raise door.Refused(NOT_OPEN)
         news = notes["news"] = agent.heard()
-        if notes["stopped"] and args.word not in WHILE_STOPPED:
+        if holder.shut(notes, args.word):
             told(agent, lane.AT_ONCE if news else lane.BEAT)
         else:
             acted(agent, args, news)
-        return ended(agent)
+        return holder.ended(notes)
 
 
 def acted(agent: lane.Lane, args: argparse.Namespace, news: bool) -> None:
@@ -331,6 +328,8 @@ def acted(agent: lane.Lane, args: argparse.Namespace, news: bool) -> None:
     for name, value in vars(args).items():
         if name != "word" and isinstance(value, str):
             leak.checked(value)
+    if args.word not in holder.WHILE_STOPPED and agent.status["state"] == "waiting" and holder.code(agent.notes) == DONE:
+        agent.status["state"] = "working"
     when = WORDS[args.word](agent, args)
     (agent.write if args.word in MUST_ARRIVE else partial(told, agent))(lane.AT_ONCE if news else when)
 
@@ -348,40 +347,43 @@ def told(agent: lane.Lane, when: str) -> None:
 
 def wait(args: argparse.Namespace) -> int:
     """Returns:
-        DONE at a message or after the minutes, STOPPED while a stop stands.
+        DONE at a message or after the minutes, STOPPED while a stop stands;
+        holder.TAKEN at once, for nobody lets that agent go on.
         It looks every LOOK_PAUSE seconds and holds the notes only while it
         looks, so other calls of the same session go on meanwhile.
     """
     settings, until = memory.settings(), time.monotonic() + 60 * args.minutes
-    when, news, code = lane.AT_ONCE, False, STOPPED if memory.read(memory.FOLDER / "notes.json").get("stopped") else DONE
+    news, code = False, holder.code(memory.read(memory.FOLDER / "notes.json"))
     while True:
         over = time.monotonic() >= until
         try:
-            news, code = turned(settings, over, lane.SOON if over else when)
+            news, code = turned(settings)
         except door.Silent as error:
             print(f"no answer, looking again: {error}", file=sys.stderr)
         if over and not news:
             print(f"no message within {args.minutes} minutes")
-        if over or news:
+        if over or news or code == holder.TAKEN:
             return code
-        when = lane.BEAT
         time.sleep(LOOK_PAUSE)
 
 
-def turned(settings: dict, over: bool, when: str) -> tuple[bool, int]:
+def turned(settings: dict) -> tuple[bool, int]:
     """Returns:
         Whether this look of a waiting agent found a message, and the exit
-        code of an agent that ends now.
+        code of an agent that ends now. Its status stays at waiting until a
+        message or its next word, so one wait after the other changes nothing
+        and writes no more than a sign of life.
     """
     with memory.opened(True) as notes:
         agent = lane.Lane(settings, notes)
         if not agent.ready():
             raise door.Refused(NOT_OPEN)
-        news = agent.heard()
-        if not notes["stopped"]:
-            agent.status["state"] = "working" if news or over else "waiting"
-        told(agent, lane.AT_ONCE if news else when)
-        return news, STOPPED if notes["stopped"] else DONE
+        before, news = agent.status["state"], agent.heard()
+        code = holder.code(notes)
+        if code == DONE:
+            agent.status["state"] = "working" if news else "waiting"
+        told(agent, lane.AT_ONCE if news or agent.status["state"] != before else lane.BEAT)
+        return news, holder.ended(notes) if code == holder.TAKEN else code
 
 
 def hook(given: dict) -> int:

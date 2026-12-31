@@ -10,7 +10,8 @@ import unittest
 from pathlib import Path
 
 from hub_support import REPO_ROOT, runner
-from test_orchestrator_migration import HOST_SCRIPTS, SCRIPT, STUB
+from stubs import stub
+from test_orchestrator_migration import HOST_SCRIPTS, SCRIPT
 
 drain = runner.drain
 NAME = "kvb-orchestrator"
@@ -27,9 +28,7 @@ class TestInstallDrain(unittest.TestCase):
         self.root = Path(tmp.name)
         self.home = self.root / "home"
         stubs = self.root / "bin"
-        stubs.mkdir()
-        (stubs / "stub").write_text(STUB, encoding="utf-8")
-        (stubs / "stub").chmod(0o755)
+        stub("hub/install/tools.py", stubs / "stub")
         for tool in ("docker", "claude", "systemctl", "systemd-run"):
             (stubs / tool).symlink_to("stub")
         self.calls = self.root / "stub.json"

@@ -43,6 +43,17 @@ class TestIslandPace(unittest.TestCase):
         self.assertAlmostEqual(self.frames["again"], 30, delta=1)
         self.assertEqual(self.frames["listening"], 0)
 
+    def test_frames_over_their_budget_lower_the_detail_down_to_a_still_island_that_costs_no_frame(self):
+        self.assertEqual(self.frames["full"], {"still": False, "effects": True, "ratio": 1, "detail": "2"})
+        self.assertEqual(self.frames["lower"], {"still": False, "effects": False, "ratio": 0.5, "detail": "1"})
+        self.assertEqual(self.frames["lowest"], {"still": True, "effects": False, "ratio": 0.5, "detail": "0"})
+        self.assertEqual((self.frames["rest"], self.frames["drawnWhileSlow"]), (0, {"frames": 1, "detail": "0"}))
+
+    def test_the_detail_comes_back_step_by_step_once_the_frames_are_quick_again(self):
+        self.assertEqual(self.frames["rises"], {"still": False, "effects": False, "ratio": 0.5, "detail": "1"})
+        self.assertEqual(self.frames["risen"], {"still": False, "effects": True, "ratio": 1, "detail": "2"})
+        self.assertAlmostEqual(self.frames["after"], 30, delta=1)
+
 
 if __name__ == "__main__":
     unittest.main()

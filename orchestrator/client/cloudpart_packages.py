@@ -25,6 +25,7 @@ STAMP = "%Y-%m-%dT%H:%M:%SZ"
 COMMIT = re.compile(r"[0-9a-f]{40}")
 ABSENT = ("HTTP 404", "HTTP 422")
 PATIENCE = 1800
+SHORT = 10
 SECONDS = 120
 
 
@@ -103,6 +104,27 @@ def on_github(repo: str, commit: str) -> bool:
     return code == 0
 
 
+def unlike(lane: dict) -> str:
+    """Args:
+        lane: an agent whose status names a package.
+
+    Returns:
+        Why nobody may join the package: the last commit it names is not the
+        one the draft shows; "" when it is.
+
+    Raises:
+        cloudunpack.Silent: GitHub gave no answer, or the list is from before
+            it named the last commit of a draft.
+    """
+    commit, head = lane["status"]["handover"]["commit"], lane.get("head")
+    if not head:
+        raise cloudunpack.Silent("the list does not say which commit the draft shows")
+    there = on_github(lane["repository"], commit)
+    if commit != head:
+        return f"its last commit {commit[:SHORT]} is not the one the draft shows, {head[:SHORT]}"
+    return "" if there else "the commit it names is not on GitHub"
+
+
 def looked(turn: Turn, lane: dict, places: tuple[str, str]) -> dict:
     """Args:
         lane: an agent whose status names a package.
@@ -110,7 +132,9 @@ def looked(turn: Turn, lane: dict, places: tuple[str, str]) -> dict:
 
     Returns:
         Its row() after this look. The commit comes first: a push may still
-        bring it, so its absence is not settled and costs no load.
+        bring it, so its absence is not settled and costs no load. Of a draft
+        somebody took over no push comes any more: that package is refused
+        too, but it is unpacked, for it holds what the agent never pushed.
 
     Raises:
         cloudunpack.Silent: the folder or GitHub gave no answer.
@@ -124,8 +148,9 @@ def looked(turn: Turn, lane: dict, places: tuple[str, str]) -> dict:
         cloudunpack.named(lane["topic"], handover)
         if not COMMIT.fullmatch(handover["commit"]):
             raise cloudunpack.Refused("its status names no commit")
-        if not on_github(lane["repository"], handover["commit"]):
-            return row("refused", "the commit it names is not on GitHub", handover, False)
+        odd = unlike(lane)
+        if odd and not lane.get("taken"):
+            return row("refused", odd, handover, False)
         cloudunpack.keep(*places, handover, week_of(turn, at))
     except cloudunpack.Missing:
         if turn.now - at.timestamp() < PATIENCE:
@@ -135,7 +160,7 @@ def looked(turn: Turn, lane: dict, places: tuple[str, str]) -> dict:
         return row("refused", str(error), handover, True)
     except (KeyError, TypeError):
         return row("refused", "its status names it in another form", handover, True)
-    return row("checked", "", handover, True)
+    return row("refused", f"{odd}; it lies unpacked for whoever took the draft over", handover, True) if odd else row("checked", "", handover, True)
 
 
 def unsettled(packages: dict[str, dict]) -> list[str]:

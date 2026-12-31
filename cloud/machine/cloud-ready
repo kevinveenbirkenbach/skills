@@ -1,0 +1,92 @@
+#!/usr/bin/env python3
+"""Say what this cloud machine has, and load what a repository needs.
+
+Args:
+    show: print the marker ~/.cloud-ready.json.
+    load [GROUP]: load what the setup loads, or one group of tools.json.
+        quality keeps its version.
+    quality [VERSION]: change quality to VERSION, without it to the one the
+        repository around the current folder pins, or to the newest one of
+        tools.json when that repository does not name quality.
+    install [--read]: print the recipe of the install target of that
+        repository; with --read also run it. A repository may be foreign and
+        make can run more than the lines printed, so read its files first.
+
+Exit codes:
+    0 done, 1 something could not be loaded or there is no marker, 2 refused
+    with the reason, as install without --read; with it, the code of make.
+"""
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import loading
+import marker
+import repository
+
+
+def show() -> int:
+    try:
+        print(json.dumps(marker.read(), indent=2))
+    except (OSError, ValueError) as error:
+        print(f"cloud-ready: no marker can be read, so count no program as there: {error}; run: cloud-ready load", file=sys.stderr)
+        return 1
+    return 0
+
+
+def loaded(groups: list[str], version: str) -> int:
+    started = time.monotonic()
+    earlier = marker.earlier()
+    with marker.doubted(earlier):
+        failed, steps = loading.load(groups, version)
+    facts = marker.inspected(failed, "" if earlier["reason"] == marker.UNLOADED else earlier["reason"])
+    marker.write({**earlier, **facts, "seconds": round(time.monotonic() - started, 1), "steps": steps})
+    for group, reason in failed.items():
+        print(f"cloud-ready: not loaded: {group}, {reason}; run again: cloud-ready load {group}", file=sys.stderr)
+    print("cloud-ready: " + ", ".join(f"{name} {found}" for name, found in facts["installed"].items()))
+    return 1 if failed else 0
+
+
+def wanted(version: str | None) -> str:
+    """Args:
+        version: the one the call names.
+
+    Returns:
+        It, else the one the repository pins, else the newest.
+    """
+    if version:
+        return version
+    repo, newest = repository.root(Path.cwd()), loading.listed()["quality"]["newest"]
+    pin = repository.pinned(repo)
+    print(f"cloud-ready: {repo} pins quality {pin}" if pin else f"cloud-ready: {repo} names no quality below .github or in a compose file, so the newest: {newest}")
+    return pin or newest
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    words = parser.add_subparsers(dest="word", required=True)
+    words.add_parser("show")
+    words.add_parser("load").add_argument("group", nargs="?", choices=loading.loadable())
+    words.add_parser("quality").add_argument("version", nargs="?")
+    words.add_parser("install").add_argument("--read", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.word == "show":
+            return show()
+        if args.word == "load":
+            return loaded([args.group] if args.group else loading.loadable(), loading.linked_release())
+        if args.word == "install":
+            return repository.install(repository.root(Path.cwd()), args.read)
+        return loaded(["quality"], wanted(args.version))
+    except loading.Refused as refused:
+        print(f"cloud-ready: {refused}\nrun cloud-ready --help for all calls", file=sys.stderr)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

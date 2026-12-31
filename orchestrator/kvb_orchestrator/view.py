@@ -5,11 +5,10 @@ import sys
 import time
 from collections.abc import Callable
 
-from . import lastrun
+from . import lastrun, reviewruns
 from .agentlife import Signs, lived, newest
 from .agentmode import mode_view
 from .asking import ask_row, decision_row
-from .assisting import shown_output
 from .choosing import decision_status
 from .council import (
     MAYDAY_ACTIVE,
@@ -24,8 +23,7 @@ from .council import (
 )
 from .crons import queue_entries
 from .denying import recent_reasons
-from .engines import pitch_of, sound_of
-from .errors import ToolError
+from .errors import Lacking, ToolError
 from .events import KINDS, VIEWS
 from .fields import decode, instant, single
 from .frozen import derived
@@ -36,15 +34,13 @@ from .harbour_mail import mail_rows
 from .hookhealth import hooks_down
 from .jobs import open_of, queue_waits
 from .listenbeat import deaf_agents
-from .messaging import message_row
 from .needsyou import needs_rows
 from .orbits import TRACK_STEPS, Sampling, track
-from .phrasing import phrase_parts
 from .presence import Reading, beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .queuewaits import with_waits
-from .receipts import inline, read_of
-from .records import epoch, iso_epoch, write_atomic
+from .receipts import inline
+from .records import epoch, filled, iso_epoch, write_atomic
 from .register import (
     REGISTER,
     current_order,
@@ -55,6 +51,7 @@ from .register import (
     renamed,
 )
 from .reviewing import WITHDRAWN_SHOWN, review_row, withdrawn, withdrawn_rows
+from .rowends import weekly
 from .rules import renewal
 from .running import runner_down, running_jobs
 from .settings import (
@@ -68,11 +65,11 @@ from .settings import (
 from .sharedrows import message_window, read_rows, timed
 from .signed import limits, signing, verifier
 from .skill_scripts import RASCI
+from .stateparts import heard, jobs_shown, made_by, messages_shown, people_of
 from .tasks import queue_chain, queue_line, task_edges, task_rows
 from .wakegap import unreachable
 
 RADIO_WINDOW = 86400
-JOBS_SHOWN = 20
 ACTIVE = 900
 INDEX_CSP = (
     "default-src 'none'; script-src 'nonce-{0}'; style-src 'nonce-{0}'; connect-src 'self'; media-src {1}; img-src blob:; frame-src 'self'; "
@@ -127,7 +124,7 @@ class View:
 
         Returns:
             queue_waits() of the live queue entries in queue.py's order, read
-            through queue_order (cached, ORDER_SECONDS), which the row view
+            through queue_order (kept, ORDER_SECONDS), which the row view
             shows as the queue position of a running hub row (requirement
             279); none while no hub job runs, so no queue is read then.
         """
@@ -177,10 +174,9 @@ class View:
         """Returns:
             inline() of the rows, None when it fails.
         """
-        try:
+        with Lacking("the radio shows no readers", "the receipts and the news in the council root"):
             return inline(self.scripts.skills, self.council, self.receipt_names, self.receipt_reads, self.agent_sessions, news, window, now)
-        except Exception:  # noqa: BLE001
-            return None
+        return None
 
     def inlined_twice(self, news: list[dict], window: tuple[float, float], now: float) -> tuple[dict[float, dict], dict[float, dict]]:
         """Returns:
@@ -227,23 +223,14 @@ class View:
         names = sessions(claims)
         directory = self.directory(claims, news, now)
         tasks = renamed(register, directory, now)
-        radio = []
         inlined, daily = self.inlined_twice(news, (begin, end), now)
-        for row in message_window(news, begin, end):
-            source = directory.key(row["from"], row["ts"])
-            targets = [directory.key(name, row["ts"]) for name in row["to"]]
-            called = [directory.at(key, row["ts"]) or name for key, name in zip(targets, row["to"], strict=True)]
-            speaker = directory.at(source, row["ts"]) or row["from"]
-            word, rest = phrase_parts(row["class"], speaker, called, row["text"])
-            spoken = {"word": word, "rest": rest, "voice": self.speech.voice_of(source), "pitch": pitch_of(source), **sound_of(source), "speaker": speaker, "called": called}
-            read = read_of(inlined, row["ts"])
-            radio.append({**row, **directory.reached(row), "source": source, "targets": targets, "now": directory.now(source), **spoken, **read})
+        radio = [heard(row, directory, inlined, self.speech.voice_of) for row in message_window(news, begin, end)]
         grant_rows = [{**grant, "target": directory.key(grant["to"], grant["ts"])} for grant in grants(history, (begin, end), claims, tasks)]
         self.watch.see(register, now)
         drawn = graph(Scene(radio=radio, grant_rows=grant_rows, tasks=tasks, claims=claims, span=(begin, end), directory=directory))
         first = self.first(news, history, claims, now)
         drawn["track"] = track(Sampling(nodes=drawn["nodes"], radio=radio, tasks=tasks, claims=claims, span=(min(max(begin, first), end), end), directory=directory, steps=steps))
-        people = {node["id"]: {"name": node["label"], "now": directory.now(node["id"]) or node["label"], "names": node["names"]} for node in drawn["nodes"] if node["kind"] != "subagent"}
+        people = people_of(drawn["nodes"], directory)
         settings = self.settings.get()
         self.ask_lanes()
         queue = queue_entries(self.council, self.history.rows)
@@ -278,7 +265,7 @@ class View:
             "pending": self.batches.listed(),
             "rules": self.rule_rows(now),
             "approvers": self.keys(),
-            "jobs": [{**{key: value for key, value in job.items() if key != "proof"}, "output": shown_output(job["output"])} for job in jobs[-JOBS_SHOWN:]],
+            "jobs": jobs_shown(jobs),
             "views": VIEWS,
             "kinds": dict(KINDS),
             "llm": self.model.enabled(),
@@ -287,17 +274,18 @@ class View:
             "until": end,
             "first": first,
             "alarm_since": end - MAYDAY_ACTIVE,
-            "reviews": [row for row in map(review_row, self.reviews.pending()) if row["created_ts"] <= end],
+            "reviews": made_by(end, map(review_row, self.reviews.pending())),
             "withdrawn": withdrawn_rows([*derived(self.reviews.rows(), withdrawn), *self.taken_back()], end - WITHDRAWN_SHOWN, end),
-            "asks": [ask_row(ask, names) for ask in self.asks.waiting(now) if ask["expires"] > now and ask["created_ts"] <= end],
-            "decisions": [decision_row(decision) for decision in self.decisions.waiting(now) if decision_status(decision, now) == "pending" and decision["created_ts"] <= end],
-            "messages": [{**message_row(message), "to_now": directory.addressed(message), **read_of(inlined, epoch(message.get("relay_ts")))} for message in stored if begin <= message["created_ts"] <= end],
+            "asks": [ask_row(ask, names) for ask in made_by(end, self.asks.waiting(now)) if ask["expires"] > now],
+            "decisions": [decision_row(decision) for decision in made_by(end, self.decisions.waiting(now)) if decision_status(decision, now) == "pending"],
+            "messages": messages_shown(stored, (begin, end), directory, inlined),
             "reasons": derived(stored, recent_reasons),
             "operator": operator_rows(tasks),
             "tasks": rows,
             "task_edges": task_edges(rows, chain),
             "queue_line": queue_line(chain, queue),
             "queue_jobs": with_waits(queue_jobs, self.council, self.kept / GITHUB),
+            **self.queue_order.kept.shown(queue_jobs),
             "flow_today": self.flow_today(now),
             "agent_order": ordered,
             "radio": radio,
@@ -322,6 +310,7 @@ class View:
             "signing": self.signing_view(),
             "silence": silence_of(self.council, now),
             "graph": drawn,
+            **filled({"row_failures": weekly(self.scripts.skills, tasks), "review_runs": reviewruns.listed(self, queue, now)}),
         }
 
     def rule_rows(self, now: float) -> list[dict]:

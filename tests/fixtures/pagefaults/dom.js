@@ -157,6 +157,11 @@ class Element extends Node {
     this.replaceChildren(text);
   }
 
+  get outerHTML() {
+    const name = this.tagName.toLowerCase();
+    return `<${name}${[...this.attrs].map(([key, value]) => ` ${key}="${value}"`).join("")}>${this.childNodes.map((node) => (node instanceof Element ? node.outerHTML : node.textContent)).join("")}</${name}>`;
+  }
+
   put(at, nodes) {
     for (const node of nodes.map((one) => (one instanceof Node ? one : new Text(one)))) {
       node.remove();
@@ -176,6 +181,16 @@ class Element extends Node {
 
   before(...nodes) {
     this.parentNode.put(this.parentNode.childNodes.indexOf(this), nodes);
+  }
+
+  insertBefore(node, next) {
+    node.remove();
+    this.put(next ? this.childNodes.indexOf(next) : -1, [node]);
+    return node;
+  }
+
+  after(...nodes) {
+    this.parentNode.put(this.parentNode.childNodes.indexOf(this) + 1, nodes);
   }
 
   replaceChildren(...nodes) {

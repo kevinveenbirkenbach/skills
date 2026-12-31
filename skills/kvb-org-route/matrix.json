@@ -11,50 +11,55 @@
     "confirmed": {},
     "secrets": ["inventories/**", "**/vault*.yml", "**/vault*.yaml", "**/*.vault", "**/.env*", "**/*.pem", "**/*.key", "**/.git-credentials", "**/.netrc", "**/.docker/config.json", "**/.aws/**","**/credentials.json", "~/.ssh/**", "**/*.kdbx", "**/*.kdb"]
   },
+  "jobs": {
+    "queue": {"offers": ["secrets", "host-state"]},
+    "vm": {"offers": ["privileged-docker"], "smoke": {"privileged-docker": "unproven"}},
+    "ci": {"offers": ["privileged-docker"]}
+  },
   "classes": {
     "lookup": {
       "task": "Read-only: find files, symbols or call sites, grep, list, read and quote, pull a log line or field, summarise a text without judging it",
-      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local"
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": []
     },
     "mechanical-edit": {
       "task": "An edit the brief fully specifies (exact old and new text, a rename, deleting listed lines) in one or two files",
-      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local"
+      "tier": "fast", "effort": "low", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": []
     },
     "review-lens": {
       "task": "A skeptic or review lens with a fixed brief: the exact diff or files, the claims to refute, a capped answer format; no edits",
-      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": false, "agent": "cloud"
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": false, "agent": "cloud", "job": "auto", "needs": []
     },
     "spec-fix": {
       "task": "Make a named failing test, lint or schema check green in the files the brief names; the check decides",
-      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": true, "agent": "cloud"
+      "tier": "balanced", "effort": "medium", "pin": null, "planned": false, "checked": true, "agent": "cloud", "job": "auto", "needs": []
     },
     "verify": {
       "task": "Verify a requirement or a claimed fix against code and evidence, without editing",
-      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud"
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud", "job": "auto", "needs": []
     },
     "judgement": {
       "task": "Everything else: root cause, a skeptic or review without a fixed brief, security or legal checks, design, new or multi-file code, writing tests, performance work",
-      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud"
+      "tier": "deep", "effort": "high", "pin": null, "planned": false, "checked": false, "agent": "cloud", "job": "auto", "needs": []
     },
     "review-reader": {
       "task": "The one reader of a SMALL review of kvb-code-review: standards and legal",
-      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "reviewer"
+      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": [], "part": "reviewer"
     },
     "review-standards": {
       "task": "The standards reader of a MEDIUM or FULL review of kvb-code-review",
-      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "standards"
+      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": [], "part": "standards"
     },
     "review-legal": {
       "task": "The legal reader of a MEDIUM or FULL review of kvb-code-review",
-      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "legal"
+      "tier": "fast", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": [], "part": "legal"
     },
     "review-skeptic": {
       "task": "The skeptic of a finding of kvb-code-review",
-      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "skeptic"
+      "tier": "balanced", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": [], "part": "skeptic"
     },
     "review-blocker": {
       "task": "The second skeptic of a critical or high finding of kvb-code-review",
-      "tier": "deep", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "part": "blocker"
+      "tier": "deep", "effort": "occasion", "pin": null, "planned": false, "checked": false, "agent": "local", "job": "auto", "needs": [], "part": "blocker"
     }
   },
   "adapters": {

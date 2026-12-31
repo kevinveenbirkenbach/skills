@@ -104,6 +104,7 @@ from .requesting import Requesting
 from .resources import RESOURCES, SAMPLES
 from .revealing import Revealing
 from .reviewing import Reviewing
+from .rowplaces import RowPlaces
 from .rules import Offers, Rules
 from .running import RUNNER_JOBS, RunnerSeen
 from .schedules import Schedules
@@ -172,7 +173,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int

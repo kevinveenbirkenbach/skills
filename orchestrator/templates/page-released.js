@@ -1,7 +1,8 @@
   /**
    * @returns {Array<Object>} the released rows with their ReleaseStates.rowState() (204) read from the inbox now, their
    * stamp (230) and settled, the time a done row was first seen done; a done row leaves RELEASE_FADE ms after that, a
-   * failed one keeps its exit code, also once the inbox drops its item, until dismissed. A check follows every
+   * failed one keeps its exit code, also once the inbox drops its item, until dismissed, and one that never started
+   * leaves at once, as its card comes back into the deck with the reason (cardsBack()). A check follows every
    * RELEASE_TICK ms while a row waits, is signed or runs, else when the next done row fades or the release card's
    * linger ends.
    */
@@ -15,13 +16,26 @@
       return {...row, state: found, stamp: ReleaseStates.stamp(found)};
     });
     const faded = rows.filter((row) => row.settled && now - row.settled >= RELEASE_FADE);
-    faded.forEach((row) => matchView.released.delete(row.card.id));
-    const kept = rows.filter((row) => !faded.includes(row));
+    const refused = rows.filter((row) => row.state.name === "refused");
+    [...faded, ...refused].forEach((row) => matchView.released.delete(row.card.id));
+    if (refused.length) {
+      cardsBack(refused.map((row) => row.card));
+    }
+    const kept = rows.filter((row) => !faded.includes(row) && !refused.includes(row));
     const open = kept.some(({state: found}) => found.name !== "done" && found.name !== "failed");
     const wake = Math.min(open ? RELEASE_TICK : Infinity, ...kept.filter((row) => row.settled).map((row) => row.settled + RELEASE_FADE - now), matchView.lingers > now ? matchView.lingers - now : Infinity);
     window.clearTimeout(matchView.releaseTick);
     matchView.releaseTick = Number.isFinite(wake) ? window.setTimeout(() => drawMatch(), Math.max(0, wake)) : null;
     return kept;
+  }
+
+  /**
+   * @param {Array<Object>} cards the released cards whose jobs never started.
+   * Names each and reads the deck again, which lists them with the reason (card.refused).
+   */
+  function cardsBack(cards) {
+    cards.forEach((card) => toast(`Not started: ${rowTitle(card)}`, ["Its card comes back into the deck and says why."], false));
+    fetchMatch(true);
   }
 
   /**

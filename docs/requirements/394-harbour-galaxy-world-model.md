@@ -115,39 +115,39 @@ flowchart TD
 
 ### Hierarchy
 
-- [ ] `GET /api/galaxy` answers with the keys `galaxy`, `galaxies`, `suns`, `planets`, `moons` and `stations` (integration test on the route).
-- [ ] Every repository name of the pkgmgr tree appears exactly once in `planets`, with `sun` set to its host and owner (unit over a tree fixture with two owners).
-- [ ] Every branch row of a repository appears exactly once in `moons` with `planet` set to its repository (unit).
-- [ ] A repository of the tree whose owner has no connected account still yields a sun, marked `linked: false` (unit).
-- [ ] `galaxies` has exactly one entry and it carries `home: true`; every sun carries that entry's id in `galaxy` (unit).
-- [ ] With every outbound socket of the test hub refused, `/api/galaxy` still answers completely: building the model reaches no other hub (integration with a socket guard).
+- [x] `GET /api/galaxy` answers with the keys `galaxy`, `galaxies`, `suns`, `planets`, `moons` and `stations` (integration test on the route) (`tests/test_hub_galaxy_feed.py` `test_the_feed_holds_two_suns_three_planets_and_five_moons_with_every_socket_refused`).
+- [x] Every repository name of the pkgmgr tree appears exactly once in `planets`, with `sun` set to its host and owner (unit over a tree fixture with two owners) (`tests/test_hub_galaxy_model.py` `test_every_tree_repository_is_one_planet_under_the_sun_of_its_host_and_owner`).
+- [x] Every branch row of a repository appears exactly once in `moons` with `planet` set to its repository (unit) (`tests/test_hub_galaxy_model.py` `test_every_branch_row_is_one_moon_of_its_planet`).
+- [x] A repository of the tree whose owner has no connected account still yields a sun, marked `linked: false` (unit) (`tests/test_hub_galaxy_model.py` `test_an_owner_the_hubs_account_does_not_read_still_has_a_sun_marked_unlinked`).
+- [x] `galaxies` has exactly one entry and it carries `home: true`; every sun carries that entry's id in `galaxy` (unit) (`tests/test_hub_galaxy_model.py` `test_the_one_galaxy_is_the_own_hub_and_every_sun_names_it`).
+- [x] With every outbound socket of the test hub refused, `/api/galaxy` still answers completely: building the model reaches no other hub (integration with a socket guard) (`tests/test_hub_galaxy_feed.py` `test_the_feed_holds_two_suns_three_planets_and_five_moons_with_every_socket_refused`).
 
 ### Stable orbits
 
-- [ ] A planet seen for the first time gets the lowest free slot of its sun and the slot is written to `galaxy-orbits.json` in the council directory (unit).
-- [ ] Reading the same tree twice yields byte-identical `orbit` values for every object (unit).
-- [ ] Removing one planet from the tree leaves every other planet's `orbit` unchanged and its own slot unused by a later planet (unit).
-- [ ] A new branch never changes the `orbit` of an older moon of the same planet (unit).
-- [ ] A corrupt or missing `galaxy-orbits.json` yields the documented error state `orbits: null` and writes nothing (unit).
+- [x] A planet seen for the first time gets the lowest free slot of its sun and the slot is written to `galaxy-orbits.json` in the council directory (unit) (`tests/test_hub_galaxy_model.py` `test_a_new_planet_takes_the_lowest_free_slot_of_its_sun_and_the_store_keeps_it`).
+- [x] Reading the same tree twice yields byte-identical `orbit` values for every object (unit) (`tests/test_hub_galaxy_model.py` `test_two_reads_of_one_tree_give_byte_identical_orbits`).
+- [x] Removing one planet from the tree leaves every other planet's `orbit` unchanged and its own slot unused by a later planet (unit) (`tests/test_hub_galaxy_model.py` `test_a_removed_planet_moves_no_other_and_its_slot_stays_empty`).
+- [x] A new branch never changes the `orbit` of an older moon of the same planet (unit) (`tests/test_hub_galaxy_model.py` `test_a_new_branch_never_moves_an_older_moon`).
+- [x] A corrupt or missing `galaxy-orbits.json` yields the documented error state `orbits: null` and writes nothing (unit) (`tests/test_hub_galaxy_model.py` `test_a_corrupt_store_is_the_error_state_and_stays_untouched` and `test_a_store_gone_after_the_first_read_is_the_error_state_and_nothing_is_written`).
 
 ### Facts on the objects
 
-- [ ] `planets[].size` is the repository's size in bytes, `null` while unknown (unit with a fixture checkout).
-- [ ] `planets[].activity` counts the commits, queue jobs, task changes and radio posts of the last 24 hours that name the repository (unit over a clock fixture at 23 h 59 min and 24 h 01 min).
-- [ ] `planets[].ci` is one of `green`, `red`, `pending` or `null`, taken from the release facts (unit over the four cases).
-- [ ] `moons[].distance` equals ahead plus behind against the default branch; the default branch itself has distance 0 (unit).
-- [ ] `moons[].ci` is `null` for a branch without a run, never a guessed colour (unit).
+- [x] `planets[].size` is the repository's size in bytes, `null` while unknown (unit with a fixture checkout) (`tests/test_hub_galaxy_model.py` `test_size_is_the_byte_count_the_host_client_posted_and_unknown_without_its_facts`).
+- [x] `planets[].activity` counts the commits, queue jobs, task changes and radio posts of the last 24 hours that name the repository (unit over a clock fixture at 23 h 59 min and 24 h 01 min) (`tests/test_hub_galaxy_model.py` `test_activity_counts_commits_jobs_task_changes_and_posts_of_the_last_24_hours`).
+- [x] `planets[].ci` is one of `green`, `red`, `pending` or `null`, taken from the release facts (unit over the four cases) (`tests/test_hub_galaxy_model.py` `test_a_planets_ci_is_green_red_pending_or_null_from_its_release_facts`).
+- [x] `moons[].distance` equals ahead plus behind against the default branch; the default branch itself has distance 0 (unit) (`tests/test_hub_galaxy_model.py` `test_a_moons_distance_is_ahead_plus_behind_as_the_host_client_counted_and_null_without_its_facts`).
+- [x] `moons[].ci` is `null` for a branch without a run, never a guessed colour (unit) (`tests/test_hub_galaxy_model.py` `test_a_moons_ci_is_its_open_pull_requests_checks_and_null_without_a_run`).
 
 ### Scale
 
-- [ ] The orrery function maps a size of 0 bytes and the largest size of the fixture to the documented minimum and maximum radius, monotonic in between (unit over five sizes).
-- [ ] A figure model placed on a surface measures between 1.5 and 1.9 scene units from sole to crown, so one unit reads as one metre (asset test over the bounding box).
+- [x] The orrery function maps a size of 0 bytes and the largest size of the fixture to the documented minimum and maximum radius, monotonic in between (unit over five sizes) (`tests/test_hub_galaxy_view.py` `test_zero_bytes_and_the_largest_size_map_to_the_documented_radii_monotonic_in_between`).
+- [x] A figure model placed on a surface measures between 1.5 and 1.9 scene units from sole to crown, so one unit reads as one metre (asset test over the bounding box) (`tests/test_hub_galaxy_assets_loader.py` `test_every_figure_stands_between_one_and_a_half_and_one_point_nine_units_sole_to_crown_with_its_listed_clips`).
 
 ### Read-only
 
-- [ ] `POST /api/galaxy` answers 405 and no state file changes (integration, directory digest before and after).
-- [ ] The Harbour reads `/api/galaxy` at most once per 15 s while visible and never while `document.hidden` (unit over the read scheduler with a fake clock).
-- [ ] At Z0 and Z1 one read cycle sends exactly one request; at Z2 and Z3 exactly two, the second for the surface stood on (unit over the scheduler).
+- [x] `POST /api/galaxy` answers 405 and no state file changes (integration, directory digest before and after) (`tests/test_hub_galaxy_feed.py` `test_a_post_to_a_galaxy_read_route_answers_405_from_the_page_and_403_without_its_guard_and_changes_no_file`).
+- [x] The Harbour reads `/api/galaxy` at most once per 15 s while visible and never while `document.hidden` (unit over the read scheduler with a fake clock) (`tests/test_hub_galaxy_view_rules.py` `test_a_visible_page_reads_once_per_fifteen_seconds` and `test_negative_control_a_hidden_page_reads_nothing`).
+- [x] At Z0 and Z1 one read cycle sends exactly one request; at Z2 and Z3 exactly two, the second for the surface stood on (unit over the scheduler) (`tests/test_hub_galaxy_view_rules.py` `test_the_galaxy_and_sun_levels_send_one_request_per_cycle` and `test_standing_on_a_planet_or_moon_sends_the_feed_and_its_surface`).
 
 ### Sequencing
 
@@ -157,9 +157,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Model building, orbit slots, activity window, distance, orrery function, read scheduler.
+  - [x] Model building, orbit slots, activity window, distance, orrery function, read scheduler (the tests named above for model, orbits, activity, distance, size and reads).
 - Integration:
-  - [ ] `/api/galaxy` against a hub with a tree fixture of two suns, three planets and five branches.
-  - [ ] The orbit file survives a hub restart with identical slots.
+  - [x] `/api/galaxy` against a hub with a tree fixture of two suns, three planets and five branches (`tests/test_hub_galaxy_feed.py` `test_the_feed_holds_two_suns_three_planets_and_five_moons_with_every_socket_refused`).
+  - [x] The orbit file survives a hub restart with identical slots (`tests/test_hub_galaxy_feed.py` `test_the_orbit_file_survives_a_hub_restart_with_identical_slots`).
 - E2E:
-  - [ ] n/a for this document: the model has no page of its own; the strategy view (395) carries the first e2e.
+  - [x] n/a for this document: the model has no page of its own; the strategy view (395) carries the first e2e.

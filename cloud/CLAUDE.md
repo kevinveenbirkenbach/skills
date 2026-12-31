@@ -12,6 +12,32 @@ result is a proposal: the operator reviews your branch on their own host.
 - In a skill's `cloud.md` `${CLAUDE_SKILL_DIR}` is the folder of that page:
   write the path out, the shell does not know the variable.
 
+## Machine
+
+- `cloud-ready show` prints what this machine has. Never call something
+  checked with a program that does not stand under `installed`, and name what
+  stands under `left_out` and `limits` where your report uses it.
+- `cloud-ready quality` changes to the version of `quality` the repository
+  pins. `cloud-ready install` prints what the install target of the repository
+  does. Read the files it names, then `cloud-ready install --read` runs it.
+- For `infinito-nexus/core` the names that begin with `core-` tell whether its
+  packages, its Ansible collections and two images are there. Load none again that
+  stands under `installed`; `cloud-ready load` brings one that was left out.
+  Collections come from Git, never from Ansible Galaxy or a mirror of it.
+
+## Reuse before you build
+
+- Read `~/.cloud-ready.json` first and install nothing that stands there under
+  `installed`.
+- Keep one work tree and one Python environment, and load each image and package
+  once.
+- Look for a program that does it already before you write one.
+- Run a check once for each state of the code and keep its log. A result never
+  counts for code that changed since, and no check is left out to save time.
+- Write two lines into `HANDOVER.md`: `Set-up minutes: <number>` and
+  `Installed by hand: <what, or nothing>`. When the `commit` in `~/.cloud-ready.json`
+  is not the one your order names for the skills, say there that the set-up is older.
+
 ## Git
 
 - Push only the branch the brief names, such as `feature/<topic>`. Never push another

@@ -329,7 +329,7 @@ class TestPoseAssets(unittest.TestCase):
         self.assertTrue(all(path.stat().st_size < 64_000 for path in FOLDER.glob("*.webp")))
 
 
-SPEC = importlib.util.spec_from_file_location("harbour_poses", REPO_ROOT / "scripts" / "harbour_poses.py")
+SPEC = importlib.util.spec_from_file_location("harbour_poses", REPO_ROOT / "scripts" / "harbour" / "poses.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TOOL)
 LISTING = """Objects (id: bounding-box centroid area mean-color):

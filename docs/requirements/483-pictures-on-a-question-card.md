@@ -16,7 +16,9 @@ pictures, because a card shows text and Markdown only and turns a picture into i
 
 1. **Where**: `decision_request` takes an optional list of pictures per option and per card.
    Each has a local path and a text that says what it shows; without the text the call is
-   refused.
+   refused. A path helps only an agent on the computer of the hub, so pictures come from
+   those agents first; one elsewhere ([318](318-external-agents.md)) sends its question
+   without, until a way to send the bytes is settled (issue 94).
 2. **Formats**: PNG, JPEG and WebP, recognized by content and not by name. No SVG, because it
    can carry a program. Changed files in a commit card stay with
    [336](336-image-diffs.md).

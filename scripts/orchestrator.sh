@@ -74,7 +74,7 @@ CLEANUP_UNIT="${NAME}-cleanup"
 OFFICES_UNIT="${NAME}-offices"
 SESSIONS_UNIT="${NAME}-sessions"
 RESOURCES_UNIT="${NAME}-resources"
-TOKENS_UNIT="${NAME}-tokens"
+TOKENS_UNIT="${NAME}-tokens" USE_UNIT="${NAME}-use"
 GITHUB_UNIT="${NAME}-github"
 OPENPROJECT_UNIT="${NAME}-openproject"
 MATRIX_UNIT="${NAME}-matrix" CHANNELS_UNIT="${NAME}-channels"
@@ -207,7 +207,7 @@ migrate() {
 	if [[ -e "${UNITS}/${unit}" ]]; then
 		if has_systemd; then
 			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then TOOK_RUNNER=1; fi
-			systemctl --user disable --now "${unit}" &>/dev/null || true
+			systemctl --user disable --now "${unit}" &>/dev/null || warn "skills: the ${unit} user service does not stop; run 'systemctl --user stop ${unit}', or two runners work on one hub"
 		fi
 		rm -f "${UNITS}/${unit}" "${UNITS}/default.target.wants/${unit}"
 		if has_systemd; then systemctl --user daemon-reload; fi
@@ -235,7 +235,7 @@ install_hub() {
 	cp -L --remove-destination --preserve=mode,timestamps "${REPO_ROOT}/orchestrator/client/legacy.py" "${HUB}/client/legacy.py"
 	# Python loads a cached .pyc whose header matches the source mtime and size, and cp -a keeps the mtime: one planted in the sandbox-writable tree would run on the host
 	find -H "${HUB}" \( -name __pycache__ -o -name '*.py[co]' \) -prune -exec rm -rf {} +
-	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/runner-row" "${HUB}/client/runner-admit" "${HUB}/client/askpass.sh" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/github.py" "${HUB}/client/openproject.py" "${HUB}/client/matrix.py" "${HUB}/client/channels.py" "${HUB}/client/avatars.py" "${HUB}/client/belts.py" "${HUB}/client/connections.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py" "${HUB}/client/connect.py"
+	chmod +x "${HUB}/client/permission_hook.py" "${HUB}/client/runner.py" "${HUB}/client/runner-row" "${HUB}/client/runner-admit" "${HUB}/client/askpass.sh" "${HUB}/client/approval.py" "${HUB}/client/cleanup.py" "${HUB}/client/offices.py" "${HUB}/client/sessions.py" "${HUB}/client/resources.py" "${HUB}/client/account_use.py" "${HUB}/client/github.py" "${HUB}/client/openproject.py" "${HUB}/client/matrix.py" "${HUB}/client/channels.py" "${HUB}/client/avatars.py" "${HUB}/client/belts.py" "${HUB}/client/connections.py" "${HUB}/client/settings_writer.py" "${HUB}/client/skills_index.py" "${HUB}/client/connect.py"
 	bash "${REPO_ROOT}/scripts/client-venv.sh" "${HUB}" || warn "skills: building ${HUB}/client-venv failed; the connections service cannot start until an install builds it."
 	python3 -c 'import json, sys; open(sys.argv[1], "w", encoding="utf-8").write(json.dumps({"repo": sys.argv[2]}) + "\n")' "${STATE}/source.json" "${REPO_ROOT}"
 	log "skills: the PermissionRequest hook client is ${HUB}/client/permission_hook.py"
@@ -244,7 +244,7 @@ install_hub() {
 	printf 'KVB_ORCHESTRATOR_USER=%s:%s\nKVB_ORCHESTRATOR_STATE=%s\nKVB_ORCHESTRATOR_COUNCIL=%s\nKVB_ORCHESTRATOR_SKILLS=%s\nKVB_ORCHESTRATOR_PROJECTS=%s\nKVB_ORCHESTRATOR_TREE=%s\nKVB_ORCHESTRATOR_TIMERS=%s\nKVB_ORCHESTRATOR_APPROVERS=%s\nKVB_ORCHESTRATOR_KEPT=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG=%s\nKVB_ORCHESTRATOR_QUEUE_CONFIG_NAME=%s\nKVB_ORCHESTRATOR_OPERATOR_SCRIPTS=%s\nKVB_ORCHESTRATOR_CPUS=%s\n' \
 		"$(id -u)" "$(id -g)" "${STATE}" "${COUNCIL}" "${HOME}/.claude/skills" "${HOME}/.claude/projects" "${TREE_DIR}" "${UNITS}" "${APPROVERS}" "${KEPT}" "$(dirname -- "${QUEUE_CONFIG}")" "$(basename -- "${QUEUE_CONFIG}")" "${REPO_ROOT}/operator-scripts" "$(($(nproc) < CPUS ? $(nproc) : CPUS))" >>"${HUB}/.env"
 	if ! docker compose --file "${HUB}/compose.yml" build; then
-		docker compose --file "${HUB}/compose.yml" stop || true
+		docker compose --file "${HUB}/compose.yml" stop || warn "skills: the Orchestrator of before does not stop and runs on; run 'docker compose --file ${HUB}/compose.yml stop'"
 		warn "skills: building the Orchestrator failed; it stays down until 'bash scripts/orchestrator.sh install' succeeds."
 		return 1
 	elif ! docker compose --file "${HUB}/compose.yml" up -d; then
@@ -338,13 +338,13 @@ resources_timer() {
 		warn "skills: no systemd user session; the Resources view stays empty."
 		return 0
 	fi
-	cp -f "${HUB}/systemd/${RESOURCES_UNIT}.service" "${HUB}/systemd/${RESOURCES_UNIT}.timer" "${HUB}/systemd/${TOKENS_UNIT}.service" "${HUB}/systemd/${TOKENS_UNIT}.timer" "${UNITS}/"
+	cp -f "${HUB}/systemd/${RESOURCES_UNIT}.service" "${HUB}/systemd/${RESOURCES_UNIT}.timer" "${HUB}/systemd/${TOKENS_UNIT}.service" "${HUB}/systemd/${TOKENS_UNIT}.timer" "${HUB}/systemd/${USE_UNIT}.service" "${HUB}/systemd/${USE_UNIT}.timer" "${UNITS}/"
 	systemctl --user daemon-reload
-	systemctl --user enable --now "${RESOURCES_UNIT}.timer"
-	systemctl --user enable --now "${TOKENS_UNIT}.timer"
-	systemctl --user restart "${RESOURCES_UNIT}.timer"
-	systemctl --user restart "${TOKENS_UNIT}.timer"
-	log "skills: ${RESOURCES_UNIT}.timer samples the host into ${KEPT}/resources every minute, ${TOKENS_UNIT}.timer counts the transcripts' tokens every 10 minutes"
+	local unit; for unit in "${RESOURCES_UNIT}" "${TOKENS_UNIT}" "${USE_UNIT}"; do
+		systemctl --user enable --now "${unit}.timer"
+		systemctl --user restart "${unit}.timer"
+	done
+	log "skills: ${RESOURCES_UNIT}.timer samples the host into ${KEPT}/resources every minute, ${TOKENS_UNIT}.timer counts the transcripts' tokens every 10 minutes, ${USE_UNIT}.timer reads what Claude Code says about the use of the signed-in account every 15 minutes"
 }
 
 github_timer() {
@@ -478,7 +478,7 @@ stop_all() {
 	fi
 	if has_systemd; then
 		if ((DRAINED)); then local units=(); else arm_runner; local units=("${RUNNER}"); fi
-		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${CHANNELS_UNIT}.timer" "${CHANNELS_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
+		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${USE_UNIT}.timer" "${USE_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${CHANNELS_UNIT}.timer" "${CHANNELS_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
 	fi
 }
 
@@ -487,8 +487,8 @@ start_all() {
 		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Orchestrator failed"
 	fi
 	if has_systemd; then
-		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
-			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || true; fi
+		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${USE_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
+			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || warn "skills: ${unit} did not start; see 'journalctl --user -u ${unit}'"; fi
 		done
 	fi
 }

@@ -36,7 +36,9 @@ first message to Skills named five open points in one line.
    they say what the called agent does.
 2. **The classes**: P0 a red default branch, a major security notice or a breaking fault; P1
    what a release waits for; P2 a red run or an open comment on a pull request; P3 the rest.
-   P0 is a call, everything else a post.
+   P0 is a call, everything else a post. An open comment on a hotfix pull request stays a
+   call, as in [466](466-a-repository-is-watched-and-the-right-line-is-told.md), although an
+   open comment is P2 (issue 94).
 3. **One table**: `owners.json` moves into the settings of the hub, with owner per
    repository and per pull request and with words that point to a domain.
 4. **What cannot be seen is said**: forks, archived repositories and those whose notices the

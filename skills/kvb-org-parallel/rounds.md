@@ -21,8 +21,43 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
   writes its four lines `Requirement:`, `Static:`, `E2E:` and `Minutes:`, which
   begins with the whole number of minutes the end to end tests take or with
   `unknown`; `none` needs its reason. The agent works by `procedure.md` of the
-  commit in `--skills`, so that commit has to hold the page.
+  commit in `--skills`, so that commit has to hold the page. `--rules` is
+  `cloud/CLAUDE.md` of a checkout of that commit: the block "Reuse before you
+  build" stands there once and goes from there into every text.
+- A brief names each point of the backlog it takes: an issue by its link or
+  as `#<number>`, a requirement document by its path. At the next look the
+  point leaves the first column of the board (requirement 497).
 - A message to an agent says that an agent answers, and for which line.
+
+## The check before a start
+
+Run it for every text, before the text goes on the list or into a round:
+
+```bash
+python3 scripts/reuse/before_start.py <topic>.txt --account account-1 --agents <agents>.json \
+  --packages <council root>/private/packages --rules <checkout of the skills>/cloud/CLAUDE.md
+```
+
+It reads these files and starts nothing (requirement 532).
+
+| Input | Form |
+| --- | --- |
+| the text | what `package_norm.py order` wrote: a line `repository: owner/name`, the files and folders the work touches, a folder with a `/` at its end, a file without an ending from the second folder on, and the lines `Requirement:` |
+| the agents | the JSON `cloudstat.py --json` prints. An entry of `lanes` may also hold `files`, a list of the files and folders of its last task; without it the files of its newest package count |
+| the packages | one folder per week, in it one zip or folder `<topic>-<time>` per package, as the hub's timer keeps them |
+
+- `reuse agent`: a living agent of the same account worked in the same folder of the
+  same repository. Send the task there. Living is one that works, asks or has
+  finished; a silent, stopped or failed one is not.
+- `reuse package`: work on the same topic, or on the same requirement in the same
+  repository. Give it to the new agent as its base.
+- `unknown`: what it could not compare, such as an agent whose account nobody names, a
+  damaged package or a text without a file. It stops nothing: look there yourself.
+- A new agent in spite of a `reuse` line needs `--because '<reason>'`, which is kept as
+  `<topic>.reuse.json` beside the text.
+- A text without a line of the block is refused, and the line is named.
+- `scripts/reuse/setup_minutes.py <council root>/private/packages` sums up for each
+  week how long the set-ups took and what was installed by hand.
 
 ## The waiting list
 
@@ -124,6 +159,12 @@ the operator see the plan, pin plan, list and script in the row.
 - **Talk**: the MCP tool `cloud_message` sends a message or the answer to a
   question under your own name. Only the operator's signature on the page
   makes a message the operator's word. The text becomes a public comment.
+- **Take a draft over** before you work on it: `cloud_message` with kind
+  `takeover`, and as `answers` the 40 digits of the last commit you took from
+  it. Its agent pushes nothing more, packs what it has and ends. The answer
+  names every commit pushed after yours; one that comes later stands in the
+  last lines of `scripts/cloudstat.py`. Its package reads refused when it
+  names another commit than the draft: look at both before you join anything.
 - **Questions** to the laptop reach the owner as a radio post. Answer them;
   the agent goes on meanwhile with the way it named.
 - **Calls**: a finished package by the norm and each new question in one call
@@ -143,7 +184,8 @@ the operator see the plan, pin plan, list and script in the row.
 - An agent that works under the operator's own login cannot tell who wrote a
   comment, so it hears nothing but a stop, and no go takes that stop back.
   The way back is a new topic, or `trust_shared_login` in its settings, for
-  a test with one single agent.
+  a test with one single agent. The hub does not know that setting and keeps
+  a signed answer and a take-over back: write on the pull request yourself.
 - Never mix the two: an agent under the operator's login could give orders to
   all the others.
 

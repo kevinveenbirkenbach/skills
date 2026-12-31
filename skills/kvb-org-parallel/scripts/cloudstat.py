@@ -37,6 +37,8 @@ Returns:
             told: the epoch of either, or null
         pull {number, url, draft, checks} or null; audit: the first line of
             that pull request's Audit section, missing without one
+        head: the last commit that pull request shows, "" without one; taken
+            {by, commit, since}: who took it over, from which commit on, or null
         status, messages [{id, kind, from, at, answers, read, answered}],
             closed, broken and stamp: what cloudtalk.py reads of its comments
     An agent without a status comment shows life only through its pushes and
@@ -63,6 +65,7 @@ from pathlib import Path
 
 import cloudpulls
 import cloudshare
+import cloudtaken
 import handback
 from cloudlanes import (
     briefs_in,
@@ -217,7 +220,7 @@ def entry_of(lane: dict, told: dict | None, talks: dict[cloudpulls.Key, dict], n
     broken = {"reason": f"its status comment is broken: {talk['broken']}"} if talk["broken"] else {}
     return {
         **lane, **talk, **said, **broken, "account": lane["account"] or account, "url": lane["url"] or session, "start": start, "beat": latest((start, seen["pushed"], talk["spoke"]), now),
-        "state": state_of(lane, seen, talk, said), "silent": False, "unread": told is None, **{key: seen[key] for key in ("pushed", "branch", "pull", "ended", "audit")},
+        "state": state_of(lane, seen, talk, said), "silent": False, "unread": told is None, "taken": cloudtaken.taken_of(talk), **{key: seen[key] for key in ("pushed", "branch", "pull", "ended", "audit", "head")},
     }
 
 
@@ -411,9 +414,10 @@ def table_of(entries: list[dict]) -> str:
 
 def gaps_of(found: dict) -> list[str]:
     """Returns:
-        What listing() found and could not list, a line each.
+        What listing() found and could not list, and each draft that moved on
+        after a take-over, a line each.
     """
-    lines = (found["error"], f"GitHub gave no answer for {', '.join(found['unread'])}" if found["unread"] else "", f"{found['more']} more pull requests are not listed" if found["more"] else "")
+    lines = (found["error"], *cloudtaken.later_of(found["lanes"]), f"GitHub gave no answer for {', '.join(found['unread'])}" if found["unread"] else "", f"{found['more']} more pull requests are not listed" if found["more"] else "")
     return [line for line in lines if line]
 
 

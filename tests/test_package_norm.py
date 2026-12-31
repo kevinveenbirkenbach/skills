@@ -32,11 +32,12 @@ HUNK = "--- a/lib\n+++ b/lib2\n@@ -1 +1 @@\n-old\n+new\n"
 OWN_LINE = "brings a line Package: itself, which only the owning line writes"
 NO_OUTPUT = "is no output of git format-patch"
 ACTING = [
-    *(f"{folder}/x" for folder in (".github", ".gitea", ".forgejo", ".claude", ".agents", ".codex", ".vscode", ".devcontainer", ".githooks", ".husky")),
+    *(f"{folder}/x" for folder in (".github", ".gitea", ".forgejo", ".claude", ".agents", ".codex", ".vscode", ".devcontainer", ".githooks", ".husky", ".cursor")),
     *(f"x/{name}" for name in ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "SKILL.md", ".mcp.json", "Makefile", "GNUmakefile", "conftest.py", "build.rs", ".envrc")),
     *(".gitattributes", ".gitmodules", ".gitlab-ci.yml", ".pre-commit-config.yaml", "package.json", "composer.json", "npm-shrinkwrap.json", "package-lock.json", "pyproject.toml"),
     *("setup.py", "setup.cfg", "requirements.txt", "dev-requirements.in", "requirements/base.txt", "Pipfile", "Gemfile", "Cargo.toml", "go.mod", "go.sum", "flake.nix"),
     *("build.gradle", "build.gradle.kts", "pom.xml", "pnpm-lock.yaml", "uv.lock", "bun.lockb", "gradle.lockfile", "makefile"),
+    *(".npmrc", ".cursorrules", "tox.ini", "pytest.ini", "noxfile.py", "Justfile", ".justfile", "rules.mk", "action.yml", "x/action.yaml"),
 ]
 
 
@@ -231,7 +232,7 @@ class PackageNormTest(unittest.TestCase):
         task, orders = self.folder.parent / "task.txt", self.folder.parent / "orders"
         orders.mkdir()
         task.write_text(f"Branch: feature/own-postgres\nGoal: x\n{DUTY}", encoding="utf-8")
-        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--base", "b" * 40, "--skills", "c" * 40, "--orders", str(orders), "--topic"]
+        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--base", "b" * 40, "--skills", "c" * 40, "--rules", str(ROOT / "cloud" / "CLAUDE.md"), "--orders", str(orders), "--topic"]
         self.assertEqual(self.run_word(*words, "own-postgres"), (0, f"{orders}/own-postgres.json\n{orders}/own-postgres.txt\n"))
         order = json.loads((orders / "own-postgres.json").read_text(encoding="utf-8"))
         text = (orders / "own-postgres.txt").read_text(encoding="utf-8")

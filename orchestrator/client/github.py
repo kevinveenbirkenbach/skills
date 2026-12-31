@@ -15,8 +15,8 @@
     --council, --cloudstat: the council root and cloudstat.py of the
         installed kvb-org-parallel; with both each run also writes the list
         of the cloud agents (cloud_agents.sync(), requirement 423) into
-        cloud-agents.json beside github.json, then runs cloudparts.sync().
-        With --council alone each run counts the jobs of the runs and pull
+        cloud-agents.json beside github.json, then runs cloudparts.sync() and
+        twice an hour backlog.sync(). With --council alone each run counts the jobs of the runs and pull
         requests the hub's rows wait for (github_waits.sync(), requirement
         474) into waits.json beside github.json.
 
@@ -71,6 +71,8 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+import backlog
+import backlog_scanners
 import checkruns
 import cloud_agents
 import cloudparts
@@ -1070,12 +1072,33 @@ def main() -> int:
         paths = (args.out, args.council, args.cloudstat)
         cloud_agents.sync(paths, time.time(), read_json, cloudparts.packed(read_json, replace))
         cloudparts.sync(paths, time.time(), read_json, replace)
+        backlog.sync(backlog.Places(args.out, args.council), backlog.Asks(counting(args.out, gh_graphql), backlog_scanners.gh_page), time.time(), read_json, replace)
     if args.council is not None:
         github_waits.sync(github_waits.Sync(
             out=args.out, council=args.council, run=gh_rest, now=time.time(), read=read_json,
             write=lambda path, data: replace(path, json.dumps(data, sort_keys=True, separators=(",", ":"))),
         ))
     return 0
+
+
+def counting(out: Path, run: Run) -> Run:
+    """Args:
+        out: the directory that holds STATE.
+        run: gh_graphql() or a stand-in.
+
+    Returns:
+        run, with every answer counted into the SHARE of the hourly limit all
+        requests of this host spend together, and refused past it.
+    """
+
+    def counted(body: dict) -> tuple[dict | None, str]:
+        stored = read_json(out / STATE)
+        spend = Spend(stored if isinstance(stored, dict) else {})
+        response, error, skipped = once(run, body, spend, time.time(), [])
+        replace(out / STATE, json.dumps(spend.stored(), sort_keys=True))
+        return response, error or skipped
+
+    return counted
 
 
 def pr_diffs(out: Path, port: int) -> None:

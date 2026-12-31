@@ -6,6 +6,7 @@ import time
 
 import board
 import door
+import holder
 import memory
 import talk
 
@@ -49,7 +50,7 @@ class Lane:
         self.notes["comment"], held = stands[-1] if stands else (None, {})
         self.notes["status"] = {
             "v": 1, "topic": topic, "state": "working", "step": {"done": 0, "all": 1, "text": "reads the task"}, "session": "", "account": "", "use": None, "setup": None, "commit": "", "beat": "",
-            "questions": [], "answered": [], "skills": [], "handover": None, **{key: held[key] for key in ("questions", "answered", "skills") if isinstance(held.get(key), list)},
+            "questions": [], "answered": [], "skills": [], "handover": None, "taken": holder.standing(held), **{key: held[key] for key in ("questions", "answered", "skills") if isinstance(held.get(key), list)},
         }
         self.status["read"] = list(self.status["answered"])
 
@@ -57,7 +58,8 @@ class Lane:
         """Returns:
             The messages nobody has handed out yet, oldest first, and how
             many other new comments stand there. The newest stop or go sets
-            whether this agent may work; an answer closes its question.
+            whether this agent may work, the newest take-over who holds the
+            draft; an answer closes its question.
         """
         self.notes["looked"] = time.time()
         found, etag = door.comments(self.notes["repo"], self.notes["number"], self.notes["since"], self.notes["etag"])
@@ -88,7 +90,9 @@ class Lane:
         if told["kind"] in talk.SWITCHES and told["number"] > self.notes["switch"]:
             self.notes.update({"switch": told["number"], "stopped": told["kind"] == "stop"})
             self.status["state"] = "stopped" if self.notes["stopped"] else "working"
-        if told["kind"] == "handover":
+        if told["kind"] == talk.TAKEOVER:
+            self.status["taken"] = {"by": " ".join(told["from"].split()), "commit": told["answers"], "since": told["at"]}
+        if told["kind"] in ("handover", talk.TAKEOVER):
             self.notes["handovers"].append(told["id"])
         for question in self.status["questions"]:
             if told["kind"] == "answer" and question["id"] == told["answers"]:

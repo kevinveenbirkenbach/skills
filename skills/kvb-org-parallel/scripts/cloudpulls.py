@@ -21,7 +21,7 @@ AGENTS = ("cloud", "claude")
 BRANCH = re.compile(rf"(?:{'|'.join(AGENTS)})/(.+)")
 TELLS = re.compile(r"^(?:progress|subagent|needs-owner|hand-back):", re.IGNORECASE | re.MULTILINE)
 AUDIT = re.compile(r"^[#*\s]*audit[*:\s]*(.*)$", re.IGNORECASE)
-UNSEEN = {"first": None, "pushed": None, "branch": "", "told": None, "message": "", "pull": None, "over": "", "ended": None, "audit": "", "cloud": False}
+UNSEEN = {"first": None, "pushed": None, "branch": "", "told": None, "message": "", "pull": None, "over": "", "ended": None, "audit": "", "cloud": False, "head": ""}
 RATE = "rateLimit { cost remaining }"
 LANE = """{alias}: repository(owner: "{owner}", name: "{name}") {{
   defaultBranchRef {{ compare(headRef: "{branch}") {{
@@ -38,7 +38,7 @@ SEARCH = """{alias}: search(type: ISSUE, first: {first}, query: "is:pr is:open {
   ...Pull ... on PullRequest {{ comments(first: 1, orderBy: {{field: UPDATED_AT, direction: DESC}}) {{ totalCount nodes {{ databaseId updatedAt }} }} }}
 }} }}"""
 PULL = """fragment Pull on PullRequest {
-  number state isDraft url title body createdAt closedAt headRefName isCrossRepository author { login } repository { nameWithOwner }
+  number state isDraft url title body createdAt closedAt headRefName headRefOid isCrossRepository author { login } repository { nameWithOwner }
   commits(last: 1) { nodes { commit { committedDate message statusCheckRollup { state } } } }
 }"""
 TALK = """{alias}: repository(owner: "{owner}", name: "{name}") {{ pullRequest(number: {number}) {{
@@ -211,16 +211,16 @@ def audit_line(body: str) -> str:
 
 def pull_of(pull: dict, listed: Listed | None) -> dict:
     """Returns:
-        {pull, over, ended, audit, cloud} of GitHub's newest pull request of
-        an agent; over is merged or closed once it is, else "", and cloud
-        whether the cloud user opened it.
+        {pull, over, ended, audit, cloud, head} of GitHub's newest pull
+        request of an agent; over is merged or closed once it is, else "",
+        cloud whether the cloud user opened it, and head its last commit.
     """
     rollup = next((node["commit"]["statusCheckRollup"] for node in pull["commits"]["nodes"]), None)
     audit = plain(audit_line(pull["body"]), WORD_CHARS)
     return {
         "pull": {"number": pull["number"], "url": pull["url"], "draft": pull["isDraft"], "checks": rollup["state"].lower() if rollup else "none"},
         "over": "" if pull["state"] == "OPEN" else pull["state"].lower(), "ended": epoch(pull["closedAt"]),
-        "audit": audit if audit else "missing", "cloud": of_cloud(pull, listed),
+        "audit": audit if audit else "missing", "cloud": of_cloud(pull, listed), "head": pull["headRefOid"],
     }
 
 

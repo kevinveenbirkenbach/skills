@@ -87,8 +87,8 @@ flowchart TD
 - [x] Every batch row names its items, settings, credits each and credits, and the section ends with a balance read (ledger test over the columns).
 - [x] The balance read after the last batch is at or above 525 credits (the ledger's last balance line).
 - [x] No row of the section names a video model or a video job (ledger test over the settings column against the list of picture and 3D models used).
-- [ ] Every draw on the reserve has a ledger line with a reason (ledger test: a reserve row without a reason fails).
-- [ ] Each of the rows 2 to 13 has a probe line dated before its other batches (ledger test over the order).
+- [x] Every draw on the reserve has a ledger line with a reason (ledger test: a reserve row without a reason fails) (`tests/test_harbour_ledger.py` `test_every_draw_on_the_reserve_names_its_reason`).
+- [x] Each of the rows 2 to 13 has a probe line dated before its other batches (ledger test over the order) (`tests/test_harbour_ledger.py` `test_each_of_the_rows_2_to_13_has_a_probe_line_before_its_other_batches`).
 - [x] Every batch has the id of its review card and that card's answer in `docs/harbour-art/models-jobs.json`, or the closing card afd3284d and its answer where pick 78ee3375 replaced the batch's card (test over the job file).
 
 ### Models
@@ -97,22 +97,22 @@ flowchart TD
 - [x] Every building, machine and station model stands with its lowest point at height 0 and its footprint centred on the origin within 5 cm (asset test over the bounding boxes).
 - [x] Every figure model measures between 1.5 and 1.9 units from sole to crown (asset test, shared with 394).
 - [x] Every model's triangle count is at or below the budget of its class in 408 (asset test).
-- [ ] Every model with a lamp has at least one mesh named `lamp-*`, and no model has a mesh material brighter than the lamp colours outside those meshes (asset test over mesh names and material values).
+- [x] Every model with a lamp has at least one mesh named `lamp-*`, and no model has a mesh material brighter than the lamp colours outside those meshes (asset test over mesh names and material values) (`tests/test_hub_harbour_models.py` `test_a_model_with_lamps_has_lamp_meshes_and_nothing_else_glows_or_outshines_the_lamps`).
 - [ ] No texture of any model contains a glyph: the review card of each batch, or the closing card afd3284d, carries the operator's tick on "no text, no logo" (the card's answer in the job file).
 - [x] Each figure file carries the ten clips idle, walk, sit, work, wave, carry, hammer, talk, cheer and sleep by name (asset test over the animation names).
 - [x] Each of the six town buildings exists in the three states finished, construction site and damaged (asset test over the manifest names).
-- [ ] The model route serves a listed model with its digest in the URL and answers 404 for another digest and for an unlisted name (integration).
+- [x] The model route serves a listed model with its digest in the URL and answers 404 for another digest and for an unlisted name (integration) (`tests/test_hub_harbour_models.py` `test_a_listed_model_comes_from_the_hubs_own_files_immutable` and `test_negative_control_another_digest_an_unlisted_name_a_path_or_another_type_is_404`).
 
 ### Sequencing
 
 - [ ] The commit that adds `orchestrator/models/models.json` is an ancestor of the first commit that adds a file under `orchestrator/templates/harbour/galaxy/` (`git merge-base --is-ancestor` on the two commits).
-- [ ] The ledger section's first batch is dated after the session's Higgsfield connection was restored, noted as the section's first line (ledger test over the dates).
+- [x] The ledger section's first batch is dated after the session's Higgsfield connection was restored, noted as the section's first line (ledger test over the dates) (`tests/test_harbour_ledger.py` `test_the_first_batch_is_dated_after_the_higgsfield_connection_was_restored`).
 
 ### Tests
 
 - Unit:
-  - [ ] Ledger arithmetic and order, manifest schema, mesh naming, bounding boxes, triangle budgets, clip names.
+  - [x] Ledger arithmetic and order, manifest schema, mesh naming, bounding boxes, triangle budgets, clip names (`tests/test_harbour_ledger.py`, `tests/test_hub_harbour_models.py` and `tests/test_hub_galaxy_assets.py`).
 - Integration:
-  - [ ] The model route with a listed, an unlisted and a wrongly hashed name.
+  - [x] The model route with a listed, an unlisted and a wrongly hashed name (`tests/test_hub_harbour_models.py` `test_a_listed_model_comes_from_the_hubs_own_files_immutable` and `test_negative_control_another_digest_an_unlisted_name_a_path_or_another_type_is_404`).
 - E2E:
-  - [ ] n/a: the plan ships files and a ledger; the first page that draws them is 395.
+  - [x] n/a: the plan ships files and a ledger; the first page that draws them is 395.

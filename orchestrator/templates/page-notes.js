@@ -16,7 +16,7 @@
     if (notesPage.note !== note) {
       return;
     }
-    Object.assign(notesPage, found.ok && found.data ? {versions: found.data} : {problem: found.text.slice(0, 200)});
+    Object.assign(notesPage, found.ok && found.data ? {versions: found.data} : {problem: fail(found)[0]});
     drawNotes();
     if (notesPage.versions) {
       openChanges(notesPage.versions.versions[0].commit);
@@ -30,7 +30,7 @@
     if (notesPage.note !== note || notesPage.commit !== commit) {
       return;
     }
-    Object.assign(notesPage, found.ok && found.data ? {changes: found.data} : {problem: found.text.slice(0, 200)});
+    Object.assign(notesPage, found.ok && found.data ? {changes: found.data} : {problem: fail(found)[0]});
     drawNotes();
   }
 

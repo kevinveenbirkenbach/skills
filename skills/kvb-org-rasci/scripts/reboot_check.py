@@ -16,7 +16,8 @@ Environment:
     CLAUDE_CODE_SESSION_ID: the session `run` reports for without --session.
 
 Returns:
-    report(): one line per finding, grouped as (1) register tasks and claims
+    report(): `unread<TAB><path><TAB><why>` for a queue file nobody can read,
+    then one line per finding, grouped as (1) register tasks and claims
     started before the boot (`rasci.py audit --since-boot --worker`), (2)
     operator rows of the agent that failed, and any whose hub job failed
     because the runner restarted, (3) the agent's queue jobs enqueued before
@@ -208,18 +209,27 @@ def nofollow() -> ModuleType:
     return script("kvb_reboot_nofollow", NOFOLLOW)
 
 
-def read_store(root: Path, path: Path) -> dict:
-    with contextlib.suppress(OSError, ValueError):
-        return json.loads(nofollow().read_text(root, path))
-    return {}
+def read_store(root: Path, path: Path) -> tuple[dict, list[str]]:
+    """Returns:
+        The store, {} without one, and `unread<TAB><path><TAB><why>` for one
+        that is there and cannot be read.
+    """
+    try:
+        return json.loads(nofollow().read_text(root, path)), []
+    except FileNotFoundError:
+        return {}, []
+    except (OSError, ValueError) as error:
+        return {}, [f"unread\t{path}\t{error}"]
 
 
 def report(rasci: ModuleType, agent: str, session: str, boot: float, extra: list[str]) -> str:
     tasks = rasci.load()
+    queue, unread = read_store(rasci.ROOT, rasci.QUEUE)
     lines = [
+        *unread,
         *audited(agent),
         *failed_rows(tasks, agent, session),
-        *dead_jobs(read_store(rasci.ROOT, rasci.QUEUE), agent, session, boot),
+        *dead_jobs(queue, agent, session, boot),
         *filter(None, (tree_line(tree) for tree in trees_of(tasks, agent, extra))),
     ]
     return "\n".join([HEAD, *lines]) if lines else ""
@@ -246,7 +256,7 @@ def hook(rasci: ModuleType, raw: str) -> str | None:
         return None
     agent = agent_of(rasci, session)
     mark = mark_of(rasci.ROOT, agent)
-    if read_store(rasci.ROOT, mark).get("boot") == boot:
+    if read_store(rasci.ROOT, mark)[0].get("boot") == boot:
         return None
     text = report(rasci, agent, session, boot, [])
     try:

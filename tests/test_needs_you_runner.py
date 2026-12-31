@@ -146,6 +146,20 @@ class TestNeedsYouRunner(Answering):
         end.touch()
         self.settle(lambda: self.job(first)["status"] == "done")
 
+    def test_rows_that_only_wait_in_every_place_leave_the_places_free_for_one_more(self):
+        end = self.outside / "end"
+        waits = f"echo '{runner.prompts.WAITS}green main, open https://github.com/o/r'; until [ -e {end} ]; do sleep 0.1; done"
+        rows = runner.Rows(runner.ROWS)
+        self.addCleanup(rows.join)
+        self.addCleanup(end.touch)
+        waiting = [self.queued(f"upload-{number}", waits) for number in range(runner.ROWS)]
+        self.cycle(rows)
+        self.settle(lambda: len(rows.parked) == runner.ROWS)
+        last = self.queued("lint", "echo last")
+        self.cycle(rows)
+        self.settle(lambda: self.job(last)["status"] == "done")
+        self.assertEqual({self.job(job)["status"] for job in waiting}, {"running"})
+
     def test_a_confirm_job_gets_the_signed_yes_through_the_hub(self):
         signer = self.pin()
         rows = runner.Rows(2)

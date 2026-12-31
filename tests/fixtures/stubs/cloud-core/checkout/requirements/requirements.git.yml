@@ -1,0 +1,11 @@
+---
+collections:
+  - name: one.first
+    source: https://github.com/ansible-collections/one.first.git
+    type: git
+    version: 99.0.2
+
+  - name: two.second
+    source: https://github.com/two/second.git
+    type: git
+    version: 1111111111111111111111111111111111111111

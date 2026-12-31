@@ -75,7 +75,9 @@ flowchart TD
   - [x] negative control: a 5-level fixture fails the depth check.
 - Integration: n/a: navigation is client-side; routes stay unchanged.
 - E2E:
-  - [ ] Chromium: walk the deepest module branch (level 3 today, level 4
+  - [x] Chromium: walk the deepest module branch (level 3 today, level 4
         once the tree holds such a node), assert the joined rows, the
         breadcrumb and that a breadcrumb click returns to level 2; no
         visible text inside the navigation rows.
+        Proof: `tests/e2e/test_tab_flyout_e2e.py`,
+        `test_chromium_walks_the_deepest_branch_by_clicks_on_rows_joined_to_the_tab_without_visible_text_and_a_crumb_returns_to_level_2`.

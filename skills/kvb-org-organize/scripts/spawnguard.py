@@ -35,7 +35,6 @@ import itertools
 import json
 import math
 import os
-import re
 import subprocess
 import sys
 import time
@@ -52,8 +51,11 @@ def sibling(name: str) -> ModuleType:
     return module
 
 
-nofollow = sibling("nofollow")
-councilroot = sibling("councilroot")
+booking = sibling("parts/booking")
+nofollow, councilroot = booking.nofollow, booking.councilroot
+number, read_object, units = booking.number, booking.read_object, booking.units
+ledger, ledgers, keep_ledger, live_text = booking.ledger, booking.ledgers, booking.keep_ledger, booking.live_text
+LEDGERS, FILE_MODE, IDLE_S = booking.LEDGERS, booking.FILE_MODE, booking.IDLE_S
 SHIPPED = Path(__file__).resolve().parents[1] / "config.default.json"
 CONFIG = Path(os.environ.get("AGENTS_COUNCIL_CONFIG", str(Path.home() / ".claude" / "agents-council" / "config.json")))
 RADIO = Path(__file__).resolve().parents[2] / "kvb-org-radio" / "scripts" / "radio.py"
@@ -65,11 +67,9 @@ LINES = {
     "swap_out_mb_min": 1000.0,
     "swap_out_samples": 2,
 }
-UNITS = {"opus": 1.0, "sonnet": 0.5, "haiku": 0.25}
 WIP_DEFAULTS = {"per_session": 4.0, "hub": 12.0}
 WIP_ROUTE = "/api/wip"
 HUB_TIMEOUT = 2.0
-LEDGERS = "subagents"
 SWAP_FILE = "spawn-swap.json"
 STOP_FILE = "spawn-stop.json"
 SWAP_SPAN = (50.0, 900.0)
@@ -77,10 +77,6 @@ STOP_REPEAT = 600.0
 EDITOR_GLOB = "app-code-oss-*.scope"
 GB = 1e9
 MB = 1e6
-SESSION = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,127}")
-FILE_MODE = 0o600
-STOPPED_KEPT = 50
-IDLE_S = 12 * 3600
 
 
 @dataclass
@@ -109,18 +105,6 @@ def cgroup_root() -> Path:
     return Path(os.environ.get("KVB_CGROUP_ROOT") or "/sys/fs/cgroup")
 
 
-def number(value: object) -> bool:
-    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value) and value >= 0
-
-
-def read_object(path: Path) -> dict:
-    try:
-        data = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError, RecursionError):
-        return {}
-    return data if isinstance(data, dict) else {}
-
-
 def lines(cfg: dict | None = None) -> dict:
     """Args:
         cfg: a config whose load_limits may hold any of LINES; None reads
@@ -138,17 +122,6 @@ def lines(cfg: dict | None = None) -> dict:
         return found
     held = cfg.get("load_limits") if isinstance(cfg.get("load_limits"), dict) else {}
     return {key: held[key] if number(held.get(key)) else value for key, value in LINES.items()}
-
-
-def units(model: object) -> float:
-    """Returns:
-        The WIP units of a subagent of model (329 decision 2): opus 1,
-        sonnet 0.5, haiku 0.25 by the family its name holds; 1 for a model
-        left out, inherited or unknown, so an unknown model never counts
-        cheap.
-    """
-    name = str(model or "").lower()
-    return next((value for family, value in UNITS.items() if family in name), 1.0)
 
 
 def hub_wip(port: int | None = None) -> tuple[dict, str]:
@@ -325,130 +298,11 @@ def memory_reasons(held: dict, seen: Signals, line_key: str) -> list[str]:
     return found
 
 
-def session_file(root: Path, session: str) -> Path | None:
-    return root / LEDGERS / f"{session}.json" if SESSION.fullmatch(session) else None
-
-
-def projects_root() -> Path:
-    return Path(os.environ.get("KVB_PROJECTS_DIR") or Path.home() / ".claude" / "projects")
-
-
-def finished_agents(session: str) -> tuple[dict[str, tuple[str, float]], set[str]]:
-    """Returns:
-        ({tool use id: (agent id, end time)} of subagents whose meta reads finished (at its mtime) or whose transcript stayed unwritten for IDLE_S (at its last write: one that died with its editor), every meta's tool use id)
-    """
-    found, started = {}, set()
-    idle_before = time.time() - IDLE_S
-    with contextlib.suppress(OSError):
-        for meta in projects_root().glob(f"*/{session}/subagents/agent-*.meta.json"):
-            with contextlib.suppress(OSError):
-                data = read_object(meta)
-                if not isinstance(data.get("toolUseId"), str):
-                    continue
-                started.add(data["toolUseId"])
-                agent_id = meta.name.removeprefix("agent-").removesuffix(".meta.json")
-                if data.get("finished") is True:
-                    found[data["toolUseId"]] = (agent_id, meta.stat().st_mtime)
-                    continue
-                written = max([meta.stat().st_mtime, *(path.stat().st_mtime for path in meta.parent.glob(f"agent-{agent_id}.jsonl"))])
-                if written < idle_before:
-                    found[data["toolUseId"]] = (agent_id, written)
-    return found, started
-
-
-def without_never_started(data: dict, started: set[str]) -> dict:
-    latest = max([row["at"] for row in data["live"] + data["stopped"] if row.get("key") in started and number(row.get("at"))], default=-1.0)
-    return {**data, "live": [row for row in data["live"] if not (row.get("how") == "spawn" and row.get("key") not in started and number(row.get("at")) and row["at"] < latest)]}
-
-
-def retire_finished(session: str, data: dict) -> dict:
-    """Returns:
-        data with every live row whose subagent finished after the row's start moved to stopped under its agent id (a finish older than the row is the run before a resume), and without the spawn rows a hook refused after gate() booked them: no meta while a later spawn has one.
-    """
-    done, started = finished_agents(session) if data["live"] else ({}, set())
-    data = without_never_started(data, started)
-    over = [row for row in data["live"] if row.get("key") in done and done[row["key"]][1] >= (row["at"] if number(row.get("at")) else 0.0)]
-    if not over:
-        return data
-    return {"live": [row for row in data["live"] if row not in over],
-            "stopped": data["stopped"] + [{**row, "agent_id": done[row["key"]][0], "stopped": done[row["key"]][1]} for row in over]}
-
-
-def ledger(root: Path, session: str) -> dict:
-    """Returns:
-        {live, stopped} of session's ledger: live the subagents spawned or resumed and neither stopped nor finished since, stopped the ones a resume may wake; empty lists while it is missing or unreadable.
-    """
-    path = session_file(root, session)
-    data = {} if path is None else read_object(path)
-    rows = {key: [row for row in data.get(key, []) if isinstance(row, dict) and number(row.get("units"))] for key in ("live", "stopped")}
-    return rows if path is None else retire_finished(session, rows)
-
-
-def keep_ledger(root: Path, session: str, data: dict) -> None:
-    path = session_file(root, session)
-    if path is None:
-        return
-    councilroot.directory(root, LEDGERS)
-    nofollow.replace(root, path, json.dumps({"live": data["live"], "stopped": data["stopped"][-STOPPED_KEPT:]}, sort_keys=True), FILE_MODE)
-
-
-def ledgers(root: Path) -> dict[str, dict]:
-    folder = root / LEDGERS
-    try:
-        names = sorted(path.stem for path in folder.glob("*.json"))
-    except OSError:
-        return {}
-    return {name: ledger(root, name) for name in names if SESSION.fullmatch(name)}
-
-
-def live_units(rows: list[dict]) -> float:
-    return sum(row["units"] for row in rows)
-
-
-def live_text(rows: list[dict]) -> str:
-    counts: dict[str, int] = {}
-    for row in rows:
-        counts[row.get("family") or "other"] = counts.get(row.get("family") or "other", 0) + 1
-    parts = ", ".join(f"{count} {family}" for family, count in sorted(counts.items()))
-    return f"{len(rows)} live ({parts or 'none'}) = {live_units(rows):g} units"
-
-
-def family(model: object) -> str:
-    name = str(model or "").lower()
-    return next((family for family in UNITS if family in name), "default")
-
-
 def target_of(tool: dict) -> str:
     for key in ("to", "recipient", "agent", "name"):
         if isinstance(tool.get(key), str) and tool[key]:
             return tool[key]
     return ""
-
-
-def resumed(data: dict, target: str) -> dict | None:
-    """Returns:
-        The stopped entry a SendMessage to target wakes: the newest stopped
-        one whose agent id or name is target; None when target names a live
-        subagent, a peer session or nothing known, which is no resume.
-    """
-    if not target or any(target in (row.get("agent_id"), row.get("name")) for row in data["live"]):
-        return None
-    return next((row for row in reversed(data["stopped"]) if target in (row.get("agent_id"), row.get("name"))), None)
-
-
-def cap_reasons(seen: Signals, mine: list[dict], everyone: dict[str, dict], adding: float) -> list[str]:
-    """Returns:
-        Why adding units would cross the WIP limit (329 decision 3): this
-        session's live units plus adding above per_session, or every
-        session's together above hub; [] when both hold.
-    """
-    found = []
-    if live_units(mine) + adding > seen.wip["per_session"]:
-        found.append(f"the WIP limit {seen.wip['per_session']:g} units per session ({seen.wip_source}) with {live_text(mine)}")
-    total = sum(live_units(data["live"]) for data in everyone.values())
-    if total + adding > seen.wip["hub"]:
-        found.append(f"the hub-wide WIP limit {seen.wip['hub']:g} units ({seen.wip_source}) with {total:g} units live on the host")
-    return found
 
 
 def gate(payload: dict, root: Path, held: dict, seen: Signals, now: float) -> str | None:
@@ -470,23 +324,22 @@ def gate(payload: dict, root: Path, held: dict, seen: Signals, now: float) -> st
     tool = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
     data = ledger(root, session)
     if payload.get("tool_name") == "SendMessage":
-        woken = resumed(data, target_of(tool))
+        woken = booking.resumed(data, target_of(tool))
         if woken is None:
             return None
         entry, how = woken, "resume"
     else:
         model = tool.get("model") or ""
         entry = {"key": str(payload.get("tool_use_id") or now), "name": str(tool.get("name") or tool.get("description") or "")[:120],
-                 "type": str(tool.get("subagent_type") or "general-purpose"), "model": model, "family": family(model), "units": units(model)}
+                 "type": str(tool.get("subagent_type") or "general-purpose"), "model": model, "family": booking.family(model), "units": units(model)}
         how = "spawn"
-    reasons = memory_reasons(held, seen, "editor_spawn_percent") + cap_reasons(seen, data["live"], ledgers(root), entry["units"])
+    reasons = memory_reasons(held, seen, "editor_spawn_percent") + booking.cap_reasons(seen, data["live"], ledgers(root), entry["units"])
     if reasons:
         return f"{how} refused: {'; '.join(reasons)}; live here: {live_text(data['live'])}"
     if how == "resume":
         data["stopped"] = [row for row in data["stopped"] if row is not entry]
     data["live"].append({**entry, "at": now, "how": how})
-    with contextlib.suppress(OSError, ValueError):
-        keep_ledger(root, session, data)
+    keep_ledger(root, session, data)
     return None
 
 
@@ -509,8 +362,7 @@ def stopped(payload: dict, root: Path, now: float) -> None:
     entry = entry or next((row for row in data["live"] if kind and row.get("type") == kind), None) or data["live"][0]
     data["live"] = [row for row in data["live"] if row is not entry]
     data["stopped"].append({**entry, "agent_id": agent_id or entry.get("agent_id", ""), "stopped": now})
-    with contextlib.suppress(OSError, ValueError):
-        keep_ledger(root, session, data)
+    keep_ledger(root, session, data)
 
 
 def session_names() -> dict[str, str]:
@@ -618,7 +470,7 @@ def main() -> int:
     if sys.argv[1] == "stop":
         stopped(payload, root, time.time())
         return 0
-    path = session_file(root, str(payload.get("session_id") or ""))
+    path = booking.session_file(root, str(payload.get("session_id") or ""))
     with contextlib.suppress(OSError):
         if path is not None and path.exists():
             path.unlink()

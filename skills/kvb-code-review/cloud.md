@@ -34,8 +34,9 @@ of the answer. Never tell it your reasons or that you think the change is done.
   follows input from outside into commands, paths, queries and pages, and looks
   at rights, keys and workflows. A change of text alone needs none.
 - **standards**: a reader with `AGENTS.md`, `CONTRIBUTING.md`, the rules they
-  name and `tests.md` beside this page. Each finding names the file and heading
-  of its rule.
+  name and `tests.md` beside this page. A rule file with a line such as
+  `Applies to: programs, tests` before its second heading is for such files
+  alone. Each finding names the file and heading of its rule.
 
 Each answers with a list of file, line, severity (critical, high, medium or
 low), the finding in one sentence and its proof: the input and the wrong result,

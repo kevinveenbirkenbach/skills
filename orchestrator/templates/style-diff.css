@@ -10,6 +10,11 @@
 .inbox-done { margin-top: var(--sp-3); }
 .inbox-done > summary { cursor: pointer; color: var(--muted); font-size: var(--fs-sm); font-weight: 600; }
 .inbox-done > .inbox-list { margin-top: var(--sp-2); }
+.failed-rows { width: 100%; margin-top: var(--sp-2); border-collapse: collapse; font-size: var(--fs-sm); }
+.failed-rows :is(th, td) { padding: var(--sp-1) var(--sp-2) var(--sp-1) 0; border-bottom: var(--hair) solid var(--line); text-align: start; vertical-align: top; overflow-wrap: anywhere; }
+.failed-rows th { white-space: nowrap; }
+.failed-rows td:first-of-type { width: 30%; }
+.failed-rows .failed-count { font-variant-numeric: tabular-nums; }
 .wait-spin { display: inline-block; flex: none; width: 14px; height: 14px; border: 2px solid currentColor; border-inline-end-color: transparent; border-radius: 50%; color: var(--accent); animation: presence-spin .9s linear infinite; }
 :where(.calm) { .wait-spin { animation: none; } }
 @media (max-width: 640px) {

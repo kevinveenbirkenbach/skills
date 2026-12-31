@@ -175,7 +175,7 @@ def class_cells(matrix: dict, classes: dict) -> dict[str, dict]:
     found = {}
     for name, shipped in matrix["classes"].items():
         saved = classes.get(name, {})
-        cell = {"tier": shipped["tier"], "effort": shipped["effort"], "pin": shipped.get("pin"), "agent": shipped.get("agent"), "job": JOB, **saved, **({"effort": OCCASION} if shipped["effort"] == OCCASION else {})}
+        cell = {"tier": shipped["tier"], "effort": shipped["effort"], "pin": shipped.get("pin"), "agent": shipped.get("agent"), "job": shipped.get("job"), **saved, **({"effort": OCCASION} if shipped["effort"] == OCCASION else {})}
         found[name] = {**cell, SMALL: {**REVIEW_SMALL, **saved.get(SMALL, {})}} if name == REVIEW else cell
     for name, default in INTERNAL.items():
         found[name] = {**default, **classes.get(name, {}), "pin": None, "agent": LOCAL, "job": JOB}

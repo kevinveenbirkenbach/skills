@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import time
 import zipfile
 from pathlib import Path
@@ -11,6 +12,7 @@ import door
 
 NEEDED = ("HANDOVER.md", "PRIVATE.md", "changes.patch")
 NOTES = "notes"
+SAID = {"Set-up minutes: <number>": r"^[ \t*_>-]*set-up minutes:[ \t*_]*\d{1,4}(?:\.\d+)?(?!\w|[.,:]\d)", "Installed by hand: <what, or nothing>": r"^[ \t*_>-]*installed by hand:[ \t*_]*(?=.*\w|-)[^\s*_]"}
 LIMIT = 100 * 1024 * 1024
 
 
@@ -33,10 +35,19 @@ def linked(folder: Path, files: list[Path]) -> list[str]:
     return [str(path.relative_to(folder)) for path in files if path.is_symlink() or not path.is_file()]
 
 
+def unsaid(handover: Path) -> list[str]:
+    try:
+        text = handover.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise door.Refused("HANDOVER.md is no UTF-8 text, write it anew") from error
+    return [line for line, form in SAID.items() if not re.search(form, text, re.IGNORECASE | re.MULTILINE)]
+
+
 def contents(folder: Path) -> list[Path]:
     """Returns:
         The files of the package; door.Refused names everything that is
-        missing, a link or too large.
+        missing, a link or too large, and each line on the set-up the
+        hand-over lacks.
     """
     notes = notes_of(folder)
     missing = lacking(folder, notes)
@@ -46,6 +57,9 @@ def contents(folder: Path) -> list[Path]:
     links = linked(folder, files)
     if links or (folder / NOTES).is_symlink():
         raise door.Refused(f"only plain files may go: {', '.join(links) or NOTES}")
+    lines = unsaid(folder / "HANDOVER.md")
+    if lines:
+        raise door.Refused(f"HANDOVER.md lacks the line {' and the line '.join(lines)}")
     size = sum(path.stat().st_size for path in files)
     if size > LIMIT:
         raise door.Refused(f"the package holds {size} bytes, at most {LIMIT}")

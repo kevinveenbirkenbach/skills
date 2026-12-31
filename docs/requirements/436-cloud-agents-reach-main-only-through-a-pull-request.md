@@ -87,9 +87,9 @@ flowchart TD
 
 ### The rule
 
-- [ ] `plan` changes nothing and names per repository: existing rules, who
+- [x] `plan` changes nothing and names per repository: existing rules, who
       pushed directly in the last 90 days, who merged, and the rule to
-      be set.
+      be set (`tests/test_cloud_rules.py`).
 - [ ] After `apply` GitHub returns for every repository of the list a rule
       whose only exception is the user number of the operator.
 - [x] A second `apply` sends no change, and no rule of another name is ever
@@ -105,8 +105,10 @@ flowchart TD
       the address of every page and what the operator sees afterwards.
 - [ ] A push of the cloud user to a main branch is refused by GitHub, proven
       by the text of the refusal in the report of the test agent.
-- [ ] A release still goes out: the version comes in through a pull request
-      and the operator pushes the tag.
+- [x] A release still goes out: the version comes in through a pull request
+      and the operator pushes the tag (0.4.0 on 27 December 2026: pull request
+      #132 brought its entry, and `v0.4.0` stands on the merge commit while the
+      rule for tags lets nobody but the operator set one).
 - [x] No name a cloud agent may give its branch is one the lock leaves out
       for robots.
 - [x] An agent that finds itself under the operator's name closes its draft

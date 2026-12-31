@@ -31,7 +31,8 @@
   }
 
   const CARD_OF = {agent: (row, lane, column, cards) => kanbanCard(row, lane, column, cards), github: (row, lane, column) => githubBoardCard(row, lane, column), [Waits.SOURCE]: (row, lane, column) => waitsCard(row, lane, column),
-    [BoardRules.REMOTE]: (row, lane, column) => remoteBoardCard(row, lane, column), [BoardRules.HELPER]: (row, lane, column) => helperBoardCard(row, lane, column), session: (row, lane, column) => sessionBoardCard(row, lane, column)};
+    [BoardRules.REMOTE]: (row, lane, column) => remoteBoardCard(row, lane, column), [BoardRules.HELPER]: (row, lane, column) => helperBoardCard(row, lane, column), session: (row, lane, column) => sessionBoardCard(row, lane, column),
+    [Backlog.COLUMN]: (row, lane, column) => backlogCard(row, lane, column)};
 
   const drawnCard = (row, lane, column, cards) => (Object.hasOwn(CARD_OF, Kanban.sourceOf(row)) ? CARD_OF[Kanban.sourceOf(row)] : sourceCard)(row, lane, column, cards);
 
@@ -80,7 +81,7 @@
    */
   function kanbanCell(lane, column, look) {
     const rows = lane.cells[column.id];
-    const attrs = {"data-lane": lane.id, "data-column": column.id, "aria-label": revealed(`${lane.label} · ${column.label}`), on: cellDrops(lane, column.id, look.mode)};
+    const attrs = {"data-lane": lane.id, "data-column": column.id, "aria-label": revealed(`${lane.label} · ${column.label}`), on: column.id === Backlog.COLUMN ? backlogDrops(lane.id, null) : cellDrops(lane, column.id, look.mode)};
     if (look.folds.has(column.id)) {
       return h("ol", {class: "kanban-cell", "data-folded": "", hidden: boardNarrow(), ...attrs}, rows.length ? h("li", {class: "strip-count"}, String(rows.length)) : null);
     }

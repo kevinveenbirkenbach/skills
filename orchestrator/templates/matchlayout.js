@@ -69,7 +69,7 @@
    * @param {string} reason why a card is there, as its agent wrote it, "" or "-" for none.
    * @returns {HTMLElement[]} it drawn like the question of a card, so its links and files open with a click.
    */
-  const reasonParts = (reason) => (reason && reason !== "-" ? questionParts(reason, "p", "match-reason") : []);
+  const reasonParts = (reason) => (reason && reason !== "-" ? [h("div", {class: "match-reason"}, questionParts(reason, "p", "match-reason-line"))] : []);
 
   /**
    * @param {Object} card an agent Match card.

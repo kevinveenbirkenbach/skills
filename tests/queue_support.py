@@ -21,29 +21,7 @@ LOAD = (1.0, 20.0)
 CPU_SECONDS = 0.25
 NO_DEFECT = "-"
 DEFECT = "defect"
-HARNESS = (
-    "import importlib.util, os, sys\n"
-    "spec = importlib.util.spec_from_file_location('queue_harness', sys.argv[1])\n"
-    "queue = importlib.util.module_from_spec(spec)\n"
-    "spec.loader.exec_module(queue)\n"
-    "def bind(name, value):\n"
-    "    for loaded in (queue, *queue.parts.values()):\n"
-    "        if name in vars(loaded):\n"
-    "            setattr(loaded, name, value)\n"
-    "bind('POLL_SECONDS', float(sys.argv[2]))\n"
-    f"queue.watch.load = lambda cfg: {LOAD!r}\n"
-    "queue.watch.core_busy = lambda before, after: {}\n"
-    "flag, name = sys.argv[3], sys.argv[4]\n"
-    "kept = getattr(queue, name, None)\n"
-    "def broken(*args, **kwargs):\n"
-    "    if os.path.exists(flag):\n"
-    "        raise TypeError('injected defect')\n"
-    "    return kept(*args, **kwargs)\n"
-    f"if name != {NO_DEFECT!r}:\n"
-    "    bind(name, broken)\n"
-    "sys.argv = [sys.argv[1], *sys.argv[5:]]\n"
-    "sys.exit(queue.main())\n"
-)
+HARNESS = Path(__file__).with_name("_queue_harness.py").read_text(encoding="utf-8")
 
 
 class Polls:
@@ -102,7 +80,7 @@ class Polls:
                 caught.append(signal.SIGTERM)
 
         with fixtures.everywhere(self.queue, "pause", side_effect=pause):
-            return self.queue.wait(self.queue.config(), entry_id, caught, -1)[0]
+            return self.queue.wait(self.queue.config(), entry_id, self.queue.Listening(caught, -1))[0]
 
 
 def cpu_seconds(pids: list[int]) -> float:

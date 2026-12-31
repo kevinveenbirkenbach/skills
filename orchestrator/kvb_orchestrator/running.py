@@ -23,10 +23,19 @@ class RunnerSeen:
             the hub's start until the first poll.
         harnesses: the harness names the runner last reported installed
             (203), none until it reports.
+        waiting: the ids of the queued rows it last left where they are, as
+            every place it has was taken (469).
+        moves: how often waiting changed.
     """
 
     at: float = field(default_factory=time.time)
     harnesses: list[str] = field(default_factory=list)
+    waiting: frozenset[str] = frozenset()
+    moves: int = 0
+
+    def left(self, waiting: frozenset[str]) -> None:
+        if waiting != self.waiting:
+            self.waiting, self.moves = waiting, self.moves + 1
 
 
 def runner_down(jobs: list[dict], seen: float, now: float) -> bool:

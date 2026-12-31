@@ -54,6 +54,6 @@ flowchart TD
 - Unit:
   - [x] which addresses count, the numbers from a stored answer of GitHub, the age: `tests/test_hub_queue_awaits.py`, `tests/test_hub_queue_waits.py`.
 - Integration:
-  - [ ] a real row in the runner that waits, then goes on; a sync without an answer in between.
+  - [x] a real row in the runner that waits, then goes on; a sync without an answer in between: `tests/test_hub_queue_awaits.py`.
 - E2E:
   - [x] the numbers, the link and the age on the page of the rows, on a wide and a narrow screen: `tests/e2e/test_row_need_waits_e2e.py`.

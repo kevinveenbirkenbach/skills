@@ -9,8 +9,9 @@ from .accounts import active, resolve
 from .cloudagents import CLOUD_FILE, OPERATOR, served
 from .frozen import derived
 from .github import GITHUB
-from .jobs import CLOUD_JOB
+from .jobs import CLOUD_JOB, CLOUD_REPLY
 from .records import digest, epoch, read_json
+from .signed import signing
 from .takingback import WITHDRAWN
 
 PREFIX = "cloud/"
@@ -19,6 +20,7 @@ ANSWERS = [
     {"label": "Yes", "description": "Yes, or: go on the way you took meanwhile."},
     {"label": "No", "description": "No; type what the agent should do instead."},
 ]
+PUBLIC = "It is written below the pull request, where everybody who may see it reads it."
 DELIVERY = {None: "queued", True: "sent", False: "failed"}
 
 
@@ -26,10 +28,11 @@ DELIVERY = {None: "queued", True: "sent", False: "failed"}
 class CloudDesk:
     """Args:
         stamp: the modification time of the last list whose questions became
-            cards, so a poll between two lists asks nothing.
+            cards and the label of the account signed in then, so a poll
+            between two lists asks nothing.
     """
 
-    stamp: int = 0
+    stamp: tuple[int, str] = (0, "")
 
 
 def last_read(folder: Path) -> dict[str, float | None]:
@@ -49,22 +52,44 @@ def question_key(lane: dict, question: dict) -> str:
     return digest("\n".join(filter(None, (lane["topic"], question["id"], question["text"]))))
 
 
-def question_words(question: dict) -> str:
-    return f"{question['text']} It went on meanwhile: {question['way']}" if question["way"] else question["text"]
+def way_to(lane: dict, question: dict, label: str) -> str:
+    """Returns:
+        The kind of the job an answer to the question goes out as: CLOUD_JOB
+        into the session of a start log on the account label, else
+        CLOUD_REPLY below the open pull request of an agent that numbers its
+        questions, "" when no answer can reach it.
+    """
+    if label and lane["account"] == label and lane["answerable"]:
+        return CLOUD_JOB
+    return CLOUD_REPLY if question["id"] and lane["pull"] and lane["ended"] is None else ""
 
 
-def reachable(lanes: list[dict], label: str) -> dict[str, tuple[dict, dict]]:
+def way_of(record: dict) -> str:
+    """Returns:
+        The kind of the job the answer to that card goes out as, CLOUD_JOB
+        for a card from before cards named their way.
+    """
+    return {"way": CLOUD_JOB, **record}["way"]
+
+
+def options(way: str) -> list[dict[str, str]]:
+    """Returns:
+        ANSWERS, which say so where the answer becomes a public comment.
+    """
+    return [{**one, "description": f"{one['description']} {PUBLIC}"} for one in ANSWERS] if way == CLOUD_REPLY else ANSWERS
+
+
+def reachable(lanes: list[dict], label: str) -> dict[str, tuple[dict, dict, str]]:
     """Args:
         lanes: those of served().
         label: that of the account the host is signed in to, "" without one.
 
     Returns:
-        (lane, question) by question_key() of each question to the operator
-        that an answer can reach: in the session of a start log, on that
-        account.
+        (lane, question, way_to() it) by question_key() of each question to
+        the operator that an answer can reach.
     """
-    reached = [lane for lane in lanes if label and lane["account"] == label and lane["answerable"]]
-    return {question_key(lane, question): (lane, question) for lane in reached for question in lane["questions"] if question["to"] == OPERATOR}
+    asked = [(lane, question, way_to(lane, question, label)) for lane in lanes for question in lane["questions"] if question["to"] == OPERATOR]
+    return {question_key(lane, question): (lane, question, way) for lane, question, way in asked if way}
 
 
 def card_of(record: dict | None) -> dict | None:
@@ -115,11 +140,19 @@ class CloudAsking:
         return found
 
     def ask_lanes(self) -> None:
-        """Turns each reachable() question into one decision card, and withdraws a waiting one nobody asks now."""
+        """Keeps one card per reachable() question and withdraws the others.
+
+        Returns:
+            Nothing. A waiting card whose answer would take another way now
+            is one of the others: its question is asked anew, so nothing the
+            operator signed for a session is ever written in public.
+        """
         try:
-            stamp = (self.kept / GITHUB / CLOUD_FILE).stat().st_mtime_ns
+            changed = (self.kept / GITHUB / CLOUD_FILE).stat().st_mtime_ns
         except OSError:
             return
+        label = self.signed_in()
+        stamp = (changed, label)
         with self.decisions.changed:
             if stamp == self.cloud_desk.stamp:
                 return
@@ -127,15 +160,16 @@ class CloudAsking:
             lanes = served(self.kept / GITHUB)["lanes"]
             if lanes is None:
                 return
-            asked, cards = reachable(lanes, self.signed_in()), self.lane_cards()
-            for key in asked.keys() - cards.keys():
-                self.ask_lane(key, *asked[key])
-            for key in cards.keys() - asked.keys():
+            asked, cards = reachable(lanes, label), self.lane_cards()
+            moved = {key for key in asked.keys() & cards.keys() if cards[key]["status"] == "pending" and way_of(cards[key]) != asked[key][2]}
+            for key in moved | (cards.keys() - asked.keys()):
                 self.decisions.decide(cards[key]["id"], {"status": WITHDRAWN})
+            for key in moved | (asked.keys() - cards.keys()):
+                self.ask_lane(key, *asked[key])
 
-    def ask_lane(self, key: str, lane: dict, asked: dict) -> None:
-        asker, question = f"{PREFIX}{lane['topic']}", question_words(asked)
-        fields = {"question": question, "options": ANSWERS, "agent": asker, "recommended": "", "documents": [], "documents_sha256": "", "lane": key, "sent": None}
+    def ask_lane(self, key: str, lane: dict, asked: dict, way: str) -> None:
+        asker, question = f"{PREFIX}{lane['topic']}", signing.cloud_question(asked)
+        fields = {"question": question, "options": options(way), "agent": asker, "recommended": "", "documents": [], "documents_sha256": "", "lane": key, "way": way, "sent": None}
         record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "created_ts": time.time()})
         self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in ANSWERS], "recommended": ""})
 
@@ -146,12 +180,15 @@ class CloudAsking:
 
         Returns:
             The outcome words for the stream: the answer goes to the runner,
-            which sends exactly the signed text into the agent's session. Its
+            which sends exactly the signed text to the agent the way the
+            card named, into its session for a card from before cards named
+            one. A card whose way no longer holds is withdrawn first. Its
             job is stored before the card closes, so a hub that ends in
             between loses no answer, and a card with a job takes no second.
         """
+        self.ask_lanes()
         to = item["signed"]["to"]
-        fields = {"kind": CLOUD_JOB, "task": to, "decision": item["id"], "choice": item["label"], "item": item["signed"], "command": f"answer to {to}", "directory": "", "sha256": "", "status": "queued", "proof": proof}
+        fields = {"kind": way_of(self.decisions.get(item["id"])), "task": to, "decision": item["id"], "choice": item["label"], "item": item["signed"], "command": f"answer to {to}", "directory": "", "sha256": "", "status": "queued", "proof": proof}
         with self.decisions.changed:
             status = self.decisions.get(item["id"])["status"]
             if status != "pending":

@@ -384,7 +384,7 @@
       h("div", {class: "states"}, githubPills(card)),
       h("p", {class: "match-place gh-where"}, h("code", {}, revealed(card.task)), h("span", {class: "muted"}, revealed(where))),
       h("h2", {class: "match-title", "data-full": revealed(card.title)}, revealed(card.title)));
-    const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), unlisted, list);
+    const body = h("div", {class: "match-body data-scroll"}, githubStatus(card), reviewSlot(card), h("div", {class: "match-payload gh-links"}, githubLinks(card)), unlisted, list);
     strayNotes(card, body);
     const article = h("article", {class: "card match-card front gh-card", "data-card": card.id, "data-kind": card.kind, "data-github": card.task, "data-merges": String(GitHubActions.acceptItems(card, githubWalked(card), [], githubFlags(card)).items.length > 1), "data-stale": "false", "aria-label": `GitHub ${card.kind} card ${card.task}`}, head, body);
     paint(article, card.id);

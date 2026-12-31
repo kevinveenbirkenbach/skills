@@ -7,6 +7,7 @@ import os
 import re
 import shutil
 import subprocess
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -302,12 +303,19 @@ def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
         parts = row.split("\t", 2)
         if parts[:2] == ["-", "-"] and parts[-1] in files.keys() - links:
             out[parts[-1]] = BINARY
-    listing = git_bytes(repo, ["cat-file", "--batch-check"], "".join(f"{blob}\n" for blob in files.values()).encode()).decode()
-    sizes = {fields[0]: int(fields[2]) for fields in map(str.split, listing.splitlines()) if len(fields) == 3 and fields[1] == "blob"}
+    held = sizes(repo, files.values())
     for path, blob in files.items():
-        if path not in out and sizes.get(blob, 0) > MAX_BYTES:
-            out[path] = f"{sizes[blob]} bytes, over {MAX_BYTES}"
+        if path not in out and held.get(blob, 0) > MAX_BYTES:
+            out[path] = f"{held[blob]} bytes, over {MAX_BYTES}"
     return out
+
+
+def sizes(repo: Path, blobs: Iterable[str]) -> dict[str, int]:
+    """Returns:
+        The bytes of each blob the repository holds.
+    """
+    listing = git_bytes(repo, ["cat-file", "--batch-check"], "".join(f"{blob}\n" for blob in blobs).encode()).decode()
+    return {fields[0]: int(fields[2]) for fields in map(str.split, listing.splitlines()) if len(fields) == 3 and fields[1] == "blob"}
 
 
 def domain(path: str) -> str | None:
@@ -401,15 +409,18 @@ def sent(repo: Path, scope: Scope) -> str:
     return " ".join([git(repo, "rev-parse", f"{base}^{{tree}}").strip(), *found]) if found else ""
 
 
-def hunks(repo: Path, scope: Scope, paths: list[str]) -> str:
-    return git(repo, "diff", "-U3", *diff_args(scope), "--", *paths) if paths else ""
+def rows(repo: Path, blob: str) -> list[str]:
+    """Returns:
+        The lines of the blob without the blanks around them.
+    """
+    return [line.strip() for line in git_bytes(repo, ["cat-file", "blob", blob], None).decode("utf-8", "replace").splitlines()]
 
 
 def line_text(repo: Path, blob: str, line: int | None) -> str:
     if line is None or line < 1 or not succeeds(repo, "cat-file", "-e", f"{blob}^{{blob}}"):
         return ""
-    lines = git_bytes(repo, ["cat-file", "blob", blob], None).decode("utf-8", "replace").splitlines()
-    return lines[line - 1].strip() if line <= len(lines) else ""
+    lines = rows(repo, blob)
+    return lines[line - 1] if line <= len(lines) else ""
 
 
 def tree(repo: Path) -> str:

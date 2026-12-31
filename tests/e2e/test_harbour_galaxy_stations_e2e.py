@@ -19,6 +19,7 @@ from test_hub_galaxy_view import FEED
 OUT = Path(os.environ.get("E2E_OUT") or Path(tempfile.gettempdir()) / "hub-406-host-stations-shots")
 SUN = "github.com/infinito-nexus"
 STATION = "host:alpha.example.org"
+HOST = "http://alpha.example.org/"
 HARDWARE = {"class": "server", "cpu": "AMD EPYC 7302, 16 cores", "ram": "128 GB", "disks": ["2 TB NVMe", "8 TB HDD"]}
 JOB = {"job": "deploy-1-1700000000000000001", "kind": "deploy", "cmd": "alpha.example.org", "status": "finished", "exit": 0, "start": 1797539000, "end": 1797539600}
 STATIONS_FEED = {
@@ -35,6 +36,7 @@ STATIONS_FEED = {
 DOCK = """(async () => {@HELPERS@
   const SUN = @SUN@;
   const STATION = @STATION@;
+  const HOST = @HOST@;
   const screen = () => document.querySelector("#main .harbour-galaxy");
   const spot = (id) => document.querySelector(`#main .galaxy-spot[data-id="${CSS.escape(id)}"]`);
   await screenShown(8000);
@@ -63,16 +65,23 @@ DOCK = """(async () => {@HELPERS@
   const blurred = await until(() => deck.querySelector(".joblog-term.blurred"), 4000);
   const ghost = blurred ? !blurred.textContent.includes("output") : null;
   const asked = performance.getEntriesByType("resource").map((entry) => entry.name);
-  return {z1, named, lamp, plaque, bays, desk, blurred: Boolean(blurred), ghost, asked, requests: window.galaxyRequests.slice(), origin: location.origin};
+  const refused = window.refused.slice();
+  await fetch(HOST).catch(() => null);
+  const control = await until(() => window.refused.length > refused.length && window.refused.slice(refused.length), 4000);
+  return {z1, named, lamp, plaque, bays, desk, blurred: Boolean(blurred), ghost, asked, requests: window.galaxyRequests.slice(), origin: location.origin, refused, control};
 })()"""
+REFUSED = """
+  window.refused = [];
+  document.addEventListener("securitypolicyviolation", (event) => window.refused.push(event.blockedURI));
+"""
 
 
 def probe() -> str:
-    return DOCK.replace("@HELPERS@", base.HELPERS).replace("@SUN@", json.dumps(SUN)).replace("@STATION@", json.dumps(STATION))
+    return DOCK.replace("@HELPERS@", base.HELPERS).replace("@SUN@", json.dumps(SUN)).replace("@STATION@", json.dumps(STATION)).replace("@HOST@", json.dumps(HOST))
 
 
 def init() -> str:
-    return INIT.replace("@FEED@", json.dumps(STATIONS_FEED)).replace("@SURFACE@", "{}").replace("@EXTRA@", "")
+    return INIT.replace("@FEED@", json.dumps(STATIONS_FEED)).replace("@SURFACE@", "{}").replace("@EXTRA@", REFUSED)
 
 
 @unittest.skipUnless(shutil.which("chromium") or "CHROMIUM" in os.environ, "no Chromium")
@@ -106,6 +115,7 @@ class TestHostStations(base.OrchestratorE2ECase):
         self.assertEqual(hosts, {urlsplit(found["origin"]).netloc}, found["asked"])
         self.assertFalse(any("alpha.example.org" in name for name in found["asked"]), found["asked"])
         self.assertTrue(all(request.startswith("/api/galaxy") for request in found["requests"]), found["requests"])
+        self.assertEqual((found["refused"], found["control"]), ([], [HOST]), found)
 
 
 if __name__ == "__main__":

@@ -1,0 +1,39 @@
+.backlog-card { cursor: grab; }
+.backlog-card .backlog-tick { flex: none; width: 1.125rem; height: 1.125rem; margin: 0; }
+.backlog-card .backlog-place { flex: none; min-width: 1.6em; color: var(--muted); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; text-align: right; }
+.backlog-card .head-row > .bi { flex: none; }
+.kanban-card .head-row > .backlog-sign { display: inline-flex; flex: none; align-items: center; gap: var(--edge); padding: var(--hair) calc(var(--sp-1) + var(--edge)); border-radius: var(--radius); background: var(--hover); font-size: var(--fs-2xs); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.backlog-card .kanban-title { display: flex; gap: calc(var(--sp-1) + var(--edge)); }
+.backlog-card[data-open="true"] .kanban-title { flex-wrap: wrap; }
+.backlog-area { flex: none; max-width: 45%; overflow: hidden; color: var(--muted); font-weight: 600; text-overflow: ellipsis; }
+.backlog-link { flex: 0 1 auto; min-width: 0; overflow: hidden; color: inherit; text-decoration: none; text-overflow: ellipsis; }
+.backlog-card[data-open="true"] .backlog-link { white-space: normal; }
+a.backlog-link:hover { text-decoration: underline; }
+a.backlog-link:focus-visible { outline: var(--edge) solid var(--accent); outline-offset: -1px; }
+:is(.backlog-group, .backlog-note) { box-sizing: border-box; height: var(--card-h); min-width: 0; margin: 0; padding: 0; border: var(--hair) dashed var(--line-strong); border-radius: var(--radius); background: var(--glass-card); }
+.backlog-fold { display: flex; align-items: center; gap: calc(var(--sp-1) + var(--edge)); width: 100%; height: 100%; padding: 0 calc(var(--sp-2) + var(--edge)); border: 0; border-radius: inherit; background: none; color: var(--text); font: inherit; font-weight: 600; text-align: left; cursor: pointer; }
+.backlog-fold:hover { background: var(--hover); }
+.backlog-fold:focus-visible { outline: var(--edge) solid var(--accent); outline-offset: var(--hair); }
+.backlog-group-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backlog-note { display: grid; align-content: center; gap: var(--edge); padding: 0 calc(var(--sp-2) + var(--edge)); border-style: solid; border-color: var(--line); color: var(--muted); font-size: var(--fs-xs); }
+.backlog-age .bi { margin-inline-end: var(--sp-1); }
+.backlog-note > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.backlog-note[data-stale="true"] .backlog-age { color: var(--warn); font-weight: 600; }
+.backlog-numbers { display: flex; gap: var(--sp-3); font-variant-numeric: tabular-nums; }
+.backlog-numbers b { color: var(--text); }
+.backlog-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); padding-inline: calc(var(--sp-1) + var(--edge)); }
+.backlog-round { display: grid; gap: var(--sp-3); min-width: 0; }
+.backlog-round p { margin: 0; }
+.backlog-tasks { display: grid; gap: var(--sp-2); margin: 0; padding-left: 1.4em; }
+.backlog-task ul { margin: var(--edge) 0 0; padding-left: 1.1em; overflow-wrap: anywhere; }
+.backlog-task .pill { margin-inline-start: calc(var(--sp-1) + var(--edge)); }
+.backlog-cost { display: grid; gap: var(--sp-2); margin: 0; }
+.backlog-cost > div { display: grid; grid-template-columns: 8rem minmax(0, 1fr); gap: var(--sp-2); }
+.backlog-cost dt { color: var(--muted); }
+.backlog-cost dd { margin: 0; overflow-wrap: anywhere; }
+@container (max-width: 270px) {
+  .kanban-card[data-open="false"] .backlog-owner { display: none; }
+}
+@media (max-width: 640px) {
+  .backlog-cost > div { grid-template-columns: minmax(0, 1fr); gap: 0; }
+}

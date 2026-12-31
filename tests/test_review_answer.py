@@ -6,12 +6,14 @@ import contextlib
 import io
 import json
 import os
+import subprocess
 import tempfile
 import unittest.mock
 from pathlib import Path
 
 from review_support import git, script
 
+ROOT = Path(__file__).resolve().parent.parent
 review_answer = script("review_answer")
 review_pins = review_answer.review_pins
 
@@ -84,6 +86,19 @@ class TestReviewAnswer(unittest.TestCase):
         word, given = json.loads((self.base / "given.json").read_text(encoding="utf-8"))
         tip = git(self.repo, "rev-parse", "refs/remotes/origin/release/v1").strip()
         self.assertEqual((word, given), ("take", {"--repo": str(self.repo), "--base": tip, "--head": self.head(), "--answer": "locked\n", "--certificate": review_answer.CERTIFICATE, "--key": str(self.base / "key.pem")}))
+
+    def test_no_request_names_the_key_or_holds_it(self):
+        (self.base / "key.pem").write_text("the key of the laptop\n", encoding="utf-8")
+        gh = self.base / "bin/gh"
+        gh.write_text(GH.replace("#!/bin/sh\n", f"#!/bin/sh\nprintf '%s\\n' \"$@\" >> '{self.base}/words'\nenv >> '{self.base}/words'\ncat >> '{self.base}/words'\n"), encoding="utf-8")
+        self.assertEqual(self.take(), (0, "taken: 3 files"))
+        sent = (self.base / "words").read_text(encoding="utf-8") + repr(self.asked.call_args_list)
+        self.assertIn(review_answer.ARTIFACT, sent)
+        self.assertEqual([word for word in ("key.pem", "the key of the laptop") if word in sent], [])
+
+    def test_no_file_of_the_repository_holds_a_private_key(self):
+        found = subprocess.run(["git", "grep", "-lE", "^-----BEGIN [A-Z ]*PRIVATE KEY-----$"], cwd=ROOT, capture_output=True, text=True, check=False)
+        self.assertEqual((found.returncode, found.stdout), (1, ""), found.stderr)
 
     def test_an_artifact_that_is_gone_or_holds_something_else_is_no_answer(self):
         for changed in ({"FAKE_GH": "1"}, {"FAKE_FILE": ""}, {"FAKE_FILE": "other.cms"}):

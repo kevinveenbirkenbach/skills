@@ -104,7 +104,7 @@ class TestSecurity(SecurityCase):
             ({}, {"FAKE_MEDUSA_STDOUT": "⚠️  Skipped TREE/app.py (3 MB exceeds 2 MB limit)\n"},
              f"{never}: Skipped app.py (3 MB exceeds 2 MB limit)", True),
         )
-        self.write("app.py", "print(2)\n")
+        self.write("app.py", "print(2)  # MARK-LOW\n")
         for files, extra, problem, ran in cases:
             with self.subTest(problem=problem):
                 argv.unlink(missing_ok=True)

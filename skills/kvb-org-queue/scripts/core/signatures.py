@@ -246,3 +246,17 @@ def workdir() -> str:
         return os.path.realpath(os.getcwd())
     path = top.stdout.strip() if top.returncode == 0 else ""
     return os.path.realpath(path or os.getcwd())
+
+
+@functools.cache
+def branch(path: str) -> str | None:
+    """Returns:
+        The branch checked out at path, None outside git or on a detached
+        HEAD.
+    """
+    try:
+        head = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=path, capture_output=True, text=True, check=False)
+    except OSError:
+        return None
+    name = head.stdout.strip()
+    return name if head.returncode == 0 and name and name != "HEAD" else None

@@ -136,7 +136,7 @@ class TestCard(CloudCase):
         self.write(self.asking(ask("q1"), risk))
         self.assertEqual([card["title"] for card in self.cards()], ["Close port 80?"])
 
-    def test_an_agent_whose_session_no_start_log_names_gets_no_card_since_no_answer_could_reach_it(self):
+    def test_an_agent_with_neither_a_start_log_nor_an_open_pull_request_gets_no_card_since_no_answer_could_reach_it(self):
         self.write(self.asking(answerable=False))
         self.assertEqual((self.cards(), self.asked()), ([], None))
 

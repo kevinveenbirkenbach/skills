@@ -35,7 +35,8 @@ const AccountState = (() => {
 
   /**
    * @param account - a stored account: {resubscribe, autorenew, ...}.
-   * @param share - the percent of its limit used since the last reset, calibration and estimate included.
+   * @param share - the percent of its limit used since the last reset, calibration and estimate included, null while
+   * nobody knows it.
    * @param now - epoch milliseconds.
    * @returns "inactive" once the resubscribe date has passed with autorenew off, else "exhausted" at EXHAUSTED
    * percent used or more, else "active"; computed on every draw, never stored.
@@ -63,7 +64,8 @@ const AccountState = (() => {
       return `Exhausted: ${Math.round(share)} % used, ${EXHAUSTED} % or more; active again at the next reset, ${next}`;
     }
     const until = account.resubscribe === "" ? "no resubscribe date" : account.autorenew ? `renews on ${account.resubscribe}` : `runs until ${account.resubscribe}`;
-    return `Active: ${Math.round(share)} % used, under ${EXHAUSTED} % until the next reset, ${next}; ${until}`;
+    const used = share === null ? `nobody knows its use; the next reset is ${next}` : `${Math.round(share)} % used, under ${EXHAUSTED} % until the next reset, ${next}`;
+    return `Active: ${used}; ${until}`;
   }
 
   /**
@@ -140,14 +142,14 @@ const AccountState = (() => {
   const same = (before, after) => JSON.stringify(before) === JSON.stringify(after);
 
   /**
-   * @param share - the percent of the limit used, as the Used/Remaining cell shows it.
+   * @param share - the percent of the limit used, as the Used/Remaining cell shows it, null while nobody knows it.
    * @param found - state() of the account.
    * @returns "green" above GREEN_ABOVE percent remaining, "amber" from AMBER_FROM to GREEN_ABOVE percent, null below
-   * AMBER_FROM percent and for an exhausted or inactive account.
+   * AMBER_FROM percent, without a share and for an exhausted or inactive account.
    */
   function tint(share, found) {
     const remaining = Math.max(0, 100 - share);
-    if (found !== "active" || remaining < AMBER_FROM) {
+    if (share === null || found !== "active" || remaining < AMBER_FROM) {
       return null;
     }
     return remaining > GREEN_ABOVE ? "green" : "amber";

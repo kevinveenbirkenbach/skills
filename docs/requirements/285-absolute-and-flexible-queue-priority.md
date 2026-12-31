@@ -231,8 +231,12 @@ flowchart TD
 - [x] Rules › Queue shows one card per profile with a ring preview in its
       colour, style and width and the generated sentence; the drawer's
       preview changes on every knob before the save.
-- [ ] One passkey save writes the profile; an unsigned save is refused by
+- [x] One passkey save writes the profile; an unsigned save is refused by
       the hub with the page's signature error.
+      Proof: `tests/test_hub_queue_strategy.py`,
+      `test_a_profile_is_saved_by_one_signature_and_an_unsigned_or_foreign_save_writes_nothing`,
+      and `tests/test_hub_queue_controls.py`,
+      `test_the_runner_writes_a_profile_by_one_signed_argv_and_none_when_the_proof_is_gone`.
 - [ ] Decision 12 (26110afb): the profile cards and the Priority section
       fill the Profiles page of Tasks › Queue › Controls and the ladder its
       own page, each reached by its named pager dot without an inner scroll.

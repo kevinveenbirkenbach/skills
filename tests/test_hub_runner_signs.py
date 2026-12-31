@@ -65,7 +65,7 @@ class TestLinkedHub(RunnerCase):
     def paths(self) -> dict[str, dict]:
         admission = f"/api/runner/admissions/{UNKNOWN}"
         job = f"/api/runner/{UNKNOWN}"
-        return {f"{job}/claim": CLAIM, f"{job}/report": DONE, f"{job}/admit": {}, f"{admission}/hold": {}, f"{admission}/beat": {}, f"{admission}/end": {}, RESTART_ROUTE: {}, PREVIEWS_ROUTE: {}, "/api/runner/harnesses": {}, "/api/sources/details": {}}
+        return {f"{job}/claim": CLAIM, f"{job}/report": DONE, f"{job}/admit": {}, f"{admission}/hold": {}, f"{admission}/beat": {}, f"{admission}/end": {}, RESTART_ROUTE: {}, PREVIEWS_ROUTE: {}, "/api/runner/harnesses": {}, "/api/runner/places": {}, "/api/sources/details": {}}
 
     def test_a_linked_hub_takes_no_unsigned_call_of_the_runner_and_an_unlinked_one_takes_each(self):
         before = {path: self.unsigned(path, payload) for path, payload in self.paths().items()}

@@ -40,15 +40,19 @@ a subkind without its kind exits 2.
 
 `queue.py move <id> --before <other>` pins a waiting job right before another
 waiting job of its band (`class` in `list --json`); a move across bands
-exits 2, and no job lands above a `--hotfix` job. The pin ends when the job
-starts.
+exits 2, and no job lands above a `--hotfix` job. Until it starts, the job
+stays ahead of `<other>` and of every job that stood behind it at the move,
+also after `<other>` started or was cancelled; a job that joins later ranks
+as ever.
 
 ## Cancel
 
 `queue.py cancel <id> --operator --reason <text>` removes a waiting job of
 any session and sends its agent the radio call `Operator cancelled queue job
 <id> (<command>): <reason>`; its `hold` exits 3 at its next poll. An empty reason
-or a running job exits 2: a running job is never cut short.
+exits 2. So does a running job: it is never cut short while its session lives.
+Once its session is gone, nobody else can end it: `cancel` then marks the running
+job, and its hold ends it with all its processes at its next poll.
 
 ## Learnings and settings
 

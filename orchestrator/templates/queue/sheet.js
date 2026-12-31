@@ -38,13 +38,13 @@
   }
 
   /**
-   * @param {Object} job a waiting row of state.queue_jobs.
+   * @param {Object} job a waiting row of state.queue_jobs, or a running one whose session is gone (475).
    * @returns {HTMLElement} Cancel… (240): a reason line and a Cancel button that stays disabled until the reason holds
    * a word; one passkey signs `queue.py cancel <id> --operator --reason <text>`, which calls the job's agent.
    */
   function queueCancel(job) {
     const reason = h("input", {class: "field", type: "text", maxlength: String(QueueTab.REASON_MAX), placeholder: "Why the agent's job leaves the queue", "data-no-history": "reason", ...named(`Reason to cancel ${job.id}`)});
-    const go = h("button", {type: "button", class: "btn small danger", "data-cancel": job.id, disabled: true, ...named(`Cancel ${job.id}`, `Cancel ${job.id}: one passkey removes it and calls its agent with the reason`), on: {click: async () => {
+    const go = h("button", {type: "button", class: "btn small danger", "data-cancel": job.id, disabled: true, ...named(`Cancel ${job.id}`, `Cancel ${job.id}: one passkey ${job.status === "active" ? "ends" : "removes"} it and calls its agent with the reason`), on: {click: async () => {
       const argv = QueueTab.cancelArgv(job.id, reason.value);
       if (argv && await signQueue([argv], `Cancel ${job.id}`)) {
         closeSheet();
@@ -106,9 +106,9 @@
    * @param {number} waiting how many waiting cards the row holds.
    * Opens the whole job in the detail sheet (215, 248, 299): its badge, priority, the agent's face, its state, the
    * command chip, queueAwaited() of a row that waits for GitHub (474), queueSheetTune(), which repaintQueue() redraws while the sheet shows it, every row of
-   * QueueTab.details() with Kind as a link to its Controls row and its slots slider (270), the live masked tail for a
+   * queueDetails() with Kind as a link to its Controls row and its slots slider (270), the live masked tail for a
    * job with a log, and for a waiting job queueWhyHere() (249), Start now, Jump, Barrier, the batch pick and Cancel…;
-   * a running job has none of them. Both end with queueAssign() (323) and the routing of the job's task
+   * a running job has none of them, but Cancel… once its session is gone (475). Both end with queueAssign() (323) and the routing of the job's task
    * (packageRouting(), 332).
    */
   function queueSheet(card, job, waiting) {
@@ -137,10 +137,10 @@
         job.barrier ? h("span", {class: "queue-barrier", ...named("Barrier", "Barrier: no job behind it starts first")}, icon("bi-sign-stop")) : null, queueState(card)),
       card.command ? commandChip(card.command, "job-cmd") : null,
       tune,
-      h("dl", {class: "queue-card-facts queue-sheet-facts"}, QueueTab.details(job).map(([term, value]) => [h("dt", {}, term), h("dd", {"data-term": term}, term === "Kind" ? kind : revealed(value))])),
+      h("dl", {class: "queue-card-facts queue-sheet-facts"}, queueDetails(job).map(([term, value]) => [h("dt", {}, term), h("dd", {"data-term": term}, term === "Kind" ? kind : revealed(value))])),
       queueAwaited(job), tail, tail ? status : null,
       waits ? queueWhyHere(job) : null,
-      waits ? h("div", {class: "actions queue-actions"}, startNow(job, START_NOW), ...more, pick, queueCancel(job)) : null,
+      waits ? h("div", {class: "actions queue-actions"}, startNow(job, START_NOW), ...more, pick, queueCancel(job)) : job.alone ? h("div", {class: "actions queue-actions"}, queueCancel(job)) : null,
       queueAssign(card), packageRouting(card.task || "")));
     if (tail) {
       queueTail(job, tail, status);

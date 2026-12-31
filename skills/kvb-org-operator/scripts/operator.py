@@ -10,6 +10,9 @@ Environment:
     NO_COLOR: when set and not empty, run prints without colors
         (https://no-color.org).
     PATH: searched by the binary check.
+    KVB_ROW_ADDED_BY: hub when the Orchestrator adds the row: its container
+        holds neither the programs nor the files of the host, so the row is
+        not tried.
     SHELL: run executes each approved command with `$SHELL -ic`, so the
         operator's aliases and functions work; required by run.
 
@@ -65,6 +68,9 @@ Args:
         starts on a full disk; a value that is no whole number from 0 and a
         row the hub runner never holds are refused, and the row keeps no need
         without the flag.
+        trial.py tries the command first (requirement 455) and add refuses
+        the row with the reason it finds; what it could not try stands
+        behind the row's reason as [not tried: ...].
         A command running approval.py commit is refused unless
         --handover names review:<id> of the one review its --review flags
         name: the marker the Orchestrator passes when an approved commit
@@ -179,8 +185,12 @@ Args:
     checked <slug>: exit 0 when the row's check passes here as run would
         close it, 1 when it does not, 2 for a slug the register lacks; the
         hub's runner calls it on the host after a job's exit 0.
+    failures: the failed rows per ISO week and agent as a table, one column
+        per failures.py word (requirement 455). Every failure stays on its
+        row under `failures` when the row is added again, and goes with it.
     failed <slug> --why "<text>" --command "<cmd>" --dir <dir> [--where
-        "<text>"]: the hub's report of a job that failed: the row set
+        "<text>"] [--word "<word>"]: the hub's report of a job that failed,
+        --word one of failures.py WORDS, by why alone without it: the row set
         stopped with why and where its output stays (the hub's job console)
         under `failed`, sent as a message like a failure in run.
         Unlike run, the hub counts exit 130 and a signal (why `killed by
@@ -287,6 +297,7 @@ INSTALLED_SCRIPTS = Path("/usr/local/lib/kvb-operator-scripts")
 SCRIPTS_DIR = "KVB_OPERATOR_SCRIPTS"
 SCRIPTS_REPO = "KVB_OPERATOR_SCRIPTS_REPO"
 SCRIPTS_CLIENT = "KVB_ORCHESTRATOR_CLIENT"
+ADDED_BY = "KVB_ROW_ADDED_BY"
 HUB_API = Path.home() / ".local" / "share" / "kvb-orchestrator" / "client" / "hub_api.py"
 VERIFY_STEP = re.compile(r"approval\.py (?:verify|commit|record)(?=[^;&|]*--port (?P<port>[0-9]+))(?=[^;&|]*--review (?P<review>[0-9a-f]{16}))")
 WHOLE = re.compile(r"[0-9]{1,6}")
@@ -330,8 +341,8 @@ SLOT = re.compile(r"<[A-Za-z][^<>@:/]*>")
 TEE = re.compile(r"\|&?\s*(?:\S*/)?tee\b")
 QUEUE_HOLD = re.compile(r"\bqueue\.py\s+hold\b")
 SENT = re.compile(r"^sent (call|post) to (.+)$")
+BEFORE = "sent before to "
 WAKE = "wake: SendMessage to "
-BUILTINS = frozenset({".", ":", "cd", "exec", "exit", "export", "set", "source", "umask"})
 HEADER = "| # | Directory | Command | Why | Check |"
 REMIND = "operator: your failed rows wait; in this turn add each again corrected or dismiss it:"
 GIT = ["git", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null", "-c", "log.showSignature=false", "--no-pager", "--no-optional-locks"]
@@ -362,6 +373,8 @@ def module(name: str, path: Path) -> ModuleType:
 HUBROWS = module("kvb_operator_hubrows", QUEUE.with_name("hubrows.py"))
 HANDING = module("kvb_operator_handing", PINS.with_name("handing.py"))
 TAIL = module("kvb_operator_failtail", PINS.with_name("failtail.py"))
+TRIAL = module("kvb_operator_trial", PINS.parent / "trial" / "trial.py")
+FAILURES = module("kvb_operator_failures", PINS.with_name("failures.py"))
 stopped_failed = HANDING.stopped_failed
 LEFT = (
     "cancelled", "failed", "code", "options", "recommended", "terminal", "cli_why", "gate", "waits", "missed", "released", "pins", "queue_kind", "script", "params", "script_installed", "handover", "refused",
@@ -413,7 +426,7 @@ def unrunnable(command: str, directory: str) -> str | None:
     except ValueError:
         return "does not parse as a shell command"
     program = os.path.expanduser(next((word.lstrip("(") for word in words if word.lstrip("(")), ""))
-    if program in BUILTINS or shutil.which(os.path.join(directory, program) if "/" in program else program):
+    if program in TRIAL.SHELL_WORDS or shutil.which(os.path.join(directory, program) if "/" in program else program):
         return None
     return f"names no program on PATH ({program!r})"
 
@@ -717,6 +730,19 @@ def pins_of(command: str, specs: list[str], check: str, directory: str) -> list[
     return found
 
 
+def kinds_of(watch: ModuleType, kind: str) -> dict:
+    """Returns:
+        The config of watch, {} for one nobody can use, which stderr tells
+        with the kind it leaves unchecked.
+    """
+    try:
+        cfg = watch.load_config()
+    except (OSError, ValueError) as error:
+        print(f"operator: --kind {kind} is not checked, {watch.CONFIG} is unusable: {error}; fix it before this row runs", file=sys.stderr)
+        return {}
+    return cfg if isinstance(cfg, dict) else {}
+
+
 def queue_kind_of(command: str, directory: str, kind: str | None, exempt: bool) -> str | None:
     """Args:
         command: the row's command as stored, pins wrapped.
@@ -740,10 +766,7 @@ def queue_kind_of(command: str, directory: str, kind: str | None, exempt: bool) 
         fail(f"--kind is required: watch.light() does not accept {command!r} as a light run, so name the kvb-org-queue kind the hub runner holds it under, such as --kind {HUBROWS.OPERATOR_KIND}")
     if not NAME.fullmatch(kind):
         fail(f"--kind {visible(kind, '')!r} is no queue kind")
-    cfg = None
-    with contextlib.suppress(OSError, ValueError):
-        cfg = watch.load_config()
-    cfg = cfg if isinstance(cfg, dict) else {}
+    cfg = kinds_of(watch, kind)
     if kind in HUBROWS.light_kinds(cfg, watch.LIGHT_KIND):
         fail(f"--kind {kind} is a light kind, which watch.light() refuses for {command!r}; name a heavy kind such as {HUBROWS.OPERATOR_KIND}")
     if isinstance(slots := cfg.get("slot_need_gb"), dict) and kind not in slots:
@@ -890,6 +913,39 @@ def checked_runnable(command: str, args: argparse.Namespace, scripted: dict | No
         if refused:
             fail(f"--command {command!r} {refused}; write the real command, or ask the step as --check decision with {OPTION_FLOOR} to {OPTION_LIMIT} --option answers")
     refuse(HANDING.commit_refusal(command, args.handover), f"--command {command!r}")
+
+
+def tried(command: str, directory: str, attended: bool, gated: bool = False) -> NamedTuple:
+    """Returns:
+        trial.tried() of the row: why it must not run, None to go on, and
+        what could not be tried (requirement 455).
+    """
+    watch = module("kvb_operator_watch", WATCH)
+    commands: list[list[str]] = []
+    with contextlib.suppress(ValueError):
+        commands.extend(simple_commands(watch, command))
+    return TRIAL.tried(TRIAL.Row(command, directory, commands, attended, gated), watch, module("kvb_operator_pins", PINS))
+
+
+def first_try(adding: Adding, args: argparse.Namespace, gate: dict | None) -> str:
+    """Args:
+        adding: the row; a --script row is checked by its start.
+        args: the add arguments, whose --command the refusal names.
+        gate: gate_of(args).
+
+    Returns:
+        What the row says about itself behind its reason: what could not be
+        tried, empty for nothing, for a decision, a --script row and a row
+        the hub adds, whose container holds neither the programs nor the
+        files of the host; ends the run for a row that would fail.
+    """
+    if adding.scripted or args.check == "decision" or os.environ.get(ADDED_BY) == "hub":
+        return ""
+    found = tried(adding.command, args.dir, adding.terminal, bool(gate or args.after))
+    refuse(found.refusal, f"--command {args.command!r}")
+    for why in found.untried:
+        print(f"operator: not tried: {why}; check it by hand", file=sys.stderr)
+    return f" [not tried: {'; '.join(found.untried)}]" if found.untried else ""
 
 
 def need_field(need: int | None) -> dict[str, int]:
@@ -1052,6 +1108,7 @@ def cmd_add(rasci: ModuleType, args: argparse.Namespace) -> int:
     task = task_of(rasci, args.slug)
     adding, now = adding_of(args), time.time()
     gate = gate_of(args, now)
+    adding = adding._replace(reason=adding.reason + first_try(adding, args, gate))
     if args.dry_run:
         refuse(HANDING.foreign_refusal(rasci.load().get(task), adding.command, args.dir, args.handover, CLOSED), task)
         print(f"valid {task}")
@@ -1366,7 +1423,7 @@ def simple_commands(watch: ModuleType, text: str) -> Iterator[list[str]]:
     left = [words for words in watch.segments(plain) if words]
     codes += watch.expanded_codes(heredocs) + watch.fed_bodies(left)
     while left:
-        words = left.pop()
+        words = left.pop(0)
         yield words
         run = watch.program(words)
         at = watch.inner_start(run)
@@ -1537,24 +1594,54 @@ def as_operator() -> dict[str, str]:
     return {key: value for key, value in os.environ.items() if key != "CLAUDE_CODE_SESSION_ID"}
 
 
-def sent_to(name: str, sid: str | None, text: str, channel: str = "call") -> str:
+def radioed(command: list[str], text: str) -> list[str]:
     """Args:
-        channel: call (at once) or post (read at the agent's turn end).
+        command: the radio's command and options.
 
     Returns:
-        How text, in the radio's untrusted.parts(), went from Operator over the radio: `<name> as a call` or `as a post`,
-        or `<name> queued as a call;` and the radio's wake lines, each once, when no listener takes it.
+        What the radio printed for each of its untrusted.parts() of text.
 
     Raises:
         OSError: the radio did not start or failed on a part; the parts before it went out.
     """
-    sent_as = ["post", f"--to={name}"] if channel == "post" else ["send", channel, f"--to={name}", *([f"--sid={sid}"] if sid else [])]
     lines = []
     for part in module("kvb_operator_untrusted", RADIO.with_name("untrusted.py")).parts(text):
-        sent = subprocess.run([sys.executable, str(RADIO), *sent_as, f"--session={HOLD_SESSION}", "--", part], capture_output=True, text=True, env=as_operator(), check=False)
+        sent = subprocess.run([sys.executable, str(RADIO), *command, f"--session={HOLD_SESSION}", "--", part], capture_output=True, text=True, env=as_operator(), check=False)
         if sent.returncode != 0:
             raise OSError(sent.stderr.strip())
         lines += sent.stdout.splitlines()
+    return lines
+
+
+def sent_as(name: str, sid: str | None, channel: str, once_since: float | None) -> list[str]:
+    """Args:
+        name, sid, channel, once_since: as sent_to() takes them.
+
+    Returns:
+        The radio's command and options for it.
+    """
+    once = [] if once_since is None else [f"--once-since={once_since!r}"]
+    if channel == "post":
+        return ["post", f"--to={name}", *once]
+    return ["send", channel, f"--to={name}", *([f"--sid={sid}"] if sid else []), *once]
+
+
+def sent_to(name: str, sid: str | None, text: str, channel: str = "call", once_since: float | None = None) -> str:
+    """Args:
+        channel: call (at once) or post (read at the agent's turn end).
+        once_since: as the radio's --once-since takes it, None to send in any case.
+
+    Returns:
+        How text, in the radio's untrusted.parts(), went from Operator over the radio: `<name> as a call` or `as a post`,
+        or `<name> queued as a call;` and the radio's wake lines, each once, when no listener takes it; `<name> before`
+        when once_since kept every part back.
+
+    Raises:
+        OSError: as radioed() raises it.
+    """
+    lines = radioed(sent_as(name, sid, channel, once_since), text)
+    if lines and all(line.startswith(BEFORE) for line in lines):
+        return f"{visible(name, '')} before"
     how = next((found[1] for found in map(SENT.match, lines) if found), "post")
     wakes = [visible(line, "") for line in dict.fromkeys(lines) if line.startswith(WAKE)]
     if how == "call" and wakes:
@@ -1562,13 +1649,14 @@ def sent_to(name: str, sid: str | None, text: str, channel: str = "call") -> str
     return f"{visible(name, '')} as a {how}"
 
 
-def told(agents: list[tuple[str, str | None]], text: str, what: str, channel: str = "call") -> str:
+def told(agents: list[tuple[str, str | None]], text: str, what: str, channel: str = "call", once_since: float | None = None) -> str:
     """Args:
         agents: each agent's name and stored session id, None on a row from
             before that field.
         channel: call, post or off; off sends nothing, the row keeps its code;
             post becomes a call for an agent whose session add stored, since
             that agent waits on the row (205, card 49dde1bf97e342bf).
+        once_since: as sent_to() takes it.
 
     Returns:
         How text went to the agents, named as what.
@@ -1580,7 +1668,7 @@ def told(agents: list[tuple[str, str | None]], text: str, what: str, channel: st
     ways, errors = [], []
     for name, sid in agents:
         try:
-            ways.append(sent_to(name, sid, text, "call" if channel == "post" and sid else channel))
+            ways.append(sent_to(name, sid, text, "call" if channel == "post" and sid else channel, once_since))
         except OSError as error:
             errors.append(f"the message to {visible(name, '')} failed: {visible(str(error), '')}")
     return "; ".join(([f"{what} went to {', '.join(ways)}"] if ways else []) + errors)
@@ -1701,10 +1789,12 @@ def cancel(rasci: ModuleType, row: dict, reason: str, noted: bool = False) -> st
     return f"cancelled {name}; " + told(agents, text, "the reason" if visible(reason, "") in text else "the code", channel)
 
 
-def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
+def failure(rasci: ModuleType, row: dict, why: str, where: str, word: str = "") -> str:
     """Args:
         where: where the command's output stays with the operator, "" when
             it never started.
+        word: its failures.word_of() where the output was read, "" to judge
+            by why alone.
 
     Returns:
         What happened: the row as shown set stopped with why and where
@@ -1716,7 +1806,8 @@ def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
     code = feedback().code_of(why)
     if code is None and not where:
         code = feedback().NO_START_CODE
-    agents = settle(rasci, row, "stopped", {"failed": {"why": why, "where": where}, "code": code}, OPEN)
+    failures = FAILURES.noted(rasci.load().get(row["task"], {}), word or FAILURES.word_of(why, ""), time.time())
+    agents = settle(rasci, row, "stopped", {"failed": {"why": why, "where": where}, "code": code, "failures": failures}, OPEN)
     if agents is None:
         return f"failed {name}: {why}; it changed or closed meanwhile and stays as it is"
     slug = visible(row["task"].removeprefix(PREFIX), "")
@@ -1729,8 +1820,12 @@ def failure(rasci: ModuleType, row: dict, why: str, where: str) -> str:
     return f"failed {name}: {why}; listed as FAILED until added again or dismissed, " + told(agents, text, "the error", channel)
 
 
-def kept_back(rasci: ModuleType, row: dict, why: str) -> str:
-    """Returns:
+def kept_back(rasci: ModuleType, row: dict, why: str, once_since: float | None) -> str:
+    """Args:
+        once_since: when the job was refused, for a hub that stopped before
+            it could note whether the agents heard of it; None at first.
+
+    Returns:
         What happened: the row as shown kept open for a new approval with
         why under `refused`, and slug and why called to every agent holding
         A on it.
@@ -1741,7 +1836,7 @@ def kept_back(rasci: ModuleType, row: dict, why: str) -> str:
         return f"refused {name}: {why}; it changed or closed meanwhile and stays as it is"
     full = f"Operator approved {shown_as(row)}, but it did not start: {why}. The row stays open and its card waits for a new approval."
     text, channel = feedback_of("refused", row, None, why, full)
-    return f"refused {name}: {why}; the row stays open, " + told(agents, text, "the reason", channel)
+    return f"refused {name}: {why}; the row stays open, " + told(agents, text, "the reason", channel, once_since)
 
 
 def held(row: dict, shell: str) -> list[str]:
@@ -1937,7 +2032,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         elif code == INTERRUPTED or code < 0:
             print(f"interrupted {name}: exit {code}; the row stays open")
         elif code != 0:
-            print(failure(rasci, row, f"exit {code}", TAIL.kept(row["task"], output)))
+            print(failure(rasci, row, f"exit {code}", TAIL.kept(row["task"], output), FAILURES.word_of(f"exit {code}", output.decode(errors="replace"))))
         else:
             print(succeeded(rasci, row, False, holds(row)))
     return 0
@@ -2003,7 +2098,12 @@ def cmd_failed(rasci: ModuleType, args: argparse.Namespace) -> int:
     why = visible(" ".join(args.why.split()), "")
     if not why:
         fail("--why must not be empty")
-    print(failure(rasci, ran_row(rasci, args), why, visible(" ".join(args.where.split()), "")))
+    print(failure(rasci, ran_row(rasci, args), why, visible(" ".join(args.where.split()), ""), args.word))
+    return 0
+
+
+def cmd_failures(rasci: ModuleType, _: argparse.Namespace) -> int:
+    print(FAILURES.table({task: row for task, row in rasci.load().items() if task.startswith(PREFIX)}))
     return 0
 
 
@@ -2011,7 +2111,7 @@ def cmd_refused(rasci: ModuleType, args: argparse.Namespace) -> int:
     why = visible(" ".join(args.why.split()), "")
     if not why:
         fail("--why must not be empty")
-    print(kept_back(rasci, ran_row(rasci, args), why))
+    print(kept_back(rasci, ran_row(rasci, args), why, args.once_since))
     return 0
 
 
@@ -2098,6 +2198,25 @@ def cmd_remind(rasci: ModuleType, _: argparse.Namespace) -> int:
     return 2
 
 
+def reports(sub: argparse._SubParsersAction) -> None:
+    """Adds what the hub and its runner ask and say of a row."""
+    for name, func, flags in (("ran", cmd_ran, ("--command", "--dir")), ("failed", cmd_failed, ("--why", "--command", "--dir")), ("noted", cmd_noted, ("--reason", "--command", "--dir")),
+                              ("cli", cmd_cli, ("--why", "--command", "--dir")), ("refused", cmd_refused, ("--why", "--command", "--dir"))):
+        p = sub.add_parser(name)
+        p.add_argument("slug")
+        for flag in (*flags, "--adding"):
+            p.add_argument(flag, required=flag in flags)
+        p.set_defaults(func=func)
+        if name == "ran":
+            p.add_argument("--check-failed", action="store_true")
+        elif name == "failed":
+            p.add_argument("--where", default="")
+            p.add_argument("--word", choices=FAILURES.WORDS, default="")
+        elif name == "refused":
+            p.add_argument("--once-since", type=float)
+    sub.add_parser("failures").set_defaults(func=cmd_failures)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -2138,17 +2257,7 @@ def main() -> int:
     p.add_argument("slug")
     p.set_defaults(func=cmd_dismiss)
     sub.add_parser("remind").set_defaults(func=cmd_remind)
-    for name, func, flags in (("ran", cmd_ran, ("--command", "--dir")), ("failed", cmd_failed, ("--why", "--command", "--dir")), ("noted", cmd_noted, ("--reason", "--command", "--dir")),
-                              ("cli", cmd_cli, ("--why", "--command", "--dir")), ("refused", cmd_refused, ("--why", "--command", "--dir"))):
-        p = sub.add_parser(name)
-        p.add_argument("slug")
-        for flag in (*flags, "--adding"):
-            p.add_argument(flag, required=flag in flags)
-        p.set_defaults(func=func)
-        if name == "ran":
-            p.add_argument("--check-failed", action="store_true")
-        elif name == "failed":
-            p.add_argument("--where", default="")
+    reports(sub)
     p = sub.add_parser("checked")
     p.add_argument("slug")
     p.set_defaults(func=cmd_checked)

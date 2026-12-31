@@ -47,6 +47,13 @@ pass.
    Rejected: a trust window of direct grants without a prompt.
 7. **Timing**: after 018, reject-with-reason and the score chips.
 
+## Decisions of the agent (not confirmed)
+
+1. **A row only its card can approve**: a row whose command names files, or
+   that merges a pull request, is signed with the files or the change its
+   Match card shows. No other place shows them, so the grant buttons, the
+   grant key and the selection bring that card before a passkey is asked.
+
 ## Approach
 
 ```mermaid
@@ -100,6 +107,11 @@ flowchart TD
 - [x] A grant, option pick or checkbox in Waits on Operator never scrolls
       the page; only `j` and `k` move the view to the cursor.
 - [x] In Direct, every grant button acts as today and the tray is hidden.
+- [x] A row whose files or merge only its Match card shows says so, and its
+      Run opens that card and asks no passkey; the grant key does the same,
+      and a selection grants the other entries and lists this one with the
+      way to its card. A row that is gone by then says that and stays here.
+- [x] Run of a row the inbox can start signs it as before.
 
 ### Tests
 
@@ -110,6 +122,8 @@ flowchart TD
       grants the reviews it verifies first, the tray counts.
 - [x] Integration: n/a: the server and the signing path stay unchanged
       (decision 6).
+- [x] E2E: a row of each kind in the inbox, on Home, in the stream and in
+      the selection: `tests/e2e/test_rows_on_cards_e2e.py`.
 - [x] E2E: Chromium and Firefox at 1920, 1366 and 390: the continuous diff
       opens file 2 on scroll and jumps to file 3 from the tree; the switch
       persists over a reload; three grants in Select give a tray of 3;

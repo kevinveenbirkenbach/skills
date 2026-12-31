@@ -7,6 +7,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from .accountuse import ACCOUNT_USE, reader, reset_in, served, unread, use_of
 from .calibration import CALIBRATION, Calibrations, estimate, last_reset, valid_share
 from .errors import Missing, ToolError
 from .fields import FIELDS, decode, visible
@@ -31,6 +32,7 @@ NOTE_LIMIT = 200
 LIMIT_CAP = 10**15
 RECENT = 8 * 24 * HOUR
 COUNTS = ("input", "output", "cache_read", "cache_write")
+NOTHING = {"total": 0, "hours": []}
 
 
 def moment(value: object, name: str) -> dict:
@@ -168,11 +170,25 @@ class AccountLedger(Ledger):
         }
 
 
+def estimates(current: dict[str, dict], hours: dict[str, list], begun: dict[str, float]) -> dict[str, dict]:
+    """Args:
+        current: the {share, at} set since the last reset, per account id.
+        hours: [t, tokens] per hour, per account id.
+        begun: when the week of each account without a limit began.
+
+    Returns:
+        estimate() of each of those that has one.
+    """
+    found = {key: estimate(current[key], hours[key], last) for key, last in begun.items() if key in current}
+    return {key: limit for key, limit in found.items() if limit is not None}
+
+
 class Accounts:
     def __init__(self, state: Path, kept: Path, council: Path) -> None:
         self.ledger = AccountLedger(state / ACCOUNTS)
         self.calibrations = Calibrations(state / CALIBRATION)
         self.tokens = kept / RESOURCES / TOKENS
+        self.read_use = kept / RESOURCES / ACCOUNT_USE
         self.sessions = council / SESSION_ACCOUNTS
         self.pin_file = state / ACCOUNT_PIN
 
@@ -229,30 +245,33 @@ class Accounts:
     def view(self, now: float) -> dict:
         """Returns:
             {accounts, active, hooked, pinned, usage, calibrations,
-            estimates}: the stored accounts, the active account's email
-            (resolve(): the pin over the newest session start) or None, the
-            newest session start's email or None, the pinned account's id or
-            None, usage() of every token row, per account id the {share, at}
-            set since its last reset, and per account id without a limit the
-            limit estimate() derives from that calibration, where there is
-            one.
+            estimates, use, reader}: the stored accounts, the active
+            account's email (resolve(): the pin over the newest session
+            start) or None, the newest session start's email or None, the
+            pinned account's id or None, usage() of every token row, per
+            account id the {share, at} set since its last reset, per account
+            id without a limit the limit estimate() derives from that
+            calibration, where there is one, per account id its use_of(),
+            and reader(), how the last run on the host went.
         """
         listed = self.ledger.listed()
         used = usage(rows_between(self.tokens, 0, now, 0), now)
-        current = self.calibrations.current(listed, now)
-        estimates = {}
-        for account in listed:
-            entry = current.get(account["id"])
-            if account["limit"] is None and entry is not None:
-                hours = used.get(account["email"], {"hours": []})["hours"]
-                found = estimate(entry, hours, last_reset(account["reset"], now))
-                if found is not None:
-                    estimates[account["id"]] = found
+        host = served(self.read_use)
+        read = {account["id"]: unread(host, account) for account in listed}
+        weekly = {account["id"]: reset_in(read[account["id"]]) or account["reset"] for account in listed}
+        current = self.calibrations.current([{"id": key, "reset": reset} for key, reset in weekly.items()], now)
+        hours = {account["id"]: used.get(account["email"], NOTHING)["hours"] for account in listed}
+        begun = {account["id"]: last_reset(weekly[account["id"]], now) for account in listed if account["limit"] is None}
         hooked = active(self.sessions)
         pinned = self.pinned(listed)
         return {
             "accounts": listed, "active": resolve(listed, hooked, pinned), "hooked": hooked, "pinned": pinned, "usage": used,
-            "calibrations": {key: {"share": entry["share"], "at": entry["at"]} for key, entry in current.items()}, "estimates": estimates,
+            "calibrations": {key: {"share": entry["share"], "at": entry["at"]} for key, entry in current.items()}, "estimates": estimates(current, hours, begun),
+            "use": {
+                account["id"]: use_of({**read[account["id"]], "hand": current.get(account["id"]), "hours": hours[account["id"]], "limit": account["limit"]}, weekly[account["id"]], now)
+                for account in listed
+            },
+            "reader": reader(host, listed),
         }
 
     def calibrate(self, account_id: str, body: bytes, now: float) -> dict:

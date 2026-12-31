@@ -131,5 +131,12 @@ def shown(value: object) -> str:
     return str(value)
 
 
+def filled(entries: dict[str, list]) -> dict[str, list]:
+    """Returns:
+        The entries that hold something, so what has none names none.
+    """
+    return {key: rows for key, rows in entries.items() if rows}
+
+
 def digest(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()

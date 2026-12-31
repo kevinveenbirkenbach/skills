@@ -10,6 +10,7 @@ from pathlib import Path
 from hub_case import HubCase
 from hub_support import HUB, QUEUE_PAGES, signing
 from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from test_hub_queue_controls import LEARNED
 from test_hub_queue_overlay import calls, fake_queue
 
@@ -157,13 +158,13 @@ class TestPriorityArgv(unittest.TestCase):
 
 class TestPriorityRows(unittest.TestCase):
     def test_a_row_carries_its_priority_and_a_malformed_one_none(self):
-        self.assertEqual(queue_order.queue_job({"id": "q-1", "priority": {"mode": "absolute", "rule": "agent=Skills"}})["priority"], {"mode": "absolute", "rule": "agent=Skills"})
-        self.assertEqual(queue_order.queue_job({"id": "q-1", "priority": {"mode": "flexible", "rule": None}})["priority"], {"mode": "flexible", "rule": None})
+        self.assertEqual(queue_job({"id": "q-1", "priority": {"mode": "absolute", "rule": "agent=Skills"}})["priority"], {"mode": "absolute", "rule": "agent=Skills"})
+        self.assertEqual(queue_job({"id": "q-1", "priority": {"mode": "flexible", "rule": None}})["priority"], {"mode": "flexible", "rule": None})
         background = {"mode": "Background", "rule": "agent=Bg", "ring": {"colour": "#888888", "style": "dotted", "width": 1}}
-        self.assertEqual(queue_order.queue_job({"id": "q-1", "priority": background})["priority"], background)
+        self.assertEqual(queue_job({"id": "q-1", "priority": background})["priority"], background)
         for raw in ({"mode": "-urgent"}, {"mode": "ur!gent"}, "absolute", None):
             with self.subTest(raw=raw):
-                self.assertNotIn("priority", queue_order.queue_job({"id": "q-1", "priority": raw}))
+                self.assertNotIn("priority", queue_job({"id": "q-1", "priority": raw}))
 
     def test_the_rules_read_as_a_list_or_under_rules_and_malformed_ones_drop(self):
         expected = [{"agent": "Skills", "kind": None, "subkind": None, "mode": "flexible"}, {"agent": None, "kind": "test", "subkind": "e2e", "mode": "absolute"}]

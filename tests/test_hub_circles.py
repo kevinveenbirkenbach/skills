@@ -258,6 +258,17 @@ class TestClimb(CirclesCase):
         view = self.view()
         self.assertEqual((len(view["climb"]), [row for row in view["climb"] if "U+20" not in row["hidden"]], view["released"]), (2, [], []))
 
+    def test_windows_line_ends_and_a_no_break_space_are_refused_with_their_line(self):
+        for name, text, sign, line in (("ends", "Wait\r\nfor the lock\r\n", "\r", 8), ("space", f"Wait\nfor{chr(0xA0)}the lock\n", chr(0xA0), 9)):
+            with self.subTest(name=name):
+                note = self.write_note(f"{name}.md", head(name, "Locks", circle="core") + text)
+                self.used(note, "Ada", "Bo")
+                self.assertEqual((self.home / note).read_bytes().decode().split("\n")[line - 1].count(sign), 1)
+                release = ["release", self.commit_of(note), note, "all"]
+                self.refused(release, f"U+{ord(sign):04X}")
+                self.refused(release, f"(line {line})")
+                self.assertIn(f"holds U+{ord(sign):04X} in line {line},", self.script_ended("circles.py", *release).stderr)
+
     def test_an_emoji_a_prompt_draws_as_itself_keeps_no_text_from_its_release(self):
         note = self.write_note("one.md", head("one", f"{STOPWATCH} Wait\tfor the lock", circle="core"))
         (job,) = self.signed_and_run(["release", self.commit_of(note), note, "all"])

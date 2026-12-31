@@ -101,6 +101,14 @@ def event_filters(query: dict[str, list[str]]) -> dict:
     return {"kinds": kinds, "waiting": waiting, "parts": chosen, "q": line["q"], "since": line.get("since"), "aliases": set(), **texts}
 
 
+def sent_under(entry: dict) -> list[str]:
+    """Returns:
+        The names a radio entry was sent under and to, [] for any other
+        entry; its title holds the names of now.
+    """
+    return [entry["from"], *entry["ref"]["to"]] if entry["kind"] == "radio" else []
+
+
 def wanted(entry: dict, filters: dict) -> bool:
     return all(
         (
@@ -111,7 +119,7 @@ def wanted(entry: dict, filters: dict) -> bool:
             not filters["session"] or entry["session"] == filters["session"],
             not filters["sub"] or entry["sub"] == filters["sub"],
             entry["kind"] != "transcript" or entry["part"] in filters["parts"],
-            not filters["q"] or filters["q"] in f"{entry['title']}\n{entry['text']}".lower(),
+            not filters["q"] or filters["q"] in "\n".join([entry["title"], entry["text"], *sent_under(entry)]).lower(),
         )
     )
 

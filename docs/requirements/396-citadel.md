@@ -91,8 +91,8 @@ flowchart TD
 ### Sun island
 
 - [x] The citadel's world position is the galaxy origin in every read of the feed (unit).
-- [ ] The first visit of `#harbour/galaxy` in a browser profile opens with the citadel in the centre of the stage (e2e with empty storage).
-- [ ] Each of the thirteen buildings of decision 2 has one focusable spot whose accessible name carries the building's name and its live reading (e2e count and names).
+- [x] The first visit of `#harbour/galaxy` in a browser profile opens with the citadel in the centre of the stage (e2e with empty storage) (`tests/e2e/test_harbour_galaxy_citadel_e2e.py` `test_the_first_visit_shows_the_citadel_whose_buildings_open_their_pages_and_one_is_entered_and_left_at_its_door`).
+- [x] Each of the thirteen buildings of decision 2 has one focusable spot whose accessible name carries the building's name and its live reading (e2e count and names) (`tests/e2e/test_harbour_galaxy_citadel_e2e.py` `test_the_first_visit_shows_the_citadel_whose_buildings_open_their_pages_and_one_is_entered_and_left_at_its_door`).
 - [x] Three open Match cards light three windows of the Match office; fourteen light twelve (unit).
 - [x] The lighthouse beam is red when any planet's CI is red, amber when none is red and one is pending, green when all known are green, dark when none is known (unit over the four cases).
 - [x] A mayday on the radio within the last minute turns the radio tower's light red (unit with a clock fixture).
@@ -115,11 +115,11 @@ flowchart TD
 ### Interiors
 
 - [x] Each of the thirteen buildings has an interior with at least one inspectable object, listed in the scene's object table (unit over the table).
-- [ ] Entering a building sets `data-level="z3"` and `data-building` to its name; leaving restores Z2 at the door (e2e).
+- [x] Entering a building sets `data-level="z3"` and `data-building` to its name; leaving restores Z2 at the door (e2e) (`tests/e2e/test_harbour_galaxy_citadel_e2e.py` `test_the_first_visit_shows_the_citadel_whose_buildings_open_their_pages_and_one_is_entered_and_left_at_its_door`).
 
 ### Relation to 346
 
-- [ ] The island view `#harbour/island` still opens and its existing tests stay green (the test files `tests/test_hub_harbour_island.py` and its siblings in the gate log).
+- [x] The island view `#harbour/island` still opens and its existing tests stay green (the test files `tests/test_hub_harbour_island.py` and its siblings in the gate log) (`tests/test_hub_harbour_island.py` and `tests/e2e/test_harbour_island_e2e.py`, both green unchanged).
 - [ ] The keys 1, 2 and 3 on the citadel fly to the three lookout points that carry the former cameras' ids (unit, shared with 398).
 
 ### Tests

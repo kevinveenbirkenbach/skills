@@ -112,7 +112,7 @@ class PackagesCase(unittest.TestCase):
             (self.share / name).write_bytes(data)
         held = data if data else b"x"
         handover = {"name": name, "bytes": len(held), "sha256": hashlib.sha256(held).hexdigest(), "commit": COMMIT, "at": AT, **changed}
-        return {"topic": topic, "repository": "o/r", "status": {"state": "handed-over", "handover": handover}}
+        return {"topic": topic, "repository": "o/r", "head": COMMIT, "status": {"state": "handed-over", "handover": handover}}
 
     def turn(self, *lanes: dict) -> dict:
         return self.turn_at(NOW, *lanes)

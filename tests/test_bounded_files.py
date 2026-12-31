@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import contextlib
+import errno
+import fcntl
 import io
 import json
 import os
@@ -63,6 +65,17 @@ class TestAlerts(Council):
         self.assertEqual(parsed.call_count, 1)
         watch.alert("stop", "RESOURCE STOP: lower", False)
         self.assertEqual(unseen(watch, "s1"), ["RESOURCE STOP: lower"])
+
+    def test_an_alert_a_full_disk_takes_none_of_reaches_the_session_that_measured(self):
+        watch = self.watch()
+        answer, said = io.StringIO(), io.StringIO()
+        event = io.StringIO(json.dumps({"session_id": "s1", "hook_event_name": "PostToolUse"}))
+        with contextlib.redirect_stderr(said), contextlib.redirect_stdout(answer), mock.patch("sys.stdin", event):
+            with mock.patch.object(watch.nofollow, "open_below", side_effect=OSError(errno.ENOSPC, "No space left on device")):
+                watch.alert("critical", "RESOURCE CRITICAL: 0 GB free", False)
+            watch.cmd_watch({}, None, True)
+        self.assertEqual(unframed(json.loads(answer.getvalue())["hookSpecificOutput"]["additionalContext"]), ["RESOURCE CRITICAL: 0 GB free"])
+        self.assertIn("No space left on device", said.getvalue())
 
     def test_an_older_bare_seen_mark_still_counts(self):
         watch = self.watch()
@@ -127,6 +140,27 @@ class TestMirror(Council):
     def keep(self) -> list[str]:
         self.mirror.keep_rows(self.source, self.target)
         return rows(self.target)
+
+    def said(self) -> str:
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            self.mirror.keep_rows(self.source, self.target)
+        return said.getvalue()
+
+    def test_a_history_that_cannot_be_kept_is_told_and_one_that_is_not_there_yet_is_not(self):
+        self.assertEqual(self.said(), "")
+        self.add("r1")
+        self.target.parent.parent.mkdir(parents=True)
+        self.target.parent.write_text("", encoding="utf-8")
+        self.assertIn(f"{self.source} is not kept in {self.target}", self.said())
+
+    def test_a_mirror_at_work_in_another_session_is_no_fault(self):
+        self.add("r1")
+        self.keep()
+        self.add("r2")
+        with self.target.open("a", encoding="utf-8") as other:
+            fcntl.flock(other, fcntl.LOCK_EX)
+            self.assertEqual(self.said(), "")
+        self.assertEqual(self.keep(), ["r1", "r2"])
 
     def touch(self) -> None:
         self.stamp += 10**6

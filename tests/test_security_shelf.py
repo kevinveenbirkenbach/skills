@@ -13,8 +13,8 @@ Fixture = test_security.TestSecurity
 
 
 class TestShelf(unittest.TestCase):
-    setUp, limits, git, write, scan, stored, scans = (
-        Fixture.setUp, Fixture.limits, Fixture.git, Fixture.write, Fixture.scan, Fixture.stored, Fixture.scans,
+    setUp, limits, git, write, scan, accept, stored, scans = (
+        Fixture.setUp, Fixture.limits, Fixture.git, Fixture.write, Fixture.scan, Fixture.accept, Fixture.stored, Fixture.scans,
     )
 
     def seen(self) -> list[str]:
@@ -41,7 +41,7 @@ class TestShelf(unittest.TestCase):
         return answer
 
     def test_an_edit_scans_the_edited_file_alone_and_answers_like_a_whole_scan(self):
-        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        self.write("app.py", "a = 1  # MARK-HIGH MARK-FILE\n")
         self.write("tool.js", "b  // MARK-CRITICAL\n")
         self.write("plain.py", "c = 3\n")
         self.answered()
@@ -49,7 +49,8 @@ class TestShelf(unittest.TestCase):
         self.write("plain.py", "c = 3  # MARK-HIGH\n")
         partial = self.answered()
         self.assertEqual(self.seen(), ["plain.py"])
-        self.assertEqual((partial["files"], partial["critical"], partial["high"]), (3, 1, 2))
+        self.assertEqual((partial["files"], partial["critical"], partial["high"], partial["medium"]), (3, 1, 2, 1))
+        self.assertEqual((self.answered(), self.seen()), (partial, []))
         self.assertEqual(partial, self.whole())
 
     def test_kept_answers_like_a_scan_once_every_file_is_kept_and_never_starts_medusa(self):
@@ -143,6 +144,17 @@ class TestShelf(unittest.TestCase):
         self.answered()
         self.assertEqual(self.seen(), ["app.py"])
 
+    def test_a_changed_cargo_file_scans_the_file_that_is_read_with_it_again(self):
+        self.write("Cargo.toml", "[package]\n")
+        self.write("one.json", "{}\n")
+        self.answered()
+        self.assertIn("one.json", self.seen())
+        self.answered()
+        self.assertEqual(self.seen(), [])
+        self.write("Cargo.toml", "[package]\nname = \"x\"\n")
+        self.answered()
+        self.assertIn("one.json", self.seen())
+
     def test_one_lost_record_of_files_read_together_scans_all_of_them(self):
         self.write("one.json", "{}\n")
         self.write("two.json", "{}\n")
@@ -174,6 +186,45 @@ class TestShelf(unittest.TestCase):
         partial = self.answered()
         self.assertEqual(self.seen(), ["copy.py"])
         self.assertEqual([row["path"] for row in partial["findings"]], ["app.py", "copy.py"])
+
+    def test_a_file_a_second_branch_shares_answers_from_the_scan_of_the_first(self):
+        read = {}
+        for branch in ("first", "second"):
+            self.git("switch", "-q", "-c", branch, "main")
+            self.write("app.py", "a = 1  # MARK-HIGH\n")
+            self.write(f"{branch}.py", "b = 1\n")
+            self.git("add", "-A")
+            self.git("commit", "-qm", branch)
+            answer = json.loads(self.scan("--json", "--base", "main", env=self.env).stdout)
+            read[branch] = self.seen()
+            self.assertEqual((answer["files"], answer["high"]), (2, 1))
+        self.assertEqual(read, {"first": ["app.py", "first.py"], "second": ["second.py"]})
+
+    def test_an_accepted_finding_from_the_store_leaves_the_score_as_a_fresh_scan_does(self):
+        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        [found] = self.answered()["findings"]
+        self.seen()
+        accepted = self.accept("--rule", found["rule"], "--path", "app.py", "--sha1", found["sha1"], "--reason", "fixture")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        kept = self.answered()
+        self.assertEqual((self.seen(), kept["high"], kept["findings"], len(kept["accepted"])), ([], 0, [], 1))
+        (self.base / "council" / "review.sqlite3").unlink()
+        self.assertEqual(self.answered(), kept)
+        self.assertEqual(self.seen(), ["app.py"])
+
+    def test_a_store_that_errors_costs_a_scan_and_changes_no_word_of_the_answer(self):
+        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        scanned = self.scan("--json", env=self.env)
+        self.seen()
+        (self.base / "council" / "review.sqlite3").write_bytes(b"no database" * 500)
+        again = self.scan("--json", env=self.env)
+        self.assertEqual((again.stdout, again.returncode, self.seen()), (scanned.stdout, scanned.returncode, ["app.py"]), again.stderr)
+
+    def test_a_scan_keeps_its_findings_in_the_review_store_and_in_no_folder(self):
+        self.write("app.py", "a = 1  # MARK-HIGH\n")
+        self.answered()
+        self.assertEqual(len(self.scans()), 1)
+        self.assertEqual([path.name for path in (self.base / "council").iterdir() if path.is_dir()], [])
 
 
 if __name__ == "__main__":

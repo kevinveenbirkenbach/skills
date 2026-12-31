@@ -191,8 +191,8 @@ const HarbourDiorama = (() => {
    * @param {Object} table the pose table (poses.json).
    * @param {Function} loaded runs each time a picture has loaded, so that a still island draws it.
    * @returns {Object} the diorama {sync, frame, resize, dispose}: sync(data) brings in {actors, repos, running}; frame({now,
-   * camera, zoom, calm}) moves the camera toward the wanted view, walks, poses and bobs the figures, turns the belt and
-   * the ships, draws, and returns the screen places [{id, x, y, top, face, shown, drawn}] of the figures for the DOM
+   * camera, zoom, calm, effects}) moves the camera toward the wanted view, walks, poses and bobs the figures, turns the
+   * belt and the ships, draws, without the pictures beside the figures when effects is false, and returns the screen places [{id, x, y, top, face, shown, drawn}] of the figures for the DOM
    * overlay, drawn false while a figure's picture still loads; resize(w, h,
    * dpr) fits the canvas; dispose() frees the GPU.
    */
@@ -305,7 +305,7 @@ const HarbourDiorama = (() => {
       eye.updateMatrixWorld();
     }
 
-    function frame({now, camera, zoom, calm}) {
+    function frame({now, camera, zoom, calm, effects}) {
       aim(HarbourIsland.camera(camera, zoom), now, calm);
       const axes = {right: new THREE.Vector3().setFromMatrixColumn(eye.matrixWorld, 0), up: new THREE.Vector3().setFromMatrixColumn(eye.matrixWorld, 1)};
       HarbourIsland.cargo(data.repos, now, calm).forEach((one) => {
@@ -343,7 +343,7 @@ const HarbourDiorama = (() => {
         held.body.position.y = lift;
         const anchor = ground.clone().setY(ground.y + lift);
         const on = (across, upward) => anchor.clone().addScaledVector(axes.right, across).addScaledVector(axes.up, upward);
-        const effect = HarbourFigure.fxOf(actor, pose);
+        const effect = effects && HarbourFigure.fxOf(actor, pose);
         held.fx.visible = Boolean(effect);
         if (effect) {
           const picture = textureOf(`fx-${effect}`);

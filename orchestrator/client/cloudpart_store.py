@@ -80,6 +80,18 @@ def arrived(turn: Turn) -> dict[str, float]:
     return {path.name: path.stat().st_mtime for path in (turn.out / PACKAGES).glob("*.zip") if NAME.fullmatch(path.name)}
 
 
+def plain(package: zipfile.ZipFile) -> None:
+    """Raises:
+        cloudunpack.Refused: two files have one name, or one is packed in a
+            way that costs memory at will. Others open more of a kept package
+            than read() does.
+    """
+    if len(set(package.namelist())) < len(package.namelist()):
+        raise cloudunpack.Refused("it holds two files of one name")
+    if any(info.compress_type not in cloudunpack.METHODS for info in package.infolist()):
+        raise cloudunpack.Refused("it is packed in another way than a plain zip")
+
+
 def opened(package: zipfile.ZipFile, name: str) -> IO[bytes]:
     """Raises:
         cloudunpack.Refused: name is packed in a way that costs memory at will.
@@ -190,6 +202,7 @@ def read(file: Path, topic: str, numbers: list[str]) -> tuple[dict, bytes]:
         raise cloudunpack.Refused("it is no plain zip with at most 2000 files")
     try:
         with zipfile.ZipFile(file) as package:
+            plain(package)
             raw, seal, asked, paths = part(package, PROFILE), part(package, SEAL), part(package, QUESTIONS), paths_in(package)
     except (*cloudunpack.UNREADABLE, struct.error, OSError) as error:
         raise cloudunpack.Refused("the zip cannot be read") from error

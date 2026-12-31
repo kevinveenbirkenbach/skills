@@ -5,7 +5,7 @@ import subprocess
 import unittest
 
 from hub_support import HUB
-from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 
 QUEUE_TAB = HUB / "templates" / "queuetab.js"
 PROBE = r"""
@@ -96,9 +96,9 @@ class TestQueueJobNeeds(unittest.TestCase):
     def test_needs_free_and_the_move_pin_pass_bounded_and_a_row_without_them_keeps_its_shape(self):
         row = {"id": "test-1", "status": "waiting", "position": 1, "moved": "test-2", "needs": {"cpu_percent": 40.5, "ram_bytes": 4e9, "disk_bytes": -1, "extra": 9},
                "free": {"cpu_percent": None, "ram_bytes": "x", "disk_bytes": 5e9}}
-        job = queue_order.queue_job(row)
+        job = queue_job(row)
         self.assertEqual((job["moved"], job["needs"], job["free"]), ("test-2", {"cpu_percent": 40.5, "ram_bytes": 4e9, "disk_bytes": None}, {"cpu_percent": None, "ram_bytes": None, "disk_bytes": 5e9}))
-        bare = queue_order.queue_job({"id": "test-1", "moved": None, "needs": [1], "free": "lots"})
+        bare = queue_job({"id": "test-1", "moved": None, "needs": [1], "free": "lots"})
         self.assertFalse({"moved", "needs", "free"} & set(bare))
 
 

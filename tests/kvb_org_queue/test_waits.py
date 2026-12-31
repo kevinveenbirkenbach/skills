@@ -110,7 +110,7 @@ class TestExpectedWait(Council, TestCase):
         stderr = io.StringIO()
         with mock.patch.object(self.queue.watch, "load", return_value=(99.0, 20.0)), contextlib.redirect_stderr(stderr), fixtures.everywhere(self.queue, "pause", side_effect=[None, None, KeyboardInterrupt]), \
                 self.assertRaises(KeyboardInterrupt):
-            self.queue.wait(self.queue.config(), "deploy-1", [], -1, True)
+            self.queue.wait(self.queue.config(), "deploy-1", self.queue.Listening([], -1), True)
         said = [line for line in stderr.getvalue().splitlines() if "expected wait" in line]
         self.assertEqual(said, ["queue: expected wait unknown: no job is before it; see queue.py list"])
         self.assertLess(stderr.getvalue().index("expected wait"), stderr.getvalue().index("waits at position"))

@@ -266,7 +266,7 @@ class TestTurn(Polls, fixtures.Commands, unittest.TestCase):
 
         self.keep({"seq": 3, "entries": [self.stored(1, "active"), self.stored(2, "waiting", workdir="/w1"), self.stored(3, "waiting", lock=self.tag)]})
         with fixtures.everywhere(self.queue, "pause", side_effect=pause):
-            self.queue.wait(self.queue.config(), "deploy-2", caught, -1)
+            self.queue.wait(self.queue.config(), "deploy-2", self.queue.Listening(caught, -1))
         self.assertEqual((self.store()["evaluated"]["turn"], rung), ("deploy-3", [bell]))
 
     def test_a_leader_that_leaves_wakes_the_next_one_which_keeps_the_times_of_the_passes(self) -> None:

@@ -56,7 +56,9 @@ class TestSkillsLock(unittest.TestCase):
         )
 
     def test_first_party_skills_have_valid_frontmatter(self):
-        for skill_md in sorted((REPO_ROOT / "skills").glob("*/SKILL.md")):
+        found = sorted((REPO_ROOT / "skills").glob("*/SKILL.md"))
+        self.assertIn("kvb-code-review", [skill_md.parent.name for skill_md in found])
+        for skill_md in found:
             with self.subTest(skill=skill_md.parent.name):
                 text = skill_md.read_text(encoding="utf-8")
                 self.assertTrue(text.startswith("---\n"), "missing frontmatter")
@@ -110,7 +112,10 @@ class TestSkillsLock(unittest.TestCase):
 
     def test_first_party_skills_do_not_shadow_locked_skills(self):
         locked = set(self.lock["skills"].keys())
-        for skill_dir in sorted((REPO_ROOT / "skills").glob("*/")):
+        found = sorted((REPO_ROOT / "skills").glob("*/"))
+        self.assertTrue(locked)
+        self.assertIn("kvb-code-review", [skill_dir.name for skill_dir in found])
+        for skill_dir in found:
             self.assertNotIn(
                 skill_dir.name.rstrip("/"),
                 locked,

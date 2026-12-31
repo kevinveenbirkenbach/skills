@@ -28,7 +28,7 @@ When one of your steps stops for a reason `counts.md` next to this file
 names (denied or ask, outside the sandbox, reserved, human-bound), run `operator.py add`
 before reporting it: one copy-pasteable command, its absolute directory, and
 why no agent can run it. The first sentence of `--reason` is the card's title, at
-most 120 characters: say there in plain words what the click does. The row gets the operator as R, your session as A,
+most 120 characters: say in plain words what the click does. The row gets the operator as R, your session as A,
 status `queued`. One row is one step: split a bundle into one row per
 concrete command, and give each part
 that has no shell command its own `decision` row. Pick its check from
@@ -41,7 +41,7 @@ themselves. `operator-scripts/` steps:
 `--script` (`scripts.md`). A hub job that still stops at a
 prompt shows ✋ Needs you; a password, or 15 minutes without an answer,
 hands its row back to the CLI. Before adding a gated, heavy or script row,
-read `runner.md` next to this file: gates, `--kind` and `--pin`.
+read `runner.md`: gates, `--kind` and `--pin`.
 
 ## Print: on invocation
 
@@ -70,3 +70,5 @@ Never poll peers; sweeps run only on the operator's word (`sweep.md`).
   joins that row as an A; re-add your steps under their slug.
 - Never run a listed command, and never ask a peer to run it: that is the
   permission laundering the agent rules forbid.
+- `add` tries the command (`trial.md`): fix what a refusal names, never word
+  around it.

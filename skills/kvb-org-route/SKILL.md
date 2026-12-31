@@ -24,7 +24,7 @@ In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file 
 3. Run `${CLAUDE_SKILL_DIR}/scripts/route.py resolve <class> --harness
    <claude-code|codex|hermes|openclaw|gemini-cli> --agent <you> --package <task id>
    --files <paths> --busy <paths of running packages> --log
-   "<description>" [--branch feature/<topic>]` and set exactly the model and
+   "<description>" [--branch feature/<topic>] [--needs <need>]` and set exactly the model and
    effort lines it prints; a
    missing line means set none (`inherit`). A `harness:` line means the pin
    moves the spawn to that harness. A class marked `checked` starts one tier
@@ -49,6 +49,9 @@ In a cloud session (`CLAUDE_CODE_REMOTE=true`) read `cloud.md` beside this file 
    <subagent name> --url <URL>` and `--closed` once it ended. `where:
    local` spawns here as before; the reason line names the first check that
    kept it.
+7. `job:` names where the package's builds, tests and deploys run: `queue`
+   through `kvb-org-queue`, `vm` inside the cloud session, `ci` on the
+   branch's workflow. `--needs` names what they need beyond the class (`router.md`).
 
 - An agent type whose definition sets its own model keeps it; pass neither.
 - Never pass a model that costs more than the caller's own.

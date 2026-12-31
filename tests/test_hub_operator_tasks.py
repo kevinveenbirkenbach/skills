@@ -416,7 +416,7 @@ class TestSharedLimits(unittest.TestCase):
         self.assertEqual([node.args[0].value for node in found], ["a", "b"])
 
     def test_the_hub_image_copies_every_client_module_the_hub_loads(self):
-        trees = [ast.parse(path.read_text(encoding="utf-8")) for path in sorted((HUB / "kvb_orchestrator").glob("*.py"))]
+        trees = [ast.parse(path.read_text(encoding="utf-8")) for path in sorted((HUB / "kvb_orchestrator").rglob("*.py"))]
         calls = [node for tree in trees for node in client_calls(tree)]
         self.assertTrue(all(node.args and isinstance(node.args[0], ast.Constant) for node in calls))
         loaded = {f"{node.args[0].value}.py" for node in calls}

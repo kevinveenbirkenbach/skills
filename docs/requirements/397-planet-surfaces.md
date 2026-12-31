@@ -65,23 +65,23 @@ flowchart TD
 
 ### Surface reader
 
-- [ ] `GET /api/galaxy/surface?planet=<id>` of a fixture checkout answers with the keys `readme`, `ci`, `requirements`, `issues`, `tags`, `workshop` and `folders` (integration).
-- [ ] A requirement file with three boxes, one ticked, yields `{open: 2, total: 3}` for that file (unit).
-- [ ] A file present in the checkout and not tracked by git appears in no count (unit with an untracked file).
-- [ ] A tracked symbolic link pointing outside the checkout is counted as one file and never read (unit).
+- [x] `GET /api/galaxy/surface?planet=<id>` of a fixture checkout answers with the keys `readme`, `ci`, `requirements`, `issues`, `tags`, `workshop` and `folders` (integration) (`tests/test_hub_galaxy_feed.py` `test_the_surface_of_a_fixture_checkout_holds_every_key_and_both_unfinished_sites`).
+- [x] A requirement file with three boxes, one ticked, yields `{open: 2, total: 3}` for that file (unit) (`tests/test_hub_galaxy_model_sites.py` `test_three_boxes_one_ticked_count_two_open_of_three_and_a_fenced_box_never_counts`).
+- [x] A file present in the checkout and not tracked by git appears in no count (unit with an untracked file) (`tests/test_hub_galaxy_planets.py` `test_the_facts_count_only_what_git_tracks_and_an_untracked_file_appears_nowhere`).
+- [x] A tracked symbolic link pointing outside the checkout is counted as one file and never read (unit) (`tests/test_hub_galaxy_planets.py` `test_a_tracked_link_out_of_the_checkout_counts_as_one_file_and_is_never_read`).
 - [ ] A README containing a script tag reaches the page as text and the rendered wall contains no script element (e2e on the DOM).
-- [ ] An unknown planet id answers 404; an id with path separators beyond the three name parts answers 400 (integration).
-- [ ] A repository without a checkout answers with `checkout: false` and `readme`, `requirements` and `folders` set to `null` (unit).
+- [x] An unknown planet id answers 404; an id with path separators beyond the three name parts answers 400 (integration) (`tests/test_hub_galaxy_feed.py` `test_an_unknown_planet_answers_404_and_an_id_with_extra_separators_400`).
+- [x] A repository without a checkout answers with `checkout: false` and `readme`, `requirements` and `folders` set to `null` (unit) (`tests/test_hub_galaxy_model_surface.py` `test_a_planet_without_posted_facts_answers_checkout_false_and_null_reads`).
 
 ### Town
 
-- [ ] The six buildings stand at the same offsets from the landing place on two different planets (unit over two surface models).
-- [ ] A repository without a README shows the README tower as a construction site; with one, finished (unit).
-- [ ] A failed last run on the default branch shows the CI lighthouse damaged with a red beam; a green run shows it finished with a green beam (unit).
-- [ ] Thirty requirements with open boxes light 24 library windows and show the number 30 (unit).
-- [ ] Ten tags show the latest on the flag and eight hulls (unit).
-- [ ] A planet with three moons shows three bridges at the workshop, each in its branch's CI colour (unit).
-- [ ] Zooming into a planet lands at the release harbour quay with `data-level="z2"` and `data-planet` set (e2e).
+- [x] The six buildings stand at the same offsets from the landing place on two different planets (unit over two surface models) (`tests/test_hub_galaxy_view_rules.py` `test_every_planet_places_its_six_buildings_at_the_same_offsets`).
+- [x] A repository without a README shows the README tower as a construction site; with one, finished (unit) (`tests/test_hub_galaxy_view_rules.py` `test_a_missing_thing_is_a_construction_site_and_a_present_one_finished`).
+- [x] A failed last run on the default branch shows the CI lighthouse damaged with a red beam; a green run shows it finished with a green beam (unit) (`tests/test_hub_galaxy_view_rules.py` `test_red_ci_damages_the_lighthouse_with_a_red_beam_and_green_lights_it_green`).
+- [x] Thirty requirements with open boxes light 24 library windows and show the number 30 (unit) (`tests/test_hub_galaxy_view_rules.py` `test_thirty_open_requirements_light_twenty_four_windows_and_carry_the_number`).
+- [x] Ten tags show the latest on the flag and eight hulls (unit) (`tests/test_hub_galaxy_view_rules.py` `test_ten_tags_fly_the_newest_and_moor_eight_hulls`).
+- [x] A planet with three moons shows three bridges at the workshop, each in its branch's CI colour (unit) (`tests/test_hub_galaxy_view_rules.py` `test_workshop_bridges_carry_their_ci_colours_and_only_a_red_pull_request_damages`).
+- [x] Zooming into a planet lands at the release harbour quay with `data-level="z2"` and `data-planet` set (e2e) (`tests/e2e/test_harbour_galaxy_e2e.py` `test_chromium_walks_from_the_galaxy_to_the_build_order_on_the_skills_planet`; the quay: `tests/test_hub_galaxy_view_rules.py` `test_the_town_lands_on_the_quay_facing_the_middle_of_its_buildings`).
 - [ ] A planet without a checkout shows the three shuttered buildings with the label "no checkout" (e2e on the accessible names).
 
 ### Moons
@@ -93,17 +93,17 @@ flowchart TD
 ### Underground
 
 - [ ] U on a surface sets `data-layer="underground"`; U again restores the surface with the figure or camera at the same position (e2e).
-- [ ] A repository with four top-level folders yields four districts (unit).
-- [ ] A folder with 1, 10, 100 and 1000 tracked files yields four distinct, rising storey counts (unit).
+- [x] A repository with four top-level folders yields four districts (unit) (`tests/test_hub_galaxy_planets.py` `test_four_top_level_folders_are_four_districts`).
+- [x] A folder with 1, 10, 100 and 1000 tracked files yields four distinct, rising storey counts (unit) (`tests/test_hub_galaxy_planets.py` `test_one_ten_hundred_and_thousand_files_give_four_distinct_rising_storeys`).
 - [ ] A district with 55 subfolders draws 40 buildings and one block labelled 15 (unit).
-- [ ] Files in the repository root form their own district labelled with the repository's name (unit).
+- [x] Files in the repository root form their own district labelled with the repository's name (unit) (`tests/test_hub_galaxy_planets.py` `test_the_roots_own_files_form_a_district_named_after_the_repository`).
 
 ### Tests
 
 - Unit:
-  - [ ] Checkbox counting, tracked-file filter, link handling, building states, window and hull caps, moon houses, districts and storeys.
+  - [x] Checkbox counting, tracked-file filter, link handling, building states, window and hull caps, moon houses, districts and storeys (the unit tests named above, the houses in `tests/test_hub_galaxy_planets.py` `test_a_branch_four_ahead_and_two_behind_has_four_houses_newest_first`).
 - Integration:
-  - [ ] The surface route against a fixture repository with a README, three requirements, five tags and two worktrees.
+  - [x] The surface route against a fixture repository with a README, three requirements, five tags and two worktrees (`tests/test_hub_galaxy_feed.py` `test_the_surface_of_a_fixture_checkout_holds_every_key_and_both_unfinished_sites`).
   - [ ] The surface route against the real skills checkout answers within 500 ms (timing printed in the gate log).
 - E2E:
   - [ ] In CI: landing, the six spots, the shuttered case, the README rendered as text, U down and back.

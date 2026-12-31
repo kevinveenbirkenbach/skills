@@ -13,16 +13,19 @@ Returns:
     API v3 with the token the operator's keyring holds for the url
     (openproject_sources.lookup_argv()); the token stays in this process,
     never in the file, a log line or an error. openproject.json holds
-    {version, t, checked, url, config, error, store, sources, discovered,
-    statuses, schema, users, work_packages, versions}: t the epoch of the
-    last run that reached the instance; config the ticked project and
+    {version, t, checked, url, items_url, config, error, store, sources,
+    discovered, statuses, schema, schema_reads, users, work_packages,
+    versions}: t the epoch of the last run that reached the instance;
+    items_url the instance the kept items come from; config the ticked project and
     board ids; store the operator row that stores the token; sources one
     {id, kind, name, error, t, count} per ticked project or board, a source
     that failed keeps its last items and its error until a later run
-    reaches it; a run asks nothing new after READING_SECONDS, so it writes
-    before the unit's limit; discovered the instance's projects and boards for the
+    reaches it; a run reads the sources for SOURCES_SECONDS and asks nothing new
+    after READING_SECONDS, so it writes before the unit's limit, and begins
+    with what was read longest ago; discovered the instance's projects and boards for the
     menu; schema the merged work package fields, custom fields included
-    ({key: {name, type, custom, values}}); work_packages and versions the
+    ({key: {name, type, custom, values}}); schema_reads when each of them was
+    read and which fields it listed; work_packages and versions the
     items of the ticked sources. The exit code is 0.
 """
 
@@ -38,11 +41,11 @@ import subprocess
 import sys
 import time
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
 import openproject_sources
+import packagereads
 from halclient import (
     API,
     BEARER,
@@ -56,11 +59,8 @@ from halclient import (
     within,
 )
 from halrows import (
-    LIST_LIMIT,
     board,
-    github_link,
     link_id,
-    merged_schema,
     project,
     schema_fields,
     shaped,
@@ -71,17 +71,15 @@ from halrows import (
     work_package,
 )
 
-__all__ = ["API", "embedded", "schema_fields"]
+__all__ = ["API", "embedded", "link_id", "links", "schema_fields"]
 
 VERSION = 1
 OUTPUT = "openproject.json"
 FILE_BYTES = 1 << 16
 KEYRING_SECONDS = 10
-SCHEMAS_LIMIT = 40
-LINKS_LIMIT = 200
 DISCOVERY_LIMIT = 50
-READERS = 8
 READING_SECONDS = 200
+SOURCES_SECONDS = 140
 
 
 def read_json(path: Path) -> object:
@@ -171,14 +169,6 @@ def oauth_tokens(url: str) -> dict | None:
     return tokens if shaped and tokens["access_token"].isprintable() and " " not in tokens["access_token"] else None
 
 
-def together(work: Callable, entries: list) -> list:
-    """Returns:
-        work of each entry in the order of entries, READERS at a time.
-    """
-    with ThreadPoolExecutor(READERS) as pool:
-        return list(pool.map(work, entries))
-
-
 def board_items(client: Client, entry: dict) -> list[dict]:
     """Returns:
         The work package elements of a board's column queries, each once.
@@ -198,7 +188,7 @@ def discover(client: Client) -> tuple[list[dict], list[dict]]:
     """
     projects = shaped(client.projects(), project)
     listed = projects[:DISCOVERY_LIMIT]
-    boards = [found for entry, raws in zip(listed, together(client.boards, listed), strict=True) for raw in raws if (found := board(raw, entry)) is not None]
+    boards = [found for entry, raws in zip(listed, packagereads.together(client.boards, listed), strict=True) for raw in raws if (found := board(raw, entry)) is not None]
     return projects, boards
 
 
@@ -307,6 +297,18 @@ def ticked(config: dict, projects: list[dict], boards: list[dict]) -> list[Sourc
     return [Source(kind, ident, known[kind].get(ident)) for kind, ids in (("project", config["projects"]), ("board", config["boards"])) for ident in ids]
 
 
+def answered(client: Client, sources: list[Source], kept: dict[str, dict]) -> dict[str, object]:
+    """Args:
+        kept: the source rows of the last openproject.json by their id.
+
+    Returns:
+        tried() of every source by its key, asked in the order of
+        packagereads.longest_ago(), so a deadline cuts others each run.
+    """
+    turns = packagereads.longest_ago(sources, lambda source: kept[source.key].get("t") if source.key in kept else None)
+    return dict(zip((source.key for source in turns), packagereads.together(lambda source: tried(client, source), turns), strict=True))
+
+
 def fetched(client: Client, sources: list[Source], previous: dict, now: float) -> Fetched:
     """Args:
         sources: the ticked projects and boards.
@@ -315,7 +317,9 @@ def fetched(client: Client, sources: list[Source], previous: dict, now: float) -
     """
     found = Fetched([], {}, {}, [])
     kept = {entry.get("id"): entry for entry in previous.get("sources") or [] if isinstance(entry, dict)}
-    for source, answer in zip(sources, together(lambda source: tried(client, source), sources), strict=True):
+    answers = answered(client, sources, kept)
+    for source in sources:
+        answer = answers[source.key]
         row = {"id": source.key, "kind": source.kind, "name": source.entry["name"] if source.entry else source.key}
         if isinstance(answer, ApiError):
             before = kept.get(source.key) or {}
@@ -329,53 +333,17 @@ def fetched(client: Client, sources: list[Source], previous: dict, now: float) -
     return found
 
 
-def schemas_of(client: Client, elements: dict[int, dict]) -> list[dict | None]:
-    """Returns:
-        One schema per pair of project and type, None for a failed read.
-    """
-    pairs = sorted({(link_id(links(raw).get("project")), link_id(links(raw).get("type"))) for raw in elements.values() if "kept" not in raw})
-
-    def schema(pair: tuple[int, int]) -> dict | None:
-        with contextlib.suppress(ApiError):
-            return client.schema(*pair)
-        return None
-
-    return together(schema, [pair for pair in pairs if None not in pair][:SCHEMAS_LIMIT])
-
-
-def fields_of(client: Client, found: Fetched, previous: dict) -> dict:
-    """Returns:
-        The schema fields of this run, united with those of previous, the
-        last openproject.json, when a source or a schema could not be read.
-    """
-    read = schemas_of(client, found.elements)
-    partly = None in read or any(entry["error"] for entry in found.sources)
-    known = previous.get("schema") if partly else None
-    return merged_schema([*([known] if isinstance(known, dict) else []), *(schema_fields(entry) for entry in read if entry is not None)])
-
-
-def linked(client: Client, items: list[dict], raws: dict[int, dict], previous: dict) -> None:
-    """Fills each item's github with the pull requests OpenProject's GitHub
-    integration links to it, for the items whose element offers the link,
-    at most LINKS_LIMIT requests per run; an item whose request fails keeps
-    those of previous, the last openproject.json.
-    """
-    known = {item["id"]: item.get("github") or [] for item in previous.get("work_packages") or [] if isinstance(item, dict) and "id" in item}
-
-    def pulls(item: dict) -> list[dict]:
-        try:
-            return [found for element in client.github_links(item["id"]) if (found := github_link(element)) is not None][:LIST_LIMIT]
-        except ApiError:
-            return known.get(item["id"], [])
-
-    asked = [item for item in items if "kept" not in raws[item["id"]] and "github_pull_requests" in links(raws[item["id"]])][:LINKS_LIMIT]
-    for item, found in zip(asked, together(pulls, asked), strict=True):
-        item["github"] = found
-
-
 def last_run(out: Path) -> dict:
     raw = read_json(out / OUTPUT)
     return raw if isinstance(raw, dict) and raw.get("version") == VERSION else {}
+
+
+def items_url(previous: dict) -> object:
+    """Returns:
+        The instance the items of the last openproject.json come from, also
+        when the run that wrote it named no url.
+    """
+    return previous["items_url"] if "items_url" in previous else previous.get("url")
 
 
 def carried(config: dict, problem: str, previous: dict, now: float) -> dict:
@@ -384,8 +352,8 @@ def carried(config: dict, problem: str, previous: dict, now: float) -> dict:
         and sources of the last run under the host file's config, checked
         now, with problem as its error.
     """
-    keep = {key: previous.get(key) for key in ("t", "discovered", "statuses", "schema", "users", "work_packages", "versions")}
-    return {"version": VERSION, **keep, "checked": int(now), "url": config["url"], "config": {"projects": config["projects"], "boards": config["boards"]}, "error": problem, "store": openproject_sources.store_command(config["url"]), "sources": previous.get("sources") or []}
+    keep = {key: previous.get(key) for key in ("t", "discovered", "statuses", "schema", "schema_reads", "users", "work_packages", "versions")}
+    return {"version": VERSION, **keep, "checked": int(now), "url": config["url"], "items_url": config["url"] or items_url(previous), "config": {"projects": config["projects"], "boards": config["boards"]}, "error": problem, "store": openproject_sources.store_command(config["url"]), "sources": previous.get("sources") or []}
 
 
 def token_for(url: str, problem: str, token_of: Callable[[str], tuple[str, str]]) -> tuple[str, str]:
@@ -423,27 +391,28 @@ def sample(out: Path, config_path: Path, token_of: Callable[[str], tuple[str, st
     """
     config, problem = host_config(config_path)
     url, previous = config["url"], last_run(out)
-    if url and previous.get("url") != url:
+    if url and items_url(previous) != url:
         previous = {}
     result = carried(config, problem, previous, now)
     token, failure = token_for(url, problem, token_of)
     if not token:
         return written(out, {**result, "error": failure})
-    client = Client(url, token, within(send, READING_SECONDS))
+    bounded = within(send, READING_SECONDS)
+    client = Client(url, token, bounded)
     try:
         statuses = shaped(client.statuses(), status)
         projects, boards = discover(client)
     except ApiError as error:
         unreachable = [{**entry, "error": str(error)} for entry in result["sources"] if isinstance(entry, dict)]
         return written(out, {**result, "error": str(error), "sources": unreachable})
-    found = fetched(client, ticked(config, projects, boards), previous, now)
-    schema = fields_of(client, found, previous)
+    found = fetched(Client(url, token, within(bounded, SOURCES_SECONDS)), ticked(config, projects, boards), previous, now)
+    schema, schema_reads = packagereads.schemas(client, found.elements, previous, now)
     items = found.items(url, list(schema))
     users = users_of(client, previous)
-    linked(client, items, found.elements, previous)
+    packagereads.linked(client, items, found.elements, previous, now)
     return written(out, {
         **result, "t": int(now), "error": "", "statuses": statuses, "discovered": {"projects": projects, "boards": [{key: entry[key] for key in ("id", "name", "project")} for entry in boards]},
-        "sources": found.sources, "schema": schema, "users": users, "work_packages": sorted(items, key=lambda entry: entry["id"]), "versions": found.versions,
+        "sources": found.sources, "schema": schema, "schema_reads": schema_reads, "users": users, "work_packages": sorted(items, key=lambda entry: entry["id"]), "versions": found.versions,
     })
 
 

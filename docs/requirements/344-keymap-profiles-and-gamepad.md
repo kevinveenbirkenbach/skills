@@ -77,7 +77,7 @@ flowchart TD
 
 ### Controls tab
 
-- [ ] Rebinding "accept" to J makes J accept and the `?` help list J (e2e in CI).
+- [x] Rebinding "accept" to J makes J accept and the `?` help list J (e2e in CI) (`tests/e2e/test_key_profiles_e2e.py` `test_chromium_a_key_bound_to_accept_in_the_controls_tab_accepts_the_front_card_and_did_nothing_before`; the help list: `test_chromium_switches_the_right_mirror_and_shows_a_rebound_accept_in_the_help_sheet`).
 - [x] Binding J to a second action in the same scope shows a conflict warning and keeps the first binding (unit).
 - [x] Export then import of a profile yields the same map (unit round trip).
 - [x] A profile saved as a server template appears in a fresh browser profile (integration).

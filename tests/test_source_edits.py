@@ -76,6 +76,12 @@ class Gh:
         return [call for call in self.calls if call[0][1] == "--method" or call[0][0] == "pr"]
 
 
+PLAIN_SCHEMA = {
+    "customField6": {"type": "User", "name": "Owner", "_links": {"allowedValues": {"href": "/api/v3/projects/1/available_assignees"}}}, "customField7": {"type": "Formattable", "name": "Notes"},
+    "customField8": {"type": "Version", "name": "Shipped in", "_links": {"allowedValues": [{"href": "/api/v3/versions/5", "title": "Sprint 48"}]}}, "customField9": {"type": "Boolean", "name": "Ready"},
+}
+
+
 class Op:
     """Args:
         wps: id -> the raw work package a GET answers; a PATCH whose
@@ -93,7 +99,7 @@ class Op:
         self.calls.append((method, path, document))
         parts = path.strip("/").split("/")
         if path.startswith("/work_packages/schemas/"):
-            return 200, json.dumps({"customField3": {"type": "CustomOption", "name": "Risk", "_embedded": {"allowedValues": [{"value": "High", "_links": {"self": {"href": "/api/v3/custom_options/5", "title": "High"}}}]}, "_links": {}}}).encode()
+            return 200, json.dumps({"customField3": {"type": "CustomOption", "name": "Risk", "_embedded": {"allowedValues": [{"value": "High", "_links": {"self": {"href": "/api/v3/custom_options/5", "title": "High"}}}]}, "_links": {}}, **PLAIN_SCHEMA}).encode()
         if parts[0] == "projects":
             return 201, json.dumps({"id": 900, "subject": document["subject"]}).encode()
         wp = self.wps.get(int(parts[1]))
@@ -164,6 +170,11 @@ class TestItem(unittest.TestCase):
             with self.subTest(action=case["action"], source=case["source"]):
                 self.assertIsNone(items.problem(case))
 
+    def test_only_a_numbered_custom_field_holds_a_line_break(self):
+        for name, allowed in (("customField7", True), ("customFieldX", False), ("customField7x", False), ("subject", False)):
+            with self.subTest(name=name):
+                self.assertEqual(signing.hidden_problem({name: "a\nb"}, "changes") is None, allowed)
+
     def test_the_field_set_follows_the_source(self):
         self.assertIsNone(items.problem(item("edit", "openproject", WP, {"customField12": True}, "3")))
         self.assertIn("custom fields", items.problem(item("edit", "openproject", WP, {"customFieldX": 1}, "3")))
@@ -182,6 +193,7 @@ class TestItem(unittest.TestCase):
             "bidi title": item("edit", "github", PR, {"title": f"ok{chr(0x202E)}"}, UPDATED), "lone surrogate": item("comment", "github", PR, {"body": f"x{chr(0xD800)}"}),
             "draft on an issue": item("status", "github", ISSUE, {"draft": True}), "bad day": item("edit", "openproject", WP, {"start": "1.12.2026"}, "3"),
             "pr with pr": item("link", "github", PR, {"other": PR}), "float nan": item("edit", "openproject", WP, {"customField3": float("nan")}, "3"), "bool not_before": {**good, "not_before": True},
+            "bidi long text": item("edit", "openproject", WP, {"customField7": f"ok{chr(0x202E)}"}, "3"), "label of two lines": item("edit", "github", PR, {"labels": ["a\nb"]}, UPDATED), "blank label": item("edit", "github", PR, {"labels": [" "]}, UPDATED),
         }
         for name, case in cases.items():
             with self.subTest(name=name):
@@ -314,6 +326,18 @@ class TestOpenProjectWrites(unittest.TestCase):
         self.assertEqual(patch[2], {"lockVersion": 3, "dueDate": "2026-12-05", "description": {"raw": "New text"},
                                     "_links": {"customField3": {"href": "/api/v3/custom_options/5"}, "status": {"href": "/api/v3/statuses/9"}}})
         self.assertEqual(op.wps[123]["lockVersion"], 4)
+
+    def test_a_long_text_is_read_as_its_text_and_written_as_raw_text(self):
+        long = "Line " * 400
+        op = Op({123: {**raw_wp(), "customField7": {"format": "markdown", "raw": "Old", "html": "<p>Old</p>"}}})
+        self.assertEqual(edits.op_values(op.wps[123])["customField7"], "Old")
+        result, _ = acting(Gh({}), op, item("edit", "openproject", WP, {"customField7": long, "customField9": False}, "3"))
+        self.assertEqual((result["code"], op.writes()[0][2]), (0, {"lockVersion": 3, "customField7": {"raw": long}, "customField9": False}))
+
+    def test_a_user_and_a_version_field_can_be_emptied(self):
+        op = Op({123: raw_wp()})
+        result, _ = acting(Gh({}), op, item("edit", "openproject", WP, {"customField6": "", "customField8": None}, "3"))
+        self.assertEqual((result["code"], op.writes()[0][2]), (0, {"lockVersion": 3, "_links": {"customField6": {"href": None}, "customField8": {"href": None}}}))
 
     def test_a_moved_lock_version_shows_both_versions_and_writes_nothing(self):
         op = Op({123: raw_wp(lock=4)})

@@ -18,7 +18,9 @@ Attributes:
         (section, key, value JSON, level JSON or NULL, at).
     SECTIONS: files and diffs (lens results), verdicts (skeptic answers),
         stamps (verdict per tree), scans (MEDUSA results, written by
-        kvb-check-security) and briefs (the parts a printed brief named).
+        kvb-check-security), briefs (the parts a printed brief named) and
+        runs (what a run says about itself while it waits and works,
+        review_progress.py).
 """
 
 from __future__ import annotations
@@ -37,7 +39,7 @@ from pathlib import Path
 from types import ModuleType
 
 NAME = "review.sqlite3"
-SECTIONS = ("files", "diffs", "verdicts", "stamps", "scans", "briefs")
+SECTIONS = ("files", "diffs", "verdicts", "stamps", "scans", "briefs", "runs")
 CACHED = ("files", "diffs", "verdicts")
 LEGACY_CACHE = "kvb-review-cache.json"
 LEGACY_STAMPS = "kvb-review.json"

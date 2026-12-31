@@ -111,7 +111,7 @@
   const visibleInbox = () => openInbox().filter((item) => ui.snoozed || !item.until);
   const waitingCount = () => openInbox().filter((item) => !item.until).length;
   const isGreen = (item) => item.green && !item.held && !item.until && item.kind !== "operator" && !item.raw;
-  const selectable = (item) => !item.held && !item.waiver && !item.raw && item.kind !== "rule" && !(item.kind === "review" && item.gate !== "pass") && !(item.kind === "operator" && !item.runnable) && !(item.kind === "decision" && !item.recommended);
+  const selectable = (item) => !item.held && !item.waiver && !item.raw && item.kind !== "rule" && !(item.kind === "review" && item.gate !== "pass") && !(item.kind === "operator" && (!item.runnable || item.on_card)) && !(item.kind === "decision" && !item.recommended);
   const entryOf = (item, verb, label) => ({kind: item.kind, id: item.id, verb, label, sha256: item.sha256 || "", ...(verb === "approve" && item.kind === "operator" ? SignItems.needEntry(item) : {})});
 
   function tick() {
@@ -434,11 +434,11 @@
   }
 
   /**
-   * @param {Event} event the toggle of any element: a details.menu that opens gets its box placed by placeMenuBox(),
-   * unless the style places it itself, as on a narrow window, where it is fixed to both edges.
+   * @param {HTMLElement} menu any element that changed its open state, or an open one while the window changes its
+   * size: an open details.menu gets its box placed by placeMenuBox(), unless the style places it itself, as on a
+   * narrow window, where it is fixed to both edges.
    */
-  function menuInside(event) {
-    const menu = event.target;
+  function menuInside(menu) {
     const box = menu.open && menu.matches("details.menu") ? menu.querySelector(":scope > .menu-box.end") : null;
     if (box && window.getComputedStyle(box).position === "absolute") {
       placeMenuBox(menu, box);

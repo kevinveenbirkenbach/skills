@@ -340,7 +340,7 @@ class Approving:
             raise Conflict({"id": row["task"], "status": "changed"})
         if row["task"] in self.open_jobs() and not (raw["verb"] == "reject" and self.declinable(row)):
             raise Conflict({"id": row["task"], "status": "queued"})
-        bound = self.payload_bound(row, raw["payload"]) if "payload" in raw else []
+        bound = self.bound_of(row, raw)
         who = adder(tasks[row["task"]])
         item = self.relayable(inbox_item(raw, "", row["command"], "", operator_signed(row), self.requester(raw, who)), who, row, False)
         return picked_entry(raw, row, {**item, "bound": bound})

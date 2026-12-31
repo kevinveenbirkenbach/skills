@@ -2,7 +2,8 @@
 # Args:
 #   [--name NAME] [--resume SESSION] [--] [CLAUDE ARGS...]: start claude in its own systemd user scope
 #     agents.slice/claude-<name>-<id>.scope with MemoryHigh and MemoryMax (requirement 328); <id> is the first 8
-#     characters of SESSION when resuming, else a fresh random one; NAME defaults to agent.
+#     characters of SESSION when resuming, else a fresh random one; NAME defaults to agent. While a queue job of
+#     SESSION outlives it, its scope lives on (requirement 475): the resumed one then gets a random end to its name.
 #   resume-command NAME SESSION: print the command that resumes SESSION through this launcher.
 # Environment:
 #   KVB_SYSTEMD_RUN: the systemd-run binary, systemd-run unless set.
@@ -57,14 +58,17 @@ if [[ -n "${session}" && ! "${session}" =~ ^[A-Za-z0-9-]+$ ]]; then
 fi
 label="$(slug "${name}")"
 label="${label:-agent}"
-if [[ -n "${session}" ]]; then
-	id="${session:0:8}"
+uuid="$(</proc/sys/kernel/random/uuid)"
+fresh="${uuid:0:8}"
+unit="claude-${label}-"
+if [[ -z "${session}" ]]; then
+	unit+="${fresh}"
 else
-	uuid="$(</proc/sys/kernel/random/uuid)"
-	id="${uuid//-/}"
-	id="${id:0:8}"
+	unit+="${session:0:8}"
+	if systemctl --user --quiet is-active "${unit}.scope" 2>/dev/null; then
+		unit+="-${fresh}"
+	fi
 fi
-unit="claude-${label}-${id}"
 resume=()
 if [[ -n "${session}" ]]; then
 	resume=(--resume "${session}")

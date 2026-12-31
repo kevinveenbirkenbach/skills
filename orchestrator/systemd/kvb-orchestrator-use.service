@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator account use: asks the installed Claude Code for its own /usage report, without a turn, and writes the used share of the week into the file the orchestrator reads
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/account_use.py --claude %h/.local/bin/claude --profile %h/.claude.json --out ${KVB_ORCHESTRATOR_KEPT}/resources/account-use.json
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=120

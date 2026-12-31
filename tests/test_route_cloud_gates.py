@@ -98,6 +98,7 @@ class TestLimits(GateCase):
         found = self.ok([REPO])
         self.assertEqual((found["where"], found["rule"]), ("local", "usage:five_hour"))
         self.assertRegex(found["retry"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\+00:00$")
+        self.assertEqual(self.route.placed_why(found), f"rule usage:five_hour, retry after {found['retry']}")
 
     def test_a_weekly_pace_that_runs_out_before_its_reset_refuses(self):
         self.limits(five=10, week=60, running=0)

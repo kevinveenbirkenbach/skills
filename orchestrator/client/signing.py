@@ -173,7 +173,7 @@ CLOUD_TARGETS_LIMIT = 60
 CLOUD_MESSAGE_KEYS = ("sender", *CLOUD_TARGET_KEYS, "kind", "text", "answers")
 CLOUD_TEXT_LIMIT = 19000
 LOOKALIKES = str.maketrans("01", "ol")
-CLOUD_QUESTION = re.compile(r"[A-Za-z0-9-]{1,32}")
+CLOUD_NAMED = {"answer": re.compile(r"[A-Za-z0-9-]{1,32}"), "takeover": GITHUB_HEAD}
 CLOUD_TOPIC = re.compile(r"(?=.{1,120}\Z)[A-Za-z0-9]+(?:[._-][A-Za-z0-9]+)*")
 BREAKS = "\t\n"
 DEPTH_LIMIT = 64
@@ -473,9 +473,22 @@ def message_item(to: str, cls: str, text: str, upload: str, voice: str, voice_sh
     return {"kind": "message", "to": to, "class": cls, "text": text, "upload": upload, "voice": voice, "voice_sha256": voice_sha256}
 
 
+def choice_question(question: str) -> str:
+    return " ".join(question.split())[:QUESTION_SHOWN]
+
+
 def choice_text(decision_id: str, question: str, label: str) -> str:
-    shown = " ".join(question.split())[:QUESTION_SHOWN]
-    return f"Choice for decision {decision_id} ({shown}): {label}"
+    return f"Choice for decision {decision_id} ({choice_question(question)}): {label}"
+
+
+def cloud_question(question: dict) -> str:
+    """Args:
+        question: {text, way} of an open question of a cloud agent.
+
+    Returns:
+        The words of its card, which the answer repeats.
+    """
+    return f"{question['text']} It went on meanwhile: {question['way']}" if question["way"] else question["text"]
 
 
 def pictures_shown(pictures: list[dict]) -> dict:
@@ -1036,7 +1049,8 @@ def cloud_message_problem(message: object) -> str | None:
     """Args:
         message: {sender, repo, number, topic, kind, text, answers}, what a
             bound agent on this laptop tells a cloud agent without a
-            signature: kind say, or answer with the id of the question.
+            signature: kind say, answer with the id of the question, or
+            takeover with the last commit it took from the draft.
 
     Returns:
         Why the message is malformed, or None; the hub and the host runner
@@ -1048,9 +1062,9 @@ def cloud_message_problem(message: object) -> str | None:
     problem = cloud_sender_problem(message["sender"]) or cloud_target_problem({key: message[key] for key in CLOUD_TARGET_KEYS})
     if problem:
         return problem
-    named = isinstance(answers, str) and CLOUD_QUESTION.fullmatch(answers) is not None
-    if not (kind == "say" and answers is None) and not (kind == "answer" and named):
-        return "kind must be say without answers, or answer with the id of the question"
+    named = any(kind == word and isinstance(answers, str) and form.fullmatch(answers) for word, form in CLOUD_NAMED.items())
+    if not (kind == "say" and answers is None) and not named:
+        return "kind must be say without answers, answer with the id of the question, or takeover with the 40 digits of the last commit you took"
     if not isinstance(text, str) or not text.strip() or cloud_long(text):
         return f"text must hold 1 to {CLOUD_TEXT_LIMIT} characters"
     return encoding_problem(text, "text") or hidden_problem(text, "text")
@@ -1313,13 +1327,16 @@ def presented(text: str, index: int) -> bool:
     return text[index] in PRESENTATION and index > 0 and ord(text[index - 1]) in EMOJI_BASES
 
 
+CUSTOM = re.compile(r"customField[1-9][0-9]{0,5}")
+
+
 def hidden_char(text: str, name: str) -> str | None:
     """Returns:
         The first character of text that unseen() names, a tab or a line
-        break only outside the FREE_TEXT fields, and no presented() selector;
+        break only outside FREE_TEXT and customField<n>, no presented() one;
         None when there is none.
     """
-    allowed = BREAKS if name in FREE_TEXT else ""
+    allowed = BREAKS if name in FREE_TEXT or CUSTOM.fullmatch(name) else ""
     return next((char for index, char in enumerate(text) if unseen(char) and char not in allowed and not presented(text, index)), None)
 
 

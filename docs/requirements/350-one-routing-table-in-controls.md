@@ -108,5 +108,7 @@ flowchart TD
   - [x] A routing setting saved through the hub API is what `route.py` and
         `modelmap.py` read.
 - E2E:
-  - [ ] In the hub, editing a cell and reloading keeps the value, and
-        `route.py resolve` follows it.
+  - [x] In the hub, editing a cell and reloading keeps the value, and
+        `route.py resolve` follows it (`tests/e2e/test_routing_tab_e2e.py`,
+        whose second step opens the page anew and reads every edited cell, then
+        asks `route.py resolve`).

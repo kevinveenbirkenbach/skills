@@ -19,6 +19,7 @@ from cloud_skills.realset import CLOUD, REPO_ROOT, install
 
 sys.path[:0] = [str(CLOUD / "agent"), str(REPO_ROOT / "skills" / "kvb-org-parallel" / "scripts"), str(REPO_ROOT / "skills" / "kvb-org-route" / "scripts")]
 import cloudlanes
+import holder
 import place
 import words
 
@@ -113,14 +114,18 @@ class TestRealSet(unittest.TestCase):
         self.assertEqual(pages - {path.name for path in self.skills.iterdir()}, set())
 
     def test_every_file_a_page_sends_a_cloud_agent_to_is_there(self):
-        for page in self.skills.glob("*/*.md"):
+        pages = list(self.skills.glob("*/*.md"))
+        self.assertTrue(any(BESIDE.search(page.read_text(encoding="utf-8")) for page in pages))
+        for page in pages:
             text = page.read_text(encoding="utf-8")
             for name in BESIDE.findall(text) + (NEXT_DOOR.findall(text) if page.name == "cloud.md" else []):
                 with self.subTest(page=f"{page.parent.name}/{page.name}", names=name):
                     self.assertTrue((page.parent / name).exists())
 
     def test_no_program_imports_a_neighbour_that_stays_on_the_laptop(self):
-        for script in self.skills.glob("*/scripts/**/*.py"):
+        scripts = list(self.skills.glob("*/scripts/**/*.py"))
+        self.assertTrue(any(imported(node) for script in scripts for node in ast.parse(script.read_text(encoding="utf-8")).body))
+        for script in scripts:
             near = script.parents[script.parent.name == "parts"]
             beside = REPO_ROOT / "skills" / near.relative_to(self.skills)
             tree = ast.parse(script.read_text(encoding="utf-8"))
@@ -152,7 +157,7 @@ class TestRealSet(unittest.TestCase):
         for page in [CLOUD / "CLAUDE.md", *self.skills.glob("*/cloud.md")]:
             for found in CALL.finditer(page.read_text(encoding="utf-8")):
                 call = filled(found[1] or found[2])
-                if len(call) == 1 and call[0] not in words.WHILE_STOPPED:
+                if len(call) == 1 and call[0] not in holder.WHILE_STOPPED:
                     continue
                 seen.add(call[0])
                 with self.subTest(page=page.parent.name, call=call), contextlib.redirect_stderr(io.StringIO()) as said:

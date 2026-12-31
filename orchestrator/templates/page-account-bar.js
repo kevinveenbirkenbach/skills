@@ -1,12 +1,9 @@
-  const USAGE_DELAY = 400;
-  const USAGE_STEPS = {ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 10, PageDown: -10};
   const usageTenth = (value) => Math.round(value * 10) / 10;
   const usageClamp = (value) => Math.min(100, Math.max(0, value));
-  let usageSaved = Promise.resolve();
 
   function forecastToggle() {
     const toggle = h("button", {type: "button", class: "btn small soft acc-switch", "data-forecast-toggle": "", "aria-pressed": String(settings.forecast),
-      ...named("Auto forecast", "Auto forecast: mark the share each account reaches at its reset if the tokens of the last 24 hours keep their rate")}, icon("bi-graph-up-arrow"), h("span", {}, "Auto forecast"));
+      ...named("Auto forecast", "Auto forecast: mark the share each account reaches at its reset at the rate of its read values")}, icon("bi-graph-up-arrow"), h("span", {}, "Auto forecast"));
     toggle.addEventListener("click", async () => {
       if (await saveSettings({...settings, forecast: !settings.forecast})) {
         drawAccounts();
@@ -88,18 +85,22 @@
     if (row === null) {
       return;
     }
+    const known = row.use.share !== null;
     const d = UsageBar.pace(row.bar.share, row.week);
-    const text = UsageBar.paceText(row.bar.share, row.week);
-    chip.style.setProperty("--pace", UsageBar.paceColor(d));
-    chip.setAttribute("data-pace", UsageBar.paceName(d));
-    chip.title = `${row.account.email}: ${text}; opens Resources at the Accounts panel`;
-    chip.setAttribute("aria-label", `Active account ${row.account.email}, ${text}`);
+    const text = known ? `${UsageBar.paceText(row.bar.share, row.week)}, ${AccountUse.KINDS[row.use.kind]}` : AccountUse.KINDS[row.use.kind];
+    const told = row.use.at === null ? text : `${text} ${ago(row.use.at)}`;
+    chip.style.setProperty("--pace", known ? UsageBar.paceColor(d) : "var(--muted)");
+    chip.setAttribute("data-pace", known ? UsageBar.paceName(d) : "none");
+    chip.title = `${row.account.email}: ${told}; opens Resources at the Accounts panel`;
+    chip.setAttribute("aria-label", `Active account ${row.account.email}, ${told}`);
     chip.replaceChildren(h("span", {class: "acc-chip-icon"}, icon("bi-person-badge")),
-      h("span", {class: "acc-chip-share"}, `${Math.round(row.bar.share)} %`));
+      h("span", {class: "acc-chip-share"}, known ? `${Math.round(row.bar.share)} %` : "–"));
   }
 
+  const accountsShown = () => Boolean(accountsView.body) && accountsView.body.isConnected && !accountsView.body.closest("[hidden]");
+
   function pollAccountChip() {
-    if (settings.accounts.chip && !document.hidden && nowSeconds() - accountsView.at >= RATES.poll) {
+    if ((settings.accounts.chip || accountsShown()) && !document.hidden && nowSeconds() - accountsView.at >= RATES.poll) {
       fetchAccounts();
     }
   }
@@ -124,113 +125,39 @@
     return momentText({day: at.getDay(), time: `${String(at.getHours()).padStart(2, "0")}:${String(at.getMinutes()).padStart(2, "0")}`});
   }
 
-  function forecastMark(row, now) {
-    if (!settings.forecast || row.limit === null || row.limit <= 0) {
+  /**
+   * @param row - an accountRows() row of a stored account.
+   * @returns the mark of the share its forecast expects at the reset, null while Auto forecast is off or there is none.
+   */
+  function forecastMark(row) {
+    const ahead = row.use.forecast;
+    if (!settings.forecast || ahead === null) {
       return null;
     }
-    const expected = UsageBar.forecast(row.limit, row.entry, row.bar.share, now, row.next);
-    const hint = expected.full === null ? `${Math.round(expected.share)} % expected at the reset, ${dayTime(row.next)}` : `100 % at ${dayTime(expected.full)}`;
-    const mark = h("span", {class: "acc-forecast", "data-forecast": expected.full === null ? "reset" : "full", title: hint});
-    mark.style.setProperty("--forecast", `${usageClamp(expected.share)}%`);
+    const hint = ahead.full === null ? `${Math.round(ahead.share)} % expected at the reset, ${dayTime(row.next)}` : `100 % at ${dayTime(ahead.full * 1000)}`;
+    const mark = h("span", {class: "acc-forecast", "data-forecast": ahead.full === null ? "reset" : "full", title: hint});
+    mark.style.setProperty("--forecast", `${usageClamp(ahead.share)}%`);
     return mark;
   }
 
   /**
-   * @param bar - the slider whose share waits to be stored.
-   * @param id - the account's id.
-   * @param share - the percent to store.
-   * @param delay - milliseconds to wait for a further step; each step restarts it.
-   * Holds the Accounts redraw until the newest calibration of the account is stored, then fetches the accounts again,
-   * since the limit estimate of an account without a limit is derived from that calibration on the hub.
-   */
-  function calibrateLater(bar, id, share, delay) {
-    const held = accountsView.held.get(id);
-    if (held) {
-      window.clearTimeout(held.timer);
-    }
-    const mark = {timer: 0};
-    accountsView.held.set(id, mark);
-    bar.setAttribute("data-pending", "");
-    mark.timer = window.setTimeout(() => {
-      usageSaved = usageSaved.then(async () => {
-        const result = await sendJson(`/api/accounts/${id}/calibrate`, {share});
-        if (result.ok && result.data) {
-          accountsView.data.calibrations[id] = result.data;
-        } else {
-          toast("Usage: not calibrated", fail(result), false);
-        }
-        if (accountsView.held.get(id) === mark) {
-          accountsView.held.delete(id);
-          if (result.ok) {
-            await fetchAccounts();
-          } else {
-            drawAccounts();
-          }
-        }
-      });
-    }, delay);
-  }
-
-  /**
    * @param row - an accountRows() row of a stored account.
-   * @param now - epoch milliseconds.
-   * @returns the usage bar: an ARIA slider whose fill shows the share in the colour of its pace against the elapsed
-   * week, which a tick marks; dragging it or the arrows (1 %) and Page Up and Down (10 %) calibrate the share to what
-   * the provider shows, also without a limit.
+   * @returns the usage bar: an ARIA meter whose fill shows the share in the colour of its pace against the elapsed
+   * week, which a tick marks; no drag moves it (484).
    */
-  function usageBar(row, now) {
-    const {account} = row;
-    const mark = forecastMark(row, now);
-    const tick = h("span", {class: "acc-week", "data-week": String(Math.round(row.week))});
-    const bar = h("div", {class: "acc-bar", role: "slider", tabindex: "0", "data-usage": account.id, "aria-label": `Usage of ${account.email}`, "aria-valuemin": "0", "aria-valuemax": "100",
-      ...(row.bar.calibrated ? {"data-calibrated": ""} : {})}, h("span", {class: "acc-fill"}), tick, mark, h("span", {class: "acc-handle"}));
+  function usageBar(row) {
+    const {account, use} = row;
+    const known = use.share !== null;
+    const mark = forecastMark(row);
+    const share = usageClamp(row.bar.share);
+    const d = UsageBar.pace(row.bar.share, row.week);
+    const pace = known ? UsageBar.paceText(row.bar.share, row.week) : AccountUse.KINDS[use.kind];
+    const of = row.limit === null ? "the week" : `${Resources.compact(row.limit)} tokens${row.estimated ? " estimated" : ""}`;
+    const bar = h("div", {class: "acc-bar", role: "meter", "data-usage": account.id, "aria-label": `Usage of ${account.email}`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(usageTenth(share)),
+      "aria-valuetext": known ? `${usageTenth(row.bar.share)} % of ${of}; ${pace}${mark ? `; ${mark.title}` : ""}` : pace, "data-pace": known ? UsageBar.paceName(d) : "none", title: pace},
+      h("span", {class: "acc-fill"}), h("span", {class: "acc-week", "data-week": String(Math.round(row.week))}), mark);
     bar.style.setProperty("--week", `${row.week}%`);
-    let share = row.bar.share;
-    const show = (value) => {
-      share = value;
-      const d = UsageBar.pace(value, row.week);
-      const pace = UsageBar.paceText(value, row.week);
-      const of = row.limit === null ? "no limit yet" : `${Resources.compact(row.limit)} tokens${row.estimated ? " estimated" : ""}`;
-      bar.style.setProperty("--share", `${usageClamp(value)}%`);
-      bar.style.setProperty("--fill", UsageBar.paceColor(d));
-      bar.setAttribute("data-pace", UsageBar.paceName(d));
-      bar.title = pace;
-      bar.setAttribute("aria-valuenow", String(usageTenth(usageClamp(value))));
-      bar.setAttribute("aria-valuetext", `${usageTenth(value)} % of ${of}; ${pace}${mark ? `; ${mark.title}` : ""}`);
-    };
-    const pointed = (event) => {
-      const box = bar.getBoundingClientRect();
-      show(usageTenth(usageClamp((100 * (event.clientX - box.left)) / box.width)));
-    };
-    const release = () => {
-      window.removeEventListener("pointermove", pointed);
-      window.removeEventListener("pointerup", release);
-      window.removeEventListener("pointercancel", release);
-      bar.removeAttribute("data-dragging");
-      calibrateLater(bar, account.id, share, 0);
-    };
-    bar.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0) {
-        return;
-      }
-      event.preventDefault();
-      bar.focus({preventScroll: true});
-      bar.setAttribute("data-dragging", "");
-      accountsView.held.set(account.id, {timer: 0});
-      pointed(event);
-      window.addEventListener("pointermove", pointed);
-      window.addEventListener("pointerup", release);
-      window.addEventListener("pointercancel", release);
-    });
-    bar.addEventListener("keydown", (event) => {
-      if (!(event.key in USAGE_STEPS)) {
-        return;
-      }
-      event.preventDefault();
-      event.stopPropagation();
-      show(usageTenth(usageClamp(usageClamp(share) + USAGE_STEPS[event.key])));
-      calibrateLater(bar, account.id, share, USAGE_DELAY);
-    });
-    show(share);
+    bar.style.setProperty("--share", `${share}%`);
+    bar.style.setProperty("--fill", UsageBar.paceColor(d));
     return bar;
   }

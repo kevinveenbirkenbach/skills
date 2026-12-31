@@ -117,6 +117,11 @@ class TestCardText(unittest.TestCase):
         found = self.probe(lines=[f"take **{name}** here" for name in names])
         self.assertEqual(found["words"], [["take ", {"tag": "strong", "shown": name}, " here"] for name in names])
 
+    def test_several_words_with_a_hyphen_or_an_underscore_at_an_edge_are_bold(self):
+        names = ["--offline and the rest", "_test or later", "the prefix kvb-", "-f and new_", "Option A -"]
+        found = self.probe(lines=[f"take **{name}** here" for name in names])
+        self.assertEqual(found["words"], [["take ", {"tag": "strong", "shown": name}, " here"] for name in names])
+
     def test_bold_words_end_before_a_hyphen_or_an_ellipsis_too(self):
         found = self.probe(lines=["**Pull**-Request", "**Note**… wait"])
         self.assertEqual(found["words"], [[{"tag": "strong", "shown": "Pull"}, "-Request"], [{"tag": "strong", "shown": "Note"}, "… wait"]])

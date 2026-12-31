@@ -117,7 +117,7 @@ class TestRepoManifest(unittest.TestCase):
                 opscripts.tree(repo)
 
     def test_no_shell_script_calls_sudo_and_the_skill_install_never_copies_the_folder(self):
-        for path in SOURCE.glob("*.sh"):
+        for path in (SOURCE / "set_epp.sh", *SOURCE.glob("*.sh")):
             self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bsudo\b", path.name)
         self.assertNotIn("operator-scripts", (REPO_ROOT / "scripts" / "install.sh").read_text(encoding="utf-8"))
 

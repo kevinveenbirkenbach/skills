@@ -90,32 +90,36 @@ flowchart TD
 
 ### Read
 
-- [ ] After one run of the timer the signed-in account shows the percent and
+- [x] After one run of the timer the signed-in account shows the percent and
       the reset that `/usage` prints.
-- [ ] An answer in another form, no answer within the time limit or a
+- [x] An answer in another form, no answer within the time limit or a
       missing sign-in leaves the last value in place, and the page names the
       reason.
-- [ ] The timer opens no credential file, and neither its log nor the hub's
+- [x] The timer opens no credential file, and neither its log nor the hub's
       state holds a token, the end of the sign-in or the text of the answer.
-- [ ] A run ends without a turn and without a token used.
-- [ ] The list of agents is the same before and after a run.
+- [x] A run ends without a turn and without a token used.
+- [x] The list of agents is the same before and after a run.
+- [ ] The newest reading is written as `rate-limits.json`, as `limits.py`
+      reads it, so the usage gate of 348 judges a start by it. (open: the
+      answer names no meter of the 5-hour window, and without one the gate
+      refuses by decision 2 of 348)
 
 ### Show
 
-- [ ] Each value says read, by hand or estimated, and its age.
-- [ ] A drag changes nothing; a double click opens the value, and only the
+- [x] Each value says read, by hand or estimated, and its age.
+- [x] A drag changes nothing; a double click opens the value, and only the
       answered question stores it.
-- [ ] A read value that arrives after one by hand replaces it.
-- [ ] An account that is not signed in shows its last read value, and after
+- [x] A read value that arrives after one by hand replaces it.
+- [x] An account that is not signed in shows its last read value, and after
       its reset "reset, not read since".
-- [ ] A meter for one model stands on its own line.
+- [x] A meter for one model stands on its own line.
 
 ### Forecast
 
-- [ ] With two read values since the reset the page names the day and time
+- [x] With two read values since the reset the page names the day and time
       the week is used up, or that it lasts until the reset.
-- [ ] With fewer it says that there is none yet.
-- [ ] The page names the account that is filled up next, with day and time.
+- [x] With fewer it says that there is none yet.
+- [x] The page names the account that is filled up next, with day and time.
 - [ ] It names one account to take now with the reason, or says that every
       account is used up and when the first one is filled again. When every
       account has a reset that was not read since, it says that the use is
@@ -125,9 +129,9 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] the known forms of the report, an unknown one, the order of the
+  - [x] the known forms of the report, an unknown one, the order of the
         three kinds, the forecast over a reset, the account to take now.
 - Integration:
-  - [ ] a `claude` that answers, one that fails and one that never ends.
+  - [x] a `claude` that answers, one that fails and one that never ends.
 - E2E:
-  - [ ] double click, question, value by hand, then the next read value.
+  - [x] double click, question, value by hand, then the next read value.

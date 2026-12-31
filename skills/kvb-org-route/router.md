@@ -61,6 +61,17 @@ start saved before reads as `operator-row`. Every decision appends one line
 to `routing.jsonl` beside the hub's files, names only, which the hub's audit
 view counts and explains.
 
+## Job place
+
+The `job:` line names where the package's heavy commands run: the class's
+own job place while it offers every need, else the first of `matrix.json`
+`jobs` that does (`queue`, `vm`, `ci`); `auto` always takes that first one.
+A need comes from the class (`needs`) or from the spawn (`--needs`):
+`secrets` and `host-state` stay in the local queue, `privileged-docker` runs
+on a cloud VM only while its `smoke` entry there says `passed`, which the
+smoke record of requirement 347 decides, else in CI. `job: none` means no
+place offers them all: split the package. An unknown need is refused.
+
 ## Adapters
 
 | Harness | Tier to model | Effort | Status | Cloud |

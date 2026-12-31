@@ -30,9 +30,9 @@ const HarbourLayout = (() => {
   const POSES = {working: "agent.edit", building: "agent.build", unreachable: "agent.blocked", idle: "agent", drained: "agent.night", suspended: "agent.night", mayday: "agent.mayday",
     phone: "agent.call", carry: "agent.move", read: "agent.read"};
   const HELPERS = {working: "subagent.work", other: "subagent"};
-  const TAGS = {pier: 0, station: 1, railway: 1, operator: 1, boom: 1, worker: 2, apprentice: 2, guest: 2, person: 2, crate: 2, boat: 1, bench: 3, island: 0};
+  const TAGS = {pier: 0, station: 1, railway: 1, operator: 1, boom: 1, worker: 2, apprentice: 2, guest: 2, person: 2, crate: 2, boat: 1, bench: 3, review: 3, island: 0};
   const BINDS = {
-    layout: [LAYOUT], queue: ["queue", "job", "hold"], repository: ["repo"], sidetree: ["repo"], release: ["release"], agent: ["agent", "guest", "tools"], subagent: ["subagent"],
+    layout: [LAYOUT], queue: ["queue", "job", "hold", "review"], repository: ["repo"], sidetree: ["repo"], release: ["release"], agent: ["agent", "guest", "tools"], subagent: ["subagent"],
     operator: ["operator", "station"], external: ["guest", "station"], match: ["match"], radio: ["station", "mail", "news", "bench"], memory: ["station"], agents: ["station"],
     machine: ["station"], security: ["station"], gates: ["station"], requirements: ["station"], issues: ["station"], tasks: ["station"], person: ["person"], decor: [LAYOUT, "repo"],
     ci: ["pilot"], hotfix: ["cutter"], alerts: ["guard"], task: ["notebook"], job: ["ticker"], commit: ["operator"], deploy: ["island"], dependabot: ["barge"], tool: ["tools"],
@@ -307,7 +307,7 @@ const HarbourLayout = (() => {
       const figure = add(name, fx, fy, one.id, one.id, undefined, {face: one.key});
       figures.set(one.id, figure);
       entity(one.id, "worker", one.label, {x: fx, y: fy, w: figure.w, h: figure.h}, {repo: one.repo, principals: [one.key], problem: alarmed(one), actions: [OPEN, ASSIGN],
-        shift: one.shift, place: one.place, level: levelOf(name), figure: one.figure});
+        shift: one.shift, place: one.place, level: levelOf(name), figure: one.figure, note: one.note});
       return figure;
     };
     const gear = (one, name, x, baseline, label, facets) => {

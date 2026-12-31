@@ -303,12 +303,12 @@ def main() -> str | None:
     """Returns:
         None once the shared folder holds a database of the trivy on PATH that
         stays valid for AHEAD_SECONDS or was just downloaded, else why it does
-        not. Without a trivy there is nothing to hold. trivy gets no more of
-        the environment than in a scan.
+        not, as when PATH holds no trivy. trivy gets no more of the
+        environment than in a scan.
     """
     trivy, root = shutil.which("trivy"), Path.home() / SHARED
     if trivy is None:
-        return None
+        return "no trivy on PATH: install it, or stop kvb-trivy-database.timer; no database is kept fresh"
     try:
         if not claimed(root):
             return f"~/{SHARED} is a link or another user's"

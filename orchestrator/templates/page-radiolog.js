@@ -13,15 +13,18 @@
     return h("label", {class: "chip-select", "data-chip": name, "data-active": "false"}, select);
   }
 
-  function fillChip(chip, values) {
+  function fillChip(chip, choices) {
     const name = chip.dataset.chip;
+    const values = choices[name];
     const chosen = radioSet.log.chips[name];
+    const unheld = RadioSet.unheld(name, chosen, choices, Object.values(people()));
+    const words = (value) => (name === "class" ? CLASSES[value] || value : value === chosen && unheld ? `${value}: nobody in this time range goes by it` : value);
     const options = [...new Set([...values, ...(chosen ? [chosen] : [])])];
     const select = chip.querySelector("select");
-    const sig = JSON.stringify([options, chosen || ""]);
+    const sig = JSON.stringify([options, chosen || "", unheld]);
     if (select.sig !== sig) {
       select.sig = sig;
-      select.replaceChildren(h("option", {value: ""}, `${CHIP_LABELS[name]}: any`), ...options.map((value) => h("option", {value, selected: value === chosen}, name === "class" ? CLASSES[value] || value : value)));
+      select.replaceChildren(h("option", {value: ""}, `${CHIP_LABELS[name]}: any`), ...options.map((value) => h("option", {value, selected: value === chosen}, words(value))));
     }
     setAttr(chip, "data-active", String(Boolean(chosen)));
   }
@@ -241,10 +244,23 @@
     ].filter(Boolean), anchor);
   }
 
+  function followRenames() {
+    const {chips} = radioSet.log;
+    const moved = RadioSet.followed(chips, RadioSet.choices(state.radio), Object.values(people()));
+    if (RadioSet.CHIPS.some((name) => moved[name] !== chips[name])) {
+      keepLog({chips: moved});
+    }
+  }
+
   function drawLog() {
+    const shown = liveParts("logs");
+    if (!shown.length) {
+      return;
+    }
+    followRenames();
     const entry = radioSet.log;
-    const sig = JSON.stringify([state.radio.length, state.radio.length ? state.radio[state.radio.length - 1].ts : 0, state.messages.length, Receipts.signature(state.radio), Receipts.signature(state.messages), entry, settings.agents, Math.floor(Date.now() / 60000), lifeSig()]);
-    for (const dom of liveParts("logs")) {
+    const sig = JSON.stringify([state.radio.length, state.radio.length ? state.radio[state.radio.length - 1].ts : 0, state.messages.length, Receipts.signature(state.radio), Receipts.signature(state.messages), RadioSet.called(state.radio), RadioSet.called(state.messages), Object.values(people()).map((one) => one.now), entry, settings.agents, Math.floor(Date.now() / 60000), lifeSig()]);
+    for (const dom of shown) {
       if (sig !== dom.sig) {
         dom.sig = sig;
         drawLogPart(dom, entry);
@@ -263,7 +279,7 @@
     }
     const choices = RadioSet.choices(state.radio);
     for (const chip of dom.chips.children) {
-      fillChip(chip, choices[chip.dataset.chip]);
+      fillChip(chip, choices);
     }
     if (document.activeElement !== dom.search && dom.search.value !== entry.q) {
       dom.search.value = entry.q;

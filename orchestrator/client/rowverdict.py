@@ -11,8 +11,11 @@ Returns:
         FOLDER only once it is, so no runner that starts takes it for the
         folder of a killed one.
     clear_ended(), which removes the folders of runners that were killed. It
-        only looks at names that start with FOLDER: a runner from before the
-        lock made its folders as "kvb-row-", so an open one may still be used.
+        only looks at names that start with FOLDER or UNLOCKED: a runner from
+        before the lock made its folders as "kvb-row-", so an open one may
+        still be used. One that starts with UNLOCKED goes only while it is
+        empty and once it is older than STALE_SECONDS: a runner killed before
+        it locked its folder left it, a living one renames it at once.
 """
 
 from __future__ import annotations
@@ -23,6 +26,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import time
 from collections.abc import Iterator
 from contextlib import ExitStack, contextmanager, suppress
 from pathlib import Path
@@ -34,6 +38,7 @@ ROW_VERDICT = "KVB_ROW_VERDICT"
 REFUSED = "refused: "
 FOLDER = "kvb-held-row-"
 UNLOCKED = "kvb-new-row-"
+STALE_SECONDS = 86400
 ROOM = 8 << 10
 UNWRITTEN = f"{REFUSED}the command never started, and its wrapper could not write down why"
 OPEN_TO_AGENTS = "the runner has no folder of its own that sandboxed agents cannot write"
@@ -66,6 +71,10 @@ def clear_ended() -> None:
     for folder in Path(root).glob(f"{FOLDER}*"):
         with suppress(OSError), held(folder):
             shutil.rmtree(folder, ignore_errors=True)
+    for folder in Path(root).glob(f"{UNLOCKED}*"):
+        with suppress(OSError):
+            if time.time() - folder.lstat().st_mtime > STALE_SECONDS:
+                folder.rmdir()
 
 
 class Verdict:

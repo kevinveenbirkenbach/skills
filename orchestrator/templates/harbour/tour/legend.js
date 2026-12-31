@@ -16,6 +16,7 @@ const HarbourLegend = (() => {
     guest: ["Guest", "Someone from outside who brings changes by rowboat."],
     person: ["Person", "A person on the team, not an agent, by the harbour master's office."],
     crate: ["Crate", "A job in the crane queue; the crane runs it when its turn comes."],
+    review: ["Review run", "A crate at the inspection shed. Before the shed it waits, its plate shows the place in the crane queue; inside, one lamp per lens: … waiting, ▶ running, ✓ clean, ! findings, » skipped. The wax seal shows the verdict, ✓ clean, ! blocked, ~ waived, and the crate stands at its repository's pier."],
     boom: ["Boom", "A hold: the barrier stops every crate behind it."],
     boat: ["Boat", "A pilot boat at every pier flies its repository's CI flag: green passing, red failing, amber running. A pilot cutter is an open hotfix; a supply barge brings a pier's open Dependabot updates; the coast guard is out while credential leaks stay open."],
     bench: ["Bench gear", "Closer in, every workbench has a radio and a telephone; its notebook shows the agent's task and key results, and the ticker on the wall the last line of its running operator row, red once it failed. The tool board lights the tools and skills the agent used in the last hour; the boards on the bench are the files of its commit waiting for review, a long board for a big change."],

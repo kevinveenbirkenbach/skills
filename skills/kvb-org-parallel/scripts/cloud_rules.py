@@ -178,6 +178,13 @@ def spared(entry: dict, ref: str) -> bool:
     return any(PurePosixPath(ref).match(tag) for tag in entry["tags"]) or any(ref.startswith(robot) if robot.endswith("/") else ref == robot for robot in free(entry))
 
 
+def parted(names: list[str]) -> dict:
+    """Returns:
+        {ours, others}: the rule sets this script knows, and those it does not.
+    """
+    return {"ours": [name for name in names if name in OURS], "others": [name for name in names if name not in OURS]}
+
+
 def planned(entry: dict, listed: dict) -> dict:
     """Args:
         entry: one repository of the list.
@@ -188,17 +195,17 @@ def planned(entry: dict, listed: dict) -> dict:
     """
     name, number = entry["name"], listed["operator"]["id"]
     known = {listed["operator"]["login"], listed["cloud_login"]}
-    row = {"name": name, "invite": entry["invite"], "login": listed["cloud_login"], "private": None, "branch": None, "out": None, "sets": [], "pushed": [], "merged": [], "rewrote": [], "others": []}
+    row = {"name": name, "invite": entry["invite"], "login": listed["cloud_login"], "private": None, "branch": None, "out": None, "sets": [], "pushed": [], "merged": [], "rewrote": [], "ours": [], "others": []}
     try:
         about = read(f"repos/{name}")
         main = f"refs/heads/{about['default_branch']}"
         found = acts(name)
         pushed, merged = hands(found, main, CHANGES), hands(found, main, MERGES)
-        others = [rule["name"] for rule in pages(f"repos/{name}/rulesets?includes_parents=true", GH_SECONDS) if rule["name"] not in OURS]
+        rules = [rule["name"] for rule in pages(f"repos/{name}/rulesets?includes_parents=true", GH_SECONDS)]
         safe = guarded(entry, about["default_branch"])
     except Refused as why:
         return {**row, "out": f"GitHub: {why}"}
-    row |= {"private": about["private"], "branch": about["default_branch"], "pushed": sorted(pushed), "merged": sorted(merged), "others": others}
+    row |= {"private": about["private"], "branch": about["default_branch"], "pushed": sorted(pushed), "merged": sorted(merged), **parted(rules)}
     row["rewrote"] = sorted({who for kind, ref, who in found if kind in REWRITES and not spared(entry, ref)} - known)
     strangers = sorted((pushed - known) | (merged - known - set(entry["bots"])))
     if strangers:
@@ -417,7 +424,7 @@ def plan_word(listed: dict, as_json: bool) -> int:
         return 0
     for row in rows:
         held = [rule["type"] for rule in row["sets"][0]["rules"]] if row["sets"] else []
-        print(f"{row['name']} | {'left out: ' + row['out'] if row['out'] else 'lock: ' + ', '.join(held)} | {'may invite ' + row['login'] if row['invite'] else 'invites nobody'} | pushed {row['pushed']} | merged {row['merged']} | overwrote or deleted elsewhere {row['rewrote']} | other rules {row['others']}")
+        print(f"{row['name']} | {'left out: ' + row['out'] if row['out'] else 'lock: ' + ', '.join(held)} | {'may invite ' + row['login'] if row['invite'] else 'invites nobody'} | pushed {row['pushed']} | merged {row['merged']} | overwrote or deleted elsewhere {row['rewrote']} | stands already {row['ours']} | other rules {row['others']}")
     return 0
 
 

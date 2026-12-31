@@ -153,7 +153,9 @@ class Session(unittest.TestCase):
 
 class TestPages(Session):
     def test_every_page_and_script_a_skill_names_is_installed_beside_it(self):
-        for page in (page for name in NAMES for page in (self.skills / name).glob("*.md")):
+        pages = [page for name in NAMES for page in (self.skills / name).glob("*.md")]
+        self.assertEqual({page.parent.name for page in pages}, set(NAMES))
+        for page in pages:
             for names in BESIDE.findall(page.read_text(encoding="utf-8")):
                 with self.subTest(page=str(page.relative_to(self.skills)), names="".join(names)):
                     self.assertTrue((page.parent / "".join(names)).is_file())

@@ -80,7 +80,7 @@
   function calendarRow(row, active, box, now) {
     const {account} = row;
     const isActive = account.email === active;
-    const segments = AccountCalendar.segments({account, entry: row.entry, limit: row.limit, share: row.bar.share}, box, now, settings.forecast).map((segment) => {
+    const segments = AccountCalendar.segments({account, entry: row.entry, limit: row.limit, share: row.use.share, rate: row.use.forecast === null ? null : row.use.forecast.rate}, box, now, settings.forecast).map((segment) => {
       const node = h("span", {class: "cal-seg", "data-kind": segment.kind, "data-pace": segment.paceName || "none", "data-start": String(segment.start), ...(segment.color ? {} : {"data-tone": "neutral"}),
         title: AccountCalendar.segmentText(segment, accountDate)});
       if (segment.color) {

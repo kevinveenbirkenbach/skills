@@ -34,6 +34,7 @@ SECURITY = "kvb-quality-security/scripts/security.py"
 LOCK = "kvb-quality-audit/lock.json"
 UPSTREAM_SKILL = "kvb-quality-audit/upstream/SKILL.md"
 PACKAGE = "quality/__init__.py"
+PLUGIN_FILES = (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
 SLOT = re.compile(r"<[A-Za-z][^<>@:/]*>")
 FAKE_AUDIT = """import json, os, pathlib, shutil, sys
 state = pathlib.Path(os.environ["HOME"]) / "state"
@@ -208,10 +209,18 @@ class Fixture(unittest.TestCase):
         return subprocess.run(["git", *args], cwd=self.repo, env=self.env, capture_output=True, text=True, check=True).stdout
 
     def commit(self, files: dict, message: str) -> None:
-        for name, text in files.items():
-            (self.repo / name).write_text(text, encoding="utf-8")
+        self.install(self.repo, files)
         self.git("add", "-A")
         self.git("commit", "-q", "-m", message)
+
+    def plugin(self, tags: dict[str, str]) -> None:
+        """Args:
+            tags: per file of PLUGIN_FILES the release it links; the other one links v1.1.0, the minor release after TAG.
+        """
+        homes = {name: f"https://git.example/kvb/repo/tree/{tag}" for name, tag in {**dict.fromkeys(PLUGIN_FILES, "v1.1.0"), **tags}.items()}
+        self.install(self.repo, {name: json.dumps({"plugins": [{"homepage": home}]}) for name, home in homes.items()})
+        self.git("add", "-A")
+        self.git("commit", "-q", "--allow-empty", "-m", "plugin")
 
     def tree(self) -> str:
         return self.git("rev-parse", "HEAD^{tree}").strip()

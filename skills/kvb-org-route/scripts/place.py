@@ -139,4 +139,13 @@ def scan_hit(files: list[str]) -> dict | None:
 
 
 def placed_why(spot: dict) -> str:
-    return f"scan {spot['scan']} in {spot['file']}" if "scan" in spot else f"rule {spot['rule']}"
+    """Args:
+        spot: what place() decided.
+
+    Returns:
+        The rule or the finding that decided, with the time to try again
+        where a limit names one.
+    """
+    if "scan" in spot:
+        return f"scan {spot['scan']} in {spot['file']}"
+    return f"rule {spot['rule']}, retry after {spot['retry']}" if "retry" in spot else f"rule {spot['rule']}"

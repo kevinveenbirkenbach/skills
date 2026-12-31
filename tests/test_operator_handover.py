@@ -6,7 +6,10 @@ import test_operator as base
 
 
 class TestOperatorHandover(unittest.TestCase):
-    setUp = base.TestOperator.setUp
+    def setUp(self):
+        base.TestOperator.setUp(self)
+        self.env["KVB_ROW_ADDED_BY"] = "hub"
+
     _feedback_settings = base.TestOperator._feedback_settings
     _run = base.TestOperator._run
     _out = base.TestOperator._out

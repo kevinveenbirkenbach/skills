@@ -137,6 +137,21 @@ class RulesTest(unittest.TestCase):
         self.run_word("plan")
         self.assertEqual(self.github.writes, [])
 
+    def test_plan_names_who_pushed_who_merged_the_rules_that_stand_and_the_one_to_be_set(self) -> None:
+        self.github.places["o/first"]["acts"].append(("refs/heads/main", CLOUD, "pr_merge"))
+        self.github.places["o/first"]["sets"][1] = {"name": "mine", "enforcement": "active"}
+        code, said = self.run_word("plan")
+        self.assertEqual(code, 0)
+        first, second = said.splitlines()
+        for part in ("o/first | lock: ", "pull_request", "deletion", "non_fast_forward", f"pushed ['{OWNER}']", f"merged ['{OWNER}', '{CLOUD}']", "stands already []", "other rules ['mine']"):
+            self.assertIn(part, first)
+        self.assertIn(f"pushed [] | merged ['{OWNER}']", second)
+        self.plan()
+        self.apply()
+        first = self.run_word("plan")[1].splitlines()[0]
+        self.assertIn(f"stands already {list(cloud_rules.OURS)}", first)
+        self.assertIn("other rules ['mine']", first)
+
     def test_only_the_operator_is_excepted_and_nobody_else_can_merge(self) -> None:
         self.plan()
         self.assertEqual(self.apply()[0], 0)

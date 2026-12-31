@@ -133,7 +133,7 @@ class TestStartedWorkers(unittest.TestCase):
         """
         entry = {"id": "test-9", "kind": "test", "status": "active", "cpus": cpus, "cores": [4], self.queue.ALIASES: ["w: x"]}
         holder = self.queue.Holder(args=argparse.Namespace(command=["true"]), cfg={"load_limits": {"held_nice": 0, **sizing}}, here=".", names=(),
-                                   gates=None, out=None, caught=[], running=[], cap=self.queue.memcap.Cap(None, None))
+                                   gates=None, out=None, caught=[], running=[], cap=self.queue.memcap.Cap(None, None), bond=self.queue.Bond(None, self.queue.SESSION), logs=[])
         stubs = {"measure": SAMPLE, "channels_of": ([None, None], None, None), "supervise": (0, None), "update": None, "kept_row": None,
                  "read_store": {"entries": [entry], "overrides": records}}
         with contextlib.ExitStack() as stack:

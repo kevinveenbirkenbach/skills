@@ -55,6 +55,43 @@ const HarbourBrush = (() => {
     }
   }
 
+  /**
+   * @param {CanvasRenderingContext2D} ctx the scene's context.
+   * @param {Object} box the mark's box in screen pixels.
+   * @param {string} ink the colour of the sign.
+   * @param {number} px how high the sign is.
+   * @param {string} sign the one character it writes into the middle of the box.
+   */
+  function letter(ctx, box, ink, px, sign) {
+    ctx.fillStyle = ink;
+    ctx.font = `bold ${Math.max(1, Math.round(px))}px sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(sign, box.x + box.w / 2, box.y + box.h / 2);
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx the scene's context.
+   * @param {Object} box the mark's box in screen pixels.
+   * @param {string} fill the colour of the disc.
+   * @param {string} ink the colour of its edge and of the sign.
+   * @param {string} sign the one character in its middle.
+   * Paints a disc with a sign, as large as the box lets it.
+   */
+  function badge(ctx, box, fill, ink, sign) {
+    const [x, y, r] = [box.x + box.w / 2, box.y + box.h / 2, Math.min(box.w, box.h) / 2];
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(x, y, r, 0, 2 * Math.PI);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    ctx.lineWidth = Math.max(1, r / 6);
+    ctx.strokeStyle = ink;
+    ctx.stroke();
+    letter(ctx, box, ink, r * 1.3, sign);
+    ctx.restore();
+  }
+
   function glow(ctx, x, y, r, colour, alpha) {
     const shade = ctx.createRadialGradient(x, y, 0, x, y, r);
     shade.addColorStop(0, colour);
@@ -196,7 +233,7 @@ const HarbourBrush = (() => {
     ctx.globalAlpha = 1;
   }
 
-  return {glyph, colours, carrier, trail, flag, sign};
+  return {glyph, colours, disc, letter, badge, carrier, trail, flag, sign};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = HarbourBrush;

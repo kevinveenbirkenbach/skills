@@ -271,14 +271,23 @@ const HarbourModel = (() => {
   }
 
   /**
+   * @param {Object[]} [runs] the review runs of the Harbour view.
+   * @returns {Map} session id to the words its figure shows while a review run of it waits, for the run next in line.
+   */
+  function waits(runs) {
+    const waiting = (runs || []).filter((run) => run.state === "waiting" && run.session).sort((a, b) => b.place - a.place);
+    return new Map(waiting.map((run) => [run.session, `waits on review #${run.place}`]));
+  }
+
+  /**
    * @param {Object} input {state, harbour}: state the hub state; harbour the /api/harbour answer {repos, memory,
-   * building, piers, releases, cpu} or null.
+   * building, piers, releases, cpu, review_runs} or null.
    * @returns {Object} the yard as entities without coordinates: {stations, guestPier, repos, building, workers,
    * apprentices, operator, guests, people, queue, memory, match, forge, ci, hotfixes, alerts, commits, islands, barges};
    * building the repositories an open operator row creates and repos lacks yet, sorted; workers [{id, key, label, shift,
-   * place, repo, figure, mayday, order, row, activity, workpiece}], repo "" for a worker no open task places, mayday
+   * place, repo, figure, mayday, order, row, activity, workpiece, note}], repo "" for a worker no open task places, mayday
    * whether its mayday is under way (maydays()), order orderOf(), row rowOf(), activity activityOf() for a working or
-   * idle one, else null, workpiece workpieceOf(); islands and barges of bayOf(); apprentices [{id, key, label, parent, figure}] of a drawn worker; guests
+   * idle one, else null, workpiece workpieceOf(), note its text of waits(), "" without one; islands and barges of bayOf(); apprentices [{id, key, label, parent, figure}] of a drawn worker; guests
    * [{id, key, label, figure}] for every external principal; people [{id, key, label, figure}] for every internal
    * person; operator {id, key, label, figure}; figure a value of FIGURES, agent for workers, apprentices and external
    * sessions, chairs and subagents, human for the operator, people and every other external principal; memory {stage, stop, crates}, crates the place of the
@@ -298,6 +307,7 @@ const HarbourModel = (() => {
     const alarms = maydays(state);
     const jobs = Array.isArray(state.jobs) ? state.jobs : [];
     const lined = queue(state.queue_jobs);
+    const reviewing = waits(harbour.review_runs);
     const carrying = new Set(lined.waiting.map(({job}) => job && job.session).filter(Boolean));
     const reviews = Array.isArray(state.reviews) ? state.reviews : [];
     const workers = nodes.filter((node) => AGENT_KINDS.includes(node.kind) && !external(node)).map((node) => {
@@ -305,7 +315,7 @@ const HarbourModel = (() => {
       const [order, row] = [orderOf(node, tasks), rowOf(node.id, jobs)];
       return value && {id: `agent:${node.id}`, key: node.id, label: text(node.label) || node.id, shift: value, place: placeOf(value), repo: repoOf(node, tasks), figure: FIGURES.agent,
         mayday: alarms.has(node.id), order, row, activity: ACTIVE.includes(value) ? activityOf(node.id, state, {waiting: carrying.has(node.id), row}) : null,
-        workpiece: workpieceOf(order, reviews)};
+        workpiece: workpieceOf(order, reviews), note: reviewing.get(node.id) || ""};
     }).filter(Boolean).sort(byId);
     const drawn = new Set(workers.map((worker) => worker.key));
     const apprentices = nodes.filter((node) => node.kind === SUBAGENT_KIND && drawn.has(node.parent))

@@ -4,18 +4,18 @@ import contextlib
 import hashlib
 import importlib.util
 import os
-import re
 import shutil
 import signal
 import subprocess
 import sys
 import time
-from collections.abc import Callable, Container, Iterator
+from collections.abc import Callable, Collection, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from types import ModuleType
 
 import review_accepted
+import review_rules
 import review_scope
 import review_tiers
 import review_words
@@ -34,10 +34,6 @@ PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-token
 BLOCKING = ("critical", "high")
 LENS_SECONDS = 3600
 TAIL = 2000
-STANDARD_FILES = ("AGENTS.md", "CONTRIBUTING.md")
-STANDARD_DIRS = ("docs/contributing/",)
-ROLE = re.compile(r"^roles/([^/]+)/")
-HEADING = re.compile(r"^#{1,6}\s+\S")
 HARNESS = "harness:"
 QUEUE_KIND, HOTFIX = "review", "hotfix/"
 SIZE_BUCKETS = ((20, "s"), (150, "m"))
@@ -97,7 +93,8 @@ JUDGES = (
 )
 REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "legal": LEGAL}
+MEASURED = frozenset(lens.name for lens in (*SCRIPTS, CATALOGS))
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
@@ -122,7 +119,7 @@ def file_digest(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()[:16] if path.is_file() else "absent"
 
 
-def version(lens: Lens, paths: Container[str]) -> str:
+def version(lens: Lens, paths: Collection[str]) -> str:
     """Returns the version of a script lens; for security also the findings accepted on paths."""
     if lens.name == "security":
         return file_digest(SECURITY) + review_accepted.digest(paths)
@@ -135,11 +132,26 @@ def version(lens: Lens, paths: Container[str]) -> str:
     return file_digest(SOURCES[lens.name])
 
 
-def versions(lens: Lens, paths: Container[str]) -> tuple[str, ...]:
-    """Returns the key new findings get, then the earlier ones whose findings still count."""
+def rules(lens: Lens) -> list[review_rules.Rule]:
+    """Returns:
+        The rule files of these skills the lens judges every repository by.
+    """
+    files = {"standards": [TESTS], "legal": [LEGAL], "reviewer": [TESTS, LEGAL]}.get(lens.name, [])
+    return [rule for path in files for rule in review_rules.read(path.parent, [path.name])]
+
+
+def versions(lens: Lens, paths: Collection[str]) -> tuple[str, ...]:
+    """Args:
+        paths: the files the lens judges, whose rules() alone count.
+
+    Returns:
+        The key new findings get, then the earlier ones whose findings still
+        count.
+    """
+    own = review_rules.digest(review_rules.applying(rules(lens), paths))
     if lens.standards or lens.name.startswith(HARNESS):
-        return review_words.keys(file_digest(TESTS) if lens.standards else "")
-    return (version(lens, paths),)
+        return review_words.keys(own)
+    return (version(lens, paths) if lens.script else own,)
 
 
 def quality_mode(repo: Path, scope: review_scope.Scope) -> list[str]:
@@ -294,7 +306,7 @@ def taken(command: list[str], repo: Path) -> int:
 
     Returns:
         The exit code of the hold command, run with REVIEW_HOLD naming this
-        process, which own_hold() of the held review.py checks. An interrupt
+        process, which review_run.own_hold() of the held review.py checks. An interrupt
         reaches the hold as SIGTERM, which it forwards to its tree, and is
         raised once the hold ended, never the SIGKILL of subprocess.run that
         would leave the held tree outside the queue's accounting.
@@ -306,22 +318,6 @@ def taken(command: list[str], repo: Path) -> int:
             process.terminate()
             process.wait()
             raise
-
-
-def own_hold() -> bool:
-    """Returns:
-        Whether REVIEW_HOLD names an ancestor of this process that runs
-        review.py, as taken() sets it: a hold review.py took itself, never
-        one a caller wrapped around it, whose lenses would nest holds.
-    """
-    marker = os.environ.get(REVIEW_HOLD, "")
-    if not marker.isdigit() or os.getpid() not in tree(processes(), int(marker)):
-        return False
-    try:
-        words = (PROC / marker / "cmdline").read_bytes().split(b"\0")
-    except OSError:
-        return False
-    return any(Path(os.fsdecode(word)).name == "review.py" for word in words)
 
 
 def held_job() -> str | None:
@@ -437,64 +433,3 @@ def run_all(repo: Path, jobs: list[Job]) -> Iterator[tuple[str, dict]]:
     """
     for job in jobs:
         yield run_one(repo, job)
-
-
-def standards(repo: Path, paths: list[str]) -> list[str]:
-    tracked = set(review_scope.git(repo, "ls-files", "-z").split("\0"))
-    picked = {name for name in tracked if name in STANDARD_FILES or name.startswith(STANDARD_DIRS)}
-    roles = {match.group(1) for path in paths if (match := ROLE.match(path))}
-    picked |= {f"roles/{role}/AGENTS.md" for role in roles} & tracked
-    return sorted(picked)
-
-
-def standards_digest(repo: Path, names: list[str]) -> str:
-    return hashlib.sha256("\0".join(f"{name}\0{file_digest(repo / name)}" for name in names).encode()).hexdigest()
-
-
-def index(root: Path, names: list[str]) -> str:
-    rows = []
-    for name in names:
-        path = root / name
-        if path.is_file():
-            rows += [f"{name}:{number} {text.strip()}" for number, text in enumerate(path.read_text(encoding="utf-8", errors="replace").splitlines(), 1) if HEADING.match(text)]
-    return "\n".join(rows)
-
-
-def cited(lens: Lens, repo: Path, names: list[str]) -> tuple[str, str]:
-    """Returns:
-        The index of the sections the lens may cite and where they live: the
-        legal checks for legal, the standards files for standards, both for
-        the reviewer of a SMALL review.
-    """
-    legal = index(LEGAL.parent, [LEGAL.name])
-    if lens.name == "legal":
-        return legal, f"{LEGAL}"
-    rules = index(TESTS.parent, [TESTS.name])
-    if lens.name == REVIEWER.name:
-        return "\n".join(part for part in (index(repo, names), rules, legal) if part), f"{repo}, {TESTS} and {LEGAL}"
-    return "\n".join(part for part in (index(repo, names), rules) if part), f"{repo} and {TESTS}"
-
-
-def brief(found: dict, item: dict, run: tuple[str, str, str]) -> str:
-    """Args:
-        found: review.state() of the change.
-        item: its entry of the lens; missing names the files to review.
-        run: the model, effort and task class the subagent is spawned with.
-
-    Returns:
-        The subagent's brief: only the hunks of its files and the index of
-        the sections it may cite, never a whole standards document.
-    """
-    lens, paths, repo, scope = item["lens"], item["missing"], found["repo"], found["scope"]
-    sections, source = cited(lens, repo, found["standards"])
-    return "\n".join([
-        f"task-class: {run[2]}",
-        f"model: {run[0]}; effort: {run[1]}",
-        review_words.ORDER.format(lens=lens.name, spec=scope.spec),
-        f"Files: {', '.join(paths) or 'none'}",
-        review_words.CITE.format(source=source),
-        sections or "none",
-        "Hunks:",
-        review_scope.hunks(repo, scope, paths) or "none",
-        review_words.ANSWER,
-    ])

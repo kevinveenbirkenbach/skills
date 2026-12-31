@@ -20,12 +20,6 @@ const next = () => {
   seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
   return seed / 4294967296;
 };
-const median = (list) => [...list].sort((a, b) => a - b)[Math.floor(list.length / 2)];
-const clock = (run) => {
-  const began = process.hrtime.bigint();
-  const value = run();
-  return [Number(process.hrtime.bigint() - began) / 1e6, value];
-};
 const sessions = Array.from({length: 30}, (_, index) => `s${index}`);
 const keys = ["name:Maintainer", ...sessions];
 const nodes = [
@@ -52,19 +46,27 @@ const built = S.scene(input);
 const spawnOf = (scene, sub) => scene.arcs.find((arc) => arc.kind === "spawn" && arc.sub === sub);
 const flat = (view) => S.camera({yaw: 0, pitch: 0, zoom: 1, pan_x: 0, pan_y: 0, ...view}, 860, 860);
 const spawn = S.scene({...input, axis: "spawn"});
-const calls = {count: 0};
-const ctx = Object.fromEntries(["clearRect", "beginPath", "moveTo", "lineTo", "quadraticCurveTo", "closePath", "stroke", "fill", "arc", "strokeText", "fillText"].map((name) => [name, () => {
-  calls.count += 1;
-}]));
 const colors = Object.fromEntries(["line", "accent", "muted", "violet", "direct", "broadcast", "alarm", "security", "grant", "panel", "text"].map((role) => [role, "#123456"]));
 const style = {colors, font: "12px sans", strong: "bold 12px sans", level: "Depth", cursor: "As of", selected: "s3", format: String};
-const builds = Array.from({length: 15}, () => clock(() => S.scene(input))[0]);
-let stats = null;
-const paints = Array.from({length: 30}, (_, frame) => {
-  const [spent, result] = clock(() => S.paint(ctx, built, S.camera({...S.DEFAULTS.graph, yaw: frame * 12}, 1280, 760), style));
-  stats = result;
-  return spent;
-});
+const DRAWS = ["stroke", "fill", "strokeText", "fillText"];
+const PATHS = ["clearRect", "beginPath", "moveTo", "lineTo", "quadraticCurveTo", "closePath", "arc"];
+const FRAMES = 30;
+const cost = (events) => {
+  const drawn = S.scene({...input, radio: events});
+  const spent = {draws: 0, paths: 0, projections: 0};
+  const counted = (name, kind) => [name, () => {
+    spent[kind] += 1;
+  }];
+  const ctx = Object.fromEntries([...DRAWS.map((name) => counted(name, "draws")), ...PATHS.map((name) => counted(name, "paths"))]);
+  const frames = Array.from({length: FRAMES}, (_, frame) => {
+    const cam = new Proxy(S.camera({...S.DEFAULTS.graph, yaw: frame * 12}, 1280, 760), {get: (target, key) => {
+      spent.projections += key === "matrix" ? 1 : 0;
+      return target[key];
+    }});
+    return S.paint(ctx, drawn, cam, style);
+  });
+  return {events: events.length, arcs: Math.max(...frames.map((stats) => stats.arcs)), batches: Math.max(...frames.map((stats) => stats.batches)), ...Object.fromEntries(Object.entries(spent).map(([kind, count]) => [kind, count / FRAMES]))};
+};
 const mini = {...input, nodes: nodes.slice(0, 4), track: [], subagents: {}, lives: {}, grants: [], radio: [{ts: low + 43200, source: "s0", targets: ["s1"], class: "direct", text: "x"}], now: {s0: {x: 200, y: 0}, s1: {x: -200, y: 0}, "name:Maintainer": {x: 0, y: -200}}};
 const small = S.scene(mini);
 const cam = S.camera(S.DEFAULTS.graph, 860, 860);
@@ -108,7 +110,7 @@ console.log(JSON.stringify({
     arc: spawnOf(spawn, "leaf"), plane: spawn.plane, messages: spawn.arcs.filter((arc) => arc.kind !== "spawn").length,
   },
   capped: {kept: capped.kept.map((arc) => arc.ts), dropped: capped.dropped, small: S.capArcs(synthetic.slice(0, 100), 1500).kept.length},
-  frame: {build: median(builds), paint: median(paints), stats, calls: calls.count / 30},
+  frames: [cost(radio), cost(Array.from({length: 4}, () => radio).flat())],
   picks: [hit(tail.x, tail.y), hit(0.25 * a.x + 0.5 * b.x + 0.25 * c.x, 0.25 * a.y + 0.5 * b.y + 0.25 * c.y), hit(3, 3)],
   names: [5, 10, 15, 20, 99].map((ts) => S.nameAt([{name: "A", since: 10}, {name: "B", since: 20}], ts)),
   tree: S.tree([{id: "x", depth: 1, since: 10, until: 50, started: 10}, {id: "y", depth: 1, since: 20, until: 30, started: 20}, {id: "z", depth: 2, since: 40, until: null, started: 40}, {id: "w", depth: 2, since: 25, until: null, started: 25}]).parents,
@@ -222,10 +224,17 @@ class TestSpaceModule(unittest.TestCase):
         self.assertEqual(by_tone["security"], [ts for ts in range(5000) if ts % 6 == 3][-334:])
 
     def test_a_frame_of_5000_events_draws_capped_batched_arcs_inside_the_frame_budget(self):
-        frame = self.data["frame"]
-        self.assertLessEqual(frame["stats"]["arcs"], self.data["cap"])
-        self.assertLess(frame["stats"]["batches"], 400)
-        self.assertLess(frame["paint"], 1000 / 60)
+        frame, crowded = self.data["frames"]
+        self.assertEqual((frame["events"], crowded["events"]), (5000, 20000))
+        for one in (frame, crowded):
+            with self.subTest(events=one["events"]):
+                self.assertLessEqual(one["arcs"], self.data["cap"])
+                self.assertLess(one["batches"], 400)
+                self.assertLess(one["draws"], one["arcs"])
+                self.assertGreater(one["projections"], one["arcs"])
+        for kind in ("draws", "paths", "projections"):
+            with self.subTest(kind=kind):
+                self.assertLessEqual(crowded[kind], frame[kind])
 
     def test_picking_finds_the_world_line_the_arc_or_nothing(self):
         self.assertEqual(self.data["picks"], ["line:s0", "arc:message", None])

@@ -30,22 +30,7 @@
    * Paints a question mark on a paper disc: a reading the hub cannot read now.
    */
   function harbourRestQuery(ctx, box, colors) {
-    const ink = HarbourBrush.colours(document)(HARBOUR_REST_INK);
-    const [x, y, r] = [box.x + box.w / 2, box.y + box.h / 2, Math.min(box.w, box.h) / 2];
-    ctx.save();
-    ctx.beginPath();
-    ctx.arc(x, y, r, 0, 2 * Math.PI);
-    ctx.fillStyle = colors.bg;
-    ctx.fill();
-    ctx.lineWidth = Math.max(1, r / 6);
-    ctx.strokeStyle = ink;
-    ctx.stroke();
-    ctx.fillStyle = ink;
-    ctx.font = `bold ${Math.max(1, Math.round(r * 1.3))}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText("?", x, y);
-    ctx.restore();
+    HarbourBrush.badge(ctx, box, colors.bg, HarbourBrush.colours(document)(HARBOUR_REST_INK), "?");
   }
 
   const HARBOUR_BENCH_MS = 60000;

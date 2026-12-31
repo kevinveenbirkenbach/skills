@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 import json
 import sys
 import unittest
@@ -98,6 +99,13 @@ PLAN = (
     ("switch", {"tabTo": '#page-tools .row-switch [data-view="cards"]'}),
     ("picked", {"keys": ["Enter"]}),
 )
+WALK = (
+    ("row", {"tabTo": FIRST}),
+    ("down", {"keys": ["ArrowDown"]}),
+    ("open", {"keys": ["Enter"]}),
+    ("shut", {"keys": ["Escape"]}),
+    *((view, {"keys": ["v"]}) for view in (*rows.VIEWS[1:], rows.VIEWS[0])),
+)
 
 
 @needs_chromium
@@ -106,21 +114,21 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
         super().setUp()
         rows.seed_rows(self, 150, 150)
 
-    def walked(self, name: str) -> dict[str, dict]:
+    def walked(self, name: str, plan: tuple[tuple[str, dict], ...], width: int, height: int) -> dict[str, dict]:
         route, _ = rows.PAGES[name]
         probe = STATE.replace("@HELPERS@", base.HELPERS)
-        steps = [{"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?keys{route}" if not at else None, **step, "probe": probe, "shot": self.shot(f"1366-rows-keys-{name}") if not at else None}
-                 for at, (_, step) in enumerate(PLAN)]
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?keys{width}{route}" if not at else None, **step, "probe": probe, "shot": self.shot(f"{width}-rows-keys-{name}") if not at else None}
+                 for at, (_, step) in enumerate(plan)]
         data = self.drive(steps, None)
-        (base.OUT / f"chromium-rows-keys-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
+        (base.OUT / f"chromium-rows-keys-{name}-{width}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [], data)
-        found = {label: result for (label, _), result in zip(PLAN, data["results"], strict=True)}
+        found = {label: result for (label, _), result in zip(plan, data["results"], strict=True)}
         for label, seen in found.items():
             self.assertNotIn("error", seen, (label, seen))
         return found
 
     def check(self, name: str) -> None:
-        found = self.walked(name)
+        found = self.walked(name, PLAN, 1366, 768)
         seen = lambda label, *keys: tuple(found[label][key] for key in keys)
         with self.subTest(page=name, part="Lines: one tab stop, arrows, Enter, Escape"):
             self.assertEqual(seen("start", "view", "frame", "pressed"), ("lines", "lines", ["lines"]), found["start"])
@@ -212,6 +220,19 @@ class TestRowsKeyboard(base.OrchestratorE2ECase):
 
     def test_chromium_the_keyboard_alone_moves_opens_closes_turns_and_switches_on_audit(self):
         self.check("audit")
+
+    def test_chromium_the_keyboard_opens_an_entry_and_walks_the_views_on_a_large_screen_and_a_phone(self):
+        for name, (width, height) in itertools.product(rows.PAGES, ((1920, 1080), (390, 844))):
+            found = self.walked(name, WALK, width, height)
+            with self.subTest(page=name, width=width, part="an entry"):
+                self.assertEqual((found["row"]["at"], found["down"]["at"]), (0, 1), found["down"])
+                self.assertEqual((found["open"]["open"], found["open"]["onStop"]), ([found["down"]["row"]], True), found["open"])
+                self.assertEqual((found["shut"]["open"], found["shut"]["stop"], found["shut"]["onStop"]), ([], found["down"]["stop"], True), found["shut"])
+            for view in rows.VIEWS:
+                with self.subTest(page=name, width=width, view=view):
+                    seen = found[view]
+                    self.assertEqual((seen["view"], seen["pressed"], seen["onStop"]), (view, [view], True), seen)
+                    self.assertEqual(seen["frame"], "lines" if view == "split" and width < 900 else view, seen)
 
 
 if __name__ == "__main__":

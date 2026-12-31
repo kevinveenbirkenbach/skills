@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import functools
 import grp
 import os
 import sys
@@ -112,15 +113,13 @@ def serve(args: argparse.Namespace, owner: int) -> int:
     scripts = runner.Scripts(register=None, gates=None, queue=None, schedules=None, radio=None, notes=None)
     forged = runner.Forge(sample=None, gh=None, audit=args.replay.with_name(runner.AUDIT), sources=None, confirm=runner.github_actions.notifier(None, runner.CONFIRM_SECONDS))
     env = {"PATH": runner.SAFE_PATH, **docker_jobs.job_env(dict(os.environ))}
-    rows, sampled = runner.Rows(runner.ROWS), None
+    rows, sampled, steps = runner.Rows(runner.ROWS), None, runner.runnercall.Steps()
     runner.restart(base, host.markers, docker_jobs.SCOPE)
     while True:
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            runner.cycle(base, trust, scripts, host, forged, rows)
+        steps.run("the waiting Docker jobs are not run", functools.partial(runner.cycle, base, trust, scripts, host, forged, rows))
         if sampled is None or time.monotonic() - sampled >= docker_status.SECONDS:
             sampled = time.monotonic()
-            with contextlib.suppress(OSError, ValueError, TypeError):
-                docker_status.post(base, runner.call, args.docker, args.workspaces, env)
+            steps.run("the hub gets no state of the containers", functools.partial(docker_status.post, base, runner.call, args.docker, args.workspaces, env))
         if args.once:
             rows.join()
             return 0

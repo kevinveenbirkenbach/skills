@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from stubs import stub
+
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = REPO_ROOT / "scripts" / "orchestrator.sh"
 HOST_SCRIPTS = (
@@ -20,47 +22,6 @@ HOST_SCRIPTS = (
 FLOW_SCRIPTS = ("kvb-git-flow/scripts/flow.py", "kvb-git-flow/scripts/merging.py", "kvb-git-flow/scripts/reference-transaction.sh")
 OLD = "kvb-hub"
 NEW = "kvb-orchestrator"
-STUB = r'''#!/usr/bin/env python3
-import json, os, sys
-from pathlib import Path
-
-tool, args = Path(sys.argv[0]).name, sys.argv[1:]
-file = Path(os.environ["STUB_STATE"])
-state = json.loads(file.read_text())
-state["calls"].append([tool, *args])
-code = 0
-if tool == "docker" and args[:2] == ["image", "inspect"]:
-    code = 0 if args[2] in state["images"] else 1
-elif tool == "docker" and args[:2] == ["image", "rm"]:
-    code = 0 if args[2] in state["images"] else 1
-    state["images"] = [image for image in state["images"] if image != args[2]]
-elif tool == "docker" and args[0] == "compose" and "build" in args:
-    code = 1 if state.get("fail_build") else 0
-elif tool == "docker" and args[0] == "compose" and "up" in args:
-    state["images"] = sorted({*state["images"], "kvb-orchestrator:local"})
-elif tool == "claude" and args[:2] == ["mcp", "get"]:
-    code = 0 if args[2] in state["mcp"] else 1
-elif tool == "claude" and args[:2] == ["mcp", "remove"]:
-    code = 0 if args[-1] in state["mcp"] else 1
-    state["mcp"].pop(args[-1], None)
-elif tool == "claude" and args[:2] == ["mcp", "add"]:
-    split = args.index("--") if "--" in args else len(args) - 1
-    state["mcp"][args[split - 1]] = args[split + 1:] if "--" in args else args[-1]
-elif tool == "systemctl":
-    verb, unit = args[1], args[-1]
-    if verb == "is-enabled":
-        print("enabled" if unit in state["enabled"] else "disabled")
-        code = 0 if unit in state["enabled"] else 1
-    elif verb == "disable":
-        state["enabled"] = [name for name in state["enabled"] if name != unit]
-    elif verb == "enable":
-        state["enabled"] = sorted({*state["enabled"], *(name for name in args[2:] if not name.startswith("-"))})
-    elif verb == "is-active":
-        print("active" if unit in state["enabled"] else "inactive")
-        code = 0 if unit in state["enabled"] else 3
-file.write_text(json.dumps(state))
-sys.exit(code)
-'''
 
 
 def snapshot(root: Path) -> dict:
@@ -84,9 +45,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.root = Path(tmp.name)
         self.home = self.root / "home"
         stubs = self.root / "bin"
-        stubs.mkdir()
-        (stubs / "stub").write_text(STUB, encoding="utf-8")
-        (stubs / "stub").chmod(0o755)
+        stub("hub/install/tools.py", stubs / "stub")
         for tool in ("docker", "claude", "systemctl", "systemd-run"):
             (stubs / tool).symlink_to("stub")
         self.state = self.root / "stub.json"
@@ -154,7 +113,7 @@ class TestOrchestratorMigration(unittest.TestCase):
         self.assertEqual(settings.stat().st_mode & 0o777, 0o640)
         self.assertIn(f"{OLD}/client", (self.home / ".claude" / f"settings.json.before-{NEW}-migration").read_text(encoding="utf-8"))
         proxy = [str(share / NEW / "client-venv" / "bin" / "python"), str(share / NEW / "client" / "mcp_proxy.py"), "http://127.0.0.1:8737/mcp"]
-        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: proxy}, [f"{NEW}-avatars.timer", f"{NEW}-belts.timer", f"{NEW}-channels.timer", f"{NEW}-connections.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-flows.path", f"{NEW}-flows.timer", f"{NEW}-github.timer", f"{NEW}-master-apply.path", f"{NEW}-master.path", f"{NEW}-master.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer"]))
+        self.assertEqual((first["images"], first["mcp"], first["enabled"]), ([f"{NEW}:local"], {NEW: proxy}, [f"{NEW}-avatars.timer", f"{NEW}-belts.timer", f"{NEW}-channels.timer", f"{NEW}-connections.timer", f"{NEW}-firewall.path", f"{NEW}-firewall.timer", f"{NEW}-flows.path", f"{NEW}-flows.timer", f"{NEW}-github.timer", f"{NEW}-master-apply.path", f"{NEW}-master.path", f"{NEW}-master.timer", f"{NEW}-matrix.timer", f"{NEW}-offices.path", f"{NEW}-openproject.timer", f"{NEW}-resources.timer", f"{NEW}-runner.service", f"{NEW}-sessions.timer", f"{NEW}-tokens.timer", f"{NEW}-use.timer"]))
         self.assertIn(["docker", "compose", "--file", str(share / OLD / "compose.yml"), "down", "--remove-orphans"], first["calls"])
 
         before = snapshot(self.home)
@@ -183,6 +142,32 @@ class TestOrchestratorMigration(unittest.TestCase):
         env = (self.home / ".local" / "share" / NEW / ".env").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual({f"KVB_ORCHESTRATOR_COUNCIL={state / 'agents-shared'}", f"KVB_ORCHESTRATOR_KEPT={state / 'agents-council'}"}, set(env))
         self.assertTrue((state / "agents-council" / "resources").is_dir())
+
+    def refusing(self, *words: list[str]) -> None:
+        """Args:
+            words: the first words of each call the stubs answer with exit 1.
+        """
+        self.state.write_text(json.dumps({**json.loads(self.state.read_text(encoding="utf-8")), "refuse": list(words)}), encoding="utf-8")
+
+    def script(self, verb: str) -> str:
+        return subprocess.run(["bash", str(SCRIPT), verb], env=self.env, capture_output=True, text=True, timeout=120, check=False).stderr
+
+    def test_an_earlier_runner_that_does_not_stop_is_told_before_its_unit_goes(self):
+        self.refusing(["systemctl", "--user", "disable", "--now"])
+        self.assertIn(f"skills: the {OLD}-runner.service user service does not stop", self.script("install"))
+
+    def test_a_hub_that_runs_on_after_a_failed_build_is_told(self):
+        self.install()
+        compose = ["docker", "compose", "--file", str(self.home / ".local" / "share" / NEW / "compose.yml")]
+        self.refusing([*compose, "build"], [*compose, "stop"])
+        self.assertIn("skills: the Orchestrator of before does not stop and runs on", self.script("install"))
+
+    def test_a_unit_that_does_not_start_again_is_named(self):
+        self.install()
+        self.refusing(["systemctl", "--user", "start", f"{NEW}-github.timer"])
+        said = self.script("start")
+        self.assertIn(f"skills: {NEW}-github.timer did not start", said)
+        self.assertNotIn(f"{NEW}-resources.timer did not start", said)
 
     def test_the_hub_is_built_before_it_is_replaced_and_a_failed_build_leaves_it_down_and_fails(self):
         self.install()

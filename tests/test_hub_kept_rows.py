@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import ast
+import contextlib
+import io
 import json
 import mmap
 import os
@@ -29,6 +31,7 @@ from kvb_orchestrator import (
     sources,
     view,
 )
+from kvb_orchestrator.errors import Lacking
 from kvb_orchestrator.frozen import Rows, derived
 from kvb_orchestrator.names import Directory
 
@@ -265,9 +268,10 @@ class TestReaderWindows(HubCase):
                 raise ValueError("a row nobody can read")
             return found
 
-        with mock.patch.object(view, "inline", failing):
+        with mock.patch.object(view, "inline", failing), mock.patch.dict(Lacking.told, clear=True), contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertEqual(self.httpd.hub.inlined_twice(Rows(()), (now - 3600, now), now), (found, {}))
             self.assertEqual(self.httpd.hub.inlined_twice(Rows(()), (now - day, now), now), ({}, {}))
+        self.assertEqual(said.getvalue().splitlines(), ["the radio shows no readers: ValueError: a row nobody can read; check the receipts and the news in the council root"])
 
 
 class TestSignsOfLife(TestCase):

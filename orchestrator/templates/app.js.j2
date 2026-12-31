@@ -21,7 +21,7 @@
 {% include "bubbles.js" %}
 
 {% include "diffs.js" %}
-{% include "diffmodes.js" %}{% include "bulksheet.js" %}
+{% include "diffmodes.js" %}{% include "scriptpages.js" %}{% include "bulksheet.js" %}
 
 const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "foldreasons.js" %}
@@ -70,6 +70,8 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "usagechart.js" %}
 
 {% include "accountstate.js" %}
+
+{% include "accountuse.js" %}
 
 {% include "accountcalendar.js" %}
 
@@ -140,11 +142,12 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "queuesettings.js" %}{% include "queueshares.js" %}
 {% include "queuetab.js" %}
 {% include "queueclock.js" %}
+{% include "review/runs.js" %}
 {% include "queuecontrols.js" %}
 
 {% include "kanban.js" %}
 
-{% include "waits.js" %}
+{% include "waits.js" %}{% include "rowfailures.js" %}
 
 {% include "github.js" %}
 
@@ -176,7 +179,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 
 {% include "agentstart.js" %}
 
-{% include "cloudboard.js" %}{% include "boardrules.js" %}
+{% include "cloudboard.js" %}{% include "boardrules.js" %}{% include "backlog.js" %}
 
 {% include "space-view.js" %}
 
@@ -242,6 +245,8 @@ const HARBOUR_SPRITES = {% include "harbour/scene/sprites.json" %};
 {% include "harbour/tour/plan.js" %}
 
 {% include "harbour/rest/bench.js" %}
+
+{% include "harbour/review/plan.js" %}
 
 const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "harbour/island/figure.js" %}
@@ -362,9 +367,9 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-tasks-gantt.js" %}
 {% include "page-flowchart.js" %}
 
-{% include "page-kanban.js" %}{% include "page-boardcard.js" %}{% include "page-boardsteer.js" %}{% include "page-boardhistory.js" %}{% include "page-boardgrid.js" %}
+{% include "page-kanban.js" %}{% include "page-boardcard.js" %}{% include "page-backlog.js" %}{% include "page-boardsteer.js" %}{% include "page-boardhistory.js" %}{% include "page-boardgrid.js" %}
 
-{% include "page-waits.js" %}{% include "loadbar/slow.js" %}
+{% include "page-waits.js" %}{% include "page-rowfailures.js" %}{% include "loadbar/slow.js" %}
 
 {% include "page-tasks-views.js" %}
 
@@ -454,6 +459,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-accounts.js" %}
 {% include "page-account-cells.js" %}
+{% include "page-account-use.js" %}
 {% include "page-account-calendar.js" %}
 {% include "page-usage.js" %}
 {% include "page-github.js" %}
@@ -467,6 +473,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "queue/row.js" %}
 {% include "queue/modes.js" %}
 {% include "queue/waits.js" %}
+{% include "review/page.js" %}
 {% include "queue/settings.js" %}
 {% include "queue/controls.js" %}
 {% include "page-queueclock.js" %}
@@ -497,6 +504,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "harbour/art/page.js" %}
 {% include "harbour/tour/page.js" %}
 {% include "harbour/rest/page.js" %}
+{% include "harbour/review/page.js" %}
 {% include "harbour/island/page.js" %}{% include "harbour/galaxy/bundle/page.js.j2" %}
 {% include "page-models.js" %}
 {% include "page-notes.js" %}

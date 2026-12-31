@@ -7,7 +7,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-REPO = Path(__file__).resolve().parents[1]
+REPO = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO / "orchestrator"))
 
 from kvb_orchestrator import harbour
@@ -18,7 +18,7 @@ ASSETS = RECORD / "assets.json"
 FOLDER = REPO / "orchestrator" / harbour.MODEL_FOLDER
 PAGE = Path("templates") / "harbour" / "galaxy" / "assets" / "models.json"
 PAGE_KEYS = ("name", "class", "digest", "triangles")
-BLENDER_SCRIPT = Path(__file__).resolve().with_name("harbour_models_blender.py")
+BLENDER_SCRIPT = Path(__file__).resolve().with_name("models_blender.py")
 GALAXY = "galaxy"
 BUDGETS = {"building": 20000, "interior": 30000, "station": 25000, "figure": 15000, "ship": 12000, "machine": 8000, "kit": 3000}
 CLASSES = {"building": "building", "citadel": "building", "town": "building", "interior": "interior", "machine": "machine", "kit": "kit", "figure": "figure", "ship": "ship", "station": "station"}
@@ -338,7 +338,7 @@ def manifest(folder: Path, jobs: dict) -> dict:
 
 def job(name: str, made: dict, art: Path, folder: Path, assets: dict, finished: dict[str, list[float]]) -> dict:
     """Returns:
-        The Blender job of one model: what harbour_models_blender.py reads.
+        The Blender job of one model: what models_blender.py reads.
     """
     kind = class_of(name)
     axis, metres = size_of(name, assets, finished)

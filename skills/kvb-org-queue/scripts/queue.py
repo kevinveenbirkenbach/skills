@@ -18,7 +18,9 @@ Usage:
         [--cores-min N] [--cores-max N] [--hours H | --permanent]
     queue.py overrides reset (ID... | --all)
     queue.py learned --json
+    queue.py ended [--session ID]
     queue.py config set KEY VALUE
+    queue.py session-start  hook (SessionStart through hooks.py session-start)
     queue.py block     hook (PreToolUse on Bash through hooks.py pre-bash)
     queue.py gate      hook (PreToolUse on Bash through hooks.py pre-bash, on Agent through pre-agent)
 
@@ -155,7 +157,12 @@ Args:
         --operator: remove the waiting entry ID of any session and send its
             agent a radio call with --reason (operator_cancel()); the
             operator runs it, through the hub's signed Cancel. A running
-            job is never cut short.
+            job is never cut short while its session lives; one whose
+            session is gone (ALONE) ends at its hold's next poll.
+    ended: print once which jobs of the caller's session ended while it was
+        gone, each with its exit code and log, and which go on (told()).
+    session-start: the SessionStart hook (hooks.py session-start); the same
+        as context.
     park ID: set the caller's waiting entry ID aside for the event --reason
         names (PARKED, parked_waits()): it keeps polling, holds no line,
         reserves nothing and shows `parked: <reason>`, after every other
@@ -163,8 +170,10 @@ Args:
         A Start now ends it too. Its parked seconds go on its history row.
     move ID --before ID: pin the waiting entry ID right before the waiting
         entry --before (MOVED, moved_order()) when job_class() puts both in
-        one band; no entry without --hotfix lands above one with it, and
-        the pin ends when ID starts. The operator runs it, through the
+        one band; it stays ahead of that entry and of every one that stands
+        behind it now, also once some of them started or left, while an
+        entry that joins later ranks as ever. No entry without --hotfix
+        lands above one with it, and the pin ends when ID starts. The operator runs it, through the
         hub's signed drag.
     override ID... [--mode flexible|absolute]: mark each waiting entry ID,
         of any session, with OVERRIDE {ts, at, mode}, flexible by default;
@@ -415,11 +424,12 @@ from kvbq_controls import (
 )
 from kvbq_holder import cmd_hold
 from kvbq_joblog import forwarded
+from kvbq_results import cmd_ended, cmd_session_start
 
 
 def main() -> int:
-    hooked = sys.argv[1:] in (["block"], ["gate"])
-    args = argparse.Namespace(cmd=sys.argv[1]) if hooked else cli().parse_args()
+    hooked = sys.argv[1:] in (["block"], ["gate"], ["session-start"])
+    args = argparse.Namespace(cmd=sys.argv[1], session=None) if hooked else cli().parse_args()
     refused = watch.guard_root(hook=hooked)
     if refused is not None:
         return refused
@@ -439,7 +449,8 @@ def main() -> int:
     commands = {
         "hold": cmd_hold, "list": cmd_list, "history": cmd_history, "cancel": cmd_cancel, "move": cmd_move, "override": cmd_override,
         "jump": cmd_jump, "barrier": cmd_barrier, "overrides": cmd_overrides, "learned": cmd_learned, "config": cmd_config,
-        "priority": cmd_priority, "pause": cmd_pause, "resume": cmd_resume, "park": cmd_park, "unpark": cmd_unpark,
+        "priority": cmd_priority, "pause": cmd_pause, "resume": cmd_resume, "park": cmd_park, "unpark": cmd_unpark, "ended": cmd_ended,
+        "session-start": cmd_session_start,
     }
     try:
         return commands[args.cmd](args)

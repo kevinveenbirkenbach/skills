@@ -110,6 +110,7 @@ from __future__ import annotations
 import argparse
 import ast
 import contextlib
+import errno
 import fcntl
 import fnmatch
 import functools
@@ -128,7 +129,6 @@ import time
 from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
-from typing import TextIO
 
 
 def loaded(name: str, path: Path) -> ModuleType:
@@ -145,6 +145,8 @@ def sibling(name: str) -> ModuleType:
 
 nofollow = sibling("nofollow")
 hookpath = sibling("parts/hookpath")
+mirror = sibling("parts/mirror")
+history_rows = mirror.history_rows
 councilroot = sibling("councilroot")
 popups = sibling("popups")
 limit_file = sibling("limits")
@@ -356,6 +358,8 @@ PACKAGE_COMMANDS = frozenset({
 })
 SCRIPT_PREFIX = re.compile(r"^(?:npm|yarn|pnpm|bun):")
 RESOLVING: set[tuple[str, str]] = set()
+UNHEARD: list[str] = []
+NO_ROOM = (errno.ENOSPC, errno.EDQUOT, errno.EROFS)
 RUN_WORDS = frozenset({"run", "run-script", "test", "t", "tst", "exec", "x", "dlx", "start"}) | BROWSER_CLIS
 MAKES = frozenset({"make", "gmake"})
 BACKGROUND = re.compile(r"(?<![&>|])&(?![&>])")
@@ -586,8 +590,10 @@ def alert(stage: str, text: str, chair_only: bool) -> None:
             handle.seek(0)
             handle.truncate()
             handle.write("".join(kept) + row)
-    except OSError:
-        pass
+    except OSError as error:
+        if error.errno in NO_ROOM:
+            UNHEARD.append(text)
+        print(f"kvb-org-organize: {ALERTS} takes no alert ({error}), no other session hears it; free the disk or fix the folder: {text}", file=sys.stderr)
 
 
 def seen_mark(path: Path) -> tuple[int, list[int] | None]:
@@ -652,6 +658,16 @@ def unseen_alerts(session: str) -> list[str]:
     shown = fresh[:untrusted.ROWS]
     write_text(seen_path, json.dumps({"id": shown[-1]["id"] if shown else seen, "file": None if fresh[untrusted.ROWS:] else file}))
     return untrusted.alerts([a["text"] for a in fresh])
+
+
+def unheard_alerts() -> list[str]:
+    """Returns:
+        The alerts of this run a full disk took none of, framed as
+        unseen_alerts() frames them, so the session that measured hears them.
+    """
+    if not UNHEARD:
+        return []
+    return loaded("untrusted", UNTRUSTED).alerts(list(UNHEARD))
 
 
 def fresh_alerts(text: str, after: int) -> list[dict]:
@@ -722,90 +738,8 @@ def act_memory(cfg: dict, stage: str, previous: str, sample: dict[str, float | N
         notify(cfg, f"Agents council: memory nearly exhausted ({head}). Heavy jobs blocked; top swap holders: {holders}.")
 
 
-def history_rows(text: str) -> list[tuple[str, str]]:
-    rows = []
-    for line in text.splitlines():
-        try:
-            row = json.loads(line)
-        except (ValueError, RecursionError):
-            continue
-        if isinstance(row, dict) and "id" in row:
-            rows.append((row["id"], line))
-    return rows
-
-
-def mirror_mark(target: Path) -> Path:
-    return target.with_name(f".{target.name}.mirrored")
-
-
-def whole_lines(data: bytes) -> tuple[str, int]:
-    """Returns:
-        The complete lines of data as text and their byte length; a line still
-        being written stays for the next mirror.
-    """
-    end = data.rfind(b"\n") + 1
-    return data[:end].decode("utf-8", errors="replace"), end
-
-
 def keep_rows(origin: Path, target: Path) -> None:
-    """Mirror the rows of origin into target.
-
-    Args:
-        origin: the agents' file below ROOT.
-        target: its kept copy below KEPT. Its marker holds the source's
-            [inode, offset] of the last mirror: the same inode at its marked
-            size is skipped without reading the source, past that offset only
-            the rows after it are appended, any other source merges every row
-            whose id the copy lacks. An mtime match is no skip: a copy created
-            or a row appended in the source's timestamp tick shares its mtime.
-    """
-    try:
-        with open(nofollow.open_below(ROOT, origin, os.O_RDONLY, 0), "rb") as source:
-            info = os.fstat(source.fileno())
-            KEPT.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with open(nofollow.open_below(KEPT, target, os.O_RDWR | os.O_CREAT | os.O_APPEND, 0o600), "a+", encoding="utf-8") as kept:
-                own = os.fstat(kept.fileno())
-                if (own.st_dev, own.st_ino) == (info.st_dev, info.st_ino):
-                    return
-                fcntl.flock(kept, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                offset = mirror_offset(target, info)
-                if offset == info.st_size:
-                    return
-                source.seek(offset or 0)
-                text, length = whole_lines(source.read(nofollow.READ_LIMIT))
-                if offset is None:
-                    merge_rows(kept, text)
-                else:
-                    kept.write("".join(line + "\n" for _, line in history_rows(text)))
-                kept.flush()
-                nofollow.replace(KEPT, mirror_mark(target), json.dumps([info.st_ino, (offset or 0) + length]), 0o600)
-    except (OSError, ValueError, TypeError):
-        pass
-
-
-def mirror_offset(target: Path, info: os.stat_result) -> int | None:
-    """Args:
-        target: the kept copy.
-        info: the source's stat.
-
-    Returns:
-        The source offset its tail starts at, None when the source has
-        another inode or is shorter than marked and takes the full merge.
-    """
-    try:
-        inode, offset = json.loads(nofollow.read_text(KEPT, mirror_mark(target)))
-    except (OSError, ValueError, TypeError, RecursionError):
-        return None
-    return offset if inode == info.st_ino and isinstance(offset, int) and 0 <= offset <= info.st_size else None
-
-
-def merge_rows(kept: TextIO, text: str) -> None:
-    kept.seek(0)
-    known = {row_id for row_id, _ in history_rows(kept.read())}
-    for row_id, line in history_rows(text):
-        if row_id not in known:
-            known.add(row_id)
-            kept.write(line + "\n")
+    mirror.keep_rows(ROOT, origin, KEPT, target)
 
 
 def keep_history() -> None:
@@ -899,7 +833,7 @@ def cmd_watch(cfg: dict, problem: str | None, unsettled: bool) -> int:
         measure_and_act(cfg, state, now, problem)
     keep_history()
     refused = limit_file.read(ROOT, limit_totals(cfg), True)[1]
-    texts = unseen_alerts(payload["session_id"]) + [text for text in (problem, refused) if text is not None]
+    texts = unseen_alerts(payload["session_id"]) + unheard_alerts() + [text for text in (problem, refused) if text is not None]
     if texts:
         print(json.dumps({"hookSpecificOutput": {
             "hookEventName": payload["hook_event_name"],

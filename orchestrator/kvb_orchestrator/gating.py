@@ -5,6 +5,7 @@ from contextlib import closing
 from pathlib import Path
 from types import ModuleType
 
+from .errors import Lacking
 from .jobs import GATE_JOB, argv_items
 from .signed import signing
 from .skill_scripts import script_module
@@ -50,23 +51,19 @@ def read_gates(gates: ModuleType | None, db: Path, scan: dict) -> dict:
         {repo: {branch: {parents, rules, resolved}}} as `gates.py show --json`
         prints it, read through gates.opened() with the database read-only,
         the kept parent journal from the same mount and without git; {}
-        without the script or a readable database.
+        without the script or the database.
     """
     if gates is None or not db.is_file():
         return {}
-    try:
-        with closing(gates.opened(db, False, db.parent)) as connection:
-            return {repo["path"]: {entry["name"]: branch_gates(gates, connection, repo["path"], entry["name"]) for entry in repo["branches"]} for repo in scan["repos"]}
-    except sqlite3.Error:
-        return {}
+    with closing(gates.opened(db, False, db.parent)) as connection:
+        return {repo["path"]: {entry["name"]: branch_gates(gates, connection, repo["path"], entry["name"]) for entry in repo["branches"]} for repo in scan["repos"]}
 
 
 class Gating:
     def gate_view(self, scan: dict) -> dict:
-        try:
+        with Lacking("the tree shows no gates", f"{GATES_DB} and the installed {GATES_SCRIPT}"):
             return read_gates(gates_module(self.scripts.skills / GATES_SCRIPT), self.kept / GATES_DB, scan)
-        except Exception:  # noqa: BLE001
-            return {}
+        return {}
 
     def gate_changes(self, raw: object) -> list[dict]:
         """Args:

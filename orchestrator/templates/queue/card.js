@@ -152,9 +152,9 @@
    * @param {Object} [moving] {arrive, leave}: the ms the card's arrival or leave has played (300, QueueTab.motion()); a
    * leaving card is inert and goes through vanish() once its slide ends.
    * @returns {HTMLElement} the mini card (299): QueueTab.mini()'s six parts only, the agent's stamp (stampFace(), 312),
-   * which opens the agent, the headline on one line, the status dot, the time bar, the reason on one line with the whole of it as
+   * which opens the agent, the headline on one line, the status dot, the time bar, the reason on one line, after queueFate(), with the whole of it as
    * tooltip, and on a waiting card Start now as its split icon (285); everything else is the card's tooltip
-   * (QueueTab.tip()) and the sheet. A click or Enter on the card outside its controls opens queueSheet(); a waiting
+   * (queueTip()) and the sheet. A click or Enter on the card outside its controls opens queueSheet(); a waiting
    * card drags inside its band (queueDragging()).
    */
   function queueCard(card, job, waiting, moving) {
@@ -169,7 +169,7 @@
         queueSheet(card, job, waiting);
       }
     };
-    const tip = QueueTab.tip(card, job, now, waiting, queueTime).map(revealed).join("\n");
+    const tip = queueTip(card, job, waiting);
     const start = parts.start ? queueActionButton(QueueTab.ACTIONS.find((action) => action.verb === "override"), () => [card.id], false) : null;
     const classes = ["queue-card", card.status === "active" && !leaving ? "is-working" : "", arriving ? "is-arriving" : "", leaving ? "is-leaving" : ""].filter((name) => name).join(" ");
     return h("li", {class: classes, "data-job": card.id, "data-status": card.status, "data-band": card.band, ...(job.barrier ? {"data-barrier": ""} : {}), tabindex: leaving ? "-1" : "0", "aria-haspopup": "dialog",
@@ -184,7 +184,7 @@
       h("div", {class: "queue-card-head"}, h("span", {class: "queue-part", "data-mini": "face"}, stampFace(parts.face, agentFace)), h("strong", {class: "queue-headline", "data-mini": "title"}, revealed(parts.title)),
         h("span", {class: "queue-dot", "data-mini": "dot", "data-state": parts.dot.state, ...(parts.dot.priority ? {"data-priority": parts.dot.priority} : {}), role: "img", ...named(parts.dot.label)})),
       h("div", {class: "queue-part", "data-mini": "bar"}, queueTimeBar(job, now)),
-      h("div", {class: "queue-card-line"}, h("p", {class: "queue-reason", "data-mini": "reason", title: parts.reason.full}, queueAwaited(job) || parts.reason.text), start ? h("span", {class: "queue-part", "data-mini": "start"}, start) : null));
+      h("div", {class: "queue-card-line"}, h("p", {class: "queue-reason", "data-mini": "reason", title: parts.reason.full}, queueFate(job), queueAwaited(job) || parts.reason.text), start ? h("span", {class: "queue-part", "data-mini": "start"}, start) : null));
   }
 
   /**

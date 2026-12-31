@@ -9,7 +9,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-PARTS = ("draftstore.js", "page-drafts.js", "page-state.js", "page-passkey.js", "page-match.js", "page-match-feed.js")
+PARTS = ("draftstore.js", "page-drafts.js", "page-state.js", "page-passkey.js", "page-match.js", "page-match-feed.js", "page-load.js")
 STORE = """
 const D = require(process.argv[1]);
 const now = 10 * D.LIFE_MS;
@@ -36,7 +36,7 @@ console.log(JSON.stringify({
 TAB = r"""
 const fs = require("fs");
 const vm = require("vm");
-const [store, page, state, passkey, match, feed] = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8"));
+const [store, page, state, passkey, match, feed, load] = process.argv.slice(1).map((path) => fs.readFileSync(path, "utf8"));
 const cardKey = (card) => `${card.id}@${card.hash}`;
 const storeKey = new Function("cardKey", "return " + feed.match(/const storeKey = (.*);$/m)[1])(cardKey);
 const cut = (source, name) => source.slice(source.indexOf(`function ${name}(`), source.indexOf("\n  }\n", source.indexOf(`function ${name}(`)) + 4);
@@ -55,7 +55,7 @@ const locksOf = (own) => ({
 const tab = (session = {}) => {
   const toasts = [];
   const timers = [];
-  const own = {session, heard: [], close: () => {
+  const own = {session, heard: [], places: [], close: () => {
     browser.tabs.delete(own);
     [...browser.locks].filter(([, holder]) => holder === own).forEach(([name]) => browser.locks.delete(name));
   }};
@@ -73,7 +73,7 @@ const tab = (session = {}) => {
     sessionStorage: {removeItem: () => null, getItem: (key) => session[key] ?? null, setItem: (key, value) => {
       session[key] = value;
     }},
-    location: {assign: () => null}, navigator: {locks: locksOf(own)},
+    location: {assign: (place) => own.places.push(place)}, navigator: {locks: locksOf(own)}, setTimeout: () => 0, clearTimeout: () => null,
     setInterval: (run) => timers.push(run), addEventListener: (name, run) => (name === "storage" ? own.heard : timers).push(run),
   };
   const context = {
@@ -89,9 +89,10 @@ const tab = (session = {}) => {
     matchView: {cards: null, markSeq: 0, ...Object.fromEntries(["marks", "drafts", "decisions", "others", "toggles"].map((name) => [name, new Map()]))},
     cardKey, storeKey, ScriptPick: {picked: (card) => card.params},
     forgetDraft: () => null, drawMatch: () => null, matchFeed: {unreachable: 0}, githubView: {data: null},
+    AbortController, windowQuery: () => "", fetch: async () => ({status: 401, ok: false}), SSO_LOGIN: "sign in", STATE_TIMEOUT: 1, loadTicket: 0, loadsInFlight: 0, refreshQueued: false,
   };
   vm.createContext(context);
-  vm.runInContext(`${store.replace(/if \(typeof module[^]*$/, "")}\n${cut(state, "stored")}\n${cut(state, "keep")}\n${page}\nasync ${cut(passkey, "signOut")}\n${cut(match, "decisionOf")}\n${cut(match, "decided")}\nglobalThis.probe = {draftsBoot, sheetDraft, composerDraft, signOut, settleDrafts, cardSent, decided};`, context);
+  vm.runInContext(`${store.replace(/if \(typeof module[^]*$/, "")}\n${cut(state, "stored")}\n${cut(state, "keep")}\n${page}\nasync ${cut(passkey, "signOut")}\n${cut(match, "decisionOf")}\n${cut(match, "decided")}\nasync ${cut(load, "load")}\nglobalThis.probe = {draftsBoot, sheetDraft, composerDraft, signOut, settleDrafts, cardSent, decided, load};`, context);
   context.probe.draftsBoot();
   const composer = () => {
     const runs = [];
@@ -104,7 +105,7 @@ const tab = (session = {}) => {
       runs[0]();
     }};
   };
-  return {...context.probe, composer, session, close: own.close, decisions: context.matchView.decisions, lines: context.diffView.marks, drafts: context.drafts, toasts, tick: () => timers.forEach((run) => run())};
+  return {...context.probe, composer, session, places: own.places, close: own.close, decisions: context.matchView.decisions, lines: context.diffView.marks, drafts: context.drafts, toasts, tick: () => timers.forEach((run) => run())};
 };
 const kept = () => JSON.parse(browser.rows.drafts || "[]").map((row) => row.key).sort();
 """
@@ -150,6 +151,11 @@ PAGE = TAB + r"""
   again.tick();
   out.blocked = [again.toasts.length, again.drafts.get("q3")];
   browser.blocked = false;
+  again.drafts.set("q3", "typed before the sign-in ran out");
+  again.tick();
+  await again.load();
+  again.tick();
+  out.expired = [again.places.slice(), tab().drafts.get("q3")];
   await again.signOut();
   again.drafts.set("q4", "typed while the page leaves");
   again.tick();
@@ -307,6 +313,9 @@ class TestDraftKeeping(unittest.TestCase):
 
     def test_a_blocked_browser_store_says_so_once_and_the_page_goes_on(self):
         self.assertEqual(self.found["blocked"], [1, "ab"])
+
+    def test_an_expired_sign_in_leaves_for_the_sign_in_page_and_keeps_the_text(self):
+        self.assertEqual(self.found["expired"], [["sign in"], "typed before the sign-in ran out"])
 
     def test_signing_out_clears_everything_and_nothing_is_kept_afterwards(self):
         self.assertEqual(self.found["signedOut"], [])

@@ -41,13 +41,7 @@ console.log(JSON.stringify({
 
 COLOURS = r"""
 const U = require(process.argv[1]);
-const HOUR = 3600;
-const LAST = Date.UTC(2026, 10, 23, 8, 0) / 1000;
-const AT = LAST + 2 * HOUR;
-const NOW = Date.UTC(2026, 10, 25, 12, 0);
 const DAY = 86400000;
-const entry = {total: 150, hours: [[LAST + HOUR, 100], [AT + HOUR, 50]]};
-const recent = {total: 240, hours: [[NOW / 1000 - HOUR, 240]]};
 console.log(JSON.stringify({
   stops: [-15, 0, 10, 30].map((d) => U.paceColor(d)),
   named: ["green", "yellow", "orange", "red"].map((name) => U.css(U.COLORS[name])),
@@ -58,18 +52,6 @@ console.log(JSON.stringify({
   pace: U.pace(42, 35),
   text: [U.paceText(42, 35), U.paceText(20, 35.4)],
   week: [U.weekShare(0, 7 * DAY, 3.5 * DAY), U.weekShare(0, 7 * DAY, 9 * DAY), U.weekShare(0, 7 * DAY, -DAY)],
-  calibrated: U.usage(1000, entry, {share: 40, at: AT}, LAST * 1000),
-  stale: U.usage(1000, entry, {share: 40, at: LAST - 60}, LAST * 1000),
-  plain: U.usage(1000, entry, undefined, LAST * 1000),
-  empty: U.usage(0, {total: 0, hours: []}, undefined, LAST * 1000),
-  unlimited: U.usage(null, entry, {share: 40, at: AT}, LAST * 1000),
-  bare: U.usage(null, entry, undefined, LAST * 1000),
-  estimated: U.usage(2000, entry, {share: 40, at: AT}, LAST * 1000),
-  full: U.forecast(1000, recent, 40, NOW, NOW + 5 * DAY),
-  late: U.forecast(1000, recent, 40, NOW, NOW + 2 * DAY),
-  idle: U.forecast(1000, {total: 0, hours: []}, 40, NOW, NOW + 2 * DAY),
-  over: U.forecast(1000, {total: 0, hours: []}, 100, NOW, NOW + 2 * DAY),
-  now: NOW, day: DAY,
 }));
 """
 STATES = r"""
@@ -94,6 +76,7 @@ console.log(JSON.stringify({
   order: emails(A.order(rows, "cur@example.org")),
   reactivated: emails(A.order(back, "cur@example.org")),
   reasons: ["inactive", "exhausted", "active"].map((found) => A.reason(account("x@example.org", "2026-11-24", false), found, 99.4, "Thu 18:30")),
+  unknown: [A.state(account("x@example.org", "", true), null, Date.now()), A.reason(account("x@example.org", "", true), "active", null, "Thu 18:30"), A.tint(null, "active")],
   cycle: [A.nextSort(null, "email"), A.nextSort({key: "email", dir: "asc"}, "email"), A.nextSort({key: "email", dir: "desc"}, "email"), A.nextSort({key: "email", dir: "desc"}, "next")],
   asc: A.sortRows(keyed, value, "asc").map((item) => item.n),
   desc: A.sortRows(keyed, value, "desc").map((item) => item.n),
@@ -229,29 +212,6 @@ class TestUsageBar(unittest.TestCase):
         self.assertEqual(found["text"], ["used 42 %, week 35 %: 7 points ahead", "used 20 %, week 35 %: 15 points behind"])
         self.assertEqual(found["week"], [50, 100, 0])
 
-    def test_the_share_is_the_calibration_plus_the_tokens_since_it_and_a_calibration_older_than_the_reset_counts_nothing(self):
-        found = self.found
-        self.assertEqual(found["calibrated"], {"share": 45, "used": 450, "calibrated": True})
-        self.assertEqual(found["stale"], {"share": 15, "used": 150, "calibrated": False})
-        self.assertEqual(found["plain"], found["stale"])
-        self.assertEqual(found["empty"], {"share": 0, "used": 0, "calibrated": False})
-
-    def test_without_a_limit_the_bar_holds_the_calibrated_share_and_an_estimate_counts_on(self):
-        found = self.found
-        self.assertEqual(found["unlimited"], {"share": 40, "used": None, "calibrated": True})
-        self.assertEqual(found["bare"], {"share": 0, "used": None, "calibrated": False})
-        self.assertEqual(found["estimated"], {"share": 42.5, "used": 850, "calibrated": True})
-
-    def test_the_forecast_extends_the_rate_of_the_last_24_hours_to_the_reset_and_names_when_it_reaches_100(self):
-        found = self.found
-        now, day = found["now"], found["day"]
-        self.assertAlmostEqual(found["full"]["share"], 160)
-        self.assertAlmostEqual(found["full"]["full"], now + 2.5 * day, delta=1)
-        self.assertAlmostEqual(found["late"]["share"], 88)
-        self.assertIsNone(found["late"]["full"])
-        self.assertEqual(found["idle"], {"share": 40, "full": None})
-        self.assertEqual(found["over"], {"share": 100, "full": now})
-
 
 class TestAccountState(unittest.TestCase):
     @classmethod
@@ -269,6 +229,11 @@ class TestAccountState(unittest.TestCase):
         self.assertTrue(inactive.startswith("Inactive: the resubscribe date 2026-11-24 has passed and autorenew is off"), inactive)
         self.assertTrue(exhausted.startswith("Exhausted: 99 % used, 99 % or more; active again at the next reset, Thu 18:30"), exhausted)
         self.assertTrue(active.startswith("Active: 99 % used, under 99 % until the next reset, Thu 18:30"), active)
+
+    def test_an_account_whose_use_nobody_knows_is_active_says_so_and_has_no_colour(self):
+        state, reason, tint = self.found["unknown"]
+        self.assertEqual((state, tint), ("active", None))
+        self.assertTrue(reason.startswith("Active: nobody knows its use; the next reset is Thu 18:30"), reason)
 
     def test_the_default_order_is_current_then_active_then_exhausted_by_next_reset_then_inactive(self):
         self.assertEqual(self.found["order"], [

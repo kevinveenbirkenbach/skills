@@ -9,14 +9,13 @@
         clone it joins the patch in.
     seal FOLDER --order FILE: write the fingerprints into package.json and
         package.mac beside it, as the last step before the package goes out.
-    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --base COMMIT --skills COMMIT --orders DIR:
+    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --base COMMIT --skills COMMIT --orders DIR --rules FILE:
         make the number of one new order and write DIR/T.json, the order, and
         DIR/T.txt, the text of the file TASK with how to hand in below it;
         TASK lies elsewhere, holds the lines Requirement, Static, E2E and
-        Minutes, and neither of the two exists before. Both hold the
-        number, so only their paths are printed. --base is the commit the
-        work starts from, --skills the one of kevinveenbirkenbach/skills
-        whose procedure.md the agent follows.
+        Minutes, and neither of the two exists before. Both hold the number,
+        so only their paths are printed. --base is the commit of the start,
+        --skills the one of the skills that counts, --rules its cloud/CLAUDE.md.
 
 Output:
     One line per finding: `broken: <what>`, `acts: <path>` for a change that
@@ -50,6 +49,7 @@ import package_claims
 import package_duty
 from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
 from cloudtalk import UNSEEN
+from reuse import reuseblock
 
 PROFILE, SEAL, NOTES, PATCH = "package.json", "package.mac", "notes", "commits.patch"
 QUESTIONS, PRIVATE = "QUESTIONS.md", "PRIVATE.md"
@@ -91,9 +91,9 @@ CONTENT, SIGNED = (b"--- ", b"GIT binary patch\n"), re.compile(rb"\s*(?:-- \n[^\
 MOVED = re.compile(rb"^(?:rename|copy) from ", re.MULTILINE)
 LINKS = {b"120000", b"160000"}
 ACTS = re.compile(
-    r"(?:^|/)(?:\.github|\.gitea|\.forgejo|\.claude|\.agents|\.codex|\.vscode|\.devcontainer|\.githooks|\.husky)/"
-    r"|(?:^|/)(?:(?:AGENTS|CLAUDE|GEMINI|SKILL)(?:\.\w+)?\.md|\.mcp\.json|(?:GNU)?Makefile|conftest\.py|build\.rs|\.envrc"
-    r"|\.gitattributes|\.gitmodules|\.gitlab-ci\.yml|\.pre-commit-config\.yaml|(?:package|composer|npm-shrinkwrap|package-lock)\.json"
+    r"(?:^|/)(?:\.github|\.gitea|\.forgejo|\.claude|\.agents|\.codex|\.vscode|\.devcontainer|\.githooks|\.husky|\.cursor)/"
+    r"|(?:^|/)(?:(?:AGENTS|CLAUDE|GEMINI|SKILL)(?:\.\w+)?\.md|\.mcp\.json|\.cursorrules|\.npmrc|(?:GNU)?Makefile|[\w.-]+\.mk|\.?justfile|conftest\.py|build\.rs|\.envrc"
+    r"|\.gitattributes|\.gitmodules|\.gitlab-ci\.yml|action\.ya?ml|(?:tox|pytest)\.ini|noxfile\.py|\.pre-commit-config\.yaml|(?:package|composer|npm-shrinkwrap|package-lock)\.json"
     r"|pyproject\.toml|setup\.(?:py|cfg)|[\w.-]*requirements[\w.-]*\.(?:txt|in)|requirements/[^/]+\.(?:txt|in)|Pipfile|Gemfile|Cargo\.toml|go\.(?:mod|sum)"
     r"|flake\.nix|build\.gradle(?:\.kts)?|pom\.xml|pnpm-lock\.yaml|[\w.-]+\.(?:lock|lockb|lockfile))$",
     re.IGNORECASE,
@@ -462,7 +462,7 @@ def cmd_order(args: argparse.Namespace) -> int:
     if wrong:
         raise ValueError(f"no valid {', '.join(wrong)}")
     task, line = args.task.read_text(encoding="utf-8").rstrip(), json.dumps({**order, "number": secrets.token_hex(16)})
-    text = f"{task}\n{START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
+    text = f"{reuseblock.with_block(task, reuseblock.points_of(args.rules))}\n{START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
     if len(text.encode()) > BRIEF_BYTES:
         raise ValueError(f"the task with its start text holds {len(text.encode())} bytes, over {BRIEF_BYTES}")
     written = {args.orders / f"{args.topic}.json": f"{line}\n", args.orders / f"{args.topic}.txt": text}
@@ -486,8 +486,8 @@ def main(argv: list[str]) -> int:
     words.choices["check"].add_argument("--after", type=int, required=True)
     new = words.add_parser("order")
     new.add_argument("task", type=Path)
-    for name in (*FROM_ORDER, "orders"):
-        new.add_argument(f"--{name}", type=Path if name == "orders" else str, required=True)
+    for name in (*FROM_ORDER, "orders", "rules"):
+        new.add_argument(f"--{name}", type=str if name in FROM_ORDER else Path, required=True)
     new.set_defaults(run=cmd_order)
     args = parser.parse_args(argv)
     try:

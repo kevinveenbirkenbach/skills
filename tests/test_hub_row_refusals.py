@@ -16,6 +16,9 @@ TASK = "operator/push"
 CARD = f"operator:{TASK}"
 
 
+REFUSED = json.dumps({"output": f"refused: {signing.EXPIRED}", "code": None, "refused": True}).encode()
+
+
 class RowCase(OneConfirmationCase):
     def setUp(self):
         super().setUp()
@@ -120,9 +123,8 @@ class TestStoppedBeforeTheMessage(RowCase):
         """
         job, hub = self.queued(), self.httpd.hub
         hub.jobs.transition(job["id"], "queued", {"status": "running"})
-        body = json.dumps({"output": f"refused: {signing.EXPIRED}", "code": None, "refused": True}).encode()
         with mock.patch.object(type(hub), "ended", side_effect=InterruptedError), self.assertRaises(InterruptedError):
-            hub.report(job["id"], body)
+            hub.report(job["id"], REFUSED)
         self.assertEqual((hub.jobs.get(job["id"])["status"], self.told()), ("refused", []))
         return job
 
@@ -133,6 +135,25 @@ class TestStoppedBeforeTheMessage(RowCase):
             self.assertEqual(self.told(), [f"⛔ push did not start: {jobs.LAPSED}"])
         self.assertEqual(self.row()["refused"], jobs.LAPSED)
 
+    def test_a_hub_that_stopped_between_the_message_and_its_mark_sends_no_second_one(self):
+        job, hub = self.queued(), self.httpd.hub
+        hub.jobs.transition(job["id"], "queued", {"status": "running"})
+        with mock.patch.object(hub.jobs, "change", side_effect=InterruptedError), self.assertRaises(InterruptedError):
+            hub.report(job["id"], REFUSED)
+        said = [f"⛔ push did not start: {jobs.LAPSED}"]
+        self.assertEqual((self.told(), hub.jobs.get(job["id"])[jobs.OWNER_TOLD]), (said, False))
+        self.reopen()
+        self.assertEqual((self.told(), self.httpd.hub.jobs.get(job["id"])[jobs.OWNER_TOLD]), (said, True))
+
+    def test_an_owner_whose_row_was_approved_again_hears_only_of_that_approval(self):
+        older = self.stopped()
+        newer = self.queued()
+        self.reopen()
+        self.assertEqual((self.told(), self.httpd.hub.untold(), "refused" in self.row()), ([], [], False))
+        self.assertTrue(self.httpd.hub.jobs.get(older["id"])[jobs.OWNER_TOLD])
+        self.httpd.hub.refuse_lapsed(newer["proof"]["payload"]["expires"])
+        self.assertEqual(self.told(), [f"⛔ push did not start: {jobs.LAPSED}"])
+
     def test_a_job_whose_owner_cannot_be_told_keeps_no_hub_from_starting_and_is_told_at_a_later_start(self):
         job = self.stopped()
         with mock.patch.object(type(self.httpd.hub), "close_row", side_effect=KeyError("command")), redirect_stderr(io.StringIO()) as said:
@@ -141,6 +162,16 @@ class TestStoppedBeforeTheMessage(RowCase):
         self.assertEqual(self.told(), [])
         self.reopen()
         self.assertEqual(self.told(), [f"⛔ push did not start: {jobs.LAPSED}"])
+
+    def test_an_owner_the_operator_script_could_not_tell_is_told_at_the_next_start(self):
+        job, hub = self.queued(), self.httpd.hub
+        hub.jobs.transition(job["id"], "queued", {"status": "running"})
+        with mock.patch.object(hub.scripts, "run", return_value={"command": "operator.py refused", "code": 2, "stdout": "", "stderr": "no such option"}), redirect_stderr(io.StringIO()) as said:
+            hub.report(job["id"], REFUSED)
+        self.assertRegex(said.getvalue(), rf"refused job {job['id']}: its owner is not told: operator.py ended with code 2")
+        self.assertEqual((self.told(), hub.jobs.get(job["id"])[jobs.OWNER_TOLD]), ([], False))
+        self.reopen()
+        self.assertEqual((self.told(), self.httpd.hub.jobs.get(job["id"])[jobs.OWNER_TOLD]), ([f"⛔ push did not start: {jobs.LAPSED}"], True))
 
 
 class TestUnreadCard(RowCase):

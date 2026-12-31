@@ -101,8 +101,10 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Tag matching, the 40-line and 6 KB caps, the leak stop, hand-back
-        parsing with each field missing once.
+  - [x] Tag matching, the 40-line and 6 KB caps, the leak stop, hand-back
+        parsing with each field missing once (`tests/test_brief.py`
+        (`TestTags`, `TestCaps`, `TestLeaks`) and `tests/test_handback.py`
+        `test_each_missing_field_is_refused_by_name`).
 - Integration:
   - [x] A brief drives a stubbed lane that commits with a hand-back block,
         and `handback.py` reads it back.

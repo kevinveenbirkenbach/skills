@@ -74,7 +74,8 @@ flowchart TD
 - [x] While the step is one, `cloud_round.py` refuses a second agent and names
       the step; with five it refuses the sixth; with all it refuses the 26th, since
       [480](480-the-board-steers-all-work.md) allows 25 at once.
-- [ ] Only a signed act of the operator changes the step.
+- [x] Only an act the operator approved changes the step: a row in Waits on Operator.
+      Evidence: tests/test_cloud_round.py, test_an_agent_cannot_change_the_step.
 - [x] The page of 438 shows the current step.
 
 ### The proofs

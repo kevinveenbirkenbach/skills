@@ -412,6 +412,13 @@ class TestFilling(Shared):
         self.assertTrue(self.logged("scan")[0][1])
         self.assertEqual(len(self.logged("download")), 1)
 
+    def test_a_computer_without_trivy_is_said_and_holds_no_database(self):
+        env = {**os.environ, "HOME": str(self.base), "PATH": str(self.base / "nothing")}
+        done = subprocess.run([sys.executable, "-I", spec.origin], env=env, capture_output=True, text=True, check=False)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no trivy on PATH", done.stderr)
+        self.assertFalse(self.shared.exists())
+
     def test_a_database_that_ends_soon_is_replaced_before_it_ends_but_not_a_new_one_again(self):
         self.fill()
         ahead = trivydb.AHEAD_SECONDS

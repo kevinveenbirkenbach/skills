@@ -22,9 +22,9 @@ const signedOf = (awaitedOf, jobs) => jobs.map((job) => {
   state.queue_jobs = [job];
   return JSON.stringify(awaitedOf("operator/push"));
 });
-const {drawQueueWaits: draw, queueAwaited, awaitedOf} = vm.runInNewContext(`${source}\n({drawQueueWaits, queueAwaited, awaitedOf})`, {
+const {drawQueueWaits: draw, queueAwaited, queueFate, queueTip, queueDetails, awaitedOf} = vm.runInNewContext(`${source}\n({drawQueueWaits, queueAwaited, queueFate, queueTip, queueDetails, awaitedOf})`, {
   state,
-  QueueTab, MachinePanel, queueTab, machineView, h, fetchMachine, when, shownQueueJobs: () => page.jobs, MACHINE_POLL: 15000, Date: {now: () => clock.now},
+  QueueTab, MachinePanel, queueTab, machineView, h, fetchMachine, when, shownQueueJobs: () => page.jobs, nowSeconds: () => 0, queueTime: String, revealed: (text) => text, MACHINE_POLL: 15000, Date: {now: () => clock.now},
   document: {createTextNode: (text) => ({text})},
 });
 
@@ -34,6 +34,7 @@ async function main() {
   const out = {signed: signedOf(awaitedOf, [row, {...row, free: 70, run_s: 65}, {...row, awaits: {...row.awaits, jobs: {...row.awaits.jobs, green: 13}}}, {...row, awaits: undefined}]), awaited: given.awaited.map((job) => [QueueTab.reason(job), queueAwaited(job)]),
     reasons: given.reasons.map((reason) => QueueTab.waitsForCpu([{status: "waiting", reason}])), late: given.lates.map((late) => QueueTab.late(late && {late_waits: late})),
     words: given.words.map((job) => QueueTab.reason(job)),
+    fates: given.fates.map((job) => [queueFate(job), (queueDetails(job).find(([term]) => term === "Without its session") || [])[1] || null, queueTip(QueueTab.cards([job])[0], job, 1).split("\n").slice(-1)[0]]),
     needs: given.needs.map((job) => [QueueTab.details(job).find(([term]) => term === "Need")[1], QueueTab.tip(QueueTab.cards([job])[0], job, 0, 1, String).filter((line) => line.startsWith("Disk need"))]), draws: []};
   const step = async (ms) => {
     clock.now += ms;

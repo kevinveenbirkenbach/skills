@@ -6,7 +6,8 @@ Args:
     hook: `cloud-agent WORD --help` says what each takes.
 
 Exit codes:
-    0 done, 1 GitHub did not answer, 2 refused with its reason, 3 stopped.
+    0 done, 1 GitHub did not answer, 2 refused with its reason, 3 stopped,
+    4 somebody took the draft over: push nothing, hand over and end.
 """
 
 import sys

@@ -126,7 +126,7 @@ class TestKeptCopy(Home):
         with watch.KEPT_ACCEPTED.open("a", encoding="utf-8") as kept:
             kept.write('{"id": "r0", "rule": "R", "path": "o", "sha1": "s"}\n')
         security = load(SECURITY, f"test_council_root_security_{id(self)}")
-        self.assertEqual(security.accepted((watch.ACCEPTED, watch.KEPT_ACCEPTED)), {("R", name, "s", None) for name in "opq"})
+        self.assertEqual(security.accepted((watch.ACCEPTED, watch.KEPT_ACCEPTED), lambda _row: True), {("R", name, "s", None) for name in "opq"})
 
     def test_the_mirror_never_follows_a_link_in_the_host_root(self):
         watch = self.watch

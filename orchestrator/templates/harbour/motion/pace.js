@@ -39,8 +39,9 @@ const HarbourPace = (() => {
   /**
    * @param {Object} pacer create()'s pacer.
    * @param {number} now the moment, milliseconds.
-   * @returns {number} the detail level now: 2 the full picture, 1 carriers as plain dots without trails or labels, 0 no
-   * motion at all; it climbs back one step per RISE_MS without a drop.
+   * @returns {number} the detail level now: 2 the full picture, 1 carriers as plain dots without trails or labels and
+   * the 3D island at half the resolution without effects, 0 no motion at all; it climbs back one step per RISE_MS
+   * without a drop.
    */
   const detail = (pacer, now) => Math.min(TOP, pacer.floor + Math.max(0, Math.floor((now - pacer.since) / RISE_MS)));
 

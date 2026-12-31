@@ -93,7 +93,9 @@ flowchart TD
       and other unsent text stays (E2E).
 - [x] An explicit sign-out leaves nothing, also of text typed right after
       it (node).
-- [ ] An expired sign-in keeps the text: no code but the sign-out clears it.
+- [x] An expired sign-in keeps the text: no code but the sign-out clears it
+      (`tests/test_hub_drafts.py`
+      `test_an_expired_sign_in_leaves_for_the_sign_in_page_and_keeps_the_text`).
 - [x] Count, total size and age are bounded, and one oversized entry does
       not push out the others (node).
 - [x] The text of a card that left the deck goes an hour later; a card that

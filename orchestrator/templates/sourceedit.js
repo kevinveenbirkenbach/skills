@@ -36,7 +36,8 @@ const SourceEdit = (() => {
 
   /**
    * @param {Object} field a schema entry {name, type, custom, values}.
-   * @returns {string} the input a custom field takes: bool, date, number, select over its allowed values, else text.
+   * @returns {string} the input a custom field takes: bool, date, number, textarea for a long text, select over its
+   * allowed values, else text.
    */
   function customType(field) {
     if (field.type === "Boolean") {
@@ -47,6 +48,9 @@ const SourceEdit = (() => {
     }
     if (NUMBERS.includes(field.type)) {
       return "number";
+    }
+    if (field.type === "Formattable") {
+      return "textarea";
     }
     return Array.isArray(field.values) && field.values.length ? "select" : "text";
   }
@@ -72,15 +76,18 @@ const SourceEdit = (() => {
   /**
    * @param {Object} row a GitHub or work package row.
    * @param {Object|null} detail the details the runner read for it: {version, values}; null before they are in.
+   * @param {Object[]} fields fieldsOf() the row.
    * @returns {Object} {version, values, full}: the values the popup starts from, the detail's where it holds them, else
-   * what the sample shows; full false while the body or description and the version are unknown, so Save waits.
+   * what the sample shows, "" for a long text, of which the sample holds the start alone; full false while the body or
+   * description and the version are unknown, so Save waits.
    */
-  function valuesOf(row, detail) {
+  function valuesOf(row, detail, fields) {
     const known = detail && !detail.error && detail.values && typeof detail.values === "object";
     const own = sourceOf(row) === "github"
       ? {title: row.title || "", body: "", state: String(row.state || "OPEN").toLowerCase() === "open" ? "open" : "closed", labels: Array.isArray(row.labels) ? row.labels : [], assignees: [], milestone: null}
       : {subject: row.title || "", description: "", status: row.status_id, start: day(row.start), due: day(row.due), version: null, assignee: null, ...Object.fromEntries(Object.entries(row.op || {}).filter(([key]) => /^customField[1-9][0-9]*$/.test(key)).map(([key, list]) => [key, list[0]]))};
-    return {version: known ? String(detail.version || "") : "", values: known ? {...own, ...detail.values} : own, full: Boolean(known && detail.version)};
+    const unread = Object.fromEntries(fields.filter((field) => field.type === "textarea").map((field) => [field.key, ""]));
+    return {version: known ? String(detail.version || "") : "", values: {...own, ...unread, ...(known ? detail.values : {})}, full: Boolean(known && detail.version)};
   }
 
   /**
@@ -92,6 +99,45 @@ const SourceEdit = (() => {
   function choicesOf(options, chosen) {
     const held = chosen === null || chosen === undefined || chosen === "" || options.some(([id]) => String(id) === String(chosen));
     return held ? options : [...options, [chosen, `${chosen} (not in the last reading)`]];
+  }
+
+  /**
+   * @param {string[]} names the entries of a list field, such as labels.
+   * @returns {string} them parted by commas; one that holds a comma or a quote stands in quotes, as in a CSV line.
+   */
+  const listText = (names) => names.map((name) => (/[",]/.test(name) ? `"${name.replaceAll('"', '""')}"` : name)).join(", ");
+
+  /**
+   * @param {string} text a list field as a person typed it, in the form of listText().
+   * @returns {string[]} its entries, each once and none empty.
+   */
+  function listOf(text) {
+    const entries = [...text.matchAll(/\s*(?:"((?:[^"]|"")*)"\s*(?=,|$)|([^,]*))(?:,|$)/g)].map(([, quoted, plain]) => (quoted === undefined ? plain : quoted.replaceAll('""', '"')).trim());
+    return [...new Set(entries.filter(Boolean))];
+  }
+
+  /**
+   * @param {Object} field an entry of fieldsOf().
+   * @param {*} opened the value its input held when the popup opened, before the details were in.
+   * @param {*} typed the value it holds now.
+   * @param {*} source the value the details brought.
+   * @param {string} shown that value in words, "" for none.
+   * @returns {Object} {ahead, said} for a field a person typed into meanwhile: ahead the text to put before the typed
+   * one, so a body or a list that looked empty loses nothing of the source; said what the person has to know: that
+   * text, or the source's value when it differs from the one the popup showed; both "" when nothing differs.
+   */
+  function arrived(field, opened, typed, source, shown) {
+    if ([opened, typed].some((value) => same(value, source))) {
+      return {ahead: "", said: ""};
+    }
+    if (field.type === "textarea" && !opened) {
+      return {ahead: `${source}\n\n`, said: `${field.label}: the text of the source stands before yours now.`};
+    }
+    if (field.type === "list" && !opened.length) {
+      const missing = source.filter((name) => !typed.includes(name));
+      return {ahead: missing.length ? `${listText(missing)}, ` : "", said: missing.length ? `${field.label}: the source's entries stand before yours now.` : ""};
+    }
+    return {ahead: "", said: field.type === "textarea" ? `${field.label} has another text at the source by now; Save writes yours.` : `${field.label} at the source: ${shown === "" ? "none" : shown}; Save writes yours.`};
   }
 
   const same = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
@@ -272,7 +318,7 @@ const SourceEdit = (() => {
     return last ? {...last, busy: OPEN.includes(last.status), conflict: conflictOf(last.output)} : null;
   }
 
-  return {KIND, CREATE, ONE_WAY, sourceOf, targetOf, keyOf, rowKey, fieldsOf, valuesOf, choicesOf, diff, item, editItem, createItem, commentItem, statusFor, dropPlan, refOf, linkPlan, needsAllow, lineOf, conflictOf, lastJob};
+  return {KIND, CREATE, ONE_WAY, sourceOf, targetOf, keyOf, rowKey, fieldsOf, valuesOf, choicesOf, listText, listOf, arrived, diff, item, editItem, createItem, commentItem, statusFor, dropPlan, refOf, linkPlan, needsAllow, lineOf, conflictOf, lastJob};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = SourceEdit;

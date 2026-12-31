@@ -43,7 +43,9 @@ Operator, 23 December 2026:
    branch, new files too, as the patch holds commits only; and done, in work and the next
    steps in `HANDOVER.md`. Another agent can go on from it. No file is new for that.
 2. **The laptop keeps a copy** of the newest version of each topic, so that a lost session
-   or a lost store costs at most the work since the last sign.
+   costs at most the work since the last sign. The copy may be five minutes older than that
+   sign, so a store that is lost costs the work since the last sign and up to five minutes
+   more (issue 94).
 3. **The first text carries the rules by itself**: sign of life, saved state, never wait, and
    a last sign that says done. Nobody types them per order.
 4. **Silence has one measure**: the 90 minutes of the event "Agent silent" become the two
@@ -206,7 +208,7 @@ One adapter per store and per channel, each with the same three functions: list,
 ### Security
 
 - [ ] A package is data. No file out of it runs without the check and the pin the line uses today.
-- [x] The check names, before a line reads the package, every change that acts by itself or gives orders to agents: below `.github`, `.gitea`, `.forgejo`, `.claude`, `.agents`, `.codex`, `.vscode`, `.devcontainer`, `.githooks`, `.husky`; `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`; `Makefile`, `conftest.py`, `build.rs`, `.envrc`, `.gitattributes`, `.gitmodules`, package and lock files; links and submodules a patch creates or changes; files that are no text; characters that hide or turn text, in every file of the package. The paths come from what `git am` would apply, because the headers of a patch may lie.
+- [x] The check names, before a line reads the package, every change that acts by itself or gives orders to agents: below `.github`, `.gitea`, `.forgejo`, `.claude`, `.agents`, `.codex`, `.vscode`, `.devcontainer`, `.githooks`, `.husky`, `.cursor`; `AGENTS.md`, `CLAUDE.md`, `GEMINI.md`, `SKILL.md`, `.mcp.json`, `.cursorrules`; `Makefile`, `*.mk`, `justfile`, `conftest.py`, `noxfile.py`, `pytest.ini`, `tox.ini`, `build.rs`, `action.yml`, `.npmrc`, `.envrc`, `.gitattributes`, `.gitmodules`, package and lock files; links and submodules a patch creates or changes; files that are no text; characters that hide or turn text, in every file of the package. The paths come from what `git am` would apply, because the headers of a patch may lie.
 - [ ] A patch is applied only in a clone of its own whose hooks do not come from the work tree, never in a folder in which a session starts.
 - [ ] With `private: true` nothing of the package goes to a place others can read, neither a public store nor a branch or a pull request, before the owning line has released it.
 - [ ] The size is limited before the download, and again when unpacking: unpacked size, number of files, versions per topic. Paths that leave the folder and links are refused and named.

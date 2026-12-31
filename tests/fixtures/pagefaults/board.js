@@ -30,7 +30,7 @@ const given = {
     }
   },
 };
-const names = ["plan.js", "kanban-marks.js", "prune.js", "kanban.js", "waits.js", "nav.js", "taskquery.js", "cloudboard.js", "boardrules.js", "page-dom.js", "page-keep.js", "page-leafpager.js", "page-tasks.js", "page-kanban.js", "page-boardcard.js", "page-boardsteer.js", "page-boardgrid.js", "page-waits.js", "page-tasks-views.js"];
+const names = ["plan.js", "kanban-marks.js", "prune.js", "kanban.js", "waits.js", "nav.js", "taskquery.js", "cloudboard.js", "boardrules.js", "backlog.js", "page-dom.js", "page-keep.js", "page-leafpager.js", "page-tasks.js", "page-kanban.js", "page-boardcard.js", "page-backlog.js", "page-boardsteer.js", "page-boardgrid.js", "page-waits.js", "page-tasks-views.js"];
 const {drawTasks, taskView, boardSteer} = load(names, given, ["drawTasks", "taskView", "boardSteer"]);
 boardSteer.view = {limits: {laptop: 4}, working: {laptop: 3}, may_steer: true};
 const part = () => doc.createElement("div");

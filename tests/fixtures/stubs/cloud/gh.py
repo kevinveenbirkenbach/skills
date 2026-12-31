@@ -143,7 +143,7 @@ class Question:
 
 
 def topic_of(fields: list[tuple]) -> str:
-    texts = re.findall(r"'(?:cloud|fix)/(?:[^'/]+/)*([^'/]+)'", repr(fields))
+    texts = re.findall(r"'(?:cloud|fix|feature)/(?:[^'/]+/)*([^'/]+)'", repr(fields))
     return texts[0] if texts else ""
 
 

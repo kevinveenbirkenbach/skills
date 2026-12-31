@@ -72,5 +72,7 @@ flowchart TD
 - [x] Integration: n/a: the hub's own answers to a second signature do not
       change; `tests/test_hub_release_settled.py` runs the page's functions
       against them.
-- [ ] E2E: a browser test signs two cards after one of them was answered
-      elsewhere and sees one friendly line.
+- [x] E2E: a browser test signs two cards after one of them was answered
+      elsewhere and sees one friendly line
+      (`tests/e2e/test_match_release_finished_e2e.py`
+      `test_two_accepted_cards_one_answered_elsewhere_give_one_friendly_line_and_one_signature`).

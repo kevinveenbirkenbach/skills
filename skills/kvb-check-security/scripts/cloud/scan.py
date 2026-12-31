@@ -91,7 +91,7 @@ NO_LAPTOP = SimpleNamespace(load_config=lambda: None, ACCEPTED=Path(os.devnull),
 
 class Tool(NamedTuple):
     """Args:
-        rules: the security.Rules of this medusa.
+        rules: the scanfiles.Rules of this medusa.
         again: the command that scans once more.
         until: the time.monotonic() the scan has to end at.
         work: a scratch folder of this scan.
@@ -286,7 +286,7 @@ def searches(result: Result, tool: Tool, found: list[Version], deadline: int) ->
 
 def described(medusa: str, work: Path, deadline: int) -> tuple[Path, tuple]:
     """Returns:
-        The package folder of medusa and its security.Rules; raises Stuck for
+        The package folder of medusa and its scanfiles.Rules; raises Stuck for
         a medusa that names not all of them or not its scanners.
     """
     env = launch.surroundings(work)

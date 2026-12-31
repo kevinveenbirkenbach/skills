@@ -55,7 +55,7 @@ def effective(matrix: dict, routing: dict | None, name: str, agent: str | None, 
 
     Returns:
         Per setting (point as fractions, mode, lanes, tiers allowed, tier,
-        effort, pin, agent place) its effective value and the level it comes
+        effort, pin, agent place, job place) its effective value and the level it comes
         from: the most specific of package, agent and general; general also
         covers the shipped matrix under the hub's general setting.
     """
@@ -80,6 +80,7 @@ def effective(matrix: dict, routing: dict | None, name: str, agent: str | None, 
         "effort": (cell["effort"], "general"),
         "pin": first("pin", [("package", pack), ("agent", pins)], cell.get("pin") or None),
         "agent": (cell["agent"], "general"),
+        "job": (cell["job"], "general"),
     }
 
 

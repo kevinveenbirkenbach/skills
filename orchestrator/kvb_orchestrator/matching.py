@@ -36,14 +36,16 @@ from .jobs import (
     row_blocked_kind,
 )
 from .matchcards import isolated, listed_card
-from .payloads import awaited_in, drawn, listing_hash
+from .payloads import awaited_in, listing_hash
 from .prdiffs import wanted, with_diffs
 from .previewing import TREE, merge_hash, preview_line
 from .progresscards import Backdrop, done_card, handover_of, progress_card
 from .records import digest, iso_epoch, linked_status
 from .register import REGISTER, adder, operator_rows, read_register
+from .reviewruns import with_heads
 from .scores import metric_chips, score_labels
 from .scriptpicks import choices
+from .scriptpins import blocks, pages
 from .seen import hunks_of
 from .sharedrows import read_rows
 from .signed import segments, signing
@@ -64,7 +66,9 @@ EXPIRED_REASONS = {
 
 
 HEADLINE = 120
-SENTENCE = re.compile(r"(?:(?:[^\W\d_]{3}|\d\.\d+)\.|[!?])(?=\s+[^\sa-z]|\s*$)")
+SHORTENED = "nr|no|dr|mr|ms|st|vs|ca|cf|al|pp|fr|hr|fa|bd|jr|sr|sg"
+NUMBERED = r"prs?|mrs?|requests?|issues?|tickets?|merges?|steps?|schritte?|versions?|releases?|tasks?|aufgab\w*|jobs?|rows?|zeilen?|requirements?|anforderung(?:en)?|points?|punkte?|numbers?|nummern?|runs?|parts?|teile?|pages?|seiten?|phases?|rounds?|runden?"
+SENTENCE = re.compile(rf"(?:(?:[^\W\d_]{{3}}|\d\.\d+|(?<![\w.])(?!(?i:{SHORTENED})\.)[^\W\d_]{{2}}|(?:(?<!\w)#|\b(?i:{NUMBERED})\s+#?)\d+|\w\s+\d+(?=\.\s*$))\.|[!?])(?=\s+[^\sa-z]|\s*$)")
 MARKS = re.compile(r"\[([^\[\]\n]+)\]\(https?://[^\s()]+\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*")
 SCORED = ("scores", "overall")
 
@@ -232,7 +236,7 @@ class Matching:
             for snapshot in store.listed():
                 if snapshot["id"] not in listed:
                     store.remove(snapshot["id"])
-        return {"now": now, "cards": self.with_work(with_diffs([headline(card) for card in cards], self.kept / GITHUB), now)}
+        return {"now": now, "cards": self.with_work(with_heads(with_diffs([headline(card) for card in cards], self.kept / GITHUB), scan), now)}
 
     def match_served(self, watched: bool) -> dict:
         """Args:
@@ -242,16 +246,17 @@ class Matching:
                 (match_visible()).
 
         Returns:
-            {"cards", "bindings"}: every match_cards() card as
+            {"cards", "bindings", "places"}: every match_cards() card as
             listed_card() lists it, and the agent name, fingerprint and per
             rebind replaces, per contested ask contested, of each binding that waits for the
-            passkey, which lead the deck after a hub restart, nothing more; no
+            passkey, which lead the deck after a hub restart, nothing more; and
+            places() of the approved rows that wait for the runner; no
             clock, so an unchanged deck answers the same bytes and its ETag
             holds; built once per live_state generation and ttl (DECK key).
         """
         if watched:
             self.match_watch.polled = time.time()
-        return self.live_state.shared(DECK, lambda: {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]]})
+        return self.live_state.shared(DECK, lambda: {"cards": [listed_card(card) for card in self.match_watch.serve(self.match_cards()["cards"])], "bindings": [{name: row[name] for name in ("agent", "fingerprint", "replaces", "contested") if name in row} for row in self.callers_view()["pending"]], "places": self.places()})
 
     def match_diff(self, card_id: str) -> dict:
         """Returns:
@@ -298,11 +303,12 @@ class Matching:
         """Returns:
             {"closed"}: how many asks, decisions and reviews left pending
             and hub jobs moved, so an approved card's stamp walks (383),
+            and how often the places of the runner filled up or freed,
             since the hub started, read from the ledgers' counters without
             building a card or the state; a page that sees it move fetches
             Match and the state at once instead of at its next interval.
         """
-        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves + self.jobs.moves}
+        return {"closed": self.asks.moves + self.decisions.moves + self.reviews.moves + self.jobs.moves + self.runner_seen.moves}
 
     def handed_card(self, card: dict, job: dict | None, backdrop: Backdrop) -> dict:
         """Returns:
@@ -412,7 +418,7 @@ class Matching:
         if preview is not None:
             return preview.get("diff", []), merge_hash(row, preview), preview
         files = self.card_files(row)
-        return drawn(files), listing_hash(row, files), None
+        return pages(row["command"], files) if self.files_of(row) is not None else [], listing_hash(row, files), None
 
     def waits(self, item: dict) -> bool:
         """Returns:
@@ -490,10 +496,28 @@ class Matching:
             "stale_reason": moved if stale else "", "files": snapshot["files"], "folds": (diff_folds if snapshot.get("previewed") else payload_folds)(snapshot["files"]), "hunks": hunks_of(snapshot["files"]), "command": row["command"], "directory": row["directory"],
             "reason": row["why"], "sha256": digest(row["command"]), "merge": merge, "script": row["script"], "params": row["params"], "choices": choices(row),
             "root": runs_sudo(row["command"]), "refused": row["refused"], "need_gb": row["need_gb"],
+            "pin_blocks": blocks(snapshot["files"]),
         }
 
     def live_payload(self, row: dict) -> str:
         return "" if self.awaits_files(row) else self.card_payload(row)[1]
+
+    def bound_of(self, row: dict, raw: dict) -> list[dict]:
+        """Args:
+            row: the open operator row raw answers.
+            raw: a checked inbox entry of kind operator.
+
+        Returns:
+            payload_bound() of the hash raw carries, [] without one.
+
+        Raises:
+            ToolError for an approval of a row whose pinned script blocks()
+            names (377).
+        """
+        why = blocks(self.card_payload(row)[0]) if raw["verb"] == "approve" else ""
+        if why:
+            raise ToolError(why)
+        return self.payload_bound(row, raw["payload"]) if "payload" in raw else []
 
     def payload_bound(self, row: dict, shown: object) -> list[dict]:
         """Args:

@@ -50,6 +50,10 @@ class SourceFailed(Exception):
     pass
 
 
+class Partial(SourceFailed):
+    pass
+
+
 class Budget:
     """Args:
         get: fetch() or a stand-in.
@@ -152,6 +156,8 @@ def items_of(answer: object) -> list[dict]:
     items = answer.get("items") if isinstance(answer, dict) else None
     if not isinstance(items, list):
         raise TypeError("search answer without items")
+    if answer.get("incomplete_results"):
+        raise Partial("GitHub's search ran out of time and gave a part of its results only; the next run asks again")
     return [item for item in items if isinstance(item, dict)]
 
 
@@ -376,8 +382,9 @@ def gather(figures: dict, known: list[tuple[str, bool]], now: float, get: Get, s
 
     Returns:
         How many logins and review lookups wait for a later run because this
-        run spent its Budget; a login searched in this round is not searched
-        again, so figures never expire before the run that completes them.
+        run spent its Budget or GitHub answered a search in part; a login
+        searched in this round is not searched again, so figures never
+        expire before the run that completes them.
     """
     budget = Budget(get, SEARCH_BUDGET, CORE_BUDGET)
     pending = 0
@@ -390,6 +397,10 @@ def gather(figures: dict, known: list[tuple[str, bool]], now: float, get: Get, s
             continue
         try:
             figures["logins"][login] = searched_figures(login, now, budget)
+        except Partial as error:
+            print(f"belts: {login}: {error}; the next run searches this login again; for one now start kvb-orchestrator-belts.service", file=sys.stderr)
+            pending += 1
+            continue
         except Spent:
             pending += 1
             continue

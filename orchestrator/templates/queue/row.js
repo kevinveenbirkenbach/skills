@@ -112,6 +112,18 @@
   }
 
   /**
+   * @returns {HTMLElement|null} how old the shown list is while the queue gives the hub no newer one, null for a list of now.
+   */
+  function queueKept() {
+    if (!state.queue_kept) {
+      return null;
+    }
+    const minutes = Math.max(1, Math.round((nowSeconds() - state.queue_kept) / 60));
+    return h("p", {class: "muted queue-kept", role: "status"}, icon("bi-clock-history"),
+      `This list is of ${clock.format(state.queue_kept * 1000)}, ${minutes} min ago: the queue gives no newer one. The hub asks again every few seconds.`);
+  }
+
+  /**
    * @param {boolean} [home] whether the strip is the Home widget's (299, decision 2): then only the cards and the pause
    * mark of 322, without the head strip and the batch bar. Without a card it shows
    * queueNoneText().
@@ -124,7 +136,7 @@
     const cards = QueueTab.cards(jobs);
     const drawn = queueMoving(cards, jobs, home ? "home" : "page");
     if (!drawn.length) {
-      return h("div", {class: "stack", "data-area": QueueTab.AREAS.strip}, home ? queuePauseBadge() : null, h("p", {class: "muted queue-none", "data-area": QueueTab.AREAS.cards}, queueNoneText()));
+      return h("div", {class: "stack", "data-area": QueueTab.AREAS.strip}, home ? queuePauseBadge() : null, home ? queueKept() : null, h("p", {class: "muted queue-none", "data-area": QueueTab.AREAS.cards}, queueNoneText()));
     }
     const list = h("ul", {class: "queue-cards", "aria-label": "Running and waiting jobs in grant order", on: {
       scroll: (event) => {
@@ -155,5 +167,5 @@
     const way =(step, glyph, label) => h("button", {type: "button", class: `btn small ghost icon-only queue-step ${step < 0 ? "is-before" : "is-beyond"}`, ...named(label), on: {click: () => queueScroll(list, step)}}, icon(glyph));
     window.requestAnimationFrame(() => queueRestore(list));
     const lane = h("div", {class: "queue-row queue-lane", "data-area": QueueTab.AREAS.cards}, way(-1, "bi-chevron-left", "Earlier cards ‹"), list, way(1, "bi-chevron-right", "Later cards ›"));
-    return h("div", {class: "queue-now-row stack", "data-area": QueueTab.AREAS.strip}, ...(home ? [queuePauseBadge()] : [queueHeadStrip(QueueTab.next(cards), jobs), queueBatchBar(jobs)]), lane);
+    return h("div", {class: "queue-now-row stack", "data-area": QueueTab.AREAS.strip}, home ? queueKept() : null, ...(home ? [queuePauseBadge()] : [queueHeadStrip(QueueTab.next(cards), jobs), queueBatchBar(jobs)]), lane);
   }

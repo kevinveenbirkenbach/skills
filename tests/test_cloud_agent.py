@@ -19,6 +19,7 @@ OPERATOR, CLOUD = 15359189, 42
 CURL = "#!/usr/bin/env bash\nset -e\n[[ -z \"${UPLOADS:-}\" ]] && { echo 'curl: (22) 403' >&2; exit 22; }\nwhile [[ $# -gt 2 ]]; do shift; done\ncp \"$1\" \"${UPLOADS}/$(basename \"$2\")\"\n"
 GIT = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@example.org"}
 FIRST, SECOND, THIRD = "m-000000000001", "m-000000000002", "m-000000000003"
+SAID = "# Hand-over\n\nSet-up minutes: 12\nInstalled by hand: jq\n"
 STRANGER, EDITED = {"user": {"login": "x", "id": 77}}, {"updated_at": "2099-01-01T00:00:09Z"}
 DUTY = ("kvb-code-review", "kvb-check-security", "kvb-code-clean", "kvb-check-legal", "kvb-create-requirement")
 
@@ -55,7 +56,7 @@ class CloudAgentCase(unittest.TestCase):
         return {**GIT, "PATH": f"{self.base / 'bin'}:{os.environ['PATH']}", "HOME": str(self.home), "FORGE": str(self.forge_file), "UPLOADS": str(self.uploads), "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_x1"}
 
     def git(self, folder: Path, *args: str) -> str:
-        return subprocess.run(["git", *args], cwd=folder, env={**os.environ, **GIT}, check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["git", *args], cwd=folder, env={**os.environ, **self.env()}, check=True, capture_output=True, text=True).stdout.strip()
 
     def tool(self, *args: str, given: str = "", folder: Path | None = None) -> subprocess.CompletedProcess:
         return subprocess.run([str(TOOL), *args], cwd=folder or self.work, env=self.env(), input=given, capture_output=True, text=True, check=False, timeout=60)
@@ -100,6 +101,13 @@ class CloudAgentCase(unittest.TestCase):
     def reply(self, question: str, text: str, ident: str) -> int:
         head = json.dumps({"v": 1, "id": ident, "kind": "answer", "from": "Operator", "answers": question})
         return self.comment(f"<!-- cloud-agent:message\n{head}\n-->\n{text}")
+
+    def package(self) -> Path:
+        folder = self.base / "package"
+        (folder / "notes").mkdir(parents=True)
+        for name, text in {"HANDOVER.md": SAID, "PRIVATE.md": "x", "changes.patch": "x", "notes/one.md": "x"}.items():
+            (folder / name).write_text(text, encoding="utf-8")
+        return folder
 
     def status(self) -> dict:
         bodies = [row["body"] for row in self.forge()["comments"] if row["body"].startswith("<!-- cloud-agent:status\n")]
@@ -413,13 +421,6 @@ class EndTest(CloudAgentCase):
         super().setUp()
         self.opens()
 
-    def package(self) -> Path:
-        folder = self.base / "package"
-        (folder / "notes").mkdir(parents=True)
-        for name in ("HANDOVER.md", "PRIVATE.md", "changes.patch", "notes/one.md"):
-            (folder / name).write_text(name, encoding="utf-8")
-        return folder
-
     def test_a_handover_holds_exactly_the_agreed_files(self) -> None:
         folder = self.package()
         (folder / "extra.txt").write_text("not asked for", encoding="utf-8")
@@ -450,6 +451,13 @@ class EndTest(CloudAgentCase):
         (folder / "notes" / "one.md").symlink_to("/etc/passwd")
         self.assertIn("only plain files", self.said(2, "handover", str(folder)))
         self.assertEqual((list(self.uploads.iterdir()), self.status()["handover"]), ([], None))
+
+    def test_a_handover_says_what_the_setup_cost(self) -> None:
+        folder = self.package()
+        for text, lacks in ((SAID.replace("12", "some"), "Set-up minutes: <number>"), (SAID.replace(" jq", ""), "Installed by hand: <what, or nothing>")):
+            (folder / "HANDOVER.md").write_text(text, encoding="utf-8")
+            self.assertIn(f"HANDOVER.md lacks the line {lacks}", self.said(2, "handover", str(folder)))
+        self.assertEqual(list(self.uploads.iterdir()), [])
 
     def test_a_lost_upload_is_no_handover(self) -> None:
         self.uploads = Path()

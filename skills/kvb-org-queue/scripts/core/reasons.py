@@ -5,11 +5,15 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from kvbq_common import (
+    ALONE,
     CLAIM_SECONDS,
+    DOCKER,
     DRAIN_AFTER_SECONDS,
     DRAINED,
     OVERRIDE,
     REVIEW_KIND,
+    SANDBOX,
+    STAYS,
     Disk,
     Outside,
     Slot,
@@ -22,6 +26,17 @@ from kvbq_common import (
 from kvbq_disk import disk_reason, disk_room, diskless, floor_reason
 from kvbq_heat import Heat
 from kvbq_signatures import claims
+
+FATES = {DOCKER: "ends with its session, as it uses Docker", SANDBOX: "ends with its session, as its sandbox ends with it"}
+GOES_ON = "goes on without its session, which is gone"
+
+
+def fate(entry: dict) -> str | None:
+    """Returns:
+        What `queue.py list` says of a job that ends with its session or
+        that lost it, None for every other one.
+    """
+    return GOES_ON if ALONE in entry else FATES.get(entry.get(STAYS))
 
 
 @dataclass(frozen=True)

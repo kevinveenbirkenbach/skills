@@ -137,6 +137,16 @@ class TestReading(NotesCase):
         self.assertIn("cannot be read, ChildProcessError", view["problem"])
         self.assertEqual((view["copies"]["hours"], view["notes"]), (24, []))
 
+    def test_the_versions_and_changes_of_a_note_name_the_damage_and_the_next_step(self):
+        self.write("one\n")
+        commit = self.versions()[0]["commit"]
+        shutil.rmtree(self.folder / "memory-history.git" / "objects")
+        for path in (f"/api/notes/versions?note={quote(NOTE)}", f"/api/notes/changes?note={quote(NOTE)}&commit={commit}"):
+            with self.subTest(path=path):
+                status, _, body = self.call("GET", path, None, self.guard(self.host))
+                self.assertEqual(status, 503)
+                self.assertRegex(body.decode(), r"(?s)cannot be read, ChildProcessError: git \S+: \S.*look at memory-history\.git")
+
 
 class TestChanging(NotesCase):
     def test_a_signed_version_comes_back_through_the_runner_and_the_wrong_text_stays_in_the_history(self):
@@ -295,9 +305,10 @@ class TestPage(unittest.TestCase):
     OTHER = ".claude/projects/-home-ada-app/memory/packing.md"
     ROUND: ClassVar[dict] = {"at": 9, "held": [], "unread": []}
 
-    def page(self, targets: list[dict], **view: object) -> dict:
+    def page(self, targets: list[dict], refused: str = "", **view: object) -> dict:
         """Args:
             targets: the targets of the copies in the answer of /api/notes.
+            refused: why the hub gives no changes of the open note.
             view: what differs in its round.
 
         Returns:
@@ -305,11 +316,14 @@ class TestPage(unittest.TestCase):
         """
         copies = {"hours": 24, "daily": 7, "weekly": 4, "monthly": 12, "paused": False, "targets": targets}
         named = quote(NOTE, safe="")
+        changes = f"/api/notes/changes?note={named}&commit={self.NEW}"
         answers = {
             "/api/notes": {"problem": "", "round": {**self.ROUND, **view}, "copies": copies, "notes": [{"note": self.OTHER, "gone": True}, {"note": NOTE, "gone": False}]},
             f"/api/notes/versions?note={named}": {"note": NOTE, "more": 0, "versions": [{"commit": commit, "at": at, "agent": agent, "gone": gone} for commit, at, agent, gone in ((self.NEW, 3, "Ada", False), (self.GONE, 2, "Bo", True), (self.OLD, 1, "as found", False))]},
-            f"/api/notes/changes?note={named}&commit={self.NEW}": {"note": NOTE, "commit": self.NEW, "withheld": "", "lines": ["@@ -1 +1 @@", "-right", "+wrong", " same"]},
+            changes: {"note": NOTE, "commit": self.NEW, "withheld": "", "lines": ["@@ -1 +1 @@", "-right", "+wrong", " same"]},
         }
+        if refused:
+            answers[changes] = refused
         probe = DOM_STUB + (REPO_ROOT / "tests" / "fixtures" / "notes" / "page.js").read_text(encoding="utf-8")
         done = subprocess.run(["node", "-e", probe, str(REPO_ROOT / "orchestrator" / "templates"), json.dumps({"answers": answers, "note": NOTE, "filter": "TRIP"})], capture_output=True, text=True, timeout=60, check=False)
         self.assertEqual(done.returncode, 0, done.stderr[-1500:])
@@ -328,6 +342,10 @@ class TestPage(unittest.TestCase):
         self.assertEqual([body["items"][0]["argv"] for _, body in seen["sent"]], argvs)
         self.assertEqual([notes.notes_argv(argv) for argv in argvs], argvs)
         self.assertEqual(seen["signed"][0]["label"], "Bring back trip.md of t1")
+
+    def test_the_page_shows_a_refusal_to_its_last_word(self):
+        reason = f"the kept notes cannot be read, {'x' * 300}; put the named one right and open this page again"
+        self.assertEqual((self.page([], reason)["problem"], self.page([])["problem"]), ([reason], []))
 
     def test_a_note_with_a_line_break_in_its_name_leaves_the_page_standing(self):
         with unittest.mock.patch.object(TestPage, "OTHER", ".claude/projects/-home-ada-app/memory/two\nlines.md"):

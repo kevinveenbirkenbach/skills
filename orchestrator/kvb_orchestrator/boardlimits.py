@@ -8,10 +8,12 @@ import threading
 import time
 from pathlib import Path
 
+from .backlog import backlog_in
 from .boardcolumns import LAPTOP, NAMED, REMOTE, task_column
 from .council import HUMAN
 from .errors import Conflict, Missing, ToolError, Unavailable
 from .fields import decode, expect
+from .github import GITHUB
 from .jobs import TASK_JOB
 from .records import read_json, write_atomic
 from .register import REGISTER, read_register, status_of
@@ -165,7 +167,11 @@ class BoardSteering:
         return {"limits": limits, "working": working, "may_steer": may_steer, "history": history}
 
     def operator_board(self) -> dict:
-        return self.board_view(bool(self.keys()))
+        """Returns:
+            board_view() for the page of the operator, and backlog, what
+            could become a task (backlog_in()).
+        """
+        return {**self.board_view(bool(self.keys())), "backlog": backlog_in(self.kept / GITHUB)}
 
     def board_hold(self, column: str) -> str | None:
         """Returns:

@@ -105,7 +105,7 @@ LOOK = """(async () => {@HELPERS@@DESIGN@@SHOWN@@KIT@
   const tree = board.querySelector(".cloud-tree");
   tree.scrollTop = 0;
   return {
-    told: read().told, overlap: parts.flatMap((one, index) => parts.slice(index + 1).filter((two) => cross(one, two)).map((two) => [text(one), text(two)])), over: parts.filter((node) => rect(node).right > rect(board).right + 1).map(text),
+    told: read().told, links: all("a", box).map((node) => node.href), overlap: parts.flatMap((one, index) => parts.slice(index + 1).filter((two) => cross(one, two)).map((two) => [text(one), text(two)])), over: parts.filter((node) => rect(node).right > rect(board).right + 1).map(text),
     wide: document.documentElement.scrollWidth > innerWidth + 1 || tree.scrollWidth > tree.clientWidth + 1, dim: parts.filter((node) => contrast(node) < 4.5).map((node) => [text(node), contrast(node)]),
     nameless: all("button, a, select, textarea", box).filter((node) => !name(node)).length, findings: designFindings().map(({rule, key}) => `${rule}: ${key}`).filter((one) => one.includes("cloud-") || one.includes("overflow")), last: seen(all(".cloud-topic", board).at(-1)),
   };
@@ -224,6 +224,7 @@ class TestCloudOrders(OrderCase):
             for (width, _), found in zip(SIZES, self.driven(steps), strict=True):
                 with self.subTest(theme=theme, width=width):
                     self.assertEqual(len(found["told"]), 3)
+                    self.assertEqual(found["links"], ["https://claude.ai/code"])
                     self.assertEqual({key: found[key] for key in ("overlap", "over", "wide", "dim", "nameless", "findings", "last")}, {"overlap": [], "over": [], "wide": False, "dim": [], "nameless": 0, "findings": [], "last": True})
 
 

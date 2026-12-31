@@ -12,7 +12,7 @@ from unittest import mock
 from hub_support import REPO_ROOT
 from kvb_orchestrator import harbour
 
-SPEC = importlib.util.spec_from_file_location("harbour_atlas", REPO_ROOT / "scripts" / "harbour_atlas.py")
+SPEC = importlib.util.spec_from_file_location("harbour_atlas", REPO_ROOT / "scripts" / "harbour" / "atlas.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(TOOL)
 LEVELS = [{"id": "Z0", "ppu": 20}, {"id": "Z1", "ppu": 70}, {"id": "Z2", "ppu": 200}]

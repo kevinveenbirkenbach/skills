@@ -9,6 +9,8 @@ import signal
 import sys
 import termios
 import time
+from collections.abc import Callable
+from dataclasses import dataclass
 from typing import NoReturn
 
 from kvbq_common import (
@@ -25,7 +27,12 @@ from kvbq_common import (
     watch,
 )
 from kvbq_store import log_path
+from kvbq_terminals import terminal
 from kvbq_waitmark import WaitMark
+
+Sources = dict[int, int | None]
+Left = Callable[[], bool]
+Ends = tuple[int, int]
 
 
 class JobLog:
@@ -136,21 +143,36 @@ def forward(fd: int, data: bytes) -> bool:
     return True
 
 
-def shut(chosen: selectors.BaseSelector, sources: dict[int, int | None], source: int) -> None:
-    chosen.unregister(source)
-    del sources[source]
+@dataclass(frozen=True)
+class Channels:
+    """Args:
+        chosen: the selector the open channels are registered with.
+        sources: the open channels, each mapped to its destination.
+        log: the job's log, or None.
+        left: whether the session of a job that goes on without it is gone
+            (Bond.left()), None for a job that stays with its session.
+    """
+
+    chosen: selectors.BaseSelector
+    sources: Sources
+    log: JobLog | None
+    left: Left | None
+
+
+def shut(channels: Channels, source: int) -> None:
+    channels.chosen.unregister(source)
+    del channels.sources[source]
     os.close(source)
 
 
-def take(chosen: selectors.BaseSelector, sources: dict[int, int | None], source: int, size: int, log: JobLog | None) -> int:
+def take(channels: Channels, source: int, size: int) -> int:
     """Move one read of at most size bytes of source to its destination and the log.
 
     Args:
-        chosen: the selector source is registered with.
-        sources: the open channels, each mapped to its destination.
-        source: a channel of sources holding data or at its end.
+        channels: a channel whose session left stays open without a
+            destination.
+        source: a channel holding data or at its end.
         size: the most bytes to read.
-        log: the job's log, or None.
 
     Returns:
         The bytes moved; 0 once source ended (EOF, or EIO after the last
@@ -163,14 +185,16 @@ def take(chosen: selectors.BaseSelector, sources: dict[int, int | None], source:
     except OSError:
         data = b""
     if not data:
-        shut(chosen, sources, source)
+        shut(channels, source)
         return 0
-    sink = sources[source]
+    sink = channels.sources[source]
     refused = sink is not None and not forward(sink, data)
-    if log is not None:
-        log.write(data)
-    if refused:
-        shut(chosen, sources, source)
+    if channels.log is not None:
+        channels.log.write(data)
+    if refused and channels.left is not None and channels.left():
+        channels.sources[source] = None
+    elif refused:
+        shut(channels, source)
         return 0
     return len(data)
 
@@ -182,22 +206,20 @@ def queued(fd: int) -> int:
         return 0
 
 
-def drain(chosen: selectors.BaseSelector, sources: dict[int, int | None], log: JobLog | None) -> None:
+def drain(channels: Channels) -> None:
     """Args:
-        chosen: the selector the channels are registered with.
-        sources: the open channels; every byte each holds now (queued())
-            moves by take(), no byte a process writes meanwhile beyond
-            them, so a writer that never stops cannot keep it going.
-        log: the job's log, or None.
+        channels: every byte each holds now (queued()) moves by take(), no
+            byte a process writes meanwhile beyond them, so a writer that
+            never stops cannot keep it going.
     """
-    for source in list(sources):
-        left = queued(source)
-        while left > 0 and source in sources:
-            moved = take(chosen, sources, source, min(left, LOG_CHUNK), log)
-            left = left - moved if moved else 0
+    for source in list(channels.sources):
+        held = queued(source)
+        while held > 0 and source in channels.sources:
+            moved = take(channels, source, min(held, LOG_CHUNK))
+            held = held - moved if moved else 0
 
 
-def pump(sources: dict[int, int | None], log: JobLog | None, control: int | None, ack: int | None) -> None:
+def pump(sources: Sources, log: JobLog | None, control: int | None, ack: int | None, left: Left | None = None) -> None:
     """Copy the command's output where it went before and into its log.
 
     Args:
@@ -212,8 +234,10 @@ def pump(sources: dict[int, int | None], log: JobLog | None, control: int | None
             (drain()) and answers one byte on ack; its end (hold left or was
             killed) changes nothing else. None for no control.
         ack: the answer's descriptor, None without control.
+        left: of the Channels.
     """
     with selectors.DefaultSelector() as chosen:
+        channels = Channels(chosen, sources, log, left)
         for source in sources:
             chosen.register(source, selectors.EVENT_READ)
         if control is not None:
@@ -229,11 +253,11 @@ def pump(sources: dict[int, int | None], log: JobLog | None, control: int | None
                         chosen.unregister(control)
                         control = None
                         continue
-                    drain(chosen, sources, log)
+                    drain(channels)
                     with contextlib.suppress(OSError):
                         os.write(ack, b"\n")
                 elif key.fd in sources:
-                    take(chosen, sources, key.fd, LOG_CHUNK, log)
+                    take(channels, key.fd, LOG_CHUNK)
     if log is not None:
         log.close()
 
@@ -246,43 +270,6 @@ def forwarded() -> tuple[int, ...]:
     return tuple(signum for signum in FORWARDED if signum != signal.SIGHUP or signal.getsignal(signum) is not signal.SIG_IGN)
 
 
-def pty_pair() -> tuple[int, int]:
-    """Returns:
-        (master, slave) of a new pty, the slave opened with O_NOCTTY, both
-        closed on exec.
-    """
-    if not hasattr(os, "posix_openpt"):
-        return os.openpty()
-    master = os.posix_openpt(os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
-    try:
-        os.grantpt(master)
-        os.unlockpt(master)
-        return master, os.open(os.ptsname(master), os.O_RDWR | os.O_NOCTTY | os.O_CLOEXEC)
-    except OSError:
-        os.close(master)
-        raise
-
-
-def terminal(sink: int) -> tuple[int, int]:
-    """Returns:
-        (master, slave) of a new pty (pty_pair()) for a stream whose
-        destination sink is a terminal, sized like it and translating no
-        newline on output, so its bytes reach sink and the log as the
-        command wrote them; a pipe when no pty can be opened.
-    """
-    try:
-        master, slave = pty_pair()
-    except OSError:
-        return os.pipe()
-    with contextlib.suppress(OSError, termios.error):
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, fcntl.ioctl(sink, termios.TIOCGWINSZ, bytes(8)))
-    with contextlib.suppress(OSError, termios.error):
-        mode = termios.tcgetattr(slave)
-        mode[1] &= ~termios.ONLCR
-        termios.tcsetattr(slave, termios.TCSANOW, mode)
-    return master, slave
-
-
 def same_sink(first: int | None, second: int | None) -> bool:
     if first is None or second is None:
         return False
@@ -292,7 +279,7 @@ def same_sink(first: int | None, second: int | None) -> bool:
         return False
 
 
-def channels(sinks: tuple[int | None, int | None]) -> tuple[dict[int, int | None], list[int]]:
+def channels(sinks: tuple[int | None, int | None]) -> tuple[Sources, list[int]]:
     """Args:
         sinks: where the command's stdout and stderr went before hold
             logged them, None for nowhere.
@@ -307,7 +294,7 @@ def channels(sinks: tuple[int | None, int | None]) -> tuple[dict[int, int | None
         pty as its controlling terminal (detach()). OSError leaves nothing
         open.
     """
-    sources: dict[int, int | None] = {}
+    sources: Sources = {}
     given: list[int] = []
     try:
         for index, sink in enumerate(sinks):
@@ -343,7 +330,7 @@ def isolate(kept: set[int]) -> None:
     os.closerange(low, os.sysconf("SC_OPEN_MAX"))
 
 
-def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[int]) -> tuple[int, int, int]:
+def detach(sources: Sources, log: JobLog | None, terminals: list[int], left: Left | None = None) -> tuple[int, int, int]:
     """Fork the copier: a session of its own running pump() over sources
     and log with only their descriptors and its control pair, so it outlives
     hold, a signal to hold's process group or terminal never reaches it, and
@@ -360,6 +347,7 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             once the copier holds it, or after PUMP_SECONDS when the
             copier is slower, so the command starts after it unless the
             copier takes longer than that.
+        left: of the Channels.
 
     Returns:
         (its pid, the write end of its control, the read end of its ack),
@@ -374,20 +362,21 @@ def detach(sources: dict[int, int | None], log: JobLog | None, terminals: list[i
             os.close(fd)
         raise
     if pid == 0:
-        run_copier(sources, log, terminals, (control_read, ack_write))
+        run_copier(sources, log, terminals, (control_read, ack_write), left)
     os.close(control_read)
     os.close(ack_write)
     await_ready(ack)
     return pid, control, ack
 
 
-def run_copier(sources: dict[int, int | None], log: JobLog | None, terminals: list[int], ends: tuple[int, int]) -> NoReturn:
+def run_copier(sources: Sources, log: JobLog | None, terminals: list[int], ends: Ends, left: Left | None) -> NoReturn:
     """Args:
         sources: channels() of the job.
         log: the job's log, or None.
         terminals: the pty slaves the command gets; the first becomes the
             copier's controlling terminal.
         ends: (the read end of its control, the write end of its ack).
+        left: of the Channels.
 
     Returns:
         Never: the forked copier runs pump() in a session of its own, then
@@ -406,7 +395,7 @@ def run_copier(sources: dict[int, int | None], log: JobLog | None, terminals: li
         os.write(ack_write, READY)
         sinks = {sink for sink in sources.values() if sink is not None}
         isolate({*sources, *sinks, control_read, ack_write, *(() if log is None or log.fd is None else (log.fd,))})
-        pump(dict(sources), log, control_read, ack_write)
+        pump(dict(sources), log, control_read, ack_write, left)
     finally:
         os._exit(0)
 
@@ -431,8 +420,11 @@ def readable(fd: int, seconds: float) -> bool:
     return bool(poller.poll(max(0.0, seconds) * 1000))
 
 
-def outlet(sinks: tuple[int | None, int | None], log: JobLog | None) -> tuple[list[int], tuple[int, int, int]]:
-    """Returns:
+def outlet(sinks: tuple[int | None, int | None], log: JobLog | None, left: Callable[[], bool] | None = None) -> tuple[list[int], tuple[int, int, int]]:
+    """Args:
+        left: of the Channels.
+
+    Returns:
         (the write end stdout and stderr each get, which hold closes once
         the command holds them; detach() of their channels()); hold keeps
         no read end, so only the copier reads them. OSError leaves nothing
@@ -440,7 +432,7 @@ def outlet(sinks: tuple[int | None, int | None], log: JobLog | None) -> tuple[li
     """
     sources, given = channels(sinks)
     try:
-        copier = detach(sources, log, [fd for fd in dict.fromkeys(given) if os.isatty(fd)])
+        copier = detach(sources, log, [fd for fd in dict.fromkeys(given) if os.isatty(fd)], left)
     except OSError:
         for fd in set(given):
             os.close(fd)

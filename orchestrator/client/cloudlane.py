@@ -16,11 +16,13 @@ from pathlib import Path
 from typing import NamedTuple
 
 import cloudorders
+import cloudreply
 import cloudswitch
 import drain
 import signing
 import verifier
 
+LAUNCH = {cloudorders.KIND: cloudorders.send_order, cloudorders.MESSAGE_KIND: cloudorders.send_message, cloudorders.REPLY_KIND: cloudreply.send_reply}
 ENDINGS = 20
 ENDING_PAUSE = 3.0
 
@@ -45,7 +47,8 @@ class Rows(NamedTuple):
     """Args:
         orders: the threads of signed orders.
         messages: the one thread of messages, so two of them never pass the
-            limit of one sender together.
+            limit of one sender together, and of signed answers, which take
+            no place from a stop there.
     """
 
     orders: object
@@ -72,7 +75,7 @@ class Lane:
         self.unsure: dict | None = None
 
     def rows_for(self, job: dict, draining: bool) -> object | None:
-        rows = {cloudorders.KIND: self.rows.orders, cloudorders.MESSAGE_KIND: self.rows.messages}.get(job.get("kind"))
+        rows = {cloudorders.KIND: self.rows.orders, cloudorders.MESSAGE_KIND: self.rows.messages, cloudorders.REPLY_KIND: self.rows.messages}.get(job.get("kind"))
         item = job.get("item")
         stops = isinstance(item, dict) and item.get("action") == cloudswitch.STOP
         return rows if rows is not None and (stops or not draining) and rows.free() else None
@@ -121,7 +124,7 @@ class Lane:
     def work(self, claimed: dict, send: Callable[[dict], dict]) -> Callable[[], None]:
         def run() -> None:
             try:
-                cloudorders.LAUNCH[claimed["kind"]](claimed, self.desk, lambda result: self.tell(send, result))
+                LAUNCH[claimed["kind"]](claimed, self.desk, lambda result: self.tell(send, result))
             except signing.Refused as error:
                 self.tell(send, {"output": str(error), "code": None, "refused": True})
             except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- a job that ends without a report would block every later order of its kind
@@ -176,4 +179,5 @@ def desk_of(gh: Callable, replay: Path, rasci: Path | None, sample: Path | None)
     return cloudorders.Desk(
         gh=gh, ledger=replay.with_name("cloud-messages.jsonl"), rules=rasci.parents[2] / "kvb-org-parallel" / "scripts" / "cloud_rules.py" if rasci else None,
         state=sample.with_name("cloud-rules.json") if sample else None, standing=cloudswitch.Standing(replay.with_name("cloud-standing.json")),
+        agents=sample.with_name("cloud-agents.json") if sample else None,
     )

@@ -34,7 +34,7 @@ if TYPE_CHECKING:
 
 HERE = Path(__file__).resolve().parent
 UNTRUSTED = HERE.parents[1] / "kvb-org-radio" / "scripts" / "untrusted.py"
-SHOWN = "\t\n "
+SHOWN = "\t "
 CIRCLES = "memory-circles.json"
 RELEASES = "memory-releases.json"
 HANDING = "memory-handing.on"
@@ -45,7 +45,7 @@ FOUND = "the leak check finds {} in line {} of it"
 NOT_RELEASED = "{} is not released"
 NO_TEXT = "{} is no UTF-8 text"
 UNPRINTABLE = "{!r} holds a sign that cannot be printed"
-UNSEEN = "{} holds U+{:04X}, which hides or reorders text; take it out of the note and release the new version"
+UNSEEN = "{} holds U+{:04X} in line {}, which hides or reorders text; take it out of the note and release the new version"
 
 
 @functools.cache
@@ -57,15 +57,15 @@ def sibling(name: str) -> ModuleType:
     return module
 
 
-def unseen(text: str) -> str:
+def unseen(text: str) -> tuple[int, int] | None:
     """Returns:
-        The first sign of text no page shows as itself, a bidi control, a
-        zero-width sign, a carriage return or a space other than the space,
-        "" without one.
+        The code point and the line of the first sign of text no page shows
+        as itself, a bidi control, a zero-width sign, a carriage return or a
+        space other than the space, None without one.
     """
     untrusted = sibling("history").loaded(UNTRUSTED)
-    signs = (sign for sign in text if sign not in SHOWN)
-    return next((sign for sign in signs if unicodedata.category(sign) in untrusted.HIDDEN or unicodedata.category(sign)[0] == "Z" or ord(sign) in untrusted.IGNORABLE), "")
+    signs = ((sign, number) for number, line in enumerate(text.split("\n"), 1) for sign in line if sign not in SHOWN)
+    return next(((ord(sign), number) for sign, number in signs if unicodedata.category(sign) in untrusted.HIDDEN or unicodedata.category(sign)[0] == "Z" or ord(sign) in untrusted.IGNORABLE), None)
 
 
 class Ledger:
@@ -113,9 +113,9 @@ class Ledger:
         found = self.history.held(note, data)
         if found:
             raise LookupError(f"{note}: {FOUND.format(found[0]['name'], found[0]['line'])}")
-        sign = unseen(data.decode("utf-8", "replace"))
-        if sign:
-            raise LookupError(UNSEEN.format(note, ord(sign)))
+        hidden = unseen(data.decode("utf-8", "replace"))
+        if hidden:
+            raise LookupError(UNSEEN.format(note, *hidden))
         self.keep_release(commit, note, level, repository)
 
     def keep_release(self, commit: str, note: str, level: str, repository: str) -> None:

@@ -14,6 +14,7 @@ from hub_case import HubCase
 from hub_support import HUB
 from kvb_orchestrator import queue_order
 from kvb_orchestrator.errors import ToolError
+from kvb_orchestrator.queuelist.kept import ORDER_AGAIN
 from kvb_orchestrator.viewstore import VIEW, ViewStore, valid_view
 
 KANBAN = HUB / "templates" / "kanban.js"
@@ -129,6 +130,10 @@ class TestQueueRows(unittest.TestCase):
         ])
         self.assertIsNone(queue_order.queue_jobs('[{"id": "n", "waited_s": NaN}]')[0]["waited_s"])
 
+    def test_a_number_no_float_holds_reads_as_none_and_the_job_still_says_what_it_does_without_its_session(self):
+        (found,) = queue_order.queue_jobs(json.dumps([{"id": "a", "waited_s": 10**400, "stays": "session", "alone": True}]))
+        self.assertEqual((found["waited_s"], found["stays"], found["alone"]), (None, "session", True))
+
     def test_rows_under_entries_and_one_row_per_line_read_and_other_output_reads_as_none(self):
         self.assertEqual(queue_order.queue_jobs(json.dumps({"entries": ROWS})), ROWS)
         self.assertEqual(queue_order.queue_jobs("\n".join(json.dumps(row) for row in ROWS) + "\n"), ROWS)
@@ -184,6 +189,37 @@ class TestQueueOrderRuns(unittest.TestCase):
         missing = queue_order.QueueOrder(script=self.base / "gone" / "queue.py", council=self.base, home=self.base)
         self.assertIsNone(missing.get(frozenset({"q-1"}), 1000.0))
 
+    def test_a_run_that_gives_none_keeps_the_rows_of_live_jobs_says_since_when_and_is_tried_again_soon(self):
+        order = self.order(NEW_QUEUE, ROWS)
+        listed = order.get
+        three, two = frozenset({"q-1", "q-2", "q-3"}), frozenset({"q-1", "q-2"})
+        rows = order.script.with_name("rows.json")
+
+        def after(live: frozenset[str], now: float) -> tuple[list[str] | None, float | None, int]:
+            listed(live, now)
+            order.order_refresh.join()
+            jobs = listed(live, now)
+            return jobs and [job["id"] for job in jobs], order.kept.since(), len(calls(order.script))
+
+        listed(three, 1000.0)
+        self.assertIsNone(order.kept.since())
+        rows.write_text("queue.py waits for its lock\n", encoding="utf-8")
+        late = 1000.0 + queue_order.ORDER_SECONDS
+        self.assertEqual(after(three, late), (["q-1", "q-2", "q-3"], 1000.0, 2))
+        listed(three, late + ORDER_AGAIN - 1)
+        self.assertEqual(after(two, late + 1), (["q-1", "q-2"], 1000.0, 3))
+        self.assertEqual(after(two, late + 1 + ORDER_AGAIN), (["q-1", "q-2"], 1000.0, 4))
+        self.assertIsNone(after(frozenset({"q-9"}), late + 2 + ORDER_AGAIN)[0])
+        rows.write_text(json.dumps(ROWS), encoding="utf-8")
+        self.assertEqual(after(two, late + 3 + 2 * ORDER_AGAIN)[1:], (None, 6))
+
+    def test_another_queue_py_that_lists_no_json_keeps_no_rows_of_the_one_before(self):
+        order = self.order(NEW_QUEUE, ROWS)
+        listed = order.get
+        listed(frozenset({"q-1"}), 1000.0)
+        order.script, order.live = fake_queue(self.base / "old", OLD_QUEUE, ROWS), None
+        self.assertEqual((listed(frozenset({"q-1"}), 1001.0), order.kept.since()), (None, None))
+
     def test_the_run_sees_the_council_and_the_state_home_and_nothing_of_the_hub_environment(self):
         order = self.order(NEW_QUEUE, ROWS)
         with mock.patch.dict(os.environ, {"KVB_ORCHESTRATOR_SECRET": "x"}):
@@ -211,6 +247,16 @@ class TestHubQueueOverlay(HubCase):
         self.assertEqual(self.queue_edges(state), [("queue/q-1", "queue/q-2"), ("queue/q-2", "queue/q-4"), ("queue/q-4", "queue/q-3")])
         self.snapshot()
         self.assertEqual(calls(script), ["list --json"])
+
+    def test_the_state_says_since_when_it_keeps_the_rows_of_a_queue_py_that_gives_none(self):
+        self.write_council(board_council(time.time()))
+        script = self.install(NEW_QUEUE)
+        fresh = self.snapshot()
+        script.with_name("rows.json").write_text("busy\n", encoding="utf-8")
+        self.httpd.hub.queue_order.stale()
+        kept = self.snapshot()
+        self.assertEqual(("queue_kept" in fresh, kept["queue_jobs"], kept["queue_line"]), (False, ROWS, LINE_ORDER))
+        self.assertAlmostEqual(kept["queue_kept"], time.time(), delta=60)
 
     def test_an_install_without_list_json_keeps_today_s_order_and_sends_no_rows(self):
         self.write_council(board_council(time.time()))

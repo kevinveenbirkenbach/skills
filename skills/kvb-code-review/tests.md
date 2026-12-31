@@ -1,5 +1,7 @@
 # Test rules every review applies
 
+Applies to: programs, tests
+
 A test proves logic: it feeds inputs, runs the code and checks a result the
 code computed. A test that only finds text in a file, or restates a value
 the configuration already holds, proves nothing and forces a second edit for

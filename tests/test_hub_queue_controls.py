@@ -13,6 +13,7 @@ from _learned_support import LEARNED
 from hub_case import HubCase
 from hub_support import REPO_ROOT, RUNNER_ONCE, runner, signing
 from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from test_hub_queue_overlay import calls, fake_queue
 
 QUEUE = REPO_ROOT / "skills" / "kvb-org-queue" / "scripts" / "queue.py"
@@ -91,7 +92,7 @@ class TestQueueRowLayers(unittest.TestCase):
         ride = {"id": "o1", "scope": "test/e2e", "repository": None, "job": None, "field": "ram", "value": 20, "expires": None, "by": "Operator", "at": 1}
         raw = {"id": "test-1", "status": "waiting", "jump": True, "barrier": False, "needs": {"cpu_percent": 30.0, "ram_bytes": 1024, "disk_bytes": -5},
                "learning": {"source": "branch", "subkind": "test/e2e", "values": {"ram": {"learned": 12.5, "effective": 20, "override": ride}, "cpu": "x"}}}
-        job = queue_order.queue_job(raw)
+        job = queue_job(raw)
         self.assertTrue(job["jump"])
         self.assertNotIn("barrier", job)
         self.assertEqual(job["needs"], {"cpu_percent": 30.0, "ram_bytes": 1024.0, "disk_bytes": None})
@@ -99,14 +100,14 @@ class TestQueueRowLayers(unittest.TestCase):
         self.assertEqual(job["learning"]["values"]["ram"], {"learned": 12.5, "effective": 20.0, "override": {
             "id": "o1", "scope": "test/e2e", "repository": None, "job": None, "field": "ram", "by": "Operator", "value": 20.0, "expires": None}})
         self.assertEqual(job["learning"]["values"]["cpu"], {"learned": None, "effective": None, "override": None})
-        self.assertIsNone(queue_order.queue_job({**raw, "learning": {"source": "nowhere", "values": {}}})["learning"]["source"])
-        older = queue_order.queue_job({"id": "test-2", "status": "waiting"})
+        self.assertIsNone(queue_job({**raw, "learning": {"source": "nowhere", "values": {}}})["learning"]["source"])
+        older = queue_job({"id": "test-2", "status": "waiting"})
         self.assertFalse({"jump", "barrier", "learning", "needs"} & set(older))
 
     def test_a_row_serves_its_core_span_and_its_granted_of_online_cores_bounded(self):
         ride = {"id": "o2", "scope": "quality-high", "repository": None, "job": "quality-high-7", "field": "cores_max", "value": 18, "expires": None, "by": "Operator", "at": 1}
         values = {"cores_min": {"learned": 12, "effective": 12, "override": None}, "cores_max": {"learned": 16, "effective": 18, "override": ride}}
-        learning = queue_order.queue_job({"id": "quality-high-7", "learning": {"values": values, "cores": {"granted": 14, "online": "x"}}})["learning"]
+        learning = queue_job({"id": "quality-high-7", "learning": {"values": values, "cores": {"granted": 14, "online": "x"}}})["learning"]
         self.assertEqual([learning["values"]["cores_min"], learning["values"]["cores_max"]["effective"], learning["values"]["cores_max"]["override"]["field"], learning["cores"]],
                          [{"learned": 12.0, "effective": 12.0, "override": None}, 18.0, "cores_max", {"granted": 14.0, "online": None}])
 
@@ -200,6 +201,23 @@ class TestRunnerQueue(HubCase):
         self.assertIn("ts", entry["override"])
         cfg = json.loads(self.config.read_text(encoding="utf-8"))
         self.assertEqual((cfg["budget_percent"]["cpu"], cfg["load_limits"]["cpu_percent"]), (180, 95))
+
+    def test_the_runner_writes_a_profile_by_one_signed_argv_and_none_when_the_proof_is_gone(self):
+        ring = {"colour": "#888888", "style": "dotted", "width": 1}
+        saved = {"kind": "queue", "argv": ["priority", "profile", "set", "Quiet", "--order", "keeps_rank", "--admit", "queue", "--others", "beside",
+                                           "--colour", ring["colour"], "--style", ring["style"], "--width", str(ring["width"])]}
+        self.queue([saved])
+        [job] = self.httpd.hub.jobs.listed()
+        proof = job["proof"]
+        before = self.config.read_bytes()
+        self.httpd.hub.jobs.change(job["id"], {"proof": None})
+        self.run_queue_runner(self.flags())
+        self.assertEqual((self.httpd.hub.jobs.listed()[0]["status"], self.config.read_bytes()), ("refused", before))
+        self.httpd.hub.jobs.change(job["id"], {"proof": proof, "status": "queued", "code": None, "finished": None})
+        self.run_queue_runner(self.flags())
+        self.assertEqual(self.finished(), [("done", 0)])
+        profiles = {one["name"]: one for one in json.loads(self.config.read_text(encoding="utf-8"))["priority_profiles"]}
+        self.assertEqual({name: profiles["Quiet"][name] for name in ("order", "admit", "others", "ring")}, {"order": "keeps_rank", "admit": "queue", "others": "beside", "ring": ring})
 
     def test_the_runner_cancels_a_waiting_job_of_any_session_by_the_signed_reason_and_calls_its_agent(self):
         self.queue([{"kind": "queue", "argv": ["cancel", "test-1", "--operator", "--reason", "frees the slot"]}])

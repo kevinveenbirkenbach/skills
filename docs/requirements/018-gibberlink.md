@@ -95,9 +95,15 @@ flowchart TD
       tarball `ggwave-0.4.0.tgz` (integrity
       `sha512-+sKq0aIEVJ7zHj4Vw+Sj/RPa91xp76ihaG5gsOKZ8ojM5+uUu3NFzAspozwBx/zeaThxP5VeIkA2bbsfWpUd2g==`),
       its sha256 pinned in `tests/test_hub_artifacts.py`.
-- [ ] `orchestrator/vendor/ggwave/LICENSE` holds the MIT text of the upstream
+- [x] `orchestrator/vendor/ggwave/LICENSE` holds the MIT text of the upstream
       repository at v0.4.0, the README names ggwave 0.4.0 beside the other
       vendored libraries, and `kvb-check-legal` reports no blocker.
+      Proof: read by hand on 2026-12-30 after the steps of kvb-check-legal:
+      `LICENSE` equals the one of upstream's tag `ggwave-v0.4.0` (e035c75b)
+      byte for byte, MIT into MIT, no blocker. One finding, repaired: the
+      build also holds upstream's `src/reed-solomon`, MIT of another holder,
+      whose notice was missing and now stands beside it as
+      `LICENSE.reed-solomon`.
 
 ### Encoder
 

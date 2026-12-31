@@ -164,7 +164,8 @@ class CloudOrdering:
 
     def cloud_message(self, arguments: dict, caller: dict | None) -> dict:
         """Args:
-            arguments: {repo, number, text, kind} and, for an answer, answers.
+            arguments: {repo, number, text, kind} and, for an answer or a
+                take-over, answers.
             caller: mcp_caller() of the call; its bound name is the sender.
 
         Returns:

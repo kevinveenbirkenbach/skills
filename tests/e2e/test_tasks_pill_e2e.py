@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -44,6 +45,17 @@ PILL = """(async () => {@HELPERS@
 
 def jobs() -> list[tuple[str, str]]:
     return [(f"q-{n}", "active" if n <= RUNNING else "waiting") for n in range(1, RUNNING + WAITING + 1)]
+
+
+def strongest(colour: str) -> str:
+    """Args:
+        colour: a computed colour, as rgb(1, 2, 3).
+
+    Returns:
+        The channel with the highest value.
+    """
+    red, green, blue = map(int, re.findall(r"\d+", colour)[:3])
+    return max({"red": red, "green": green, "blue": blue}.items(), key=lambda channel: channel[1])[0]
 
 
 def council(now: float) -> dict:
@@ -92,7 +104,7 @@ class TestTasksPill(HubCase):
         words = f"{CARDS} to decide · {RUNNING} queue jobs running, {WAITING} waiting"
         self.assertEqual(found["tips"], [f"{words}: open Match", f"{words}: open Tasks › Queue"], found)
         self.assertTrue(found["joined"], found)
-        self.assertNotEqual(found["colours"][0], found["colours"][1], found)
+        self.assertEqual([strongest(colour) for colour in found["colours"]], ["blue", "green"], found)
         self.assertEqual((str(found["queue"])[:12], found["match"]), ("#tasks/queue", "#tasks/match"), found)
 
 

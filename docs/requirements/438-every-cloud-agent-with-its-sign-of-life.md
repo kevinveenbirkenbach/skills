@@ -47,7 +47,9 @@ each account, so that I notice trouble within half an hour.
    finished, and whether something waits for the owner. No weakness, password or person.
 3. **The line does not hang on a Claude account.** It goes to the store of the packages
    ([464](464-packages-of-cloud-agents.md)) as well, so it arrives after the laptop has
-   changed its account. The newest of all signs counts.
+   changed its account. The newest of all signs counts. This holds only for a store that
+   hangs on no account, `nextcloud`, `github` or `gitea`: the store `claude` opens for the
+   account that made it alone, so there no sign arrives after the change (issue 94).
 4. **Two steps**: yellow after 30 minutes; after 60 the hub calls the coordinator once.
 5. **Each agent says whether it can finish alone**, yes or no with the reason.
 6. **A read value and an estimate are never mixed.** The use of an account shows the read
@@ -96,7 +98,10 @@ flowchart TD
       user becomes the one of an agent.
 - [x] A message below a pull request that the operator's own account opened
       reads as from a shared account and closes no question.
-- [ ] 60 agents cost one question to GitHub per run.
+- [x] 60 agents cost one question to GitHub per run, and a second one only for comments that
+      changed, as on the first run.
+      Evidence: tests/test_cloudstat.py,
+      test_sixty_agents_cost_one_question_and_only_changed_comments_a_second_one.
 
 ### The accounts
 
@@ -118,10 +123,15 @@ flowchart TD
 - [ ] With the agent stopped and its background programs running, no new sign appears.
 - [ ] After a change of the Claude account on the laptop the next sign of a running agent
       shows on the page.
-- [ ] A line with a mail address, or with a hit of the leak check, is held and its place is
+- [x] A line with a mail address, or with a hit of the leak check, is held and its place is
       named without the value.
-- [ ] After 60 minutes of silence the coordinator is called once, and not again before a new
+      Evidence: tests/test_cloud_agent.py,
+      test_a_step_with_a_mail_address_is_held_and_only_its_place_is_named and
+      test_a_key_never_reaches_a_comment.
+- [x] After 60 minutes of silence the coordinator is called once, and not again before a new
       sign.
+      Evidence: cloud_agents.py tell_coordinator; tests/test_cloud_agents.py,
+      test_an_hour_of_silence_calls_the_coordinator_once_and_again_only_after_a_new_sign.
 - [ ] A read share of an account shows its time, an estimate the word "estimated".
 
 ### Tests

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import random
 import tempfile
 import time
@@ -81,6 +82,57 @@ class TestCalledNow(unittest.TestCase):
         for sent, ts, shown in ((["Skills"], 3, ["Skills"]), (["Skills"], 10, ["Skills"]), (["core-06", "Wazuh"], 6, ["Wazuh"]), (["Mallory"], 3, ["Mallory"]), (["Early"], 3, ["Late"]), (["Gone", "Operator"], 3, ["Gone", "Operator"])):
             with self.subTest(sent=sent, ts=ts):
                 self.assertEqual(directory.called_now(sent, ts), shown)
+
+
+class TestClosedSession(HubCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.now = time.time()
+        self.httpd.hub.names.observe([("s-new", "Skills", self.now - 7200, "claim"), ("s-old", "Skills", self.now - 7100, "claim"), ("s-new", "Tests", self.now - 60, "title")], self.now)
+        self.write_council({"news.jsonl": self.jsonl([
+            {"ts": self.now - 600, "from": "Skills", "to": ["Main"], "text": "sent by it", "class": "post", "v": 2},
+            {"ts": self.now - 500, "from": "Main", "to": ["Skills"], "text": "sent to it", "class": "call", "v": 2},
+        ])})
+        self.wrote("s-new", 30)
+        self.wrote("s-old", 3600)
+
+    def wrote(self, session: str, ago: float) -> None:
+        folder = self.projects / "one"
+        folder.mkdir(exist_ok=True)
+        path = folder / f"{session}.jsonl"
+        path.write_text("", encoding="utf-8")
+        os.utime(path, (self.now - ago, self.now - ago))
+
+    def running(self, *sessions: str) -> None:
+        self.httpd.hub.agent_sessions.write_text(json.dumps({"written": self.now, "sessions": {session: {"name": "Skills", "running": True} for session in sessions}}), encoding="utf-8")
+
+    def shown(self) -> list[list]:
+        """Returns:
+            [sender, recipients, session of the sender] of the two rows as
+            the radio log and as the stream shows them.
+        """
+        log = [[row["from_now"], row["to_now"], row["source"]] for row in self.snapshot()["radio"]]
+        stream = [[row["title"], row["now"], row["session"]] for row in json.loads(self.get("/api/events?kinds=radio")[2])["events"]]
+        return [*log, *stream]
+
+    def test_a_session_that_ended_before_the_message_is_no_second_holder_of_the_name(self):
+        self.running("s-new")
+        self.assertEqual(self.shown(), [["Tests", ["Main"], "s-new"], ["Main", ["Tests"], "name:Main"], ["Tests → Main", "Tests", "s-new"], ["Main → Tests", "Main", "name:Main"]])
+
+    def test_a_second_holder_that_still_runs_keeps_the_name_as_it_was_sent(self):
+        self.running("s-new", "s-old")
+        self.assertEqual(self.shown(), [["Skills", ["Main"], "s-old"], ["Main", ["Skills"], "name:Main"], ["Skills → Main", "Skills", "s-old"], ["Main → Skills", "Main", "name:Main"]])
+
+    def test_without_the_host_s_snapshot_only_a_day_without_a_sign_ends_a_session(self):
+        self.assertEqual([row[:2] for row in self.shown()[:2]], [["Skills", ["Main"]], ["Main", ["Skills"]]])
+        hub = self.httpd.hub
+        ends = [hub.ends(["s-new", "s-old", "elsewhere"], claims, self.now + 86000) for claims in ([], [{"session": "s-old", "beat": self.now}])]
+        self.assertEqual(ends, [{"s-old": self.now - 3600}, {}])
+
+    def test_the_stream_search_finds_a_message_by_the_name_of_then_and_of_now(self):
+        self.running("s-new")
+        found = {word: [row["text"] for row in json.loads(self.get(f"/api/events?q={word}")[2])["events"] if row["kind"] == "radio"] for word in ("skills", "tests", "nobody")}
+        self.assertEqual(found, {"skills": ["sent by it", "sent to it"], "tests": ["sent by it", "sent to it"], "nobody": []})
 
 
 def lookups(entries: list[dict]) -> dict:

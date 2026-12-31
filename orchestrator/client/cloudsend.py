@@ -25,7 +25,8 @@ import signing
 OPERATOR = "Operator"
 HUB = "Hub"
 MARK = "<!-- cloud-agent:message"
-SAYS = {"say": "writes", "answer": "answers", "handover": "asks for a handover", "stop": "stops this work", "go": "lets this work go on"}
+SAYS = {"say": "writes", "answer": "answers", "handover": "asks for a handover", "takeover": "takes this draft over from commit", "stop": "stops this work", "go": "lets this work go on"}
+NAMING = ("answer", "takeover")
 LIMIT = signing.GITHUB_BODY_LIMIT
 HOURLY = 30
 HOUR = 3600
@@ -79,8 +80,8 @@ def written(kind: str, sender: str, text: str, answers: str | None) -> tuple[str
         as the characters it is made of.
     """
     text = text.replace("\r\n", "\n").strip()
-    if kind not in SAYS or (kind == "answer") != (answers is not None) or not text:
-        raise signing.Refused("a message needs a text and a kind; an answer names its question and nothing else does")
+    if kind not in SAYS or (kind in NAMING) != (answers is not None) or not text:
+        raise signing.Refused("a message needs a text and a kind; an answer names its question, a take-over its commit, and nothing else names one")
     problem = signing.hidden_problem(text, "text")
     if problem:
         raise signing.Refused(problem)

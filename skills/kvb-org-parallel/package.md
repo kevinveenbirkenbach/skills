@@ -8,7 +8,7 @@ one. What you do before you hand in stands in `procedure.md` beside this page.
 
 | File | When | Content |
 | ---- | ---- | ------- |
-| `HANDOVER.md` | always | done, open, decided, tried, setup, next three steps |
+| `HANDOVER.md` | always | done, open, decided, tried, setup, next three steps; setup holds the lines `Set-up minutes: <number>` and `Installed by hand: <what, or nothing>` |
 | `commits.patch` | once work exists | `git format-patch --stdout --binary BASE..HEAD`, unchanged |
 | `EVIDENCE.md` | finished | commands with results, red ones too |
 | `LESSONS.md` | finished | two or three sentences on what held you up |

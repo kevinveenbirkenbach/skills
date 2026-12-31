@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from types import ModuleType
 
 from kvbq_block import title_of
+from kvbq_bond import Bond, bound, kept_run, looked, parted
 from kvbq_common import (
     AFFINITY,
     ALIASES,
@@ -24,9 +25,11 @@ from kvbq_common import (
     HOTFIX,
     LESSON_LAG,
     LOG,
+    PARENT,
     REVIEW_FLOOR,
     REVIEW_KIND,
     SEED,
+    STAYS,
     Stale,
     cores,
     fail,
@@ -44,6 +47,7 @@ from kvbq_forecast import foretold
 from kvbq_granted import grant_marks
 from kvbq_heat import heat
 from kvbq_hold import (
+    Job,
     finished,
     gated,
     inside_review,
@@ -61,10 +65,12 @@ from kvbq_joblog import flushed, forwarded, job_log, outlet, stream_fd
 from kvbq_learning import learned
 from kvbq_load import host_ram
 from kvbq_overrides import layer_of
-from kvbq_poll import wait
+from kvbq_poll import Listening, wait
+from kvbq_results import concluded
 from kvbq_settings import config, fresh
 from kvbq_signatures import (
     aliases,
+    branch,
     claims_for,
     niced,
     origin,
@@ -76,6 +82,7 @@ from kvbq_store import (
     drop_log,
     enqueue,
     hand_over,
+    handed_down,
     holding,
     identity,
     leave,
@@ -142,6 +149,8 @@ class Holder:
         caught: the signals caught before the command started.
         running: the started command, once it runs; forward() sends to it.
         cap: the memory cap of --max-gb (memcap.Cap).
+        bond: what ties the job to its session.
+        logs: the name of the job's log, once it has one.
     """
 
     args: argparse.Namespace
@@ -153,6 +162,11 @@ class Holder:
     caught: list[int]
     running: list[subprocess.Popen]
     cap: memcap.Cap
+    bond: Bond
+    logs: list[str]
+
+    def look(self, entry_id: str) -> None:
+        looked(self.bond, entry_id, self.running, self.caught)
 
 
 def hold_need(args: argparse.Namespace, cfg: dict, names: tuple[str, ...]) -> float:
@@ -208,7 +222,7 @@ def armed(forward: Callable[[int, object], None]) -> int:
     return wake
 
 
-def channels_of(out: int | None, entry_id: str, cap: int) -> tuple[list[int | None], object, str | None]:
+def channels_of(out: int | None, entry_id: str, cap: int, bond: Bond) -> tuple[list[int | None], object, str | None]:
     """Returns:
         (the descriptors the command writes to, the copier of outlet() or
         None, the job log's name while a copier writes it, else None); a log
@@ -220,7 +234,7 @@ def channels_of(out: int | None, entry_id: str, cap: int) -> tuple[list[int | No
     given: list[int | None] = [out, out]
     copier = None
     try:
-        given[:], copier = outlet(sinks, log)
+        given[:], copier = outlet(sinks, log, bond.left if bond.stays is None else None)
     except OSError as error:
         print(f"queue: the command writes to the caller itself, without a job log: {error.strerror}", file=sys.stderr, flush=True)
     if log is None:
@@ -296,7 +310,8 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
     samples = [measure(cfg)]
     before = start_tree(holder.gates, holder.here)
     start_time = time.time()
-    given, copier, logged = channels_of(holder.out, entry["id"], strategies.policy(fresh(cfg))["log_cap_mb"] * 1024 * 1024)
+    given, copier, logged = channels_of(holder.out, entry["id"], strategies.policy(fresh(cfg))["log_cap_mb"] * 1024 * 1024, holder.bond)
+    holder.logs[:] = [logged] if logged is not None else []
     if caught:
         abandon(copier, given, logged)
         return 128 + caught[0]
@@ -309,7 +324,7 @@ def run_job(holder: Holder, entry: dict, grant: tuple[int, bool, dict | None, li
         send(child, signum)
     update(entry["id"], child=child.pid, child_start=identity(child.pid), **{LOG: logged})
     try:
-        code, hung = supervise(cfg, child, samples, (entry["id"], pinned, watch.ROOT, host), holder.cap)
+        code, hung = supervise(cfg, child, samples, Job(entry["id"], pinned, watch.ROOT, host, functools.partial(holder.look, entry["id"])), holder.cap)
     except Exception as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed supervision must still wait for the child
         failsafe.told(error, "the job's supervision failed; the entry stays until the command ends")
         code, hung = child.wait(), None
@@ -356,12 +371,13 @@ def granted_run(holder: Holder, entry: dict, wake: int, lock_fd: int, unsaid: bo
         unsaid: whether foretold() of the entry said nothing.
     """
     try:
-        code, concurrent, overridden, booked, pinned = wait(holder.cfg, entry["id"], holder.caught, wake, unsaid)
+        code, concurrent, overridden, booked, pinned = wait(holder.cfg, entry["id"], Listening(holder.caught, wake, functools.partial(holder.look, entry["id"])), unsaid)
     except Stale:
         hand_over(entry["id"])
         raise
     if code is not None:
         return code
+    holder.look(entry["id"])
     if holder.caught:
         return 128 + holder.caught[0]
     return run_job(holder, {**entry, **grant_marks(entry["id"])}, (concurrent, overridden, booked, pinned), lock_fd)
@@ -378,20 +394,6 @@ def split_kind(text: str) -> tuple[str, str | None]:
     if not history.SUBKIND_NAME.fullmatch(sub):
         fail(f"--kind {text!r}: the subkind after / is lower case letters, digits, _ and -")
     return kind, text
-
-
-@functools.cache
-def branch(path: str) -> str | None:
-    """Returns:
-        The branch checked out at path, None outside git or on a detached
-        HEAD.
-    """
-    try:
-        head = subprocess.run(["git", "rev-parse", "--abbrev-ref", "HEAD"], cwd=path, capture_output=True, text=True, check=False)
-    except OSError:
-        return None
-    name = head.stdout.strip()
-    return name if head.returncode == 0 and name and name != "HEAD" else None
 
 
 def teach(holder: Holder) -> None:
@@ -448,7 +450,10 @@ def cmd_hold(args: argparse.Namespace) -> int:
     need = hold_need(args, cfg, names)
     council = sibling("council")
     session, _ = council.caller(args.session)
-    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[], cap=memcap.Cap(args.max_gb, REVIEW_FLOOR if args.kind == REVIEW_KIND else None))
+    bond, asked = bound(args.command, session), os.getpid()
+    if (ended := parted(bond, armed)) is not None:
+        return ended
+    holder = Holder(args=args, cfg=cfg, here=here, names=names, gates=gates, out=out, caught=[], running=[], cap=memcap.Cap(args.max_gb, REVIEW_FLOOR if args.kind == REVIEW_KIND else None), bond=bond, logs=[])
 
     def forward(signum: int, _frame: object) -> None:
         if holder.running:
@@ -457,18 +462,36 @@ def cmd_hold(args: argparse.Namespace) -> int:
             holder.caught.append(signum)
 
     wake = armed(forward)
+    fields = {
+        **asked_fields(args, here, names, row), "need_gb": need, "session": session, "name": council.live_sessions().get(session) or session,
+        "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
+        "child_start": None, "status": "waiting", "enqueued": called, "granted": None, "title": title, AFFINITY: cores.online(),
+        history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)), STAYS: bond.stays, PARENT: bond.session,
+        **({hubrows.STATED: need} if row is not None and args.need_gb is not None else {}),
+    }
+    return kept_run(bond, functools.partial(entered, holder, fields, wake, asked))
+
+
+def entered(holder: Holder, fields: dict, wake: int, asked: int) -> int:
+    """Args:
+        holder: the hold.
+        fields: of its entry, but for the lock.
+        wake: the read end of the signal wakeup pipe.
+        asked: the pid of the hold before its keeper parted from it.
+
+    Returns:
+        The exit code of the hold once its job ended or left the queue; the
+        result waits in the store when nobody is left to take it.
+    """
+    handed_down(asked)
     with holding() as (tag, lock_fd), belled(tag, wake) as bell:
-        fields = {
-            **asked_fields(args, here, names, row), "need_gb": need, "session": session, "name": council.live_sessions().get(session) or session,
-            "lock": tag, "code": CODE, "pid": os.getpid(), "pid_start": identity(os.getpid()), "child": None,
-            "child_start": None, "status": "waiting", "enqueued": called, "granted": None, "title": title, AFFINITY: cores.online(),
-            history.SUBKIND: explicit or history.subkind(args.kind, shlex.join(args.command)),
-            **({hubrows.STATED: need} if row is not None and args.need_gb is not None else {}),
-        }
-        unsaid = not foretold(cfg, fields)
+        fields = {**fields, "lock": tag}
+        unsaid = not foretold(holder.cfg, fields)
         entry = enqueue(fields)
         try:
             code = granted_run(holder, entry, bell, lock_fd, unsaid)
+            if holder.bond.gone():
+                concluded(entry, code, next(iter(holder.logs), None))
         finally:
             leave(entry["id"])
         teach(holder)

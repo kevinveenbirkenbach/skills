@@ -13,7 +13,7 @@ from pathlib import Path
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-FILES = ("page-accounts.js", "page-account-cells.js", "page-account-calendar.js", "page-account-bar.js")
+FILES = ("page-accounts.js", "page-account-cells.js", "page-account-use.js", "page-account-calendar.js", "page-account-bar.js")
 PROBE = r"""
 const fs = require("fs");
 const path = require("path");
@@ -150,6 +150,8 @@ const hour = Math.floor(NOW / 1000) - 60;
 const server = {
   accounts: [stored("a", "late@example.org", 1, {resubscribe: dateOf(NOW - 3 * DAY), autorenew: false}), stored("b", "full@example.org", 2, {}), stored("c", "cur@example.org", 5, {}), stored("d", "soon@example.org", 1, {note: "seat"})],
   active: "cur@example.org", calibrations: {}, estimates: {},
+  use: Object.fromEntries([["a", 1], ["b", 99.5], ["c", 10], ["d", 1]].map(([id, share]) => [id.repeat(16), {kind: "estimated", share, at: hour, resets: null, forecast: null, models: []}])),
+  reader: {account: "", checked: hour, error: "", until: 0},
   usage: {"late@example.org": {total: 10, hours: [[hour, 10]]}, "full@example.org": {total: 995, hours: [[hour, 995]]}, "cur@example.org": {total: 100, hours: [[hour, 100]]}, "soon@example.org": {total: 10, hours: [[hour, 10]]}},
 };
 const posts = [];
@@ -162,7 +164,7 @@ const settle = async () => {
   }
 };
 const context = {
-  Resources: load("resources.js"), UsageBar: load("usagebar.js"), AccountState: load("accountstate.js"), AccountCalendar: load("accountcalendar.js"), Shortcuts: load("shortcuts.js"),
+  Resources: load("resources.js"), UsageBar: load("usagebar.js"), AccountState: load("accountstate.js"), AccountUse: load("accountuse.js"), AccountCalendar: load("accountcalendar.js"), Shortcuts: load("shortcuts.js"),
   Funnel: {section: (widget, spec) => sections.push([widget, spec]) && (() => null), flipped: () => new Set(), hideColumns: () => null}, drawHome: () => null,
   h, s: h, icon, document: doc, ui: {offline: false}, Intl, Date, JSON, Math, Number, String, Boolean, Object, Array, Map, Set, Promise,
   settings: {forecast: false, accounts: {show: "used", chip: false, view: "table", span: "month"}},
@@ -170,7 +172,7 @@ const context = {
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   iconBtn: (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, title: hint || label, "aria-label": label, on: {click: run}}, icon(name)),
   btn: (label, cls, run) => h("button", {type: "button", class: cls, on: {click: run}}, label),
-  nowSeconds: () => NOW / 1000, toast: () => null, fail: (result) => [`${result.status} ${result.text}`], window: {setTimeout: (run, delay) => (delay === 0 ? setImmediate(run) : 0), clearTimeout: () => null, addEventListener: () => null, removeEventListener: () => null},
+  ago: (ts) => `since ${ts - hour}`, nowSeconds: () => NOW / 1000, when: (ts) => h("time", {"data-ts": ts}, `at ${ts}`), toast: () => null, fail: (result) => [`${result.status} ${result.text}`], window: {setTimeout: (run, delay) => (delay === 0 ? setImmediate(run) : 0), clearTimeout: () => null, addEventListener: () => null, removeEventListener: () => null},
   saveSettings: async (next) => { context.settings = next; posts.push(["settings", next.accounts]); return true; },
   sendJson: async (url, payload) => {
     posts.push([url, payload]);
@@ -184,6 +186,7 @@ const context = {
       const id = payload.id || "e".repeat(16);
       const saved = {...payload.account, id, created: "2026-11-02T00:00:00Z"};
       server.accounts = payload.id ? server.accounts.map((item) => (item.id === id ? saved : item)) : [...server.accounts, saved];
+      server.use[id] = server.use[id] || {kind: "none", share: null, at: null, resets: null, forecast: null, models: []};
       return {ok: true, status: 200, text: "", data: saved};
     }
     return {ok: true, status: 200, text: "", data: {}};
@@ -194,7 +197,7 @@ const context = {
     return {ok: true, json: async () => JSON.parse(answer)};
   },
 };
-vm.runInNewContext(`${code}\nexported = {accountsPanel, accountsView, drawAccounts, addAccountRow, fetchAccounts};`, context);
+vm.runInNewContext(`${code}\nexported = {accountsPanel, drawAccountChip, accountsView, drawAccounts, addAccountRow, fetchAccounts};`, context);
 const page = context.exported;
 const read = (body) => ({
   heads: body.querySelectorAll("th").map((cell) => cell.textContent),
@@ -315,6 +318,14 @@ const cellOf = (body, id, field) => body.querySelector(`tr[data-account="${id.re
   await settle();
   out.year = calendar();
   out.style = attributes.has("style");
+  const chip = h("button", {});
+  page.accountsView.chip = chip;
+  context.settings.accounts = {...context.settings.accounts, chip: true, view: "table"};
+  page.accountsView.data.use["c".repeat(16)] = {kind: "hand", share: 12, at: hour, resets: null, forecast: null, models: [{name: "Same", share: 3, resets: hour + DAY, at: hour}, {name: "Older", share: 4, resets: hour + DAY, at: hour - 3600}]};
+  page.drawAccountChip();
+  page.drawAccounts();
+  out.chip = [chip.title, chip.getAttribute("aria-label")];
+  out.models = body.querySelectorAll('tr[data-account="cccccccccccccccc"] .acc-model').map((node) => node.textContent);
   console.log(JSON.stringify(out));
 })().catch((error) => {
   console.error(error.stack);
@@ -411,18 +422,32 @@ class TestAccountsPage(unittest.TestCase):
         self.assertEqual(calendar["views"], [["table", "false"], ["calendar", "true"]])
         self.assertEqual(self.found["viewSaved"], ["calendar"])
         self.assertEqual((calendar["spans"], calendar["badge"], calendar["head"]), ([["month", "true"], ["quarter", "false"], ["year", "false"]], 0, 0))
-        self.assertTrue(all(x and w for _, x, w, _, _ in calendar["segments"]), calendar["segments"])
-        current = [segment for segment in calendar["segments"] if segment[0] == "current"]
-        self.assertTrue(current and all(segment[3] and segment[3].startswith("oklch(") for segment in current), current)
-        self.assertTrue(all(segment[3] is None for segment in calendar["segments"] if segment[0] == "future"))
-        self.assertTrue(all(" – " in segment[4] and "pace" in segment[4] for segment in calendar["segments"]))
         self.assertIn("reset", calendar["marks"])
         self.assertEqual(calendar["today"], len(calendar["rows"]))
+
+    def test_a_segment_of_the_calendar_is_tinted_only_with_a_known_share(self):
+        calendar = self.found["calendar"]
+        self.assertTrue(all(x and w for _, x, w, _, _ in calendar["segments"]), calendar["segments"])
+        tints = {segment[4]: segment[3] for segment in calendar["segments"] if segment[0] == "current"}
+        unknown = [name for name in tints if "used share unknown" in name]
+        self.assertEqual([tints.pop(name) for name in unknown], [None])
+        self.assertTrue(tints)
+        self.assertEqual({str(tint).partition("(")[0] for tint in tints.values()}, {"oklch"})
+
+    def test_a_segment_to_come_has_no_tint_and_every_segment_names_its_time_and_its_pace(self):
+        segments = self.found["calendar"]["segments"]
+        self.assertEqual({segment[3] for segment in segments if segment[0] == "future"}, {None})
+        self.assertTrue(all(" – " in segment[4] and "pace" in segment[4] for segment in segments))
 
     def test_the_span_pick_in_the_funnel_is_kept_in_the_hub_settings_counts_one_and_widens_the_calendar(self):
         self.assertEqual(self.found["widgets"], ["resources-accounts"])
         self.assertEqual((self.found["year"]["spans"], self.found["year"]["badge"], self.found["year"]["head"]), ([["month", "false"], ["quarter", "false"], ["year", "true"]], 1, 0))
         self.assertGreater(len(self.found["year"]["segments"]), len(self.found["calendar"]["segments"]))
+
+    def test_the_chip_and_the_meter_of_one_model_name_the_age_of_their_value(self):
+        self.assertEqual([" by hand since 0" in text for text in self.found["chip"]], [True, True])
+        self.assertEqual(self.found["models"][0], "Same3 %")
+        self.assertRegex(self.found["models"][1], r"^Older4 %, read at \d+$")
 
     def test_no_element_gets_an_inline_style_attribute(self):
         self.assertFalse(self.found["style"])

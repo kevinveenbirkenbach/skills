@@ -90,10 +90,16 @@ flowchart TD
       copies the form of a message.
 - [x] `cloud-agent answer` writes a comment that names its message, and the
       message counts as answered.
-- [ ] `cloud-agent wait --minutes 9` ends within a minute after a message was
+- [x] `cloud-agent wait --minutes 9` ends within a minute after a message was
       posted.
-- [ ] The status comment is written at most once in ten minutes while nothing
+      Evidence: tests/test_cloud_wait.py,
+      test_a_wait_ends_within_a_minute_after_a_message_was_posted.
+- [x] The status comment is written at most once in ten minutes while nothing
       changes, so 40 agents stay below half of GitHub's hourly limit.
+      Evidence: tests/test_cloud_wait.py,
+      test_waiting_an_hour_without_news_writes_the_status_at_most_once_in_ten_minutes, and
+      tests/test_cloud_agent.py, test_how_often_the_status_is_written. 40 agents write at most 240
+      times an hour.
 
 ### On the laptop
 
@@ -113,8 +119,13 @@ flowchart TD
         copied markers, answer, wait, limits of writing.
   - [x] The host's sender: author check, rate, secret search, escaping.
 - Integration:
-  - [ ] Hub, host and tool on one stand-in: message, read mark and answer.
+  - [x] Hub, host and tool on one stand-in: message, read mark and answer.
+        Evidence: tests/test_cloud_whole_way.py,
+        test_a_signed_message_reaches_the_agent_and_its_read_mark_and_answer_come_back.
 - E2E:
-  - [ ] The page in Chromium at 1920, 1366 and 390 pixels, light and dark,
+  - [x] The page in Chromium at 1920, 1366 and 390 pixels, light and dark,
         with the keyboard alone.
+        Evidence: tests/e2e/test_cloud_orders_e2e.py, the box of a stop with the open form at five
+        widths, light and dark, and the message sent by keyboard; tests/e2e/test_cloud_board_e2e.py
+        for the list.
   - [ ] The test agent of 442 receives a message and answers it.

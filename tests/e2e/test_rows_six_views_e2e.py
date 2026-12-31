@@ -69,18 +69,27 @@ class TestRowsSixViews(base.OrchestratorE2ECase):
                         self.assertFalse(seen["wide"], seen)
                         self.assertGreater(seen["stops"], 0, seen)
 
-    def test_chromium_the_six_views_hold_the_same_entries_and_mark_the_waiting_ones(self):
+    def check_sets(self, sizes: tuple[tuple[int, int], ...]) -> None:
         for name in rows.PAGES:
-            ((_, _, found),) = self.looked(name, ((1366, 768),), True)
-            self.assertNotIn("error", found, found)
-            lines = found["lines"]["keys"]
-            self.assertGreaterEqual(len(lines), 100, found["lines"])
-            if name == "stream":
-                self.assertEqual({key.split("/")[1].split(":")[0] for key in found["waiting"]}, {"radio", "review", "ask", "operator"}, found["waiting"])
-            for view in rows.VIEWS:
-                with self.subTest(page=name, view=view):
-                    self.assertEqual(found[view]["keys"], lines)
-                    self.assertEqual(found[view]["marked"], found["waiting"])
+            for width, _, found in self.looked(name, sizes, True):
+                self.assertNotIn("error", found, found)
+                lines = found["lines"]["keys"]
+                self.assertGreaterEqual(len(lines), 100, found["lines"])
+                if name == "stream":
+                    self.assertEqual({key.split("/")[1].split(":")[0] for key in found["waiting"]}, {"radio", "review", "ask", "operator"}, found["waiting"])
+                for view in rows.VIEWS:
+                    with self.subTest(page=name, width=width, view=view):
+                        self.assertEqual(found[view]["keys"], lines)
+                        self.assertEqual(found[view]["marked"], found["waiting"])
+
+    def test_chromium_the_six_views_hold_the_same_entries_and_mark_the_waiting_ones(self):
+        self.check_sets(((1366, 768),))
+
+    def test_chromium_the_six_views_hold_the_same_entries_on_a_large_screen(self):
+        self.check_sets(((1920, 1080),))
+
+    def test_chromium_the_six_views_hold_the_same_entries_on_a_phone(self):
+        self.check_sets(((390, 844),))
 
 
 if __name__ == "__main__":

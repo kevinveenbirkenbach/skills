@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import json
 import os
 import subprocess
@@ -200,6 +202,19 @@ class TestWipGate(GuardCase):
 
     def test_an_unreachable_hub_applies_the_defaults_and_says_so(self):
         self.assertEqual(guard.hub_wip(1), (DEFAULT_WIP, "defaults: the hub is unreachable"))
+
+
+class TestLedgerThatCannotBeKept(GuardCase):
+    def said(self, step) -> str:
+        with contextlib.redirect_stderr(io.StringIO()) as said:
+            step()
+        return said.getvalue()
+
+    def test_a_subagent_no_ledger_counts_is_told_at_its_start_and_at_its_stop(self):
+        self.assertEqual(self.said(lambda: self.gate(agent())), "")
+        with mock.patch.object(guard.nofollow, "replace", side_effect=OSError("Read-only file system")):
+            for step in (lambda: self.gate(agent("opus", "u")), self.stop):
+                self.assertRegex(self.said(step), r"spawnguard: the limits count \d live .* wrongly, .*Read-only file system")
 
 
 class TestStopLine(GuardCase):

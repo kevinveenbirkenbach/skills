@@ -1,14 +1,18 @@
 from __future__ import annotations
 
 import json
+import os
+import shutil
 import time
 import unittest
 from unittest import mock
 
 from hub_case import HubCase
-from hub_support import HUB, runner, signing
+from hub_support import HUB, REPO_ROOT, runner, signing
 from kvb_orchestrator import skill_scripts, tasking
+from kvb_org_queue import support as fixtures
 from test_hub_kanban import change
+from test_hub_queue_controls import QUEUE
 from test_hub_queue_priority import node
 
 QUEUE_CONTROLS = HUB / "templates" / "queuecontrols.js"
@@ -95,6 +99,30 @@ class TestHubAssign(HubCase):
             (skill_scripts.RADIO, ["post", "--to", "Stage session", "--session", "Operator", told]),
             (skill_scripts.RADIO, ["post", "--to", "Docs", "--session", "Operator", told]),
         ])
+
+    def test_a_signed_worker_change_leaves_the_tasks_queue_jobs_under_their_holder_while_a_cancel_would_not(self):
+        self.setup_agents()
+        me = (os.getpid(), fixtures._load(QUEUE).identity(os.getpid()))
+        rows = [fixtures.stored(seq, status, me, (None, None)) for seq, status in ((1, "active"), (2, "waiting"))]
+        self.write_council({"queue.json": {"seq": 2, "entries": rows}})
+        order = self.httpd.hub.queue_order
+        order.script, order.home = QUEUE, self.outside / "home"
+        config = order.home / ".claude" / "agents-council" / "config.json"
+        config.parent.mkdir(parents=True)
+        shutil.copyfile(REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json", config)
+
+        def held() -> list[tuple[str, str, str, str]]:
+            return [(job["id"], job["status"], job["session"], job["task"]) for job in order.run()]
+
+        self.assertEqual(held(), [("test-1", "active", "s1", "work/a"), ("test-2", "waiting", "s1", "work/a")])
+        items = [change(["set", "work/a", "--worker", "Docs"], "work/a")]
+        status, _, body = self.post_json("/api/tasks", {"items": items, "proof": self.signed(items, self.pin())}, self.guard(self.host))
+        self.assertEqual(status, 202, body)
+        self.run_runner()
+        self.assertEqual(json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))["work/a"]["worker"], "Docs")
+        self.assertEqual(held(), [("test-1", "active", "s1", "work/a"), ("test-2", "waiting", "s1", "work/a")])
+        self.write_council({"queue.json": {"seq": 2, "entries": rows[:1]}})
+        self.assertEqual(held(), [("test-1", "active", "s1", "work/a")])
 
     def test_a_batch_with_a_refused_change_tells_the_worker_of_the_applied_one_once_in_either_order(self):
         self.setup_agents()

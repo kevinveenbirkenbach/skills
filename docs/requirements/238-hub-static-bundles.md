@@ -87,9 +87,13 @@ flowchart TD
 
 ### Rule
 
-- [ ] `quality check` with rule 025 reports no `clean.inline-style`,
+- [x] `quality check` with rule 025 reports no `clean.inline-style`,
       `clean.inline-script` or `clean.inline-handler` finding in
       `orchestrator/templates/`, without a `nocheck`.
+      Proof: `quality check --all` of quality 1.9.0 with the three rules on
+      2026-12-30: no finding, and no `nocheck` stands in
+      `orchestrator/templates/`; the same rules find an `onclick` put into
+      `index.html.j2`.
 
 ### Tests
 

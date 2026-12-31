@@ -16,6 +16,8 @@ come from its source.
   `TMPDIR`, those of a proxy or a certificate and those with `MEDUSA_` in the
   name. A linter installed later scans
   its files again.
+- An accepted finding counts in every worktree and clone of the repository it
+  was accepted in, and in no other one.
 - `never covers`: a rerun does not help; the file stays over medusa's limit
   or out of its scan.
 - On exit 4 keep the quotes of the hand value (zsh expands a bare `~100`) and

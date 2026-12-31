@@ -67,10 +67,15 @@ for (const [plugin, marketplace] of Object.entries(RETIRED_PLUGINS)) {
   delete data.extraKnownMarketplaces[marketplace];
 }
 data.env = data.env || {};
-const userSettings = path.join(os.homedir(), ".claude", "settings.json");
-const userWindow = fs.existsSync(userSettings) && fs.readFileSync(userSettings, "utf8").includes('"CLAUDE_CODE_AUTO_COMPACT_WINDOW"');
-if (data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "280000") delete data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
-if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW && !userWindow) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "500000";
+const local = path.basename(settingsPath) === "settings.local.json";
+const setElsewhere = [path.join(os.homedir(), ".claude", "settings.json"), ...(local ? [path.join(path.dirname(settingsPath), "settings.json")] : [])]
+  .find((file) => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes('"CLAUDE_CODE_AUTO_COMPACT_WINDOW"'));
+const written = local && setElsewhere ? ["280000", "500000"] : ["280000"];
+if (written.includes(data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW)) {
+  if (setElsewhere) console.log(`skills: took CLAUDE_CODE_AUTO_COMPACT_WINDOW ${data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW} out of ${settingsPath}; ${setElsewhere} sets the size now.`);
+  delete data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+}
+if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW && !setElsewhere) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "500000";
 const hookSet = require("./hook-set");
 const { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, SWITCHED_HOOKS, COUNCIL_GATE, skillFile, scriptCommand, switchedCommand, councilCommand, ran } = hookSet;
 const managed = hookSet.readManaged();
@@ -110,7 +115,7 @@ for (const entries of Object.values(data.hooks)) {
 }
 // Exception: a project may run the hooks of the home without a copy of the skills; a hook on a missing file blocks every edit there.
 const beside = path.join(path.dirname(settingsPath), "skills");
-const skills = settingsPath.endsWith("settings.local.json") && !fs.existsSync(path.join(beside, COUNCIL_GATE[0])) ? path.join(os.homedir(), ".claude", "skills") : beside;
+const skills = local && !fs.existsSync(path.join(beside, COUNCIL_GATE[0])) ? path.join(os.homedir(), ".claude", "skills") : beside;
 data.hooks.UserPromptSubmit = data.hooks.UserPromptSubmit || [];
 const alreadyRegistered = JSON.stringify(data.hooks.UserPromptSubmit);
 for (const skill of REMINDERS) {

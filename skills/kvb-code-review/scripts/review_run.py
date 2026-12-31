@@ -2,11 +2,16 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import shlex
 from collections import Counter
+from pathlib import Path
 
 import parsers
+import review_accepted
 import review_lenses
+import review_own
+import review_progress
 import review_scope
 import review_store
 
@@ -15,6 +20,40 @@ shelf = importlib.util.module_from_spec(SHELF)
 SHELF.loader.exec_module(shelf)
 FAILED = "failed: "
 BROKEN = ("failed", "capped")
+REVIEW = "review.py"
+
+
+def started_with(pid: int, name: str) -> bool:
+    """Returns:
+        Whether a word of the command line of the running process pid names a
+        file called name.
+    """
+    try:
+        words = (review_lenses.PROC / str(pid) / "cmdline").read_bytes().split(b"\0")
+    except OSError:
+        return False
+    return any(Path(os.fsdecode(word)).name == name for word in words)
+
+
+def own_hold() -> bool:
+    """Returns:
+        Whether review.py took this hold itself (review_lenses.taken()), never
+        a caller whose lenses would nest holds; that review.py may have ended
+        with its session (requirement 475), while its hold still stands above
+        this process.
+    """
+    marker, table = os.environ.get(review_lenses.REVIEW_HOLD, ""), review_lenses.processes()
+    if not marker.isdigit():
+        return False
+
+    def below(pid: int) -> bool:
+        return os.getpid() in review_lenses.tree(table, pid)
+
+    asked = (review_lenses.held_value(lambda cores: cores.ABOVE) or "").split(",")
+    held = marker in asked and any(started_with(pid, review_lenses.QUEUE.name) and below(pid) for pid in table)
+    if int(marker) not in table:
+        return held
+    return (held or below(int(marker))) and started_with(int(marker), REVIEW)
 
 
 def unanswered(lens: review_lenses.Lens, held: dict) -> bool:
@@ -164,17 +203,35 @@ def recorded(found: dict, skipped: dict[str, str], results: dict[str, list[dict]
     return rows, report
 
 
+def counting(found: dict, rows: list[tuple[str, dict, None]]) -> list[dict]:
+    """Args:
+        rows: recorded() rows of one lens.
+
+    Returns:
+        Its findings that count: on what the change itself brings, and not
+        accepted unless the list of the accepted ones cannot be read.
+    """
+    findings = review_own.own(found["repo"], found["scope"], [entry for _, value, _ in rows if "findings" in value for entry in value["findings"]])
+    try:
+        return review_accepted.parted(found["repo"], findings)[0]
+    except ValueError:
+        return findings
+
+
 def executed(found: dict, jobs: list[review_lenses.Job], skipped: dict[str, str]) -> dict:
     """Returns:
         Per script lens its outcome once every job ran inline, one at a time,
-        each lens's record written as soon as its last part ended.
+        each lens's record written as soon as its last part ended; a found
+        with "run" says so in that run's record too (review_progress.py).
     """
     with review_store.opened() as connection:
         review_store.written(connection, "diffs", recorded(found, skipped, {})[0])
-    expected, results = Counter(lens.name for lens, _ in jobs), {}
-    for name, result in review_lenses.run_all(found["repo"], jobs):
+    expected, results, run = Counter(lens.name for lens, _ in jobs), {}, found.get("run", "")
+    for name, result in review_lenses.run_all(found["repo"], review_progress.running(run, jobs)):
         results.setdefault(name, []).append(result)
         if len(results[name]) == expected[name]:
+            rows, report = recorded(found, {}, {name: results[name]})
             with review_store.opened() as connection:
-                review_store.written(connection, "diffs", recorded(found, {}, {name: results[name]})[0])
+                review_store.written(connection, "diffs", rows)
+            review_progress.ended(run, name, report[name], counting(found, rows))
     return recorded(found, skipped, results)[1]

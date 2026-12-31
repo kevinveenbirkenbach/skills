@@ -7,6 +7,9 @@
   program git would run (filters, drivers, hooks, credential helpers,
   includes, URL rewrites); clear them, never work around the refusal.
   Its git ignores `/etc/gitconfig`, and submodule state is not checked.
+- Manifests in `.claude-plugin` that link a release need the new tag before
+  the audit: settle the bump, run the repository's own step (`make plugin
+  TAG=vX.Y.Z` in skills) and commit. `cut.py` refuses every other tag.
 - The linters medusa starts come from your PATH and are not hashed. Folders
   of the audited repository are left out; a link you keep elsewhere to a
   program inside it, such as in `~/.local/bin`, still counts as yours.

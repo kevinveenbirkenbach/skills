@@ -47,7 +47,7 @@ class AwareCase(unittest.TestCase):
         root = Path(self.tmp.name)
         self.repo = root / "repo"
         self.repo.mkdir()
-        env = mock.patch.dict(os.environ, {"AWARE_DB": str(root / "aware.sqlite3"), "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"})
+        env = mock.patch.dict(os.environ, {"AWARE_DB": str(root / "aware.sqlite3"), "CLAUDE_CODE_REMOTE": "", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.org", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.org"})
         env.start()
         self.addCleanup(env.stop)
         git(self.repo, "init", "-q", "-b", "main")
@@ -309,6 +309,35 @@ class TestPullRequests(GhCase):
         done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False, env=env)
         self.assertEqual((done.returncode, done.stderr), (0, ""))
         self.assertEqual([call[1] for call in self.gh_calls()], ["list", "list", "diff", "diff"])
+
+    def told(self) -> tuple[dict, str]:
+        """Returns:
+            What score --json printed and what it said on stderr.
+        """
+        argv = [sys.executable, str(SCRIPTS / "aware.py"), "score", "--repo", str(self.repo), "--json"]
+        done = subprocess.run(argv, capture_output=True, text=True, timeout=120, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout), done.stderr
+
+    def test_a_refused_diff_is_named_and_the_other_pull_requests_are_compared(self):
+        commit(self.repo, {"src/app.py": APP}, "app")
+        (self.bin / "prs.json").write_text(json.dumps([{**PRS[2], "number": number} for number in (8, 9)]), encoding="utf-8")
+        (self.bin / "pr-9.diff").write_text(added_diff("src/app.py", RETRY), encoding="utf-8")
+        self.stage({"src/app.py": APP + RETRY})
+        for reason in ("HTTP 406: Sorry, the diff exceeded the maximum number of lines (20000)", "HTTP 500: server error"):
+            with self.subTest(reason=reason):
+                (self.bin / "refused-diff-8").write_text(reason, encoding="utf-8")
+                found, said = self.told()
+                self.assertEqual((found["branch"], found["branch_ref"], found["unread"]), (20, "me/demo#9", ["me/demo#8"]))
+                self.assertEqual(said, f"aware: me/demo#8 is not compared, `gh pr diff 8` failed with exit 1: {reason}; open it and compare it by hand\n")
+
+    def test_the_only_diff_that_counts_is_too_large_and_the_score_still_comes(self):
+        commit(self.repo, {"src/app.py": APP}, "app")
+        (self.bin / "refused-diff").write_text("HTTP 406: Sorry, the diff exceeded the maximum number of lines (20000)", encoding="utf-8")
+        self.stage({"src/app.py": APP + RETRY})
+        found, said = self.told()
+        self.assertEqual((found["branch"], found["unread"]), (100, ["me/demo#9"]))
+        self.assertIn("aware: me/demo#9 is not compared", said)
 
     def test_without_gh_the_search_ends_and_offline_says_what_it_leaves_out(self):
         self.stage({"tools/deploy.sh": "echo deploy\n"})

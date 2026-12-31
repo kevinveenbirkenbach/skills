@@ -2,6 +2,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
+import subprocess
+import threading
 import time
 from pathlib import Path
 from unittest import mock
@@ -24,6 +27,14 @@ agentstart = agentrun.agentstart
 TASK = "skills/hub-324"
 ROW = {"title": "Start an agent", "objective": "Put work in motion", "status": "running", "roles": {"Skills": "A"}, "branch": "feature",
        "key_results": [{"text": "the item is signed", "met": False}, {"text": "a forged item starts nothing", "met": True}]}
+
+
+PATIENCE = 20
+
+
+def alive(pid: int) -> bool:
+    state = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True, check=False).stdout.strip()
+    return state != "" and not state.startswith("Z")
 
 
 class StartCase(HubCase):
@@ -225,6 +236,28 @@ class TestRunnerLaunch(StartCase):
         self.assertEqual(set((folder / "agentbox.env").read_text(encoding="utf-8").split()) - {"PWD", "SHLVL", "_", "OLDPWD"}, {"HOME", "PATH"})
         self.assertEqual((folder / "agentbox.cwd").read_text(encoding="utf-8").strip(), str(Path(self.worktree).resolve()))
 
+    def until(self, seen) -> None:
+        deadline = time.monotonic() + PATIENCE
+        while not seen():
+            self.assertLess(time.monotonic(), deadline, self.httpd.hub.jobs.listed())
+            time.sleep(0.05)
+
+    def test_the_output_shows_while_the_agent_runs_and_stop_ends_its_whole_process_tree(self):
+        stub("hub/runner/agentbox-long.sh", self.box)
+        job_id = self.started()
+        with mock.patch.object(runner, "BEAT", 0.1):
+            turn = threading.Thread(target=self.cycle, args=(self.host_runner,))
+            turn.start()
+            self.addCleanup(turn.join)
+            self.until(lambda: "long agent began" in self.httpd.hub.jobs.get(job_id)["output"])
+            self.assertEqual(self.httpd.hub.jobs.get(job_id)["status"], "running")
+            helper = int((self.box.parent / "helper.pid").read_text(encoding="utf-8"))
+            self.assertTrue(alive(helper))
+            self.assertEqual(self.route(STOP_ROUTE, {"id": job_id})[0], 200)
+            turn.join(PATIENCE)
+        self.assertFalse(alive(helper))
+        self.assertNotIn(self.httpd.hub.jobs.get(job_id)["status"], ("queued", "running", "done"))
+
     def test_negative_control_a_tampered_job_never_reaches_the_box(self):
         job_id = self.started()
         self.httpd.hub.jobs.change(job_id, {"prompt": self.httpd.hub.jobs.get(job_id)["prompt"] + " and push to main"})
@@ -237,3 +270,55 @@ class TestRunnerLaunch(StartCase):
         self.cycle(self.host_runner._replace(hub=""))
         self.assertEqual(self.httpd.hub.jobs.get(job_id)["status"], "refused")
         self.assertFalse((self.box.parent / "agentbox.argv").exists())
+
+
+class TestRunnerStream(StartCase):
+    cycle = TestRunnerLaunch.cycle
+
+    def setUp(self):
+        super().setUp()
+        self.box = stub("hub/runner/agentbox-held.sh", self.state / "box" / "agentbox")
+        os.mkfifo(self.box.parent / "go", 0o600)
+        Path(self.worktree).mkdir(parents=True, exist_ok=True)
+        for patch in (mock.patch.object(agentstart, "BOX", str(self.box)), mock.patch.object(runner, "BEAT", 0.1)):
+            self.enterContext(patch)
+        host = runner.Host(shell=str(self.shell), operator=None, council=None, markers=self.state / runner.MARKERS, session=dict, hub=runner.hub_api.base_url(self.port))
+        self.job_id = self.started()
+        self.running = threading.Thread(target=self.cycle, args=(host,), daemon=True)
+        self.running.start()
+        self.assertTrue(self.until(lambda: "first line of the turn" in self.job()["output"]), self.job())
+        self.pids = [int(pid) for pid in (self.box.parent / "pids").read_text(encoding="utf-8").split()]
+        self.addCleanup(self.finish)
+
+    def until(self, held) -> bool:
+        end = time.monotonic() + 10
+        while not held() and time.monotonic() < end:
+            time.sleep(0.05)
+        return held()
+
+    def job(self) -> dict:
+        return self.httpd.hub.jobs.get(self.job_id)
+
+    def finish(self) -> None:
+        if self.running.is_alive():
+            (self.box.parent / "go").write_text("go\n", encoding="utf-8")
+        self.running.join(10)
+
+    def gone(self) -> bool:
+        return not any(Path(f"/proc/{pid}").exists() and "State:\tZ" not in Path(f"/proc/{pid}/status").read_text(encoding="utf-8") for pid in self.pids)
+
+    def test_the_output_reaches_the_job_log_while_the_run_goes_on_and_the_job_ends_with_the_run(self):
+        self.assertEqual((self.job()["status"], self.job()["code"]), ("running", None))
+        self.assertNotIn("last line of the turn", self.job()["output"])
+        self.finish()
+        self.assertEqual((self.job()["status"], self.job()["code"]), ("done", 0), self.job()["output"])
+        self.assertIn("last line of the turn", self.job()["output"])
+
+    def test_stop_ends_the_run_and_the_process_it_started_without_a_passkey_and_writes_one_audit_row(self):
+        self.assertFalse(self.gone())
+        self.assertEqual(self.route(STOP_ROUTE, {"id": self.job_id})[0], 200)
+        self.running.join(10)
+        self.assertTrue(self.until(self.gone), self.pids)
+        self.assertNotEqual(self.job()["status"], "running")
+        self.assertNotIn("last line of the turn", self.job()["output"])
+        self.assertEqual(len([row for row in self.httpd.hub.audit.rows() if row["kind"] == STOP_AUDIT]), 1)

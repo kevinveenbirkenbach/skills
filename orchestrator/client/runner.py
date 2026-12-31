@@ -222,6 +222,7 @@ PARKED_CLI = "it waited {minutes} min in the hub for your input"
 PREVIEWS = "/api/runner/previews"
 HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
+PLACES = "/api/runner/places"
 MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
 ROWS = 8
 ASLEEP = 32
@@ -365,6 +366,7 @@ class Rows:
         self.cap = cap
         self.threads: list[threading.Thread] = []
         self.parked: set[threading.Thread] = set()
+        self.waiting: list[str] = []
         self.lock = threading.Lock()
 
     def free(self) -> bool:
@@ -815,6 +817,18 @@ def not_due(job: dict, now: float) -> bool:
     return pruning.whole(not_before) and not_before > now
 
 
+def needs_card(command: str, directory: str) -> bool:
+    """Returns:
+        Whether changed_since() refuses the command once it is approved where
+        no card showed its files or its merge; never for a Docker row, whose
+        files docker_jobs.run() compares.
+    """
+    if signing.docker_row(command):
+        return False
+    job = {"command": command, "directory": directory, "shown": None}
+    return shown_merge.unpreviewed(job) or shown_files.veiled(command, directory) or shown_files.crowded(job) or shown_files.unseen(job) is not None
+
+
 def files_shown(row: dict) -> dict | None:
     """Args:
         row: an open operator row with task, command, directory and files,
@@ -823,9 +837,9 @@ def files_shown(row: dict) -> dict | None:
 
     Returns:
         The list to post of the files the command names on this host
-        (shown_files.listed()), with kind FILES_KIND; None while the hub
-        holds the same one or takes none, and for a row
-        shown_merge.preview() previews.
+        (shown_files.listed()), with kind FILES_KIND and whether the row
+        needs_card(); None while the hub holds the same one or takes none,
+        and for a row shown_merge.preview() previews.
     """
     if "files" not in row or shown_merge.named(row["command"], row["directory"]) is not None:
         return None
@@ -836,7 +850,7 @@ def files_shown(row: dict) -> dict | None:
     files = shown_files.listed(row["command"], row["directory"], roots)
     if shown_files.payload_hash(row["command"], row["directory"], shown_files.bound(files)) == row["files"]:
         return None
-    return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files}
+    return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files, "needs_card": needs_card(row["command"], row["directory"])}
 
 
 def ask_preview(ask: dict, rules: Path | None) -> dict | None:
@@ -1775,15 +1789,36 @@ def guarded(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Ca
     return work
 
 
+def tell_places(base: str, rows: Rows, waiting: list[str]) -> None:
+    """Args:
+        rows: the row threads, whose waiting holds the ids told last.
+        waiting: the ids of the due rows this cycle left queued, as every
+            place is taken; the hub hears of them each cycle, so one that
+            started again knows them too, and once when none waits any more.
+            A hub that does not take them is named once per change.
+    """
+    if not waiting and not rows.waiting:
+        return
+    try:
+        call(base, PLACES, {"waiting": waiting})
+    except (OSError, ValueError, TypeError) as error:
+        if waiting != rows.waiting:
+            print(f"runner: the hub does not hear which rows wait for a place: {error}; the next cycle tells it again, see the log of the hub if this stays", file=sys.stderr)
+    rows.waiting = waiting
+
+
 def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged: Forge, rows: Rows | None = None) -> None:
     """Args:
         rows: the row threads of the serving runner, which outlive the
             cycle; None gives the cycle threads of its own and waits for
             them before it returns, as a --once pass does.
     """
-    own = rows or Rows(ROWS)
+    own, waiting = rows or Rows(ROWS), []
     for job in call(base, "/api/runner/jobs", None)["jobs"]:
-        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
+        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker):
+            continue
+        if threaded(job) and not own.free():
+            waiting.append(job["id"])
             continue
         try:
             claimed = call(base, f"/api/runner/{job['id']}/claim", {"shown": True})
@@ -1802,6 +1837,8 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
             own.start(guarded(claimed, scripts, host, forged, send, Park(own.park, PARK_SECONDS)))
         else:
             finish(claimed, scripts, host, forged, send)
+    if host.docker is None:
+        tell_places(base, own, waiting)
     if rows is None:
         own.join()
 
@@ -1890,7 +1927,7 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base, rules=rules)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)
-    told, previewed, swept, rows, holds = "", None, None, Rows(ROWS), Rows(HOLDS)
+    told, previewed, swept, rows, holds, steps = "", None, None, Rows(ROWS), Rows(HOLDS), runnercall.Steps()
     restart(base, host.markers)
     rowverdict.clear_ended()
     drain.resume(host.drain)
@@ -1906,16 +1943,10 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
             told = post_previews(base, rules, told)
         swept = sweep_marks(host, swept)
         paused = drain.state(host.drain, time.time())
-        try:
-            if paused is None:
-                cycle(base, trust, scripts, host, forged, rows)
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            if paused is None:
-                admit_cycle(base, host, holds)
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            post_details(base, forged)
+        if paused is None:
+            steps.run("the waiting rows are not run", functools.partial(cycle, base, trust, scripts, host, forged, rows))
+            steps.run("the asked holds are not started", functools.partial(admit_cycle, base, host, holds))
+        steps.run("the hub gets no details of its sources", functools.partial(post_details, base, forged))
         if args.once:
             rows.join()
             lane.close()

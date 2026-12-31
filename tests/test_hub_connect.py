@@ -104,11 +104,19 @@ class TestConnectScript(unittest.TestCase):
         return code, err.getvalue()
 
     def test_inside_an_agent_or_its_sandbox_it_refuses_before_touching_anything(self):
-        for name in connect.AGENT_MARKERS:
+        for name in ("CLAUDECODE", "SANDBOX_RUNTIME"):
             with self.subTest(marker=name), mock.patch.dict(os.environ, {name: "1"}):
                 self.assertEqual(self.main("matrix", "--homeserver", "https://m.example.org"), (2, f"connect: {connect.OUTSIDE}\n"))
         self.assertFalse(connect.MATRIX_FILE.exists())
         self.assertEqual(self.ran, [])
+
+    def test_no_row_writes_or_runs_anything_inside_an_agent_or_its_sandbox(self):
+        rows = [("accounts",), ("openproject", "--url", "https://p.example.org"), ("matrix", "--homeserver", "https://m.example.org"), ("hooks",), *((kind,) for kind in connect.MODES)]
+        for name in ("CLAUDECODE", "SANDBOX_RUNTIME"):
+            for row in rows:
+                with self.subTest(marker=name, row=row[0]), mock.patch.dict(os.environ, {name: "1"}):
+                    self.assertEqual(self.main(*row), (2, f"connect: {connect.OUTSIDE}\n"))
+        self.assertEqual((self.ran, list(self.home.iterdir())), ([], []))
 
     def test_matrix_writes_a_private_file_matrix_reads_back_then_asks_for_the_token(self):
         self.assertEqual(self.main("matrix", "--homeserver", "https://m.example.org")[0], 0)

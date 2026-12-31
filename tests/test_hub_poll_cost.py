@@ -9,7 +9,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import ASK, HUB
-from kvb_orchestrator import register, view
+from kvb_orchestrator import register, stateparts
 from kvb_orchestrator.livestate import LiveState
 
 TEMPLATES = HUB / "templates"
@@ -235,8 +235,8 @@ class TestRadioWithoutSpeech(HubCase):
         self.assertEqual([row["text"] for row in radio if row["text"] not in row["rest"] or "word" not in row], [])
 
     def test_negative_control_a_build_that_adds_speech_to_its_rows_fails_the_check(self):
-        sound = view.sound_of
-        with mock.patch.object(view, "sound_of", lambda source: {**sound(source), "speech": "spoken twice"}):
+        sound = stateparts.sound_of
+        with mock.patch.object(stateparts, "sound_of", lambda source: {**sound(source), "speech": "spoken twice"}):
             radio = self.spoken()
         self.assertEqual([row["text"] for row in radio if "speech" in row], [row["text"] for row in SPOKEN])
 

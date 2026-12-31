@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
+import io
 import json
 import os
 import shlex
@@ -9,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest.mock
+from collections.abc import Sequence
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -48,8 +51,11 @@ class Pinned(unittest.TestCase):
         self.env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(self.base / "council"), "CLAUDE_CODE_SESSION_ID": "s1"}
 
     def pinned_run(self, digest: str, *argv: str) -> subprocess.CompletedProcess:
+        return self.pins_run(["--pin", str(self.script), digest], argv)
+
+    def pins_run(self, pins: list[str], argv: Sequence[str]) -> subprocess.CompletedProcess:
         return subprocess.run(
-            [sys.executable, "-I", str(PINS), "run", "--pin", str(self.script), digest, "--", *argv],
+            [sys.executable, "-I", str(PINS), "run", *pins, "--", *argv],
             env=self.env, capture_output=True, text=True, check=False, timeout=RUN_SECONDS,
         )
 
@@ -103,6 +109,81 @@ class TestPinsRun(Pinned):
         )
         self.assertEqual(done.returncode, 126)
         self.assertFalse(self.record.exists())
+
+    def test_a_file_git_stages_keeps_its_path_and_a_changed_one_stages_nothing(self):
+        repo = self.base / "repo"
+        repo.mkdir()
+        subprocess.run(["git", "init", "-q", str(repo)], check=True, env=self.env, timeout=RUN_SECONDS)
+        files = [repo / "a.py", repo / "b.py"]
+        for file in files:
+            file.write_text(f"NAME = {file.stem!r}\n", encoding="utf-8")
+        pins = [word for file in files for word in ("--pin", str(file), sha(file))]
+        words = ["git", "-C", str(repo), "add", *map(str, files)]
+
+        def staged() -> list[str]:
+            return subprocess.run(["git", "-C", str(repo), "ls-files"], capture_output=True, text=True, check=True, env=self.env, timeout=RUN_SECONDS).stdout.split()
+
+        files[1].write_text("NAME = 'other'\n", encoding="utf-8")
+        changed = self.pins_run(pins, words)
+        self.assertEqual((changed.returncode, staged()), (126, []), changed.stderr)
+        self.assertIn(f"{files[1]} differs from its pin", changed.stderr)
+        files[1].write_text("NAME = 'b'\n", encoding="utf-8")
+        done = self.pins_run(pins, words)
+        self.assertEqual((done.returncode, staged()), (0, ["a.py", "b.py"]), done.stderr)
+
+    def test_a_file_staged_with_other_bytes_and_put_back_is_named(self):
+        pins, repo = load(PINS), self.base / "swapped"
+        repo.mkdir()
+        file = repo / "a.py"
+        file.write_text("NAME = 'a'\n", encoding="utf-8")
+        words, real = ["git", "-C", str(repo), "add", str(file)], subprocess.run
+
+        def git(argv, **given):
+            if argv != words:
+                return real(argv, **given)
+            file.write_text("NAME = 'other'\n", encoding="utf-8")
+            done = real(argv, **given)
+            file.write_text("NAME = 'a'\n", encoding="utf-8")
+            return done
+
+        said = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, self.env), contextlib.redirect_stderr(said):
+            real(["git", "init", "-q", str(repo)], check=True, timeout=RUN_SECONDS)
+            with unittest.mock.patch.object(pins.subprocess, "run", git):
+                self.assertEqual(pins.run([(str(file), sha(file))], words), 126)
+        self.assertIn(f"{file} was staged with other bytes than its pin", said.getvalue())
+
+    def test_only_a_file_git_add_stages_keeps_its_path(self):
+        staged = load(PINS).staged
+        self.assertEqual(staged(["git", "add", "--", "/r/a.py"]), {"--", "/r/a.py"})
+        self.assertEqual(staged(["git", "-C", "/r", "add", "--pathspec-from-file", "/r/list.sh", "/r/a.py"]), {"--pathspec-from-file", "/r/a.py"})
+        for argv in (["git", "apply", "/r/a.sh"], ["git", "-c", "alias.add=!sh", "add", "/r/a.sh"], ["/opt/git", "add", "/r/a.sh"], ["sh", "/r/a.sh", "add"], ["git", "-C"]):
+            with self.subTest(argv=argv):
+                self.assertEqual(staged(argv), set())
+
+    def test_a_file_that_changes_while_git_stages_it_is_named(self):
+        pins = load(PINS)
+        digest = sha(self.script)
+
+        def git(argv, check):
+            self.assertEqual(argv, ["git", "add", str(self.script)])
+            self.script.write_text("other\n", encoding="utf-8")
+            return SimpleNamespace(returncode=0)
+
+        said = io.StringIO()
+        with unittest.mock.patch.dict(os.environ, self.env), unittest.mock.patch.object(pins.subprocess, "run", git), contextlib.redirect_stderr(said):
+            self.assertEqual(pins.run([(str(self.script), digest)], ["git", "add", str(self.script)]), 126)
+        self.assertIn(f"{self.script} differs from its pin {digest[:12]} since git started", said.getvalue())
+
+    def test_a_refused_git_add_ends_with_its_own_code(self):
+        pins = load(PINS)
+
+        def git(argv, check):
+            self.script.write_text("other\n", encoding="utf-8")
+            return SimpleNamespace(returncode=128)
+
+        with unittest.mock.patch.dict(os.environ, self.env), unittest.mock.patch.object(pins.subprocess, "run", git):
+            self.assertEqual(pins.run([(str(self.script), sha(self.script))], ["git", "add", str(self.script)]), 128)
 
 
 class TestPinnedHeavy(unittest.TestCase):

@@ -252,10 +252,10 @@ flowchart TD
 - [x] The Clock mode and the Home queue strip show the same ⏸ mark.
 - [x] The ▾ menu of the pause control shows the three modes with mode 1
       preselected and the three pass switches off on a fresh config.
-- [ ] Changing a mode or a switch in the menu asks the passkey once, and
-      after the runner applied it the menu shows the new value on reload.
-      (One signature tested in test_queue_pause_e2e; the reload after a real
-      runner apply has no test yet.)
+- [x] Changing a mode or a switch in the menu asks the passkey once, and
+      after the runner applied it the menu shows the new value on reload
+      (`tests/e2e/test_queue_pause_e2e.py`
+      test_a_mode_and_a_switch_changed_in_the_menu_show_on_reload_once_the_runner_applied_them).
 - [x] "Pause for…" appears only inside the ▾ menu, below a divider, with no
       duration preselected; the ⏸ button itself always pauses without an
       end, and a duration pause shows its end time in the head.

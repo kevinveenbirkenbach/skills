@@ -80,13 +80,13 @@ def take_back_tool() -> dict:
 def cloud_tool() -> dict:
     return tool(
         MESSAGE_TOOL,
-        "Say something to a cloud agent, or answer its question, as one public comment on its pull request. It goes out under the name this session is bound to, never as the operator, "
+        "Say something to a cloud agent, answer its question or take its draft over, as one public comment on its pull request. It goes out under the name this session is bound to, never as the operator, "
         "at most 30 an hour. Passwords, keys, tokens and mail addresses are refused with the place, never the value. Returns status sent, refused or failed with the reason, "
-        "or waiting while GitHub is slow: then it is sent by itself, so do not send it again.",
+        "or waiting while GitHub is slow: then it is sent by itself, so do not send it again. After a take-over the agent pushes nothing more, and the reason names each commit pushed after yours.",
         {
             "repo": text_property("owner/name of the repository of its pull request."), "number": {"type": "integer", "description": "The number of its pull request."},
-            "text": text_property("The message, at most 19000 characters."), "kind": {"type": "string", "enum": ["say", "answer"], "description": "answer for a question of its status comment, else say."},
-            "answers": text_property("For an answer the id of the question, such as q1."),
+            "text": text_property("The message, at most 19000 characters."), "kind": {"type": "string", "enum": ["say", "answer", "takeover"], "description": "answer for a question of its status comment, takeover to go on with its draft yourself, else say."},
+            "answers": text_property("For an answer the id of the question, such as q1; for a takeover the 40 digits of the last commit you took from the draft."),
         },
         optional=("answers",),
     )
