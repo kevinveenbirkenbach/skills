@@ -44,17 +44,32 @@
   /**
    * @param {Object} card an agent Match card.
    * @returns {HTMLElement[]} what it is about (382): its title in full and wrapped (393 decision 1), the hub's cut title
-   * only without a full one, a decision's question as questionParts(), then a commit card's message without its subject line, which the title already shows, or
+   * only without a full one, a command card's reason in one sentence, a decision's question as questionParts(), then a commit card's message without its subject line, which the title already shows, or
    * an ask card's message file.
    */
   function matchLead(card) {
     const lines = (card.message || "").split("\n");
     const body = card.kind === "commit" && [card.title, card.title_full].includes(lines[0].trim()) ? lines.slice(1).join("\n").replace(/^\s*\n/, "") : card.message;
-    const title = card.title_full || card.title;
+    const title = card.kind === "command" ? card.title : card.title_full || card.title;
     return [...(card.kind === "decision" ? questionParts(title, "h2", "match-title") : [h("h2", {class: "match-title"}, revealed(title))]),
       card.kind === "commit" && body ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(body)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null];
   }
+
+  /**
+   * @param {Object} card a command card.
+   * @returns {string} its reason without the sentence its title shows already, "" for none.
+   */
+  function restOfReason(card) {
+    const reason = card.reason || "";
+    return reason.startsWith(card.title) ? reason.slice(card.title.length).trim() : reason;
+  }
+
+  /**
+   * @param {string} reason why a card is there, as its agent wrote it, "" or "-" for none.
+   * @returns {HTMLElement[]} it drawn like the question of a card, so its links and files open with a click.
+   */
+  const reasonParts = (reason) => (reason && reason !== "-" ? questionParts(reason, "p", "match-reason") : []);
 
   /**
    * @param {Object} card an agent Match card.

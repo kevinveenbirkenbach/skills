@@ -46,7 +46,7 @@ council_root="${REPO_ROOT}/skills/kvb-org-organize/scripts/councilroot.py"
 has_user_systemd() { command -v systemctl &>/dev/null && systemctl --user show-environment &>/dev/null; }
 resume_units() {
 	bash "${REPO_ROOT}/scripts/orchestrator.sh" start || true
-	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer || true; fi
+	if has_user_systemd; then systemctl --user start kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer kvb-trivy-database.timer || true; fi
 }
 # Args: extra councilroot.py migrate arguments. Returns its exit code; on 3
 # or 5 every file it left behind or kept beside its namesake is named on stderr.
@@ -106,7 +106,7 @@ fi
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	install -d -m 0700 "$(python3 "${council_root}" durable)"
 	if has_user_systemd; then
-		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service kvb-orchestrator-merge.timer kvb-orchestrator-merge.service kvb-memory-history.timer kvb-memory-history.service kvb-memory-copy.timer kvb-memory-copy.service &>/dev/null || true
+		systemctl --user stop kvb-org-queue-cleanup.path kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.service kvb-schedules.path kvb-schedules.timer kvb-schedules.service kvb-orchestrator-tend.timer kvb-orchestrator-tend.service kvb-orchestrator-merge.timer kvb-orchestrator-merge.service kvb-memory-history.timer kvb-memory-history.service kvb-memory-copy.timer kvb-memory-copy.service kvb-trivy-database.timer kvb-trivy-database.service &>/dev/null || true
 	fi
 	if ! bash "${REPO_ROOT}/scripts/orchestrator.sh" stop; then
 		resume_units
@@ -197,7 +197,7 @@ fi
 
 if [[ "${TARGET}" == "${HOME}" ]]; then
 	if has_user_systemd; then
-		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers and the history of the agents' notes"
+		log "skills: installing the kvb-dream notification timer (off until switched on in the hub's Schedules tab), the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers, the history of the agents' notes and the timer that keeps trivy's database fresh"
 		units="${HOME}/.config/systemd/user"
 		mkdir -p "${units}"
 		cp -f "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.service" "${REPO_ROOT}/skills/kvb-dream/systemd/kvb-dream-notify.timer" "${units}/"
@@ -205,11 +205,12 @@ if [[ "${TARGET}" == "${HOME}" ]]; then
 		cp -f "${REPO_ROOT}/skills/kvb-org-queue-cleanup/systemd/kvb-org-queue-cleanup."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-org-organize/systemd/kvb-schedules."{service,timer,path} "${units}/"
 		cp -f "${REPO_ROOT}/skills/kvb-ci-tend/systemd/kvb-orchestrator-"{tend,merge}.{service,timer} "${units}/"
+		cp -f "${REPO_ROOT}/skills/kvb-check-security/systemd/kvb-trivy-database."{service,timer} "${units}/"
 		systemctl --user daemon-reload
-		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer
+		systemctl --user enable --now kvb-org-queue-cleanup.timer kvb-org-queue-cleanup.path kvb-schedules.path kvb-schedules.timer kvb-orchestrator-tend.timer kvb-orchestrator-merge.timer kvb-memory-history.timer kvb-memory-copy.timer kvb-trivy-database.timer
 		systemctl --user start kvb-schedules.service || warn "skills: the first kvb-schedules round failed; its timer retries in 5 minutes."
 	else
-		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers and the history of the agents' notes."
+		warn "skills: no systemd user session; skipped the kvb-dream notification timer, the kvb-org-queue-cleanup rounds, the kvb-schedules reconciler, the kvb-ci-tend timers, the history of the agents' notes and the timer that keeps trivy's database fresh."
 	fi
 	bash "${REPO_ROOT}/scripts/agent-scopes.sh" install || warn "skills: the claude-scope launcher and agents.slice stay uninstalled (see above)."
 	if command -v docker &>/dev/null; then

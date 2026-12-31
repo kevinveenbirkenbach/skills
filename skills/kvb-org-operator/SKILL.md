@@ -27,7 +27,8 @@ operator.py wait <slug> [--timeout <s>]
 When one of your steps stops for a reason `counts.md` next to this file
 names (denied or ask, outside the sandbox, reserved, human-bound), run `operator.py add`
 before reporting it: one copy-pasteable command, its absolute directory, and
-why no agent can run it. The row gets the operator as R, your session as A,
+why no agent can run it. The first sentence of `--reason` is the card's title, at
+most 120 characters: say there in plain words what the click does. The row gets the operator as R, your session as A,
 status `queued`. One row is one step: split a bundle into one row per
 concrete command, and give each part
 that has no shell command its own `decision` row. Pick its check from

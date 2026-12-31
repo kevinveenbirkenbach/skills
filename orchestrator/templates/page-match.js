@@ -1216,7 +1216,7 @@
 
   function matchPayload(card) {
     if (card.kind === "decision") {
-      return h("section", {class: "match-payload"}, card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}, revealed(card.reason)) : null, Answers.pair(card) ? null : matchOptions(card), card.pictures ? loosePictures(card, false) : null, decisionDocuments(card));
+      return h("section", {class: "match-payload"}, reasonParts(card.reason), Answers.pair(card) ? null : matchOptions(card), card.pictures ? loosePictures(card, false) : null, decisionDocuments(card));
     }
     if (card.kind === "rule") {
       return h("section", {class: "match-payload"}, ruleRequestBody({...card, detail: card.reason}));
@@ -1233,7 +1233,7 @@
     }
     return h("section", {class: "match-payload"},
       h("p", {class: "match-directory"}, revealed(card.directory)), SignItems.needText(card) ? h("p", {class: "match-need"}, needLine(card)) : null, card.running && !card.progress ? rowAwaited(card.ref) : null,
-      card.reason && card.reason !== "-" ? h("p", {class: "match-reason"}, revealed(card.reason)) : null, card.merge ? matchPreviewLine(card.merge) : null, scriptPicker(card));
+      reasonParts(restOfReason(card)), card.merge ? matchPreviewLine(card.merge) : null, scriptPicker(card));
   }
 
   /**
@@ -3018,14 +3018,14 @@
     const verdict = decision.verdict === "reject" ? `Reject, feedback: ${decision.feedback || "no feedback text"}`
       : decision.verdict === "drop" ? `${dropWords(card)}: dismissed, no message goes out`
         : decision.label ? `Accept: ${decision.label}` : "Accept";
-    const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [`Command: ${signedCommand(card)}`] : [card.title];
+    const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [card.kind === "command" && card.title !== card.command ? card.title : "", `Command: ${signedCommand(card)}`] : [card.title];
     const parts = card.multi ? (decision.label || "").split(PICKED) : [decision.label];
     const handed = decision.verdict === "reject" || decision.verdict === "drop" ? [] : card.handover ? [card.handover] : (card.options || []).filter((option) => option.handover && parts.includes(option.label)).map((option) => option.handover);
     const runs = handed.flatMap((row) => [`Then runs ${row.task}: ${row.command}`, `In: ${row.directory}`]);
     return [verdict, ...subject, card.directory ? `Directory: ${card.directory}` : "", SignItems.needText(card) ? `Disk: ${SignItems.needText(card)}` : "", ...runs].filter(Boolean).join("\n");
   }
 
-  const rowTitle = (card) => (card.kind === "command" ? signedCommand(card) : card.title);
+  const rowTitle = (card) => (card.kind === "command" && signedCommand(card) !== card.command ? signedCommand(card) : card.title);
 
   /**
    * @param {Array<Array>} held the [card, decision] pairs of releasePlan().held: red-gate commits whose risk waits.

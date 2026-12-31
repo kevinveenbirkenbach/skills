@@ -7,7 +7,7 @@ description: >
   vetting repos, leaked secrets in chat or shell history. Defensive only.
 ---
 
-MEDUSA is a defensive AI-first security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).
+MEDUSA is a security scanner (40,000+ patterns: CVEs, prompt injection, MCP tool poisoning, leaked secrets).
 
 **In a cloud session** `${CLAUDE_SKILL_DIR}/cloud.md` replaces "Security value
 of a change" and wins wherever this file differs: another range, no `accept`,
@@ -42,11 +42,12 @@ costs 50, 25, 10 and 2. Pass the value as `--security` and the `critical <n>`
 count as `--critical` to `score.py`. A complete run is cached per file. Run long
 files in the background, the log under `skills/.state`.
 trivy's vulnerability database is shared by all scans while it is valid, in
-`~/.cache/kvb-security/trivy` (about 2 GB per trivy version, delete only while no scan runs);
-what trivy keeps about scanned files is each scan's own. A download that failed
-is tried again after an hour. A shared folder that is or lies in a linked
-`kvb-security`, another user's, not writable or locked for ten minutes is not
-used. Whenever a scan gets no shared database, it says so. A scan whose trivy
+`~/.cache/kvb-security/trivy` (2 to 4 GB per trivy version, delete only while no scan runs);
+what trivy keeps about files is each scan's own. Under systemd,
+`kvb-trivy-database.timer` keeps it fresh, so a sandboxed scan only reads it. A scan
+tries a failed download again after an hour. A folder that is linked,
+another user's or locked for ten minutes is not
+used. A scan without a shared database says so; one whose trivy
 misses a planted fault ends with exit 4, never clean.
 
 - Exit 0: 100 %. Exit 3: below 100 without a critical; the score gate asks

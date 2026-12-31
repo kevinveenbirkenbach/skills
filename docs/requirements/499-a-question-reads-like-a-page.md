@@ -18,6 +18,9 @@ see at a glance what I decide.
 3. **No raw marks for line breaks**: a line break is a line break.
 4. **A better design in general**, not only the line breaks.
 
+5. **The reason of a card reads the same way** (operator chat of 2026-12-30, with a
+   picture of a command card whose links stood there as `[156](address)`).
+
 ## Decisions of the agent (not confirmed)
 
 1. **The words stay as they are**: the card draws headings, lists and marks, it
@@ -80,13 +83,15 @@ flowchart TD
 - [x] The card of the operator's picture shows no `U+000A`, three headings and
       eight points, and its four addresses open.
 - [x] A click on a file in an option picks nothing.
+- [x] A named link in the reason of a command or decision card shows its words and
+      opens with a click.
 - [x] Nothing leaves the card on a phone or on a wide screen.
 - [ ] The operator finds the card easy to read.
 
 ### Tests
 
 - Unit:
-  - [x] `tests/test_hub_card_text.py`
+  - [x] `tests/test_hub_card_text.py`, `tests/test_hub_match_reason.py`
 - Integration:
   - n/a: the server sends the same text as before.
 - E2E:

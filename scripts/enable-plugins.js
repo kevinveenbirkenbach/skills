@@ -67,7 +67,10 @@ for (const [plugin, marketplace] of Object.entries(RETIRED_PLUGINS)) {
   delete data.extraKnownMarketplaces[marketplace];
 }
 data.env = data.env || {};
-if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "280000";
+const userSettings = path.join(os.homedir(), ".claude", "settings.json");
+const userWindow = fs.existsSync(userSettings) && fs.readFileSync(userSettings, "utf8").includes('"CLAUDE_CODE_AUTO_COMPACT_WINDOW"');
+if (data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW === "280000") delete data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW;
+if (!data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW && !userWindow) data.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW = "500000";
 const hookSet = require("./hook-set");
 const { PYTHON, SITED, AS_MAIN, SCRIPT_HOOKS, SWITCHED_HOOKS, COUNCIL_GATE, skillFile, scriptCommand, switchedCommand, councilCommand, ran } = hookSet;
 const managed = hookSet.readManaged();

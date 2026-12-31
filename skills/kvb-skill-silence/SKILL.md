@@ -30,7 +30,7 @@ not installed copies) and the skills repository. Measure before changing:
   (`log.py report` of the `kvb-org-perform` skill).
 - Context re-read per turn, from the transcripts Claude Code keeps:
   `${CLAUDE_SKILL_DIR}/scripts/context.py --root ~/.claude/projects --days 7
-  --threshold 280000 --wanted 280000` (turns, tokens, median, p90,
+  --threshold 500000 --wanted 500000` (turns, tokens, median, p90,
   compactions, share above the threshold and cost of a turn, per day; each
   session whose settings compact at another size, with the file that wins).
 - One session: the same with `--session <id>` instead of days: cost by kind,
@@ -58,8 +58,8 @@ not installed copies) and the skills repository. Measure before changing:
 6. **Hooks**: a hook prints nothing when nothing changed; a reminder fires
    once per window, not per turn.
 7. **Context window**: `make install` (`scripts/enable-plugins.js`) sets
-   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 280000 where it is unset. Propose a new value only with
-   `context.py` as evidence (cheapest size, compactions, and the operator's
+   `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 500000 where neither the file nor the
+   user's `settings.json` sets it. Propose a new value only with `context.py` as evidence (cheapest size, compactions, and the operator's
    corrections of agents that lost a detail after one); the operator picks
    and changes it. Never adjust it automatically.
 

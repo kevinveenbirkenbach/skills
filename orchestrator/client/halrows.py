@@ -5,8 +5,8 @@
 
 Returns:
     Its row of openproject.json: status(), project(), board(), version(),
-    user(), work_package(), github_link(), and merged_schema() over every
-    schema; None for a document without the fields a row needs. The readers
+    user(), work_package(), github_link(), and merged_schema() over the
+    schema_fields() of every schema; None for a document without the fields a row needs. The readers
     of single links and values stand beside them.
 """
 
@@ -120,14 +120,14 @@ def schema_fields(raw: object) -> dict[str, dict]:
     return fields
 
 
-def merged_schema(schemas: list[dict]) -> dict[str, dict]:
+def merged_schema(parts: list[dict[str, dict]]) -> dict[str, dict]:
     """Returns:
-        The fields of every schema under their key, the allowed values of
-        one key united, in key order.
+        The fields of every part under their key, in key order: the allowed
+        values of one key united, its name and type those of the last part.
     """
     merged: dict[str, dict] = {}
-    for schema in schemas:
-        for key, field in schema_fields(schema).items():
+    for part in parts:
+        for key, field in part.items():
             known = merged.get(key)
             merged[key] = {**field, "values": sorted({*known["values"], *field["values"]})} if known else field
     return dict(sorted(merged.items()))

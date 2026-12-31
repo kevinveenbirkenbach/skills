@@ -406,14 +406,22 @@
   }
 
   /**
+   * @param {HTMLElement} box a menu box that loses the place placeMenuBox() gave it, so the style places it again.
+   */
+  function freeMenuBox(box) {
+    for (const key of ["left", "top", "right", "bottom", "maxWidth", "maxHeight"]) {
+      box.style[key] = "";
+    }
+    delete box.dataset.side;
+  }
+
+  /**
    * @param {HTMLDetailsElement} menu an open details.menu, the box's positioned parent.
    * @param {HTMLElement} box its menu box, placed by StripFields.place() at its summary: above it when more room lies
    * above, its right edge on the summary's in the right half of the window, always inside the window.
    */
   function placeMenuBox(menu, box) {
-    for (const key of ["left", "top", "right", "bottom", "maxWidth", "maxHeight"]) {
-      box.style[key] = "";
-    }
+    freeMenuBox(box);
     const at = StripFields.place(menu.querySelector("summary").getBoundingClientRect(), {width: box.offsetWidth, height: box.offsetHeight}, {width: window.innerWidth, height: window.innerHeight});
     const home = menu.getBoundingClientRect();
     box.style.right = "auto";
@@ -423,6 +431,20 @@
     box.style.maxWidth = at.width === null ? "" : `${at.width}px`;
     box.style.maxHeight = at.height === null ? "" : `${at.height}px`;
     box.dataset.side = `${at.up ? "up" : "down"} ${at.end ? "end" : "start"}`;
+  }
+
+  /**
+   * @param {Event} event the toggle of any element: a details.menu that opens gets its box placed by placeMenuBox(),
+   * unless the style places it itself, as on a narrow window, where it is fixed to both edges.
+   */
+  function menuInside(event) {
+    const menu = event.target;
+    const box = menu.open && menu.matches("details.menu") ? menu.querySelector(":scope > .menu-box.end") : null;
+    if (box && window.getComputedStyle(box).position === "absolute") {
+      placeMenuBox(menu, box);
+    } else if (box) {
+      freeMenuBox(box);
+    }
   }
 
   /**

@@ -163,7 +163,7 @@ class TestMatchReview(HubCase):
         rules.start()
         self.addCleanup(rules.stop)
         self.command = f"gh issue create --body-file {body} --list link.md"
-        self.write_council({"rasci.json": {"operator/issue": {"title": self.command, "workdir": str(self.work), "description": "file the release issue", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}})
+        self.write_council({"rasci.json": {"operator/issue": {"title": self.command, "workdir": str(self.work), "description": "File the release issue. It follows [issue 5](https://github.com/acme/tool/issues/5).", "check": "done", "roles": {"Skills": "A", "Operator": "R"}}}})
 
     def steps(self, browser: str, widths: tuple[tuple[int, int], ...]) -> list[dict]:
         OUT.mkdir(parents=True, exist_ok=True)
@@ -207,7 +207,7 @@ class TestMatchReview(HubCase):
                 self.assertEqual(mark["marked"], ["3", "6"], mark)
                 self.assertEqual((mark["presets"], mark["preset"]), (["long press note", "use the helper here"], ["use the helper here", True]), mark)
                 self.assertEqual(mark["count"], "2", mark)
-                self.assertEqual((command["kind"], command["stale"], command["command"], command["why"]), ("command", "false", self.command, "file the release issue"), command)
+                self.assertEqual((command["kind"], command["stale"], command["command"], command["why"]), ("command", "false", self.command, "It follows issue 5 (github.com)."), command)
                 self.assertEqual(command["where"], str(self.work), command)
                 self.assertEqual(command["payload"], [["body.md", "read", 14], ["link.md", "refused", 0]], command)
                 self.assertFalse(command["accept"], command)

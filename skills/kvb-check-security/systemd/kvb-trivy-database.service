@@ -1,0 +1,10 @@
+[Unit]
+Description=Security scans: keep a fresh vulnerability database of trivy for every scan on this computer
+
+[Service]
+Type=oneshot
+Environment=PATH=%h/.local/bin:%h/.nix-profile/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I %h/.claude/skills/kvb-check-security/scripts/trivydb.py
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=25min

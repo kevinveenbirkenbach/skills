@@ -345,9 +345,9 @@ const window = {location: {hostname: "localhost", port: "8737", pathname: "/", h
 const navigator = {credentials: {get: async () => { asked += 1; return {rawId: new Uint8Array([1]).buffer, response: {clientDataJSON: new Uint8Array([1]).buffer, authenticatorData: new Uint8Array([1]).buffer, signature: new Uint8Array([1]).buffer}}; }}};
 const prompts = [];
 const state = {signing: {passkey: "on", after: 5}};
-const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", "SignItems", "state", "load",
+const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", "SignItems", "state", "load", "ui",
   `${source}\\nreturn {signedProof, proofFor, prove, signedRule, answerBound, itemHash, canonical, messageItems, rememberRecording, wavDigest, switchSigning};`)(
-  window, navigator, async () => { served += 1; return answer; }, (title, lines) => toasts.push(lines[0]), () => [], () => ({}), (label, prepared, items) => { prompts.push(items); return label; }, {body: {}}, () => ({}), () => {}, SignItems, state, async () => {});
+  window, navigator, async () => { served += 1; return answer; }, (title, lines) => toasts.push(lines[0]), () => [], () => ({}), (label, prepared, items) => { prompts.push(items); return label; }, {body: {}}, () => ({}), () => {}, SignItems, state, async () => {}, {});
 const challenge = async (payload) => Buffer.from(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(P.canonical(payload)))).toString("base64url");
 const approval = async (items) => {
   const hashes = [...new Set(await Promise.all(items.map(P.itemHash)))].sort();

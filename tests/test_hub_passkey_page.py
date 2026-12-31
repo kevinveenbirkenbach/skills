@@ -33,7 +33,7 @@ const sendJson = async (path, fields) => {
 const toast = (title) => toasts.push(title);
 const bytes = new Uint8Array([1]).buffer;
 const credential = {rawId: bytes, response: {clientDataJSON: bytes, authenticatorData: bytes, signature: bytes}};
-const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", `${source}\\nreturn {signedProof};`)(window, navigator, sendJson, toast, () => [], () => ({}), (label) => label, {body: {}}, () => ({}), () => {});
+const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", `const ui = {aged: false};\\n${source}\\nreturn {signedProof};`)(window, navigator, sendJson, toast, () => [], () => ({}), (label) => label, {body: {}}, () => ({}), () => {});
 const tick = async () => {
   for (let round = 0; round < 50 && !gates.length; round += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1));

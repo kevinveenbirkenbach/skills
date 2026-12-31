@@ -13,7 +13,9 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import http.client
 import json
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -53,14 +55,29 @@ def send_http(method: str, url: str, headers: dict, body: bytes | None) -> tuple
         with OPENER.open(request, timeout=HTTP_SECONDS) as response:
             return response.status, response.read(JSON_BYTES + 1)
     except urllib.error.HTTPError as error:
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, http.client.HTTPException):
             return error.code, error.read(ERROR_TEXT * 8)
         return error.code, b""
     except ValueError as error:
         raise ApiError(f"{type(error).__name__}: the address or a header cannot be sent; check the stored token") from None
-    except (urllib.error.URLError, OSError) as error:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as error:
         reason = getattr(error, "reason", None) or error
         raise ApiError(first_line(str(reason)) or type(error).__name__) from None
+
+
+def within(send: Send, seconds: float) -> Send:
+    """Returns:
+        send for the next seconds; a request that would begin later raises
+        ApiError, so a reading of many requests ends in time.
+    """
+    end = time.monotonic() + seconds
+
+    def timed(method: str, url: str, headers: dict, body: bytes | None) -> tuple[int, bytes]:
+        if time.monotonic() >= end:
+            raise ApiError(f"the reading took longer than {seconds:g} seconds")
+        return send(method, url, headers, body)
+
+    return timed
 
 
 def first_line(text: str) -> str:

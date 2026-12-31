@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from collections.abc import Container
 
@@ -63,6 +64,8 @@ EXPIRED_REASONS = {
 
 
 HEADLINE = 120
+SENTENCE = re.compile(r"(?:(?:[^\W\d_]{3}|\d\.\d+)\.|[!?])(?=\s+[^\sa-z]|\s*$)")
+MARKS = re.compile(r"\[([^\[\]\n]+)\]\(https?://[^\s()]+\)|`([^`\n]+)`|\*\*([^*\n]+)\*\*")
 SCORED = ("scores", "overall")
 
 
@@ -86,9 +89,16 @@ def headline(card: dict) -> dict:
         The card with title cut to at most HEADLINE characters at the last
         word boundary (inside a single long word when there is none) and
         ended by "…", plus title_full with the uncut title; unchanged when
-        the title fits.
+        the title fits. A command card with a reason takes the reason's
+        first sentence as title, of a link only its words, and its command as
+        title_full.
     """
     title = card["title"]
+    said = (card.get("reason") or "").strip() if card.get("kind") == "command" else ""
+    if said not in ("", "-"):
+        line = MARKS.sub(lambda mark: mark[mark.lastindex], said.splitlines()[0])
+        end = SENTENCE.search(line)
+        return {**card, "title": headline({"title": line[: end.end()] if end else line})["title"], "title_full": title}
     if len(title) <= HEADLINE:
         return card
     cut = title[: HEADLINE - 1]

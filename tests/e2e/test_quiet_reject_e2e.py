@@ -20,6 +20,7 @@ from kvb_orchestrator import batches
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-236-shots")))
 COMMAND = f"make deploy ENV=stage {'--flag ' * 12}"
+REASON = "Deploy the stage once more with each flag that the last run left out"
 ROWS = ("operator/quiet-note", "operator/quiet-send")
 ANSWERS = [
     {"text": "fix the gate first", "count": 4, "last": 0},
@@ -117,7 +118,7 @@ class TestQuietReject(HubCase):
         self.addCleanup(work.cleanup)
         now = time.time()
         self.write_council({"work/s1/claim.json": {"office": "work/s1", "session": "s1", "runtime": "claude", "name": "Skills session", "since": iso(now - 86400), "beat": now, "work": "match"}})
-        rows = {task: {"title": COMMAND, "workdir": work.name, "description": "deploy it", "check": "done", "roles": {"Skills": "A", "Operator": "R"}} for task in ROWS}
+        rows = {task: {"title": COMMAND, "workdir": work.name, "description": REASON, "check": "done", "roles": {"Skills": "A", "Operator": "R"}} for task in ROWS}
         self.write_council({"rasci.json": rows})
 
     def step(self, width: int, height: int, release: bool) -> dict:
@@ -139,7 +140,7 @@ class TestQuietReject(HubCase):
         self.assertNotIn("error", found, found)
         opened, sent, noted = found["opened"], found["sent"], found["note"]
         self.assertEqual(opened["title"], "Reject", found)
-        self.assertEqual(opened["subject"], [f"Command · {COMMAND[:60]}…", f"Command · {COMMAND}"], found)
+        self.assertEqual(opened["subject"], [f"Command · {REASON[:60]}…", f"Command · {REASON}"], found)
         self.assertEqual([[label, selected] for label, selected, _ in opened["tabs"]], [["📝 Note", "true"], ["📨 Send", "false"]], found)
         self.assertEqual((opened["note"], opened["button"]), (opened["tabs"][0][2], "Reject"), found)
         self.assertEqual([[label, selected] for label, selected, _ in sent["tabs"]], [["📝 Note", "false"], ["📨 Send", "true"]], found)

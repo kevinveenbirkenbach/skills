@@ -71,6 +71,18 @@ BEHAVIOUR = """(async () => {@HELPERS@@READ@
   const box = night.querySelector(".menu-box");
   const nightly = {badge: all(".pill", box).length > 0, picks: all(".night-picks input", box).length, actions: all(".actions button", box).map(name)};
   await toggle(night, false);
+  night.querySelector(".night-picks").style.minWidth = "min(560px, 80vw)";
+  night.style.translate = `${innerWidth * 0.1 - rect(night).left}px 0`;
+  await toggle(night, true);
+  nightly.inside = Boolean(await until(() => rect(box).left >= 0 && rect(box).right <= innerWidth, 3000));
+  nightly.edges = nightly.inside ? "" : `${rect(box).left} to ${rect(box).right}, ${box.style.cssText}`;
+  await toggle(night, false);
+  box.style.position = "fixed";
+  await toggle(night, true);
+  nightly.freed = Boolean(await until(() => !box.style.left && !box.style.top && !box.dataset.side, 3000));
+  await toggle(night, false);
+  box.style.position = "";
+  night.style.translate = "";
   const look = menuOf("Status");
   await toggle(look, true);
   const first = look.querySelector('input[data-look]:not([data-look="faces"])');
@@ -124,7 +136,7 @@ class TestAgentsControls(base.OrchestratorE2ECase):
             done = next(results)
             with self.subTest(browser=browser, width=width, step="behaviour"):
                 self.assertNotIn("error", done, done)
-                self.assertEqual(done["nightly"], {"badge": True, "picks": 3, "actions": ["Drain", "Suspend", "Resume"]})
+                self.assertEqual(done["nightly"], {"badge": True, "picks": 3, "actions": ["Drain", "Suspend", "Resume"], "inside": True, "edges": "", "freed": True})
                 self.assertEqual((done["status"], done["order"]), ({"off": True, "on": True}, True), done)
                 self.assertEqual((done["wide"], w4.quiet(done["violations"])), (False, []))
 

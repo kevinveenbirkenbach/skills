@@ -32,6 +32,7 @@
   startMaster();
   document.addEventListener("click", menuClick);
   document.addEventListener("toggle", menuLinger, true);
+  document.addEventListener("toggle", menuInside, true);
   document.addEventListener("scroll", placeStations, {capture: true, passive: true});
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement) {

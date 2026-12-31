@@ -3,6 +3,18 @@
   let appliedTicket = 0;
   let loadsInFlight = 0;
 
+  /**
+   * @param {Object} next the state just read, before it takes the place of the last one: when the hub serves another
+   * page script than this page runs, as after an update, a notice stays until the operator reloads, and exclusive()
+   * signs nothing (ui.aged).
+   */
+  function noteAge(next) {
+    if (next.page !== state.page && !ui.aged) {
+      ui.aged = true;
+      notice({title: "The hub was updated", lines: [AGED_PAGE], timer: 0, body: h("button", {type: "button", class: "btn small", on: {click: () => window.location.reload()}}, "Reload")});
+    }
+  }
+
   async function load() {
     loadTicket += 1;
     const ticket = loadTicket;
@@ -22,6 +34,7 @@
       if (ticket < appliedTicket) {
         return;
       }
+      noteAge(next);
       appliedTicket = ticket;
       const previous = state.now;
       const resumed = ui.offline;

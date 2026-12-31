@@ -1,0 +1,10 @@
+[Unit]
+Description=Security scans: look twice an hour whether the vulnerability database of trivy ends within six hours
+
+[Timer]
+OnStartupSec=2min
+OnCalendar=*:05/30
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

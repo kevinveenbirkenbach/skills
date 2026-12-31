@@ -57,7 +57,8 @@ const input = JSON.parse(require("fs").readFileSync(0, "utf8"));
 const textOf = (node) => (node && typeof node === "object" ? node.children.map(textOf).join("") : String(node));
 const make = (tag, attrs, children) => {
   const kids = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false);
-  const node = {tag, attrs: attrs || {}, children: kids, listeners: (attrs && attrs.on) || {}, checked: Boolean(attrs && attrs.checked), replaceWith: () => null};
+  const node = {tag, attrs: attrs || {}, children: kids, listeners: (attrs && attrs.on) || {}, checked: Boolean(attrs && attrs.checked)};
+  node.replaceWith = (fresh) => { node.fresh = fresh; };
   const picked = tag === "select" ? kids.find((child) => child.attrs && child.attrs.selected) || kids[0] : null;
   node.value = tag === "textarea" ? kids.map(textOf).join("") : tag === "select" ? (picked ? picked.attrs.value : "") : attrs && attrs.value !== undefined ? attrs.value : "";
   return node;
@@ -75,7 +76,7 @@ const context = {
   SignItems: require(`${input.dir}/signitems.js`), SourceEdit: require(`${input.dir}/sourceedit.js`), OpenProjectInbox: require(`${input.dir}/openproject.js`), Kanban: require(`${input.dir}/kanban.js`),
   opView: {data: {statuses: [], schema: {}, versions: [], users: [], host: {projects: [1]}, discovered: {projects: [{id: 1, name: "Hub"}]}}}, opOverrides: () => ({}), settings: {undo: input.undo},
   nowSeconds: () => input.now, githubView: {data: {prs: [{repo: "infinito-nexus/core"}], issues: []}}, state: {tasks: [agent]}, kanban: {dragging: null}, KANBAN_DRAG: "x",
-  boardOthers: () => [pr], fail: (result) => [String(result.status)],
+  micFramed: () => false, boardOthers: () => [pr], fail: (result) => [String(result.status)],
   proofFor: async (items, label) => { log.signed.push({items, label}); return {proof: {payload: {}, assertion: {}}}; },
   sendJson: async (path, payload) => { log.sent.push([path, payload]); if (path === "/api/sources/want") { log.wanted.push(payload.keys); } return {ok: true, status: 202, data: {jobs: ["abc"], status: "queued", due: payload.items && payload.items[0].not_before}}; },
   send: async () => ({ok: true}), fetch: async () => ({ok: true, json: async () => view}),
@@ -124,6 +125,29 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   await find(fresh, "data-src-action", "create").listeners.click();
   out.create = log.signed[0].items[0];
   out.newButton = [P.srcNewButton().attrs.id, P.srcNewButton().attrs.title];
+  const wp = {task: "OP#123", source: "openproject", kind: "work_package", id: 123, project: {id: 1, name: "Hub"}, title: "Loop", status_id: 7, start: null, due: null, url: "u", op: {customField3: ["Critical"]}};
+  const details = {version: "3", values: {subject: "Loop", description: null, status: 7, start: "", due: "", version: 17, assignee: 9, customField3: "Critical", customField4: null, customField5: null, customField6: null, customField7: {format: "markdown", raw: "Long", html: ""}}, comments: []};
+  const custom = (name, type, values) => ({name, type, custom: true, values});
+  context.opView.data.schema = {customField3: custom("Risk", "CustomOption", ["High"]), customField4: custom("Points", "Integer", []), customField5: custom("Ready", "Boolean", []), customField6: custom("Owner", "User", []), customField7: custom("Notes", "Formattable", []), customField8: custom("Elsewhere", "Date", [])};
+  view.details[context.SourceEdit.rowKey(wp)] = details;
+  log.signed.length = 0;
+  P.srcSelect(wp, null);
+  await tick();
+  const packed = log.popups[log.popups.length - 1][1][1];
+  find(packed, "data-source-field", "subject").value = "Loop closed";
+  await find(packed, "data-src-action", "save").listeners.click();
+  out.kept = log.signed[0].items[0].changes;
+  find(packed, "data-source-field", "customField3").value = "";
+  await find(packed, "data-src-action", "save").listeners.click();
+  out.cleared = log.signed[1].items[0].changes;
+  delete view.details[context.SourceEdit.rowKey(wp)];
+  P.srcSelect(wp, null);
+  view.details[context.SourceEdit.rowKey(wp)] = details;
+  await tick();
+  const late = log.popups[log.popups.length - 1][1][1];
+  find(late, "data-source-field", "subject").fresh.value = "Loop again";
+  await find(late, "data-src-action", "save").listeners.click();
+  out.late = log.signed[2].items[0].changes;
   console.log(JSON.stringify(out));
 })().catch((error) => { console.error(error.stack); process.exit(1); });
 """
@@ -212,6 +236,11 @@ class TestSourcePopup(unittest.TestCase):
         self.assertEqual([(one["action"], one["changes"]) for one in self.data["save"][0]], [("edit", {"title": "Pin it", "labels": ["dependencies", "ux"]})])
         self.assertEqual(self.data["savedTo"], [["/api/sources/actions", 1]])
         self.assertEqual(self.data["wanted"][0], [f"github:{REPO}#301"])
+
+    def test_a_save_sends_no_field_nobody_touched_also_when_the_details_come_late(self):
+        self.assertEqual(self.data["kept"], {"subject": "Loop closed"})
+        self.assertEqual(self.data["cleared"], {"subject": "Loop closed", "customField3": None})
+        self.assertEqual(self.data["late"], {"subject": "Loop again"})
 
     def test_a_source_changed_since_the_popup_opened_shows_both_versions(self):
         self.assertEqual(self.data["conflict"], [["Mine", "Theirs"]])

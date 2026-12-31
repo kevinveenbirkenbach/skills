@@ -149,6 +149,7 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-env-row > dt::after { content: "="; }
 .match-env-row > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
 .match-directory, .match-reason, .match-need { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.match-reason { max-height: 8lh; overflow-y: auto; }
 .match-need { color: var(--text); font-weight: 600; }
 .match-directory::before { content: "in "; }
 .match-merge { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--info); font-size: var(--fs-sm); font-family: var(--mono); overflow-wrap: anywhere; }
