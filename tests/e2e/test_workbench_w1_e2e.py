@@ -146,10 +146,16 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   };
   const ask = () => mine("@TAG@ keyed");
   await onPage("@TAG@ keyed");
-  const code = ask().querySelector(".command code");
-  select(code, code);
-  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "f", bubbles: true, cancelable: true}));
-  const keyed = await until(() => document.querySelector(".sheet-box textarea"), 4000);
+  const keyed = await until(() => {
+    const code = ask().querySelector(".command code");
+    select(code, code);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "f", bubbles: true, cancelable: true}));
+    return document.querySelector("#sheet:not([hidden]) .sheet-box textarea");
+  }, 4000);
+  if (!keyed) {
+    const over = ["sheet", "palette"].filter((id) => !document.getElementById(id).hidden);
+    return {error: `f opened no comment on the command, marked: ${JSON.stringify(String(window.getSelection()))}, open: ${over}, focus: ${document.activeElement.tagName}`};
+  }
   const keyRange = text(document.querySelector(".sheet-box .who code"));
   keyed.value = "key f note";
   all(".sheet-box button").find((button) => name(button) === "Save comment").click();
@@ -262,6 +268,7 @@ class TestWorkbenchOperatorTasks(HubCase):
     def test_chromium_shows_operator_tasks_with_a_badge_diffs_bulk_grants_and_line_comments_in_the_deny_call_and_grant_post_at_three_widths(self):
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(self.steps("chromium", True), self.authenticator())
+            self.assertEqual([result["error"] for result in data["results"] if "error" in result], [])
             self.settle(lambda: all(ask["status"] == "denied" for ask in self.httpd.hub.asks.listed() if "keyed" in ask["command"]))
         (OUT / "chromium-operator.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
