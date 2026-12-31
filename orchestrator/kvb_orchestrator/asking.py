@@ -425,7 +425,7 @@ class Asking:
             raise ToolError("session must not be empty")
         visible({"session": session})
         created = time.time()
-        asker = self.bound_sessions(created).get(session) or self.directory(read_claims(self.council), [], created).now(session) or session
+        asker = self.bound_sessions(created).get(session) or self.directory(read_claims(self.council), [], created).told(session) or session
         if EVERYONE in asker:
             raise ToolError(f"the asking session's name holds {EVERYONE}")
         marked = [option["label"] for option in parsed if option["label"].endswith(RECOMMENDED)]

@@ -20,6 +20,9 @@ see at a glance what I decide.
 
 5. **The reason of a card reads the same way** (operator chat of 2026-12-30, with a
    picture of a command card whose links stood there as `[156](address)`).
+6. **The text of a command card has a form** (operator chat of 2026-12-30, with a
+   picture of a reason of twenty lines without a break): `operator.py add` keeps the
+   lines of a reason, so its paragraphs and points reach the card.
 
 ## Decisions of the agent (not confirmed)
 
@@ -85,13 +88,18 @@ flowchart TD
 - [x] A click on a file in an option picks nothing.
 - [x] A named link in the reason of a command or decision card shows its words and
       opens with a click.
+- [x] The lines of a reason reach the card and the list of the operator's tasks as
+      paragraphs, headings and points; the terminal shows them in one line.
+- [x] A long reason scrolls in a box of at most a quarter of the window, so the command
+      follows close behind it.
 - [x] Nothing leaves the card on a phone or on a wide screen.
 - [ ] The operator finds the card easy to read.
 
 ### Tests
 
 - Unit:
-  - [x] `tests/test_hub_card_text.py`, `tests/test_hub_match_reason.py`
+  - [x] `tests/test_hub_card_text.py`, `tests/test_hub_match_reason.py`,
+        `tests/test_operator_adding.py`
 - Integration:
   - n/a: the server sends the same text as before.
 - E2E:

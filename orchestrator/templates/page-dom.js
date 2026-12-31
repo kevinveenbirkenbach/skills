@@ -148,9 +148,9 @@
     openAgent(name, () => (self.isConnected ? self : null));
   };
   const agentLink = (name, big, cls, look) => (isAgent(name)
-    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big, look), h("span", {class: cls || "agent-name"}, revealed(people()[name] ? nameOf(name) : name)))
+    ? h("button", {type: "button", class: "linkish agent-link", title: revealed(`Open ${Object.hasOwn(people(), name) ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`), on: {click: openFrom(name)}}, ringedFace(name, big, look), h("span", {class: cls || "agent-name"}, revealed(Object.hasOwn(people(), name) ? nameOf(name) : name)))
     : h("span", {class: "agent-link"}, ringedFace(name || "-", big, look), h("span", {class: cls || "agent-name"}, dash(name))));
-  const agentFace = (name, big, look) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${people()[name] ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`)), on: {click: openFrom(name)}}, ringedFace(name, big, look)) : ringedFace(name || "-", big, look));
+  const agentFace = (name, big, look) => (isAgent(name) ? h("button", {type: "button", class: "agent-face", ...named(revealed(`Open ${Object.hasOwn(people(), name) ? nameOf(name) : name}${HumanAgents.scopeNote(people()[agentKey(name)])}`)), on: {click: openFrom(name)}}, ringedFace(name, big, look)) : ringedFace(name || "-", big, look));
   const people = () => state.people || {};
   const labelOf = (key) => (people()[key] || {name: String(key).replace(/^name:/, "")}).name;
   const nameOf = (key) => (people()[key] || {now: String(key).replace(/^name:/, "")}).now;

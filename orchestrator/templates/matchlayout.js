@@ -67,9 +67,9 @@
 
   /**
    * @param {string} reason why a card is there, as its agent wrote it, "" or "-" for none.
-   * @returns {HTMLElement[]} it drawn like the question of a card, so its links and files open with a click.
+   * @returns {?HTMLElement} it drawn like the question of a card, so its links and files open with a click, in one box that scrolls, so the command follows close behind a long reason.
    */
-  const reasonParts = (reason) => (reason && reason !== "-" ? questionParts(reason, "p", "match-reason") : []);
+  const reasonParts = (reason) => (reason && reason !== "-" ? h("div", {class: "match-reasons"}, questionParts(reason, "p", "match-reason")) : null);
 
   /**
    * @param {Object} card an agent Match card.

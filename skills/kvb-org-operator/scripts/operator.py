@@ -860,11 +860,13 @@ def checked_words(args: argparse.Namespace) -> tuple[str, str]:
         args: the add arguments, its --dir and --check already checked.
 
     Returns:
-        The stripped command and the one-line reason of the row; ends the
-        run for an empty or unprintable text and a session id of no shape.
+        The stripped command and the reason of the row, its lines and an
+        indent of two spaces kept and the spaces inside them single; ends the
+        run for an empty text, an unprintable command and a session id of no
+        shape.
     """
     command = args.command.strip()
-    reason = " ".join(args.reason.split())
+    reason = "\n".join((INDENT * line.startswith(INDENT) + " ".join(line.split())).rstrip() for line in args.reason.strip().splitlines())
     if not command or not reason:
         fail("--command and --reason must not be empty")
     if args.sid is not None and not NAME.fullmatch(args.sid):
@@ -1900,7 +1902,7 @@ def cmd_run(rasci: ModuleType, args: argparse.Namespace) -> int:
         print(headline(f"[{number}/{len(steps)}] {name}"))
         print(field("directory", visible(row["directory"], "")))
         print(field("command", visible(row["command"], ""), "command"))
-        print(field("why", visible(row["why"] or "-", "")))
+        print(field("why", visible(" ".join((row["why"] or "-").split()), "")))
         print(field("check", visible(check, "")), flush=True)
         why = unready(row)
         if why:

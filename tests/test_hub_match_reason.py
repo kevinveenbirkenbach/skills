@@ -20,7 +20,7 @@ const text = (node) => (typeof node === "string" ? node : node.kids.map(text).jo
 const links = (node) => (typeof node === "string" ? [] : [...(node.tag === "a" ? [[text(node), node.attrs.href]] : []), ...node.kids.flatMap(links)]);
 const cards = JSON.parse(process.argv[4]);
 console.log(JSON.stringify(cards.map((card) => {
-  const parts = context.reasonParts(context.restOfReason(card));
+  const parts = (context.reasonParts(context.restOfReason(card)) || {kids: []}).kids;
   return {text: parts.map(text), links: parts.flatMap(links), classes: parts.map((part) => part.attrs.class), title: vm.runInContext("rowTitle", context)(card)};
 })));
 """
@@ -62,6 +62,10 @@ class TestMatchReason(unittest.TestCase):
             {"title": "Ship it.", "reason": "Ship it."},
         )
         self.assertEqual((whole["text"], cut["text"], only["text"]), (["It takes a minute."], ["Ship it and wait."], []))
+
+    def test_the_lines_of_a_reason_become_paragraphs_and_points_behind_the_title(self):
+        [card] = drawn({"title": "Ship it.", "reason": "Ship it.\n\nOne minute.\n\nTAKES AWAY\n- nothing\n- no row"})
+        self.assertEqual((card["text"], card["classes"]), (["One minute.", "TAKES AWAYnothingno row"], ["match-reason", "card-text"]))
 
     def test_a_card_without_a_reason_draws_none(self):
         self.assertEqual([card["text"] for card in drawn({"title": "make ship", "reason": "-"}, {"title": "make ship"})], [[], []])

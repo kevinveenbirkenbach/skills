@@ -222,7 +222,7 @@
   function homeInbox() {
     const items = slowestFirst(visibleInbox());
     return items.length ? h("div", {class: "home-waits"}, waitsHead(), h("ol", {class: "home-inbox"}, items.map((item) => h("li", {class: `k-${item.kind}`, "data-wait": keyOf(item)},
-      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.kind === "operator" ? cliPill(item) : null, item.agent ? agentLink(item.agent) : null),
+      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.kind === "operator" ? cliPill(item) : null, item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null),
       inboxHeadline(item), needLine(item),
       h("div", {class: "item-actions line-actions"}, actionsFor(item)))))) : emptyState("All done", "Nothing is waiting for you right now.");
   }

@@ -726,7 +726,7 @@ def cmd_get(args: argparse.Namespace) -> int:
     print(f"task: {args.task}")
     for field in FIELDS:
         if row.get(field) not in (None, ""):
-            print(f"{field}: {row[field]}")
+            print(f"{field}: " + str(row[field]).replace("\n", "\n  "))
     for number, kr in enumerate(row.get("key_results", []), 1):
         print(f"key result {number} [{'x' if kr['met'] else ' '}]: {kr['text']}")
     for artifact in row.get("artifacts", []):

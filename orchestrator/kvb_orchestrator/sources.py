@@ -9,7 +9,7 @@ from .errors import ToolError
 from .fields import single
 from .frozen import derived
 from .lifetimes import edge_times, lifetime, session_gone, subagent_rows
-from .names import PSEUDO, SESSION_ID, Directory, title_sightings
+from .names import PSEUDO, SESSION_ID, WINDOW, Directory, title_sightings
 from .records import iso_epoch
 from .register import REGISTER, read_register
 from .sharedrows import timed
@@ -46,7 +46,7 @@ class Sources:
 
     def directory(self, claims: list[dict], news: list[dict], now: float) -> Directory:
         claimed = {claim["session"] for claim in claims}
-        sightings = title_sightings(self.transcripts.root, claimed, now) if self.names.due(now) else []
+        sightings = [*title_sightings(self.transcripts.root, claimed, now), *((session, agent(name), seen, WINDOW) for session, (name, seen) in self.transcripts.titled().items())] if self.names.due(now) else []
         sightings += [(claim["session"], claim["agent"], iso_epoch(claim["since"]), "claim") for claim in claims if claim["agent"] and claim["session"] != "-"]
         self.names.observe(sorted(sightings, key=lambda sighting: (sighting[2] is None, sighting[2] or 0.0)), now)
         known = self.names.directory().by_name

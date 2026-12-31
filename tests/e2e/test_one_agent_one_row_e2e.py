@@ -64,6 +64,16 @@ ORDER = """(async () => {@HELPERS@
   return {names: rows.map((node) => node.dataset.name), rings: Object.fromEntries(rows.map((node) => [node.dataset.name, rings(node)]))};
 })()"""
 
+HEAD = """(async () => {@HELPERS@
+  const card = await until(() => document.querySelector('#main .match-card[data-card^="operator:operator/ship"]'), 10000);
+  await until(() => card.querySelector(".agent-bound"), 8000);
+  await rest();
+  const bound = card.querySelector(".agent-bound");
+  const [frame, box] = [card, bound].map((node) => node.getBoundingClientRect());
+  const seen = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+  return {text: text(bound), whole: box.left >= frame.left && box.right <= frame.right && bound.scrollWidth <= bound.offsetWidth + 1, seen: Boolean(seen) && bound.parentElement.contains(seen)};
+})()"""
+
 
 def probe(source: str) -> str:
     return source.replace("@HELPERS@", base.HELPERS)
@@ -98,12 +108,12 @@ class TestOneAgentOneRow(HubCase):
     def running(self, name: str) -> None:
         self.httpd.hub.agent_sessions.write_text(json.dumps({"written": self.now, "sessions": {"s-a": {"name": name, "status": "busy", "statusUpdatedAt": int(self.now * 1000), "running": True}}}), encoding="utf-8")
 
-    def rename(self) -> None:
-        self.running("New")
+    def rename(self, name: str) -> None:
+        self.running(name)
         folder = self.projects / "-repo" / "s-a"
         folder.mkdir(parents=True, exist_ok=True)
         title = folder / "custom-title.json"
-        title.write_text(json.dumps({"customTitle": "New"}), encoding="utf-8")
+        title.write_text(json.dumps({"customTitle": name}), encoding="utf-8")
         os.utime(title, (self.now - 60, self.now - 60))
         with mock.patch.object(names, "TITLE_SCAN", 0):
             self.snapshot()
@@ -130,7 +140,7 @@ class TestOneAgentOneRow(HubCase):
         return data["results"]
 
     def check_renamed(self, browser: str, driver: str, binary: str) -> None:
-        self.rename()
+        self.rename("New")
         new, old, picks, board, order = self.read(browser, driver, binary, "renamed")
         self.assertEqual((new["rows"], old["rows"]), (["work/a"], []))
         self.assertEqual(sorted(picks["picks"]), ["agent:Beta", "agent:New"])
@@ -139,7 +149,7 @@ class TestOneAgentOneRow(HubCase):
         self.check_rings(order["rings"])
 
     def check_taken(self, browser: str, driver: str, binary: str) -> None:
-        self.rename()
+        self.rename("New")
         self.take_over()
         new, old, picks, board, order = self.read(browser, driver, binary, "taken")
         self.assertEqual((new["rows"], old["rows"]), (["work/a"], ["work/c"]))
@@ -151,6 +161,12 @@ class TestOneAgentOneRow(HubCase):
 
     def check_rings(self, rings: dict[str, list[str]]) -> None:
         self.assertEqual(rings, {name: ["normal", "sandbox" if name == "New" else "unknown"] for name in rings})
+
+    def test_chromium_the_longest_title_a_card_shows_leaves_the_bound_name_in_sight(self):
+        self.write_council({"rasci.json": {"operator/ship": {"title": "make ship", "workdir": "/repo", "description": "Ship it.", "check": "manual", "status": "queued", "roles": {"Old": "A"}}}})
+        self.rename("Main-figures-hats-skills")
+        steps = [{"width": width, "height": height, "url": f"{self.page_url}?bound-{width}#tasks/match", "probe": probe(HEAD), "shot": str(OUT / f"chromium-bound-{width}.png")} for width, height in base.WIDTHS]
+        self.assertEqual(self.drive(steps, None)["results"], [{"text": "(Old)", "whole": True, "seen": True}] * len(steps))
 
     def test_chromium_a_renamed_session_shows_once_under_its_new_name_with_its_tasks_and_place(self):
         self.check_renamed("chromium", "cdp.mjs", os.environ.get("CHROMIUM", "chromium"))

@@ -83,7 +83,8 @@ const page = {
   commandChip: (command, cls) => make("code", {class: `cmd-chip ${cls}`, "data-full": command}, [String(command).split("\n").join(" ⏎ ")]),
   go: (screen, view) => went.push([screen, view]), KIND_TONES: {decision: "violet"}, calm: {matches: false}, cliPill: () => null,
   document: {querySelectorAll: (selector) => (selector === ".waits-hand" ? made.filter((node) => String(node.attrs.class).split(" ").includes("waits-hand")) : [])},
-  state: {tasks, inbox}, taskView: {q: "waits:operator"}, taskQueryContext: () => context,
+  agentKey: (name) => (name === "Older" ? "s-main" : name), nameOf: (key) => (key === "s-main" ? "Main" : key),
+  state: {tasks, inbox: inbox.map((row) => (row.agent === "Main" ? {...row, agent: "Older"} : row))}, taskView: {q: "waits:operator"}, taskQueryContext: () => context,
 };
 vm.createContext(page);
 const sources = ["kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "waits.js", "page-waits.js"].map((name) => fs.readFileSync(`${dir}/${name}`, "utf8"));

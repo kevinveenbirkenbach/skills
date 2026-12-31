@@ -137,7 +137,7 @@
       return [text, more];
     }
     if (entry.kind === "operator" && entry.ref.check === "decision") {
-      return [h("p", {class: "text question"}, revealedLines(entry.title)), entry.text !== "-" ? h("p", {class: "text reason"}, revealed(entry.text)) : null];
+      return [h("p", {class: "text question"}, revealedLines(entry.title)), entry.text !== "-" ? h("p", {class: "text reason"}, revealedLines(entry.text)) : null];
     }
     if (entry.kind === "ask" || entry.kind === "operator") {
       return [entry.kind === "operator" && entry.text !== "-" ? h("p", {class: "text"}, entry.text) : null, entry.kind === "ask" && entry.ref.reason ? h("p", {class: "text reason"}, revealed(entry.ref.reason)) : null];

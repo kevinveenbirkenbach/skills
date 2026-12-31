@@ -16,7 +16,7 @@ Environment:
         trusts before the notify argv runs.
 
 Args:
-    send <class> "<text>" [--to <name> ...] [--wake] [--sid <id>]
+    send <class> "<text>" [--to <name>[,<name>] ...] [--wake] [--sid <id>]
         [--no-silence] [--session <id>] [--principal <id>]: the radio,
         delivered at the addressee's next tool step and waking it.
         --principal sends for an external principal (requirement 318) within
@@ -36,7 +36,7 @@ Args:
         row's ts, principal) for the hooks of the live agents to relay. --sid pins a call
         with a single --to to that session as in feedback send; a text
         untrusted.refused() exits 2, unstored.
-    post "<text>" [--to <name> ...] [--session <id>] [--principal <id>]: the post, delivered
+    post "<text>" [--to <name>[,<name>] ...] [--session <id>] [--principal <id>]: the post, delivered
         when the addressee's turn ends, never waking it: post with --to,
         newsletter without; prints `ts: <ts>` and refuses a long text as send does.
     clear [--force] [--session <id>]: end radio silence; its sender may,
@@ -89,7 +89,7 @@ Args:
         set. operator.py does not use it: a row's stored session gets a call
         unless feedback.py's setting for the outcome is off.
     feedback show [--session <id>]: print the session's channel.
-    feedback send "<text>" --to <name> ... [--sid <id>] [--session <id>]: send
+    feedback send "<text>" --to <name>[,<name>] ... [--sid <id>] [--session <id>]: send
         text to each name as a call when the session --sid names, else the
         name, set call, else as a post. --sid, with a single --to, pins that
         session: the row keeps the name in `to` and the id in `to_sessions`
@@ -966,7 +966,7 @@ def main() -> int:
     p = sub.add_parser("send")
     p.add_argument("cls", metavar="class", choices=SEND)
     p.add_argument("text")
-    p.add_argument("--to", action="append")
+    p.add_argument("--to", action="extend", type=sibling("acl").named)
     p.add_argument("--wake", action="store_true")
     p.add_argument("--sid")
     p.add_argument("--no-silence", action="store_true")
@@ -975,7 +975,7 @@ def main() -> int:
     p.set_defaults(func=cmd_send)
     p = sub.add_parser("post")
     p.add_argument("text")
-    p.add_argument("--to", action="append")
+    p.add_argument("--to", action="extend", type=sibling("acl").named)
     p.add_argument("--session")
     p.add_argument("--principal")
     p.set_defaults(func=cmd_post)
@@ -1005,7 +1005,7 @@ def main() -> int:
     p.set_defaults(func=cmd_feedback_show)
     p = feedback.add_parser("send")
     p.add_argument("text")
-    p.add_argument("--to", action="append", required=True)
+    p.add_argument("--to", action="extend", type=sibling("acl").named, required=True)
     p.add_argument("--sid")
     p.add_argument("--session")
     p.set_defaults(func=cmd_feedback_send)

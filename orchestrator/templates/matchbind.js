@@ -1,6 +1,18 @@
   const bindView = {busy: false};
 
   /**
+   * @param {Object} card a Match card.
+   * @param {function(string): HTMLElement} link draws an agent by its name.
+   * @returns {HTMLElement} the agent its head names: of a bind card exactly the name its passkey binds, else agentNow(); "-" for none.
+   */
+  const cardAgent = (card, link) => {
+    if (!card.agent) {
+      return link("-");
+    }
+    return card.kind === "bind" ? link(card.agent) : agentNow(card.agent, link);
+  };
+
+  /**
    * @param {object} card a Bind card.
    * @returns {string} what its Reject does: it unbinds only that key, and while a plain binding's agent asks again with a
    * new key, a rebind's session asks again only by its own caller_bind, the name staying with the bound key (409).

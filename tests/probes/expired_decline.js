@@ -13,6 +13,7 @@ const sandbox = {
   unseenWhy: () => "",
   handOwners: () => [],
   drawMatch: () => null,
+  calledNow: (name) => name,
   FEEDBACK_LIMIT: 2000,
   MATCH_KINDS: {commit: ["Commit"], decision: ["Decision"]},
   state: {reasons: []},

@@ -4,6 +4,7 @@ import bisect
 import itertools
 import json
 import math
+import re
 import threading
 from pathlib import Path
 
@@ -14,6 +15,9 @@ from .transcripts import STREAM_AGE
 
 TITLE_SCAN = 10.0
 PIN_SCAN = 60.0
+WINDOW = "window"
+PLAIN_TITLE = re.compile(r"[A-Za-z0-9][A-Za-z0-9 ._-]{0,23}")
+NOBODY = (HUMAN.casefold(), "all")
 
 
 class Directory:
@@ -38,6 +42,15 @@ class Directory:
     def now(self, session: str) -> str:
         own = self.by_session.get(session)
         return own[-1]["name"] if own else ""
+
+    def told(self, session: str) -> str:
+        """Returns:
+            The newest name of session that a claim or the session's own
+            title file gave, "" without one: what an ask names, since a title
+            read from a transcript (WINDOW) is no name by itself. The page
+            shows that title beside it, by renamed().
+        """
+        return next((entry["name"] for entry in reversed(self.by_session.get(session, [])) if entry["source"] != WINDOW), "")
 
     def took(self, session: str, name: str, ts: float) -> float | None:
         return max((entry["first_seen"] for entry in self.by_session[session] if entry["name"] == name and entry["first_seen"] <= ts), default=None)
@@ -140,6 +153,26 @@ class Directory:
     def aliases(self, name: str) -> set[str]:
         return set(self.by_name.get(name, []))
 
+    def alone(self) -> dict[str, str]:
+        """Returns:
+            What the agent goes by now, per name one session alone ever went
+            by, without the names for nobody (NOBODY).
+        """
+        held = {name: [session for session in holders if not session.startswith(PSEUDO)] for name, holders in self.by_name.items()}
+        return {name: self.now(own[0]) for name, own in held.items() if len(own) == 1 and name.casefold() not in NOBODY}
+
+    def renamed(self) -> dict[str, str]:
+        """Returns:
+            What the agent goes by now, per older name one session alone ever
+            went by. An older name stays out when its session goes by a name
+            another session ever went by, one for nobody (NOBODY), a session
+            id or a title that is not short and plain (PLAIN_TITLE). A title
+            is no proof of who an agent is, so the page shows the older name
+            beside it.
+        """
+        alone = self.alone()
+        return {name: now for name, now in alone.items() if now != name and now in alone and now not in self.by_session and PLAIN_TITLE.fullmatch(now)}
+
     def renames(self, begin: float, end: float) -> list[dict]:
         found = []
         shown = set()
@@ -165,6 +198,7 @@ def kept(entries: list[dict], indexes: list[int]) -> list[int]:
 
     Returns:
         The positions of the first and the last entry of each name, of the
+        last one that is no title of a transcript (Directory.told()), of the
         first entry of each rename with the entry before it, and of every
         predecessor needed until two kept neighbours that were apart form a
         rename the session showed before; so the kept entries show the same
@@ -179,11 +213,24 @@ def kept(entries: list[dict], indexes: list[int]) -> list[int]:
         last[name] = position
         if position:
             first.setdefault((names[position - 1], name), position)
-    keep = {*seen.values(), *last.values()}
+    keep = {*seen.values(), *last.values(), *given([entries[index]["source"] for index in indexes])[-1:]}
     keep |= {near for position in first.values() for near in (position - 1, position)}
     while apart := unshown(names, first, keep):
         keep.update(later - 1 for later in apart)
     return [indexes[position] for position in sorted(keep)]
+
+
+def given(sources: list[str]) -> list[int]:
+    return [position for position, source in enumerate(sources) if source != WINDOW]
+
+
+def repeated(history: list[dict], name: str, source: str) -> bool:
+    """Returns:
+        Whether a sighting adds nothing to the names of its session: the last
+        one is the same and no title of a transcript (WINDOW), which a claim
+        under that name still has to confirm for Directory.told().
+    """
+    return bool(history) and history[-1]["name"] == name and (source == WINDOW or history[-1]["source"] != WINDOW)
 
 
 def unshown(names: list[str], first: dict[tuple[str, str], int], keep: set[int]) -> list[int]:
@@ -264,7 +311,7 @@ class Names:
                 self.observed[key] = name
                 changed = True
                 history = [entry for entry in self.entries if entry["session"] == session]
-                if history and history[-1]["name"] == name:
+                if repeated(history, name, source):
                     continue
                 floor = history[-1]["first_seen"] if history else -math.inf
                 first = seen if seen is not None and seen > floor else max(now, floor)
