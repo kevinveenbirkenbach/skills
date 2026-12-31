@@ -98,5 +98,7 @@ flowchart TD
         Evidence: tests/test_cloud_whole_way.py,
         test_a_stop_ends_the_work_shows_on_the_hub_and_go_on_lets_the_agent_work_again.
 - E2E:
-  - [ ] The button in Chromium at three widths with the keyboard alone, and
-        the test agent of 442 under a real stop.
+  - [x] The button in Chromium at three widths with the keyboard alone.
+        Evidence: tests/e2e/test_cloud_orders_e2e.py,
+        test_chromium_the_keyboard_alone_stops_every_agent_and_lets_them_go_on_at_each_width.
+  - [ ] The test agent of 442 under a real stop.

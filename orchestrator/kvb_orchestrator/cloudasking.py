@@ -5,11 +5,12 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from .accounts import active, resolve
+from .accounts import resolve
 from .cloudagents import CLOUD_FILE, OPERATOR, served
 from .frozen import derived
 from .github import GITHUB
 from .jobs import CLOUD_JOB, CLOUD_REPLY
+from .packagedesk import KIND, Packaging
 from .records import digest, epoch, read_json
 from .signed import signing
 from .takingback import WITHDRAWN
@@ -30,9 +31,12 @@ class CloudDesk:
         stamp: the modification time of the last list whose questions became
             cards and the label of the account signed in then, so a poll
             between two lists asks nothing.
+        shelf: the modification time of the last shelf of packages whose
+            causes became cards.
     """
 
     stamp: tuple[int, str] = (0, "")
+    shelf: int = 0
 
 
 def last_read(folder: Path) -> dict[str, float | None]:
@@ -101,10 +105,10 @@ def card_of(record: dict | None) -> dict | None:
 
 
 def asked_in_lanes(decisions: list[dict]) -> dict[str, dict]:
-    return {record["lane"]: record for record in decisions if "lane" in record and record["status"] != WITHDRAWN}
+    return {record["lane"]: record for record in decisions if "lane" in record and KIND not in record and record["status"] != WITHDRAWN}
 
 
-class CloudAsking:
+class CloudAsking(Packaging):
     def signed_in(self) -> str:
         """Returns:
             The label, such as account-1, that the operator wrote into the
@@ -114,7 +118,7 @@ class CloudAsking:
             same label.
         """
         listed = self.accounts.ledger.listed()
-        email = resolve(listed, active(self.accounts.sessions), self.accounts.pinned(listed))
+        email = resolve(listed, *self.accounts.standing(listed))
         found = LABEL.search(" ".join(account["note"] for account in listed if account["email"] == email))
         return found.group(0) if found else ""
 
@@ -147,6 +151,7 @@ class CloudAsking:
             is one of the others: its question is asked anew, so nothing the
             operator signed for a session is ever written in public.
         """
+        self.ask_packages()
         try:
             changed = (self.kept / GITHUB / CLOUD_FILE).stat().st_mtime_ns
         except OSError:
@@ -186,6 +191,8 @@ class CloudAsking:
             job is stored before the card closes, so a hub that ends in
             between loses no answer, and a card with a job takes no second.
         """
+        if KIND in self.decisions.get(item["id"]):
+            return self.answer_package(self.decisions.get(item["id"]), item)
         self.ask_lanes()
         to = item["signed"]["to"]
         fields = {"kind": way_of(self.decisions.get(item["id"])), "task": to, "decision": item["id"], "choice": item["label"], "item": item["signed"], "command": f"answer to {to}", "directory": "", "sha256": "", "status": "queued", "proof": proof}

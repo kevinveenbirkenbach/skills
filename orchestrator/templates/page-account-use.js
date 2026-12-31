@@ -127,7 +127,7 @@
     const trouble = AccountUse.troubleText(data.reader);
     const line = (key, glyph, label, words) => h("li", {[`data-advice-${key}`]: ""}, icon(glyph), h("span", {class: "acc-advice-label"}, label), h("span", {}, words));
     const lines = [
-      advice && line("take", "bi-signpost", "Take now", advice.why === "none" ? AccountUse.takeText(advice, dayTime) : [h("strong", {}, advice.row.account.email), `: ${AccountUse.takeText(advice, dayTime)}`]),
+      advice && line("take", "bi-signpost", "Take now", !advice.row || advice.why === "none" ? AccountUse.takeText(advice, dayTime) : [h("strong", {}, advice.row.account.email), `: ${AccountUse.takeText(advice, dayTime)}`]),
       next && line("next", "bi-arrow-repeat", "Filled up next", [h("strong", {}, next.account.email), `, on ${dayTime(next.next)}`]),
       line("reader", trouble ? "bi-exclamation-triangle" : "bi-clock-history", "Last look", data.reader.checked === null ? trouble : [when(data.reader.checked), trouble ? `. ${trouble}` : ""]),
     ].filter(Boolean);

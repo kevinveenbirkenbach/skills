@@ -26,6 +26,7 @@ from .boardcolumns import BoardColumns
 from .boardlimits import BOARD_FILE, BoardSteering, BoardStore
 from .bundles import Bundles, built
 from .callers import CallerDesk, Callers
+from .cardgate import RULES_FILE, CardGate, RulesSince
 from .cardpages import CardPages
 from .cardwork import CardWork
 from .chairman import ORDERS_FILE, Chairman, ChairOrders
@@ -66,6 +67,7 @@ from .language import Language, Model
 from .leaks import LEAKS_FILE, Leaks
 from .ledger import Archived, Ledger, Marks, Reviews, Sealed
 from .limiting import Limiting
+from .livechecks import LiveChecking, LiveChecks
 from .livestate import LiveState
 from .machine import Machine
 from .mastercleanup import MASTER_DIR, MasterCleaning
@@ -173,7 +175,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, CardGate, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, LiveChecking, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -246,6 +248,8 @@ class Hub(Mcp, Callers, Reviewing, Revealing, Asking, Messaging, Choosing, Appro
     leaks: Ledger
     board_store: BoardStore
     chair_orders: ChairOrders
+    rules_since: RulesSince
+    checks_now: LiveChecks = field(default_factory=LiveChecks)
     log_grants: LogGrants = field(default_factory=LogGrants)
     source_details: SourceDetails = field(default_factory=SourceDetails)
     galaxy_checkouts: Checkouts = field(default_factory=Checkouts)
@@ -390,6 +394,7 @@ def ledgers(state: Path) -> dict:
         "leaks": Ledger(state / LEAKS_FILE),
         "board_store": BoardStore(state / BOARD_FILE),
         "chair_orders": ChairOrders(state / ORDERS_FILE),
+        "rules_since": RulesSince(state / RULES_FILE),
         "replay": state / "replay" / "messages.json",
     }
 

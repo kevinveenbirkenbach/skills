@@ -55,6 +55,15 @@ class TestUsageRoute(HubCase):
         self.assertEqual(found["prices"]["date"], "2026-12-10")
         self.assertEqual(found["context"], [{"day": self.day, "agent": "Skills", "turns": 4, "median": 30000, "p90": 99000, "compactions": 2}])
 
+    def test_the_turns_for_mail_alone_come_by_day_the_newest_first_within_the_period(self):
+        today, before, old = (time.strftime("%Y-%m-%d", time.gmtime(self.hour - ago * 86400)) for ago in (0, 1, 5))
+        self.council.mkdir(exist_ok=True)
+        (self.council / "radio-turns.json").write_text(json.dumps({before: 3, today: 7, old: 9, "x": 1, "2026-01-01": "2"}), encoding="utf-8")
+        found = self.usage(f"group=skill&since={self.hour - 86400}&until={self.hour + 60}")[1]
+        self.assertEqual(found["mail_turns"], [{"day": today, "turns": 7}, {"day": before, "turns": 3}])
+        (self.council / "radio-turns.json").write_text("[1]", encoding="utf-8")
+        self.assertEqual(self.usage(f"group=skill&since={self.hour - 60}")[1]["mail_turns"], [])
+
     def test_a_filter_narrows_the_rows_and_group_tool_splits_a_message_of_several_tools(self):
         status, found = self.usage(f"group=tool&since={self.hour - 60}&skill=kvb-help")
         self.assertEqual(status, 200, found)

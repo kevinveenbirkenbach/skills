@@ -145,7 +145,7 @@
   function agentCat(rows) {
     const context = taskQueryContext();
     const mine = rows.filter((row) => TaskQuery.matches(TaskQuery.parse("agent:me"), row, context)).length;
-    const waiting = (state.inbox || []).map((item) => item.agent).filter(Boolean);
+    const waiting = (state.inbox || []).map((item) => item.agent).filter(Boolean).map((name) => nameOf(agentKey(name)));
     const life = agentLife();
     const counted = TaskQuery.agentCounts(rows, [...agentNames(), ...waiting], context.subagents);
     const folded = AgentLife.fold(life, counted.filter((entry) => life.parents.has(life.keys.get(entry.name))).map((entry) => [entry.name, entry.count]));

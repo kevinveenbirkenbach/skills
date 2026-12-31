@@ -17,11 +17,12 @@ so that turns are spent on work.
 
 ## Decisions of the agent (not confirmed)
 
-1. **`radio.py show` marks as read what it showed whole.** A line it cut stays
-   unread. The mark belongs to the session that read it.
+1. **`radio.py show --full` marks as read what it showed whole.** A line it cut
+   stays unread. The mark belongs to the session that read it. Without
+   `--full`, and with `--all`, nothing is marked, as a pipe may cut the output.
 2. **A program delivers the wake line**: the hub's host runner wakes the named
    session by the way the runtime offers. Only when that fails, an agent is
-   asked, once.
+   asked, once. While a turn it started still runs, it starts no second one.
 3. **Mail of a running order arrives during the turn**: an agent sets
    `--order <message id>` on a mail that belongs to an order the operator
    signed. The hook hands it over at the next tool call. The id is checked, so
@@ -46,13 +47,23 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A mail shown by `show --full` does not come back at the end of the turn; a
+- [x] A mail shown by `show --full` does not come back at the end of the turn; a
       cut one does.
-- [ ] A read mark of one session hides nothing from another.
-- [ ] A call wakes a sleeping session without a turn of another agent.
-- [ ] A mail with the id of a signed order arrives during the turn; one with an
+      (`tests/test_radio_read_once.py`)
+- [x] A read mark of one session hides nothing from another.
+      (`tests/test_radio_read_once.py`, `tests/test_hub_receipts_readers.py`)
+- [x] A call wakes a sleeping session without a turn of another agent, by the
+      command the council's `config.json` names for its runtime.
+      (`tests/test_radio_read_once.py`, `tests/test_radio_wake_runner.py`)
+- [ ] The operator names that command on his computer for each runtime he uses,
+      and a call wakes a real session there.
+- [x] A mail with the id of a signed order arrives during the turn; one with an
       invented id at its end.
-- [ ] The hub shows the number of turns that only handled mail.
+      (`tests/test_radio_read_once.py`, `tests/test_hub_operator_message_once.py`,
+      `tests/test_mcp_proxy.py`)
+- [x] The hub shows the number of turns that only handled mail.
+      (`tests/test_radio_read_once.py`, `tests/test_usage_route.py`,
+      `tests/test_hub_usage_charts.py`)
 
 ### Tests
 

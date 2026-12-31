@@ -207,7 +207,7 @@ def looked(places: Places, asks: Asks, now: float, read: Read, write: Write) -> 
     housed = [row for row in waiting if row["repository"]]
     return {
         "t": int(now), "error": "", "unread": look.unread, "homeless": len(waiting) - len(housed), "scanners": notices_in(look, held["scans"]), "failed": failed_in(sample),
-        "points": points_of(work, housed, sample["issues"], look),
+        "points": points_of(work, housed, sample["issues"], look), "public": sorted(name for name, row in look.repositories.items() if not row["private"]),
     }
 
 

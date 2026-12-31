@@ -122,7 +122,7 @@
     const isActive = account.email === data.active;
     const isPinned = account.id === data.pinned;
     const classes = [isActive ? "acc-active" : "", row.state === "inactive" ? "acc-inactive" : ""].filter(Boolean).join(" ");
-    const why = isPinned ? "Pinned as the active account until it is unpinned" : "The account Claude Code logged in with at the last session start";
+    const why = isPinned ? "Pinned as the active account until Claude Code signs in with another one" : "The account Claude Code is signed in with on this computer";
     const pill = isActive ? h("span", {class: "pill", "data-tone": "ok", title: why}, isPinned ? "pinned" : "active") : null;
     const limit = row.estimated ? `≈ ${Resources.compact(row.limit)}` : cellText(account, "limit", now);
     const tone = AccountState.tint(row.use.share, row.state);
@@ -168,17 +168,24 @@
 
   /**
    * @param row - an accountRows() row of a stored account.
-   * @returns the Used or Remaining cell text as the switch picks it: the percent, and the tokens when a limit or its
-   * estimate is known; a dash while nobody knows the use.
+   * @returns the Used or Remaining cell text as the switch picks it: the percent, a dash while nobody knows the use.
    */
   function usageValue(row) {
     if (row.use.share === null) {
       return "–";
     }
-    const used = usageShowsUsed();
-    const share = used ? row.bar.share : Math.max(0, 100 - row.bar.share);
-    const tokens = row.bar.used === null ? null : used ? row.bar.used : Math.max(0, row.limit - row.bar.used);
-    return `${Math.round(share)} %${tokens === null ? "" : ` · ${Resources.compact(tokens)}`}`;
+    return `${Math.round(usageShowsUsed() ? row.bar.share : Math.max(0, 100 - row.bar.share))} %`;
+  }
+
+  /**
+   * @param row - an accountRows() row of a stored account.
+   * @returns the tokens used or left as the switch picks it, for the tooltip; "" without a limit or its estimate.
+   */
+  function usageTokens(row) {
+    if (row.use.share === null || row.bar.used === null) {
+      return "";
+    }
+    return usageShowsUsed() ? `; ${Resources.compact(row.bar.used)} tokens used` : `; ${Resources.compact(Math.max(0, row.limit - row.bar.used))} tokens left`;
   }
 
   /**
@@ -190,7 +197,7 @@
       read: "Read from Claude Code on this computer", hand: "Set by hand", estimated: `Estimated: the tokens since the last reset of the limit ${row.limit}`,
       reset: "Another computer may use the account since its reset, so its use is not known", none: "Nobody read the use of this account yet",
     };
-    return `${basis[row.use.kind]}${row.use.share === null ? "" : `; ${UsageBar.paceText(row.bar.share, row.week)}`}`;
+    return `${basis[row.use.kind]}${usageTokens(row)}${row.use.share === null ? "" : `; ${UsageBar.paceText(row.bar.share, row.week)}`}`;
   }
 
   function accountsContent(data) {

@@ -56,6 +56,8 @@ from .stations import (
     stream_origin,
     via_origin,
 )
+from .taskboards import DEFAULTS as TASK_BOARDS_DEFAULTS
+from .taskboards import task_boards_setting
 from .wiplimit import DEFAULTS as WIP_DEFAULTS
 from .wiplimit import wip_setting
 
@@ -71,7 +73,7 @@ TRENDS = ("off", "regression", "velocity")
 TREND_DAYS = (1, 365)
 THRESHOLDS = tuple(range(0, ALWAYS + 1, 10))
 WPM = (5, 40)
-LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review", "forget", "feedback", "models", "diffs", "sso", "readonly", "routing", "wip", "pages")
+LATE = ("rates", "morse", "undo", "popups", "agents", "forecast", "accounts", "usage", "match", "hook", "bookmarks", "github", "skips", "blocking_labels", "board", "openproject", "review", "forget", "feedback", "models", "diffs", "sso", "readonly", "routing", "wip", "pages", "task_boards")
 BOARD_COLUMNS = ("open", "draft", "review", "changes", "queued", "running", "ready", "done")
 BOARD_LANES = ("priority", "repo", "account", "type", "none")
 BOOKMARKS_LIMIT = 40
@@ -135,6 +137,7 @@ SETTINGS = {
     "routing": ROUTING_DEFAULTS,
     "wip": WIP_DEFAULTS,
     "pages": PAGES_DEFAULTS,
+    "task_boards": TASK_BOARDS_DEFAULTS,
 }
 RATE_CHIP = (2, 9)
 SPACE_AXES = ("none", "time", "spawn")
@@ -304,20 +307,22 @@ def rates_setting(raw: object) -> dict:
     return {"period": entry["period"], "metrics": list(metrics)}
 
 
+def one_word(value: object, name: str, words: tuple[str, ...]) -> str:
+    if not isinstance(value, str) or value not in words:
+        raise ToolError(f"{name} must be one of {', '.join(words)}")
+    return value
+
+
 def valid_settings(raw: object) -> dict:
     data = section(raw, "settings", tuple(SETTINGS))
     colors = section(data["colors"], "colors", tuple(SETTINGS["colors"]))
     music = section(data["music"], "music", ("on", "volume"))
-    if not isinstance(data["theme"], str) or data["theme"] not in THEMES:
-        raise ToolError(f"theme must be one of {', '.join(THEMES)}")
     if not isinstance(data["streams"], list) or len(data["streams"]) > STREAMS_LIMIT:
         raise ToolError(f"streams must be a list of at most {STREAMS_LIMIT} entries")
-    if not isinstance(data["estimation"], str) or data["estimation"] not in ESTIMATIONS:
-        raise ToolError(f"estimation must be one of {', '.join(ESTIMATIONS)}")
     return {
         "latitude": number_in(data["latitude"], "latitude", -90.0, 90.0),
         "longitude": number_in(data["longitude"], "longitude", -180.0, 180.0),
-        "theme": data["theme"],
+        "theme": one_word(data["theme"], "theme", THEMES),
         "colors": {key: color(colors[key], f"colors.{key}") for key in SETTINGS["colors"]},
         "music": {"on": flag(music["on"], "music.on"), "volume": number_in(music["volume"], "music.volume", 0.0, 1.0)},
         "channels": channels_setting(data["channels"]),
@@ -325,7 +330,7 @@ def valid_settings(raw: object) -> dict:
         "speech": speech_setting(data["speech"]),
         "morse": morse_setting(data["morse"]),
         "space": space_setting(data["space"]),
-        "estimation": data["estimation"],
+        "estimation": one_word(data["estimation"], "estimation", ESTIMATIONS),
         "trend": trend_setting(data["trend"]),
         "bubbles": flag(data["bubbles"], "bubbles"),
         "rates": rates_setting(data["rates"]),
@@ -353,6 +358,7 @@ def valid_settings(raw: object) -> dict:
         "routing": routing_setting(data["routing"]),
         "wip": wip_setting(data["wip"]),
         "pages": pages_setting(data["pages"]),
+        "task_boards": task_boards_setting(data["task_boards"]),
     }
 
 

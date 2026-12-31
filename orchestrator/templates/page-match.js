@@ -1145,7 +1145,7 @@
     if (!isAgent(name)) {
       return h("span", {class: "agent-link match-agent"}, avatar, h("span", {class: "match-name"}, dash(name)));
     }
-    const shown = people()[name] ? nameOf(name) : name;
+    const shown = Object.hasOwn(people(), name) ? nameOf(name) : name;
     const open = revealed(`Open ${shown}${HumanAgents.scopeNote(people()[agentKey(name)])}${working ? " · this card's work runs" : ""}`);
     return h("button", {type: "button", class: "linkish agent-link match-agent", "aria-label": open, "data-tip": open, on: {click: openFrom(name)}}, avatar, h("span", {class: "match-name"}, revealed(shown)));
   }
@@ -1207,7 +1207,7 @@
       decide(card, "accept", "", label);
     };
     const otherSelect = {picked: () => other.picked, set: (picked) => { other.picked = picked; resync(); }, typed: (text) => { other.text = text; resync(); }};
-    return choiceDialog({...card, id: card.ref}, {pick, toggled, toggle: card.multi ? resync : null, otherSelect, chosen: kept ? kept.label : "", locked: lapsedCard(card), hint: `picked now, sent to ${card.agent || "its agent"} at the release`, group: "match-options", other: OTHER_PROMPT});
+    return choiceDialog({...card, id: card.ref}, {pick, toggled, toggle: card.multi ? resync : null, otherSelect, chosen: kept ? kept.label : "", locked: lapsedCard(card), hint: `picked now, sent to ${calledNow(card.agent) || "its agent"} at the release`, group: "match-options", other: OTHER_PROMPT});
   }
 
   /** @param {Object} card an agent Match card. @returns {HTMLElement} its head (382, 393): a bar of who and age, kind and states with the score, and the tool group (matchTools()); then the place row, the title and the facts, or at full size the facts as a column beside the body (matchLead()). */
@@ -1215,7 +1215,7 @@
     const [kindName, kindTone, kindIcon] = MATCH_KINDS[card.kind] || [card.kind, "neutral", "bi-collection"];
     const risk = MatchRisk.riskOf(card);
     const bar = h("div", {class: "match-bar"},
-      h("div", {class: "match-who"}, matchAgent(card.agent || "-", card.running === true), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
+      h("div", {class: "match-who"}, cardAgent(card, (name) => matchAgent(name, card.running === true)), card.kind === "bind" ? null : h("span", {class: "match-age"}, ageWords(card.born))),
       h("div", {class: "states"}, typeof bulkBox === "function" ? bulkBox(card) : null, risk ? h("span", {class: "pill match-risk-label", "data-risk": risk}, MatchRisk.labelOf(risk)) : null, h("span", {class: "pill match-kind", "data-tone": kindTone}, icon(kindIcon), h("span", {class: "match-kind-name"}, kindName)), modeChip(card), card.gate ? pill(`gate ${card.gate}`, card.gate === "pass" ? "ok" : "bad") : null,
         card.stale ? h("span", {class: "pill match-stale-pill", "data-tone": "bad"}, icon("bi-hourglass-split"), "stale") : null,
         card.handed ? h("span", {class: "pill match-handed-pill", "data-tone": "warn", title: revealed(`Handed back to ${card.handed.agent} ${new Date(card.handed.at).toLocaleString()}, no new version since: ${card.handed.reason}`)}, icon("bi-arrow-return-left"), `${card.handed.agent}, no answer`) : null, prChips(card)),
@@ -1331,7 +1331,7 @@
     const commanded = card.kind === "ask" || card.kind === "command";
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
-    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), reviewSlot(card), matchPayload(card), code);
+    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), liveChecksOf(card), reviewSlot(card), matchPayload(card), code);
     strayNotes(card, body);
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
@@ -1603,7 +1603,7 @@
     rejectSheet(card, {
       title: turnDown, subject: [(MATCH_KINDS[card.kind] || [card.kind])[0], card.title], word: turnDown, label: "Feedback", limit: FEEDBACK_LIMIT, field: "", confirm: "", server: state.reasons,
       prefill: (kept && kept.verdict === "reject" ? kept.feedback : written).slice(0, FEEDBACK_LIMIT),
-      note: `${card.agent || "The agent"} gets this text by radio call at the release; nothing is sent before.`,
+      note: `${calledNow(card.agent) || "The agent"} gets this text by radio call at the release; nothing is sent before.`,
       bare: card.declinable ? "The release still calls the agent: its approval expired, without feedback." : "The card is rejected without a comment at the release.",
       reject: (comment, mode) => {
         const text = comment === null ? "" : comment;
@@ -2128,7 +2128,7 @@
     const metrics = card.metrics || [];
     const score = metrics.length ? h("span", {class: "match-focus-score"}, metrics.map((metric) => h("span", {class: "match-metric", "data-metric": metric.id, title: revealed(`${metric.label}: ${metric.value}`)}, h("span", {"aria-hidden": "true"}, metric.emoji), revealed(metric.value))))
       : card.score ? h("span", {class: "pill", "data-tone": "neutral"}, revealed(card.score)) : null;
-    const who = agentLink(card.agent || "-", false, "match-name", {px: AvatarBadge.CHIP});
+    const who = cardAgent(card, (name) => agentLink(name, false, "match-name", {px: AvatarBadge.CHIP}));
     if (card.running) {
       workingFace(who);
     }
@@ -2828,7 +2828,7 @@
     const rows = [...why].map(([id, [title, reason]]) => h("li", {}, h("button", {type: "button", class: "left-out-row", title: revealed(`${title}: ${reason}`), on: {click: () => {
       toFront(id);
       drawMatch(true);
-    }}}, h("span", {class: "left-out-agent"}, agents.get(id) || "-"), h("span", {class: "left-out-title"}, revealed(title)), h("span", {class: "left-out-why", "data-full": revealed(reason), "data-handed": handed.has(id) ? "" : null}, handed.has(id) ? `↩ ${short(reason)}` : revealed(short(reason))))));
+    }}}, h("span", {class: "left-out-agent"}, agents.get(id) || "-"), (strange(agents.get(id)) ? asWritten : h)("span", {class: "left-out-title"}, revealed(title)), h("span", {class: "left-out-why", "data-full": revealed(reason), "data-handed": handed.has(id) ? "" : null}, handed.has(id) ? `↩ ${short(reason)}` : revealed(short(reason))))));
     return [h("ul", {class: "left-out"}, rows), h("details", {class: "left-out-details"}, h("summary", {}, "Details"),
       h("pre", {class: "notice-lines"}, [...why.values()].map(([title, reason]) => `${title}: ${reason}`).join("\n")))];
   }

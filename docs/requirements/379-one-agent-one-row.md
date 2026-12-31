@@ -83,6 +83,18 @@ flowchart TD
       (`tests/e2e/test_one_agent_one_row_e2e.py`, also after another session
       took the old name).
 - [x] The tasks filter lists each agent once (the same tests).
+- [x] An open card shows the name of the window, also when its agent was
+      bound under an older one (operator chat of 2026-12-30), with the bound
+      name behind it in brackets, since a window takes any title. A title
+      that is not short and plain leaves the bound name alone. A name two
+      agents held stays as the card says it, and a Bind card shows the name
+      it binds (`tests/test_hub_window_names.py`,
+      `test_a_card_shows_the_window_name_with_the_bound_one_behind_it_and_a_bind_card_what_it_binds`;
+      `tests/e2e/test_one_agent_one_row_e2e.py`,
+      `test_chromium_the_longest_title_a_card_shows_leaves_the_bound_name_in_sight`).
+- [x] A window title that stands only in the transcript is read from there
+      (the same file,
+      `test_the_title_a_transcript_says_last_is_the_name_of_its_session`).
 
 ### Tests
 

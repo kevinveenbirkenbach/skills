@@ -26,6 +26,7 @@ body.fit .graph.resources, body.fit .graph.resources > .res-panels { flex: 1 0 a
 .acc-table .pill { margin-left: 6px; }
 .acc-unassigned td { color: var(--muted); }
 .acc-left { display: flex; align-items: center; gap: 8px; }
+.acc-left > [data-usage-value] { flex: 0 0 5ch; font-variant-numeric: tabular-nums; text-align: end; white-space: nowrap; }
 .acc-bar { position: relative; flex: 0 0 auto; width: 8rem; height: calc(var(--sp-2) + var(--edge)); border-radius: var(--radius); background: var(--line); --share: 0%; --fill: var(--ok); --forecast: 0%; }
 .acc-fill { position: absolute; inset: 0 auto 0 0; width: var(--share); border-radius: inherit; background: var(--fill); transition: width 160ms ease, background-color 160ms ease; }
 .acc-forecast { position: absolute; top: -4px; bottom: -4px; left: var(--forecast); width: 2px; border-radius: 1px; background: var(--text); transform: translateX(-50%); }

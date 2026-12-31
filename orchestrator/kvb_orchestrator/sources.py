@@ -10,11 +10,12 @@ from .errors import ToolError
 from .fields import single
 from .frozen import derived
 from .lifetimes import edge_times, lifetime, session_gone, subagent_rows
-from .names import PSEUDO, SESSION_ID, Directory, title_sightings
+from .names import PSEUDO, SESSION_ID, WINDOW, Directory, title_sightings
 from .presence import SNAPSHOT_STALE, fresh_snapshot
 from .records import iso_epoch
 from .register import REGISTER, read_register
 from .sharedrows import timed
+from .transcripts import Transcripts
 from .tree import assign
 
 
@@ -46,6 +47,10 @@ def is_closed(records: dict[str, dict] | None, session: str, signs: tuple[float 
     if session not in records:
         return now - (changed if beat is None else max(beat, changed)) > SNAPSHOT_STALE
     return records[session].get("running") is not True
+
+
+def window_sightings(transcripts: Transcripts) -> list[tuple[str, str, float, str]]:
+    return [(session, agent(name), seen, WINDOW) for session, (name, seen) in transcripts.titled().items()]
 
 
 class Sources:
@@ -86,7 +91,7 @@ class Sources:
     def directory(self, claims: list[dict], news: list[dict], now: float) -> Directory:
         claimed = {claim["session"] for claim in claims}
         due = self.names.due(now)
-        sightings = title_sightings(self.transcripts.root, claimed, now) if due else []
+        sightings = [*title_sightings(self.transcripts.root, claimed, now), *window_sightings(self.transcripts)] if due else []
         sightings += [(claim["session"], claim["agent"], iso_epoch(claim["since"]), "claim") for claim in claims if claim["agent"] and claim["session"] != "-"]
         self.names.observe(sorted(sightings, key=lambda sighting: (sighting[2] is None, sighting[2] or 0.0)), now)
         known = self.names.directory().by_name

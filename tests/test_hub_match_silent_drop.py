@@ -23,7 +23,7 @@ const sandbox = {
   refusedIds: new Map(),
   Answers: {pair: () => null},
   expiredWords: () => "expired 20:41, 3 minutes ago",
-  FEEDBACK_LIMIT: 2000,
+  FEEDBACK_LIMIT: 2000, calledNow: (name) => name,
   h: () => ({value: "", addEventListener: () => {}, focus: () => {}}),
   icon: () => null,
   btn: () => null,

@@ -57,11 +57,14 @@ const AccountUse = (() => {
    * @param rows - as refill() takes them.
    * @returns {row, why}: the account to take now and why. "ends": it has something left and its week ends first;
    * "reset": the same, nobody read it since its reset; "unread": no account with a known value has something left and
-   * nobody ever read this one; "none": every account is used up and row is filled again first. null without an
-   * account that goes on.
+   * nobody ever read this one; "none": every account is used up and row is filled again first; "unknown", without a
+   * row: every account was reset and none was read since. null without an account that goes on.
    */
   function take(rows) {
     const open = rows.filter((row) => row.state === "active");
+    if (open.length && rows.every((row) => row.state === "inactive" || row.use.kind === "reset")) {
+      return {row: null, why: "unknown"};
+    }
     const known = soonest(open.filter((row) => row.use.kind !== "none"));
     if (known) {
       return {row: known, why: known.use.kind === "reset" ? "reset" : "ends"};
@@ -80,6 +83,9 @@ const AccountUse = (() => {
    * @returns the reason in words, without the name of the account.
    */
   function takeText(advice, moment) {
+    if (advice.why === "unknown") {
+      return "Nobody knows: every account was reset and none was read since";
+    }
     const at = moment(advice.row.next);
     if (advice.why === "none") {
       return `Every account is used up; the first one is filled again on ${at}`;

@@ -23,7 +23,7 @@ const keys = Array.from({length: 13}, (_, at) => `s${at + 1}`);
 const rows = keys.map((key, at) => row(key, (13 - at) * 100, key === "s12" ? null : key === "s13" ? 5 : 0.001 * (at + 1)));
 const parts = rows.map((entry) => (entry.cost === null ? null : entry.key === "s13" ? {input: 5, output: 0, cache_read: 0, cache_write: 0} : {input: entry.cost / 2, output: entry.cost / 2, cache_read: 0, cache_write: 0}));
 const points = [[T, "s1", 100, 0.1], [T + 3600, "s1", 200, 0.2], [T, "s2", 50, null], [T + 7200, "s11", 30, 0.03], [T + 7200, "zzz", 20, 0.02], [T - 3600, "s1", 999, 9]];
-const data = {group: "skill", since: T + 10, until: T + 7200 + 10, filters: {}, split: false, rows, parts, total: row(null, 9100, null), prices: {date: "d", source: "s"}, context: [{day: T - (T % 86400), agent: "Skills", turns: 4, median: 30000, p90: 99000, compactions: 2}], timeline: {bucket: 3600, points}};
+const data = {group: "skill", since: T + 10, until: T + 7200 + 10, filters: {}, split: false, rows, parts, total: row(null, 9100, null), prices: {date: "d", source: "s"}, mail_turns: [{day: "2026-12-31", turns: 7}, {day: "2026-12-30", turns: 3}], context: [{day: T - (T % 86400), agent: "Skills", turns: 4, median: 30000, p90: 99000, compactions: 2}], timeline: {bucket: 3600, points}};
 """
 PROBE = """
 const U = require(process.argv[1]);
@@ -89,6 +89,7 @@ const context = {
     return true;
   },
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
+  FullText: {tip: (node, text) => { node.tip = text; }},
   fixed: (value) => value.toFixed(1), absolute: {format: () => "d"}, clock: {format: () => "c"}, stampOf: (t) => new Date(t * 1000),
   document: {createElement: (tag) => make(tag, {}, []), querySelectorAll: () => []},
   nowSeconds: () => T + 7200, homeFetch: () => null, setTimeout: () => 0, clearTimeout: () => null,
@@ -188,6 +189,7 @@ const pressed = (all, key) => all.filter((node) => node.attrs[`data-use-${key}`]
     table: {charts: table.filter((node) => has(node, "use-chart")).length, pressed: pressed(table, "chart")},
     byAgent,
     saved,
+    mail: [data, {...data, mail_turns: []}].map((served) => textOf(api.usageContent(served, 800).find((node) => node.attrs["data-mail-turns"] !== undefined))),
   }));
 })();
 """.replace("@FIXTURE@", FIXTURE)
@@ -316,6 +318,9 @@ class TestUsageChartPage(unittest.TestCase):
 
     def test_context_per_turn_starts_folded(self):
         self.assertEqual(self.found["fold"], {"tag": "details", "open": False, "summary": "Context per turn"})
+
+    def test_the_turns_for_mail_alone_stand_below_the_table_by_day(self):
+        self.assertEqual(self.found["mail"], ["Turns that only handled mail – 31 Dec 2026: 7 · 30 Dec 2026: 3", "No turn of this period only handled mail."])
 
     def test_table_only_draws_no_chart_and_both_picks_go_to_the_hub_settings(self):
         self.assertEqual(self.found["table"]["charts"], 0)

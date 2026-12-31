@@ -1,6 +1,7 @@
 .match-head > .match-bar { --avatar-stamp: 32px; display: grid; grid-template-columns: minmax(min-content, 1fr) auto auto minmax(min-content, 1fr); align-items: center; gap: 6px 0; }
 .match-head > .match-bar > .match-who { display: flex; grid-column: 1; justify-self: start; align-items: center; gap: 8px; max-width: 100%; margin-inline-end: 12px; padding: 1px 10px 1px 2px; border-radius: 999px; background: color-mix(in srgb, var(--panel) 80%, transparent); }
 .match-head > .match-bar > .match-who > .agent-link { flex-direction: row; align-items: center; gap: 6px; }
+.agent-bound { flex: none; white-space: nowrap; }
 .match-head > .match-bar .avatar-stamp { inline-size: auto; margin-inline: calc(var(--avatar-stamp) * var(--avatar-ring-reach)); }
 .match-head > .match-bar .avatar-stamp > * { position: relative; top: auto; left: auto; }
 .match-head > .match-bar > .states { grid-column: 2; justify-content: center; min-width: 0; margin-inline: 8px; }

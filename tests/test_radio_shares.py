@@ -42,6 +42,14 @@ class TestShares(RadioCase):
             self.send("s3", "post", f"live {number}")
         self.assertEqual([row["text"] for row in self.rows()[-6:]], ["old", *(f"live {number}" for number in range(5))])
 
+    def test_names_with_commas_between_them_each_get_the_post_and_no_name_is_refused(self):
+        self.send("s1", "post", "both read this", "--to", "Two, Three")
+        self.assertEqual(self.rows()[-1]["to"], ["Two", "Three"])
+        for sid in ("s2", "s3"):
+            with self.subTest(sid=sid):
+                self.assertIn("both read this", self.delivered("mailbox", sid))
+        self.assertEqual((self.radio(self.home, "s1", "", "post", "x", "--to", " , ").returncode, len(self.rows())), (2, 1))
+
 
 if __name__ == "__main__":
     unittest.main()

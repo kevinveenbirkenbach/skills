@@ -3,6 +3,7 @@ from __future__ import annotations
 import contextlib
 import importlib
 import io
+import itertools
 import json
 import os
 import stat
@@ -121,8 +122,11 @@ class TestRun(UseCase):
         return self.run_within(now, 20)
 
     def run_within(self, now: float, seconds: float) -> str:
+        return self.run_by(lambda: now, seconds)
+
+    def run_by(self, clock, seconds: float) -> str:
         words = ("--claude", self.claude, "--profile", self.profile, "--out", self.out)
-        with contextlib.redirect_stdout(io.StringIO()) as shown, mock.patch.object(use, "SECONDS", seconds), mock.patch.object(use.time, "time", lambda: now):
+        with contextlib.redirect_stdout(io.StringIO()) as shown, mock.patch.object(use, "SECONDS", seconds), mock.patch.object(use.time, "time", clock):
             self.assertEqual(use.main([str(word) for word in words]), 0)
         return shown.getvalue()
 
@@ -196,6 +200,11 @@ class TestRun(UseCase):
         with mock.patch.object(use, "signed_in", side_effect=["a", "b"]):
             self.assertEqual(self.run_at(NOW), "account-use: changed\n")
         self.assertEqual(self.state()["accounts"], {})
+
+    def test_a_look_that_failed_counts_from_its_start_so_a_later_session_start_wins(self):
+        with mock.patch.object(use, "signed_in", side_effect=["a", "b"]):
+            self.assertEqual(self.run_by(itertools.count(int(NOW), 40).__next__, 20), "account-use: changed\n")
+        self.assertEqual(self.state()["checked"], int(NOW))
 
     def test_an_account_no_longer_signed_in_keeps_its_last_reading(self):
         self.run_at(NOW)

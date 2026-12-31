@@ -23,7 +23,7 @@ PROBE = r"""
 const vm = require("vm");
 const h = (tag, attrs, ...kids) => ({tag, attrs: {...attrs}, kids: kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== false)});
 const sandbox = {
-  full: false, rings: [], MatchRisk: {riskOf: () => ""},
+  cardAgent: (card, link) => link(card.agent), full: false, rings: [], MatchRisk: {riskOf: () => ""},
   revealed: (text) => text, revealedLines: (text) => text, questionParts: (text, tag, cls) => [h(tag, {class: cls}, text)], icon: () => null, named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), modeChip: () => h("span", {class: "pill match-mode"}), prChips: () => [],
   sizeMode: () => "normal", matchHome: () => false, cycleSize: () => true, MatchSize: require(process.argv[4]), Shortcuts: {hint: (id, text) => text},

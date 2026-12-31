@@ -21,7 +21,7 @@ Returns:
     path and sha256 to the local tool call_prepared, which relays exactly
     those bytes signed, for PREPARED_TOOLS only; a hook of the session asks
     the Door, a Unix socket that answers only processes descending from the
-    runtime that started this proxy, and only the DOOR_SCOPE waiver re-read.
+    runtime that started this proxy, and only the checks of DOOR_SCOPE.
 """
 
 from __future__ import annotations
@@ -63,12 +63,12 @@ STARTING = -32004
 UNREACHABLE = -32000
 REFUSED = -32003
 BIND_TOOL = "caller_bind"
-DOOR_SCOPE = {"operator_message": ("purpose", "waived")}
+DOOR_SCOPE = {"operator_message": ("purpose", ("waived", "order"))}
 DOOR_FOLDER = "kvb-mcp-proxy"
 DOOR_LIMIT = 1 << 16
 ANCESTRY_LIMIT = 64
 NOT_SESSION = "this socket answers only processes of the session that started this proxy"
-OUT_OF_DOOR = "this socket relays only the operator_message waiver re-read (purpose waived)"
+OUT_OF_DOOR = "this socket relays only the operator_message checks that spend nothing (purpose waived or order)"
 WINDOW = 60
 TIMEOUT = 120
 BIND_WAIT = 600
@@ -184,7 +184,7 @@ def ancestry(pid: int) -> list[int]:
 def in_door(request: dict) -> bool:
     tool, arguments = request.get("tool"), request.get("arguments")
     scope = DOOR_SCOPE.get(tool) if isinstance(tool, str) else None
-    return scope is not None and isinstance(arguments, dict) and arguments.get(scope[0]) == scope[1]
+    return scope is not None and isinstance(arguments, dict) and arguments.get(scope[0]) in scope[1]
 
 
 class Proxy(Rekeying):

@@ -1,0 +1,9 @@
+[Unit]
+Description=Orchestrator packages of the cloud agents every 2 minutes
+
+[Timer]
+OnCalendar=*-*-* *:00/2:00
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

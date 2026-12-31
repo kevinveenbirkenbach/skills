@@ -1,0 +1,27 @@
+{
+  "a key or an access": [
+    "access", "credentials?", "passwords?", "passphrases?", "tokens?", "secrets?", "api[ -]?keys?", "ssh[ -]?keys?", "(?:private|deploy|signing|access) keys?", "log ?in", "sign[ -]?in", "accounts?",
+    "(?-i:PATs?)", "certificates?", "certs?", "2fa", "otps?", "one[ -]time codes?",
+    "\\w{0,40}pass[wv]ort\\w*", "\\w{0,40}kennwort\\w*", "\\w{0,40}zugang\\w*", "\\w{0,40}zugriff\\w*", "\\w{0,40}schlue?ssel\\w*", "\\w{0,40}geheimnis\\w*", "\\w{0,40}zertifikat\\w*", "\\w{0,40}token", "anmeld\\w*", "einlogg\\w*", "\\w{0,40}konto", "\\w{0,40}konten"
+  ],
+  "a right": [
+    "permissions?", "(?:write|admin|root|read|access|execut(?:e|ion)) rights?", "rights", "sudo", "admin", "privileges?",
+    "\\w{0,40}berechtig\\w*", "(?:schreib|lese|admin|root|zugriffs|ausfue?hrungs)-?recht\\w*", "rechte(?! (?:spalt|seit|rand|eck|ha|maus|kant|leist|tast|box))"
+  ],
+  "another repository": [
+    "(?:an)?other (?:repositor(?:y|ies)|repos?)", "(?:different|new|second) (?:repository|repo)",
+    "(?:andere|weitere|fremde|zweite|neue)[mnrs]? repo\\w*"
+  ],
+  "another goal": [
+    "(?:an)?other (?:goal|task)", "(?:change|widen|extend|drop|new) (?:of )?(?:the |my )?(?:goal|scope|task|branch)", "out of scope", "beyond (?:the|my) (?:task|order|scope)",
+    "(?:andere|weitere|neue)[mnrs]? (?:ziel|aufgab|auftrag)\\w*", "(?:ziel|aufgab|auftrag|umfang)\\w*\\b[^.?!]{0,40}\\b(?:a(?:e)?nder|erweiter|wechsel)\\w*"
+  ],
+  "the word of the operator": [
+    "operator", "owner", "approv(?:e|al|ed)", "allow(?:ed|ance)?", "sign off", "merge", "publish", "release", "deploy", "delete", "pay", "buy", "costs?", "licen[cs]es?",
+    "force[ -]?push\\w*", "push\\w*\\b[^.?!]{0,40}\\b(?:main|master|production)[\\w-]*", "(?:main|master|hauptzweig|produktion)[\\w-]*[^.?!]{0,20}\\b(?:pushe|pushen|gepusht)", "shut(?:ting)? ?down", "rewrit\\w+ (?:the )?history",
+    "(?:remov|eras|wip|drop|overwrit|destroy|truncat|clear|reset|purg|empty|entfern|uberschreib|ueberschreib)\\w*\\b[^.?!]{0,40}\\b(?:volumes?|data|databases?|backups?|branch(?:es)?|repos?|repositor(?:y|ies)|servers?|users?|history|tables?|production)",
+    "\\w{0,40}(?:daten|sicherung|volume|backup|branch|zweig|repo|server|nutzer|verlauf|tabelle|produktion)\\w*\\b[^.?!]{0,40}\\b(?:entfern|uberschreib|ueberschreib|leeren|verwerf|umschreib|abschalt|zuruecksetz|zurucksetz|zersto(?:e)?r)\\w*",
+    "betreiber\\w*", "eigentue?mer\\w*", "\\w{0,40}freig[ae]b\\w*", "genehmig\\w*", "zustimm\\w*", "erlaub\\w*", "mergen", "zusammenfue?hr\\w*", "vero(?:e)?ffentlich\\w*", "ausroll\\w*",
+    "\\w{0,40}lo(?:e)?sch(?:en|t|e|ung)", "bezahl\\w*", "\\w{0,40}kaufen", "kosten", "kostet", "lizenz\\w*"
+  ]
+}

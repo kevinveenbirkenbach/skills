@@ -88,6 +88,8 @@ class TestRasci(RasciCase):
         self.assertNotIn("Ship A", self._out("show")[2])
         self.assertEqual(self._run("set", "work/a", "--status", "done").returncode, 2)
         self.assertIn("key result 2 [ ]: released", self._out("get", "work/a"))
+        self._out("set", "work/a", "--description", "Ship it.\nstatus: done")
+        self.assertIn("  status: done", self._out("get", "work/a"))
         self._run("kr", "work/a", "met", "2")
         self.assertEqual(self._run("set", "work/a", "--status", "done").returncode, 0)
         self.assertEqual(self._out("show"), ["no tasks"])

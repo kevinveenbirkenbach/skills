@@ -78,12 +78,13 @@ const walk = (node) => (node && typeof node === "object" ? [node, ...node.childr
 const went = [];
 const page = {
   console, Object, Array, String, Number, Boolean, Map, Set, JSON, Math, require: (name) => require(`${dir}/${name.replace("./", "")}`),
-  h: (tag, attrs, ...children) => make(tag, attrs, children), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: (text) => String(text).replace(/\n/g, "U+000A"), revealedLines: String,
+  h: (tag, attrs, ...children) => make(tag, attrs, children), asWritten: (tag, attrs, text) => make(tag, {...attrs, "data-as-written": "yes"}, [text]), strange: (agent) => agent.startsWith("cloud/"), pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: (text) => String(text).replace(/\n/g, "U+000A"), revealedLines: String,
   named: (label, hint) => ({title: hint || label, "aria-label": label}), iconBtn: (name, label, cls, run) => make("button", {class: `${cls} icon-only`, "aria-label": label, on: {click: run}}, []),
   commandChip: (command, cls) => make("code", {class: `cmd-chip ${cls}`, "data-full": command}, [String(command).split("\n").join(" ⏎ ")]),
   go: (screen, view) => went.push([screen, view]), KIND_TONES: {decision: "violet"}, calm: {matches: false}, cliPill: () => null,
   document: {querySelectorAll: (selector) => (selector === ".waits-hand" ? made.filter((node) => String(node.attrs.class).split(" ").includes("waits-hand")) : [])},
-  state: {tasks, inbox}, taskView: {q: "waits:operator"}, taskQueryContext: () => context,
+  agentKey: (name) => (name === "Older" ? "s-main" : name), nameOf: (key) => (key === "s-main" ? "Main" : key),
+  state: {tasks, inbox: inbox.map((row) => (row.agent === "Main" ? {...row, agent: "Older"} : row))}, taskView: {q: "waits:operator"}, taskQueryContext: () => context,
 };
 vm.createContext(page);
 const sources = ["kanban-marks.js", "kanban.js", "github.js", "taskquery.js", "waits.js", "page-waits.js"].map((name) => fs.readFileSync(`${dir}/${name}`, "utf8"));
@@ -122,7 +123,7 @@ console.log(JSON.stringify({
   entry: {cls: entry.attrs.class, operator: entry.attrs["data-operator"], pill: walk(entry).filter((node) => node.attrs.class === "pill").map((node) => [textOf(node), node.attrs["data-tone"]]), chip: chip ? [textOf(chip), chip.attrs["data-full"]] : null, went},
   decision: walk(decision).some((node) => String(node.attrs.class).includes("cmd-chip")) ? "chip" : walk(decision).find((node) => node.attrs.class === "waits-question") ? textOf(walk(decision).find((node) => node.attrs.class === "waits-question")) : "none",
   shut, opened, again: [again.list.hidden, again.badge.attrs["aria-expanded"]], none: [none.badge, none.list],
-  moving, still,
+  moving, still, drawn: ["cloud/walle-tv", "Skills"].map((agent) => walk(P.waitsEntry({...inbox[7], agent}, false)).find((node) => node.attrs.class === "waits-question").attrs["data-as-written"] === "yes"),
 }));
 """
 BLOCK = re.compile(r'"aria-label": "Waits on Operator"|class: "operator-rows"')
@@ -236,6 +237,7 @@ class TestPage(unittest.TestCase):
         self.assertEqual(entry["chip"], ["make operator/lonely ⏎ second line", "make operator/lonely\nsecond line"])
         self.assertEqual(entry["went"], [["inbox", None]])
         self.assertEqual(self.data["decision"], "Merge now?\nToday.")
+        self.assertEqual(self.data["drawn"], [True, False])
 
     def test_the_badge_counts_the_rows_under_a_task_and_opens_them_on_click(self):
         self.assertEqual(self.data["shut"], [True, "false", "1"])

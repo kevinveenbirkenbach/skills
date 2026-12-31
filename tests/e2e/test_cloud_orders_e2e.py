@@ -203,6 +203,20 @@ class TestCloudOrders(OrderCase):
         self.assertIn(words["handover"], handed["prompts"][-1])
         self.assertEqual([row[:3] for row in self.sender.sent if row[1] == "handover"], [("o/r#9", "handover", "Operator")])
 
+    def test_chromium_the_keyboard_alone_stops_every_agent_and_lets_them_go_on_at_each_width(self):
+        self.beside_the_page()
+        steps = [step for width, height in SIZES for step in (
+            self.step(WATCH, **self.opened(f"keys-{width}"), width=width, height=height),
+            self.step(STOPPED, width=width, height=height, tabTo='[data-cloud-switch="stop"]', keys=["Enter"]),
+            self.step(GOING, width=width, height=height, tabTo='[data-cloud-switch="go"]', keys=["Enter"]),
+        )]
+        found = self.driven(steps)
+        for (width, _), stopped, going in zip(SIZES, found[1::3], found[2::3], strict=True):
+            with self.subTest(width=width):
+                self.assertEqual({topic for topic, state in stopped["states"].items() if state == "stopped"}, {"walle-tv", "gui-look"})
+                self.assertEqual((going["told"], going["buttons"], going["at"]), ([], ["Stop all"], "Stop all"))
+        self.assertEqual(self.words(), ["stop", "go"] * len(SIZES))
+
     def test_chromium_a_message_survives_a_reload_and_goes_to_the_one_agent_it_is_for(self):
         self.beside_the_page()
         typed, sent = self.driven([self.step(WRITE.replace("@TYPE@", "true"), **self.opened("keep-typed-first")), self.step(WRITE.replace("@TYPE@", "false"), **self.opened("keep-typed-again"))])

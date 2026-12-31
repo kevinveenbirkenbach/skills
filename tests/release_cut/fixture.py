@@ -269,7 +269,7 @@ class Fixture(unittest.TestCase):
         document = self.attestation()
         for key in ("sha256", "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"):
             del document[key]
-        return {**document, "files": ["README.md", "app.py"], "deleted": [], "seeds": [], "out": str(self.out), "skill": "SKILL.md"}
+        return {**document, "files": ["README.md", "app.py"], "deleted": [], "seeds": [], "out": str(self.out), "skill": "SKILL.md", "pinned": [], "carry": None, "carried": [], "sources": {}, "git": {}}
 
     def respond(self, document: dict, code: int) -> None:
         (self.state / "response.json").write_text(json.dumps({"document": document, "exit": code}), encoding="utf-8")

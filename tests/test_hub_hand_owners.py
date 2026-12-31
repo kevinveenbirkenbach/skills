@@ -22,7 +22,7 @@ const h = (tag, attrs, ...kids) => {
 };
 const text = (node) => (typeof node === "string" ? node : node && node.kids ? node.kids.map(text).join("") : "");
 const sandbox = {
-  h, handed: [], context: ["- card: review:9", "- row: operator/x"], document: {getElementById: () => ({textContent: "[]"})},
+  h, asWritten: h, handed: [], context: ["- card: review:9", "- row: operator/x"], document: {getElementById: () => ({textContent: "[]"})},
   named: (label) => ({"aria-label": label}), icon: () => null, caret: () => null, agentNames: () => ["Store", "Main 2.0", "Cosmos"], placeMenuBox: () => null,
   handTo: (who, words) => sandbox.handed.push([who, words]),
   MATCH_KINDS: {commit: ["Commit", "neutral", "bi-git"]}, matchTools: () => null, agentLink: (name) => name, matchAgent: (name) => name, ageWords: () => "", ScoreRing: {fromChips: () => null}, scoreRing: () => null,
@@ -66,7 +66,7 @@ def probed(dom: str) -> dict:
         What PROBE found.
     """
     parts = [re.sub(r"^  const ", "var ", REVEAL.read_text(encoding="utf-8"), flags=re.MULTILINE)]
-    parts.append(re.search(r"^  const handOwners = .*;$", dom, re.MULTILINE).group(0))
+    parts += [re.search(rf"^  const {name} = .*;$", dom, re.MULTILINE).group(0) for name in ("strange", "handOwners")]
     parts.append("var handContexts = [() => context];")
     parts.append(re.search(r"^  function handText\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))
     parts.append(re.search(r"^  function handMenu\(.*?^  }$", dom, re.MULTILINE | re.DOTALL).group(0))

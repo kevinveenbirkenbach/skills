@@ -49,7 +49,7 @@ from cloud_round import ACCOUNT
 from cloudlanes import NAMED as BRANCH
 from cloudlanes import REPOSITORY, matched
 from cloudstat import ASKS, NEEDS, WORKS
-from package_norm import START
+from package_duty import START
 from reuse import handedin, reuseblock
 
 LIVING = DONE | {NEEDS, ASKS, WORKS}

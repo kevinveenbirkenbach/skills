@@ -28,7 +28,8 @@ Returns:
 Exit codes:
     0 every lane has a session, or the step is set; 1 a start failed: its
     reason on stderr and in its log, the later lanes of its repository were
-    not started; or the door held a lane back; 2 refused before any start.
+    not started; or the door held a lane back; 2 refused before any start,
+    also for an entry of routing.cloud.packages that means nothing.
     A lane that showed no session address in time, or whose run was ended
     in the middle, may have a session: it keeps its place for a day at most,
     and this row starts it no second time, until somebody looked for the
@@ -56,6 +57,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_door as door
+import package_settings
 import startlog
 import startterminal
 from cloudlanes import NAMED, matched
@@ -460,6 +462,7 @@ def main(argv: list[str]) -> int:
         return opened(args.step)
     signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
     try:
+        package_settings.held(Path(door.helper("councilroot").root()))
         args.claude, (folder, account, lanes) = program_of(args.claude), round_of(json.loads(args.round.read_text(encoding="utf-8")), args.round)
         lanes = extended(lanes, args.adds) if args.adds else lanes
     except (OSError, ValueError, Refused) as error:

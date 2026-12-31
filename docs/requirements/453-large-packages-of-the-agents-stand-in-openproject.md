@@ -53,7 +53,9 @@ The first two stand in the chat, the third is a signed answer.
 5. **One way in, one way back**: the register leads. Status and progress go to
    OpenProject; a comment, a date or a priority that a person changes there
    comes back as a message to the agent, by the rules of
-   [415](415-strategy-database-and-openproject-mapping.md).
+   [415](415-strategy-database-and-openproject-mapping.md). Words a person
+   writes into the title or the description stay, and the agent hears of them;
+   only a new text of the agent itself takes the place of its own old one.
 6. **An agent never holds the token.** The hub's host client writes, with an own
    user for the agents, so that OpenProject shows what came from an agent.
 7. **Nothing private leaves**: the leak check reads title and text before they
@@ -67,6 +69,17 @@ The first two stand in the chat, the third is a signed answer.
    [450](450-one-list-says-what-a-cloud-agent-may-do.md): create and change a
    package, for all or per agent and per project, each allow, ask or never. A
    project that is on no line starts as ask, which is a card.
+
+## Where the setting stands
+
+Controls › Circles, "Tasks in OpenProject": off until the operator turns it on,
+from which size a task is large, the project of each circle, and the lines of
+decision 9. The list of
+[450](450-one-list-says-what-a-cloud-agent-may-do.md) and the default project
+of [375](375-openproject-boards-per-circle.md) are not built yet; once they are,
+these lines move there. The client is `orchestrator/client/workpackages.py`; it
+runs after the reading of [145](145-openproject-source.md) every five minutes
+and asks for the token of the agents' own user by the command it prints.
 
 ## Approach
 
@@ -104,32 +117,46 @@ flowchart TD
       nobody holds the letter.
 - [x] A party that gets the A takes it from the one that held it.
 - [x] `set` prints every gap of the task it changed.
-- [ ] The hub shows the number of open tasks with a gap per agent.
+- [x] The hub shows the number of open tasks with a gap per agent.
+      Proof: `tests/test_hub_task_boards.py` (`test_the_open_tasks_with_a_gap_are_counted_for_each_agent`); `tests/e2e/test_task_boards_e2e.py` (`test_a_task_shows_the_link_to_its_package_and_the_list_who_has_tasks_with_a_gap`).
 - [ ] Every agent has closed or filled its open tasks; `show --gaps` names none
       changed in the last seven days.
 
 ### Package
 
-- [ ] A task of complexity 8 appears as one work package in the project of its
+- [x] A task of complexity 8 appears as one work package in the project of its
       agent's circle, a task of complexity 5 does not.
-- [ ] A task of kind `requirement` or `release` appears whatever its complexity.
-- [ ] Assignee, accountable and watchers are the parties of the register.
-- [ ] A second run changes nothing and creates no second package.
-- [ ] In a project the rules allow, no card comes; in one they do not name, a
+      Proof: `tests/test_work_packages.py` (`test_a_task_of_complexity_eight_and_every_requirement_or_release_stands_there_and_a_smaller_one_does_not`).
+- [x] A task of kind `requirement` or `release` appears whatever its complexity.
+      Proof: `tests/test_work_packages.py` (`test_a_task_of_complexity_eight_and_every_requirement_or_release_stands_there_and_a_smaller_one_does_not`).
+- [x] Assignee, accountable and watchers are the parties of the register.
+      Proof: `tests/test_work_packages.py` (`test_the_fields_are_those_of_the_register`).
+- [x] A second run changes nothing and creates no second package.
+      Proof: `tests/test_work_packages.py` (`test_a_second_run_writes_nothing_and_a_run_that_ended_in_the_middle_makes_no_second_package`, `test_a_book_that_is_gone_makes_no_second_package_and_writes_over_no_text`).
+- [x] Who writes into which project, and whether anybody does, changes only with
+      the passkey.
+      Proof: `tests/test_hub_task_boards.py` (`test_who_writes_into_openproject_changes_only_with_the_passkey`).
+- [x] In a project the rules allow, no card comes; in one they do not name, a
       card comes and nothing is written before its signature; on never nothing
       is written at all.
-- [ ] An agent without a circle, or a circle without a board, writes nothing and
+      Proof: `tests/test_work_packages.py` (`test_a_project_no_rule_names_gives_one_card_and_nothing_is_written_before_the_click`, `test_a_plan_somebody_changed_is_not_written`, `test_never_writes_nothing_and_the_line_of_an_agent_wins_over_the_one_for_all`).
+- [x] An agent without a circle, or a circle without a board, writes nothing and
       the hub says why.
-- [ ] A title with a path of the laptop or a secret is not written; the task
+      Proof: `tests/test_work_packages.py` (`test_an_agent_without_a_circle_and_a_circle_without_a_project_write_nothing_and_say_why`); `tests/test_hub_task_boards.py` (`test_a_task_shows_its_work_package_what_a_person_changed_there_and_why_none_stands`).
+- [x] A title with a path of the laptop or a secret is not written; the task
       shows the reason.
-- [ ] A finished task closes its package; a stopped one is rejected with its
+      Proof: `tests/test_work_packages.py` (`test_what_must_stay_on_the_laptop_is_not_written`).
+- [x] A finished task closes its package; a stopped one is rejected with its
       reason; none is deleted.
+      Proof: `tests/test_work_packages.py` (`test_a_finished_task_closes_its_package_a_stopped_one_is_rejected_with_its_reason_and_none_is_deleted`).
 
 ### Way back
 
-- [ ] A comment of a person reaches the agent as a message that names its
+- [x] A comment of a person reaches the agent as a message that names its
       author, and counts as no order and no approval.
-- [ ] A changed date or priority shows on the task in the hub.
+      Proof: `tests/test_work_packages.py` (`test_a_comment_of_a_person_reaches_the_agent_once_with_its_author_and_is_no_order`, `test_what_a_person_says_between_a_look_and_a_write_is_not_lost`, `test_words_a_person_wrote_into_the_package_reach_the_agent_and_stay`).
+- [x] A changed date or priority shows on the task in the hub.
+      Proof: `tests/test_work_packages.py` (`test_a_date_and_a_priority_a_person_changed_reach_the_agent_and_stand_on_the_task`); `tests/e2e/test_task_boards_e2e.py` (`test_a_task_shows_the_link_to_its_package_and_the_list_who_has_tasks_with_a_gap`).
 
 ### Tests
 

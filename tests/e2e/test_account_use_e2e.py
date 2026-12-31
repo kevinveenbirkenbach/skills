@@ -81,11 +81,15 @@ class TestAccountUse(HubCase):
         center = "accountUseView.one('#main .res-accounts').scrollIntoView({block: 'center'})"
         for size in base.WIDTHS:
             with self.subTest(size=size):
-                first, second, third, advice, room, scheme = self.walk(size, "values", [
+                first, second, third, advice, room, scheme, bars, hint = self.walk(size, "values", [
                     {"probe": self.seen(FIRST)}, {"probe": self.seen(SECOND)}, {"probe": self.seen(THIRD)}, {"probe": "accountUseView.advice()"},
                     {"probe": "accountUseView.room()"}, {"probe": f"({center}, accountUseView.pause(200).then(() => document.documentElement.style.colorScheme))"},
+                    {"probe": "[...document.querySelectorAll('#main .res-accounts .acc-bar')].map((bar) => Math.round(bar.getBoundingClientRect().left))"},
+                    {"probe": f"((bar) => bar.dataset.tip ?? bar.title)(document.querySelector('[data-usage=\"{self.ids[FIRST]}\"]'))"},
                 ])
-                self.assertEqual((first["value"], first["kind"], first["now"]), ("76 % · 760", "read", "76"))
+                self.assertEqual((len(bars), len(set(bars))), (3, 1), bars)
+                self.assertRegex(hint, r"; 760 tokens used$")
+                self.assertEqual((first["value"], first["kind"], first["now"]), ("76 %", "read", "76"))
                 self.assertEqual((first["line"], first["models"]), ("read 10 minutes ago", ["Fable91 %"]))
                 self.assertRegex(first["ahead"], r"^full on [A-Z][a-z]{2} [0-2][0-9]:[0-5][0-9]$")
                 self.assertEqual((second["value"], second["kind"], second["said"], second["pace"]), ("–", "reset", "reset, not read since", "none"))

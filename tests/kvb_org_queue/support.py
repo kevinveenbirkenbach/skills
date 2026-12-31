@@ -178,7 +178,7 @@ class Commands:
         }), encoding="utf-8")
         cool_sys(self.base)
         self.env = {"PATH": os.getenv("PATH"), "HOME": str(home), "GIT_CEILING_DIRECTORIES": str(self.base.parent), "AGENTS_COUNCIL_ROOT": str(self.root),
-                    "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"), "KVB_QUEUE_SYS": str(self.base / "cool-sys"), **quiet}
+                    "AGENTS_COUNCIL_CONFIG": str(self.config), "CLAUDE_PROJECT_DIR": str(self.base / "project"), "KVB_QUEUE_SYS": str(self.base / "cool-sys"), "KVB_MODE_DIR": str(self.base / "modes"), **quiet}
 
     def write_config(self) -> None:
         self.config.write_text(json.dumps(self.cfg), encoding="utf-8")

@@ -189,7 +189,7 @@ class TestPackage(PackagesCase):
         self.assertEqual((status["handover"]["bytes"], len(status["handover"]["sha256"])), (sent.stat().st_size, 64))
         for shown in (sent.name, status["handover"]["sha256"]):
             self.assertIn(shown, comment)
-        for text in (SECRET, WORDS["HANDOVER.md"]):
+        for text in (SECRET, *WORDS["HANDOVER.md"].splitlines()):
             self.assertNotIn(text, comment)
 
 

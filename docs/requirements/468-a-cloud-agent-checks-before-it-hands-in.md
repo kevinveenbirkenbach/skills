@@ -83,7 +83,11 @@ flowchart TD
 
 - ~~The number of places is 15 plus the agents whose newest package says `e2e` is `running`, and never below 15.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
 - ~~An agent counts as testing for at most 60 minutes per version. After that its extra place is closed again.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
-- [ ] The operator's stop closes all places at once.
+- [x] The operator's stop closes all places at once.
+      Evidence: tests/test_cloud_waiting.py,
+      test_the_emergency_stop_and_a_missing_or_broken_source_start_nothing;
+      tests/test_cloud_round.py,
+      test_nothing_starts_while_the_stop_is_on_or_cannot_be_read.
 
 ### Tests
 

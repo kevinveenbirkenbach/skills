@@ -41,6 +41,8 @@ PAGES_LIMIT = 5
 CALLS_LIMIT = 40
 UNEXPECTED = "unexpected answer"
 WORDS = {checkruns.PASSED: "green", checkruns.WAITING: "running", checkruns.FAILED: "red"}
+IDLE = "IDLE"
+IDLE_ENDS = ("SKIPPED", "NEUTRAL")
 SHA = re.compile(r"[0-9a-f]{40}")
 PLACE = re.compile(
     r"(?P<url>https://github\.com/(?P<slug>[A-Za-z0-9][A-Za-z0-9-]{0,38}/(?!\.{1,2}/)[A-Za-z0-9._-]{1,100})"
@@ -145,6 +147,12 @@ def paged(path: str, key: str, run: Gh) -> tuple[list[dict], str]:
 
 
 def state_of(job: dict) -> str:
+    """Returns:
+        IDLE for one that ended without a run or a verdict, else
+        checkruns.context_state().
+    """
+    if str(job.get("conclusion")).upper() in IDLE_ENDS:
+        return IDLE
     return checkruns.context_state({"__typename": checkruns.CHECK_RUN, **{key: str(job.get(key) or "").upper() for key in ("status", "conclusion")}})
 
 
@@ -174,15 +182,15 @@ def pull_states(base: str, pull: str, run: Gh) -> tuple[list[str], str]:
     return [*map(state_of, checks), *(checkruns.state_of(str(row.get("state")).upper()) for row in statuses)], ""
 
 
-def counted(spot: dict, run: Gh) -> tuple[dict[str, int] | None, str]:
+def tallied(spot: dict, run: Gh) -> tuple[Counter | None, str]:
     """Args:
         spot: place() of an address.
         run: gh_rest() of client/github.py.
 
     Returns:
-        ({green, running, red}, ""): the jobs of the run's last attempt, or
-        the checks and statuses of the pull request's newest commit; (None,
-        why) when GitHub does not tell all of them.
+        (how many hold each state, IDLE one of them, ""): the jobs of the
+        run's last attempt, or the checks and statuses of the pull request's
+        newest commit; (None, why) when GitHub does not tell all of them.
     """
     base = f"repos/{spot['slug']}"
     if spot["run"]:
@@ -192,8 +200,21 @@ def counted(spot: dict, run: Gh) -> tuple[dict[str, int] | None, str]:
         states, failure = pull_states(base, spot["pull"], run)
     if failure:
         return None, failure
-    found = Counter(states)
-    return {word: found[state] for state, word in WORDS.items()}, ""
+    return Counter(states), ""
+
+
+def counted(spot: dict, run: Gh) -> tuple[dict[str, int] | None, str]:
+    """Args:
+        spot, run: as tallied() takes them.
+
+    Returns:
+        ({green, running, red}, ""), what is IDLE holds nobody up and counts
+        as green; (None, why) as tallied().
+    """
+    found, failure = tallied(spot, run)
+    if found is None:
+        return None, failure
+    return {word: found[state] + (found[IDLE] if state == checkruns.PASSED else 0) for state, word in WORDS.items()}, ""
 
 
 def number(value: object) -> bool:

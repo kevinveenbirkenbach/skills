@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.5.1] - 2026-12-31
+
+Changed:
+
+- Hub: a page older than the hub says so and signs nothing until reloaded
+- Hub: a command card is titled by the first sentence of its reason
+- Hub: named links in the reason of a card are links
+- Hub: OpenProject is read in parallel; what 200 seconds do not reach stays as it was
+- Install: agents compact at 500000 tokens, no longer at 280000, unless you set it
+- Security: a new systemd timer keeps the database of trivy fresh, about 150 MB a load
+
+Fixed:
+
+- Hub: saving a work package no longer clears fields you did not touch
+- Hub: OpenProject shows work packages again when many projects are ticked
+- Hub: a failed OpenProject request no longer drops linked pull requests
+- Hub: a failed read no longer removes OpenProject fields from the filters
+- Hub: a new OpenProject address no longer shows data of the old instance
+- Hub: the OpenProject token button opens the page that exists
+- Hub: belts work for people with more than 1000 merged pull requests
+- Hub: a menu at the right edge of its button opens inside the window
+- Install: writes no compaction size into projects when your user settings hold one
+- Security: a scan in a sandbox works again, with the database the timer loads
+
+Upgrade notes:
+
+- Run *make install* with an empty queue; hub and skills belong together
+- Reload every open page of the hub once after the install
+- To keep compaction at 280000, set it in *~/.claude/settings.json*
+- Allow *semgrep.dev* and *metrics.semgrep.dev* for reviews in a sandbox
+- Begin the reason of a row with a sentence that can be its title
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [0.5.0] - 2026-12-30
 
 Breaking:

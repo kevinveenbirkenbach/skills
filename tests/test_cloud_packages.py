@@ -28,7 +28,7 @@ NOW = NAMED + 60
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 COMMIT = "b" * 40
 SECRET = "open hole in the login"
-WORDS = {"HANDOVER.md": "Done: a. Missing: b.", "PRIVATE.md": SECRET, "changes.patch": "", "notes/one.md": "n"}
+WORDS = {"HANDOVER.md": "Done: a. Missing: b.\nSet-up minutes: 3\nInstalled by hand: nothing\n", "PRIVATE.md": SECRET, "changes.patch": "", "notes/one.md": "n"}
 CURL = f'''#!{sys.executable}
 import json, os, pathlib, sys
 here = pathlib.Path(__file__).parent

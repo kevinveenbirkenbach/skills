@@ -7,6 +7,7 @@ from pathlib import Path
 
 WAKE_FILE = "radio-wake.json"
 UNTAKEN = 120
+UNREAD = 600
 WAKE_BYTES = 1 << 20
 SHOWN_CHARS = 120
 
@@ -33,20 +34,29 @@ def read_wake(path: Path) -> list[dict]:
     return [entry for entry in entries if isinstance(entry, dict)] if isinstance(entries, list) else []
 
 
+def silent(entry: dict, now: float) -> bool:
+    """Returns:
+        Whether nobody took the entry within UNTAKEN seconds, or the one
+        agent asked, or the program, brought no receipt within UNREAD.
+    """
+    tried = [at for key in ("taken", "program") if isinstance(at := entry.get(key), int | float) and not isinstance(at, bool)]
+    return now - max(tried) >= UNREAD if tried else now - entry["since"] >= UNTAKEN
+
+
 def unreachable(council: Path, now: float) -> list[dict]:
     """Args:
         council: the council directory that holds WAKE_FILE (req 278).
         now: epoch seconds.
 
     Returns:
-        {"agent", "row"} per wake entry that no live agent took for UNTAKEN
-        seconds, oldest first: agent its addressee, row its row text cut to
-        SHOWN_CHARS; an entry once taken leaves.
+        {"agent", "row"} per silent() wake entry, oldest first: agent its
+        addressee, row its row text cut to SHOWN_CHARS; the addressee's
+        receipt takes the entry off the list.
     """
     waiting = [
         entry for entry in read_wake(council / WAKE_FILE)
-        if "taken" not in entry and isinstance(entry.get("since"), int | float) and not isinstance(entry["since"], bool)
-        and now - entry["since"] >= UNTAKEN and isinstance(entry.get("to"), str)
+        if isinstance(entry.get("since"), int | float) and not isinstance(entry["since"], bool) and isinstance(entry.get("to"), str)
+        and silent(entry, now)
     ]
     return [
         {"agent": entry["to"][:SHOWN_CHARS], "row": str(entry.get("text") or "")[:SHOWN_CHARS]}

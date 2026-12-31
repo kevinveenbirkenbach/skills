@@ -135,6 +135,6 @@ flowchart TD
         agent and a cloud pack.
         Proof: `tests/test_hub_circles.py` `TestWholeWay`.
 - E2E:
-  - [ ] The operator moves an agent into a circle and releases a note, with
+  - [x] The operator moves an agent into a circle and releases a note, with
         pictures of the page and the card.
-        Open: `tests/e2e/test_circles_tab_e2e.py` is written and has not run yet; the e2e job of the workflow runs it.
+        Proof: `tests/e2e/test_circles_tab_e2e.py` `test_the_operator_moves_an_agent_into_a_circle_and_releases_a_note`.

@@ -308,7 +308,7 @@ def main(argv: list[str]) -> int:
         state, word = noted(state, account, found, time.time()), "read"
     except Unread as error:
         word = str(error)
-        state = failed(state, account, word, time.time())
+        state = failed(state, account, word, now)
     store(args.out, state)
     print(f"account-use: {word}")
     return 0

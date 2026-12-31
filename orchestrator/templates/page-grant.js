@@ -98,7 +98,7 @@
 
   function pickedItem(item) {
     return h("li", {}, h("button", {type: "button", class: "menu-item", ...named(`Remove ${item.title}`, "Remove: take it out of the selection"), on: {click: () => collect(item)}},
-      icon("bi-x-lg"), h("span", {class: "grant-picked-title"}, titleOfItem(item))));
+      icon("bi-x-lg"), (strange(item.agent) ? asWritten : h)("span", {class: "grant-picked-title"}, titleOfItem(item))));
   }
 
   /**
@@ -153,7 +153,7 @@
     const labels = new Map([...usable, ...alone].map((item) => [keyOf(item), deny ? "" : picked && picked.has(keyOf(item)) ? picked.get(keyOf(item)) : grantLabel(item)]));
     const rows = [...usable, ...alone].map((item) => h("li", {},
       h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
-      h("strong", {}, titleOfItem(item)),
+      (strange(item.agent) ? asWritten : h)("strong", {}, titleOfItem(item)),
       item.kind === "review" ? reviewFacts(item) : null,
       SignItems.bindsDiff(item) && !deny ? diffBlocks(item) : null,
       item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,
@@ -187,7 +187,7 @@
     const onCards = carded.length ? h("div", {class: "muted bulk-carded", role: "note", "aria-label": `On their Match cards: ${carded.length}`}, h("p", {}, `Not in this signature, only their Match cards can approve them: ${carded.length}`), h("ul", {class: "mini"}, carded.map((item) => {
       const open = bringButton(item, ON_CARD);
       open.addEventListener("click", closeSheet);
-      return h("li", {}, titleOfItem(item), open);
+      return h("li", {}, (strange(item.agent) ? asWritten : h)("span", {}, titleOfItem(item)), open);
     }))) : null;
     openSheet(label, [h("p", {class: "muted"}, deny ? denyNote() : grantNote(alone.length, usable.length)), list, ...(deny ? [reasonChips(reason), h("label", {class: "deny-reason"}, "Reason (optional, every requester reads it)", reason)] : []),
       h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), deny ? null : openGate(usable, confirm, openItem), confirm), skipped, onCards], false);

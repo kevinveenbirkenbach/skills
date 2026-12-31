@@ -75,7 +75,7 @@ OFFICES_UNIT="${NAME}-offices"
 SESSIONS_UNIT="${NAME}-sessions"
 RESOURCES_UNIT="${NAME}-resources"
 TOKENS_UNIT="${NAME}-tokens" USE_UNIT="${NAME}-use"
-GITHUB_UNIT="${NAME}-github"
+GITHUB_UNIT="${NAME}-github" PACKAGES_UNIT="${NAME}-packages"
 OPENPROJECT_UNIT="${NAME}-openproject"
 MATRIX_UNIT="${NAME}-matrix" CHANNELS_UNIT="${NAME}-channels"
 AVATARS_UNIT="${NAME}-avatars" BELTS_UNIT="${NAME}-belts"
@@ -352,11 +352,11 @@ github_timer() {
 		warn "skills: no systemd user session; the GitHub inbox stays empty."
 		return 0
 	fi
-	cp -f "${HUB}/systemd/${GITHUB_UNIT}.service" "${HUB}/systemd/${GITHUB_UNIT}.timer" "${UNITS}/"
+	local kind; for kind in service timer; do cp -f "${HUB}/systemd/${GITHUB_UNIT}.${kind}" "${UNITS}/"; cp -f "${HUB}/client/units/packages.${kind}" "${UNITS}/${PACKAGES_UNIT}.${kind}"; done
 	systemctl --user daemon-reload
-	systemctl --user enable --now "${GITHUB_UNIT}.timer"
-	systemctl --user restart "${GITHUB_UNIT}.timer"
-	log "skills: ${GITHUB_UNIT}.timer samples GitHub through the operator's gh login into ${KEPT}/github every 5 minutes"
+	systemctl --user enable --now "${GITHUB_UNIT}.timer" "${PACKAGES_UNIT}.timer"
+	systemctl --user restart "${GITHUB_UNIT}.timer" "${PACKAGES_UNIT}.timer"
+	log "skills: ${GITHUB_UNIT}.timer samples GitHub through the operator's gh login into ${KEPT}/github every 5 minutes; ${PACKAGES_UNIT}.timer fetches the packages of the cloud agents every 2 minutes"
 }
 
 people_timers() {
@@ -478,7 +478,7 @@ stop_all() {
 	fi
 	if has_systemd; then
 		if ((DRAINED)); then local units=(); else arm_runner; local units=("${RUNNER}"); fi
-		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${USE_UNIT}.timer" "${USE_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${CHANNELS_UNIT}.timer" "${CHANNELS_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
+		systemctl --user stop "${units[@]}" "${OFFICES_UNIT}.path" "${OFFICES_UNIT}.service" "${RESOURCES_UNIT}.timer" "${RESOURCES_UNIT}.service" "${TOKENS_UNIT}.timer" "${TOKENS_UNIT}.service" "${USE_UNIT}.timer" "${USE_UNIT}.service" "${GITHUB_UNIT}.timer" "${GITHUB_UNIT}.service" "${PACKAGES_UNIT}.timer" "${PACKAGES_UNIT}.service" "${OPENPROJECT_UNIT}.timer" "${OPENPROJECT_UNIT}.service" "${MATRIX_UNIT}.timer" "${MATRIX_UNIT}.service" "${CHANNELS_UNIT}.timer" "${CHANNELS_UNIT}.service" "${AVATARS_UNIT}.timer" "${AVATARS_UNIT}.service" "${BELTS_UNIT}.timer" "${BELTS_UNIT}.service" "${CONNECTIONS_UNIT}.timer" "${CONNECTIONS_UNIT}.service" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${FLOWS_UNIT}.service" &>/dev/null || return 0
 	fi
 }
 
@@ -487,7 +487,7 @@ start_all() {
 		docker compose --file "${HUB}/compose.yml" start || warn "skills: starting the Orchestrator failed"
 	fi
 	if has_systemd; then
-		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${USE_UNIT}.timer" "${GITHUB_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
+		for unit in "${OFFICES_UNIT}.path" "${RESOURCES_UNIT}.timer" "${TOKENS_UNIT}.timer" "${USE_UNIT}.timer" "${GITHUB_UNIT}.timer" "${PACKAGES_UNIT}.timer" "${OPENPROJECT_UNIT}.timer" "${MATRIX_UNIT}.timer" "${CHANNELS_UNIT}.timer" "${AVATARS_UNIT}.timer" "${BELTS_UNIT}.timer" "${CONNECTIONS_UNIT}.timer" "${FLOWS_UNIT}.timer" "${FLOWS_UNIT}.path" "${RUNNER}"; do
 			if [[ "$(systemctl --user is-enabled "${unit}" 2>/dev/null || true)" == "enabled" ]]; then systemctl --user start "${unit}" || warn "skills: ${unit} did not start; see 'journalctl --user -u ${unit}'"; fi
 		done
 	fi

@@ -152,13 +152,13 @@
       return;
     }
     const problem = circlesPage.problem || (circlesPage.view && circlesPage.view.problem);
-    const sections = () => [climbBlock(), circlesBlock(), ...circlesPage.view.circles.map(circleCard), ...(circlesPage.view.released.length ? [releasedBlock()] : [])];
+    const sections = () => [climbBlock(), circlesBlock(), ...circlesPage.view.circles.map(circleCard), ...(circlesPage.view.released.length ? [releasedBlock()] : []), taskBoardsCard()];
     circlesPage.dom.replaceChildren(...[problem ? h("p", {class: "pill", "data-tone": "bad", role: "alert"}, problem) : null, circlesPage.view && sectionPages("rules/circles", sections())].filter(Boolean));
   }
 
   /**
-   * @returns {HTMLElement} Controls › Circles (451): the notes that could climb with their release, the switch, and
-   * one page per circle with its members, tasks, lessons and scripts.
+   * @returns {HTMLElement} Controls › Circles (451): the notes that could climb with their release, the switch, one
+   * page per circle with its members, tasks, lessons and scripts, and the tasks that go to OpenProject (453).
    */
   function circlesPanel() {
     circlesPage.dom = h("div", {class: "stack"});

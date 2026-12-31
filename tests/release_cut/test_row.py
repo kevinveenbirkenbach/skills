@@ -315,7 +315,7 @@ class TestJudge(unittest.TestCase):
 
     def test_a_plan_without_verdict_is_no_pass(self):
         document = {key: self.base[key] for key in ("tree", "range", "profile", "budget", "upstream")}
-        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md", "medusa": {}}
+        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md", "medusa": {}, "pinned": [], "carry": None, "carried": [], "sources": {}, "git": {}}
         self.assertEqual(self.cut.judged(plan, self.request)["state"], "plan")
 
     def test_deferred_units_are_partial(self):

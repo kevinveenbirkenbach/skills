@@ -3,5 +3,6 @@
 .card-text > p, .card-text li { white-space: pre-line; }
 .card-text > h3 { margin-top: var(--sp-2); color: var(--muted); font-size: var(--fs-sm); font-weight: 700; letter-spacing: 0.04em; }
 .card-text > ol, .card-text > ul { display: grid; gap: var(--sp-1); padding-inline-start: 1.9em; }
+.card-text li > :is(ol, ul) { display: grid; gap: var(--sp-1); margin: var(--sp-1) 0 0; padding-inline-start: 1.6em; }
 .card-text li::marker { color: var(--accent); font-weight: 700; }
 .card-path .path { color: var(--accent); overflow-wrap: anywhere; text-decoration: underline; text-underline-offset: 0.15em; }

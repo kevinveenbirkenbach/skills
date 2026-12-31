@@ -23,8 +23,8 @@
       }
     }}}, icon(glyph));
     const root = h("div", {class: "segmented acc-show", role: "group", "aria-label": "Show used or remaining"},
-      pick("used", "Used", "bi-pie-chart", "Used: each bar names the share and the tokens used since the reset"),
-      pick("remaining", "Remaining", "bi-hourglass-split", "Remaining: each bar names the share and the tokens left until the reset"));
+      pick("used", "Used", "bi-pie-chart", "Used: each bar names the share used since the reset, its tooltip the tokens"),
+      pick("remaining", "Remaining", "bi-hourglass-split", "Remaining: each bar names the share left until the reset, its tooltip the tokens"));
     accountsView.show = root;
     return root;
   }
@@ -154,7 +154,7 @@
     const pace = known ? UsageBar.paceText(row.bar.share, row.week) : AccountUse.KINDS[use.kind];
     const of = row.limit === null ? "the week" : `${Resources.compact(row.limit)} tokens${row.estimated ? " estimated" : ""}`;
     const bar = h("div", {class: "acc-bar", role: "meter", "data-usage": account.id, "aria-label": `Usage of ${account.email}`, "aria-valuemin": "0", "aria-valuemax": "100", "aria-valuenow": String(usageTenth(share)),
-      "aria-valuetext": known ? `${usageTenth(row.bar.share)} % of ${of}; ${pace}${mark ? `; ${mark.title}` : ""}` : pace, "data-pace": known ? UsageBar.paceName(d) : "none", title: pace},
+      "aria-valuetext": known ? `${usageTenth(row.bar.share)} % of ${of}; ${pace}${mark ? `; ${mark.title}` : ""}` : pace, "data-pace": known ? UsageBar.paceName(d) : "none", title: `${pace}${usageTokens(row)}`},
       h("span", {class: "acc-fill"}), h("span", {class: "acc-week", "data-week": String(Math.round(row.week))}), mark);
     bar.style.setProperty("--week", `${row.week}%`);
     bar.style.setProperty("--share", `${share}%`);

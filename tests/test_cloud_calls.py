@@ -40,6 +40,13 @@ def sealed(profile: str, number: str) -> str:
     return hmac.new(number.encode(), profile.encode(), hashlib.sha256).hexdigest() + "\n"
 
 
+def listing(parts: dict[str, str]) -> dict[str, str]:
+    """Returns:
+        The files of package.json for these parts of a package.
+    """
+    return {name: hashlib.sha256(text.encode()).hexdigest() for name, text in parts.items() if text and name not in ("package.json", "package.mac")}
+
+
 class Stranger(BaseHTTPRequestHandler):
     """A program on the hub's port that names the highest limit and the first lane, whatever it is asked."""
 
@@ -101,12 +108,12 @@ class TimerCase(CloudWaitingCase):
             The package of the norm that lies in the store now, sealed with the order of topic.
         """
         self.said(topic, "Do it.")
-        return self.seal({"topic": topic, "version": version, "state": state}, number_of(topic), questions)
+        return self.seal({"topic": topic, "version": version, "state": state}, number_of(topic), questions, {})
 
-    def seal(self, about: dict, number: str, questions: tuple[str, ...]) -> Path:
-        profile = json.dumps({**about, "norm": 2, "questions": len(questions)})
-        parts = {"package.json": profile, "package.mac": sealed(profile, number), "QUESTIONS.md": "".join(f"## {question}\n\nSecret words.\n" for question in questions), "commits.patch": PATCH}
-        return self.pack(f"{about['topic']}-20261225-{next(self.minutes):04}.zip", parts)
+    def seal(self, about: dict, number: str, questions: tuple[str, ...], more: dict[str, str]) -> Path:
+        parts = {"QUESTIONS.md": "".join(f"## {question}\n\nSecret words.\n" for question in questions), "commits.patch": PATCH, **more}
+        profile = json.dumps({**about, "norm": 2, "questions": len(questions), "files": listing(parts)})
+        return self.pack(f"{about['topic']}-20261225-{next(self.minutes):04}.zip", {"package.json": profile, "package.mac": sealed(profile, number), **parts})
 
     def pack(self, name: str, parts: dict[str, str]) -> Path:
         with zipfile.ZipFile(self.store / name, "w") as package:
@@ -178,7 +185,7 @@ class TestCalls(TimerCase):
     def test_only_a_package_with_the_seal_of_an_order_of_its_topic_counts(self):
         self.said("walle-tv", "Do it.")
         for topic, number, calls in (("walle-made-up", "18" * 16, 0), ("walle-tv", "18" * 16, 0), ("walle-tv", number_of("walle-tv"), 1)):
-            self.seal({"topic": topic, "version": 1, "state": "ready"}, number, ())
+            self.seal({"topic": topic, "version": 1, "state": "ready"}, number, (), {})
             self.turn()
             self.assertEqual((len(self.posts()), len(self.held("cloud-store.json")["packages"])), (calls, calls))
 
@@ -189,7 +196,7 @@ class TestCalls(TimerCase):
         again.mkdir()
         (again / "walle-tv.json").write_text(json.dumps({"topic": "walle-tv", "number": "19" * 16}), encoding="utf-8")
         for version, state, calls in ((1, "working", 1), (5, "ready", 2)):
-            os.utime(self.seal({"topic": "walle-tv", "version": version, "state": state}, "19" * 16, ()), (time.time() + 1 + version,) * 2)
+            os.utime(self.seal({"topic": "walle-tv", "version": version, "state": state}, "19" * 16, (), {}), (time.time() + 1 + version,) * 2)
             self.turn()
             self.assertEqual((self.held("cloud-store.json")["packages"]["walle-tv"]["state"], len(self.posts())), (state, calls))
 
@@ -213,11 +220,10 @@ class TestCalls(TimerCase):
         os.utime(packed, (time.time() + 1,) * 2)
         locked = self.pack("walle-bad-20261225-1203.zip", {"package.json": profile})
         locked.chmod(0)
-        good = self.hand_in("walle-tv", 1, "ready")
+        self.said("walle-tv", "Do it.")
+        good = self.seal({"topic": "walle-tv", "version": 1, "state": "ready"}, number_of("walle-tv"), (), {"notes/README.md": "x", "notes/readme.md": "y"})
         with zipfile.ZipFile(good, "a") as package:
             package.writestr("notes/", "")
-            package.writestr("notes/README.md", "x")
-            package.writestr("notes/readme.md", "y")
         os.utime(good, (time.time() - 60,) * 2)
         held = self.reads_one()
         self.assertEqual(list(held["unread"]), ["walle-bad"])
@@ -347,6 +353,15 @@ class TestFilling(TimerCase):
         with unittest.mock.patch.dict(os.environ, {"KVB_ORCHESTRATOR_PORT": str(httpd.server_port)}):
             self.turn()
         self.assertEqual((self.starts(), self.ledger()["limit"]), (["fix-a"], 1))
+
+    def test_a_setting_of_packages_that_means_nothing_starts_no_waiting_task_and_is_named(self):
+        self.list_up(self.task("fix-a"))
+        for value, starts in ({"answers": 7}, 0), ({"answers": 1}, 1):
+            (self.council / "routing.json").write_text(json.dumps({"cloud": {"packages": {"general": value}}}), encoding="utf-8")
+            self.turn()
+            with self.subTest(value=value):
+                self.assertEqual(len(self.starts()), starts)
+                self.assertEqual("routing.cloud.packages.general.answers must be" in self.held("cloud-filled.json")["error"], not starts)
 
     def test_a_board_nobody_can_read_and_a_silent_store_start_nothing_and_say_so(self):
         self.list_up(self.task("fix-a"))

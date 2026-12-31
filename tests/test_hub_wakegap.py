@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 importlib.import_module("hub_support")
-from kvb_orchestrator.wakegap import UNTAKEN, WAKE_BYTES, WAKE_FILE, unreachable
+from kvb_orchestrator.wakegap import UNREAD, UNTAKEN, WAKE_BYTES, WAKE_FILE, unreachable
 
 NOW = 1_800_000_000.0
 
@@ -35,6 +35,12 @@ class TestUnreachable(unittest.TestCase):
             {"agent": "Stage 2.0", "row": "✅ iam-gate exit 0"},
             {"agent": "Store", "row": "✅ store-push-7 exit 0"},
         ])
+
+    def test_an_entry_whose_agent_or_program_brought_no_receipt_in_ten_minutes_is_named_again(self):
+        self.write({"entries": [
+            {"to": f"{key} {ago}", "text": "x", "since": NOW - 2000, key: NOW - ago} for key in ("taken", "program") for ago in (UNREAD - 1, UNREAD)
+        ] + [{"to": "waits", "since": NOW - 30, "program": "waits"}, {"to": "failed", "text": "x", "since": NOW - UNTAKEN, "program": "failed"}]})
+        self.assertEqual([found["agent"] for found in unreachable(self.council, NOW)], [f"taken {UNREAD}", f"program {UNREAD}", "failed"])
 
     def test_a_missing_hostile_or_oversized_list_names_nobody(self):
         self.assertEqual(unreachable(self.council, NOW), [])

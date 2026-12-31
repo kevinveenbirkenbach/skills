@@ -44,7 +44,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "livelog.js" %}
 {% include "leaks.js" %}
 {% include "notes.js" %}
-{% include "circles.js" %}
+{% include "circles.js" %}{% include "packages.js" %}
 {% include "deckdots.js" %}
 {% include "scriptpick.js" %}
 {% include "draftstore.js" %}
@@ -339,7 +339,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 
 {% include "page-graph3d.js" %}
 
-{% include "page-artifacts.js" %}
+{% include "page-packages.js" %}{% include "page-artifacts.js" %}
 
 {% include "page-tree.js" %}
 
@@ -374,6 +374,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-tasks-views.js" %}
 
 {% include "page-openproject.js" %}
+{% include "page-taskboards.js" %}
 
 {% include "page-sources.js" %}
 
@@ -401,6 +402,8 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "matchprogress.js" %}
 
 {% include "page-prdiffs.js" %}
+
+{% include "page-livechecks.js" %}
 
 {% include "page-choices.js" %}
 
@@ -509,7 +512,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "page-models.js" %}
 {% include "page-notes.js" %}
 {% include "page-circles.js" %}
-{% include "routingmath.js" %}{% include "routingaudit.js" %}{% include "page-routing.js" %}
+{% include "routingmath.js" %}{% include "routingaudit.js" %}{% include "page-routing.js" %}{% include "page-routing-packages.js" %}
 {% include "page-diffmodes.js" %}
 
 {% include "page-keyboard.js" %}

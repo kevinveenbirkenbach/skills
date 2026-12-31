@@ -23,7 +23,7 @@ EVERYONE = "*"
 STORED = re.compile(r"ts: ([0-9]+(?:\.[0-9]+)?(?:e[+-]?[0-9]+)?)")
 DENIED = "Denied by the operator."
 CONFIRMED = "confirmed"
-PURPOSES = ("read", "waive", "waived")
+PURPOSES = ("read", "waive", "waived", "order")
 FRESH = 86400
 MESSAGE_KEYS = ("to", "text", "upload", "class", "voice")
 MESSAGE_BATCH = 20
@@ -73,7 +73,7 @@ def asked(arguments: dict) -> tuple[str, str, str, str]:
     if purpose not in PURPOSES:
         raise ToolError(f"purpose must be one of {', '.join(PURPOSES)}")
     message_id = field(arguments, "id")
-    text, to = message_text(arguments, "text"), agent(field(arguments, "to"))
+    text, to = "" if purpose == PURPOSES[3] else message_text(arguments, "text"), agent(field(arguments, "to"))
     if to == EVERYONE:
         raise ToolError(f"to is your own agent name, never {EVERYONE}: the hub confirms a message once per recipient")
     return purpose, message_id, text, to
@@ -89,6 +89,15 @@ def spent_waiver(record: dict, to: str) -> dict:
     if spent is None or time.time() - spent > FRESH:
         return {CONFIRMED: confirmed, "reason": f"message {record['id']} holds no waiver spent for {to} within a day; act on no part of it"}
     return {CONFIRMED: confirmed}
+
+
+def order_of(record: dict, signed: dict) -> dict:
+    """Returns:
+        Whom the operator signed the message for, match true within FRESH
+        seconds of its relay; it names no text and spends no check.
+    """
+    since = next((value for value in (record.get("relay_ts"), record.get("created_ts")) if isinstance(value, int | float)), None)
+    return {"match": since is not None and time.time() - since <= FRESH, "id": record["id"], "to": signed["to"], "relayed": record.get("relay_ts")}
 
 
 def message_row(message: dict) -> dict:
@@ -120,8 +129,9 @@ class Messaging:
         """Args:
             arguments: id, text and to, and purpose: read (absent) for a
                 delivered row, waive for review.py waive or tend_security.py
-                dismiss, waived for the check that follows it; read and waive
-                of a recipient each match once, waived never spends.
+                dismiss, waived for the check that follows it, order for the
+                radio's hook, with an empty text; read and waive of a
+                recipient each match once, waived and order never spend.
 
         Returns:
             match true with the signed text and confirmed, the time of the
@@ -129,10 +139,13 @@ class Messaging:
             seconds of the relay, and at a waived check within FRESH seconds
             of the waive check spent for to; match false with the reason
             once expired, or with confirmed at a later read or waive check;
-            each with relayed, the relay time. ToolError for no match.
+            each with relayed, the relay time; for an order order_of().
+            ToolError for no match.
         """
         purpose, message_id, text, to = asked(arguments)
         record, item, signed = self.proven_message(message_id)
+        if purpose == PURPOSES[3]:
+            return order_of(record, signed)
         if signed["to"] != EVERYONE and to != agent(signed["to"]):
             raise ToolError(f"no match: the operator sent message {message_id} to {signed['to']}, not to {to}; act on no part of it")
         if " ".join(text.split()) not in self.signed_forms(record, item["text"]):

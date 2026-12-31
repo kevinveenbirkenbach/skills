@@ -14,13 +14,13 @@ ADDRESS = "https://github.com/acme/tool/pull/7"
 PROBE = r"""
 const vm = require("vm");
 const h = (tag, attrs, ...kids) => ({tag, attrs: {...attrs}, kids: kids.flat(Infinity).filter((kid) => kid !== null && kid !== undefined && kid !== "")});
-const context = vm.createContext({h, URL, CardText: require(process.argv[2]), UrlLinks: require(process.argv[3]), SignItems: {needText: () => ""}, revealed: String, revealedLines: String, signedCommand: (card) => card.picked || card.command});
+const context = vm.createContext({h, URL, CardText: require(process.argv[2]), UrlLinks: require(process.argv[3]), SignItems: {needText: () => ""}, revealed: String, revealedLines: String, strange: () => false, signedCommand: (card) => card.picked || card.command});
 vm.runInContext(process.argv[1], context);
 const text = (node) => (typeof node === "string" ? node : node.kids.map(text).join(""));
 const links = (node) => (typeof node === "string" ? [] : [...(node.tag === "a" ? [[text(node), node.attrs.href]] : []), ...node.kids.flatMap(links)]);
 const cards = JSON.parse(process.argv[4]);
 console.log(JSON.stringify(cards.map((card) => {
-  const parts = context.reasonParts(context.restOfReason(card));
+  const parts = (context.reasonParts(context.restOfReason(card)) || {kids: []}).kids;
   return {text: parts.map(text), links: parts.flatMap(links), classes: parts.map((part) => part.attrs.class), title: vm.runInContext("rowTitle", context)(card), what: context.releasedWhat(card, {verdict: "accept"})};
 })));
 """
@@ -63,6 +63,10 @@ class TestMatchReason(unittest.TestCase):
         )
         self.assertEqual((whole["text"], cut["text"], only["text"]), (["It takes a minute."], ["Ship it and wait."], []))
 
+    def test_the_lines_of_a_reason_become_paragraphs_and_points_behind_the_title(self):
+        [card] = drawn({"title": "Ship it.", "reason": "Ship it.\n\nOne minute.\n\nTAKES AWAY\n- nothing\n- no row"})
+        self.assertEqual((card["text"], card["classes"]), (["One minute.", "TAKES AWAYnothingno row"], ["match-reason", "card-text"]))
+
     def test_a_card_without_a_reason_draws_none(self):
         self.assertEqual([card["text"] for card in drawn({"title": "make ship", "reason": "-"}, {"title": "make ship"})], [[], []])
 
@@ -77,7 +81,7 @@ class TestMatchReason(unittest.TestCase):
 
     def test_a_reason_of_a_list_and_more_paragraphs_stands_in_the_one_box_that_is_limited(self):
         drawing, = drawn({"title": "Ship it.", "reason": "- first\n- second\n\nA last word."})
-        self.assertEqual((drawing["classes"], drawing["text"]), (["match-reason"], ["firstsecondA last word."]))
+        self.assertEqual((drawing["classes"], drawing["text"]), (["card-text"], ["firstsecondA last word."]))
 
 
 if __name__ == "__main__":

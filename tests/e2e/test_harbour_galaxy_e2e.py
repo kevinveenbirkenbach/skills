@@ -87,7 +87,11 @@ SLICE = """(async () => {@HELPERS@
   const offered = all(".ctx-menu .ctx-item").map((node) => node.textContent);
   all(".ctx-menu .ctx-item").find((node) => node.textContent.includes("Build order")).click();
   const opened = await until(() => document.querySelector("#main .galaxy-order"), 4000);
-  const own = opened && {reach: spot(SKILLS).contains(document.elementFromPoint(globe.left + globe.width / 2, globe.top + globe.height / 2)), head: opened.querySelector(".galaxy-order-head strong").textContent,
+  const uncovered = () => {
+    const now = spot(SKILLS).getBoundingClientRect();
+    return spot(SKILLS).contains(document.elementFromPoint(now.left + now.width / 2, now.top + now.height / 2));
+  };
+  const own = opened && {reach: Boolean(await until(uncovered, 4000)), head: opened.querySelector(".galaxy-order-head strong").textContent,
     talks: ["title", "intent"].map((field) => all("button.mic", opened).filter((mic) => mic.getAttribute("aria-controls") === opened.querySelector(`.galaxy-order-${field}`).id).length)};
   key("Escape", opened);
   await until(() => !document.querySelector("#main .galaxy-order"), 4000);

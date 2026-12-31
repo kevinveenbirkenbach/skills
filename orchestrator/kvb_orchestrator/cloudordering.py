@@ -11,11 +11,12 @@ from .errors import Conflict, ToolError
 from .fields import decode, expect
 from .github import GITHUB
 from .jobs import CLOUD_MESSAGE, CLOUD_ORDER, JOB_OPEN
+from .packagedesk import PACKAGE_ACTIONS
 from .records import read_json, write_atomic
 from .signed import signing
 
 ORDERS_ROUTE = "/api/cloud/orders"
-ORDER_ACTIONS = {ORDERS_ROUTE: "order_cloud"}
+ORDER_ACTIONS = {ORDERS_ROUTE: "order_cloud", **PACKAGE_ACTIONS}
 MESSAGE_TOOL = "cloud_message"
 MESSAGE_FIELDS = ("repo", "number", "text", "kind", "answers")
 ANSWERS_FOLDER = "cloud-answers"

@@ -1,0 +1,14 @@
+{
+  "points": 3,
+  "first_line": 120,
+  "grace_days": 14,
+  "recent_days": 3,
+  "top_lines": 3,
+  "taken": ["Takes away:", "Nimmt weg:"],
+  "removing": ["delet", "remov", "eras", "wipe", "wiping", "purg", "prun", "overwrit", "uninstall", "install", "merg", "losch", "entfern", "uberschreib", "uberschrieb", "deinstallier", "gelosch", "gemerg"],
+  "past": ["ed", "iert", "schrieben", "written", "geloscht", "fernt", "mergt"],
+  "to_come": ["\\bbe(?: \\w+)? {0}", "\\bgets?\\b[^.?!]*{0}", "{0}[^.?!]*\\bw(?:ird|erden)\\b", "\\bw(?:ird|erden)\\b[^.?!]*{0}"],
+  "harmless": ["installers?", "merge conflicts?"],
+  "removing_commands": ["rm", "rmdir", "shred", "delete", "remove", "purge", "prune", "uninstall", "install", "merge"],
+  "requirement": ["requirement", "requirements", "anforderung", "anforderungen"]
+}

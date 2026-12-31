@@ -52,15 +52,23 @@ SCHEMA = (
     "CREATE TABLE IF NOT EXISTS records (section TEXT NOT NULL, key TEXT NOT NULL, value TEXT NOT NULL, "
     "level TEXT, at REAL NOT NULL, PRIMARY KEY (section, key)) WITHOUT ROWID"
 )
-COUNCILROOT = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts" / "councilroot.py"
+ORGANIZE = Path(__file__).resolve().parents[2] / "kvb-org-organize" / "scripts"
 
 
 @functools.cache
-def councilroot() -> ModuleType:
-    spec = importlib.util.spec_from_file_location("kvb_review_councilroot", COUNCILROOT)
+def organize(name: str) -> ModuleType:
+    """Args:
+        name: a script of kvb-org-organize below its scripts folder, without
+            its ending.
+    """
+    spec = importlib.util.spec_from_file_location(f"kvb_review_{Path(name).name}", ORGANIZE / f"{name}.py")
     loaded = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(loaded)
     return loaded
+
+
+def councilroot() -> ModuleType:
+    return organize("councilroot")
 
 
 def location() -> Path:

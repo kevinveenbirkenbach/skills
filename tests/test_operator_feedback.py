@@ -284,7 +284,7 @@ class TestOperator(OperatorCase):
                 self.assertEqual(len(unframed(read.stdout)), seen, read.stderr)
         self._add("own", self.base, "true", "r", "manual")
         self.assertEqual(self._as("s1", "done", "own").stdout, "done operator/own\n")
-        self.assertEqual(len(self._messages()), 1)
+        self.assertEqual([(kind, to) for kind, _, to, _ in self._messages()], [("call", ["s1"])])
 
     def test_feedback_for_an_ended_adder_reaches_the_session_now_holding_its_name(self):
         self._add("go", self.base, "true", "r", "manual")

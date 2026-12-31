@@ -4,10 +4,11 @@ import contextlib
 import datetime
 import json
 import re
+import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from .accountuse import ACCOUNT_USE, reader, reset_in, served, unread, use_of
+from .accountuse import ACCOUNT_USE, key_of, reader, reset_in, served, unread, use_of
 from .calibration import CALIBRATION, Calibrations, estimate, last_reset, valid_share
 from .errors import Missing, ToolError
 from .fields import FIELDS, decode, visible
@@ -112,6 +113,21 @@ def active(file: Path) -> str | None:
     return valid[-1] if valid else None
 
 
+def signed_in(hooked: str | None, started: float, host: dict) -> str:
+    """Args:
+        hooked: active(): the email of the newest session start, or None.
+        started: epoch seconds of the last line that hook wrote.
+        host: served(): the last look of account_use.py on the host.
+
+    Returns:
+        key_of() the account Claude Code on the host is signed in with by the
+        newer of both signs, "" while it is signed out or nobody knows.
+    """
+    if host["checked"] is not None and host["checked"] > started:
+        return host["account"]
+    return "" if hooked is None else key_of(hooked)
+
+
 def pin_item(account_id: str) -> dict:
     """Args:
         account_id: the account to pin as active, "" to unpin.
@@ -126,7 +142,7 @@ def pin_item(account_id: str) -> dict:
 def resolve(listed: list[dict], hooked: str | None, pinned: str | None) -> str | None:
     """Args:
         listed: the stored accounts.
-        hooked: active(): the email of the newest session start, or None.
+        hooked: signed_in(): the email Claude Code is signed in with, or None.
         pinned: the id of the pinned account, or None.
 
     Returns:
@@ -191,15 +207,33 @@ class Accounts:
         self.read_use = kept / RESOURCES / ACCOUNT_USE
         self.sessions = council / SESSION_ACCOUNTS
         self.pin_file = state / ACCOUNT_PIN
+        self.pin_lock = threading.Lock()
 
-    def pinned(self, listed: list[dict]) -> str | None:
+    def signed(self) -> str:
         """Returns:
-            The id the stored pin names while that account is still listed,
-            else None.
+            signed_in() by the files as they are now.
         """
-        data = read_json(self.pin_file)
-        found = data.get("id") if isinstance(data, dict) else None
-        return found if any(account["id"] == found for account in listed) else None
+        started = self.sessions.stat().st_mtime if self.sessions.is_file() else 0
+        return signed_in(active(self.sessions), started, served(self.read_use))
+
+    def standing(self, listed: list[dict]) -> tuple[str | None, str | None]:
+        """Returns:
+            The email of signed() when it is known, else None, and the id the
+            stored pin names while that account is still listed. A look of
+            the host that finds another account than when the pin was set ends
+            the pin for good; being signed out does not, nor does the list of
+            the session starts, as every agent here can write into it.
+        """
+        with self.pin_lock:
+            signed, hooked, data = self.signed(), active(self.sessions), read_json(self.pin_file)
+            if isinstance(data, dict) and served(self.read_use)["account"] not in {"", data.get("over")}:
+                self.pin_file.unlink(missing_ok=True)
+                data = None
+        known = [account["email"] for account in listed] + ([] if hooked is None else [hooked])
+        email = next((email for email in known if key_of(email) == signed), None)
+        if not isinstance(data, dict):
+            return email, None
+        return email, next((account["id"] for account in listed if account["id"] == data.get("id")), None)
 
     def pin_target(self, value: object) -> str:
         """Returns:
@@ -239,16 +273,17 @@ class Accounts:
         target = self.pin_target(data["id"])
         proven(data["proof"], pin_item(target))
         self.pin_file.parent.mkdir(parents=True, exist_ok=True)
-        write_atomic(self.pin_file, json.dumps({"id": target, "at": now}).encode("utf-8"))
+        with self.pin_lock:
+            write_atomic(self.pin_file, json.dumps({"id": target, "at": now, "over": served(self.read_use)["account"]}).encode("utf-8"))
         return self.view(now)
 
     def view(self, now: float) -> dict:
         """Returns:
             {accounts, active, hooked, pinned, usage, calibrations,
             estimates, use, reader}: the stored accounts, the active
-            account's email (resolve(): the pin over the newest session
-            start) or None, the newest session start's email or None, the
-            pinned account's id or None, usage() of every token row, per
+            account's email (resolve(): the pin over the sign-in) or None,
+            the email of the sign-in or None and the pinned account's id or
+            None (standing()), usage() of every token row, per
             account id the {share, at} set since its last reset, per account
             id without a limit the limit estimate() derives from that
             calibration, where there is one, per account id its use_of(),
@@ -262,8 +297,7 @@ class Accounts:
         current = self.calibrations.current([{"id": key, "reset": reset} for key, reset in weekly.items()], now)
         hours = {account["id"]: used.get(account["email"], NOTHING)["hours"] for account in listed}
         begun = {account["id"]: last_reset(weekly[account["id"]], now) for account in listed if account["limit"] is None}
-        hooked = active(self.sessions)
-        pinned = self.pinned(listed)
+        hooked, pinned = self.standing(listed)
         return {
             "accounts": listed, "active": resolve(listed, hooked, pinned), "hooked": hooked, "pinned": pinned, "usage": used,
             "calibrations": {key: {"share": entry["share"], "at": entry["at"]} for key, entry in current.items()}, "estimates": estimates(current, hours, begun),

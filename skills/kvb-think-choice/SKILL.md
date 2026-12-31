@@ -34,6 +34,12 @@ Merge duplicates and drop items a command can settle (those go to
   and marked as such, each with one line on its consequence.
 - Independent yes/no items of one kind (which tasks to start, which rows to
   close) become one checkbox question.
+- The hub refuses more than three points, a first line above 120
+  characters, an option without its consequence, a deletion, merge or
+  install without `Takes away: …` in three lines, a second card on one
+  pull request or requirement: read it, send yours with its
+  id in `also` if needed.
+- A new mechanism is offered as ideas, not finished code.
 - An item whose options need a comparison carries a short preview: the
   command, the diff stat or the score line of each option.
 

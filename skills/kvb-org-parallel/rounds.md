@@ -171,6 +171,18 @@ the operator see the plan, pin plan, list and script in the row.
   the line that owns the topic once, with the file they lie in; an interim
   version calls nobody. What you send with `cloud_message` stays as a file in
   `cloud-answers/<topic>/` of the hub's state.
+- **Answer a question of a package** with the MCP tool `cloud_answer`: only
+  text, only for a topic your line owns. The hub writes the frame the agent
+  checks. Three answers go out by themselves, each later one waits for a
+  click. A question for an access, a key, a right, another repository or
+  another goal is a card of the operator; do not answer it another way.
+- **Say how a package stands** with `cloud_package`: `reviewing`, `joined`
+  with the fingerprint you read, or `declined` with the reason. For `joined`
+  it returns a trailer, `Package: TOPIC FINGERPRINT`: write it into the commit
+  as it stands; the merge then shows by itself.
+- **Settings** of the packages (answers without a click, events that call,
+  days until a file goes) stand on Rules, Routing: for every package, a
+  repository or an order. An entry that means nothing stops the next round.
 - **Handover**: the operator orders it on the page; from 80 percent use of an
   account on, the hub asks its agents by itself. This package, of the older
   shape without a norm, lands checked

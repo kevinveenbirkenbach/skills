@@ -1,0 +1,11 @@
+[Unit]
+Description=Orchestrator packages: fetches what the cloud agents handed in, sends the answers of their lines and calls each line, without GitHub and without a model
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/cloudquick.py --out ${KVB_ORCHESTRATOR_KEPT}/github --council ${KVB_ORCHESTRATOR_COUNCIL} --cloudstat ${KVB_ORCHESTRATOR_SKILLS}/kvb-org-parallel/scripts/cloudstat.py
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=600

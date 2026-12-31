@@ -381,6 +381,9 @@ class TestCloserToken(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
         self.replay = self.root / "approvals" / "hook.json"
+        modes = mock.patch.dict(os.environ, {"KVB_MODE_DIR": str(self.root / "modes")})
+        modes.start()
+        self.addCleanup(modes.stop)
 
     def test_the_token_file_is_made_once_per_session_with_mode_0600_and_kept(self):
         token = permission_hook.closer_token(self.replay, "s1")

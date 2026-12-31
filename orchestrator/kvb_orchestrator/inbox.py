@@ -164,7 +164,7 @@ class Inbox:
         warnings = signing.warnings(ask["command"])
         raw = bool(ask.get("raw"))
         name = bound.get(ask["session"], "")
-        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.now(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw and not ask.get("no_diff"), "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
+        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.told(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw and not ask.get("no_diff"), "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
         return {**item_base(), "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
                 **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}, "undrawn": undrawn_words(ask.get("no_diff", ""))}
 

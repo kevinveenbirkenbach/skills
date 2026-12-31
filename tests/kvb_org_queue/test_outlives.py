@@ -422,7 +422,7 @@ class TestJobsThatStay(Sessions, unittest.TestCase):
     def test_a_job_that_turns_to_docker_without_its_session_ends(self):
         client = self.base / "bin" / "docker"
         client.parent.mkdir()
-        shutil.copy(shutil.which("sleep"), client)
+        shutil.copy(OUTLIVE / "docker.sh", client)
         session = self.session(self.held("sh", str(OUTLIVE / "turn.sh"), str(self.base)))
         self.until((self.base / "ready").exists)
         self.ended_session(session)

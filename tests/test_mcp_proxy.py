@@ -368,6 +368,12 @@ class TestDoor(unittest.TestCase):
         self.assertEqual((sent["method"], sent["params"]), ("tools/call", {"name": "operator_message", "arguments": json.loads(self.reread)["arguments"]}))
         self.assertEqual(set(self.hub.keys()), {self.proxy.public()})
 
+    def test_the_door_relays_the_question_whom_an_order_was_signed_for(self):
+        self.hub.answers.append(bound('{"match": true}'))
+        order = json.dumps({"tool": "operator_message", "arguments": {"id": "m1", "text": "", "to": "Main 2.0", "purpose": "order"}}).encode()
+        answer = mcp_proxy.door_reply(self.proxy, os.getpid(), (os.getpid(), os.getuid()), order)
+        self.assertEqual(answer["result"]["content"][0]["text"], '{"match": true}')
+
     def test_negative_control_a_process_outside_the_session_or_of_another_account_is_refused(self):
         sibling = subprocess.Popen(["sleep", "30"])
         self.addCleanup(sibling.wait)

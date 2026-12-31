@@ -76,6 +76,11 @@ class TestReceipts(unittest.TestCase):
         })
         self.assertEqual(found[T + 3]["readers"], [{"session": "s2", "name": "Two", "read": None, "approximate": False}, {"session": "s4", "name": "s4", "read": None, "approximate": False}])
 
+    def test_a_row_a_session_read_by_itself_is_read_and_the_ones_around_it_are_not(self):
+        news = [message("post", T + at, ["Two"]) for at in (1, 2, 3)]
+        self.state("s2", json.dumps({"read": [T + 2, "x", NOW + 900], "mail": T}))
+        self.assertEqual([who(entry) for _, entry in sorted(self.inline(news, NAMED).items())], [[], [("s2", None)], []])
+
     def test_an_ended_session_keeps_its_read_its_ack_and_its_own_broadcast_by_its_name_history(self):
         news = [message("call", T + 10, ["Two"]), receipt("Two", T + 11, T + 10), message("broadcast", T + 20, [])]
         self.state("s1", json.dumps({"radio": T + 50}))

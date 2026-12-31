@@ -262,7 +262,7 @@
       general: {point: {...draft.general.point}, mode: value("routing-mode"), lanes: Number(value("routing-lanes")), classes},
       agents: Object.fromEntries(Object.keys(draft.agents).map((name) => [name, profileOf(fields, view, name)])),
       packages: Object.fromEntries(Object.keys(draft.packages).map((id) => [id, packageOf(fields, id)])),
-      cloud: {start: value("cloud-start"), repos: [...draft.cloud.repos], confirmed: draft.cloud.confirmed, secrets: draft.cloud.secrets.map((_, at) => value(`secret-rule-${at}`)).filter(Boolean)},
+      cloud: {start: value("cloud-start"), repos: [...draft.cloud.repos], confirmed: draft.cloud.confirmed, secrets: draft.cloud.secrets.map((_, at) => value(`secret-rule-${at}`)).filter(Boolean), ...formPackages(fields, draft)},
     };
   }
 
@@ -394,7 +394,7 @@
         next.packages[id] = next.packages[id] || {};
       })));
     const cloud = cloudFields(view, draft, redraw);
-    const blocks = [h("div", {class: "stack-tight"}, h("h3", {}, "Triangle"), svg, weights), general, matrixTable(view, draft), profiles, packages, cloud, auditPanel(view)];
+    const blocks = [h("div", {class: "stack-tight"}, h("h3", {}, "Triangle"), svg, weights), general, matrixTable(view, draft), profiles, packages, cloud, packageLevelTable(draft, redraw), auditPanel(view)];
     routing.revealCloud = () => {
       routingTurn(ROUTING_PANEL, routing.panel.indexOf(routing.dom));
       routingTurn(ROUTING_FORM, blocks.indexOf(cloud));

@@ -309,3 +309,22 @@ def remove_ref(text_value: str, token: str) -> str:
     lines = text_value.splitlines(keepends=True)
     kept = [line for line in lines if line.rstrip("\r\n") != token]
     return "".join(kept) if len(kept) != len(lines) else text_value
+
+
+def details_target(key: object) -> dict | None:
+    """Returns:
+        A comment item standing for the sampled target key names, which
+        source_samples() and the scope check take; None for a malformed key.
+    """
+    if not isinstance(key, str):
+        return None
+    source, _, rest = key.partition(":")
+    if source == "github" and "#" in rest:
+        repo, number = rest.rsplit("#", 1)
+        target = {"repo": repo, "number": int(number) if number.isdigit() else 0, "type": "issue"}
+    elif source == "openproject" and rest.isdigit():
+        target = {"id": int(rest), "project": 1}
+    else:
+        return None
+    item = source_item(SourceWrite(action="comment", source=source, target=target, base="", changes={"body": "read"}, not_before=None))
+    return item if problem(item) is None else None

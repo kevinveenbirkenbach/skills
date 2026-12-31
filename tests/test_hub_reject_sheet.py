@@ -60,7 +60,7 @@ const people = [{id: "person:alma", label: "Alma", names: ["Alma"], person: {id:
 const context = {
   console, JSON, Math, Date, Object, Array, String, Number, Boolean, Map, Set, RegExp, Error, Promise, encodeURIComponent, URLSearchParams,
   h: (tag, attrs, ...children) => make(tag, attrs, children), icon: (name) => make("svg", {"data-icon": name}, []), named: (label, hint) => ({title: hint, "aria-label": label}),
-  pill: (text) => make("span", {}, [text]), revealed: String, btn: (label, cls, run) => make("button", {class: cls, on: {click: run}}, [label]),
+  pill: (text) => make("span", {}, [text]), revealed: String, calledNow: (name) => name, btn: (label, cls, run) => make("button", {class: cls, on: {click: run}}, [label]),
   HUMAN: "Operator", CLASSES: {post: "Post", call: "Call", broadcast: "Broadcast"}, FEEDBACK_LIMIT: 2000, OTHER_LIMIT: 1000,
   state: {claims: [{agent: "Skills"}, {agent: "Stage"}, {agent: "Operator"}], reasons: []},
   openSheet: (title, body) => log.sheets.push({title, body}), closeSheet: () => {}, sheetDraft: () => () => {}, mentionWire: (field) => field.value,

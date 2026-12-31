@@ -20,6 +20,8 @@ if "PROPFIND" in argv:
     sys.stdout.write("207")
 else:
     held = store / argv[-1].rpartition("/")[2]
+    if held.exists() and held.stat().st_size > int(argv[argv.index("--max-filesize") + 1]):
+        sys.exit(63)
     if held.exists():
         shutil.copyfile(held, target)
     sys.stdout.write("200" if held.exists() else "404")

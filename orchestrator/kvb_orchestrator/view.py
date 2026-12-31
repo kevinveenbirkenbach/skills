@@ -66,6 +66,7 @@ from .sharedrows import message_window, read_rows, timed
 from .signed import limits, signing, verifier
 from .skill_scripts import RASCI
 from .stateparts import heard, jobs_shown, made_by, messages_shown, people_of
+from .taskboards import OPENPROJECT, boarded, boards_item, problem_of, task_gaps
 from .tasks import queue_chain, queue_line, task_edges, task_rows
 from .wakegap import unreachable
 
@@ -237,14 +238,14 @@ class View:
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = current_stored(self.council, directory, now)
         ordered = current_order(tasks, claims, self.council, directory, now)
-        rows = task_rows(tasks, queue, self.tree.get())
+        rows = boarded(task_rows(tasks, queue, self.tree.get()), self.kept / OPENPROJECT)
         chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
         stored = self.messages.rows()
         snapshot = read_snapshot(self.agent_sessions, now)
         signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
         jobs = self.jobs.rows()
-        inbox = self.inbox_of(jobs, now, tasks, directory)
+        inbox = self.inbox_of(jobs, now, register, directory)
         decide, cli = self.match_open(inbox)
         lapsed = self.lapsed_items(now, directory)
         claude = in_claude(lapsed, self.waits)
@@ -256,6 +257,7 @@ class View:
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
             "people": people,
+            "renamed": directory.renamed(),
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": lapsed,
@@ -282,6 +284,7 @@ class View:
             "reasons": derived(stored, recent_reasons),
             "operator": operator_rows(tasks),
             "tasks": rows,
+            "task_boards": {"gaps": task_gaps(tasks, order, self.scripts.skills), "problem": problem_of(self.kept / OPENPROJECT)},
             "task_edges": task_edges(rows, chain),
             "queue_line": queue_line(chain, queue),
             "queue_jobs": with_waits(queue_jobs, self.council, self.kept / GITHUB),
@@ -343,7 +346,9 @@ class View:
             proof is kept beside the settings (sso_config()); and the
             routing setting when it differs, since it picks the model, effort
             and mode of every spawn (332), and the subagent WIP limit when it
-            differs, since it caps every session's spawns (329), and the
+            differs, since it caps every session's spawns (329), and the task
+            boards when they differ, since they say who writes into
+            OpenProject without a card (453), and the
             never-diff list (diffs.never) when it differs, since the files
             it lists show no patch on any card, and the days a card page
             stays when they are fewer than before, since pages leave for it
@@ -354,7 +359,7 @@ class View:
         threshold = settings["speech"]["threshold"]
         streams = [signing.stream_item(station_origins(settings), urls)] if urls else []
         speech = [signing.threshold_item(threshold)] if threshold != saved["speech"]["threshold"] else []
-        whole = (("popups", signing.popups_item), ("sso", signing.sso_item), ("routing", signing.routing_item), ("wip", signing.wip_item))
+        whole = (("popups", signing.popups_item), ("sso", signing.sso_item), ("routing", signing.routing_item), ("wip", signing.wip_item), ("task_boards", boards_item))
         changed = [item_of(settings[name]) for name, item_of in whole if settings[name] != saved[name]]
         never = [signing.never_item(settings["diffs"]["never"])] if settings["diffs"]["never"] != saved["diffs"]["never"] else []
         pages = [signing.pages_item(settings["pages"])] if settings["pages"]["days"] < saved["pages"]["days"] else []
@@ -425,6 +430,7 @@ class View:
         proof, base = payload.pop("proof", None), payload.pop("base", None)
         saved = self.settings.get()
         settings = valid_settings(completed(payload, saved))
+        self.packages_fit(settings["routing"]["cloud"])
         needed = self.signed_changes(settings, saved)
         changed = [*needed, *(item for item in self.signed_changes(settings, valid_settings(completed(based(base), saved))) if item not in needed)]
         for item in changed:

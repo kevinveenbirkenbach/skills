@@ -22,6 +22,7 @@ from .sharedrows import read_rows, timed
 from .skill_scripts import RADIO, script_module
 
 SEEN = "radio-seen"
+SINGLE = "read"
 PROMPT = "news-seen"
 NAMES = "receipt-names.json"
 READS = "receipt-reads.json"
@@ -39,7 +40,8 @@ STEP = 3600.0
 NAME_CHARS = 200
 SEEN_PARAMETERS = ("row", "name", "sid", "prompt", "state", "since")
 
-Marks = tuple[float | None, dict[str, float]]
+State = dict[str, float | list[float]]
+Marks = tuple[float | None, State]
 Stamp = tuple[int, int, int]
 
 
@@ -95,12 +97,14 @@ def prompt_of(path: Path, now: float) -> float | None:
     return None if version is None else moment(parsed_prompt(path, version), now)
 
 
-def state_of(path: Path, now: float) -> dict[str, float]:
+def state_of(path: Path, now: float) -> State:
     version = stamp(path)
     data = None if version is None else parsed_state(path, version)
     if not isinstance(data, dict):
         return {}
-    return {key: found for key, value in data.items() if (found := moment(value, now)) is not None}
+    single = data.get(SINGLE)
+    read = [found for value in single if (found := moment(value, now)) is not None] if isinstance(single, list) else []
+    return {**{key: found for key, value in data.items() if (found := moment(value, now)) is not None}, **({SINGLE: read} if read else {})}
 
 
 def read_marks(council: Path, now: float) -> dict[str, Marks]:
@@ -330,6 +334,12 @@ def order(entry: dict) -> tuple:
     return entry["read"] is None, entry["read"] or 0.0, entry["name"], entry["session"]
 
 
+def newest(marks: Marks, never: float) -> float:
+    prompt, state = marks
+    held = [mark for value in state.values() for mark in (value if isinstance(value, list) else [value])]
+    return max(never if prompt is None else prompt, never, *held)
+
+
 def readers_and_acks(radio: ModuleType, news: list[dict], window: tuple[float, float], marks: dict[str, Marks], directory: Directory, sighted: dict[tuple[str, float], float | None]) -> dict[float, dict]:
     """Args:
         radio: radio_module(); its seen() decides whether a session read a
@@ -358,7 +368,7 @@ def readers_and_acks(radio: ModuleType, news: list[dict], window: tuple[float, f
     begin, end = window
     receipts, others = derived(news, parted, radio)
     acks = acknowledged(receipts, set(marks), directory)
-    reach = {sid: max(radio.NEVER if prompt is None else prompt, radio.NEVER, *state.values()) for sid, (prompt, state) in marks.items()}
+    reach = {sid: newest(held, radio.NEVER) for sid, held in marks.items()}
     found = {}
     for ts, row in others:
         if not begin <= ts <= end:

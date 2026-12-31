@@ -303,6 +303,9 @@
 
   function artifactsScreen() {
     const view = ui.views.artifacts;
+    if (view === "packages") {
+      return packagesScreen();
+    }
     const picker = h("select", {class: "field", "aria-label": "Repository", title: "Repository", on: {change: (event) => {
       art.repo = event.target.value;
       drawArtifacts();

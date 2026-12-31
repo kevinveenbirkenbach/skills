@@ -7,10 +7,10 @@ const Nav = (() => {
   const OLD = {graph: ["agents", "orbit"], tree: ["artifacts", "tree"]};
   const VIEWS = [["orbit", "Orbit"], ["chord", "Chord"], ["swimlane", "Swimlane"], ["tree", "Tree"], ["3d", "3D"]];
   const TASK_VIEWS = [["list", "List"], ["board", "Board"], ["rasci", "RASCI"], ["gantt", "Gantt"], ["burn", "Burndown and burnup"], ["graph", "Dependency graph"], ["repos", "Repo × status"], ["3d", "3D"], ["queue", "Queue"]];
-  const OWN = {agents: [["hierarchy", "Hierarchy"]]};
+  const OWN = {agents: [["hierarchy", "Hierarchy"]], artifacts: [["packages", "Packages"]]};
   const ICONS = {
     home: "bi-house-door", stream: "bi-activity", inbox: "bi-inbox", rules: "bi-card-checklist", radio: "bi-broadcast-pin", agents: "bi-people", artifacts: "bi-git", tasks: "bi-list-check",
-    orbit: "bi-globe2", chord: "bi-bezier2", swimlane: "bi-bar-chart-steps", tree: "bi-diagram-3", "3d": "bi-badge-3d", hierarchy: "bi-diagram-2",
+    orbit: "bi-globe2", chord: "bi-bezier2", swimlane: "bi-bar-chart-steps", tree: "bi-diagram-3", "3d": "bi-badge-3d", hierarchy: "bi-diagram-2", packages: "bi-box-seam",
     list: "bi-list-task", board: "bi-kanban", rasci: "bi-grid-3x3", gantt: "bi-calendar-range", burn: "bi-graph-down-arrow", graph: "bi-share", repos: "bi-table", queue: "bi-hourglass-split",
     resources: "bi-speedometer2", match: "bi-stack", audit: "bi-journal-check", data: "bi-database", leaks: "bi-key", harbour: "bi-water",
   };
@@ -26,7 +26,7 @@ const Nav = (() => {
     stream: [...STREAM_VIEWS, [AUDIT, "Audit", ICONS[AUDIT]]],
     rules: CONTROL_VIEWS,
     agents: iconed([...VIEWS, ...OWN.agents]),
-    artifacts: iconed(VIEWS),
+    artifacts: iconed([...VIEWS, ...OWN.artifacts]),
     tasks: iconed([["match", "Match"], ...TASK_VIEWS]),
     resources: RESOURCE_VIEWS,
     harbour: [["bay", "Bay", ICONS.harbour], ["galaxy", "Galaxy", "bi-stars"], ["island", "Island", "bi-globe-americas"], [HARBOUR_QUEUE, "Crane queue", ICONS.queue]],

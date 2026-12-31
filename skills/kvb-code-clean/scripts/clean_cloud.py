@@ -69,7 +69,7 @@ INSTALL = {
     "lizard": HASHED,
     "jscpd": "npm install --global --ignore-scripts jscpd@5.4.2",
 }
-INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.9.0&rev=26cb09ca30099e466359aeee56c67ba55d540611&shallow=1'"
+INSTALL_QUALITY = "nix profile install 'git+https://github.com/infinito-nexus/quality?ref=refs/tags/v1.11.1&rev=e11dd050342f93fd8fa778a711964ec97ea15515&shallow=1'"
 LOAD_DATABASE = f"bash {shlex.quote(str(SCRIPTS / 'load_quality_db.sh'))}"
 QUALITY_HELP = (
     ("missing tool", INSTALL_QUALITY),

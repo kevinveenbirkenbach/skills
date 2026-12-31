@@ -107,6 +107,9 @@ flowchart TD
 ### Show
 
 - [x] Each value says read, by hand or estimated, and its age.
+- [x] Every bar begins at the same place, whatever its row says. The cell
+      names the percent alone; its tooltip names the tokens (operator, 31
+      December 2026).
 - [x] A drag changes nothing; a double click opens the value, and only the
       answered question stores it.
 - [x] A read value that arrives after one by hand replaces it.
@@ -120,7 +123,7 @@ flowchart TD
       the week is used up, or that it lasts until the reset.
 - [x] With fewer it says that there is none yet.
 - [x] The page names the account that is filled up next, with day and time.
-- [ ] It names one account to take now with the reason, or says that every
+- [x] It names one account to take now with the reason, or says that every
       account is used up and when the first one is filled again. When every
       account has a reset that was not read since, it says that the use is
       unknown and names none.

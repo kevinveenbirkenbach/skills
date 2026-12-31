@@ -34,6 +34,10 @@ class TestAdvice(unittest.TestCase):
         self.assertEqual((name, why), ("back", "reset"))
         self.assertIn("reset and not read since", words)
 
+    def test_when_every_account_was_reset_and_none_read_since_the_use_is_unknown_and_none_is_named(self):
+        self.assertEqual(self.found["unknown"], {"take": [None, "unknown", "Nobody knows: every account was reset and none was read since"], "next": "back"})
+        self.assertEqual(self.found["partly"]["take"][:2], ["back", "reset"])
+
     def test_an_account_nobody_read_is_taken_only_when_no_known_one_has_something_left(self):
         self.assertEqual(self.found["unread"]["take"][:2], ["known", "ends"])
         self.assertEqual(self.found["guess"]["take"][:2], ["new", "unread"])

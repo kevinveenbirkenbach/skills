@@ -1,0 +1,14 @@
+.packages-panel { min-width: 0; padding: var(--sp-2); }
+.packages-panel :is(h2, h3, p, ul) { margin: 0; }
+.package-card { display: grid; gap: var(--sp-2); min-width: 0; overflow-wrap: anywhere; }
+.package-turn { display: inline-flex; align-items: center; gap: var(--sp-1); min-height: var(--sp-5); padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: start; cursor: pointer; }
+.package-light { display: flex; gap: var(--sp-1); }
+.package-light[data-tone="ok"] { color: var(--ok); }
+.package-light[data-tone="warn"] { color: var(--warn); }
+.package-words { white-space: pre-wrap; overflow-wrap: anywhere; }
+.package-text { max-height: 45vh; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+.package-ways, .package-card .actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-2); }
+.package-list { display: grid; gap: var(--sp-2); padding: 0; list-style: none; }
+.package-list .field { width: 100%; }
+.package-events { display: grid; grid-template-columns: repeat(3, max-content); gap: var(--sp-1) var(--sp-2); margin: 0; padding: 0; border: 0; }
+.package-events:disabled { opacity: 0.6; }

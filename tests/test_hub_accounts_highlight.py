@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import shutil
 import subprocess
 import tempfile
@@ -12,7 +13,8 @@ from pathlib import Path
 import hub_support
 from hub_case import HubCase
 from hub_support import key
-from kvb_orchestrator import accounts
+from kvb_orchestrator import accounts, accountuse
+from kvb_orchestrator.resources import RESOURCES
 
 STATE = hub_support.HUB / "templates" / "accountstate.js"
 ACCOUNT = {"provider": "Anthropic", "reset": {"day": 4, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": 1000, "note": ""}
@@ -113,6 +115,39 @@ class TestPinApi(HubCase):
         self.assertEqual(status, 200, unpinned)
         after = self.view()
         self.assertEqual((after["active"], after["pinned"]), ("hooked@example.org", None))
+
+    def test_a_pin_from_before_the_sign_in_was_kept_ends_at_the_first_read(self):
+        kept = self.state / accounts.ACCOUNT_PIN
+        kept.write_text(json.dumps({"id": self.account_ids["pinned"], "at": 1}), encoding="utf-8")
+        self.look("hooked", (self.council / accounts.SESSION_ACCOUNTS).stat().st_mtime + 60)
+        self.assertEqual((self.view()["active"], self.view()["pinned"]), ("hooked@example.org", None))
+        self.assertFalse(kept.exists())
+
+    def look(self, name: str, at: float) -> None:
+        folder = self.kept / RESOURCES
+        folder.mkdir(parents=True, exist_ok=True)
+        account = accountuse.key_of(f"{name}@example.org") if name else ""
+        (folder / accountuse.ACCOUNT_USE).write_text(json.dumps({"version": accountuse.VERSION, "checked": at, "account": account, "error": "", "until": 0, "accounts": {}}), encoding="utf-8")
+
+    def test_a_sign_in_during_a_session_moves_the_active_account_and_ends_the_pin_for_good(self):
+        started = (self.council / accounts.SESSION_ACCOUNTS).stat().st_mtime
+        self.look("pinned", started - 60)
+        self.assertEqual(self.view()["active"], "hooked@example.org")
+        self.look("pinned", started + 60)
+        self.assertEqual(self.view()["active"], "pinned@example.org")
+        target = self.account_ids["hooked"]
+        self.assertEqual(self.post("/api/accounts/pin", {"id": target, "proof": self.proof(target, self.signer)})[0], 200)
+        self.assertEqual((self.view()["active"], self.view()["pinned"]), ("hooked@example.org", target))
+        with (self.council / accounts.SESSION_ACCOUNTS).open("a", encoding="utf-8") as sessions:
+            sessions.write('{"session": "s3", "email": "nobody@example.org"}\n')
+        os.utime(self.council / accounts.SESSION_ACCOUNTS, (started + 80,) * 2)
+        self.assertEqual(self.view()["pinned"], target)
+        self.look("", started + 90)
+        self.assertEqual((self.view()["hooked"], self.view()["pinned"]), (None, target))
+        self.look("nobody", started + 120)
+        self.assertEqual((self.view()["active"], self.view()["pinned"]), ("nobody@example.org", None))
+        self.look("pinned", started + 180)
+        self.assertEqual((self.view()["active"], self.view()["pinned"]), ("pinned@example.org", None))
 
     def test_negative_control_an_unsigned_or_mismatched_pin_stores_nothing(self):
         target = self.account_ids["pinned"]

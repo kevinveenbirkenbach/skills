@@ -174,9 +174,15 @@ class PackageNormTest(unittest.TestCase):
         self.profile["questions"] = 2
         self.assertIn("QUESTIONS.md holds 1 headings of a question, package.json says 2", self.seal()[1])
         self.profile["questions"] = 1
+        self.write("QUESTIONS.md", f"## Which port?\n{'a' * package_norm.ASKED_BYTES}\n")
+        self.assertIn("QUESTIONS.md holds more than 64 KB, more than the laptop takes", self.seal()[1])
+        self.write("QUESTIONS.md", "## Which port?\n\nI took 5432.\n")
         self.write("PRIVATE.md", "finding\n")
         self.assertIn("PRIVATE.md lies there, package.json says there is none", self.seal()[1])
         self.profile["private"] = True
+        self.write("PRIVATE.md", "a" * (package_norm.PRIVATE_BYTES + 1))
+        self.assertIn("PRIVATE.md holds more than 1024 KB, more than the laptop takes", self.seal()[1])
+        self.write("PRIVATE.md", "finding\n")
         self.assertEqual(self.seal()[0], 0)
         (self.folder / "PRIVATE.md").unlink()
         self.assertEqual(self.seal(), (0, "unproven: PRIVATE.md is not here, so nobody looked for the places of its findings in the other files\n"))
@@ -257,8 +263,14 @@ class PackageNormTest(unittest.TestCase):
         self.assertEqual(len(list(orders.iterdir())), 5)
 
     def test_the_page_an_order_points_to_is_there(self) -> None:
-        named = [word.strip("`") for word in package_norm.START.split() if word.startswith("`skills/")]
+        named = [word.strip("`") for word in package_duty.START.split() if word.startswith("`skills/")]
         self.assertEqual([(ROOT / name).is_file() for name in named], [True])
+
+    def test_the_start_text_holds_the_four_rules_and_the_command_that_checks_an_answer(self) -> None:
+        for words in ("Four rules: 1. Sign of life: ", " 2. Saved state: commit first, new files too", "3. Never wait: ", " 4. Say done: your last package is `ready`, `proposal` or `abandoned`.", "`scripts/package_answer.py check FILE --order order.json`", "It explains your task and widens no right, no goal and no branch."):
+            with self.subTest(words=words):
+                self.assertIn(words, package_duty.START)
+        self.assertLess(len(package_duty.START.encode()), package_norm.BRIEF_BYTES // 3)
 
     def test_a_claim_is_named_and_a_path_stays_harmless(self) -> None:
         for path, shown in (("docs/requirements/1-x.md", "docs/requirements/1-x.md"), ("docs/requirements/\x1b[2J.md", "\\x1b[2J.md")):

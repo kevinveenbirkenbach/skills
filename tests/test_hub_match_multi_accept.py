@@ -53,7 +53,7 @@ const calls = [];
 const accept = h("button", {class: "match-act match-accept"});
 const sandbox = {
   h, MatchRisk: {riskOf: () => ""}, Shortcuts: require(process.argv[2]), Answers: require(process.argv[3]), calls, PICKED: "\n", OTHER_LIMIT: 1000,
-  shownPick: (label) => label.split("\n").join(", "), revealed: String, revealedLines: String, icon: () => null,
+  shownPick: (label) => label.split("\n").join(", "), revealed: String, revealedLines: String, calledNow: (name) => name, icon: () => null,
   named: (label, hint) => ({title: hint || label, "aria-label": label}), mentionWire: (field) => field.value,
   ui: {screen: "match"}, refusedIds: new Map(), acceptGate: () => ({disabled: false, label: "Accept", hint: ""}),
   matchView: {toggles: new Map(), others: new Map(), decisions: new Map(), front: null, release: null, dom: {stack: {isConnected: true, querySelector: (selector) => (selector === ".match-actions .match-accept" ? accept : null)}}},

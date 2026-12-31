@@ -9,7 +9,7 @@ const row = (name, state, days, told) => ({name, state, next: NOW + days * DAY, 
 const told = (rows) => {
   const advice = AccountUse.take(rows);
   const next = AccountUse.refill(rows);
-  return {take: advice && [advice.row.name, advice.why, AccountUse.takeText(advice, moment)], next: next && next.name};
+  return {take: advice && [advice.row && advice.row.name, advice.why, AccountUse.takeText(advice, moment)], next: next && next.name};
 };
 
 console.log(JSON.stringify({
@@ -28,6 +28,8 @@ console.log(JSON.stringify({
   unread: told([row("new", "active", 1, use("none", null)), row("known", "active", 6, use("hand", 10))]),
   guess: told([row("new", "active", 4, use("none", null)), row("full", "exhausted", 1, use("read", 99))]),
   none: told([row("late", "exhausted", 6, use("read", 100)), row("full", "exhausted", 1, use("read", 99))]),
+  unknown: told([row("back", "active", 1, use("reset", null)), row("other", "active", 3, use("reset", null)), row("ended", "inactive", 1, use("read", 3))]),
+  partly: told([row("back", "active", 4, use("reset", null)), row("full", "exhausted", 1, use("read", 100))]),
   nobody: told([row("ended", "inactive", 1, use("none", null))]),
   troubles: [
     {account: "", checked: null, error: ""}, {account: "a", checked: 1, error: ""}, {account: "", checked: 1, error: ""},

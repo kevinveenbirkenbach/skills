@@ -1,0 +1,9 @@
+.live-checks { display: grid; gap: var(--sp-1); min-width: 0; margin: var(--sp-2) 0; padding: var(--sp-2) var(--sp-3); border: var(--hair) solid var(--line); border-radius: var(--radius); background: var(--panel); list-style: none; font-size: var(--fs-sm); }
+.live-checks-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.live-checks-count, .live-checks-time { display: inline-flex; align-items: center; gap: var(--sp-1); white-space: nowrap; }
+.live-checks-count { font-weight: 700; }
+.live-checks-count[data-count="green"] { color: var(--ok); }
+.live-checks-count[data-count="skipped"] { color: var(--muted); }
+.live-checks-count[data-count="running"] { color: var(--warn); }
+.live-checks-count[data-count="red"] { color: var(--bad); }
+.live-checks-time { min-width: 0; margin-inline-start: auto; color: var(--muted); white-space: normal; overflow-wrap: anywhere; }

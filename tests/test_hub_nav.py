@@ -114,8 +114,8 @@ class TestNavModule(unittest.TestCase):
         ghost = {"id": "ghost", "label": "Ghost", "icon": None, "tip": "Ghost", "screen": "stream", "tab": "stream"}
         self.assertEqual(tab_problems([*self.data["tabs"], ghost], built_screens()), ["ghost: no icon", "ghost: routes to stream", "ghost: no screen builds it"])
 
-    def test_artifacts_share_the_agent_views_and_every_task_view_routes_to_itself(self):
-        self.assertEqual(self.data["artifacts"], self.data["views"])
+    def test_artifacts_share_the_agent_views_beside_the_packages_and_every_task_view_routes_to_itself(self):
+        self.assertEqual(self.data["artifacts"], [*self.data["views"], ["packages", "Packages"]])
         self.assertEqual(self.data["tasks"], self.data["taskViews"])
         self.assertIn("queue", [view for view, _ in self.data["taskViews"]])
         self.assertEqual(self.data["taskRoutes"], [[view, {"screen": "tasks", "view": view, "redirect": None}] for view, _ in self.data["taskViews"]])

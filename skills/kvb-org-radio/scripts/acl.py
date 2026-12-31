@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import re
@@ -85,6 +86,20 @@ def alike(name: object, others: Iterable[object]) -> object | None:
     """
     own = skeleton(name)
     return next((other for other in others if own and skeleton(other) == own), None)
+
+
+def named(value: str) -> list[str]:
+    """Args:
+        value: one --to, a name or several with commas between them.
+
+    Raises:
+        argparse.ArgumentTypeError: it holds no name, so a post never turns
+            into a newsletter to all.
+    """
+    found = [name for part in value.split(",") if (name := part.strip())]
+    if not found:
+        raise argparse.ArgumentTypeError("names nobody")
+    return found
 
 
 def authority(name: object) -> bool:

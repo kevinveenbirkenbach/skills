@@ -110,6 +110,7 @@
       h("div", {class: "who"}, taskBadges(row, true), row.worker !== "-" ? agentLink(row.worker) : null),
       h("p", {class: "text"}, titleOf(row)),
       meta(row.queue ? [["Queue", `${row.queue.kind} for ${row.queue.parent}`], ...facts.slice(2)] : facts),
+      taskPackage(row),
       workChips(row.open_work),
       flowDetails(row.flow, branchOf(row)),
       taskRoles(row),

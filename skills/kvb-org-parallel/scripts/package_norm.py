@@ -63,16 +63,7 @@ MUST = {
 }
 NAMES = {name for names in MUST.values() for name in names} | {QUESTIONS, PRIVATE}
 FROM_ORDER = ("topic", "owner", "repository", "branch", "base", "skills")
-FILES, BYTES = 500, 100 * 1024 * 1024
-START = """
-How you hand in (norm 464): commit in this session and push nothing. Your result is one folder `package` outside the repository. \
-Load the skills once, exactly this commit: https://codeload.github.com/kevinveenbirkenbach/skills/tar.gz/{skills} \
-There `skills/kvb-org-parallel/procedure.md` holds the five steps you keep, and `package.md` beside it says what stands in each file. \
-Save the last line of this text as `order.json` beside that folder, run `scripts/package_norm.py seal package --order order.json` of that skill and hand in \
-only what fits the norm: your plan in `HANDOVER.md` within 20 minutes, or your start counts as refused, then after every finished part the whole package, one version higher. \
-Where your task names no place for it, hand it in as a private artifact and give its link in your answer. \
-The number belongs to this one order: it never goes into a commit, a file of the package or an answer.
-"""
+FILES, BYTES, ASKED_BYTES, PRIVATE_BYTES = 500, 100 * 1024 * 1024, 64 * 1024, 1024 * 1024
 TESTS = ("passed", "failed", "failed_before", "skipped")
 SHA256 = re.compile(r"[0-9a-f]{64}")
 COMMIT = r"[0-9a-f]{40}"
@@ -198,6 +189,8 @@ def said(files: dict[str, Path], profile: dict) -> Iterator[str]:
     asked = len(HEADING.findall(files[QUESTIONS].read_text(encoding="utf-8", errors="replace"))) if QUESTIONS in files else 0
     if asked != profile["questions"]:
         yield f"{QUESTIONS} holds {asked} headings of a question, {PROFILE} says {profile['questions']}"
+    limits = {QUESTIONS: ASKED_BYTES, PRIVATE: PRIVATE_BYTES}
+    yield from (f"{name} holds more than {most >> 10} KB, more than the laptop takes" for name, most in limits.items() if name in files and files[name].stat().st_size > most)
     if PRIVATE in files and not profile["private"]:
         yield f"{PRIVATE} lies there, {PROFILE} says there is none"
     texts = {name: path.read_text(encoding="utf-8", errors="replace") for name, path in files.items()}
@@ -462,7 +455,7 @@ def cmd_order(args: argparse.Namespace) -> int:
     if wrong:
         raise ValueError(f"no valid {', '.join(wrong)}")
     task, line = args.task.read_text(encoding="utf-8").rstrip(), json.dumps({**order, "number": secrets.token_hex(16)})
-    text = f"{reuseblock.with_block(task, reuseblock.points_of(args.rules))}\n{START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
+    text = f"{reuseblock.with_block(task, reuseblock.points_of(args.rules))}\n{package_duty.START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
     if len(text.encode()) > BRIEF_BYTES:
         raise ValueError(f"the task with its start text holds {len(text.encode())} bytes, over {BRIEF_BYTES}")
     written = {args.orders / f"{args.topic}.json": f"{line}\n", args.orders / f"{args.topic}.txt": text}

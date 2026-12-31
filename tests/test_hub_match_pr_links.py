@@ -23,7 +23,7 @@ const sandbox = {
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => ({tag: "span", attrs: {class: "pill", "data-tone": tone}, children: [text]}),
   matchTools: () => null,
-  agentLink: () => null, AvatarBadge: {CHIP: 25},
+  agentLink: () => null, AvatarBadge: {CHIP: 25}, cardAgent: (card, link) => link(card.agent),
   matchAgent: () => null,
   ageWords: () => "now",
   placeRow: () => null,

@@ -15,7 +15,7 @@
   ],
   "quality": {
     "flake": "git+https://github.com/infinito-nexus/quality?ref=refs/tags/v{version}&rev={commit}&shallow=1",
-    "newest": "1.9.0",
+    "newest": "1.11.1",
     "releases": {
       "0.1.0": "c7d2ced15cf0ca2c09fd3275fdb6437d893c9344",
       "0.1.1": "4ef5ebe7ecf04304b45e2c4effc13590f36ddb9c",
@@ -32,7 +32,13 @@
       "1.7.0": "89811de3381392567f27a23608263db14bf11558",
       "1.8.0": "1a5f5c5cd7fbb0b06b4f93e9fbbf3ef7ac7a8528",
       "1.8.1": "d876cebe5339b535febd0ed32ba39e0902bf5f92",
-      "1.9.0": "26cb09ca30099e466359aeee56c67ba55d540611"
+      "1.9.0": "26cb09ca30099e466359aeee56c67ba55d540611",
+      "1.10.0": "e81251585ee50d8f938d8261c00a680f2f350862",
+      "1.10.1": "f0d086c5552aad2def31e07fa2272739695df8b9",
+      "1.10.2": "5447a4adde86a58e6a50027aae4d96c52d03a858",
+      "1.10.3": "000734a8194beab93ee77a3aa4cf23eda932f67a",
+      "1.11.0": "2d8cacb26ad04bd178b329af80411e6ab674da12",
+      "1.11.1": "e11dd050342f93fd8fa778a711964ec97ea15515"
     }
   },
   "core": {

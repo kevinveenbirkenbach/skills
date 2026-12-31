@@ -970,7 +970,7 @@
     return signed;
   }
 
-  const signsFor = (item) => `${item.agent} gets this answer as a call once your passkey signs it`;
+  const signsFor = (item) => `${calledNow(item.agent)} gets this answer as a call once your passkey signs it`;
 
   /**
    * @param {Object} item an inbox item.
@@ -994,7 +994,7 @@
    * @returns {HTMLElement} who receives the answer: the row's first agent with role A, which any agent can set, so the operator sees it before signing.
    */
   const UNASSIGNED = "No agent holds role A on this row: answer in its session.";
-  const answerTo = (item) => h("p", {class: "muted answer-to"}, item.agent ? ["Your answer goes to ", h("strong", {}, revealed(item.agent)), " as a passkey-signed call that wakes it at once, with the row id and your answer only."] : UNASSIGNED);
+  const answerTo = (item) => h("p", {class: "muted answer-to"}, item.agent ? ["Your answer goes to ", h("strong", {}, revealed(calledNow(item.agent))), " as a passkey-signed call that wakes it at once, with the row id and your answer only."] : UNASSIGNED);
 
   const deniable = (item) => item.deniable || item.kind === "review";
   const withNotes = (item, reason) => [reason, lineNotes(keyOf(item))].filter(Boolean).join(LINE_JOIN).slice(0, DENY_REASON);
@@ -1186,7 +1186,7 @@
   }
 
   function inboxHeadline(item) {
-    return h("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, item.kind === "operator" ? revealed(item.id) : item.kind === "ask" ? revealed(item.title.split(": ")[0]) : titleOfItem(item));
+    return (strange(item.agent) ? asWritten : h)("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, item.kind === "operator" ? revealed(item.id) : item.kind === "ask" ? revealed(item.title.split(": ")[0]) : titleOfItem(item));
   }
 
   /**
@@ -1195,7 +1195,7 @@
    * Select pick; "" for an item nobody clicked yet.
    */
   function waitOf(item) {
-    const to = item.agent ? ` to ${item.agent}` : "";
+    const to = item.agent ? ` to ${calledNow(item.agent)}` : "";
     if (sending.has(keyOf(item))) {
       return `Clicked: the hub stores the answer and sends it${to} once your passkey signs it`;
     }
@@ -1249,10 +1249,10 @@
       h("div", {class: "entry-body"},
         h("div", {class: "route"},
           inboxHeadline(item),
-          item.agent ? agentLink(item.agent) : null),
+          item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null),
         item.kind === "review" ? h("div", {class: "muted"}, revealed(item.detail), item.score ? revealed(` · ${item.score}`) : "") : null,
-        asked(item) ? questionParts(item.title, "p", "text question") : null,
-        item.kind === "operator" && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
+        asked(item) ? questionParts(item.title, "p", "text question", item.agent) : null,
+        item.kind === "operator" && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason", item.agent) : null,
         item.blocked || item.undrawn ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), item.blocked || revealed(item.undrawn)) : null,
         code,
         item.job ? consoleOf(item.job) : null,
@@ -1367,10 +1367,10 @@
       return;
     }
     const body = [
-      h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentLink(item.agent) : null, when(item.ts)),
-      item.kind === "decision" || asked(item) ? questionParts(item.title, "p", "text question") : h("p", {class: "text"}, revealed(item.title)),
+      h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null, when(item.ts)),
+      item.kind === "decision" || asked(item) ? questionParts(item.title, "p", "text question", item.agent) : h("p", {class: "text"}, revealed(item.title)),
       item.command && !asked(item) ? h("div", {class: "command"}, commandChip(item.command, "approve"), copyButton(item.command)) : null,
-      asked(item) && item.detail && item.detail !== "-" ? h("p", {class: "text reason"}, revealed(item.detail)) : null,
+      asked(item) && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason", item.agent) : null,
       item.kind === "rule" ? ruleRequestBody(item) : null,
       meta([["Directory", item.directory], ...(SignItems.needText(item) ? [["Disk", `${SignItems.needText(item)} ${SignItems.needNote(item)}`]] : []), ["Warnings", item.warnings.join(", ")], ["Id", item.id]]),
       dialogLapsed(item) ? null : choiceOf(item, closeSheet), item.pictures ? loosePictures(item, dialogLapsed(item)) : null, decisionDocuments(item),
