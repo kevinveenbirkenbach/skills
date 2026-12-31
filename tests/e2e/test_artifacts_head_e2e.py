@@ -49,12 +49,13 @@ HEAD = """(async () => {@HELPERS@
     return own.top >= group.top && own.bottom <= group.bottom;
   };
   const protruding = all(".segmented > button", head).filter((node) => node.getClientRects().length && !inside(node)).map((node) => node.getAttribute("aria-label") || text(node));
+  const overflow = head.scrollWidth > head.clientWidth + 1;
   head.querySelector(".art-summary").open = true;
   await rest();
   return {
     zones: [...head.children].map((node) => node.className), heights: [...new Set(controls.map((node) => Math.round(node.getBoundingClientRect().height)))],
     tally: all(".art-tally dt", head).map(text), more: all(".art-more .task-menu-section h3", head).map(text),
-    lines, protruding, inner: Math.round(inner), row: Math.round(row), overflow: head.scrollWidth > head.clientWidth + 1,
+    lines, protruding, inner: Math.round(inner), row: Math.round(row), overflow,
     count: {text: text(count), title: count.title, ellipsis: getComputedStyle(count).textOverflow, nowrap: getComputedStyle(count).whiteSpace},
     chip: {title: chip.title, beside: chip.parentElement === every.closest(".why-off").parentElement},
     every: {disabled: every.disabled, wrapper: every.closest(".why-off").title},
