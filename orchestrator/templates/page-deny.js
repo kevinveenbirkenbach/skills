@@ -100,7 +100,7 @@
     });
     paintDeny();
     openSheet("Deny", [
-      h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? person(item.agent) : null),
+      h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentNow(item.agent, person) : null),
       h("p", {class: "text"}, item.title),
       h("fieldset", {class: "deny-channels"}, h("legend", {}, "Channel"), choices),
       h("label", {class: "deny-recipient"}, "Recipient of a post or call", recipient),

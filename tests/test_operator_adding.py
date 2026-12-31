@@ -11,6 +11,7 @@ class TestOperatorAdding(unittest.TestCase):
     _run = base.TestOperator._run
     _out = base.TestOperator._out
     _add = base.TestOperator._add
+    _feed = base.TestOperator._feed
     _as = base.TestOperator._as
     _register = base.TestOperator._register
     _messages = base.TestOperator._messages
@@ -47,6 +48,21 @@ class TestOperatorAdding(unittest.TestCase):
                 self.assertEqual((self._register()["operator/push"], self._messages()), (added, []))
         self._out("ran", "push", *shown, "--adding", added["adding"])
         self.assertEqual(self._register()["operator/push"]["status"], "done")
+
+    def test_a_reason_keeps_its_lines_in_the_register_and_is_one_line_in_the_terminal(self):
+        work = self.base / "work"
+        work.mkdir()
+        self._add("ship", work, "true", "  Ship it.\n \nTakes   away:\r\n- nothing\n    at all\n- no\trow\n", "manual")
+        self.assertEqual(self._register()["operator/ship"]["description"], "Ship it.\n\nTakes away:\n- nothing\n  at all\n- no row")
+        [row] = [line for line in self._out("list") if line.startswith("| 1 |")]
+        self.assertIn("| Ship it. Takes away: - nothing at all - no row |", row)
+        shown = self._feed("s\n").stdout.splitlines()
+        self.assertIn("  why        Ship it. Takes away: - nothing at all - no row", shown)
+
+    def test_a_reason_of_empty_lines_is_refused(self):
+        done = self._run("add", "ship", "--dir", str(self.base), "--command", "true", "--reason", " \n\t\n", "--check", "manual", "--kind", "operator")
+        self.assertEqual(done.returncode, 2)
+        self.assertIn("must not be empty", done.stderr)
 
 
 if __name__ == "__main__":

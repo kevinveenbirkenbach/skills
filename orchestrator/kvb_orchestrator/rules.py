@@ -252,7 +252,7 @@ class Rules:
         if kind_name != "decision":
             return set()
         directory = self.names.directory()
-        holders = {session for session in directory.aliases(record["agent"]) if directory.now(session) == record["agent"]}
+        holders = {session for session in directory.aliases(record["agent"]) if directory.told(session) == record["agent"]}
         return holders if len(holders) == 1 else set()
 
     def known_agents(self, agents: list[str]) -> None:

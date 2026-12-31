@@ -24,6 +24,7 @@ STREAM_KINDS = ("user", "assistant", "tool_call", "tool_result", "system")
 SCHEDULED = re.compile(r"Scheduled (?:recurring job|one-shot task) ([0-9a-f]{6,32})")
 CRON_LIFETIME = 7 * 86400
 LOG_KEEP = 5000
+TITLE = "custom-title"
 
 
 def block_text(content: object) -> str:
@@ -112,6 +113,7 @@ class Transcripts:
         self.swept = -math.inf
         self.folders: dict[str, tuple[int, list[str], list[str]]] = {}
         self.changed: dict[str, float] = {}
+        self.titles: dict[str, tuple[str, float]] = {}
 
     def refresh(self) -> None:
         # Trip-wire: a first scan reads hundreds of MiB; only the per-file add takes self.lock, which /api/state also needs.
@@ -126,7 +128,7 @@ class Transcripts:
                 rows = self.read(path)
                 with self.lock:
                     for row in rows:
-                        self.add(path, row)
+                        (self.title if row.get("type") == TITLE else self.add)(path, row)
 
     def listed(self, sweep: bool, now: float) -> list[Path]:
         """Args:
@@ -190,6 +192,19 @@ class Transcripts:
         self.offsets[str(path)] = begin + end
         rows = (parse_line(raw.decode("utf-8", errors="replace")) for raw in data[:end].splitlines())
         return [row for row in rows if row is not None]
+
+    def titled(self) -> dict[str, tuple[str, float]]:
+        """Returns:
+            Per session the title of its window as its transcript says it
+            last, and when the hub first read that title there.
+        """
+        with self.lock:
+            return dict(self.titles)
+
+    def title(self, path: Path, row: dict) -> None:
+        name, known = row.get("customTitle"), self.titles.get(path.stem)
+        if isinstance(name, str) and row.get("sessionId") == path.stem and (known is None or known[0] != name):
+            self.titles[path.stem] = (name, self.changed[str(path)])
 
     def add(self, path: Path, row: dict) -> None:
         ts = iso_epoch(row.get("timestamp"))

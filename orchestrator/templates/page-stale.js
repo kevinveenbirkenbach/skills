@@ -28,7 +28,7 @@
     const made = stream.dom.stale && stream.dom.stale.foot === foot ? stream.dom.stale.rows : new Map();
     stream.dom.stale = {foot, rows: made};
     const row = (item) => made.get(keyOf(item)) || made.set(keyOf(item), h("li", {class: `entry k-${item.kind}`, "data-ref": keyOf(item), "data-request": item.request},
-      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), pill(item.request, REQUEST_TONES[item.request]), item.agent ? agentLink(item.agent) : null),
+      h("div", {class: "msg-meta"}, when(item.ts), pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), pill(item.request, REQUEST_TONES[item.request]), item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null),
       h("p", {class: "text stale-title"}, revealed(item.title)))).get(keyOf(item));
     const paged = roomPage({key: "stale-requests", boxes: [foot.querySelector(".stale-list")], count: items.length, gap: ROW_GAP, show: -1, redraw: () => drawStale(items), keyOf: (at) => keyOf(items[at]), idOf: (at) => keyOf(items[at]), node: (at) => row(items[at])});
     footFilled(foot.querySelector(".stale-foot"), () => (paged.pager ? [paged.pager] : []), foot.querySelector("summary"));

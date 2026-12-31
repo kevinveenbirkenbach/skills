@@ -46,6 +46,30 @@
     return AgentMode.find(modeRows.rows, [who, key, nameOf(key), labelOf(key)]);
   };
 
+  /**
+   * @param {?string} name an agent as an open card or its answer names it, which can be the older name it was bound under.
+   * @returns {?string} the name its window carries now, by state.renamed, with name behind it in brackets, since a
+   * window takes any title and only name was bound by a passkey; name alone when the hub cannot tell whose it is.
+   */
+  const calledNow = (name) => (state.renamed && Object.hasOwn(state.renamed, name) ? `${state.renamed[name]} (${name})` : name);
+
+  /**
+   * @param {string} name an agent as calledNow() takes it.
+   * @param {function(string): HTMLElement} link draws an agent by the name its window carries.
+   * @returns {HTMLElement} that drawing, with name in brackets behind it where the window carries another one.
+   */
+  const agentNow = (name, link) => {
+    if (calledNow(name) === name) {
+      return link(name);
+    }
+    const now = state.renamed[name];
+    const drawn = link(now);
+    drawn.append(h("span", {class: "muted agent-bound"}, revealed(` (${name})`)));
+    ["aria-label", "data-tip", "title"].filter((tip) => drawn.hasAttribute(tip)).forEach((tip) => {
+      drawn.setAttribute(tip, drawn.getAttribute(tip).replace(now, () => revealed(calledNow(name))));
+    });
+    return drawn;
+  };
   const face = (who, big) => {
     const key = agentKey(who);
     const mode = modeRow(who);

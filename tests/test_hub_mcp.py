@@ -219,7 +219,7 @@ class TestCallerIdentity(HubCase):
         self.assertFalse(asked["isError"], asked)
         self.assertEqual((asked["structuredContent"]["status"], asked["structuredContent"]["fingerprint"]), ("pending", callers.shown(mcp_proxy.public_text(signer))))
         self.assertEqual(self.signed(signer, "tools/call", {"name": "review_list", "arguments": {}})["error"]["code"], callers.REFUSED)
-        for name in ("Main 2.0 session", "*", "Main *", "two\nlines", "", 5):
+        for name in ("Main 2.0 session", "*", "Main *", "two\nlines", "", 5, "Main, Stage", "name:Main", "0f1b6a09-1775-4d4e-be05-4e2bb0659776"):
             with self.subTest(name=name):
                 other = mcp_proxy.generated()
                 self.assertIn("result", self.signed(other, "initialize", {}))

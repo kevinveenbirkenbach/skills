@@ -257,7 +257,7 @@ class View:
         signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
         drawn["nodes"] = lived(drawn["nodes"], newest(signs, directory), directory, end)
         jobs = self.jobs.rows()
-        inbox = self.inbox_of(jobs, now, tasks, directory)
+        inbox = self.inbox_of(jobs, now, register, directory)
         decide, cli = self.match_open(inbox)
         lapsed = self.lapsed_items(now, directory)
         claude = in_claude(lapsed, self.waits)
@@ -269,6 +269,7 @@ class View:
             "media": media_origins(settings),
             "speech": {**self.speech.describe(), "gate": self.speech_gate.state()},
             "people": people,
+            "renamed": directory.renamed(),
             "humans": self.human_view(),
             "inbox": inbox,
             "lapsed": lapsed,

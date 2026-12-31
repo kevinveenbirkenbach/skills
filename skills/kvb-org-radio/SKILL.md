@@ -13,8 +13,8 @@ directory (`${CLAUDE_SKILL_DIR}/../kvb-org-organize/scripts/councilroot.py
 root`).
 
 ```bash
-radio.py post "<text>" [--to <name> ...] [--session <id>]
-radio.py send <class> "<text>" [--to <name> ...] [--session <id>]
+radio.py post "<text>" [--to <name>[,<name>] ...] [--session <id>]
+radio.py send <class> "<text>" [--to <name>[,<name>] ...] [--session <id>]
 radio.py show [--all] [--since <n>s|m|h|d] [--full] [--session <id>]
 radio.py clear [--force] [--session <id>]
 radio.py assist [--session <id>]

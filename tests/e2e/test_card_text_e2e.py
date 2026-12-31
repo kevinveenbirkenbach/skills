@@ -59,6 +59,36 @@ PROBE = """(async () => {@HELPERS@
   };
 })()"""
 
+REASON = """Merge the release, step 2 of 2.
+
+Ten tests are red, you decided to go on.
+
+NOT PROVEN
+- the browser tests of n8n, part 2
+- Nextcloud, parts 3 and 6
+
+The row waits up to 24 hours for step 1."""
+LONG = "Merge the release.\n\n" + "\n\n".join(f"Paragraph {number} of a long text." for number in range(40))
+LONG_PROBE = """(async () => {@HELPERS@
+  const card = await until(() => document.querySelector('#main .match-card[data-card^="operator:operator/ship"]'), 10000);
+  await rest();
+  const reason = card.querySelector(".match-reasons");
+  const [box, words] = [card.querySelector(".match-command-head"), reason].map((node) => node.getBoundingClientRect());
+  return {near: box.top > words.top && box.top - words.top < innerHeight / 3, scrolls: reason.scrollHeight > reason.clientHeight};
+})()"""
+REASON_PROBE = """(async () => {@HELPERS@
+  const root = await until(() => document.querySelector(@ROOT@), 10000);
+  if (!root) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  await rest();
+  const body = root.querySelector(".card-text");
+  return {
+    heads: all("h3", body).map(text), points: all("ul > li", body).map(text), paragraphs: all("p", body).map(text), marks: root.textContent.includes("U+"),
+    inside: all("*", body).every((node) => node.getBoundingClientRect().right <= root.getBoundingClientRect().right + 1), wide: document.documentElement.scrollWidth > innerWidth + 1,
+  };
+})()"""
+
 
 @needs_chromium
 class TestCardText(HubCase):
@@ -67,12 +97,11 @@ class TestCardText(HubCase):
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        result = self.tool("decision_request", {"question": QUESTION, "options": OPTIONS, "agent": "EOC", "recommended": ""})
-        self.assertFalse(result["isError"], result)
-        self.decision = result["structuredContent"]["id"]
 
     def test_chromium_draws_a_long_question_as_headings_and_points_whose_addresses_and_files_open(self):
-        root = json.dumps(f'#main .match-card.front[data-card="decision:{self.decision}"]')
+        result = self.tool("decision_request", {"question": QUESTION, "options": OPTIONS, "agent": "EOC", "recommended": ""})
+        self.assertFalse(result["isError"], result)
+        root = json.dumps(f'#main .match-card.front[data-card="decision:{result["structuredContent"]["id"]}"]')
         probe = PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", root)
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?text-{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-card-text-{width}.png")} for width, height in base.WIDTHS]
         data = self.drive(steps, None)
@@ -90,6 +119,31 @@ class TestCardText(HubCase):
                 self.assertTrue(found["indented"])
                 self.assertTrue(found["inside"])
                 self.assertFalse(found["wide"])
+
+    def test_chromium_draws_the_reason_of_a_command_with_its_paragraphs_and_points(self):
+        row = {"title": "make ship", "workdir": "/repo", "description": REASON, "check": "manual", "status": "queued", "roles": {"EOC": "A"}}
+        self.write_council({"rasci.json": {"operator/ship": row}})
+        places = {"tasks/match": '#main .match-card[data-card^="operator:operator/ship"]', "tasks/operator": "#main .inbox-list > li:has(.reason)"}
+        steps = [
+            {"width": width, "height": height, "url": f"http://localhost:{self.port}/?reason-{width}#{place}", "probe": REASON_PROBE.replace("@HELPERS@", base.HELPERS).replace("@ROOT@", json.dumps(root)),
+             "shot": str(OUT / f"chromium-reason-{place.replace('/', '-')}-{width}.png")}
+            for width, height in base.WIDTHS for place, root in places.items()
+        ]
+        data = self.drive(steps, None)
+        self.assertEqual(len(data["results"]), len(steps), data)
+        for step, found in zip(steps, data["results"], strict=True):
+            with self.subTest(url=step["url"], found=found):
+                self.assertNotIn("error", found, found)
+                self.assertEqual((found["heads"], found["points"]), (["NOT PROVEN"], ["the browser tests of n8n, part 2", "Nextcloud, parts 3 and 6"]))
+                self.assertEqual(found["paragraphs"][-1], "The row waits up to 24 hours for step 1.")
+                self.assertEqual((found["marks"], found["inside"], found["wide"]), (False, True, False))
+
+    def test_chromium_scrolls_a_long_reason_in_a_box_so_the_command_follows_close_behind(self):
+        row = {"title": "make ship", "workdir": "/repo", "description": LONG, "check": "manual", "status": "queued", "roles": {"EOC": "A"}}
+        self.write_council({"rasci.json": {"operator/ship": row}})
+        probe = LONG_PROBE.replace("@HELPERS@", base.HELPERS)
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?long-{width}#tasks/match", "probe": probe, "shot": str(OUT / f"chromium-reason-long-{width}.png")} for width, height in base.WIDTHS]
+        self.assertEqual(self.drive(steps, None)["results"], [{"near": True, "scrolls": True}] * len(steps))
 
 
 if __name__ == "__main__":

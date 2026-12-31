@@ -84,7 +84,7 @@ const context = {
   CSS: {supports: () => true}, Event: class { constructor(type) { this.type = type; } }, fetch: () => new Promise(() => null),
   TO_ONE: [["post", "Post"], ["call", "Call"]], TO_ALL: [["newsletter", "Newsletter"], ["broadcast", "Broadcast"], ["mayday", "Mayday"]],
   HumanAgents: {recipients: () => [], isPerson: () => false}, humanPeople: () => [], CLASSES: {post: "Post", call: "Call", broadcast: "Broadcast"}, STORE: {sent: "kvb-orchestrator.radio-sent", answers: "kvb-orchestrator.answers", forgotten: "kvb-orchestrator.answers-forgotten", comments: "kvb-orchestrator.match-comments"},
-  HUMAN: "Operator", PRESENCE: {}, revealed: String, titleOf: (row) => row.title, people: () => people, nameOf: (key) => people[key].now,
+  HUMAN: "Operator", PRESENCE: {}, revealed: String, calledNow: (name) => name, titleOf: (row) => row.title, people: () => people, nameOf: (key) => people[key].now,
   state: {speech: {seconds: 30}, silence: null, messages: [], presence: {}, tasks: [], reasons: [], claims: []}, ui: {agent: null},
   icon: (name) => h("svg", {icon: name}), named: (label, hint) => ({title: hint || label, "aria-label": label}), caret: () => h("svg", {}), iconBtn: () => h("button", {}),
   actionOf: () => ["clear-mayday", "Cancel mayday", "Lift it?", "Cancel mayday: hint"], micGap: () => "", voiceReplay: () => h("audio", {}),

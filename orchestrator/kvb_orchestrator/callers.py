@@ -52,7 +52,7 @@ NAME_HELD = -32005
 CALL_AUDIT = "mcp.call"
 BIND_AUDIT = "caller.bind"
 SIGNED, UNSIGNED, REFUSED_STATE = "signed", "unsigned", "refused"
-AGENT = re.compile(LINE.format(200))
+AGENT = re.compile(r"(?!name:|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\Z|[^\n]*,)" + LINE.format(200))
 NOT_ISSUED = ("the hub holds no live session key like this one (never issued, older than 24 h, unbound, or from before a hub restart): "
               "the stdio proxy starts over with a new key and asks for a new binding")
 RETIRED = "this session key expired or was unbound and is never taken again: the stdio proxy starts over with a new key"
@@ -65,7 +65,7 @@ UNSIGNED_CALL = ("unsigned: this MCP call carries no session signature, so only 
                  "register the hub's MCP server as the stdio proxy (make orchestrator-install) and restart this session")
 UNBOUND_CALL = f"this session is bound to no agent name yet: call {BIND_TOOL} with your agent name and wait until the operator signs it in the hub"
 BOUND_ONCE = "this session is bound to {0} already; a session key binds once"
-BAD_NAME ="agent must be your agent name as the radio knows it: one line of 1 to 200 characters, without * and without a session note"
+BAD_NAME ="agent must be your agent name as the radio knows it: one line of 1 to 200 characters, without *, a comma, a session note, name: in front, and no session id"
 MISMATCH = "{0} names {1!r}, but this session is bound to {2!r}: leave {0} out or name your bound name; nothing changed"
 STALE = "a binding shown is no longer pending as shown: reload the hub and sign again"
 TWICE = "two of the bindings name one agent: sign one of them"
