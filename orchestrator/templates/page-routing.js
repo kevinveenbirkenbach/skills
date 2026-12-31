@@ -10,7 +10,7 @@
   }
 
   async function saveRouting(next, words) {
-    const saved = await saveSettings({...settings, space: savedSpace(), routing: next});
+    const saved = await saveSettings({...settings, space: savedSpace(), routing: savedRouting(next)});
     if (saved) {
       toast(words, [], true);
     }

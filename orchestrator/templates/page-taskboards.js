@@ -112,7 +112,7 @@
   function taskBoardsCard() {
     const {on, size} = settings.task_boards;
     const turn = (event) => saveTaskBoards({on: event.target.checked}, event.target.checked ? "Large tasks go to OpenProject" : "No task goes to OpenProject");
-    const toggle = h("label", {class: "check"}, h("input", {type: "checkbox", checked: on, "data-task-board": "on", on: {change: turn}}), "Large tasks of the agents stand in OpenProject");
+    const toggle = h("label", {class: "check"}, h("input", {type: "checkbox", checked: on, "data-task-board": "on", "data-tip": "Switches the copy of large tasks to OpenProject, with your passkey", on: {change: turn}}), "Large tasks of the agents stand in OpenProject");
     const sizes = h("label", {class: "task-board"}, h("span", {}, "Large from complexity"),
       boardPicker("size", "Large from complexity", TASK_SIZES.map((one) => [one, String(one)]), String(size), (value) => saveTaskBoards({size: Number(value)}, `Large from complexity ${value}`)));
     const {problem} = state.task_boards;
@@ -146,6 +146,6 @@
       return null;
     }
     const all = gaps.reduce((sum, one) => sum + one.tasks, 0);
-    return h("details", {class: "task-gaps"}, h("summary", {}, `${all} open ${all === 1 ? "task misses" : "tasks miss"} a role or a key result`),
+    return h("details", {class: "task-gaps"}, h("summary", {"data-tip": "Shows how many each agent has"}, `${all} open ${all === 1 ? "task misses" : "tasks miss"} a role or a key result`),
       h("ul", {}, gaps.map((one) => h("li", {"data-gap-agent": one.agent}, `${revealed(one.agent)}: ${one.tasks}`))));
   }

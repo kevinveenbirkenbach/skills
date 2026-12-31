@@ -45,6 +45,18 @@
   }
 
   /**
+   * @param {Object} next the routing setting the form holds.
+   * @returns {Object} it as the hub keeps it, without an agent profile or a package that sets nothing and without the
+   * cloud packages when no level sets anything; a signature over any other form is refused.
+   */
+  function savedRouting(next) {
+    const filled = (rows) => Object.fromEntries(Object.entries(rows).filter(([, row]) => Object.keys(row).length));
+    const kept = {...next, agents: filled(next.agents), packages: filled(next.packages)};
+    const {packages, ...cloud} = next.cloud;
+    return Object.keys(filled({...packages})).length ? kept : {...kept, cloud};
+  }
+
+  /**
    * @param {Object} draft the routing setting being edited.
    * @param {Function} redraw takes a change of the setting the form holds and draws the form again.
    * @returns {HTMLElement} what counts for the packages of the cloud agents on each level, saved with the routing.

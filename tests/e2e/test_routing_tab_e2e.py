@@ -54,7 +54,9 @@ PROBE = """(async () => {@HELPERS@
     [...form().querySelectorAll("button")].find((button) => button.textContent === `Add ${label}`).click();
   };
   add("profile", "Stage");
+  add("profile", "Bare");
   add("package", "t1");
+  add("package", "t2");
   const kept = [form().querySelector('select[name="tier-lookup"]').value, form().querySelector('select[name="routing-mode"]').value, weights()];
   form().querySelector('select[name="agent-mode-Stage"]').value = "serial";
   form().querySelector('select[name="package-tier-t1"]').value = "deep";

@@ -153,7 +153,7 @@
     const going = free ? `A line answers the questions of its agent by itself, at most ${free} times. Each later answer asks you.` : "Each answer of a line to its agent asks you.";
     const words = stopped ? "You stopped the answers of the lines; what they write waits here." : going;
     return h("div", {class: "card package-card"}, h("h2", {}, "Packages of the cloud agents"), h("p", {class: "muted"}, words), trouble ? h("p", {role: "status"}, trouble) : null,
-      h("div", {class: "actions"}, h("button", {type: "button", class: stopped ? "btn small accept" : "btn small soft", "data-answers": stopped ? "go" : "stop", on: {click: () => switchAnswers(!stopped)}}, icon(stopped ? "bi-play" : "bi-stop"), stopped ? "Let answers go on" : "Stop all answers")));
+      h("div", {class: "actions"}, h("button", {type: "button", class: stopped ? "btn small accept" : "btn small soft", "data-answers": stopped ? "go" : "stop", "data-tip": stopped ? "Lines answer their agents again, with your passkey" : "No line answers its agent until you let them, with your passkey", on: {click: () => switchAnswers(!stopped)}}, icon(stopped ? "bi-play" : "bi-stop"), stopped ? "Let answers go on" : "Stop all answers")));
   }
 
   function packagesList() {
@@ -179,7 +179,7 @@
       drawPackages();
       fetchPackages();
     }, 0);
-    return h("div", {class: "graph"}, PageBar.tools("artifacts", boxHead("Packages", "art-head", keyBtn("artifacts-reload", "bi-arrow-clockwise", "Reload", "btn small soft", fetchPackages, "Reload: read the packages again"))), h("div", {class: "tree-panel"}, box));
+    return h("div", {class: "graph"}, PageBar.tools("artifacts", boxHead("Packages", "art-head", keyBtn("artifacts-reload", "bi-arrow-clockwise", "Reload", "btn small soft", fetchPackages, "Reload: read the packages again"))), h("div", {class: "tree-panel", "data-panel": "artifacts/packages"}, box));
   }
 
   function drawPackages() {
