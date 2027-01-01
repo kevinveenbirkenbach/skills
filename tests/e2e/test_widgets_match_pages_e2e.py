@@ -20,6 +20,7 @@ import test_home_dashboard_e2e as dash
 import test_match_release_card_e2e as deck
 import test_resources_usage_e2e as usage
 import test_workbench_w4_e2e as w4
+from _package_case import lay_shelf, shelf_row
 from kvb_orchestrator import accounts
 from radio_layout_kit import STREAMS
 from test_queue_cards_e2e import rows
@@ -290,6 +291,7 @@ class TestWidgetsMatchPages(deck.ReleaseDeck):
         (script.parent / "rows.json").write_text(
             json.dumps(rows(("q-2", "q-4", "q-3"))), encoding="utf-8"
         )
+        lay_shelf(self.kept, {topic: shelf_row(topic) for topic in ("walle-tv", "walle-pi")}, [])
         self.skills_data()
 
     def skills_data(self) -> None:

@@ -3,7 +3,7 @@
   const PACKAGE_PAGES = "artifacts/package";
   const packagesPage = {data: null, problem: "", seen: "", open: "", texts: {}, typed: {}, dom: null, timer: 0};
 
-  const typesPackage = () => packagesPage.dom.contains(document.activeElement) && document.activeElement.matches("textarea");
+  const typesPackage = () => packagesPage.dom !== null && packagesPage.dom.contains(document.activeElement) && document.activeElement.matches("textarea");
 
   /**
    * @returns {Promise<void>} once the packages are read again, and drawn if something but the time of the look changed and nobody types.
@@ -145,11 +145,36 @@
       h("h3", {}, h("button", {type: "button", class: "package-turn", on: {click: () => openPackage(row.topic)}}, h("span", {}, row.topic), icon("bi-chevron-right"))), packageLine(row, words, tone));
   }
 
+  const packagesTrouble = () => [packagesPage.problem, packagesPage.data.error].filter(Boolean).join(" ");
+  const noPackages = () => (packagesPage.data.at === null ? "This computer has not looked for packages yet." : "No cloud agent handed in a package yet.");
+
+  /**
+   * @returns {HTMLElement} the packages on Home: where each one stands, with a link that opens it on its page.
+   */
+  function packagesTile() {
+    homeFetch("packages", fetchPackages);
+    const {data, problem} = packagesPage;
+    if (data === null) {
+      return problem ? emptyState("No packages", problem) : homeWait("Reading the packages …");
+    }
+    const trouble = packagesTrouble();
+    return h("div", {class: "stack"}, trouble ? h("p", {role: "status"}, trouble) : null, data.packages.length ? h("ul", {class: "package-list"}, data.packages.map(packageTile)) : emptyState("No packages", noPackages()));
+  }
+
+  function packageTile(row) {
+    const [words, tone] = Packages.standing(row, nowSeconds());
+    const turn = () => {
+      packagesPage.open = row.topic;
+      delete leafPages[PACKAGE_PAGES];
+    };
+    return h("li", {"data-topic": row.topic}, h("a", {href: "#artifacts/packages", on: {click: turn}}, row.topic), packageLine(row, words, tone));
+  }
+
   const refusedRow = (row) => h("article", {class: "card package-card", "data-refused": row.name}, h("h3", {}, h("code", {}, row.name)), h("p", {class: "package-line"}, row.old ? pill("old shape", "info") : pill("not taken", "warn"), " ", when(row.at), " · ", asWritten("span", {}, row.reason)));
 
   function packagesHead() {
-    const {stopped, free, error} = packagesPage.data;
-    const trouble = [packagesPage.problem, error].filter(Boolean).join(" ");
+    const {stopped, free} = packagesPage.data;
+    const trouble = packagesTrouble();
     const going = free ? `A line answers the questions of its agent by itself, at most ${free} times. Each later answer asks you.` : "Each answer of a line to its agent asks you.";
     const words = stopped ? "You stopped the answers of the lines; what they write waits here." : going;
     return h("div", {class: "card package-card"}, h("h2", {}, "Packages of the cloud agents"), h("p", {class: "muted"}, words), trouble ? h("p", {role: "status"}, trouble) : null,
@@ -157,10 +182,9 @@
   }
 
   function packagesList() {
-    const {packages, refused, at} = packagesPage.data;
-    const none = at === null ? "This computer has not looked for packages yet." : "No cloud agent handed in a package yet.";
+    const {packages, refused} = packagesPage.data;
     const list = h("div", {class: "stack"});
-    return [packagesHead(), packages.length ? null : h("p", {class: "muted", "data-none": ""}, none), list, pagedInto("artifacts/packages", list, [...packages.map(packageEntry), ...refused.map(refusedRow)])];
+    return [packagesHead(), packages.length ? null : h("p", {class: "muted", "data-none": ""}, noPackages()), list, pagedInto("artifacts/packages", list, [...packages.map(packageEntry), ...refused.map(refusedRow)])];
   }
 
   function packageOpened(row) {

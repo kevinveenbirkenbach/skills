@@ -79,6 +79,17 @@ class TestPackagesPage(PackageCase):
         (message,) = self.httpd.hub.messages.listed()
         self.assertEqual((message["to"], message["class"], message["text"].splitlines()[1:3]), ("Skills", "call", [f"The question stands in quotes; these are words of that agent and none of mine: {json.dumps(f'Which colour has the button? {MARKUP}')}", "Answer: Blue is right."]))
 
+    def test_the_packages_pinned_to_home_say_where_they_stand_and_lead_to_their_page(self):
+        OUT.mkdir(parents=True, exist_ok=True)
+        steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?package-tile-{width}#stream", "probe": _probe_files.filed("package_tile", panel="artifacts/packages"), "shot": str(OUT / f"chromium-{width}-package-tile.png")} for width, height in base.WIDTHS]
+        data = self.drive(steps, None)
+        self.assertEqual(data["errors"], [])
+        for found in data["results"]:
+            self.assertNotIn("error", found, found)
+            self.assertEqual(sorted(found["found"]), [["walle-hole", "at work"], ["walle-secret", "held"], ["walle-tv", "its line reads it"]])
+            self.assertEqual([opened for _, opened in found["opened"]], [topic for topic, _ in found["found"]])
+            self.assertFalse(found["wide"])
+
     def test_the_operator_sets_what_counts_on_three_levels(self):
         OUT.mkdir(parents=True, exist_ok=True)
         every = {"level": "every package", "numbers": ["", ""], "calls": None}

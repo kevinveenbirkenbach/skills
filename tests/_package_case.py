@@ -22,6 +22,27 @@ def mark_of(topic: str, version: int) -> str:
     return f"{abs(hash((topic, version))):064x}"[-64:]
 
 
+def shelf_row(topic: str, **changes: object) -> dict:
+    """Returns:
+        The row of the shelf the host writes for a package.
+    """
+    version = {"version": 1, **changes}["version"]
+    return {
+        "fingerprint": mark_of(topic, version), "order": ORDER, "version": version, "state": "ready", "finished": True, "at": time.time() - 60, "file": f"/council/private/packages/{topic}-{version}.zip", "owner": OWNER,
+        "repository": "o/r", "branch": f"feature/{topic}", "tests": TESTS, "checks": {"static": "passed", "quality": "not run"}, "e2e": "line", "private": False, "held": [], "lifted": False, **changes,
+    }
+
+
+def lay_shelf(kept: Path, packages: dict[str, dict], refused: list[dict]) -> None:
+    """Args:
+        kept: the hub's kept directory.
+        packages: the rows of the shelf, by topic.
+        refused: the files the host did not take.
+    """
+    (kept / GITHUB).mkdir(parents=True, exist_ok=True)
+    (kept / GITHUB / SHELF_FILE).write_text(json.dumps({"v": 1, "at": time.time(), "error": "", "packages": packages, "refused": refused}), encoding="utf-8")
+
+
 class PackageCase(OrderCase):
     """A hub whose host laid packages on the shelf."""
 
@@ -35,11 +56,7 @@ class PackageCase(OrderCase):
         """Returns:
             The row of the shelf the host writes for a package with these texts.
         """
-        version = {"version": 1, **changes}["version"]
-        row = {
-            "fingerprint": mark_of(topic, version), "order": ORDER, "version": version, "state": "ready", "finished": True, "at": time.time() - 60, "file": f"/council/private/packages/{topic}-{version}.zip", "owner": OWNER,
-            "repository": "o/r", "branch": f"feature/{topic}", "tests": TESTS, "checks": {"static": "passed", "quality": "not run"}, "e2e": "line", "private": False, "held": [], "lifted": False, **changes,
-        }
+        row = shelf_row(topic, **changes)
         self.shelf[topic] = row
         folder = self.kept / GITHUB
         (folder / TEXT_FOLDER).mkdir(parents=True, exist_ok=True)
@@ -53,7 +70,7 @@ class PackageCase(OrderCase):
         self.httpd.hub.settings.put({**kept, "routing": {**kept["routing"], "cloud": {**kept["routing"]["cloud"], "packages": levels}}}, kept)
 
     def write_shelf(self) -> None:
-        (self.kept / GITHUB / SHELF_FILE).write_text(json.dumps({"v": 1, "at": time.time(), "error": "", "packages": self.shelf, "refused": self.refused}), encoding="utf-8")
+        lay_shelf(self.kept, self.shelf, self.refused)
 
     def host_says(self, answers: dict[str, dict], merged: dict[str, str]) -> None:
         for name, found in ((ANSWERS_FILE, {"answers": answers}), (MERGED_FILE, {"merged": merged})):

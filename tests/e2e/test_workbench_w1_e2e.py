@@ -116,13 +116,21 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
     return send(path, init);
   };
   navigator.credentials.get = @SIGNS@ ? navigator.credentials.get.bind(navigator.credentials) : () => Promise.reject(new DOMException("The operator canceled.", "NotAllowedError"));
-  const rows = all(".diff-file[data-path='src/app.py'] tr[data-line]", card);
-  const box = select(rows[1].querySelector("td.code"), rows[2].querySelector("td.code"));
+  const cells = () => all(".diff-file[data-path='src/app.py'] tr[data-line] td.code", mine("@TAG@ second"));
+  select(cells()[1], cells()[2]);
   const floating = await until(() => document.querySelector(".feedback-float:not([hidden])"), 4000);
   const nearby = Boolean(floating);
-  rows[1].querySelector("td.code").dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
-  await rest();
-  const context = document.querySelector(".ctx-menu:not([hidden])");
+  const opened = () => document.querySelector(".ctx-menu:not([hidden])");
+  let pressed = null;
+  const context = await until(() => {
+    if (pressed && pressed.isConnected) {
+      return opened();
+    }
+    const box = select(cells()[1], cells()[2]);
+    pressed = cells()[1];
+    pressed.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
+    return null;
+  }, 4000);
   const menu = context && context.getAttribute("role");
   const labels = {float: floating ? unlabelled(floating) : null, menu: context ? unlabelled(context) : null};
   const first = context && context.querySelector('[role="menuitem"]');
