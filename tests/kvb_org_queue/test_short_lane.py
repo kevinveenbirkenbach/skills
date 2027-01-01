@@ -223,7 +223,7 @@ class TestGrant(LanePolls, TestCase):
     def test_a_poll_starts_the_short_job_on_one_core_it_holds_for_nobody_and_leaves_the_stall_and_the_settle_window(self):
         before = {"grant": time.time() - 900, "since": time.time() - 900, "seen": time.time(), "fired": ["post"]}
         self.keep({"seq": 3, "granted_at": before["grant"], "stall": before, "entries": [self.long(1, "active", cores=[0]), self.long(2, "waiting"), self.short(3, "waiting")]})
-        code, concurrent, overridden, booked, cores = self.queue.wait(self.queue.config(), "deploy-3", [], -1)
+        code, concurrent, overridden, booked, cores = self.queue.wait(self.queue.config(), "deploy-3", self.queue.Listening([], -1))
         self.assertEqual((code, concurrent, overridden, booked, len(cores)), (None, 1, False, None, 1))
         data = self.store()
         found = {e["id"]: e for e in data["entries"]}["deploy-3"]

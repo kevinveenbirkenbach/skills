@@ -138,7 +138,7 @@
       main.replaceChildren(screenOf());
       PageBar.show();
       fitDock();
-      const fit = ["tasks", "inbox", "match", "resources"].includes(ui.screen) || (["agents", "artifacts"].includes(ui.screen) && !["tree", "hierarchy"].includes(ui.views[ui.screen]));
+      const fit = ["tasks", "inbox", "match", "resources"].includes(ui.screen) || (["agents", "artifacts"].includes(ui.screen) && !["tree", "hierarchy", "packages"].includes(ui.views[ui.screen]));
       document.body.classList.toggle("fit", fit);
       document.body.classList.toggle("pane", !fit);
       drawn.screen = ui.screen;

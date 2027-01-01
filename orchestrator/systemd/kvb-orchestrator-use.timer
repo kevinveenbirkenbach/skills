@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator account use: looks every minute whether 15 minutes passed or another account is signed in
+
+[Timer]
+OnBootSec=50s
+OnUnitInactiveSec=60s
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

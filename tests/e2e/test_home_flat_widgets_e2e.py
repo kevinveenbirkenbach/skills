@@ -21,7 +21,7 @@ from hub_case import HubCase
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-044-shots")))
 PANELS = [
     "stream", "radio-log", "radio", "radio-device", "radio-speak", "agents/orbit", "agents/chord", "agents/swimlane", "agents/3d", "agents/tree", "agents/hierarchy",
-    "artifacts/orbit", "artifacts/chord", "artifacts/swimlane", "artifacts/3d", "artifacts/tree", "tasks/list", "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn",
+    "artifacts/orbit", "artifacts/chord", "artifacts/swimlane", "artifacts/3d", "artifacts/tree", "artifacts/packages", "tasks/list", "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn",
     "tasks/3d", "tasks/operator", "tasks/match", "agents/order", "resources-accounts",
 ]
 NAMED = {"panel:radio-log": "radio-card", "panel:radio-device": "radio-card", "panel:radio-speak": "radio-card", "panel:tasks/gantt": "gantt-scroll"}

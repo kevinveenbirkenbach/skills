@@ -73,6 +73,14 @@ flowchart TD
       as such, in the order of the agent, with the numbers of the agent.
 - [x] No word of the question is lost.
 - [x] An indented line goes on with the point above it.
+- [x] A point that stands further in is drawn below the point above it, and an
+      empty line between two points does not end their list.
+      (`tests/test_hub_card_text.py`, `tests/e2e/test_card_text_e2e.py`)
+- [x] A heading takes one to six `#`, and the line ends of Windows are line ends.
+      (`tests/test_hub_card_text.py`)
+- [x] A named link opens also inside bold words, with bold words or a name as its
+      label and with brackets in its address.
+      (`tests/test_hub_card_text.py`)
 
 ### Files
 

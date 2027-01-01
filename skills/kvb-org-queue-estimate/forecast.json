@@ -1,0 +1,15 @@
+{
+  "seed": 494,
+  "draws": 2001,
+  "cases_needed": 5,
+  "outside": 0.05,
+  "horizon_hours": 24,
+  "errors_kept": 100,
+  "reading_rounding": 1.0,
+  "start_minutes": 25,
+  "start_errors": 2,
+  "late_share": 0.9,
+  "limits": {"minutes": 1000000, "tokens": 1000000000000, "period_hours": 8784, "refill_late": 1, "places": 1000, "planned": 500, "start_cases": 1000, "score": 1000000},
+  "sample_from": 19,
+  "student": {"3": 2.92, "4": 2.353, "5": 2.132, "6": 2.015, "7": 1.943, "8": 1.895, "9": 1.86, "10": 1.833, "11": 1.812, "12": 1.796, "13": 1.782, "14": 1.771, "15": 1.761, "16": 1.753, "17": 1.746, "18": 1.74}
+}

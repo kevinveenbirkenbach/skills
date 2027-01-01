@@ -21,6 +21,7 @@ const context = vm.createContext({
     return {ok: !refused, data: {}, text: ""};
   },
   toast: () => null, fail: (result) => [result.text],
+  taskBoardsCard: () => h("section", {"aria-label": "Tasks in OpenProject"}),
 });
 for (const file of ["page-reveal.js", "page-leafpager.js", "page-notes.js", "page-circles.js"]) {
   vm.runInContext(fs.readFileSync(`${dir}/${file}`, "utf8"), context);

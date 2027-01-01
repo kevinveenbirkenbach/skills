@@ -185,6 +185,14 @@ def reaches(stored: dict | None, required: dict | None, order: list[str]) -> boo
     return stored.get("model") in order and required["model"] in order and order.index(stored["model"]) >= order.index(required["model"])
 
 
+def kept(record: dict | None, required: dict | None, order: list[str]) -> bool:
+    """Returns:
+        Whether the memory holds a record whose level reaches() the required
+        one.
+    """
+    return record is not None and reaches(record["level"], required, order)
+
+
 def destination(words: list[str], default: str | None) -> str:
     """Args:
         words: the shell words of a push command after `push`.

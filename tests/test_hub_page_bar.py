@@ -12,6 +12,7 @@ TEMPLATES = HUB / "templates"
 PAGES = {
     "page-stream.js": {"stream"},
     "page-artifacts.js": {"artifacts"},
+    "page-packages.js": {"artifacts"},
     "page-graph-charts.js": {"agents"},
     "page-audit.js": {"audit"},
     "page-tasks.js": {"inbox", "tasks"},

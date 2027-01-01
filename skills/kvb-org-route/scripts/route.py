@@ -2,15 +2,18 @@
 """
 Args:
     resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files
-        PATH ...] [--busy PATH ...] [--red] [--planner] [--log DESCRIPTION]
-        [--round ROUND] [--branch BRANCH] [--ci-jobs N]:
+        PATH ...] [--busy PATH ...] [--needs NEED ...] [--red] [--planner]
+        [--log DESCRIPTION] [--round ROUND] [--branch BRANCH] [--ci-jobs N]:
         prints the spawn parameters of CLASS for HARNESS, one per line: the
         harness when a pin moves the spawn to another one, the model flag
         (none when the tier maps to inherit), the effort flag (none for
         inherit), the mode with its lanes, every effective setting with its
         level (package, agent, general) and one reason line. --files names
         the package's files, --busy those of the packages running beside
-        it; --planner resolves the deep planner of a planned class; --log
+        it; --needs names what its jobs need beyond the class's own needs,
+        such as privileged-docker, and the job: line the first of the
+        matrix's jobs that offers it all, none when no place does; --planner
+        resolves the deep planner of a planned class; --log
         appends the spawn to the spawn log under DESCRIPTION, or prints it
         as log.py's pending: line while that log is read-only, and leaves a
         local spawn on claude-code to log.py's Agent hook. A where: line
@@ -37,7 +40,7 @@ Args:
     --matrix FILE: the matrix, default matrix.json beside this folder.
 
 Exit codes:
-    2 unknown class, harness or pin harness, a planner for a class not
+    2 unknown class, harness, pin harness or need, a planner for a class not
         planned, a downgrade the evidence does not hold, a hub models.json
         without a tier table, a hub file that does not parse, an operator
         row that could not be raised, or a session URL its harness adapter
@@ -91,6 +94,7 @@ CLI = load(SCRIPTS, "cli")
 PLACE = load(SCRIPTS, "place")
 CLOUD_ROUND = load(SCRIPTS, "rounds")
 PARTS = load(SCRIPTS, "parts")
+JOBS = load(SCRIPTS, "jobplace")
 CLOUD, LOCAL, ROW_START, HUB_START, STARTS = PLACE.CLOUD, PLACE.LOCAL, PLACE.ROW_START, PLACE.HUB_START, PLACE.STARTS
 cloud_setting, place, placed_why, secret_rule, rule_pattern = PLACE.cloud_setting, PLACE.place, PLACE.placed_why, PLACE.secret_rule, PLACE.rule_pattern
 INHERIT = EFFECTIVE.INHERIT
@@ -112,6 +116,7 @@ class Ask:
             to, one per lane (348 decision 3).
         jobs: the CI jobs the lane starts, which the CI cap counts (348
             decision 4).
+        needs: what the package's jobs need beyond the class's own needs.
     """
 
     agent: str | None = None
@@ -123,6 +128,7 @@ class Ask:
     round: str | None = None
     branch: str | None = None
     jobs: int | None = None
+    needs: list[str] = field(default_factory=list)
 
 
 def load_matrix(path: Path) -> dict:
@@ -253,12 +259,12 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
 
     Returns:
         The lines resolve prints and the spawn {harness, tier, model, effort,
-        mode, place, cloud} they describe: place is place()'s, cloud the
-        effective cloud_setting().
+        mode, place, job, cloud} they describe: place is place()'s, job
+        where its jobs run, cloud the effective cloud_setting().
 
     Raises:
-        LookupError: unknown class, harness or pin harness, or a planner for
-            a class not planned.
+        LookupError: unknown class, harness, pin harness or need, or a
+            planner for a class not planned.
     """
     classes, adapters = matrix["classes"], matrix["adapters"]
     if name not in classes:
@@ -286,9 +292,10 @@ def resolve(matrix: dict, name: str, harness: str, ask: Ask) -> tuple[list[str],
     mode_line = f"mode: {mode}" + (f", lanes {found['lanes'][0]}" if mode == "parallel" else "")
     cloud = cloud_setting(matrix, routing)
     spot = place(matrix, (name, found["agent"][0]), harness, ask, {**cloud, "hub": hub_file(ROUTING).parent})
-    spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": spot, "cloud": cloud}
-    return [*lines, *flags(adapter, model, effort), mode_line, f"where: {spot['where']}", EFFECTIVE.described(found),
-            f"reason: {name} on {harness}: {why}; mode {mode_why}; where {spot['where']}: {placed_why(spot)}"], spawn
+    job, job_why = JOBS.job_place(matrix, found["job"][0], list(dict.fromkeys([*cell["needs"], *ask.needs])))
+    spawn = {"harness": harness, "tier": tier, "model": model, "effort": effort, "mode": mode, "place": spot, "job": job, "cloud": cloud}
+    return [*lines, *flags(adapter, model, effort), mode_line, f"where: {spot['where']}", f"job: {job}", EFFECTIVE.described(found),
+            f"reason: {name} on {harness}: {why}; mode {mode_why}; job {job}: {job_why}; where {spot['where']}: {placed_why(spot)}"], spawn
 
 
 def session_id() -> str:
@@ -468,7 +475,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "downgrades":
             print("\n".join(downgrades(matrix, args.dir if args.card else None)))
             return 0
-        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round, args.branch, args.ci_jobs)
+        ask = Ask(args.agent, args.package, args.files, args.busy, args.red, args.planner, args.round, args.branch, args.ci_jobs, args.needs)
         lines, spawn = resolve(matrix, args.task_class, args.harness, ask)
         task = args.package or args.log or args.task_class
         start_lines, start = started(matrix, spawn, task, ask) if spawn["place"]["where"] == CLOUD else ([], {})

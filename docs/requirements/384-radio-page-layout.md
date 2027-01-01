@@ -75,9 +75,10 @@ flowchart TD
       card heading (E2E computed style).
 - [ ] The bottom edge of the History card is within 2 px of the bottom of
       the page area at 1366x768 and 1920x1080 (E2E).
-- [ ] With more rows than fit, only the history list scrolls; the page
+- [x] With more rows than fit, only the history list scrolls; the page
       itself does not (E2E `scrollHeight` of the page equals its
-      `clientHeight`).
+      `clientHeight`) (`tests/e2e/test_radio_layout_e2e.py`
+      `test_chromium_lays_the_radio_out_without_overflow_one_line_rows_popup_and_four_home_pins_at_four_widths`).
 
 ### History bar
 

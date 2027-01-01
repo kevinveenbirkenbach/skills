@@ -17,7 +17,7 @@ from docker_support import docker_jobs
 from hub_case import HubCase
 from hub_support import runner
 from kvb_orchestrator import admitting
-from kvb_orchestrator.queue_order import queue_job
+from kvb_orchestrator.queuelist.rows import queue_job
 
 ARGV = ["make", "compose-up"]
 DOCKER = "kvb-docker-job --repo /r/.git --tree " + "a" * 40 + " --commit " + "b" * 40 + " -- make compose-up"

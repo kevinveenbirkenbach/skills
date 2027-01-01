@@ -19,7 +19,7 @@ import hub_e2e_kit as base
 import test_resources_view_e2e as res
 import test_workbench_w4_e2e as w4
 from hub_case import HubCase
-from kvb_orchestrator import accounts, calibration
+from kvb_orchestrator import accounts, accountuse, calibration
 from kvb_orchestrator.viewstore import VIEW
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-028-shots")))
@@ -67,7 +67,7 @@ ADD = """(async () => {@HELPERS@@READ@@KIT@
   const limitInput = await until(() => cellIn(row, "limit").querySelector("input"), 4000);
   const prefilled = [text(cellIn(row, "provider")), cellIn(row, "email").childNodes[0].textContent, limitInput.value, text(cellIn(row, "autorenew"))];
   await typeIn(row, "limit", [""]);
-  const edited = Boolean(await until(() => rows()[0] && rows()[0][1][10] === "0 %", 5000));
+  const edited = Boolean(await until(() => rows()[0] && rows()[0][1][10].startsWith("–"), 5000));
   const afterEdit = rows();
   await pickPanel("accounts", false);
   const off = {panels: panelsShown(), picks: picks()};
@@ -90,14 +90,23 @@ BAR = """
   const tenth = (value) => Math.round(value * 10) / 10;
   const settled = (value) => until(() => {
     const node = bar();
-    return node && !node.hasAttribute("data-pending") && valueOf(node) === value ? node : null;
+    return node && valueOf(node) === value ? node : null;
   }, 6000);
+  const useCell = () => cellIn('tr[data-account="@ONE@"]', "usage");
+  const byHand = async (value, answer) => {
+    useCell().dispatchEvent(new MouseEvent("dblclick", {bubbles: true, cancelable: true}));
+    const field = await until(() => useCell().querySelector("input"), 4000);
+    field.value = value;
+    enter(field);
+    const store = await until(() => (sheet().hidden ? null : sheet().querySelector("[data-use-store]")), 4000);
+    (answer ? store : button(sheet(), "Cancel")).click();
+    await until(() => sheet().hidden, 6000);
+  };
   const ratio = (node) => (100 * node.querySelector(".acc-fill").getBoundingClientRect().width) / node.getBoundingClientRect().width;
   const weekOf = (node) => parseFloat(node.style.getPropertyValue("--week"));
   const read = (node) => ({share: valueOf(node), ratio: ratio(node), fill: node.style.getPropertyValue("--fill"), expected: UsageBar.paceColor(UsageBar.pace(valueOf(node), weekOf(node))),
     pace: node.dataset.pace, paceExpected: UsageBar.paceName(UsageBar.pace(valueOf(node), weekOf(node))), title: node.title,
     tick: (100 * (node.querySelector(".acc-week").getBoundingClientRect().left + 1 - node.getBoundingClientRect().left)) / node.getBoundingClientRect().width, week: weekOf(node)});
-  const key = (name) => bar().dispatchEvent(new KeyboardEvent("keydown", {key: name, bubbles: true, cancelable: true}));
   const pointer = (node, type, x, y) => node.dispatchEvent(new PointerEvent(type, {bubbles: true, cancelable: true, pointerId: 1, button: 0, isPrimary: true, pointerType: "mouse", clientX: x, clientY: y}));
   const toggle = () => document.querySelector("#main .res-accounts [data-forecast-toggle]");
   const marks = () => all('#main .res-accounts [data-usage]:not([data-usage="@THREE@"])').map((node) => [node.dataset.usage, all("[data-forecast]", node).map((mark) => [mark.dataset.forecast, mark.title])]);
@@ -110,28 +119,26 @@ USAGE = """(async () => {@HELPERS@@KIT@@BAR@
   await rest();
   const first = bar();
   const shown = {...read(first), role: first.getAttribute("role"), range: [first.getAttribute("aria-valuemin"), first.getAttribute("aria-valuemax")], unlimited: unlimited()};
-  bar().focus();
-  key("ArrowRight");
-  const right = valueOf(bar());
-  key("PageUp");
-  const paged = valueOf(bar());
-  const keyed = await settled(tenth(Math.min(100, shown.share + 11)));
-  const kept = Boolean(keyed) && document.activeElement === keyed;
   const rect = bar().getBoundingClientRect();
   const y = rect.top + rect.height / 2;
   pointer(bar(), "pointerdown", rect.left + rect.width * 0.1, y);
-  pointer(document, "pointermove", rect.left + rect.width * 0.25, y);
   pointer(document, "pointermove", rect.left + rect.width * 0.4, y);
   pointer(document, "pointerup", rect.left + rect.width * 0.4, y);
+  await rest();
+  const dragged = valueOf(bar());
+  await byHand("40", false);
+  await rest();
+  const dropped = valueOf(bar());
+  await byHand("40", true);
   const landed = await settled(40);
-  const dragged = landed ? read(landed) : null;
+  const typed = landed ? read(landed) : null;
   const stored = (await (await fetch("/api/accounts", {cache: "no-store"})).json()).calibrations;
   const before = {pressed: toggle().getAttribute("aria-pressed"), marks: marks()};
   toggle().click();
   await until(() => toggle().getAttribute("aria-pressed") === "true" && marks().every(([, found]) => found.length === 1), 6000);
   const on = {pressed: toggle().getAttribute("aria-pressed"), marks: marks()};
   bar().scrollIntoView({block: "center", inline: "center"});
-  return {shown, right, paged, keyed: Boolean(keyed), kept, dragged, stored, before, on, page: wide(), violations: window.e2eViolations || null};
+  return {shown, dragged, dropped, typed, stored, before, on, page: wide(), violations: window.e2eViolations || null};
 })()"""
 RELOAD = """(async () => {@HELPERS@@KIT@@BAR@
   if (!(await until(() => bar() && toggle() && marks().every(([, found]) => found.length === 1), 15000))) {
@@ -158,11 +165,7 @@ PACE = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
   }
   await rest();
   const initial = {chip: chipRead(), head: usageHead(), value: usageValue(), blue: blue(), pressed: showButton("used").getAttribute("aria-pressed")};
-  const rect = bar().getBoundingClientRect();
-  const y = rect.top + rect.height / 2;
-  pointer(bar(), "pointerdown", rect.left + rect.width * 0.2, y);
-  pointer(document, "pointermove", rect.left + rect.width * 0.4, y);
-  pointer(document, "pointerup", rect.left + rect.width * 0.4, y);
+  await byHand("40", true);
   const landed = await settled(40);
   const calibrated = landed ? {...read(landed), value: usageValue(), valuetext: landed.getAttribute("aria-valuetext")} : null;
   const estimates = (await (await fetch("/api/accounts", {cache: "no-store"})).json()).estimates;
@@ -189,6 +192,20 @@ PACE_RELOAD = """(async () => {@HELPERS@@KIT@@BAR@@PACE_KIT@
   return {head: usageHead(), value: usageValue(), chip: chipRead(), share: valueOf(bar()), page: wide(), violations: window.e2eViolations || null};
 })()"""
 DAY_TIME = r"(Sun|Mon|Tue|Wed|Thu|Fri|Sat) [0-2][0-9]:[0-5][0-9]"
+
+
+def read_by_the_host(folder: Path, shares: dict[str, tuple[float, float]], reset: dict) -> None:
+    """Args:
+        folder: the resources folder of the kept root.
+        shares: per address its percent two hours ago and a minute ago.
+        reset: the weekly moment of each of them, in local time.
+    """
+    now = int(time.time())
+    end = calibration.last_reset(reset, now + accountuse.WEEK)
+    (folder / "account-use.json").write_text(json.dumps({
+        "version": 1, "checked": now, "account": accountuse.key_of(EMAIL), "error": "", "until": 0,
+        "accounts": {accountuse.key_of(email): {"readings": [[now - 7260, first, end], [now - 60, last, end]], "models": []} for email, (first, last) in shares.items()},
+    }), encoding="utf-8")
 
 
 def probe(template: str, ids: dict[str, str] | None = None) -> str:
@@ -247,12 +264,12 @@ class TestResourcesAccounts(HubCase):
                 self.assertEqual(add["renewalInputs"], 0)
                 self.assertEqual(add["heads"][:4], ["Active", "Provider", "Email", "Next reset"])
                 self.assertFalse([head for head in add["heads"] if "Renewal" in head], add["heads"])
-                self.assertEqual((cells[5], cells[6], cells[7], cells[8], cells[9], cells[10]), ("yes", "1000", "42", "42", "42", "4 % · 42"))
+                self.assertEqual((cells[5], cells[6], cells[7], cells[8], cells[9], cells[10]), ("yes", "1000", "42", "42", "42", "4 %estimated 1 minute agono forecast yet"))
                 self.assertEqual(add["heads"][10], "Used")
                 self.assertEqual(other[-4], "3")
                 self.assertEqual(add["prefilled"], ["Anthropic", EMAIL, "1000", "yes"])
                 self.assertTrue(add["edited"], add)
-                self.assertEqual(add["afterEdit"][0][1][10], "0 %")
+                self.assertEqual(add["afterEdit"][0][1][10], "–not read yetno forecast yet")
                 self.assertEqual(add["off"]["panels"], [*shown, ["resources-accounts", True], ["resources-usage", True], ["resources-github", True]])
                 self.assertEqual(add["off"]["picks"][-3:], [["accounts", False, False], ["usage", False, False], ["github", False, False]])
                 self.assertEqual(add["on"]["panels"], [*shown, ["resources-accounts", False], ["resources-usage", True], ["resources-github", True]])
@@ -306,6 +323,7 @@ class TestAccountUsageBar(HubCase):
             f"@{name}@": ledger.add(accounts.valid_account({**stored, "email": email, "limit": limit}))["id"]
             for name, email, limit in (("ONE", EMAIL, 1000), ("TWO", "two@example.org", 1000), ("THREE", "three@example.org", None))
         }
+        read_by_the_host(folder, {EMAIL: (4, 4.2), "two@example.org": (85, 95)}, reset)
         self.base = f"http://{self.host}/"
 
     def steps(self, browser: str) -> list[dict]:
@@ -327,15 +345,14 @@ class TestAccountUsageBar(HubCase):
             with self.subTest(browser=browser, width=width):
                 self.assertNotIn("error", usage, usage)
                 shown = usage["shown"]
-                self.assertEqual((shown["role"], shown["range"], shown["unlimited"]), ("slider", ["0", "100"], True))
+                self.assertEqual((shown["role"], shown["range"], shown["unlimited"]), ("meter", ["0", "100"], True))
                 self.assertEqual(shown["share"], 40 if index else 4.2)
                 self.assertLessEqual(abs(shown["ratio"] - shown["share"]), 1, shown)
                 self.assertEqual(shown["fill"], shown["expected"])
-                self.assertEqual((usage["right"], usage["paged"]), (round(shown["share"] + 1, 1), round(shown["share"] + 11, 1)))
-                self.assertTrue(usage["keyed"] and usage["kept"], usage)
-                self.assertEqual(usage["dragged"]["share"], 40, usage)
-                self.assertLessEqual(abs(usage["dragged"]["ratio"] - 40), 1, usage)
-                self.assertEqual(usage["dragged"]["fill"], usage["dragged"]["expected"])
+                self.assertEqual((usage["dragged"], usage["dropped"]), (shown["share"], shown["share"]), "a drag or a cancelled question changed the value")
+                self.assertEqual(usage["typed"]["share"], 40, usage)
+                self.assertLessEqual(abs(usage["typed"]["ratio"] - 40), 1, usage)
+                self.assertEqual(usage["typed"]["fill"], usage["typed"]["expected"])
                 self.assertEqual(usage["stored"][one]["share"], 40)
                 self.assertEqual(usage["before"], {"pressed": "false", "marks": [[one, []], [two, []]]})
                 self.assertEqual(usage["on"]["pressed"], "true")
@@ -359,13 +376,13 @@ class TestAccountUsageBar(HubCase):
         self.assertEqual(json.loads(file.read_text(encoding="utf-8"))[one]["share"], 40)
         self.assertIsNone(re.search(r"@[A-Z]+@", json.dumps(data["results"])))
 
-    def test_chromium_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths(self):
+    def test_chromium_sets_the_use_by_hand_never_by_a_drag_and_switches_the_forecast_at_three_widths(self):
         data = self.drive(self.steps("chromium"), None, init=w4.GUARD)
         (OUT / "chromium-account-usage.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    def test_firefox_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths(self):
+    def test_firefox_sets_the_use_by_hand_never_by_a_drag_and_switches_the_forecast_at_three_widths(self):
         data = self.drive(self.steps("firefox"), None, "bidi.mjs", os.environ.get("FIREFOX", "firefox"), init=w4.GUARD)
         (OUT / "firefox-account-usage.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -391,23 +408,23 @@ class TestAccountPace(TestAccountUsageBar):
         one, two = self.ids["@ONE@"], self.ids["@TWO@"]
         with self.subTest(browser=browser):
             self.assertNotIn("error", pace, pace)
-            self.assertEqual(pace["initial"], {"chip": {"hidden": True, "text": "", "pace": None}, "head": "Used", "value": "0 %", "blue": [one], "pressed": "true"})
+            self.assertEqual(pace["initial"], {"chip": {"hidden": True, "text": "", "pace": None}, "head": "Used", "value": "4 %", "blue": [one], "pressed": "true"})
             calibrated = pace["calibrated"]
-            self.assertEqual((calibrated["share"], calibrated["value"]), (40, "40 % · 42"), calibrated)
+            self.assertEqual((calibrated["share"], calibrated["value"]), (40, "40 %"), calibrated)
             self.assertEqual(pace["estimates"], {one: 105})
             self.assertIn("105 tokens estimated", calibrated["valuetext"])
             self.assertEqual(calibrated["fill"], calibrated["expected"])
             self.assertEqual(calibrated["pace"], calibrated["paceExpected"])
             self.assertLessEqual(abs(calibrated["tick"] - calibrated["week"]), 1, calibrated)
-            self.assertRegex(calibrated["title"], r"^used 40 %, week [0-9]+ %: [0-9]+ points (ahead|behind)$")
-            self.assertEqual(pace["remaining"], {"head": "Remaining", "value": "60 % · 63", "fill": calibrated["fill"], "pressed": "true"})
+            self.assertRegex(calibrated["title"], r"^used 40 %, week [0-9]+ %: [0-9]+ points (ahead|behind); 42 tokens used$")
+            self.assertEqual(pace["remaining"], {"head": "Remaining", "value": "60 %", "fill": calibrated["fill"], "pressed": "true"})
             self.assertEqual((pace["shown"]["hidden"], pace["shown"]["pace"], pace["shown"]["onResources"]), (False, calibrated["pace"], False))
             self.assertEqual(pace["shown"]["text"], "40 %", pace["shown"])
             self.assertTrue(pace["opened"].startswith("#resources"), pace["opened"])
             self.assertEqual(pace["page"], {"wide": False})
             self.assertEqual(w4.quiet(pace["violations"]), [])
             self.assertNotIn("error", reload, reload)
-            self.assertEqual((reload["head"], reload["value"], reload["chip"]["hidden"], reload["share"]), ("Remaining", "60 % · 63", False, 40))
+            self.assertEqual((reload["head"], reload["value"], reload["chip"]["hidden"], reload["share"]), ("Remaining", "60 %", False, 40))
             self.assertEqual(w4.quiet(reload["violations"]), [])
         self.assertEqual(self.httpd.hub.settings.get()["accounts"], {"show": "remaining", "chip": True, "view": "table", "span": "month"})
         self.assertNotIn(two, pace["estimates"])
@@ -418,8 +435,8 @@ class TestAccountPace(TestAccountUsageBar):
         self.assertEqual(data["errors"], [])
         self.check(data, "chromium")
 
-    test_chromium_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths = None
-    test_firefox_calibrates_the_usage_bar_by_keys_and_drag_and_switches_the_forecast_at_three_widths = None
+    test_chromium_sets_the_use_by_hand_never_by_a_drag_and_switches_the_forecast_at_three_widths = None
+    test_firefox_sets_the_use_by_hand_never_by_a_drag_and_switches_the_forecast_at_three_widths = None
 
 
 if __name__ == "__main__":

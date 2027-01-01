@@ -39,6 +39,8 @@ KINDS = (MERGE, TREE)
 FILES = "files"
 LISTED = ("task", "command", "directory", "files")
 SHELL = "Bash"
+FILES_ON_CARD = "Its command names files that only its Match card shows"
+MERGE_ON_CARD = "Only its Match card shows what this merge brings"
 merge_hash = shown_files.preview_hash
 
 
@@ -127,6 +129,20 @@ class Previewing:
             command nor previewed its merge, so no card shows it yet.
         """
         return self.preview_of(row) is None and self.files_of(row) is None and row["directory"].startswith("/")
+
+    def on_card(self, row: dict) -> str:
+        """Returns:
+            Why the row can only be approved on its Match card, as the runner
+            refuses it otherwise: MERGE_ON_CARD for a git merge or
+            commit-tree, FILES_ON_CARD once the runner said so of the files
+            it listed; "" for a row any place can approve, and while the
+            runner has not read its files.
+        """
+        words = segments.git_words(row["command"], row["directory"])
+        if words is not None and words[1][0] in KINDS:
+            return MERGE_ON_CARD
+        found = self.files_of(row)
+        return FILES_ON_CARD if found is not None and found.get("needs_card") else ""
 
     def signed_evidence(self, item: dict) -> dict | None:
         """Args:
@@ -220,8 +236,13 @@ class Previewing:
         return self.merge_previews.get(ask_card(ask_id))
 
     def row_to_preview(self, row: dict) -> dict:
+        """Returns:
+            The row for preview_rows(); a list whose needs_card nobody said,
+            as an older hub or runner left it, counts as none, so the runner
+            sends it again with it.
+        """
         preview, files = self.preview_of(row), self.files_of(row)
-        return {"task": row["task"], "command": row["command"], "directory": row["directory"], "head": None if preview is None else preview.get("head"), "files": None if files is None else files.get("hash")}
+        return {"task": row["task"], "command": row["command"], "directory": row["directory"], "head": None if preview is None else preview.get("head"), "files": files.get("hash") if files is not None and isinstance(files.get("needs_card"), bool) else None}
 
     def review_to_preview(self, review: dict) -> dict:
         seen = self.merge_previews.get(review_card(review["id"])) or {}
@@ -332,12 +353,19 @@ class Previewing:
         return row
 
     def record_files(self, payload: dict) -> dict:
+        """Args:
+            payload: LISTED, and needs_card, whether the runner refuses the
+                row without that list, None from an older runner.
+        """
+        needs_card = payload.pop("needs_card", None)
+        if needs_card is not None and not isinstance(needs_card, bool):
+            raise ToolError("needs_card must be true or false")
         expect(payload, LISTED)
         row = self.previewed_row(payload)
         files = valid_listing(payload["files"])
         key = card_id(row["task"])
         self.merge_previews.remove(key)
-        self.merge_previews.insert(key, {"command": row["command"], "directory": row["directory"], "kind": FILES, "files": files, "hash": listing_hash(row, files), "taken": time.time()})
+        self.merge_previews.insert(key, {"command": row["command"], "directory": row["directory"], "kind": FILES, "files": files, "needs_card": needs_card, "hash": listing_hash(row, files), "taken": time.time()})
         return {"id": key}
 
     def record_preview(self, body: bytes) -> dict:
@@ -349,9 +377,9 @@ class Previewing:
                 tree); {id, head, diff} or {id, head, error} for a review
                 that shipped no diff; {ask, head, base, target, diff} or
                 {ask, head, error} for the commit-tree of an ask
-                previewable() keeps; {task, command, directory, files} with
-                kind FILES for the files any other row names
-                (valid_listing()); head is empty when HEAD is unreadable.
+                previewable() keeps; {task, command, directory, files,
+                needs_card} with kind FILES for the files any other row names
+                (record_files()); head is empty when HEAD is unreadable.
         """
         payload = decode(body)
         if "id" in payload:

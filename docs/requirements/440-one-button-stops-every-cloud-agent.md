@@ -64,16 +64,22 @@ flowchart TD
 
 ### Stop
 
-- [ ] One signature switches the rule on in every repository of the list and
+- [x] One signature switches the rule on in every repository of the list and
       sends one stop order per open agent; a repository that does not answer
       is named and tried again.
+      Evidence: tests/test_cloud_orders.py,
+      test_a_stop_closes_the_branches_tells_every_agent_and_go_opens_them and
+      test_a_repository_that_does_not_answer_is_named_and_tried_again_and_keeps_no_message_back;
+      tests/test_cloud_rules.py, test_stop_and_go_switch_every_repository.
 - [ ] A push to a branch of an agent is refused by GitHub while the stop is on, and
       a push of the operator is not.
 - [x] `cloud-agent` ends the work of its agent at the next call and writes
       `stopped` into its status.
 - [x] `cloud_round.py` starts nothing while the stop is on.
-- [ ] The page names stopped agents, those that have not read the order yet,
+- [x] The page names stopped agents, those that have not read the order yet,
       and the link to pause a project.
+      Evidence: tests/test_cloud_orders_page.py; tests/e2e/test_cloud_orders_e2e.py,
+      test_chromium_the_box_of_a_stop_fits_at_each_width_light_and_dark.
 
 ### Go on
 
@@ -88,7 +94,11 @@ flowchart TD
   - [x] Switching over all repositories with one that does not answer, twice,
         and in both directions; the tool under a stop order.
 - Integration:
-  - [ ] Hub and host on a stand-in for GitHub: stop, state, go on.
+  - [x] Hub and host on a stand-in for GitHub: stop, state, go on.
+        Evidence: tests/test_cloud_whole_way.py,
+        test_a_stop_ends_the_work_shows_on_the_hub_and_go_on_lets_the_agent_work_again.
 - E2E:
-  - [ ] The button in Chromium at three widths with the keyboard alone, and
-        the test agent of 442 under a real stop.
+  - [x] The button in Chromium at three widths with the keyboard alone.
+        Evidence: tests/e2e/test_cloud_orders_e2e.py,
+        test_chromium_the_keyboard_alone_stops_every_agent_and_lets_them_go_on_at_each_width.
+  - [ ] The test agent of 442 under a real stop.

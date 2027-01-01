@@ -11,6 +11,7 @@ STATUS = re.compile(r"HTTP/\S+ (\d{3})")
 SAID = re.compile(r"HTTP (\d{3})")
 ETAG = re.compile(r"(?im)^etag: *(\S+)")
 REPOSITORY = re.compile(r"([^/:]+)/([^/]+?)(?:\.git)?/?$")
+ASKED = "cloud-agent.asked"
 SECONDS = 60
 UPLOAD_SECONDS = 600
 PAGE = 100
@@ -42,6 +43,14 @@ def git(*args: str) -> str:
     if done.returncode != 0:
         raise Refused(f"git {' '.join(args)}: {done.stderr.strip()[-500:]}")
     return done.stdout.strip()
+
+
+def push(branch: str) -> None:
+    """Args:
+        branch: takes HEAD. The caller has just read whose the draft is, so
+            the hook of holder.py is told not to ask once more.
+    """
+    git("-c", f"{ASKED}=true", "push", "origin", f"HEAD:refs/heads/{branch}")
 
 
 def known(ref: str) -> bool:

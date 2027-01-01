@@ -14,7 +14,7 @@ import zipfile
 from _cloud_waiting_case import number_of
 from hub_support import HUB
 from stubs import stub
-from test_cloud_calls import DAY, PATCH, TimerCase, sealed
+from test_cloud_calls import DAY, PATCH, TimerCase, listing, sealed
 from test_cloud_round import DOOR
 
 sys.path.insert(0, str(HUB / "client"))
@@ -99,7 +99,7 @@ class TestTimer(PostboxCase):
     def packed(self):
         self.said(TOPIC, "Do it.")
         self.joins()
-        profile = json.dumps({"topic": TOPIC, "version": 1, "state": "ready", "norm": 2, "questions": 0})
+        profile = json.dumps({"topic": TOPIC, "version": 1, "state": "ready", "norm": 2, "questions": 0, "files": listing({"commits.patch": PATCH})})
         path = self.post / "incoming" / f"{1:032x}.zip"
         with zipfile.ZipFile(path, "w") as package:
             for part, text in {"package.json": profile, "package.mac": sealed(profile, number_of(TOPIC)), "commits.patch": PATCH}.items():

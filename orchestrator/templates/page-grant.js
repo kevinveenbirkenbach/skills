@@ -98,7 +98,7 @@
 
   function pickedItem(item) {
     return h("li", {}, h("button", {type: "button", class: "menu-item", ...named(`Remove ${item.title}`, "Remove: take it out of the selection"), on: {click: () => collect(item)}},
-      icon("bi-x-lg"), h("span", {class: "grant-picked-title"}, titleOfItem(item))));
+      icon("bi-x-lg"), (strange(item.agent) ? asWritten : h)("span", {class: "grant-picked-title"}, titleOfItem(item))));
   }
 
   /**
@@ -141,6 +141,11 @@
     const skippedWords = blocking.skipped.map((item) => `${LineKinds.gated("Grant", lineMarksOf(keyOf(item)), lineSpanOf).label}: ${item.title}`);
     const usable = blocking.kept.filter((item) => (deny ? deniable(item) : batchable(item) || (Boolean(picked) && picked.has(keyOf(item)) && !item.held && !item.waiver)));
     const alone = deny ? [] : blocking.kept.filter(solo);
+    const carded = deny ? [] : blocking.kept.filter((item) => item.on_card);
+    if (!usable.length && !alone.length && carded.length) {
+      approveOne(carded[0]);
+      return;
+    }
     if (!usable.length && !alone.length) {
       toast(`${label}: nothing to ${deny ? "deny" : "grant"}`, skippedWords, false);
       return;
@@ -148,7 +153,7 @@
     const labels = new Map([...usable, ...alone].map((item) => [keyOf(item), deny ? "" : picked && picked.has(keyOf(item)) ? picked.get(keyOf(item)) : grantLabel(item)]));
     const rows = [...usable, ...alone].map((item) => h("li", {},
       h("div", {class: "row"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), labels.get(keyOf(item)) ? h("span", {class: "muted"}, "→ ", pickChips(labels.get(keyOf(item)))) : null),
-      h("strong", {}, titleOfItem(item)),
+      (strange(item.agent) ? asWritten : h)("strong", {}, titleOfItem(item)),
       item.kind === "review" ? reviewFacts(item) : null,
       SignItems.bindsDiff(item) && !deny ? diffBlocks(item) : null,
       item.kind === "operator" ? h("div", {class: "command"}, commandChip(item.command, "approve", SIGNED_FIELD)) : null,
@@ -179,8 +184,13 @@
       }
     });
     const skipped = skippedWords.length ? h("div", {class: "muted bulk-skipped", role: "note", "aria-label": `Skipped: ${skippedWords.length} with blockers`}, h("p", {}, `Skipped, a blocker holds their Grant: ${skippedWords.length}`), h("ul", {class: "mini"}, skippedWords.map((words) => h("li", {}, revealed(words))))) : null;
+    const onCards = carded.length ? h("div", {class: "muted bulk-carded", role: "note", "aria-label": `On their Match cards: ${carded.length}`}, h("p", {}, `Not in this signature, only their Match cards can approve them: ${carded.length}`), h("ul", {class: "mini"}, carded.map((item) => {
+      const open = bringButton(item, ON_CARD);
+      open.addEventListener("click", closeSheet);
+      return h("li", {}, (strange(item.agent) ? asWritten : h)("span", {}, titleOfItem(item)), open);
+    }))) : null;
     openSheet(label, [h("p", {class: "muted"}, deny ? denyNote() : grantNote(alone.length, usable.length)), list, ...(deny ? [reasonChips(reason), h("label", {class: "deny-reason"}, "Reason (optional, every requester reads it)", reason)] : []),
-      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), deny ? null : openGate(usable, confirm, openItem), confirm), skipped], false);
+      h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Cancel", "btn ghost", closeSheet), deny ? null : openGate(usable, confirm, openItem), confirm), skipped, onCards], false);
     (reason || confirm).focus();
   }
 
@@ -191,7 +201,7 @@
     const green = items.filter(isGreen);
     const chosen = items.filter((item) => ui.selected.has(keyOf(item)));
     const denials = chosen.filter(deniable);
-    const grantable = chosen.filter(collectable);
+    const grantable = chosen.filter((item) => collectable(item) || item.on_card);
     const first = grantable.length ? null : listedInbox().find((item) => pickable(item) && !ui.selected.has(keyOf(item)));
     const grant = grantable.length
       ? h("button", {type: "button", class: "btn small primary", ...named(`Grant selection (${grantable.length})`), disabled: ui.busy, on: {click: () => bulk(withReviews(chosen), "Grant selection", false)}}, icon("bi-check2-square"), `Grant ${grantable.length}`)

@@ -17,7 +17,7 @@ from hub_support import HUB, REPO_ROOT
 from kvb_orchestrator import bundles, harbour
 from test_hub_sso import SUBJECT, SsoCase
 
-SPEC = importlib.util.spec_from_file_location("harbour_models", REPO_ROOT / "scripts" / "harbour_models.py")
+SPEC = importlib.util.spec_from_file_location("harbour_models", REPO_ROOT / "scripts" / "harbour" / "models.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = TOOL
 SPEC.loader.exec_module(TOOL)

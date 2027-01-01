@@ -28,6 +28,22 @@ the work of another.
 5. **The package names its last commit.** A package without one, or with another
    than the draft shows, is not joined.
 
+## Decisions of the agent while building (not confirmed)
+
+1. **Every push asks**, also a plain `git push`: a hook of git that
+   `cloud-agent open` links into the repository. A hook the repository has
+   already stays, and the agent is told to ask by itself.
+2. **A silent GitHub keeps the push back.** Nobody knows then who holds the
+   draft, so the agent hears that its commits are safe and pushes later.
+3. **The command is the message `takeover`** of the hub's tool
+   `cloud_message`; its answer names each commit pushed after the taken one,
+   and `cloudstat.py` names a draft that moved on later.
+4. **The last commit of a package** stands in the status comment beside its
+   name and checksum. When the draft was taken over, a refused package is
+   unpacked all the same, for it holds what the agent never pushed.
+5. **A draft is never handed back** to a cloud agent: new work gets a new
+   branch.
+
 ## Approach
 
 ```mermaid
@@ -42,11 +58,14 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] After a take-over the next push of the cloud agent does not happen, and its
-      package names the last commit it made.
-- [ ] A comment by another account with the same words changes nothing.
-- [ ] A commit pushed after the one that was taken over is named to the line.
-- [ ] A package whose last commit differs from the draft is refused.
+- [x] After a take-over the next push of the cloud agent does not happen, and its
+      package names the last commit it made (`tests/test_cloud_takeover.py`).
+- [x] A comment by another account with the same words changes nothing
+      (`tests/test_cloud_takeover.py`, `tests/test_cloud_takeover_laptop.py`).
+- [x] A commit pushed after the one that was taken over is named to the line
+      (`tests/test_cloud_takeover_laptop.py`).
+- [x] A package whose last commit differs from the draft is refused
+      (`tests/test_cloud_takeover_laptop.py`).
 
 ### Tests
 

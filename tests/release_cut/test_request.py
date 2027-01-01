@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -12,6 +13,7 @@ from release_cut.fixture import (
     AUDIT,
     FOREIGN,
     PACKAGE,
+    PLUGIN_FILES,
     ROWS,
     SCOPE,
     TAG,
@@ -58,6 +60,19 @@ class TestRequest(Fixture):
     def test_first_is_refused_once_a_release_tag_lies_on_the_line(self):
         code, document = self.run_cut("request", "--first")
         self.assertEqual((code, document["state"]), (1, "refused"))
+
+    def test_a_plugin_manifest_that_names_another_release_than_the_next_one_is_refused(self):
+        for tag, state in ((TAG, "refused"), ("v0.4.0", "refused"), ("v1.0.2", "refused"), ("v1.0.1", "green"), ("v1.1.0", "green"), ("v2.0.0", "green")):
+            for name in PLUGIN_FILES:
+                with self.subTest(tag=tag, name=name):
+                    self.plugin({name: tag})
+                    code, document = self.run_cut("request")
+                    self.assertEqual((code, document["state"]), (0 if state == "green" else 1, state), document)
+                    self.assertEqual(state == "refused", f"{name} names {tag}" in document["reason"], document)
+
+    def test_a_plugin_that_links_no_release_is_released(self):
+        self.commit({".claude-plugin/plugin.json": json.dumps({"name": "app", "version": "7.1.0", "homepage": "https://app.example"})}, "plugin")
+        self.assertEqual(self.run_cut("request")[0], 0)
 
     def test_a_root_pkgmgr_resolves_to_no_repository_is_refused(self):
         self.pkgmgr_manages(self.tmp / "elsewhere", self.tmp / "rep")

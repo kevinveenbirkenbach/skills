@@ -13,7 +13,7 @@ Operator, 24 December 2026, message 538bb33fa417c9b1:
 3. **Skills and lenses.** Where it can, the agent takes the skills of this repository and runs the lenses: architecture, design, security and the others, MEDUSA, and everything the `quality` program checks.
 4. **End to end tests under one hour** are run by the agent as well. Longer ones are run by the line.
 5. **The line still reviews.** Its own readers go over every package.
-6. **15 places, and more while agents only test.** The start is with 15 agents. Each agent that has reached its end to end tests opens one more place, because it hardly uses the model then. There are never fewer than 15 places.
+6. ~~**15 places, and more while agents only test.** The start is with 15 agents. Each agent that has reached its end to end tests opens one more place, because it hardly uses the model then. There are never fewer than 15 places.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
 7. **The one who orders the work writes the test requirements:** the line manager, or whoever starts the agent.
 8. **It holds from the sign-in to the new account on.** EOC coordinates.
 9. **A skill keeps the procedure,** so that it is followed every time.
@@ -47,7 +47,7 @@ flowchart TD
 ## Known Limits
 
 - `checks` and `e2e` are the word of the agent. They sort packages and open places, they prove nothing. The proof is the review of the line and the run on GitHub.
-- The security check for cloud sessions takes its range from an open pull request, so that no agent picks a smaller one. An agent that hands in a package has none. Its range is therefore the `base` of the order, which the line has written, never one the agent names.
+- The security check for cloud sessions takes its range from an open pull request, so that no agent picks a smaller one. An agent that hands in a package has none. Its range is therefore the `base` of the order, which the line has written, never one the agent names, and with it everything since the work left the default branch: an order can widen the range, never narrow it.
 - An agent without Docker cannot run every end to end test. It says so, and the line runs them.
 - The place of a finding is known by the name of the file and the line, `door.py:41`. One that is told in other words is not seen. Without `PRIVATE.md` in the folder nothing can be compared, and the check says so.
 
@@ -71,18 +71,27 @@ flowchart TD
 - [x] `e2e` is `line` or `none` only with a reason in `EVIDENCE.md`, and `tests` counts the skipped ones.
 - [x] A `ready` package with more failed tests than before the change, or with nothing but skipped ones, is broken.
 - [x] The base and the commit of the skills in the package are those of the order.
-- [ ] The security check takes the `base` of the order when the order asks for a package, says so in its output, and takes no base from the agent. Without an order it asks for the pull request as today.
+- [x] The security check takes the `base` of the order when the order asks for a package, says so in its output, and takes no base from the agent. Without an order it asks for the pull request as today.
+      Evidence: tests/test_security_cloud_range.py,
+      test_the_base_of_an_order_bounds_the_range_without_a_pull_request,
+      test_a_base_of_an_order_only_widens_the_range_so_one_after_the_work_hides_nothing,
+      test_no_words_of_the_agent_name_a_base and
+      test_a_base_of_an_order_nobody_can_fetch_leaves_the_result_open.
 - [x] Findings of MEDUSA and of the security lens stand in `PRIVATE.md` only; a place of one in another file makes the package broken.
 
 ### Places
 
-- [ ] The number of places is 15 plus the agents whose newest package says `e2e` is `running`, and never below 15.
-- [ ] An agent counts as testing for at most 60 minutes per version. After that its extra place is closed again.
-- [ ] The operator's stop closes all places at once.
+- ~~The number of places is 15 plus the agents whose newest package says `e2e` is `running`, and never below 15.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
+- ~~An agent counts as testing for at most 60 minutes per version. After that its extra place is closed again.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
+- [x] The operator's stop closes all places at once.
+      Evidence: tests/test_cloud_waiting.py,
+      test_the_emergency_stop_and_a_missing_or_broken_source_start_nothing;
+      tests/test_cloud_round.py,
+      test_nothing_starts_while_the_stop_is_on_or_cannot_be_read.
 
 ### Tests
 
 - [x] Unit: one broken order and one broken package per rule above, each with a counter-check.
-- [ ] Unit: the places with none, one and many testing agents, with one past its hour, and with the stop.
+- ~~Unit: the places with none, one and many testing agents, with one past its hour, and with the stop.~~ Superseded by [480](480-the-board-steers-all-work.md), which allows 25 remote agents at once.
 - [x] Integration: an order built by `package_norm.py order` leads to a start text that names the page, the commit and the four lines.
 - [ ] E2E: one real cloud agent goes through all five steps on a small task, and its package passes the check.

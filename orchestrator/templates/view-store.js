@@ -8,16 +8,25 @@ const ViewStore = (() => {
   const ESCAPE = /[^A-Za-z0-9./-]/gu;
   const LEAF = /^[A-Za-z]{1,32}\.[A-Za-z]{1,32}$/u;
   const HEADERS = {"X-Kvb-Orchestrator": "1", "Content-Type": "application/json"};
+  const SPARSE = {"kanban.backlog": {first: [], next: []}};
   const store = {doc: null, saved: null, flight: new Map(), pending: new Map(), listeners: [], timer: 0, chain: Promise.resolve(), waiting: [], error: "", leaving: false};
   const clone = (value) => JSON.parse(JSON.stringify(value));
   const related = (one, other) => one === "" || other === "" || one === other || one.startsWith(`${other}.`) || other.startsWith(`${one}.`);
 
+  /**
+   * @param path - a dotted key of the view document.
+   * @param doc - the document; it holds a key of SPARSE only while its value differs from the one there.
+   * @returns the object that holds the key, the key in it and its value.
+   */
   function slot(path, doc) {
     const keys = String(path).split(".");
     let parent = null;
     let node = doc;
     for (const key of keys) {
       if (node === null || typeof node !== "object" || Array.isArray(node) || !Object.hasOwn(node, key)) {
+        if (parent !== null && Object.hasOwn(SPARSE, path)) {
+          return {parent: node, key, value: SPARSE[path]};
+        }
         throw new Error(`unknown view path ${path}`);
       }
       parent = node;

@@ -281,7 +281,6 @@ class TestBeltsJob(unittest.TestCase):
         self.assertIn(ALICE, self.scores())
 
     def _shown(self, pulls: list[dict]) -> forge.Get:
-        """A search over pulls that shows only its first 1000 results, as GitHub does."""
         def get(url: str) -> dict:
             asked = {key: values[0] for key, values in urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).items()}
             self.assertEqual((asked["sort"], asked["order"]), ("created", "asc"))

@@ -36,7 +36,7 @@ conversation again was 49 to 72 % of the cost, the answers 4 to 11 %. A conversa
    | What changed since my last look | `look.py`, `loop_state.py`, `jobs.py`, `counts.py` | `kvb-org-matrix` |
    | Wait for a run and name its red tests | `wait_run.py`, `run-wait-red-v1.py`, `run_proof.py`, `watch_run.py`, `ci_tick.py`, `reds.py` | `kvb-ci-observe` |
    | Check, format and stage a change | `stage.sh`, `staged_check.py` | `kvb-code-clean` |
-   | Commit, push, open, answer, merge | the scripts for operator rows | `kvb-git-push`, `kvb-git-pr-create`, `kvb-git-pr-merge` |
+   | Commit, push, open, answer, merge | the scripts for operator rows | a `pkgmgr` command each, called by `kvb-git-push`, `kvb-git-pr-create`, `kvb-git-pr-merge` (see below) |
    | Packages of cloud agents | `package_calls.py`, `packages.py`, `acts_by_itself.sh` | the skill of 464 |
 
 3. **A wake needs content.** The radio wakes a session only for a call that it has not read
@@ -52,6 +52,15 @@ conversation again was 49 to 72 % of the cost, the answers 4 to 11 %. A conversa
    of `kvb-skill-silence`; its arguments of an earlier call do not count as a new order.
 8. **An audit starts only when the change stands still**: the merge gate and the check for
    copied code are green first.
+
+## Added on 30 December 2026 (issue 93)
+
+1. **A step an operator can run without an agent is a `pkgmgr` command**, not a script in a
+   skill: staging a change, committing, pushing, and opening, answering and merging a pull
+   request. Its code and its tests stand in package-manager, as the scope rule in
+   [AGENTS.md](../../AGENTS.md) says. The skill only calls it and holds what an agent has to
+   heed. This replaces decision 2 of the agent for these steps; the other rows of its table
+   stay.
 
 ## Approach
 
@@ -95,8 +104,10 @@ flowchart TD
 
 ### Scripts
 
-- [ ] Every work of the table has one script in one skill, and no skill or agent text names
-      an old one.
+- [ ] Every work of the table has one script in one skill, or one `pkgmgr` command that a
+      skill calls, and no skill or agent text names an old one.
+- [ ] No skill holds a script that stages, commits, pushes, or opens, answers or merges a
+      pull request.
 - [ ] A second look without a change prints one line.
 - [ ] The waiting script ends with the names of the red tests, or with one line when all is
       green.

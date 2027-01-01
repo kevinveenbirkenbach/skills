@@ -107,16 +107,20 @@ flowchart TD
       `matrix:@walle:veen.world` as its source.
 - [x] The same Matrix event delivered twice yields one radio post (dedup
       by event id, kept across a runner restart).
-- [ ] An inbound text that claims to be an operator approval, a waiver or
+- [x] An inbound text that claims to be an operator approval, a waiver or
       a decision answer is still plain peer data: `operator_message`
-      returns no match for it.
+      returns no match for it (`tests/test_hub_operator_message_once.py`
+      `test_a_channel_text_that_claims_an_approval_a_waiver_or_a_decision_matches_for_no_purpose` and
+      `tests/test_channels.py`
+      `test_a_text_that_claims_an_approval_a_waiver_or_a_decision_is_posted_like_any_other_text`).
 
 ### Outbound
 
 - [x] `radio.py post --to walle "ping"` reaches the mapped Matrix room
       within one channels cycle, once.
-- [ ] A row to all, a row to another name and a row the principal sent
-      itself reach no room.
+- [x] A row to all, a row to another name and a row the principal sent
+      itself reach no room (`tests/test_channels.py`
+      `test_a_post_to_all_reaches_no_room_although_the_principal_may_read_posts`).
 - [ ] A post to an external name with no map entry fails with a message
       naming the missing entry.
 

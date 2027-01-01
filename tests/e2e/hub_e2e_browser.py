@@ -11,6 +11,13 @@ CHROMIUM = os.environ.get("CHROMIUM", "chromium")  # nocheck: clean.default-valu
 needs_chromium = unittest.skipUnless(shutil.which(CHROMIUM), "no Chromium")
 
 
+def firefox() -> str:
+    """Returns the Firefox a test drives: FIREFOX, or the name it has on PATH."""
+    if "FIREFOX" in os.environ:
+        return os.environ["FIREFOX"]
+    return "firefox"
+
+
 def shots(name: str) -> Path:
     """Returns the folder for pictures: E2E_OUT, or one of that name in the temporary folder."""
     if "E2E_OUT" in os.environ:

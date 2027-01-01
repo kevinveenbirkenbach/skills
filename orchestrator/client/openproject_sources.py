@@ -31,6 +31,8 @@ HOST_KEYS = ("url", "projects", "boards")
 HOST_DEFAULTS = {"url": "", "projects": [], "boards": []}
 KEYRING_SERVICE = "kvb-orchestrator-openproject"
 KEYRING_LABEL = "OpenProject API token for the Orchestrator"
+AGENTS_SERVICE = "kvb-orchestrator-openproject-agents"
+AGENTS_LABEL = "OpenProject API token of the agents' own user"
 OAUTH_SERVICE = "kvb-orchestrator-openproject-oauth"
 OAUTH_LABEL = "OpenProject OAuth tokens for the Orchestrator"
 URL = re.compile(r"https://[a-z0-9](?:[a-z0-9.-]{0,251}[a-z0-9])?(?::[1-9][0-9]{0,4})?(?:/[A-Za-z0-9._~-]{1,100}){0,8}")
@@ -98,3 +100,15 @@ def store_command(url: str) -> str:
         secret-tool asks for it, so it never lands in a shell history.
     """
     return shlex.join(["secret-tool", "store", f"--label={KEYRING_LABEL}", "service", KEYRING_SERVICE, "url", url or "https://openproject.example"])
+
+
+def agents_lookup_argv(url: str) -> list[str]:
+    return ["secret-tool", "lookup", "service", AGENTS_SERVICE, "url", url]
+
+
+def agents_store_command(url: str) -> str:
+    """Returns:
+        The operator row that stores the token of the user OpenProject knows
+        the agents by (requirement 453), never the operator's own.
+    """
+    return shlex.join(["secret-tool", "store", f"--label={AGENTS_LABEL}", "service", AGENTS_SERVICE, "url", url])

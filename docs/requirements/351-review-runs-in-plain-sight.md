@@ -39,6 +39,17 @@ which review runs, which waits and why without reading the radio.
    art follows style C of `.state/harbour-art/STYLE.md`.
 7. **Scope**: admission, slots and RAM booking of the review kind belong to
    requirement 337; this requirement only shows them.
+8. **As built**: a run keeps its lenses in `review.sqlite3` and its queue
+   entry names it (`held-<mode> --run <id>`), so the hub reads both without a
+   call per poll. The queue books one hold per run, so booked and peak RAM
+   stand on the run and not on each lens; the peak is empty until the queue
+   measured it. The FIFO place counts every waiting job of the queue, as the
+   Queue tab does. The lenses are the script lenses `review.py run` starts;
+   a judging lens is an agent's own work and holds no queue job.
+   No new picture was drawn: the Harbour composes these crates from the
+   crate of the crane queue and signs it paints, each with a glyph beside
+   its colour. A pier keeps the four newest sealed crates; an ended run
+   without a stamp stays in the shed while there is room.
 
 ## Approach
 
@@ -76,24 +87,24 @@ flowchart TD
 
 ### One source
 
-- [ ] With a fake queue holding one running and one waiting `review` job, the hub state's `review_runs` lists both with every field of decision 3 (unit).
-- [ ] A lens hold started inside a running review run changes that lens to `running` within one poll and to `clean` or `findings` when it ends (unit).
-- [ ] A run whose stamp lands in `review.sqlite3` shows its verdict and stamp time (unit).
-- [ ] `/api/harbour` returns the same `review_runs` entries as the hub state (unit comparing both).
+- [x] With a fake queue holding one running and one waiting `review` job, the hub state's `review_runs` lists both with every field of decision 3 (unit) (`tests/test_hub_review_runs.py`).
+- [x] A lens hold started inside a running review run changes that lens to `running` within one poll and to `clean` or `findings` when it ends (unit) (`tests/test_code_review_progress.py`).
+- [x] A run whose stamp lands in `review.sqlite3` shows its verdict and stamp time (unit) (`tests/test_hub_review_runs.py`).
+- [x] `/api/harbour` returns the same `review_runs` entries as the hub state (unit comparing both) (`tests/test_hub_review_runs.py`).
 
 ### Card strip and Reviews group
 
-- [ ] A push card whose head equals a running run's head renders one row per lens with state and minutes (JS unit with a fixture).
-- [ ] A waiting run renders the wait chip with its reason and FIFO place (JS unit).
-- [ ] A card without a matching run renders no strip (JS unit; negative control for the matcher).
-- [ ] The Queue tab renders a Reviews group above the other jobs, sorted by FIFO place, with the columns of decision 5 (JS unit).
+- [x] A push card whose head equals a running run's head renders one row per lens with state and minutes (JS unit with a fixture) (`tests/test_hub_review_runs_page.py`).
+- [x] A waiting run renders the wait chip with its reason and FIFO place (JS unit) (`tests/test_hub_review_runs_page.py`).
+- [x] A card without a matching run renders no strip (JS unit; negative control for the matcher) (`tests/test_hub_review_runs_page.py`).
+- [x] The Queue tab renders a Reviews group above the other jobs, sorted by FIFO place, with the columns of decision 5 (JS unit) (`tests/test_hub_review_runs_page.py`).
 
 ### Harbour
 
-- [ ] The harbour model places each waiting run as a crate with its FIFO number at the `inspection-shed` station (JS unit).
-- [ ] A running run gets one lamp per lens in the colour of its state (JS unit).
-- [ ] A stamped run's crate carries the seal and moves to its repository's gangway (JS unit).
-- [ ] The figure of an agent with a waiting run shows "waits on review #N" (JS unit).
+- [x] The harbour model places each waiting run as a crate with its FIFO number at the `inspection-shed` station (JS unit) (`tests/test_hub_harbour_review.py`).
+- [x] A running run gets one lamp per lens in the colour of its state (JS unit) (`tests/test_hub_harbour_review.py`).
+- [x] A stamped run's crate carries the seal and moves to its repository's gangway (JS unit) (`tests/test_hub_harbour_review.py`).
+- [x] The figure of an agent with a waiting run shows "waits on review #N" (JS unit) (`tests/test_hub_harbour_review.py`).
 
 ### Tests
 

@@ -33,6 +33,23 @@ does something.
 7. The duty of the agent after a failure stays as in
    [183](183-failed-rows-drop-filter-and-agent-duty.md).
 
+## As built
+
+- What `add` cannot try, such as a server it does not reach, is no refusal:
+  the row's reason says `[not tried: ...]`.
+- Decision 5, the second try after the click, is not built here: it adds a check
+  to the ones that run before a row, whose order only the operator changes.
+- `--check` runs in a sandbox of its own, `readonly.py`: Landlock of the Linux
+  kernel without any write or TCP connection. The sandbox of the agent lets
+  the agent write in its own folders.
+- A row the hub adds itself is not tried, since the container of the hub holds
+  no program or file of the host.
+- A `gh pr merge` is compared by its `--match-head-commit` with the head the
+  pull request has on GitHub.
+- `operator.py failures` counts the failed rows per week and agent by word.
+  Waits on Operator shows the same count of the newest four weeks in a fold
+  below its rows.
+
 ## Approach
 
 ```mermaid
@@ -50,14 +67,19 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] A row with a syntax error, a missing program, a missing file or a wrong
-      checksum is refused with that reason and never shows as a card.
-- [ ] A push row whose remote branch moved is refused although the local copy
-      still fits.
-- [ ] A script with `--check` runs it once at `add`; its failure refuses the row.
-- [ ] A check that writes a file is refused by the sandbox and the row with it.
+- [x] A row with a syntax error, a missing program, a missing file or a wrong
+      checksum is refused with that reason and never shows as a card
+      (`tests/test_operator_trial.py`).
+- [x] A push row whose remote branch moved is refused although the local copy
+      still fits (`tests/test_operator_trial_server.py`).
+- [x] A script with `--check` runs it once at `add`; its failure refuses the row
+      (`tests/test_operator_trial_check.py`).
+- [x] A check that writes a file is refused by the sandbox and the row with it
+      (`tests/test_operator_trial_check.py`).
 - [ ] A row that no longer fits after the click runs nothing.
-- [ ] The hub shows failed rows per week with their reasons.
+- [x] The hub shows failed rows per week with their reasons
+      (`tests/test_operator_failures.py`,
+      `tests/e2e/test_row_failures_e2e.py`).
 
 ### Tests
 

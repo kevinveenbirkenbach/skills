@@ -4,14 +4,15 @@ const BoardRules = (() => {
   const Cloud = typeof CloudBoard === "object" ? CloudBoard : require("./cloudboard.js");
   const WORKERS = [["operator", "Operator", "bi-person-fill"], ["internal", "Internal", "bi-laptop"], ["remote", "Remote", "bi-cloud"], ["subagent", "Subagent", "bi-cpu"], ["external", "External", "bi-globe2"]];
   const ALWAYS = ["waits", "laptop", "remote", "done"];
-  const NAMES = {...Object.fromEntries(FLOW), waits: "Waits on you", laptop: "Laptop", remote: "Remote", running: "In progress"};
-  const BEFORE = ["waits", "open"];
+  const NAMES = {...Object.fromEntries(FLOW), backlog: "Backlog", waits: "Waits on you", laptop: "Laptop", remote: "Remote", running: "In progress"};
+  const BACKLOG = "backlog";
+  const BEFORE = [BACKLOG, "waits", "open"];
   const AFTER = ["queued", "laptop", "remote", "running", "draft", "review", "changes", "ready", "done"];
   const SESSION = "session";
   const HERE = ["agent", "artifact", SESSION];
   const LANES = [["priority", "Priority"], ["regular", "Regular"]];
   const FIRST_PINS = ["p1", "p2", "p3"];
-  const TYPES = [["agents", "Agent tasks"], ["remote", "Remote agents"], ["pr", "Pull requests"], ["issue", "Issues"], ["openproject", "Work packages"], ["gantt", "Gantt plan"], ["artifact", "Artifacts"]];
+  const TYPES = [["agents", "Agent tasks"], ["remote", "Remote agents"], ["pr", "Pull requests"], ["issue", "Issues"], ["openproject", "Work packages"], ["gantt", "Gantt plan"], ["artifact", "Artifacts"], [BACKLOG, "Backlog"]];
   const NO_NAME = {repo: "No repository", account: "No account"};
   const HELPER = "helper";
   const REMOTE = "remote";
@@ -30,7 +31,7 @@ const BoardRules = (() => {
   /**
    * @param {Object} row a card of any source.
    * @returns {string} the column it stands in: waits while something of it waits for the operator, the column a remote
-   * agent or a helper names, the own name of an OpenProject status no column stands for, laptop for work that runs on
+   * agent, a helper or a point of the backlog names, the own name of an OpenProject status no column stands for, laptop for work that runs on
    * this machine, else its state.
    */
   function columnOf(row) {
@@ -38,7 +39,7 @@ const BoardRules = (() => {
     if (state === "waits") {
       return state;
     }
-    if (sourceOf(row) === REMOTE || isHelper(row)) {
+    if ([REMOTE, BACKLOG].includes(sourceOf(row)) || isHelper(row)) {
       return row.column;
     }
     if (row.own_status) {
@@ -128,7 +129,8 @@ const BoardRules = (() => {
    * @param {Object[]} tasks the agent task rows, staged changes applied.
    * @param {Object[]} others the cards of every other source.
    * @param {Object} options {now, old: true shows the Done cards older than a day, lanes: a Kanban.LANE_MODES id, statuses:
-   * the names of the OpenProject statuses in order}.
+   * the names of the OpenProject statuses in order, backlog: true while a list of the backlog is known, whose column then
+   * stands also without a point}.
    * @returns {Object} {columns, lanes, hidden}: columns {id, label, count, cards}, count without the helpers, whose work
    * their session counts already, cards with them; lanes {id, label, count, cells}, a cell of rows per column, tasks
    * first by pin and WSJF, the others by age; hidden the old Done cards left out.
@@ -137,7 +139,7 @@ const BoardRules = (() => {
     const ranked = board(tasks, {now: options.now, old: options.old});
     const rows = besideParent([...ranked.rows, ...[...others].sort(opened)]);
     const at = new Map(rows.map((row) => [row, columnOf(row)]));
-    const ids = columnsOf([...new Set(at.values())], options.statuses);
+    const ids = columnsOf([...(options.backlog ? [BACKLOG] : []), ...new Set(at.values())], options.statuses);
     const columns = ids.map((id) => {
       const own = rows.filter((row) => at.get(row) === id);
       return {id, label: nameOf(id), count: counted(own), cards: own.length};
@@ -304,7 +306,8 @@ const BoardRules = (() => {
    * column was empty then, and the one open column of a narrow window.
    * @param {boolean} narrow whether the window has room for one column only.
    * @returns {Set<string>} the folded columns: the choice of the operator while the column is as empty or as filled as it
-   * was then, else the empty ones; in a narrow window all but the picked one, else but the first that holds a card.
+   * was then, else the empty ones; in a narrow window all but the picked one, else but the first that holds a card, the
+   * backlog last.
    */
   function foldedColumns(columns, kept, narrow) {
     const folded = ({id, cards}) => {
@@ -315,7 +318,8 @@ const BoardRules = (() => {
     if (!narrow) {
       return new Set(shut);
     }
-    const first = columns.find(({id}) => !shut.includes(id));
+    const open = columns.filter(({id}) => !shut.includes(id));
+    const first = open.find(({id}) => id !== BACKLOG) || open[0];
     const front = kept.front === "" || columns.some(({id}) => id === kept.front) ? kept.front : first ? first.id : "";
     return new Set(columns.map(({id}) => id).filter((id) => id !== front));
   }
@@ -446,8 +450,8 @@ const BoardRules = (() => {
     return /^[0-9]+$/.test(typed) && Number(typed) <= LIMIT_MOST ? {limit: Number(typed)} : {problem: `A limit is a whole number from 0 to ${LIMIT_MOST}, or empty for none.`};
   }
 
-  return {CARD, HELPER, LANE, OPERATOR, REMOTE, WORKERS, columnOf, foldedColumns, heightFor, helperCards, idOf, kept, laneName, lanesIn, layout, limitFrom, limitOf, nameOf, pageOf, pinFor,
-    plan, remoteCard, remoteCards, seated, shares, startNotes, steering, wordOf, workerOf};
+  return {BACKLOG, CARD, HELPER, LANE, OPERATOR, REMOTE, WORKERS, columnOf, foldedColumns, heightFor, helperCards, idOf, kept, laneName, lanesIn, layout, limitFrom, limitOf, nameOf, pageOf, pinFor,
+    plan, remoteCard, remoteCards, seated, shares, startNotes, steering, unregistered, wordOf, workerOf};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = BoardRules;

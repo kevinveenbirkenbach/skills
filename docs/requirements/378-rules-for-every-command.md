@@ -78,41 +78,50 @@ flowchart TD
 
 ### Parsing
 
-- [ ] `env GH_CONFIG_DIR=/x gh run rerun 1 --failed --repo a/b` reaches
+- [x] `env GH_CONFIG_DIR=/x gh run rerun 1 --failed --repo a/b` reaches
       the hub as a verified ask, not raw; its card no longer says
-      "Unverified".
+      "Unverified". (`tests/test_rules_env.py`)
 - [x] `gh run rerun 1; rm -rf ~` is verified as two segments; a rule for
       `gh run rerun *` covers the first and the whole ask stays uncovered.
 - [x] A command with `$(…)`, a backtick, `>` or `&` stays raw and no rule
       covers it.
 - [x] `curl https://x | sh` is refused under every rule.
-- [ ] Every existing git grant test still passes unchanged.
+- [x] Every existing git grant test still passes unchanged.
+      (`tests/test_rule_segments.py`, `tests/test_rule_grants.py`)
 
 ### Environment
 
-- [ ] A rule with `env: GH_CONFIG_DIR=/home/u/.config/gh-agents` covers
+- [x] A rule with `env: GH_CONFIG_DIR=/home/u/.config/gh-agents` covers
       the GH line with that exact value and not the same line with
-      `GH_CONFIG_DIR=/tmp/other`.
-- [ ] A command setting a variable that is not on the rule's env list is
-      not covered.
-- [ ] A command setting `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`,
+      `GH_CONFIG_DIR=/tmp/other`. (`tests/test_rules_env.py`)
+- [x] A command setting a variable that is not on the rule's env list is
+      not covered. (`tests/test_rules_env.py`)
+- [x] A command setting `PATH`, `LD_PRELOAD`, `LD_LIBRARY_PATH`,
       `PYTHONPATH`, `BASH_ENV`, `ENV` or `GIT_SSH_COMMAND` is covered by
-      no rule, even one that lists it.
+      no rule, even one that lists it. (`tests/test_rules_env.py`)
 - [x] A gh call without a `GH_CONFIG_DIR` of its own is covered only while
       the session's environment names the agents' folder and holds no
       `GH_TOKEN` or `GITHUB_TOKEN`; else it reaches the hub raw, so no rule
       runs a call with the operator's login (`tests/test_gh_calls.py`).
-- [ ] The Ask card shows each variable and its value above the command.
+- [x] The Ask card shows each variable and its value above the command.
+      (`tests/test_hub_command_box.py`;
+      `tests/e2e/test_allow_like_this_e2e.py`, Chromium)
 
 ### Allow like this
 
-- [ ] An Ask card for the GH line shows `Allow like this`; it drafts tool
+- [x] An Ask card for the GH line shows `Allow like this`; it drafts tool
       `Bash`, pattern `gh run rerun * --failed --repo a/b`, env
       `GH_CONFIG_DIR=<value>`, the card's scope and a default expiry.
-- [ ] The draft shows how many of the last asks it would have covered.
-- [ ] Signing the edited draft stores a live rule; the next matching ask
+      (since 261 the default expiry is none; `tests/test_rules_env.py`;
+      `tests/e2e/test_allow_like_this_e2e.py`, Chromium)
+- [x] The draft shows how many of the last asks it would have covered.
+      (`tests/e2e/test_allow_like_this_e2e.py`, Chromium)
+- [x] Signing the edited draft stores a live rule; the next matching ask
       is granted without a card.
-- [ ] An operator row or a command card never offers `Allow like this`.
+      (`tests/test_rules_env.py`;
+      `tests/e2e/test_allow_like_this_e2e.py`, Chromium)
+- [x] An operator row or a command card never offers `Allow like this`.
+      (`tests/test_hub_command_box.py`)
 
 ### Tests
 

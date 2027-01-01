@@ -4,7 +4,7 @@
 pre-bash       radio.py block, watch.py block, queue.py block, queue.py gate, graph.py hook, review_hook.py, body.py hook, merge_gate.py hook, branch_rule.py hook, agent_mode.py observe
 post-bash      watch.py watch, log.py persist
 pre-agent      queue.py gate
-session-start  agent_mode.py session-start, reboot_check.py hook
+session-start  agent_mode.py session-start, reboot_check.py hook, queue.py session-start
 
 Every handler reads the same hook event; exit 2 of any handler blocks with the
 stderr of each handler that exited 2, otherwise their JSON answers merge. A
@@ -46,6 +46,7 @@ HANDLERS = {
     "session-start": (
         ("kvb-org-organize/scripts/agent_mode.py", "session-start"),
         ("kvb-org-rasci/scripts/reboot_check.py", "hook"),
+        ("kvb-org-queue/scripts/queue.py", "session-start"),
     ),
 }
 MODULES: dict[Path, ModuleType] = {}

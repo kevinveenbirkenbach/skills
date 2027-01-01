@@ -15,7 +15,7 @@ from unittest import mock
 
 from hub_case import HubCase
 from hub_support import HUB
-from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from kvb_org_queue.support import everywhere
 from stubs import free_memory
 from test_hub_queue_overlay import NEW_QUEUE, ROWS, board_council, fake_queue
@@ -174,7 +174,7 @@ class TestHeadStrip(unittest.TestCase):
     def test_a_row_without_a_valid_outside_cpu_carries_none(self):
         for value in (None, -1, True, "80", float("nan")):
             with self.subTest(value=repr(value)):
-                self.assertNotIn("outside_cpu", queue_order.queue_job({"id": "q", "status": "active", "outside_cpu": value}))
+                self.assertNotIn("outside_cpu", queue_job({"id": "q", "status": "active", "outside_cpu": value}))
 
     def test_the_head_strip_line_names_the_first_row_s_outside_share(self):
         done = subprocess.run(["node", "-e", TAB_PROBE, str(QUEUE_TAB)], capture_output=True, text=True, timeout=60, check=False)

@@ -37,7 +37,7 @@ def pull(number: int, state: str, body: str, checks: str | None, ended: float | 
     rollup = {"state": checks} if checks else None
     return {
         "number": number, "state": state, "isDraft": state == "OPEN", "url": f"https://github.com/o/r/pull/{number}", "title": "Fix it", "body": body, "createdAt": stamp(90),
-        "closedAt": None if ended is None else stamp(ended), "headRefName": "cloud/one", "isCrossRepository": False, "author": OPERATOR, "repository": {"nameWithOwner": "o/r"},
+        "closedAt": None if ended is None else stamp(ended), "headRefName": "cloud/one", "headRefOid": "b" * 40, "isCrossRepository": False, "author": OPERATOR, "repository": {"nameWithOwner": "o/r"},
         "commits": {"nodes": [{"commit": {**commit(5, "feat: x"), "statusCheckRollup": rollup}}]}, "comments": {"nodes": []},
     }
 
@@ -109,6 +109,16 @@ def comment(author: dict, body: str, **when: object) -> dict:
     told = {"minutes": 5, "edited": None, "editor": None, **when}
     at = stamp(told["minutes"])
     return {"databaseId": next(NUMBERS), "author": author, "editor": told["editor"], "createdAt": at, "updatedAt": at if told["edited"] is None else stamp(told["edited"]), "body": body}
+
+
+def node_of(row: dict) -> dict:
+    """Args:
+        row: a comment as GitHub's REST address gives it.
+
+    Returns:
+        The same as its question gives it.
+    """
+    return {"databaseId": row["id"], "author": {"login": row["user"]["login"], "databaseId": row["user"]["id"]}, "editor": None, "createdAt": row["created_at"], "updatedAt": row["updated_at"], "body": row["body"]}
 
 
 def listed(topic: str, **fields: object) -> dict:

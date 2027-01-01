@@ -55,7 +55,7 @@ flowchart TD
 ### Card
 
 - [x] `approval.py request` on a fixture merge that brings over 3000 files from an allowlisted branch makes a card under the cap with the resolution view (integration).
-- [ ] The card names the upstream, branch and head of the merged-in side (e2e).
+- [x] The card names the upstream, branch and head of the merged-in side (e2e) (`tests/e2e/test_match_trust_line_e2e.py` `test_chromium_names_the_upstream_branch_and_head_the_merged_in_side_was_reviewed_through_at_every_width`).
 - [x] A branch named `default` never reads like the default branch on the card: a branch shows as `refs/heads/<branch>` (unit).
 
 ### Tests

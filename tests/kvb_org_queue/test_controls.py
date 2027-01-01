@@ -74,6 +74,83 @@ class TestControls(Commands, unittest.TestCase):
             (None, "test-5", None), (1, "test-4", None), (2, "test-3", "test-1"), (3, "test-1", None), (4, "test-2", None),
         ])
         self.assertIn("moved before test-1", next(row for row in rows if row["id"] == "test-3")["trace"])
+        self.assertEqual(moved.stdout, "moved test-3 before test-1: until test-3 starts it stays ahead of test-1 and of the 1 behind it now\n")
+
+    def waiting_rows(self) -> list[dict]:
+        return [row for row in json.loads(self.run_queue("list", "--json").stdout) if row["position"] is not None]
+
+    def test_a_moved_job_stays_ahead_after_the_job_it_was_moved_before_started_or_left(self):
+        queue = _load(QUEUE)
+        me, mine = os.getpid(), queue.identity(os.getpid())
+        self.cfg["slot_limits"]["test"] = 0
+        self.write_config()
+        waiting = [{**stored(n, "waiting", (me, mine), (None, None)), "code": queue.CODE} for n in range(1, 6)]
+        self.write_store(waiting)
+        self.assertEqual(self.run_queue("move", "test-5", "--before", "test-2").returncode, 0)
+        pinned = next(entry["moved"] for entry in self.entries() if entry["id"] == "test-5")
+        self.assertEqual((pinned["before"], pinned["behind"]), ("test-2", ["test-3", "test-4"]))
+        moved, later = {**waiting[4], "moved": pinned}, {**stored(6, "waiting", (me, mine), (None, None)), "code": queue.CODE}
+        started = {**stored(2, "active", (me, mine), (me, mine)), "code": queue.CODE}
+        for name, entries, wanted, before in (
+            ("started", [waiting[0], started, waiting[2], waiting[3], moved, later], ["test-1", "test-5", "test-3", "test-4", "test-6"], "test-3"),
+            ("cancelled", [waiting[0], waiting[3], moved, later], ["test-1", "test-5", "test-4", "test-6"], "test-4"),
+            ("none left", [waiting[0], moved, later], ["test-1", "test-5", "test-6"], None),
+        ):
+            with self.subTest(name=name):
+                self.write_store(entries)
+                rows = {row["id"]: row for row in self.waiting_rows()}
+                self.assertEqual(list(rows), wanted)
+                self.assertEqual((rows["test-5"]["moved"], f"moved before {before}" in rows["test-5"]["trace"]), (before, bool(before)))
+
+    def test_a_later_job_ranks_as_ever_and_a_move_follows_none_into_a_higher_band(self):
+        queue = _load(QUEUE)
+        pin = {"before": "j9", "behind": ["j2", "j4"], "ts": 1.0}
+        with everywhere(queue, "register_view", return_value={"urgent": {"prio": 1}, "first": {"prio": None}, "second": {"prio": None}}):
+            ranks = {"urgent": 0, "first": 1, "second": 2}
+            order = lambda *entries: [entry["id"] for entry in queue.ordered(list(entries), ranks, {})]
+            kept = [job(1, task="first"), job(2, task="second"), job(3, task="second", moved=pin), job(4, task="second")]
+            self.assertEqual(order(*kept, job(5, task="first"), job(6, task="second")), ["j1", "j5", "j3", "j2", "j4", "j6"])
+            self.assertEqual(order(*kept[:3], job(4, task="urgent")), ["j4", "j1", "j3", "j2"])
+            self.assertEqual(order(kept[0], kept[2], job(4, task="urgent")), ["j4", "j1", "j3"])
+            self.assertEqual(order(kept[0], kept[2], job(4, task="second", hotfix="fix-4")), ["j4", "j1", "j3"])
+
+    def test_a_moved_job_falls_behind_no_later_one_and_start_now_on_another_does_not_lift_it(self):
+        queue = _load(QUEUE)
+        ranks = {"first": 0, "second": 1, "third": 2}
+        moved = job(3, task="second", moved={"before": "j1", "behind": ["j2"], "ts": 1.0})
+        with everywhere(queue, "register_view", return_value={task: {"prio": None} for task in ranks}):
+            self.assertEqual([e["id"] for e in queue.ordered([job(2, task="third"), moved, job(4, task="second")], ranks, {})], ["j3", "j4", "j2"])
+            for ts, wanted in ((2.0, ["j2", "j5", "j3", "j1"]), (0.5, ["j3", "j2", "j5", "j1"])):
+                started = job(2, task="third", override={"mode": "flexible", "ts": ts, "at": 0})
+                with self.subTest(started=ts):
+                    order = queue.ordered([job(5, task="first"), {**job(1, task="first"), "seq": 9}, started, moved], ranks, {}, {"j2": ("flexible", "own")})
+                    self.assertEqual([e["id"] for e in order], wanted)
+
+    def test_the_drain_head_stays_behind_a_job_that_was_moved_before_it(self):
+        queue = _load(QUEUE)
+        moved = job(3, workdir="/c", moved={"before": "gone", "behind": ["j2"], "ts": 1.0})
+        self.assertEqual([entry["id"] for entry in queue.promoted([job(1, workdir="/a"), moved, job(2, workdir="/b")], "j2")], ["j3", "j2", "j1"])
+
+    def test_a_task_pinned_to_a_higher_band_after_the_move_is_passed_neither_in_the_line_nor_at_the_drain(self):
+        queue = _load(QUEUE)
+        moved = job(3, task="second", moved={"before": "j1", "behind": ["j2"], "ts": 1.0})
+        for pinned, wanted in (("j2", ["j2", "j3", "j1"]), ("j1", ["j1", "j3", "j2"])):
+            line = [job(int(name[1:]), task="urgent" if name == pinned else "second") for name in (wanted[0], wanted[2])]
+            with self.subTest(pinned=pinned), everywhere(queue, "register_view", return_value={"urgent": {"prio": 2}, "second": {"prio": None}}):
+                self.assertEqual([entry["id"] for entry in queue.moved_order([line[0], moved, line[1]])], wanted)
+                self.assertEqual([entry["id"] for entry in queue.promoted([line[0], moved, line[1]], pinned)], wanted)
+
+    def test_a_parked_job_and_one_whose_holder_is_gone_do_not_pull_a_moved_job_ahead(self):
+        queue = _load(QUEUE)
+        me, mine = os.getpid(), queue.identity(os.getpid())
+        self.cfg["slot_limits"]["test"] = 0
+        self.write_config()
+        waiting = [{**stored(n, "waiting", (me, mine), (None, None)), "code": queue.CODE} for n in range(1, 6)]
+        waiting[0]["parked"] = {"reason": "later", "ts": 1.0}
+        waiting[4]["polled"] = time.time() - 86400
+        self.write_store(waiting)
+        self.assertEqual(self.run_queue("move", "test-4", "--before", "test-3").returncode, 0)
+        self.assertEqual(next(entry["moved"]["behind"] for entry in self.entries() if entry["id"] == "test-4"), [])
 
     def test_a_move_never_lands_above_a_hotfix_and_one_whose_target_left_keeps_its_rank(self):
         queue = _load(QUEUE)
@@ -95,7 +172,7 @@ class TestControls(Commands, unittest.TestCase):
         self.addCleanup(os.close, wake)
         self.addCleanup(os.close, other)
         with everywhere(queue, "code_of", return_value=None), everywhere(queue, "SYS", self.base / "cool-sys", create=True):
-            granted = queue.wait(queue.config(), "test-1", [], wake)
+            granted = queue.wait(queue.config(), "test-1", queue.Listening([], wake))
         self.assertIsNone(granted[0])
         entry = next(e for e in self.entries() if e["id"] == "test-1")
         self.assertEqual((entry["status"], "moved" in entry), ("active", False))

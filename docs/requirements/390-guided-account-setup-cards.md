@@ -88,8 +88,10 @@ flowchart TD
 - [ ] Every row ends with one real call and prints `Done: connected as
       <account>` or a fix-it hint plus a retry prompt; a refused token is
       never stored (unit).
-- [ ] Inside `CLAUDECODE` or `SANDBOX_RUNTIME` the row exits 2 and touches
-      nothing (unit).
+- [x] Inside `CLAUDECODE` or `SANDBOX_RUNTIME` the row exits 2 and touches
+      nothing (unit) (`tests/test_hub_connect.py`
+      `test_inside_an_agent_or_its_sandbox_it_refuses_before_touching_anything` and
+      `test_no_row_writes_or_runs_anything_inside_an_agent_or_its_sandbox`).
 - [ ] No token appears on stdout, in argv or in the hub (unit: argv and
       output scanned for the stub token).
 

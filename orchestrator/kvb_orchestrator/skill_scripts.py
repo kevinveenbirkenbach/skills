@@ -17,6 +17,7 @@ SCRIPT_TIMEOUT = 60
 OUTPUT_LIMIT = 4000
 FIRST_LINE_LIMIT = 200
 ELIDED = "..."
+ADDED_BY = {"KVB_ROW_ADDED_BY": "hub"}
 SAFE_PATH = "/usr/local/bin:/usr/bin:/bin"
 CONFIG_ENV = "AGENTS_COUNCIL_CONFIG"
 RADIO = "kvb-org-radio/scripts/radio.py"
@@ -48,11 +49,13 @@ def script_env(home: Path, council: Path) -> dict[str, str]:
         queue config, and the read-only mounts of the repository's and the
         installed operator scripts compose.yml passes, with the hub's own
         client directory, whose opscripts.py operator.py add --script loads
-        (requirement 307); nothing else of the hub's.
+        (requirement 307); ADDED_BY, by which operator.py add knows that this
+        container holds nothing a row names (requirement 455); nothing else
+        of the hub's.
     """
     passed = {name: os.environ[name] for name in (CONFIG_ENV, opscripts.INSTALLED_ENV, opscripts.REPO_ENV) if name in os.environ}
     client = {opscripts.CLIENT_ENV: str(CLIENT)} if opscripts.REPO_ENV in os.environ else {}
-    return {"PATH": SAFE_PATH, "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(council), "PYTHONDONTWRITEBYTECODE": "1", **passed, **client}
+    return {"PATH": SAFE_PATH, "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(council), "PYTHONDONTWRITEBYTECODE": "1", **ADDED_BY, **passed, **client}
 
 
 def script_module(script: Path) -> ModuleType | None:

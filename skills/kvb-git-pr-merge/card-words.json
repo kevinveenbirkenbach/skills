@@ -1,7 +1,7 @@
 {
  "round": {
   "de": {
-   "question": "Welche Pull Requests sollen rein?",
+   "question": "Welche Pull Requests sollen rein?\nNimmt weg: nichts wird gelöscht; was gemergt ist, geht nur mit einem Revert wieder raus.",
    "open": "Noch nicht bereit:",
    "red": "Prüfung rot",
    "running": "Prüfungen laufen noch",
@@ -22,7 +22,7 @@
    "high": "hoch"
   },
   "en": {
-   "question": "Which pull requests go in?",
+   "question": "Which pull requests go in?\nTakes away: nothing is deleted; what is merged leaves only by a revert.",
    "open": "Not ready yet:",
    "red": "a check is red",
    "running": "checks still run",

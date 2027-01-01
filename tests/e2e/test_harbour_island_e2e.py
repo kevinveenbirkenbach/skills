@@ -13,8 +13,14 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import harbour_kit as kit
 import hub_e2e_kit as base
+import test_steady_marks_e2e as marks
 
 OUT = Path(os.environ.get("E2E_OUT") or Path(tempfile.gettempdir()) / "hub-346-harbour-island-shots")
+FRAMES = 120
+FULL, HOT, STILL = 32, 11, 2
+BUSY_MS = 60
+LOADS = {"calm": None, "cool": None, "hot": {"cpu": 99, "upper": 10}}
+REDUCED = [{"name": "prefers-reduced-motion", "value": "reduce"}]
 JOB = {"kind": "gate", "agent": "Ann", "session": "e2e-ann", "task": "e2e-t1", "reason": "", "eta_s": None, "override": False, "class": "feature", "cmd": "make test"}
 LENS = {
     "nodes": [{"id": "e2e-ann", "kind": "session", "label": "Ann"}, {"id": "e2e-bob", "kind": "session", "label": "Bob"}, {"id": "e2e-sub", "kind": "subagent", "label": "Helper", "parent": "e2e-ann"}],
@@ -131,6 +137,24 @@ class TestHarbourIsland(base.OrchestratorE2ECase):
         self.assertGreater(found["ann"]["w"], 0, found)
         self.assertGreater(found["ann"]["h"], 0, found)
         self.assertTrue({"agent:e2e-ann", "agent:e2e-bob", "subagent:e2e-sub"} <= set(found["spots"]), found)
+
+    def test_chromium_draws_the_island_at_its_own_pace_slower_on_a_hot_processor_and_not_at_all_without_motion(self):
+        steps = [{"width": 640, "height": 480, "url": f"{self.base}?70-{name}#home", "probe": marks.flow("island_pace", {"cpu": cpu, "frames": FRAMES}), "shot": str(OUT / f"chromium-island-{name}.png"),
+                  **({"media": REDUCED} if name == "calm" else {})} for name, cpu in LOADS.items()]
+        found = dict(zip(LOADS, self.drive(steps, None, init=kit.INIT.replace("@LENS@", json.dumps(LENS)).replace("@EXTRA@", ""))["results"], strict=True))
+        self.assertEqual([one["error"] for one in found.values() if "error" in one], [])
+        rates = {name: one["drawn"] / one["seconds"] for name, one in found.items()}
+        self.assertLessEqual(rates["calm"], STILL, found)
+        self.assertLessEqual(rates["hot"], HOT, found)
+        self.assertLessEqual(rates["cool"], FULL, found)
+        self.assertGreater(rates["cool"], rates["hot"], found)
+
+    def test_chromium_lowers_the_detail_of_the_island_and_lets_it_stand_while_its_frames_take_too_long(self):
+        step = {"width": 640, "height": 480, "url": f"{self.base}?151-detail#home", "probe": marks.flow("island_detail", {"frames": FRAMES, "busy": BUSY_MS}), "shot": str(OUT / "chromium-island-detail.png")}
+        found = self.drive([step], None, init=kit.INIT.replace("@LENS@", json.dumps(LENS)).replace("@EXTRA@", ""))["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertLessEqual(found["drawn"] / found["seconds"], STILL, found)
+        self.assertEqual((found["detail"], found["share"]), ("0", 0.5), found)
 
 
 if __name__ == "__main__":

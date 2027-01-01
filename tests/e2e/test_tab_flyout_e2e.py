@@ -25,6 +25,7 @@ console.log(JSON.stringify(N.TABS.map(([tab]) => tab).filter((tab) => N.subViews
 OPEN_MS = 200
 PRESS_MS = (500, 900)
 JOIN_PX = 0.5
+ROW_GAP_PX = 4
 APART_PX = 4
 CONTROL_ROW = ("overview", "tools", "rules", "schedules", "models", "notes", "circles", "diffs", "keys", "machine", "strip")
 RULE_ROW = ("rules/signed", "rules/skips", "rules/dialogs", "rules/settings", "rules/patterns", "rules/groups", "rules/limits", "rules/sets", "rules/routing")
@@ -160,7 +161,7 @@ DEEP = """(async () => {@HELPERS@
     return {
       gap: box.top - tabBox.bottom, under: box.left <= tabBox.left + 0.5 && box.right >= tabBox.right - 0.5,
       surface: getComputedStyle(head()).backgroundColor === getComputedStyle(flyout()).backgroundColor,
-      depths: rows.map((row) => row.dataset.depth), stacked: rows.every((row, at) => inside(edge(row)) && (!at || edge(row).top >= edge(rows[at - 1]).bottom - 0.5)),
+      depths: rows.map((row) => row.dataset.depth), stacked: rows.every((row, at) => inside(edge(row)) && (!at || Math.abs(edge(row).top - edge(rows[at - 1]).bottom) <= @ROWS@)),
       words: flyout().innerText.trim(),
       unnamed: all("button[data-sub-view]", flyout()).filter((node) => !node.getAttribute("aria-label") || node.getAttribute("aria-label") !== node.getAttribute("data-tip") || !node.querySelector("svg") || node.innerText.trim()).map((node) => node.id),
     };
@@ -196,9 +197,10 @@ DEEP = """(async () => {@HELPERS@
   await settled(() => true);
   const parted = look();
   document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== apart);
+  const last = all(".tab-row", flyout()).at(-1);
   button(1).click();
-  await settled(() => all(".tab-row", flyout()).length === 2);
-  const back = {...look(), current: button(1).getAttribute("aria-current"), expanded: button(1).getAttribute("aria-expanded")};
+  await settled(() => !last.isConnected && all(".tab-row", flyout()).length === 2);
+  const back = {...look(), current: button(1).getAttribute("aria-current"), expanded: button(1).getAttribute("aria-expanded"), left: !last.isConnected};
   return {tab, leaf, maxDepth: Nav.MAX_DEPTH, route, hash: location.hash, levels, closed, crumbs, shown, parted, back};
 })()"""
 
@@ -291,7 +293,7 @@ class TestTabFlyout(HubCase):
         self.assertEqual((look["under"], look["surface"], look["stacked"], look["words"], look["unnamed"]), (True, True, True, "", []), look)
 
     def test_chromium_walks_the_deepest_branch_by_clicks_on_rows_joined_to_the_tab_without_visible_text_and_a_crumb_returns_to_level_2(self):
-        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?deep#home", "probe": probe(DEEP, "", False).replace("@APART@", str(APART_PX)), "shot": str(OUT / "chromium-1366-deep.png")}]
+        steps = [{"width": 1366, "height": 768, "url": f"{self.page_url}?deep#home", "probe": probe(DEEP, "", False).replace("@APART@", str(APART_PX)).replace("@ROWS@", str(ROW_GAP_PX)), "shot": str(OUT / "chromium-1366-deep.png")}]
         data = self.drive(steps, None)
         (OUT / "chromium-292-deep.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
@@ -311,7 +313,7 @@ class TestTabFlyout(HubCase):
         with self.assertRaises(AssertionError):
             self.assert_joined(found["parted"], depths)
         self.assert_joined(found["back"], ["2", "3"])
-        self.assertEqual((found["back"]["current"], found["back"]["expanded"]), ("true", "true"), found)
+        self.assertEqual((found["back"]["current"], found["back"]["expanded"], found["back"]["left"]), ("true", "true", True), found)
 
 
 if __name__ == "__main__":

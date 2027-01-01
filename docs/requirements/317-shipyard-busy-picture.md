@@ -126,7 +126,7 @@ explain to anyone standing next to me what the agents are doing.
     Sources (operator pick 2026-12-09, "Own repository harbour-art"): the
     sources, raw takes, the style guide and the processing steps get their
     own repository, harbour-art; this repository keeps the built atlas, the
-    asset list and `scripts/harbour_atlas.py`, and names harbour-art as the
+    asset list and `scripts/harbour/atlas.py`, and names harbour-art as the
     source of the pictures.
 20. **Technique**: Canvas 2D for the scene, a DOM overlay for text and
     bubbles (sharp and accessible), a tiled sprite atlas per zoom level,
@@ -241,10 +241,12 @@ flowchart TD
 - [x] The frame loop runs at no more than 30 fps, stops in a hidden tab, and
       lowers the detail level when a frame exceeds its budget (E2E with a
       throttled CPU).
-- [ ] The loop of the 3D island lowers its detail level too when a frame
-      exceeds its budget. Open again: since issue 70 it keeps the 30 fps, 10
-      on a hot processor, and rests in a hidden tab, but it has no lower
-      level to go to.
+- [x] The loop of the 3D island lowers its detail level too when a frame
+      exceeds its budget: first half the resolution without the pictures
+      beside the figures, then a still picture that is drawn only when
+      something changes, and back one step per ten seconds.
+      Evidence: `tests/test_hub_island_pace.py` (each level, the way back);
+      `tests/e2e/test_harbour_island_e2e.py` (frames of 60 ms).
 
 ### F3 Steering and building
 

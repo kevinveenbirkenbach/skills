@@ -28,6 +28,8 @@ VIEW = {
     "harbour": {"sound": False},
     "rows": {"views": {}},
 }
+SPARSE = {"kanban": {"backlog": {"first": [], "next": []}}}
+SHAPE = {name: {**part, **SPARSE.get(name, {})} for name, part in VIEW.items()}
 APPROVAL_MODES = ("direct", "select")
 FUNNEL_SECTIONS = ("show", "legend", "columns")
 FUNNEL_WIDGETS = 128
@@ -41,6 +43,8 @@ VIEW_PATH = re.compile(r"[A-Za-z]{1,32}(?:\.[A-Za-z]{1,32})?")
 SERIES_ID = re.compile(r"[A-Za-z0-9:_./-]{1,200}")
 PIN_KIND = re.compile(r"[A-Za-z0-9:_./-]{1,32}")
 IDS_LIMIT = 500
+TRAILS_LIMIT = 80
+TRAIL_IDS = 5
 TOKEN_MODES = ("interval", "accumulated")
 OVERLAYS = ("fix", "break", "tokens", "velocity", "security", "score")
 KANBAN_LAYERS = ("line", "jobs")
@@ -240,6 +244,52 @@ def board_choice(value: object) -> str:
     return value
 
 
+def kanban_view(raw: object) -> dict:
+    """Args:
+        raw: the kanban section; one an older hub stored has no board yet,
+            which then is that of VIEW, and one without a moved point has no
+            backlog.
+
+    Returns:
+        The section, with backlog only while it differs from SPARSE.
+    """
+    spare = SPARSE["kanban"]
+    kanban = section({"board": VIEW["kanban"]["board"], **spare, **raw} if isinstance(raw, dict) else raw, "kanban", tuple(SHAPE["kanban"]))
+    order = backlog_order(kanban["backlog"])
+    return {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS), "board": board_choice(kanban["board"]), **({} if order == spare["backlog"] else {"backlog": order})}
+
+
+def backlog_order(value: object) -> dict[str, list]:
+    """Returns:
+        kanban.backlog, the order the operator gave the backlog of the board
+        (requirement 497): first the points of the Priority lane, next
+        {id, behind, before} per moved point of the Regular lane, with the
+        points it stands behind and before, the nearest one first. No point
+        is moved twice.
+    """
+    order = section(value, "kanban.backlog", tuple(SPARSE["kanban"]["backlog"]))
+    first, trails = series_ids(order["first"], "kanban.backlog.first"), order["next"]
+    if not isinstance(trails, list) or len(trails) > TRAILS_LIMIT:
+        raise ToolError(f"kanban.backlog.next must list at most {TRAILS_LIMIT} moved points")
+    found = [trail_of(trail) for trail in trails]
+    if len({*first, *(trail["id"] for trail in found)}) != len(first) + len(found):
+        raise ToolError("kanban.backlog must not move a point twice")
+    return {"first": first, "next": found}
+
+
+def trail_of(value: object) -> dict:
+    """Returns:
+        One entry of kanban.backlog.next; ToolError for one that names more
+        than TRAIL_IDS neighbours on a side or a point twice.
+    """
+    trail = section(value, "kanban.backlog.next", ("id", "behind", "before"))
+    behind, before = trail["behind"], trail["before"]
+    if not isinstance(behind, list) or not isinstance(before, list) or max(len(behind), len(before)) > TRAIL_IDS:
+        raise ToolError(f"kanban.backlog.next must name at most {TRAIL_IDS} points on each side of a moved one")
+    series_ids([trail["id"], *behind, *before], "kanban.backlog.next")
+    return trail
+
+
 def row_views(value: object) -> dict[str, str]:
     """Returns:
         rows.views: the view each box of rows shows, keyed by the box, such
@@ -267,7 +317,6 @@ def valid_view(raw: object) -> dict:
     resources = section(data["resources"], "resources", tuple(VIEW["resources"]))
     burn = section(data["burn"], "burn", tuple(VIEW["burn"]))
     home = section(data["home"], "home", tuple(VIEW["home"]))
-    kanban = section({"board": VIEW["kanban"]["board"], **data["kanban"]} if isinstance(data["kanban"], dict) else data["kanban"], "kanban", tuple(VIEW["kanban"]))
     legend = section(data["legend"], "legend", tuple(VIEW["legend"]))
     approval = section(data["approval"], "approval", tuple(VIEW["approval"]))
     funnel = section(data["funnel"], "funnel", tuple(VIEW["funnel"]))
@@ -296,7 +345,7 @@ def valid_view(raw: object) -> dict:
         },
         "burn": {"overlays": members(burn["overlays"], "burn.overlays", "metrics", OVERLAYS)},
         "home": {"pins": pinned, "zoom": {key: zoom for key, zoom in zooms(home["zoom"]).items() if key in keys}, "bar": {key: True for key, shown in bars.items() if shown and key in keys}},
-        "kanban": {"hidden": members(kanban["hidden"], "kanban.hidden", "layers", KANBAN_LAYERS), "board": board_choice(kanban["board"])},
+        "kanban": kanban_view(data["kanban"]),
         "legend": {
             "views": legend_flags(legend["views"], "legend.views", LEGEND_PANELS.__contains__, f"panels of {', '.join(LEGEND_PANELS)}"),
             "tiles": {key: shown for key, shown in tiles.items() if key in keys},
@@ -331,7 +380,7 @@ def upgraded(raw: object) -> object:
 def slot(view: dict, path: object) -> tuple[dict, str]:
     """Args:
         view: a document of the shape of VIEW.
-        path: a section or section.key of VIEW, such as resources.hidden.
+        path: a section or section.key of SHAPE, such as resources.hidden.
 
     Returns:
         The object holding the path's value and its key there.
@@ -339,7 +388,7 @@ def slot(view: dict, path: object) -> tuple[dict, str]:
     if not isinstance(path, str) or not VIEW_PATH.fullmatch(path):
         raise ToolError("a view path must be a section or section.key, such as resources.hidden")
     keys = path.split(".")
-    shape, node = VIEW, view
+    shape, node = SHAPE, view
     for key in keys[:-1]:
         if key not in shape:
             raise ToolError(f"unknown view path {path}")
@@ -350,8 +399,11 @@ def slot(view: dict, path: object) -> tuple[dict, str]:
 
 
 def value_at(view: dict, path: object) -> object:
+    """Returns:
+        The value stored at path; that of SPARSE where the document has none.
+    """
     node, key = slot(view, path)
-    return node[key]
+    return node[key] if key in node else SPARSE[str(path).split(".")[0]][key]
 
 
 class ViewStore:

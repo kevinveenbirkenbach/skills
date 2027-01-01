@@ -25,6 +25,9 @@ NEW IN THE LAB (28 December, about 13:30 UTC)
 GOOD TO KNOW
 1. The shop is behind the login. Only administrators of the lab get in.
 2. The button for experts still shows the old list of programs.
+   - it stays until the next version
+   - nothing of the old list is lost
+
 3. The horizon is a flat strip still.
 4. There is no business plan yet, see /home/k/repositories/lab/notes/what-comes-after-the-release.md.
 
@@ -53,6 +56,7 @@ PROBE = """(async () => {@HELPERS@
     links: all("a.url-link", root).map((link) => link.getAttribute("href")), files: all("a.path-link", root).map((link) => link.getAttribute("href")),
     pressed: all("button.option", root).map((node) => node.getAttribute("aria-pressed")),
     named: text(named), marks: root.textContent.includes("U+"), weights: [weight(".match-title"), weight(".card-text > p")],
+    deeper: all(".card-text li > ul > li", root).map((node) => node.getBoundingClientRect().left > marker.left + 8),
     indented: marker.left > root.querySelector(".card-text > h3").getBoundingClientRect().left,
     inside: all(".card-text, .card-text *", root).every((node) => node.getBoundingClientRect().right <= box.right + 1),
     wide: document.documentElement.scrollWidth > innerWidth + 1,
@@ -116,7 +120,7 @@ class TestCardText(HubCase):
                 self.assertEqual(found["pressed"], ["false", "false"])
                 self.assertFalse(found["marks"])
                 self.assertGreater(*found["weights"])
-                self.assertTrue(found["indented"])
+                self.assertEqual((found["indented"], found["deeper"]), (True, [True, True]))
                 self.assertTrue(found["inside"])
                 self.assertFalse(found["wide"])
 

@@ -77,13 +77,18 @@ flowchart TD
       and names it.
 - [ ] The upload works while the session itself holds no password: neither
       environment, files nor output show one.
-- [ ] The status comment names size and checksum of the package, and no text
+- [x] The status comment names size and checksum of the package, and no text
       from it.
+      Evidence: tests/test_cloud_whole_way.py,
+      test_a_package_of_the_tool_goes_over_the_share_and_turns_green_on_the_laptop.
 
 ### Check
 
-- [ ] The tick turns green only when checksum, parts and commit fit; each
+- [x] The tick turns green only when checksum, parts and commit fit; each
       other case shows its reason.
+      Evidence: tests/test_cloud_packages.py, test_what_the_status_says_must_fit_the_file,
+      test_a_package_that_is_not_exactly_the_four_parts_is_refused and
+      test_a_commit_that_is_not_on_github_is_refused_unloaded_until_it_is_there.
 - [x] A package with a link, a path outside, a foreign file or more than
       100 MB leaves nothing outside its folder.
 - [x] The folder of the packages is readable for the owner alone.
@@ -93,15 +98,24 @@ flowchart TD
 - [x] An account measured at 80 percent is asked once in its week, and an
       agent that starts later is asked on its own (unit,
       `tests/test_cloud_full.py`).
-- [ ] An account without a measurement is not asked, and the page says why.
+- [x] An account without a measurement is not asked, and the page says why.
+      Evidence: tests/test_cloud_full.py,
+      test_an_account_without_a_measurement_of_this_week_is_named_and_not_asked;
+      tests/test_cloud_board.py,
+      test_a_share_shows_with_its_age_and_reset_and_a_missing_or_outdated_one_never_as_a_number.
 
 ### Tests
 
 - Unit:
-  - [ ] Packing, checksum, every refusal of the reader, the 80 percent rule at
-        79, 80 and without a measurement, the second request of a week.
+  - [x] Packing, checksum, every refusal of the reader, the 80 percent rule at
+        79, 80 and without a measurement, the second request of a week
+        (`tests/test_cloud_agent.py`
+        `test_a_handover_holds_exactly_the_agreed_files`,
+        `tests/test_cloud_packages.py` and `tests/test_cloud_full.py`).
 - Integration:
-  - [ ] Tool, stand-in share and reader: a package goes around and turns
+  - [x] Tool, stand-in share and reader: a package goes around and turns
         green.
+        Evidence: tests/test_cloud_whole_way.py,
+        test_a_package_of_the_tool_goes_over_the_share_and_turns_green_on_the_laptop.
 - E2E:
   - [ ] The test agent of 442 hands over and gets its tick.

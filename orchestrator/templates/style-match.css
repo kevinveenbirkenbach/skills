@@ -148,10 +148,9 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-env-row > dt { flex: none; font-weight: 650; }
 .match-env-row > dt::after { content: "="; }
 .match-env-row > dd { margin: 0; min-width: 0; overflow-wrap: anywhere; color: var(--muted); }
-.match-directory, .match-reason, .match-need { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
-.match-reasons { max-height: 24vh; overflow-y: auto; }
+.match-directory, .match-reasons, .match-reason, .match-need { margin: 0; color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.match-reasons { display: grid; gap: var(--sp-1); max-height: 8lh; overflow-y: auto; }
 .match-reason { white-space: pre-line; }
-@media (max-width: 640px) { .match-reasons { max-height: 17vh; } }
 .match-need { color: var(--text); font-weight: 600; }
 .match-directory::before { content: "in "; }
 .match-merge { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--info); font-size: var(--fs-sm); font-family: var(--mono); overflow-wrap: anywhere; }
@@ -170,6 +169,11 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-file { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .match-file > summary.diff-head { padding: 6px 10px; cursor: pointer; list-style: none; }
 .match-file > summary.diff-head::-webkit-details-marker { display: none; }
+.match-file[data-pin] { border-color: var(--bad); }
+.match-file[data-pin] > summary.diff-head { background: var(--bad-soft); }
+.match-file[data-pin] .diff-head .note, .match-file[data-pin] .match-file-hashes dd { color: var(--bad); }
+.match-file-hashes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--edge) var(--sp-2); margin: 0; padding: var(--sp-1) calc(var(--sp-2) + var(--edge)); font-size: var(--fs-xs); }
+.match-file-hashes dd { margin: 0; overflow-wrap: anywhere; }
 .match-file .diff-scroll { max-height: none; overflow: auto hidden; }
 .match-file .diff-head .note { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); font-size: var(--fs-xs); }
 .diff-head .fold-mark, .rejected-hunk .fold-mark { display: inline-flex; align-items: center; font-size: var(--fs-xs); line-height: 1; cursor: help; }
@@ -341,6 +345,7 @@ table.diff tr.match-mark td, table.diff tr.match-comment td { padding: 4px 10px;
 .match-dot[data-seen="before"] { border-color: var(--accent); }
 .match-dot[data-seen="unseen"] { border-color: var(--accent); background: var(--accent); }
 .match-dot[data-seen="partial"] { border-color: var(--accent); border-style: dashed; background: color-mix(in srgb, var(--accent) 50%, var(--panel)); }
+.match-dot[data-pin] { border-color: var(--bad); background: var(--bad); }
 .match-file tr.hunk[data-fresh] > td { box-shadow: inset 3px 0 var(--accent); }
 .match-focus-open { margin-left: 4px; }
 table.diff.match-file-notes { width: 100%; }
@@ -482,16 +487,6 @@ body.fit:has(.graph.tasks.match > .match-stack[data-full="true"]) :is(.shell, ma
 .match-accept[data-risk="sudo"] .match-act-face::after { content: ""; position: absolute; inset: -8px; border-radius: 50%; pointer-events: none; background: conic-gradient(var(--risk) calc(var(--hold) * 1turn), color-mix(in srgb, var(--risk) 28%, transparent) 0); mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px)); }
 .match-accept[data-holding="true"] .match-act-face::after { animation: match-hold-fill var(--hold-ms, 1s) linear forwards; }
 @keyframes match-hold-fill { to { --hold: 1; } }
-.match-bulk-pick { gap: 4px; cursor: pointer; }
-.bulk-threshold { gap: 8px; align-items: center; flex-wrap: wrap; }
-.bulk-threshold .bulk-over { width: 7em; }
-.bulk-cards > .bulk-card { display: grid; gap: 4px; }
-.bulk-facts { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; }
-.bulk-fact { display: flex; gap: 4px; }
-.bulk-fact dt { color: var(--muted, inherit); }
-.bulk-fact dd { margin: 0; font-variant-numeric: tabular-nums; }
-.bulk-list li { overflow-wrap: anywhere; }
-.bulk-list-label { margin: 2px 0 0; }
 @media (max-width: 760px) {
   .match-stack[data-full="true"] .match-head > .states > .match-risk-label { display: inline-flex; }
 }

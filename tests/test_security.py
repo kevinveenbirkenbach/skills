@@ -124,7 +124,7 @@ class TestSecurity(SecurityCase):
         both = ("🛡️ security 50 % critical 0 (medusa: 2 findings in 1 file: high app.py:2, high app.py:4)\n", 3)
         listing = self.base / "council" / "security-accepted.jsonl"
         listing.parent.mkdir(parents=True)
-        listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1}) + "\n", encoding="utf-8")
+        listing.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1, "repo": str(self.repo)}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
         self.assertEqual((result.stdout, result.returncode), both)
         listing.unlink()
@@ -152,7 +152,7 @@ class TestSecurity(SecurityCase):
         kept = self.base / ".local" / "state" / "agents-council" / "security-accepted.jsonl"
         kept.parent.mkdir(parents=True)
         sha1 = hashlib.sha1(line.encode()).hexdigest()
-        kept.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1}) + "\n", encoding="utf-8")
+        kept.write_text(json.dumps({"rule": "FAKE-HIGH", "path": "app.py", "sha1": sha1, "repo": str(self.repo)}) + "\n", encoding="utf-8")
         result = self.scan(env=self.env)
         self.assertEqual(result.stdout, "🛡️ security 100 % critical 0 (medusa: 0 findings, 1 accepted in 1 file)\n")
         kept.write_text('{"rule": "FAKE-HIGH"}\n', encoding="utf-8")
@@ -345,6 +345,12 @@ class TestSecurity(SecurityCase):
         result = self.scan(env={**self.env, "FAKE_MEDUSA_SHAPE": "other"})
         self.assertEqual(result.returncode, 4)
         self.assertRegex(result.stdout, r"^🛡️ security – \(medusa report unreadable: .*holds no findings list")
+
+    def test_a_finding_that_names_no_file_asks_for_a_review_by_hand(self):
+        self.write("app.py", "MARK-LOW\n")
+        result = self.scan(env={**self.env, "FAKE_MEDUSA_SHAPE": "nofile"})
+        self.assertRegex(result.stdout, r"^🛡️ security – \(medusa report unreadable: .*a finding without its file")
+        self.assertEqual(result.returncode, 4)
 
     def test_the_empty_tree_as_base_scans_every_tracked_file_of_a_first_release(self):
         git = {"cwd": self.repo, "capture_output": True, "text": True}

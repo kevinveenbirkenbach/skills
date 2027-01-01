@@ -85,7 +85,11 @@ flowchart TD
 
 - [x] A question for the laptop reaches the ordering agent as one message,
       once, with topic, question, way taken and link.
-- [ ] A question for the operator becomes one card, and no other question does.
+- [x] A question for the operator becomes one card, and no other question does.
+      Evidence: tests/test_cloud_whole_way.py,
+      test_a_question_to_the_operator_becomes_a_card_and_the_signed_answer_goes_below_the_pull_request;
+      tests/test_cloud_reply.py; tests/test_hub_cloud_agents.py,
+      test_only_a_question_to_the_operator_becomes_a_card_which_names_the_way_taken_and_each_one_has_its_own.
 - [x] An answer closes the question in the list, and the agent names it as
       read.
 
@@ -95,7 +99,9 @@ flowchart TD
   - [x] Asking with and without a way, the fixed list, one message per
         question, one card per question of the operator.
 - Integration:
-  - [ ] A question of the stand-in agent reaches the ordering agent, and its
+  - [x] A question of the stand-in agent reaches the ordering agent, and its
         answer comes back as a comment.
+        Evidence: tests/test_cloud_whole_way.py,
+        test_a_question_reaches_the_ordering_agent_and_its_answer_comes_back_as_a_comment.
 - E2E:
   - [ ] The test agent of 442 goes on with an open question.

@@ -104,8 +104,10 @@ flowchart TD
       400 and stores nothing; with the proof it is stored.
 - [ ] A circle holds an agent, a human and an external agent at once, and
       a subcircle; the served state lists all four.
-- [ ] A subcircle edge closing a cycle, and a ninth nesting level, are
-      refused at sign time.
+- [x] A subcircle edge closing a cycle, and a ninth nesting level, are
+      refused at sign time (`tests/test_hub_circles.py`
+      `test_a_circle_holds_agents_people_and_circles_and_never_itself` and
+      `test_the_ninth_level_of_circles_is_refused`).
 
 ### Mapped circles
 

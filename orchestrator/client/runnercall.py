@@ -72,6 +72,32 @@ class Door:
 DOOR = Door()
 
 
+class Steps:
+    """Returns:
+        The steps of a runner's loop, each with the fault it ended with last.
+    """
+
+    def __init__(self) -> None:
+        self.told: dict[str, str] = {}
+
+    def run(self, lost: str, step: Callable[[], object]) -> None:
+        """Args:
+            lost: what a fault of the step leaves undone.
+            step: one step of the loop; its fault ends no other step and is
+                printed once, again only after it changed or the step ended
+                well in between.
+        """
+        try:
+            step()
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            fault = f"{type(error).__name__}: {error}"
+            if fault != self.told.get(lost):
+                print(f"runner: {lost}: {fault}; the next cycle tries it again, see the log of the hub if this stays", file=sys.stderr)
+            self.told[lost] = fault
+        else:
+            self.told.pop(lost, None)
+
+
 def sent(base: str, path: str, payload: dict | None, key: hostkey.HostKey | None) -> dict:
     if payload is not None and key is not None:
         request = hostkey.signed_request(base, key, "POST", path, payload, time.time())

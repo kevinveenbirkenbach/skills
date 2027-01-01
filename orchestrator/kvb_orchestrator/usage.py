@@ -10,6 +10,7 @@ from typing import BinaryIO
 
 from .errors import ToolError
 from .fields import instant, single
+from .mailturns import mail_turns
 from .records import epoch, parse_line
 from .resources import HOUR, rows_between
 
@@ -283,3 +284,11 @@ def usage_view(folder: Path, query: dict[str, list[str]], now: float) -> dict:
         "prices": {"date": table["date"], "source": table["source"]}, "context": context_of(folder, since, until, filters.get("agent")),
         "timeline": timeline_of(slots, bucket),
     }
+
+
+def usage_with_mail(folder: Path, council: Path, query: dict[str, list[str]], now: float) -> dict:
+    """Returns:
+        usage_view() and under mail_turns the mail_turns() of its period.
+    """
+    view = usage_view(folder, query, now)
+    return {**view, "mail_turns": mail_turns(council, view["since"], view["until"])}

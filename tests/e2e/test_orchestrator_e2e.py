@@ -160,7 +160,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
         self.assertEqual([probe["chips"] for probe in probes if probe["hash"] == "#stream"], [["All", "For you", "Radio", "Work", "Transcripts", "Audit"]] * len(WIDTHS))
         self.assertEqual((stream["menus"], stream["custom"]), (["Filter"], True))
         self.assertEqual(by_hash["#tasks/operator"]["inbox"], 2)
-        for tab, own in (("agents", ["Hierarchy"]), ("artifacts", [])):
+        for tab, own in (("agents", ["Hierarchy"]), ("artifacts", ["Packages"])):
             with self.subTest(tab=tab):
                 self.assertEqual(by_hash[f"#{tab}/orbit"]["views"], [*(label for _, label in NAV_VIEWS), *own])
                 self.assertEqual(by_hash[f"#{tab}/3d"]["layouts"], ["Force", "Time", "Spawn depth"])

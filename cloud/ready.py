@@ -7,12 +7,12 @@ Args:
     login: the GitHub user the sessions write as.
     operator: the number of the GitHub user whose messages count.
 
-    A program that cannot be installed is named and left out: the skill that
-    needs it prints the same command, and a failing setup would keep every
-    session of the environment from starting.
+    A program that cannot be loaded is named in the marker and left out: a
+    failing setup would keep every session of the environment from starting.
 
 Exit codes:
-    0 ready, otherwise the code of install.py and nothing else was done.
+    0 ready, also with programs left out; otherwise the code of install.py
+    and nothing else was done.
 """
 
 from __future__ import annotations
@@ -25,26 +25,27 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "cloud"), str(ROOT / "skills" / "kvb-code-clean" / "scripts"), str(ROOT / "skills" / "kvb-check-security" / "scripts" / "cloud")]
-import clean_cloud
+sys.path[:0] = [str(ROOT / "cloud"), str(ROOT / "cloud" / "machine")]
 import install
-import scan
+import loading
+import marker
 
 EVENTS = ("PostToolUse", "Stop")
+STANDS = ("ready", "partial")
 
 
-def linked(program: Path, name: str) -> None:
-    folder = Path.home() / ".local" / "bin"
+def linked(program: Path) -> None:
+    folder = loading.programs()
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / name).unlink(missing_ok=True)
-    (folder / name).symlink_to(program)
+    (folder / program.name).unlink(missing_ok=True)
+    (folder / program.name).symlink_to(program)
 
 
 def kept(name: str) -> Path:
     """Returns:
         The folder of the checked files copied to where it stays.
     """
-    place = Path.home() / ".local" / "share" / "cloud-agent" / name
+    place = loading.share() / name
     shutil.rmtree(place, ignore_errors=True)
     shutil.copytree(ROOT / name, place)
     return place
@@ -75,35 +76,24 @@ def hooked(command: str) -> None:
     path.write_text(json.dumps(settings, indent=2), encoding="utf-8")
 
 
-def ran(command: str) -> bool:
-    """Tells whether a command the skills print went through."""
-    argv = ["bash", "-c", command]
-    return subprocess.run(argv, stdin=subprocess.DEVNULL, stdout=sys.stderr, check=False).returncode == 0
-
-
-def tools() -> list[str]:
-    """Returns:
-        The commands that failed, each as the skill that needs it prints it.
-    """
-    node = kept("tools")
-    commands = [scan.INSTALL, clean_cloud.HASHED, f"npm ci --ignore-scripts --prefix {shlex.quote(str(node))}"]
-    failed = [command for command in commands if not ran(command)]
-    for name in ("jscpd", "markdownlint-cli2"):
-        linked(node / "node_modules" / ".bin" / name, name)
-    return failed
-
-
 def main(commit: str, account: str, login: str, operator: str) -> int:
+    earlier, started = marker.earlier(), {"state": "partial", "commit": commit, "reason": "the setup did not come to its end", "installed": {}}
+    marker.write(started)
     refused = install.main(["--skills", str(ROOT / "skills"), "--config", str(ROOT / "cloud" / "cloud.json"), "--contract", str(ROOT / "cloud" / "CLAUDE.md"), "--home", str(Path.home())])
     if refused:
+        marker.write(earlier if earlier.get("state") in STANDS else {**started, "state": "nothing", "reason": f"the skills were refused with code {refused}"})
         return refused
-    agent = kept("cloud/agent") / "cloud-agent"
-    linked(agent, "cloud-agent")
+    kept("tools")
+    cloud = kept("cloud")
+    agent = cloud / "agent" / "cloud-agent"
+    linked(agent)
+    linked(cloud / "machine" / "cloud-ready")
     settled(commit, account, login, operator)
     hooked(f"{shlex.quote(str(agent))} hook")
-    for command in tools():
-        print(f"setup: not installed, run it when a skill asks for it: {command}", file=sys.stderr)
-    print(f"setup: ready, commit {commit}, {account}")
+    (loading.share() / "nix" / "result").unlink(missing_ok=True)
+    marker.write({**started, "reason": marker.UNLOADED, "skills": len(list((Path.home() / ".claude" / "skills").glob("*/SKILL.md")))})
+    subprocess.run([sys.executable, "-I", str(cloud / "machine" / "cloud-ready"), "load"], stdin=subprocess.DEVNULL, check=False)
+    print(f"setup: {marker.read()['state']}, commit {commit}, {account}")
     return 0
 
 

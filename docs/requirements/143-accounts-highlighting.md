@@ -7,9 +7,14 @@ and which still have budget, so that I pick the right account at a glance.
 
 ## Decisions (operator-confirmed 2026-11-30; do not re-litigate)
 
-1. **Auto plus manual pin**: the active account is the one the newest
-   session logged in with (SessionStart hook); a pin in a row overrides it
-   until unpinned. Rejected: auto only; manual only.
+1. **Auto plus manual pin**: the active account is the one Claude Code is
+   signed in with on this computer. The newer of two signs names it: the
+   start of a session (SessionStart hook), or the look that
+   [484](484-the-hub-reads-the-use-of-each-account.md) takes every minute. A
+   pin in a row overrides it until it is unpinned or Claude Code signs in
+   with another account. Rejected: auto only; manual only. The look and the
+   end of the pin by a sign-in were ordered by the operator on 31 December
+   2026.
 2. **Tint by remaining**: the whole row is tinted green with more than
    50 % left, amber with 10 to 50 %, no tint below 10 % or when exhausted;
    the active row also gets a bold left border.
@@ -37,10 +42,15 @@ flowchart TD
 
 ### Active
 
-- [x] Without a pin, the row of the newest session's account has the bold
-      left border.
+- [x] Without a pin, the row of the account Claude Code is signed in with
+      has the bold left border.
 - [x] A pinned row has the border instead, signed and stored in the hub,
-      until it is unpinned.
+      until it is unpinned or the next criterion ends the pin.
+- [x] A sign-in with another account moves the border within three minutes,
+      also while a session runs, and ends the pin; signing in with the
+      account of before does not bring the pin back. Being signed out ends
+      no pin. A pin stored before 31 December 2026 names no sign-in and
+      ends once, at the update.
 
 ### Budget
 

@@ -11,8 +11,9 @@ from pathlib import Path
 
 import jinja2
 
-from . import harbour, harbour_release
+from . import harbour, harbour_release, reviewruns
 from .council import agent
+from .crons import queue_entries
 from .errors import Conflict, Missing, ToolError, Unavailable, Unsigned
 from .fields import decode, expect
 from .github import GITHUB
@@ -156,14 +157,16 @@ def read(handler: object) -> dict:
     """Returns:
         The Harbour's answer to the request's Handler: view() of
         harbour.view() for its operator, the release facts
-        (harbour_release.releases()) and the CPU band
-        (harbour_release.cpu_band()).
+        (harbour_release.releases()), the CPU band
+        (harbour_release.cpu_band()) and the review runs the hub's state
+        lists too (reviewruns.listed()).
     """
     hub = handler.server.hub
     return {
         **view(harbour.view(hub.tree.get(), hub.council), hub.council, handler.operator()),
         "releases": harbour_release.releases(hub.tree, hub.council, hub.history.rows(), hub.jobs.listed(), hub.kept / GITHUB),
         "cpu": harbour_release.cpu_band(hub.speech_gate.state(), hub.limits_view),
+        "review_runs": reviewruns.listed(hub, queue_entries(hub.council, hub.history.rows), time.time()),
     }
 
 

@@ -21,7 +21,8 @@ def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> d
 
 def security_findings(data: object) -> tuple[list[dict], str | None]:
     """Returns:
-        The findings of the scan, or its problem, behind NOTHING when the
+        The raw findings of the scan, the accepted ones too, each with what
+        an accept row names of it, or its problem, behind NOTHING when the
         change holds no file the scanner reads; the files it does not read
         beside others are one low finding.
     """
@@ -29,10 +30,11 @@ def security_findings(data: object) -> tuple[list[dict], str | None]:
         return [], "unreadable report"
     if data.get("security") is None:
         return [], f"{NOTHING if data.get('nothing') is True else ''}{data.get('problem')}"
-    found = []
-    for entry in data["findings"]:
+    found, renames = [], data.get("renames", {})
+    for entry in [*data["findings"], *data.get("accepted", [])]:
         rule = "" if entry["rule"] is None else entry["rule"]
-        found.append(finding("security", entry, entry["severity"], rule, f"MEDUSA {rule}".rstrip()))
+        proof = {"sha1": entry.get("sha1"), "context": entry.get("context"), "before": renames.get(entry["path"])}
+        found.append({**finding("security", entry, entry["severity"], rule, f"MEDUSA {rule}".rstrip()), **proof})
     if data.get("not_covered"):
         aside = data["not_covered"]
         found.append(finding("security", {"path": aside[0]}, "low", "not-covered", f"no scanner reads {', '.join(aside)}: read by hand"))

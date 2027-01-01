@@ -39,14 +39,16 @@ flowchart TD
 
 - [x] `grep -rn 'queue-pulse' orchestrator/templates` finds nothing.
 - [x] Every `box-shadow` in `@keyframes lub-dub-glow` is `inset`.
-- [ ] No keyframes applied to `.is-working` change `outline`, `transform`,
-      `border-width` or an outer `box-shadow`.
+- [x] No keyframes applied to `.is-working` change `outline`, `transform`,
+      `border-width` or an outer `box-shadow` (`tests/test_inward_pulse_css.py`
+      `test_no_keyframes_applied_to_a_working_card_outline_move_or_outgrow_it`).
 
 ### Board, queue and every other view
 
-- [ ] On the board, the queue and the home view, a working card's
+- [x] On the board, the queue and the home view, a working card's
       `getBoundingClientRect()` and those of its neighbours stay equal over
-      a full 1.2 s beat.
+      a full 1.2 s beat (`tests/e2e/test_inward_pulse_e2e.py`, one test each
+      for the board, the queue and the home view).
 
 ### Tests
 

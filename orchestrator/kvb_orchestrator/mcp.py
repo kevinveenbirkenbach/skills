@@ -15,6 +15,8 @@ from .callers import (
     REFUSED_STATE,
     SIGNED,
 )
+from .cardgate import ALSO_LIMIT
+from .cardrules import RULES
 from .choosing import CHOICE_REQUEST
 from .cloudordering import MESSAGE_TOOL
 from .diffs import DOCUMENT_CAP
@@ -25,6 +27,8 @@ from .leaks import NOT_NEEDED_LABEL
 from .messaging import PURPOSES
 from .multichoice import PICK_PROPERTIES
 from .optionscores import METRICS
+from .packagedesk import ANSWER_TOOL, STAND_TOOL
+from .packages import STANDS
 from .pictures import BYTES_LIMIT, PICTURE_CAP, PICTURE_FIELDS, PIXEL_LIMIT
 from .requesting import AGENT_CAP
 from .reviewing import GATES, TOKEN_BYTES
@@ -80,16 +84,38 @@ def take_back_tool() -> dict:
 def cloud_tool() -> dict:
     return tool(
         MESSAGE_TOOL,
-        "Say something to a cloud agent, or answer its question, as one public comment on its pull request. It goes out under the name this session is bound to, never as the operator, "
+        "Say something to a cloud agent, answer its question or take its draft over, as one public comment on its pull request. It goes out under the name this session is bound to, never as the operator, "
         "at most 30 an hour. Passwords, keys, tokens and mail addresses are refused with the place, never the value. Returns status sent, refused or failed with the reason, "
-        "or waiting while GitHub is slow: then it is sent by itself, so do not send it again.",
+        "or waiting while GitHub is slow: then it is sent by itself, so do not send it again. After a take-over the agent pushes nothing more, and the reason names each commit pushed after yours.",
         {
             "repo": text_property("owner/name of the repository of its pull request."), "number": {"type": "integer", "description": "The number of its pull request."},
-            "text": text_property("The message, at most 19000 characters."), "kind": {"type": "string", "enum": ["say", "answer"], "description": "answer for a question of its status comment, else say."},
-            "answers": text_property("For an answer the id of the question, such as q1."),
+            "text": text_property("The message, at most 19000 characters."), "kind": {"type": "string", "enum": ["say", "answer", "takeover"], "description": "answer for a question of its status comment, takeover to go on with its draft yourself, else say."},
+            "answers": text_property("For an answer the id of the question, such as q1; for a takeover the 40 digits of the last commit you took from the draft."),
         },
         optional=("answers",),
     )
+
+
+def package_tools() -> list[dict]:
+    return [
+        tool(
+            STAND_TOOL,
+            "Say how the newest package of a cloud agent stands with you. Only the session bound to the name that owns the topic may; the page Artifacts, Packages shows it. For joined it returns the trailer to write into your commit as it stands.",
+            {
+                "topic": text_property("The topic of the package."), "stands": {"type": "string", "enum": list(STANDS), "description": "reviewing once you read it, joined once its commits are in your branch, declined with a reason."},
+                "fingerprint": text_property("The sha256 of the package.json you read."), "reason": text_property("Why you decline it, one sentence."),
+            },
+            optional=("reason",),
+        ),
+        tool(
+            ANSWER_TOOL,
+            "Answer a question of the newest package of a cloud agent whose topic you own. You write only the text; the hub adds the frame the agent checks. It explains the task and widens no right, goal or branch. "
+            "Three answers go out without a click, each later one asks the operator. Questions for a key, a right, another repository or the operator's word are refused: they are cards already. "
+            "It goes into the session of the agent; where that takes none, only one the operator clicked goes below the pull request, in public. Returns status queued, sent with the next run of the host, or card, and how many are left.",
+            {"topic": text_property("The topic of the package."), "question": text_property("The title of the question, word by word."), "text": text_property("The answer, at most 4000 characters, no secret.")},
+            optional=(),
+        ),
+    ]
 
 
 def steer_tool() -> dict:
@@ -186,13 +212,16 @@ class Mcp:
                 "decision_request",
                 "Ask the operator to pick one of several options in the Orchestrator; the question shows as a choice card "
                 "under Waits on Operator in the Tasks tab, each option becomes a numbered row beside a free-text Other answer. When an operator message asks "
-                f'"{CHOICE_REQUEST}", send each open decision of kvb-think-choice through this tool. Returns the decision id and the hub URL.',
+                f'"{CHOICE_REQUEST}", send each open decision of kvb-think-choice through this tool. A card a person understands at first sight: {RULES}. Returns the decision id and the hub URL, and faults '
+                "where the card breaks one of these rules: they are refused from refused_from on.",
                 {
                     "question": text_property("The question, plain text."),
                     "options": {"type": "array", "minItems": 1, "maxItems": OPTION_LIMIT, "items": OPTION, "description": "The choices, at least one."},
                     "agent": own_name("your agent name, shown with the question; the operator's signed answer is a post to it"),
                     **PICK_PROPERTIES,
                     "replaces": text_property("Optional: the id of your own open decision this one takes the place of; it leaves the deck as this one is listed. Refused with nothing asked once that one is answered."),
+                    "also": {"type": "array", "maxItems": ALSO_LIMIT, "items": {"type": "string"}, "description": "Optional: the ids of the cards on the same pull request or requirement you have read and that "
+                             "do not answer your question. Without them a second card on one that is open or was asked in the last days is refused and names it."},
                     "documents": {"type": "array", "maxItems": DOCUMENT_CAP, "description": "Optional: the Markdown documents the decision is about, such as requirements up for approval; "
                                   "the card shows each rendered, Mermaid included.", "items": {"type": "object", "additionalProperties": False, "required": ["path", "text"],
                                   "properties": {"path": text_property("The repository-relative .md path."), "text": text_property("The file's whole text.")}}},
@@ -203,7 +232,7 @@ class Mcp:
                                "additionalProperties": {"type": "object", "additionalProperties": {"type": "object", "required": ["value", "reason"], "additionalProperties": False,
                                                                                                       "properties": {"value": {"type": "number", "minimum": 0, "maximum": 100}, "reason": text_property("One sentence.")}}}},
                 },
-                optional=("agent", "documents", "pictures", "scores", "multi", "replaces"),
+                optional=("agent", "also", "documents", "pictures", "scores", "multi", "replaces"),
             ),
             take_back_tool(),
             tool(
@@ -293,7 +322,7 @@ class Mcp:
             ),
             visible_tool(),
             cloud_tool(),
-            steer_tool(),
+            steer_tool(), *package_tools(),
             tool("credential_leak_list", "List the rows of the Leaked credentials tab: id, name, class, owner, where, when, script, status (open, rotated, not-needed) and the job or card that closed it; never a value.", {}),
             tool(
                 "operator_message",
@@ -310,7 +339,7 @@ class Mcp:
                     "purpose": {
                         "type": "string",
                         "enum": list(PURPOSES),
-                        "description": f"{PURPOSES[0]} (the default) for a delivered row; {PURPOSES[1]} only for review.py waive or tend_security.py dismiss; {PURPOSES[2]} only from the check that follows it.",
+                        "description": f"{PURPOSES[0]} (the default) for a delivered row; {PURPOSES[1]} only for review.py waive or tend_security.py dismiss; {PURPOSES[2]} only from the check that follows it; {PURPOSES[3]} only from the radio's hook.",
                     },
                 },
                 ("to", "purpose"),
@@ -355,7 +384,7 @@ class Mcp:
             "review_wait": self.wait,
             "review_list": self.pending,
             "review_withdraw": self.review_withdraw,
-            "decision_request": lambda arguments: self.decision_request(arguments, ""),
+            "decision_request": self.gated_decision,
             "decision_wait": self.decision_wait,
             TAKE_BACK: self.decision_withdraw,
             "rule_request": self.rule_request,
@@ -367,6 +396,7 @@ class Mcp:
             "match_visible": self.match_visible,
             MESSAGE_TOOL: lambda arguments: self.cloud_message(arguments, caller),
             STEER_TOOL: lambda arguments: self.board_steer(arguments, caller),
+            STAND_TOOL: lambda arguments: self.stand_package(arguments, caller), ANSWER_TOOL: lambda arguments: self.answer_agent(arguments, caller),
         }
         name = params.get("name")
         arguments = params.get("arguments")

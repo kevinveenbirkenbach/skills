@@ -42,7 +42,7 @@
    * @returns {HTMLElement} what it asks: a decision's question as text, else its command on one line through the chip
    * of 215, whole on click.
    */
-  const waitsWhat = (item) => (item.check === "decision" ? h("span", {class: "waits-question"}, revealedLines(item.title)) : commandChip(item.command || item.title, "waits-cmd"));
+  const waitsWhat = (item) => (item.check === "decision" ? (strange(item.agent) ? asWritten : h)("span", {class: "waits-question"}, revealedLines(item.title)) : commandChip(item.command || item.title, "waits-cmd"));
 
   const openWaits = (event) => {
     event.stopPropagation();

@@ -149,7 +149,7 @@
     if (seq !== dataView.seq || !found.ok || !found.data || !dataView.page) {
       return;
     }
-    const added = DataGrid.fresh(dataView.page.keys, found.data.keys);
+    const added = dataView.page.keys.length ? DataGrid.fresh(dataView.page.keys, found.data.keys) : found.data.keys.length;
     dataView.page = {...dataView.page, count: found.data.count, matched: found.data.matched};
     if (!added) {
       drawCount();
@@ -159,7 +159,7 @@
     const atTop = scroll.scrollTop <= DATA_TOP;
     const anchor = firstVisible(scroll);
     const before = anchor ? anchor.offsetTop : 0;
-    dataView.page = {...dataView.page, ...DataGrid.merged(dataView.page, found.data, added)};
+    dataView.page = dataView.page.keys.length ? {...dataView.page, ...DataGrid.merged(dataView.page, found.data, added)} : found.data;
     drawRows();
     const again = anchor ? rowOf(anchor.dataset.key) : null;
     scroll.scrollTop = DataGrid.keptScroll(scroll.scrollTop, before, again ? again.offsetTop : before, atTop);

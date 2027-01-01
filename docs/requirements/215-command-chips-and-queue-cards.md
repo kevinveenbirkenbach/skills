@@ -97,7 +97,7 @@ flowchart TD
       kind, agent, task, workdir, need, waited, ETA, reason and raw reason,
       and the log path when the job names one (`page-queue.js` queueSheet,
       `queuetab.js` details; workdir, need_gb and log from `queue.py` listed
-      through `queue_order.py` queue_job).
+      through `queuelist/rows.py` queue_job).
 - [x] Start now works on the card and in the sheet; clicking it opens no
       sheet (`page-queue.js` startNow, queueSheet).
 - [x] At 1920, 1366 and 390 no card grows past its row because of its

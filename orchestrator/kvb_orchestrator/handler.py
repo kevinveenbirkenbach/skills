@@ -27,7 +27,7 @@ from .agentstarting import START_ACTIONS
 from .boardlimits import BOARD_ACTIONS, BOARD_ROUTE
 from .cardpages import CARD_KINDS
 from .circles import CIRCLES_READS
-from .cloudagents import CLOUD_ROUTE
+from .cloudagents import CLOUD_ROUTE, PACKAGES_ROUTE
 from .cloudordering import ORDER_ACTIONS, ORDERS_ROUTE
 from .connections import (
     CALLBACK_ROUTE,
@@ -60,6 +60,8 @@ from .humans import (
 )
 from .jobcancel import CANCEL_ACTIONS
 from .leaks import LEAK_ACTIONS
+from .livechecks import CHECK_ACTIONS, CHECKS_ROUTE
+from .livechecks import WANTED_ROUTE as CHECKS_WANTED
 from .memory import MEMORY_ROUTE
 from .memory import view as memory_view
 from .needsyou import NEEDS_ACTIONS
@@ -75,7 +77,7 @@ from .reviewing import WITHDRAW_ROUTE
 from .scores import scored
 from .seen import OPERATOR
 from .skillindex import SKILLS_INDEX, served
-from .usage import usage_view
+from .usage import usage_with_mail
 from .vendorfiles import VENDOR
 from .wiplimit import WIP_ROUTE
 
@@ -185,11 +187,11 @@ MARKS_ROUTE = "/api/match/marks"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
 QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE, ASK_RAN)
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
-CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
+CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, CHECKS_WANTED, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
-VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view"}
+VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view", CHECKS_ROUTE: "live_checks", PACKAGES_ROUTE: "packages_page"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
-ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, NOTES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *galaxy.ANSWERS)
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, NOTES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *CHECK_ACTIONS, *galaxy.ANSWERS)
 
 
 class Handler(Exchange):
@@ -500,7 +502,7 @@ class Handler(Exchange):
         elif path == "/api/resources":
             self.answer(lambda: sampled(hub.kept / RESOURCES, hub.span(self.query(), time.time())), HTTPStatus.OK)
         elif path == USAGE_ROUTE:
-            self.answer(lambda: usage_view(hub.kept / RESOURCES, self.query(), time.time()), HTTPStatus.OK)
+            self.answer(lambda: usage_with_mail(hub.kept / RESOURCES, hub.council, self.query(), time.time()), HTTPStatus.OK)
         elif path == "/api/scores":
             self.answer(lambda: scored(hub.council, hub.scripts.skills, hub.span(self.query(), time.time())), HTTPStatus.OK)
         elif path == "/api/rates":
@@ -531,9 +533,9 @@ class Handler(Exchange):
             self.answer(lambda: getattr(hub, NOTES_READS[path])(self.query()), HTTPStatus.OK)
         elif path == MEMORY_ROUTE:
             self.answer(memory_view, HTTPStatus.OK)
-        elif path in ("/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
+        elif path in ("/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, CHECKS_WANTED, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE):
             if self.client():
-                self.answer({"/api/runner/jobs": hub.runner_jobs, runnerdoor.PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, HEADS_WANTED_ROUTE: hub.heads_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
+                self.answer({"/api/runner/jobs": hub.runner_jobs, runnerdoor.PREVIEWS_ROUTE: hub.preview_rows, PR_WANTED_ROUTE: hub.pr_wanted, HEADS_WANTED_ROUTE: hub.heads_wanted, SOURCE_WANTED_ROUTE: hub.details_wanted, CHECKS_WANTED: hub.checks_wanted, ADMISSIONS_ROUTE: hub.admission_list, galaxy.WANTED_ROUTE: functools.partial(galaxy.wanted, hub)}[path], HTTPStatus.OK)
             else:
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the runner calls with the X-Kvb-Orchestrator header and no origin only")
         elif entry:
@@ -566,7 +568,7 @@ class Handler(Exchange):
             return self.sso_logout
         if path in galaxy.ANSWERS:
             return lambda body: galaxy.ANSWERS[path](self, path, body)
-        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS}
+        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS, **CHECK_ACTIONS, SOURCE_WANT_ROUTE: "want_details"}
         if path in guarded:
             method = getattr(hub, guarded[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
@@ -657,8 +659,6 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.act_github(body), HTTPStatus.ACCEPTED)
         if path == SOURCE_ACTIONS_ROUTE:
             return lambda body: self.answer(lambda: hub.act_source(body), HTTPStatus.ACCEPTED)
-        if path == SOURCE_WANT_ROUTE:
-            return lambda body: self.answer(lambda: hub.want_details(body), HTTPStatus.OK)
         source_undo = SOURCE_UNDO.fullmatch(path)
         if source_undo:
             return lambda _body: self.answer(lambda: hub.undo_source(source_undo.group(1)), HTTPStatus.OK)

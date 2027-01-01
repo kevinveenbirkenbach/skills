@@ -1,10 +1,19 @@
 space := $(subst ,, )
 
-.PHONY: install project portable plugin cloud security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
+.PHONY: install install-python-dev project portable plugin cloud security lint vendor unit test e2e check update budget orchestrator-install orchestrator-check orchestrator-profile orchestrator-pin orchestrator-runner orchestrator-hook runner-check operator-scripts-install watch-check mode-setup mode-check
 
 # Install the skills globally into $HOME (.agents/skills + .claude/skills).
 install:
 	@TARGET="$(HOME)" bash scripts/install.sh
+
+install-python-dev:
+	@python3 -m pip install --require-hashes --requirement requirements-ci.txt
+	@python3 -m pip install --require-hashes --requirement orchestrator/requirements.txt
+	@npm ci --ignore-scripts --prefix tools
+
+# Param: SECONDS how long to watch the running Orchestrator before it names its most expensive requests.
+orchestrator-profile:
+	@bash scripts/hub/profile.sh "$(SECONDS)"
 
 # Param: TAG the release vX.Y.Z the Claude Code plugin of the portable skills is; run it before that release is cut.
 plugin:
@@ -36,7 +45,7 @@ security:
 # Lint Python (ruff), scripts (shellcheck) and markdown: seconds, so it runs before every test.
 lint:
 	@if command -v ruff >/dev/null; then ruff check .; else echo "ruff not installed - skipped"; fi
-	@if command -v shellcheck >/dev/null; then shellcheck scripts/*.sh; else echo "shellcheck not installed - skipped"; fi
+	@if command -v shellcheck >/dev/null; then shellcheck scripts/*.sh scripts/hub/*.sh; else echo "shellcheck not installed - skipped"; fi
 	@if command -v markdownlint-cli2 >/dev/null; then markdownlint-cli2 "**/*.md"; else echo "markdownlint-cli2 not installed - skipped"; fi
 
 vendor:

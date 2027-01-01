@@ -51,7 +51,7 @@
     const lines = (card.message || "").split("\n");
     const body = card.kind === "commit" && [card.title, card.title_full].includes(lines[0].trim()) ? lines.slice(1).join("\n").replace(/^\s*\n/, "") : card.message;
     const title = card.kind === "command" ? card.title : card.title_full || card.title;
-    return [...(card.kind === "decision" ? questionParts(title, "h2", "match-title") : [h("h2", {class: "match-title"}, revealed(title))]),
+    return [...(card.kind === "decision" ? questionParts(title, "h2", "match-title", card.agent) : [h("h2", {class: "match-title"}, revealed(title))]),
       card.kind === "commit" && body ? h("pre", {class: "commit-message", title: "The commit message approval.py commit records, bound by the review digest"}, revealedLines(body)) : null,
       card.kind === "ask" && card.message ? h("pre", {class: "commit-message"}, revealedLines(card.message)) : null];
   }
@@ -69,7 +69,7 @@
    * @param {string} reason why a card is there, as its agent wrote it, "" or "-" for none.
    * @returns {?HTMLElement} it drawn like the question of a card, so its links and files open with a click, in one box that scrolls, so the command follows close behind a long reason.
    */
-  const reasonParts = (reason) => (reason && reason !== "-" ? h("div", {class: "match-reasons"}, questionParts(reason, "p", "match-reason")) : null);
+  const reasonParts = (reason) => (reason && reason !== "-" ? h("div", {class: "match-reasons"}, questionParts(reason, "p", "match-reason", "")) : null);
 
   /**
    * @param {Object} card an agent Match card.

@@ -18,6 +18,12 @@ that is none of these counts as `agent`; a value in which the leak check finds
 something is withheld, and a note whose file name holds a sign that cannot be
 printed is left out. `hand.py show NOTE` prints the text that was released.
 
+The operator reads every sign of a text before a release, so one that looks like
+another or like nothing refuses it: write plain line ends without a carriage
+return, plain spaces without a no-break space, and no zero-width or direction
+sign. The refusal names the sign and its line; take it out and release the new
+version.
+
 `scripts/hand.py` works on every runtime, `NAME` is your own name. Until the
 operator signed "Switch it on" on Controls › Circles, `file`, `text`, `page` and
 `show` refuse and say so; go on without them:

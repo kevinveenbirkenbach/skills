@@ -270,8 +270,32 @@ class TestSample(unittest.TestCase):
         first = Stub()
         first.routes["/work_packages/schemas/2-1"] = {"_type": "Schema", "customField9": {"type": "String", "name": "Region"}}
         self.assertIn("customField9", sampled(self.folder, first, [1, 2], [])["schema"])
-        self.assertIn("customField9", sampled(self.folder, Stub(failing=("/projects/2/work_packages",)), [1, 2], [], LATER)["schema"])
+        self.assertIn("customField9", sampled(self.folder, Stub(failing=("/projects/2/work_packages", "/work_packages/schemas/2-1")), [1, 2], [], LATER)["schema"])
         self.assertNotIn("customField9", sampled(self.folder, Stub(), [1, 2], [], LATER)["schema"])
+
+    def test_a_field_that_is_gone_leaves_although_another_source_keeps_failing(self):
+        first, gone = Stub(), Stub(failing=("/projects/2/work_packages",))
+        first.routes["/work_packages/schemas/1-1"] = {**SCHEMA, "customField9": {"type": "String", "name": "Region"}}
+        self.assertIn("customField9", sampled(self.folder, first, [1, 2], [])["schema"])
+        found = sampled(self.folder, gone, [1, 2], [], LATER)["schema"]
+        self.assertNotIn("customField9", found)
+        self.assertEqual(found["customField3"]["values"], ["Critical", "High", "Low"])
+
+    def test_items_survive_a_run_with_a_refused_host_file_and_the_good_run_after_it(self):
+        sampled(self.folder, Stub(), [1, 2], [])
+        config = self.folder / "host.json"
+        for name, content in (("refused", "{"), ("missing", None)):
+            with self.subTest(host_file=name):
+                config.write_text(content, encoding="utf-8") if content else config.unlink()
+                bad = client.sample(self.folder, config, keyring, Stub(), LATER)
+                self.assertEqual((bad["url"], [item["id"] for item in bad["work_packages"]]), ("", [123, 124, 125, 201]))
+                self.assertTrue(bad["error"])
+                good = sampled(self.folder, Stub(failing=("/projects/2/work_packages",)), [1, 2], [], LATER + 300)
+                self.assertIn(201, [item["id"] for item in good["work_packages"]])
+        config.write_text("{", encoding="utf-8")
+        client.sample(self.folder, config, keyring, Stub(), LATER)
+        other = client.sample(self.folder, write_config(config, [1], [], url="https://other.example.org"), lambda _: ("", "no token"), Stub(), LATER)
+        self.assertEqual(other["work_packages"], [])
 
     def test_without_a_url_or_a_token_nothing_is_asked(self):
         stub = Stub()

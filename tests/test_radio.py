@@ -220,7 +220,7 @@ class TestRadio(unittest.TestCase):
         ]
         (self.root / "news.jsonl").write_text("".join(json.dumps(r) + "\n" for r in old), encoding="utf-8")
         self.assertEqual(
-            [strip(line) for line in self._send("s2", "show", "--all", "--full")],
+            [strip(line) for line in self._send("s1", "show", "--all", "--full")],
             [
                 "NEWSLETTER Three: old board",
                 "POST Three to Two: old direct",

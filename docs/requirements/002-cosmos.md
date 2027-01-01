@@ -134,7 +134,9 @@ by the test suite of the cosmos repository itself, as of its release 0.10.0.
 
 ### Core (IAM)
 
-- [ ] IAM writes the core requirement for the integration.
+- [x] IAM writes the core requirement for the integration.
+      Proof: `docs/requirements/100-cosmos-background.md` in
+      infinito-nexus/core.
 - [ ] With `web-svc-design` activating cosmos, a designed web app shows the
       cosmos background behind its content with the globe.
 - [ ] With it off, the app loads no cosmos file.

@@ -4,7 +4,7 @@ import json
 import unittest
 
 from hub_support import HUB
-from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from kvb_org_queue import support as fixtures
 from test_hub_queue_priority import node
 
@@ -52,9 +52,9 @@ class TestRunSpread(unittest.TestCase):
         self.assertEqual(self.queue.run_spread({"kind": {"test": [10.0] * 5}}, {"kind": "test", "status": "waiting"}), {})
 
     def test_the_hub_keeps_the_spread_of_a_row_and_drops_a_malformed_one(self):
-        kept = queue_order.queue_job({"id": "q-1", "p85_s": 600, "p95_s": 900})
+        kept = queue_job({"id": "q-1", "p85_s": 600, "p95_s": 900})
         self.assertEqual((kept["p85_s"], kept["p95_s"]), (600.0, 900.0))
-        dropped = queue_order.queue_job(json.loads('{"id": "q-1", "p85_s": "x", "p95_s": -1}'))
+        dropped = queue_job(json.loads('{"id": "q-1", "p85_s": "x", "p95_s": -1}'))
         self.assertNotIn("p85_s", dropped)
         self.assertNotIn("p95_s", dropped)
 

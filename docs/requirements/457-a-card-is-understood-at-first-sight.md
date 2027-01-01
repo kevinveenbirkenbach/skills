@@ -47,13 +47,20 @@ flowchart TD
 
 ## Acceptance Criteria
 
-- [ ] Four points, a long first line, an option without a consequence and a
-      deletion without "takes away" are refused, each with its own reason.
-- [ ] A second card on the same pull request is refused and names the first; with
-      `--also` it goes through.
-- [ ] A merge card shows the checks as they are at the moment of opening, and the
+- [x] Four points, a long first line, an option without a consequence and a
+      deletion without "takes away" are refused, each with its own reason; for
+      14 days after the hub first started with the rules the answer names them
+      and the card still goes through.
+      (`tests/test_card_rules.py`)
+- [x] A second card on the same pull request is refused and names the first; with
+      `--also`, the argument `also` of `decision_request`, it goes through.
+      (`tests/test_card_rules.py`)
+- [x] A merge card shows the checks as they are at the moment of opening, and the
       time; when GitHub does not answer it says how old the numbers are.
-- [ ] A card of today that follows the rules goes through unchanged.
+      A skipped check is named as skipped, never as passed.
+      (`tests/test_live_checks.py`, `tests/e2e/test_live_checks_e2e.py`)
+- [x] A card of today that follows the rules goes through unchanged.
+      (`tests/test_card_rules.py`, `tests/test_merge_round.py`)
 
 ### Tests
 

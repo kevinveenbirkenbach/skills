@@ -138,6 +138,8 @@ ACCEPT = """(async () => {@HELPERS@
   const clicked = frontId();
   accept().click();
   found.accepted = {moved: Boolean(await until(() => frontId() !== clicked, 3000)), tally: text(document.querySelector("#page-tools .match-tally"))};
+  const release = () => document.querySelector("#main .match-actions .match-release");
+  found.release = (await until(release, 3000)) ? {disabled: release().disabled || release().getAttribute("aria-disabled") === "true", rows: all("#main .match-decision").length} : null;
   return found;
 })()"""
 SETTLE = """(async () => {@HELPERS@@ASK@
@@ -258,6 +260,8 @@ class TestIdleDeckPause(HubCase):
             self.assertTrue(all(sorted(pair) == [0, 1] for pair in found["samples"]), found)
             self.assertEqual(found["calm"], [["#bi-person-walking", 1, "none"], ["#bi-person-standing", 0, "none"]], found)
             self.assertEqual(found["accepted"], {"moved": True, "tally": "1"}, found)
+            self.assertEqual(found["release"], {"disabled": False, "rows": 1}, found)
+        self.assertEqual({self.httpd.hub.jobs.get(job_id)["status"] for job_id in self.jobs.values()}, {"running"})
 
     def finish_jobs(self) -> None:
         for job_id in self.jobs.values():

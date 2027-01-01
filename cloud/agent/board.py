@@ -32,8 +32,9 @@ def rows(status: dict) -> list[tuple[str, str]]:
     """Returns:
         What people read, one name and value per line, empty ones left out.
     """
-    used, package = status["use"], status["handover"]
+    used, package, taken = status["use"], status["handover"], status.get("taken")
     found = [
+        ("Taken over", cell(f"by {taken['by']}, from commit {taken['commit'][:10]} on, since {spelled(taken['since'])}") if taken else ""),
         ("Session", f"[open]({status['session']})" if status["session"] else ""),
         ("Account", cell(status["account"]) + (f", {used['week']} % of the week used, refill {spelled(used['resets'])}" if used else "")),
         ("Sign of life", spelled(status["beat"])),

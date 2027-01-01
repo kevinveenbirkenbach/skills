@@ -16,6 +16,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import harbour_kit as kit
 import hub_e2e_kit as base
 import queue_fake
+from _queue_session import start_time
 from hub_support import REPO_ROOT, RUNNER_ONCE
 from kvb_orchestrator import harbour_steer, skill_scripts
 from kvb_orchestrator.records import digest
@@ -408,7 +409,7 @@ class TestHarbourQueueTwins(SteerCase):
         config.parent.mkdir(parents=True)
         config.write_text((REPO_ROOT / "skills" / "kvb-org-organize" / "config.default.json").read_text(encoding="utf-8"), encoding="utf-8")
         now = time.time()
-        entry = {"kind": "test", "task": "work/alpha", "need_gb": 0, "hotfix": None, "workdir": "/w1", "session": "s1", "name": "s1", "pid": os.getpid(), "pid_start": None,
+        entry = {"kind": "test", "task": "work/alpha", "need_gb": 0, "hotfix": None, "workdir": "/w1", "session": "s1", "name": "s1", "pid": os.getpid(), "pid_start": start_time(os.getpid()),
                  "child": None, "child_start": None, "status": "waiting", "granted": None, "cmd": "true"}
         self.write_council({"queue.json": {"seq": 3, "entries": [{**entry, "id": f"q-{n}", "seq": n - 11, "enqueued": now - 100 + n} for n in (12, 13, 14)]}})
         shape = next(row for row in ROWS if row["status"] == "waiting")

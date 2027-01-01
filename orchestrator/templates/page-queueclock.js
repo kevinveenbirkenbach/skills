@@ -12,6 +12,8 @@
       return h("p", {class: "muted queue-none"}, queueNoneText());
     }
     queueDial(queueTab.clockDial);
+    const kept = queueKept();
+    queueTab.clockTile.replaceChildren(...(kept ? [kept] : []), queueTab.clockDial.box);
     return queueTab.clockTile;
   }
 

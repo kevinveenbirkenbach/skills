@@ -120,7 +120,9 @@ Returns:
     drop, link, unlink, delete of a PR, issue or work package) through
     source_edits.act() once its one item is signed, due and inside the
     samples; between cycles it posts the read-only details the hub lists
-    as wanted for the task popup (post_details()). An unlink of a task
+    as wanted for the task popup (post_details()) and the checks of the
+    pull requests an opened card merges (livechecks.Reader), and starts the
+    radio's waker for a call that waits for it (radiowake). An unlink of a task
     reference (--drop-ref) waits for the host Allow too. Refuses task
     changes without --rasci and --council or into a council that is a
     symlink or another uid's, gate changes without --gates, queue changes
@@ -173,7 +175,6 @@ import pwd
 import re
 import shlex
 import signal
-import stat
 import subprocess
 import sys
 import threading
@@ -188,6 +189,7 @@ import assistant
 import cloudanswer
 import cloudlane
 import cloudorders
+import councilfolder
 import desktop
 import docker_jobs
 import drain
@@ -196,11 +198,13 @@ import github_actions
 import github_owners
 import hub_api
 import hub_limits
+import livechecks
 import notes
 import openproject
 import opscripts
 import prompts
 import pruning
+import radiowake
 import rowneed
 import rowverdict
 import runnercall
@@ -222,6 +226,7 @@ PARKED_CLI = "it waited {minutes} min in the hub for your input"
 PREVIEWS = "/api/runner/previews"
 HARNESSES = "/api/runner/harnesses"
 RESTART = "/api/runner/restart"
+PLACES = "/api/runner/places"
 MARKER, MARKERS, MARKED = drain.LEGACY, drain.MARKERS, drain.MARKED
 ROWS = 8
 ASLEEP = 32
@@ -365,6 +370,7 @@ class Rows:
         self.cap = cap
         self.threads: list[threading.Thread] = []
         self.parked: set[threading.Thread] = set()
+        self.waiting: list[str] = []
         self.lock = threading.Lock()
 
     def free(self) -> bool:
@@ -774,7 +780,7 @@ def post_details(base: str, forged: Forge) -> None:
     wanted = call(base, DETAILS_WANTED, None).get("keys")
     found = []
     for key in (wanted if isinstance(wanted, list) else [])[:DETAILS_LIMIT]:
-        target = details_target(key)
+        target = source_items.details_target(key)
         if target is None:
             continue
         try:
@@ -787,25 +793,6 @@ def post_details(base: str, forged: Forge) -> None:
         call(base, DETAILS_POST, {"details": found})
 
 
-def details_target(key: object) -> dict | None:
-    """Returns:
-        A comment item standing for the sampled target key names, which
-        source_samples() and the scope check take; None for a malformed key.
-    """
-    if not isinstance(key, str):
-        return None
-    source, _, rest = key.partition(":")
-    if source == "github" and "#" in rest:
-        repo, number = rest.rsplit("#", 1)
-        target = {"repo": repo, "number": int(number) if number.isdigit() else 0, "type": "issue"}
-    elif source == "openproject" and rest.isdigit():
-        target = {"id": int(rest), "project": 1}
-    else:
-        return None
-    item = source_items.source_item(source_items.SourceWrite(action="comment", source=source, target=target, base="", changes={"body": "read"}, not_before=None))
-    return item if source_items.problem(item) is None else None
-
-
 def not_due(job: dict, now: float) -> bool:
     """Returns:
         Whether a listed job carries a not_before after now; the cycle
@@ -813,6 +800,18 @@ def not_due(job: dict, now: float) -> bool:
     """
     not_before = job.get("not_before")
     return pruning.whole(not_before) and not_before > now
+
+
+def needs_card(command: str, directory: str) -> bool:
+    """Returns:
+        Whether changed_since() refuses the command once it is approved where
+        no card showed its files or its merge; never for a Docker row, whose
+        files docker_jobs.run() compares.
+    """
+    if signing.docker_row(command):
+        return False
+    job = {"command": command, "directory": directory, "shown": None}
+    return shown_merge.unpreviewed(job) or shown_files.veiled(command, directory) or shown_files.crowded(job) or shown_files.unseen(job) is not None
 
 
 def files_shown(row: dict) -> dict | None:
@@ -823,9 +822,9 @@ def files_shown(row: dict) -> dict | None:
 
     Returns:
         The list to post of the files the command names on this host
-        (shown_files.listed()), with kind FILES_KIND; None while the hub
-        holds the same one or takes none, and for a row
-        shown_merge.preview() previews.
+        (shown_files.listed()), with kind FILES_KIND and whether the row
+        needs_card(); None while the hub holds the same one or takes none,
+        and for a row shown_merge.preview() previews.
     """
     if "files" not in row or shown_merge.named(row["command"], row["directory"]) is not None:
         return None
@@ -836,7 +835,7 @@ def files_shown(row: dict) -> dict | None:
     files = shown_files.listed(row["command"], row["directory"], roots)
     if shown_files.payload_hash(row["command"], row["directory"], shown_files.bound(files)) == row["files"]:
         return None
-    return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files}
+    return {**{key: row[key] for key in ("task", "command", "directory")}, "kind": FILES_KIND, "files": files, "needs_card": needs_card(row["command"], row["directory"])}
 
 
 def ask_preview(ask: dict, rules: Path | None) -> dict | None:
@@ -924,25 +923,6 @@ def previews(base: str, rules: Path | None) -> None:
         failed += post_preview(base, ask_preview(ask, rules), ("ask", "head"))
     if failed:
         raise failed[0]
-
-
-def council_refusal(council: Path) -> str | None:
-    """Args:
-        council: the directory rasci.py writes the register into.
-
-    Returns:
-        Why no task change may run there, or None for a real directory of
-        the runner's own uid, given by an absolute path.
-    """
-    if not council.is_absolute():
-        return f"refused: the council {council} is no absolute path"
-    try:
-        found = os.lstat(council)
-    except OSError as error:
-        return f"refused: the council {council} cannot be read: {error}"
-    if not stat.S_ISDIR(found.st_mode) or found.st_uid != os.geteuid():
-        return f"refused: the council {council} is a symlink, no directory or not owned by uid {os.geteuid()}"
-    return None
 
 
 def checked(job: dict, host: Host) -> bool | None:
@@ -1703,17 +1683,17 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
     if kind == SOURCE_JOB:
         return source_refusal(claimed, trust, time.time(), forged)
     if kind == TASK_JOB:
-        return UNREGISTERED if register is None else council_refusal(register.council) or task_refusal(claimed, trust, time.time())
+        return UNREGISTERED if register is None else councilfolder.council_refusal(register.council) or task_refusal(claimed, trust, time.time())
     if kind == GATE_JOB:
         return UNGATED if scripts.gates is None else gate_refusal(claimed, trust, time.time())
     if kind == QUEUE_JOB:
-        return UNQUEUED if scripts.queue is None or register is None else council_refusal(register.council) or queue_refusal(claimed, trust, time.time())
+        return UNQUEUED if scripts.queue is None or register is None else councilfolder.council_refusal(register.council) or queue_refusal(claimed, trust, time.time())
     if kind == SCHEDULE_JOB:
-        return UNSCHEDULED if scripts.schedules is None or register is None else council_refusal(register.council) or schedule_refusal(claimed, trust, time.time())
+        return UNSCHEDULED if scripts.schedules is None or register is None else councilfolder.council_refusal(register.council) or schedule_refusal(claimed, trust, time.time())
     if kind == NOTES_JOB:
-        return UNNOTED if scripts.notes is None or register is None else council_refusal(register.council) or notes_refusal(claimed, trust, time.time())
+        return UNNOTED if scripts.notes is None or register is None else councilfolder.council_refusal(register.council) or notes_refusal(claimed, trust, time.time())
     if kind == PRUNE_JOB:
-        return UNPRUNED if scripts.radio is None or register is None else council_refusal(register.council) or prune_refusal(claimed, trust, time.time())
+        return UNPRUNED if scripts.radio is None or register is None else councilfolder.council_refusal(register.council) or prune_refusal(claimed, trust, time.time())
     return refusal(claimed, trust, time.time())
 
 
@@ -1775,15 +1755,36 @@ def guarded(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Ca
     return work
 
 
+def tell_places(base: str, rows: Rows, waiting: list[str]) -> None:
+    """Args:
+        rows: the row threads, whose waiting holds the ids told last.
+        waiting: the ids of the due rows this cycle left queued, as every
+            place is taken; the hub hears of them each cycle, so one that
+            started again knows them too, and once when none waits any more.
+            A hub that does not take them is named once per change.
+    """
+    if not waiting and not rows.waiting:
+        return
+    try:
+        call(base, PLACES, {"waiting": waiting})
+    except (OSError, ValueError, TypeError) as error:
+        if waiting != rows.waiting:
+            print(f"runner: the hub does not hear which rows wait for a place: {error}; the next cycle tells it again, see the log of the hub if this stays", file=sys.stderr)
+    rows.waiting = waiting
+
+
 def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged: Forge, rows: Rows | None = None) -> None:
     """Args:
         rows: the row threads of the serving runner, which outlive the
             cycle; None gives the cycle threads of its own and waits for
             them before it returns, as a --once pass does.
     """
-    own = rows or Rows(ROWS)
+    own, waiting = rows or Rows(ROWS), []
     for job in call(base, "/api/runner/jobs", None)["jobs"]:
-        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker) or (threaded(job) and not own.free()):
+        if job.get("kind") in cloudorders.KINDS or not_due(job, time.time()) or not docker_jobs.ours(job, host.docker):
+            continue
+        if threaded(job) and not own.free():
+            waiting.append(job["id"])
             continue
         try:
             claimed = call(base, f"/api/runner/{job['id']}/claim", {"shown": True})
@@ -1802,6 +1803,8 @@ def cycle(base: str, trust: verifier.Trust, scripts: Scripts, host: Host, forged
             own.start(guarded(claimed, scripts, host, forged, send, Park(own.park, PARK_SECONDS)))
         else:
             finish(claimed, scripts, host, forged, send)
+    if host.docker is None:
+        tell_places(base, own, waiting)
     if rows is None:
         own.join()
 
@@ -1890,7 +1893,8 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base, rules=rules)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)
-    told, previewed, swept, rows, holds = "", None, None, Rows(ROWS), Rows(HOLDS)
+    told, previewed, swept, rows, holds, steps, live = "", None, None, Rows(ROWS), Rows(HOLDS), runnercall.Steps(), livechecks.Reader()
+    waker = radiowake.Waker()
     restart(base, host.markers)
     rowverdict.clear_ended()
     drain.resume(host.drain)
@@ -1906,17 +1910,15 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
             told = post_previews(base, rules, told)
         swept = sweep_marks(host, swept)
         paused = drain.state(host.drain, time.time())
-        try:
-            if paused is None:
-                cycle(base, trust, scripts, host, forged, rows)
-        except (OSError, ValueError, KeyError, TypeError):
-            pass
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            if paused is None:
-                admit_cycle(base, host, holds)
-        with contextlib.suppress(OSError, ValueError, KeyError, TypeError):
-            post_details(base, forged)
+        if paused is None:
+            steps.run("the waiting rows are not run", functools.partial(cycle, base, trust, scripts, host, forged, rows))
+            steps.run("the asked holds are not started", functools.partial(admit_cycle, base, host, holds))
+        steps.run("the hub gets no details of its sources", functools.partial(post_details, base, forged))
+        steps.run(livechecks.LOST, functools.partial(live.step, base, github_actions.gh_runner(forged.gh) if forged.gh else None, steps))
+        if scripts.radio and scripts.register:
+            steps.run(radiowake.LOST, functools.partial(waker.step, scripts.register.council, isolated(scripts.radio, ["wake"]), council_env(scripts)))
         if args.once:
+            live.join()
             rows.join()
             lane.close()
             return 0

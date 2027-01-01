@@ -101,6 +101,13 @@ class TestCloudSetting(unittest.TestCase):
 
 
 class TestRoutingLines(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("node"), "no node")
+    def test_a_start_refused_by_a_usage_window_says_on_the_page_when_to_try_again(self):
+        refused = {"kind": "decision", "time": "2026-12-13T11:00:00+00:00", "task": "t1", "where": "local", "rule": "usage:five_hour", "retry": "2026-12-13T15:00:00+00:00"}
+        shown = routing.audit_rows(routing.routing_lines(json.dumps(refused)))
+        why = node(AUDIT_PROBE, str(TEMPLATES / "routingaudit.js"), json.dumps(shown), "[]")["why"]
+        self.assertEqual(why, ["Local: the 5-hour usage window is at its limit, retry after 2026-12-13T15:00:00+00:00."])
+
     def test_the_audit_keeps_decisions_only_and_cuts_each_to_its_names(self):
         text = "\n".join([json.dumps({**LINES[0], "kind": "decision", "extra": "x"}), "{broken", json.dumps({"kind": "session", "agent": "Scout", "url": URL, "open": True})])
         self.assertEqual(routing.audit_rows(routing.routing_lines(text)), [LINES[0]])

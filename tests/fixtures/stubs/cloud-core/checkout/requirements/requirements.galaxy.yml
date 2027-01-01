@@ -1,0 +1,6 @@
+---
+collections:
+  - name: one.first
+    version: 99.0.2
+  - name: two.second
+    version: 99.0.3

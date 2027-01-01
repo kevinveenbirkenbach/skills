@@ -219,7 +219,7 @@ class TestHubGithubActions(GithubHub):
         self.assertIn(f"--file {github_sources.HOST_PATH} --owners infinito-nexus kevinveenbirkenbach", host["command"])
 
     def test_the_hub_holds_no_github_token_and_never_runs_gh(self):
-        sources = "\n".join(path.read_text(encoding="utf-8") for path in (Path(github_actions.__file__).parents[1] / "kvb_orchestrator").glob("*.py"))
+        sources = "\n".join(path.read_text(encoding="utf-8") for path in (Path(github_actions.__file__).parents[1] / "kvb_orchestrator").rglob("*.py"))
         self.assertNotIn("GH_TOKEN", sources)
         self.assertNotIn("GITHUB_TOKEN", sources)
         self.assertNotIn('"gh"', sources)

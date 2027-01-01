@@ -108,6 +108,6 @@ jobs:
       actions: read
       contents: read
       security-events: write
-    uses: infinito-nexus/quality/.github/workflows/quality.yml@5447a4adde86a58e6a50027aae4d96c52d03a858 # v1.10.2
+    uses: infinito-nexus/quality/.github/workflows/quality.yml@e11dd050342f93fd8fa778a711964ec97ea15515 # v1.11.1
     with:
       base-ref: ${{ github.head_ref == 'release/v0.4.0-hub-line' && 'c470c6934422fce3598e37b7d58b436d68d9184b' || '' }}

@@ -9,7 +9,9 @@ Args:
         0700, into a fresh 0700 directory, runs argv with every word equal
         to a pinned path replaced by that copy, removes the directory and
         exits with the command's code; a file changed after the check never
-        runs. One run of a set of pinned paths at a time: while one runs, a
+        runs. A file `git add` stages keeps its own path, see staged(): it is
+        read once more after git ended, and exit REFUSED names one that
+        changed meanwhile, since git may have staged other bytes. One run of a set of pinned paths at a time: while one runs, a
         second start refuses with exit RUNNING, naming the holder's pid and
         start on stderr, and runs nothing; the lock is a flock on
         ~/.local/state/kvb-pins/<sha256 of the paths>.lock, which the
@@ -242,6 +244,53 @@ def mismatch(pins: list[tuple[str, str]]) -> str | None:
     return None
 
 
+def staged(argv: list[str]) -> set[str]:
+    """Returns:
+        The words of argv that only name files of a work tree: those behind
+        `git add` or `git -C <dir> add`. None of any other command, which may
+        run or read them, and not the value of --pathspec-from-file, which
+        git reads.
+    """
+    at = 1
+    while argv[at:at + 1] == ["-C"]:
+        at += 2
+    if argv[0] != "git" or argv[at:at + 1] != ["add"]:
+        return set()
+    return {word for before, word in zip(argv[at:], argv[at + 1:], strict=False) if not before.startswith("--pathspec")}
+
+
+def other_staged(path: str, data: bytes) -> str | None:
+    """Args:
+        path: a file `git add` staged.
+        data: its pinned bytes.
+
+    Returns:
+        Why the index does not hold these bytes, None when it does, or when
+        git ignored the file.
+    """
+    def said(*words: str, given: bytes) -> list[str]:
+        return subprocess.run(["git", "-C", os.path.dirname(path), *words], input=given, capture_output=True, check=True).stdout.decode().split()
+
+    listed = said("ls-files", "-s", "--", path, given=b"")
+    if not listed or said("hash-object", "--stdin", "--path", os.path.basename(path), given=data) == listed[1:2]:
+        return None
+    return f"{path} was staged with other bytes than its pin"
+
+
+def changed_while(pins: list[tuple[str, str]], contents: list[tuple[str, bytes]], names: set[str]) -> str | None:
+    """Args:
+        pins: (path, digest) of the row.
+        contents: (path, the bytes read before the command ran).
+        names: staged() of the command.
+
+    Returns:
+        Why a file the command staged is not the pinned one, in its folder
+        or in the index, None when each is.
+    """
+    left = mismatch([(path, digest) for path, digest in pins if path in names])
+    return left or next(filter(None, (other_staged(path, data) for path, data in contents if path in names)), None)
+
+
 def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
     named = set(argv)
     contents = []
@@ -249,11 +298,14 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
         if path not in named:
             raise Refused(f"pinned file {path} is no word of the command")
         contents.append((path, read_pinned(path, digest)))
+    names = staged(argv)
     lock = locked(pins)
     private = tempfile.mkdtemp(prefix="kvb-pinned-", dir=Path.home() / LOCKS)
     try:
         copies = {}
         for number, (path, data) in enumerate(contents):
+            if path in names:
+                continue
             folder = Path(private) / str(number)
             folder.mkdir(mode=0o700)
             copy = folder / Path(path).name
@@ -261,7 +313,12 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
             with os.fdopen(handle, "wb") as target:
                 target.write(data)
             copies[path] = str(copy)
-        return subprocess.run([copies.get(word, word) for word in argv], check=False).returncode
+        code = subprocess.run([copies.get(word, word) for word in argv], check=False).returncode
+        changed = changed_while(pins, contents, names) if code == 0 else None
+        if changed:
+            print(f"pins: {changed} since git started; read `git diff --cached` and stage the file again", file=sys.stderr)
+            return REFUSED
+        return code
     finally:
         shutil.rmtree(private, ignore_errors=True)
         os.close(lock)

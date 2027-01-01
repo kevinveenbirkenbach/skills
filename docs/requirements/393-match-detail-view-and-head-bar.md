@@ -169,7 +169,7 @@ flowchart TD
   - [x] A token wrapped out of view leaves as a copy
         (`tests/test_hub_deck_dots.py`).
 - Integration:
-  - [ ] n/a: page-only change, the hub already serves `title_full`.
+  - [x] n/a: page-only change, the hub already serves `title_full`.
 - E2E:
   - [x] `tests/e2e/test_match_detail_view_e2e.py`: a long question and a
         stacked answer list in Normal and Full, the head bar's tool group,

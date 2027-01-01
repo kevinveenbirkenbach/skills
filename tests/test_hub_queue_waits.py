@@ -13,6 +13,7 @@ from hub_support import HUB
 if str(HUB) not in sys.path:
     sys.path.insert(0, str(HUB))
 from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 
 PROBE = Path(__file__).with_name("fixtures") / "queue_waits_probe.js"
 CPU = "load 84 % CPU >= 77 % band"
@@ -32,6 +33,7 @@ GIVEN = {
         {"id": "a", "status": "active", "awaits": {"text": MAIL, "url": None, "since": 40, "jobs": None}},
         {"id": "a", "status": "active"}, {"id": "a", "status": "waiting", "reason": "disk", "awaits": {"text": "x", "url": None, "since": 1, "jobs": None}},
     ],
+    "fates": [{"id": "a", "status": "active", **fields} for fields in ({}, {"stays": None, "alone": False}, {"stays": "docker", "alone": False}, {"stays": "sandbox", "alone": False}, {"stays": "session", "alone": False}, {"stays": None, "alone": True})],
     "needs": [{"id": "a", "status": "waiting", "need_gb": 0, "need_stated": True}, {"id": "a", "status": "waiting", "need_gb": 5, "need_stated": True}, {"id": "a", "status": "waiting", "need_gb": 5}],
 }
 
@@ -74,6 +76,14 @@ class TestQueueWaits(unittest.TestCase):
     def test_a_job_in_the_lane_and_a_parked_one_say_so(self):
         self.assertEqual(self.data["words"], ["Runs now in the lane for short jobs", "Runs now", "Parked until: the CI run of its commit", "Parked until: until CI frees the test slots"])
 
+    def test_a_job_says_what_becomes_of_it_without_its_session_and_an_older_row_says_nothing(self):
+        silent, goes_on, docker, sandbox, session, alone = self.data["fates"]
+        self.assertEqual(silent, [None, None, "Runs now"])
+        self.assertEqual([goes_on, session], [[None, text, text] for text in ("It goes on", "It ends with the program that asked for it")])
+        self.assertEqual([(shown["kids"], shown["attrs"]["data-tip"] == full == tip) for shown, full, tip in (docker, sandbox, alone)],
+                         [(["Ends with its session · "], True), (["Ends with its session · "], True), (["Session gone, goes on · "], True)])
+        self.assertEqual([docker[1], alone[1]], ["It ends with its session, because it uses Docker", "The session is gone and the job goes on. Cancel… ends it"])
+
     def test_a_job_shows_the_disk_need_its_row_states_and_no_stated_one_without(self):
         self.assertEqual(self.data["needs"], [["0 GB, stated by the row", ["Disk need 0 GB, stated by the row"]], ["5 GB, stated by the row", ["Disk need 5 GB, stated by the row"]], ["5 GB", []]])
 
@@ -96,10 +106,16 @@ class TestTakenOver(unittest.TestCase):
         learned = {"kinds": {}, "signatures": [], "budget_percent": {}, "ram_cap_percent": {}, "load_limits": {}, "slot_limits": {}, "history": []}
         self.assertEqual(queue_order.learned_of(json.dumps({**learned, "late_waits": LATE}))["late_waits"], LATE)
         self.assertNotIn("late_waits", queue_order.learned_of(json.dumps({**learned, "late_waits": "12 %"})))
-        self.assertTrue(queue_order.queue_job({"id": "a", "lane": True})["lane"])
-        self.assertNotIn("lane", queue_order.queue_job({"id": "a", "lane": 0}))
-        self.assertTrue(queue_order.queue_job({"id": "a", "need_stated": True})["need_stated"])
-        self.assertNotIn("need_stated", queue_order.queue_job({"id": "a", "need_stated": "0"}))
+        self.assertTrue(queue_job({"id": "a", "lane": True})["lane"])
+        self.assertNotIn("lane", queue_job({"id": "a", "lane": 0}))
+        self.assertTrue(queue_job({"id": "a", "need_stated": True})["need_stated"])
+        self.assertNotIn("need_stated", queue_job({"id": "a", "need_stated": "0"}))
+
+    def test_the_hub_passes_on_why_a_job_stays_and_whether_its_session_is_gone_and_no_other_word(self):
+        cases = ({"stays": None, "alone": True}, {"stays": "docker"}, {"stays": "sandbox", "alone": "yes"}, {"stays": "<b>x</b>", "alone": True}, {"stays": ["docker"]}, {"alone": True})
+        rows = [queue_job({"id": "a", **fields}) for fields in cases]
+        self.assertEqual([(row["stays"], row["alone"]) for row in rows[:3]], [(None, True), ("docker", False), ("sandbox", False)])
+        self.assertEqual([{"stays", "alone"} & set(row) for row in rows[3:]], [set()] * 3)
 
 
 if __name__ == "__main__":

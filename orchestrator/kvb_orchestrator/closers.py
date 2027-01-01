@@ -48,12 +48,16 @@ def sent_of(payload: dict) -> str:
     return found
 
 
-def taken_before(records: list[dict], sent: str, session: str) -> dict | None:
-    """Returns:
+def taken_before(records: list[dict], sent: str, session: str, said: dict) -> dict | None:
+    """Args:
+        said: the fields of the question that a card shows.
+
+    Returns:
         The record a question of session made the first time it was sent;
-        None for one the hub never took.
+        None for one the hub never took, also for other words under a sent
+        it knows, which get a card of their own.
     """
-    return next((record for record in records if sent and record.get("sent") == sent and record["session"] == session), None)
+    return next((record for record in records if sent and record.get("sent") == sent and record["session"] == session and all(record.get(key) == value for key, value in said.items())), None)
 
 
 def closer_of(payload: dict) -> str:

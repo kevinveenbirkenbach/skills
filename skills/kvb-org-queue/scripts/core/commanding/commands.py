@@ -7,6 +7,7 @@ from collections.abc import Callable
 
 from kvbq_common import (
     ALIASES,
+    ALONE,
     BARRIER,
     CLAIM_SECONDS,
     CODE,
@@ -24,6 +25,7 @@ from kvbq_common import (
     SAMPLE,
     SHARE_FIELDS,
     STALL,
+    STAYS,
     SYS,
     THERMAL,
     code_of,
@@ -54,7 +56,7 @@ from kvbq_learning import (
     timing_of,
 )
 from kvbq_load import need_of
-from kvbq_order import ladder_steps_of, mode_of, register_view, remembered
+from kvbq_order import ladder_steps_of, mode_of, moved_before, register_view, remembered
 from kvbq_overrides import (
     core_span,
     disk_need,
@@ -65,7 +67,8 @@ from kvbq_overrides import (
     slot_caps,
     steered,
 )
-from kvbq_reasons import silent
+from kvbq_reasons import fate, silent
+from kvbq_results import buried
 from kvbq_settings import band, config, profile_knobs, rules_of, sizing
 from kvbq_signatures import aliases_of, key_of
 from kvbq_store import prune, store
@@ -112,7 +115,9 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], arri
 
     Returns:
         {entries, verdicts (labelled()), signatures, kinds, register, ladder
-        (ladder_steps_of()), failed, arrival, halt, sample, aim
+        (ladder_steps_of()), competing (the ids of the entries this pass
+        ranked, none that is parked, waits for another task or whose holder
+        polls no more), failed, arrival, halt, sample, aim
         (stored_target()), heat (heat_line() of the values the next poll
         decides on)} of one pass over the pruned
         entries, the quarantine sounded; the store lock holds only the store
@@ -141,10 +146,10 @@ def ranked(cfg: dict, free: float, now: float, steps: dict[str, list[str]], arri
                         target=found["aim"], memory=None, granted=data.get(GRANTED), hot=hot, pause=found["halt"], step=data.get(THERMAL),
                         since=data.get(shortlane.SINCE))
             verdicts, _, polled = decide(cfg, entries, poll, trace=steps)
-            found.update(ladder=ladder_steps_of(cfg, polled), register=register())
+            found.update(ladder=ladder_steps_of(cfg, polled), register=register(), competing=[e["id"] for e in polled])
         except (Exception, SystemExit) as error:  # noqa: BLE001 # nocheck: clean.tool-pragma -- ruff's default set holds BLE001; a failed ranking falls back to arrival order
             signatures, kinds, verdicts = {}, {}, failsafe.unranked(entries, error, steps)
-            found.update(failed=error, arrival=True, register={}, ladder={})
+            found.update(failed=error, arrival=True, register={}, ladder={}, competing=list(verdicts))
         found.update(entries=entries, signatures=signatures, kinds=kinds, sample=data.get(SAMPLE),
                      verdicts=labelled(verdicts, (data.get(STALL) or {}).get("fired", [])))
     return found
@@ -156,9 +161,12 @@ def pruned(data: dict, now: float) -> list[dict]:
         now: epoch seconds.
 
     Returns:
-        kept_overrides() of data after prune() of its entries.
+        kept_overrides() of data after prune() of its entries, the pruned
+        ones buried().
     """
-    data["entries"] = prune(list(data["entries"]))
+    entries = data["entries"]
+    data["entries"] = prune(list(entries))
+    buried(data, [entry for entry in entries if entry not in data["entries"]], now)
     return kept_overrides(data, now)
 
 
@@ -233,7 +241,7 @@ def print_rows(rows: list[tuple], header: str, now: float, banner: str = "") -> 
         waited = ((e["granted"] or now) - e["enqueued"]) / 60
         print(tab_line(
             ["run" if position is None else position, e["id"], e["status"], e["kind"], e["task"], f"{e['need_gb']:g}", f"{waited:.0f}",
-             "-" if eta is None else f"{eta:.0f}", e["workdir"], reason]
+             "-" if eta is None else f"{eta:.0f}", e["workdir"], "; ".join(filter(None, (reason, fate(e))))]
         ))
 
 
@@ -351,6 +359,10 @@ def outside_of(entries: list[dict], sample: dict | None, rows: list[dict]) -> in
     return outside_cpu(host, [latest[i][cores.WINDOW] if i in latest else None for i in active])
 
 
+def waiting_of(rows: list[tuple]) -> list[dict]:
+    return [entry for position, entry, *_ in rows if position is not None]
+
+
 def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict], tuple | None],
            now: float, booked: tuple[dict[str, dict], dict[str, dict]], host: tuple[dict, int | None], timing: dict[str, dict],
            rules: list[dict] | None = None, knobs: dict[str, dict] | None = None) -> list[dict]:
@@ -380,12 +392,15 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
         None), parked, the reason `queue.py park` set it aside with (or
         None), lane, whether it runs in the lane for short jobs, jump and barrier, whether `queue.py jump` or `queue.py
         barrier` pinned it, needs, learning, free and outside_cpu, then
-        enqueued, granted, start_eta_s, run_s and eta_source (timing_of()).
+        enqueued, granted, start_eta_s, run_s and eta_source (timing_of()),
+        then stays, why the job ends with its session (or None), and alone,
+        whether that session is gone, both only for a hold that knows them.
     """
     free, outside = host
     needs, learning = booked
     named = priorities.by_name({}) if knobs is None else knobs
     shown = []
+    waiting = waiting_of(rows)
     for position, e, eta, reason, trace in rows:
         row = register.get(e["task"], {})
         wsjf = score(row)
@@ -397,10 +412,15 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
             "wsjf": None if wsjf is None else wsjf[2], "waited_s": round((e["granted"] or now) - e["enqueued"]),
             "eta_s": None if eta is None else round(eta * 60), "reason": reason, "trace": trace, OVERRIDE: OVERRIDE in e,
             "priority": {"mode": mode, "rule": rule, **({"ring": named[mode]["ring"]} if mode in named else {})}, "workdir": e.get("workdir"), "need_gb": e.get("need_gb"), hubrows.STATED: hubrows.STATED in e, LOG: e.get(LOG),
-            MOVED: e[MOVED]["before"] if MOVED in e else None, PARKED: e[PARKED]["reason"] if PARKED in e else None, shortlane.LANE: shortlane.LANE in e, JUMP: JUMP in e, BARRIER: BARRIER in e,
+            MOVED: moved_before(e, waiting, register) if MOVED in e else None, PARKED: e[PARKED]["reason"] if PARKED in e else None, shortlane.LANE: shortlane.LANE in e, JUMP: JUMP in e, BARRIER: BARRIER in e,
             "needs": needs[e["id"]], "learning": learning[e["id"]], "free": free, "outside_cpu": outside, **timing[e["id"]],
+            **bonds_of(e),
         })
     return shown
+
+
+def bonds_of(entry: dict) -> dict:
+    return {STAYS: entry[STAYS], ALONE: ALONE in entry} if STAYS in entry else {}
 
 
 def learning_of(cfg: dict, entry: dict, signatures: dict[tuple[str, str], dict], kinds: dict[str, dict]) -> dict:

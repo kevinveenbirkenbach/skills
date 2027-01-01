@@ -70,19 +70,19 @@ flowchart TD
 
 ### Tiers
 
-- [ ] A renderer name of an RTX chip yields high, of an Iris Xe low, of an unknown hardware chip medium, and of a software renderer the pseudo-3D map (unit over four names).
-- [ ] No renderer name yields ultra (unit over the name table).
-- [ ] Every dial of decision 3 is equal or more demanding from low to ultra (unit over the tier table).
-- [ ] A probe whose median frame time is above the tier's budget starts one tier lower; one below it keeps the tier (unit with fake frame times).
-- [ ] Five seconds of frames a quarter over budget step down exactly one tier and raise one notice; the next five slow seconds step down again, and fast frames never step up (unit).
+- [x] A renderer name of an RTX chip yields high, of an Iris Xe low, of an unknown hardware chip medium, and of a software renderer the pseudo-3D map (unit over four names) (`tests/test_hub_galaxy_view_rules.py` `test_detection_maps_the_four_renderer_classes_and_never_starts_on_ultra`).
+- [x] No renderer name yields ultra (unit over the name table) (`tests/test_hub_galaxy_view_rules.py` `test_detection_maps_the_four_renderer_classes_and_never_starts_on_ultra`).
+- [x] Every dial of decision 3 is equal or more demanding from low to ultra (unit over the tier table) (`tests/test_hub_galaxy_view_rules.py` `test_every_dial_grows_from_low_to_ultra`).
+- [x] A probe whose median frame time is above the tier's budget starts one tier lower; one below it keeps the tier (unit with fake frame times) (`tests/test_hub_galaxy_view_rules.py` `test_the_probe_starts_one_tier_lower_when_its_median_misses_the_budget`).
+- [x] Five seconds of frames a quarter over budget step down exactly one tier and raise one notice; the next five slow seconds step down again, and fast frames never step up (unit) (`tests/test_hub_galaxy_view_rules.py` `test_five_slow_seconds_step_down_once_each_with_a_notice_and_never_back_up`).
 - [ ] At low no more than four figures are rigged models at once with ten figures in near distance; the other six are cut-outs (unit, with 402).
 - [ ] Every model of the manifest of 407 is at or below its class's triangle budget and has its two reduced levels (asset test, shared with 407).
 
 ### Override
 
-- [ ] The quality menu lists Auto and the four tiers and shows the renderer's name and a frame time in milliseconds (e2e).
-- [ ] Choosing Low sets `data-quality="low"` on the screen element and survives a reload (e2e).
-- [ ] Choosing Auto after a manual tier returns to the detected tier (e2e).
+- [x] The quality menu lists Auto and the four tiers and shows the renderer's name and a frame time in milliseconds (e2e) (`tests/e2e/test_harbour_galaxy_quality_e2e.py` `test_a_tier_chosen_in_the_menu_survives_a_reload_and_auto_returns_to_the_detected_tier`).
+- [x] Choosing Low sets `data-quality="low"` on the screen element and survives a reload (e2e) (`tests/e2e/test_harbour_galaxy_quality_e2e.py` `test_a_tier_chosen_in_the_menu_survives_a_reload_and_auto_returns_to_the_detected_tier`).
+- [x] Choosing Auto after a manual tier returns to the detected tier (e2e) (`tests/e2e/test_harbour_galaxy_quality_e2e.py` `test_a_tier_chosen_in_the_menu_survives_a_reload_and_auto_returns_to_the_detected_tier`).
 
 ### PRIME row
 
@@ -95,9 +95,9 @@ flowchart TD
 
 ### Heat and idle
 
-- [ ] With the thermal admission holding, the effective tier is one below the chosen one and the frame interval is at least 33 ms; when the hold ends the chosen tier returns (unit with a fake machine reading).
+- [x] With the thermal admission holding, the effective tier is one below the chosen one and the frame interval is at least 33 ms; when the hold ends the chosen tier returns (unit with a fake machine reading) (`tests/test_hub_galaxy_view_rules.py` `test_heat_drops_one_tier_and_caps_the_frame_rate`).
 - [ ] With the document hidden for five seconds the frame counter and the feed's request counter do not rise and the audio context is suspended (e2e with a visibility stub).
-- [ ] At low, ten seconds without input or change draw no frame; a feed change draws one (unit with a fake clock).
+- [x] At low, ten seconds without input or change draw no frame; a feed change draws one (unit with a fake clock) (`tests/test_hub_galaxy_view_rules.py` `test_every_tier_stops_drawing_after_ten_idle_seconds_unless_something_changed_or_moves`).
 - [ ] Leaving a surface for a minute releases its models: the renderer's geometry count returns to its Z1 value (unit with a fake clock).
 
 ### Measured budgets
@@ -111,7 +111,7 @@ flowchart TD
 ### Tests
 
 - Unit:
-  - [ ] Detection table, tier order, probe, step-down rule, heat rule, idle drawing, release of models, the row's offer.
+  - [x] Detection table, tier order, probe, step-down rule, heat rule, idle drawing, release of models, the row's offer (the unit tests of `TestQualityTiers` in `tests/test_hub_galaxy_view_rules.py`, one per rule named here).
 - Integration:
   - [ ] The script and its twin against fixture launcher files.
 - E2E:

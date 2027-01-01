@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import bisect
+import copy
+import functools
 import itertools
 import json
 import math
@@ -31,6 +33,31 @@ class Directory:
                 holders.remove(entry["session"])
             holders.append(entry["session"])
         self.times = {session: [entry["first_seen"] for entry in own] for session, own in self.by_session.items()}
+        self.over: dict[str, float] = {}
+
+    def closing(self, over: dict[str, float]) -> Directory:
+        """Args:
+            over: when each closed session ended.
+
+        Returns:
+            The same directory, in which a session holds no name after its
+            end.
+        """
+        found = copy.copy(self)
+        found.over = over
+        return found
+
+    @functools.cached_property
+    def shared(self) -> frozenset[str]:
+        """Returns:
+            The sessions that went by a name another session went by too.
+        """
+        held = ([session for session in holders if not session.startswith(PSEUDO)] for holders in self.by_name.values())
+        return frozenset(itertools.chain.from_iterable(real for real in held if len(real) > 1))
+
+    def holds(self, session: str, name: str, ts: float) -> bool:
+        end = self.over.get(session)
+        return self.at(session, ts) == name and (end is None or ts <= end)
 
     def at(self, session: str, ts: float) -> str:
         own = self.by_session.get(session)
@@ -58,7 +85,8 @@ class Directory:
     def find(self, name: str, ts: float) -> str:
         """Returns:
             The session the name stands for at ts: of the sessions that go
-            by it at ts the one that took it last; when none does, of the
+            by it at ts the one that took it last, a session that had ended
+            by then only when no other goes by it; when none does, of the
             sessions that took it before, the one that took it last, so an
             old name stays an alias of its session until another session
             takes it; else its last holder; "" for a name no session held.
@@ -66,11 +94,21 @@ class Directory:
         holders = self.by_name.get(name, [])
         real = [session for session in holders if not session.startswith(PSEUDO)]
         taken = [(moment, session) for session in real if (moment := self.took(session, name, ts)) is not None]
-        holding = [pair for pair in taken if self.at(pair[1], ts) == name]
-        if holding or taken:
-            return max(holding or taken)[1]
+        if taken:
+            return self.latest(taken, name, ts)
         chosen = real or holders
         return chosen[-1] if chosen else ""
+
+    def latest(self, taken: list[tuple[float, str]], name: str, ts: float) -> str:
+        """Args:
+            taken: when each session took the name by ts, at least one.
+
+        Returns:
+            The session of taken the name stands for at ts, as find() says.
+        """
+        holding = [pair for pair in taken if self.at(pair[1], ts) == name]
+        living = [pair for pair in holding if self.holds(pair[1], name, ts)]
+        return max(living or holding or taken)[1]
 
     def key(self, name: str, ts: float, pinned: str = "") -> str:
         """Args:
@@ -108,11 +146,12 @@ class Directory:
         Returns:
             What each of them goes by now, in order, each once. A name stays
             as it was sent when no session or more than one held it then, when
-            its session took the operator's name, and when it is that name.
+            its session took the operator's name, and when it is that name. A
+            session that had ended by then held no name.
         """
         found = []
         for name in names:
-            holders = [session for session in self.by_name.get(name, []) if not session.startswith(PSEUDO) and self.at(session, ts) == name]
+            holders = [session for session in self.by_name.get(name, []) if not session.startswith(PSEUDO) and self.holds(session, name, ts)]
             now = self.now(holders[0]) if len(holders) == 1 else self.current(name, ts) if not holders else name
             found.append(name if name == HUMAN or now in ("", HUMAN) else now)
         return list(dict.fromkeys(found))
@@ -281,6 +320,8 @@ class Names:
         self.observed: dict[str, str] = {key: name for key, name in observed.items() if isinstance(name, str)} if isinstance(observed, dict) else {}
         self.version = 0
         self.cached: tuple[int, Directory] | None = None
+        self.over: dict[str, float] = {}
+        self.closed: tuple[Directory, dict[str, float], Directory] | None = None
         if len(self.entries) < len(valid):
             self.save()
 
@@ -334,6 +375,21 @@ class Names:
             if self.cached is None or self.cached[0] != self.version:
                 self.cached = (self.version, Directory(list(self.entries)))
             return self.cached[1]
+
+    def close(self, over: dict[str, float]) -> None:
+        with self.lock:
+            self.over = over
+
+    def living(self) -> Directory:
+        """Returns:
+            directory() with the ends close() was told last, rebuilt only
+            after one of the two changed.
+        """
+        known = self.directory()
+        with self.lock:
+            if self.closed is None or self.closed[0] is not known or self.closed[1] != self.over:
+                self.closed = (known, self.over, known.closing(self.over))
+            return self.closed[2]
 
     def due(self, now: float) -> bool:
         with self.lock:

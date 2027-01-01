@@ -2,10 +2,8 @@ from __future__ import annotations
 
 import datetime
 import itertools
-import json
 import os
 import re
-import socket
 import sqlite3
 from collections.abc import Callable
 from pathlib import Path
@@ -39,9 +37,6 @@ FLAGS = ("--check", "--dir", "--command")
 DIRECT = ("push", "commit", "tree-commit")
 HOOK_ONLY = ("tree-commit",)
 COLUMNS = ("Severity", "Lens", "File:line", "Finding", "Skeptic", "Evidence")
-DOOR_FOLDER = "kvb-mcp-proxy"
-DOOR_LIMIT = 1 << 16
-ANCESTRY_LIMIT = 64
 NO_SESSION = ("no agent session's MCP proxy answers this process: a waiver is re-read only from a hook of the agent session that spent it, "
               "whose kvb-orchestrator MCP server is the stdio proxy (make orchestrator-install)")
 
@@ -157,29 +152,19 @@ def question(repo: Path) -> str:
     return f"{asked} {OPEN_SCAN}" if waived_owed(repo, tree) else asked
 
 
-def parent_of(pid: int) -> int:
-    try:
-        text = Path(f"/proc/{pid}/stat").read_text(encoding="ascii", errors="replace")
-    except OSError:
-        return 0
-    fields = text.rsplit(")", 1)[-1].split()
-    return int(fields[1]) if len(fields) > 1 and fields[1].isdigit() else 0
+def refusal_of(data: object, result: object) -> object:
+    """Args:
+        data: what the door answered.
+        result: its result.
 
-
-def session_door() -> Path:
-    """Returns:
-        The socket the stdio MCP proxy of this process's agent session
-        listens on: <runtime pid>.sock in DOOR_FOLDER of XDG_RUNTIME_DIR, for
-        the first ancestor of this process that has one; Refused outside
-        every agent session (a terminal, a timer) and in a sandbox.
+    Returns:
+        The words that say why the hub gave no answer to the check.
     """
-    folder = Path(os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}") / DOOR_FOLDER
-    pid, seen = os.getpid(), 0
-    while pid > 1 and seen < ANCESTRY_LIMIT:
-        if (folder / f"{pid}.sock").is_socket():
-            return folder / f"{pid}.sock"
-        pid, seen = parent_of(pid), seen + 1
-    raise Refused(NO_SESSION)
+    content = result.get("content") if isinstance(result, dict) else None
+    if content:
+        return content[0].get("text")
+    error = data.get("error") if isinstance(data, dict) else None
+    return error.get("message") if isinstance(error, dict) else data
 
 
 def reread(message: str, answer: str, agent: str) -> dict:
@@ -190,22 +175,17 @@ def reread(message: str, answer: str, agent: str) -> dict:
         bound to, and spends nothing. Refused for no session, no answer or a
         refusal.
     """
-    path = session_door()
-    request = json.dumps({"tool": "operator_message", "arguments": {"id": message, "text": answer, "to": agent, "purpose": REREAD}}).encode() + b"\n"
+    sessiondoor = review_store.organize("parts/sessiondoor")
+    path = sessiondoor.door()
+    if path is None:
+        raise Refused(NO_SESSION)
     try:
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as door:
-            door.settimeout(HUB_SECONDS)
-            door.connect(str(path))
-            door.sendall(request)
-            data = json.loads(door.makefile("rb").readline(DOOR_LIMIT))
+        data = sessiondoor.checked(path, {"id": message, "text": answer, "to": agent, "purpose": REREAD}, HUB_SECONDS)
     except (OSError, ValueError) as error:
         raise Refused(f"the session's MCP proxy at {path} did not answer: {error}") from error
     result = data.get("result") if isinstance(data, dict) else None
     if not isinstance(result, dict) or result.get("isError") or not isinstance(result.get("structuredContent"), dict):
-        content = result.get("content") if isinstance(result, dict) else None
-        error = data.get("error") if isinstance(data, dict) else None
-        reason = content[0].get("text") if content else error.get("message") if isinstance(error, dict) else data
-        raise Refused(f"the hub refused the waiver: {reason}")
+        raise Refused(f"the hub refused the waiver: {refusal_of(data, result)}")
     return result["structuredContent"]
 
 

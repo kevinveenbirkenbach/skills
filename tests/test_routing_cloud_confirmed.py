@@ -3,7 +3,7 @@ from __future__ import annotations
 import unittest
 
 from hub_support import HUB
-from kvb_orchestrator import routing
+from kvb_orchestrator import cloudsettings, routing
 from kvb_orchestrator.errors import ToolError
 
 ALL = {"ruleset": True, "app": False, "card146": True}
@@ -31,7 +31,7 @@ class TestCloudConfirmed(unittest.TestCase):
             "an unknown key": {"me/demo": {"ruleset": True, "other": True}},
             "an extra key": {"me/demo": {**ALL, "other": True}},
             "a value that is no boolean": {"me/demo": {**ALL, "app": "yes"}},
-            "too many repositories": {f"me/r{number}": ALL for number in range(routing.REPOS_LIMIT + 1)},
+            "too many repositories": {f"me/r{number}": ALL for number in range(cloudsettings.REPOS_LIMIT + 1)},
         }
         for label, value in broken.items():
             with self.subTest(label), self.assertRaisesRegex(ToolError, "routing.cloud.confirmed"):

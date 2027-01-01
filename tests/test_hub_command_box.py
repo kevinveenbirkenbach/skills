@@ -38,7 +38,7 @@ const stub = new Proxy(function () {}, {get: (target, key) => (key === Symbol.to
 const provided = {
   document: {createElement: (tag) => new FakeNode(tag), createElementNS: (ns, tag) => new FakeNode(tag), getElementById: (id) => (id === "emoji-bases" ? {textContent: JSON.stringify(given.bases)} : new FakeNode("div")), querySelectorAll: () => [], addEventListener() {}},
   Node: FakeNode, Faces: {hash: () => 0},
-  focusedOn: () => false, prDiffSections: () => [], waitClock: () => null, matchPayload: () => null, greyStamp: () => null, markable() {}, paint() {},
+  focusedOn: () => false, prDiffSections: () => [], waitClock: () => null, reviewSlot: () => null, matchPayload: () => null, greyStamp: () => null, markable() {}, paint() {},
   matchHead: () => new FakeNode("header"), matchDiffState: () => { const node = new FakeNode("div"); node.setAttribute("class", "match-diff-state"); return node; },
   fileBlock: (card, file) => { const node = new FakeNode("li"); node.setAttribute("class", "match-file"); node.append(file.path); return node; },
   sendJson: (path, body) => { record.suggest.push([path, body.ask]); return new Promise(() => null); },

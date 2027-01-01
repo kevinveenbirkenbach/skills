@@ -7,7 +7,8 @@ Args:
         first-parent line of HEAD (or of --range's start, whose end must be
         HEAD; or, with --first and no such tag, the empty tree) to HEAD,
         profile, budget and the upstream commit of pin.json; a range that
-        changes no file or a root no pkgmgr repository holds is refused.
+        changes no file, a root no pkgmgr repository holds or a plugin
+        manifest that names another release than the next one is refused.
     pinned --quality DIR:
         checks the installed kvb-quality-audit and kvb-quality-security in
         the skills directory DIR, the quality package, the interpreter and
@@ -88,6 +89,8 @@ RELEASE_FILE = re.compile(
     r"pyproject\.toml|CHANGELOG\.md|flake\.nix|Cargo\.(?:toml|lock)|(?:packaging/arch/)?PKGBUILD"
     r"|(?:packaging/)?debian/changelog|(?:packaging/fedora/)?[^/]+\.spec|.+/__init__\.py"
 )
+PLUGIN_FILES = (".claude-plugin/plugin.json", ".claude-plugin/marketplace.json")
+PLUGIN_TAG = re.compile(r'/tree/(v[0-9]+\.[0-9]+\.[0-9]+)"')
 CHANGELOG = "CHANGELOG.md"
 CHANGELOGS = (CHANGELOG, "debian/changelog")
 ENTRY = re.compile(r"^##[ \t]+\[v?([0-9]+\.[0-9]+\.[0-9]+)\][^\n]*(.*?)(?=^##\s|\Z)", re.MULTILINE | re.DOTALL)
@@ -98,7 +101,7 @@ PROFILES = ("quick", "standard", "deep")
 BUMPS = ("major", "minor", "patch")
 BOUND = ("tree", "range", "profile", "budget", "upstream")
 ATTESTED = frozenset({*BOUND, "medusa", "sha256", "invocations", "verdicts", "severities", "coverage", "accepted", "tokens", "minutes", "verdict"})
-PLANNED = frozenset({*BOUND, "medusa", "out", "files", "deleted", "seeds", "skill"})
+PLANNED = frozenset({*BOUND, "medusa", "out", "files", "deleted", "seeds", "skill", "pinned", "git", "carry", "carried", "sources"})
 VERDICTS = ("confirmed", "needs_validation", "rejected")
 SEVERITIES = ("critical", "high", "medium", "low", "informational")
 FINISHED_UNITS = frozenset({"covered", "candidate", "not_applicable", "out_of_scope"})
@@ -360,6 +363,26 @@ def ranged(root: Path, option: str | None, first: bool = False) -> tuple[str, st
     return start, commit
 
 
+def manifested(root: Path, last: str | None, bumps: tuple[str, ...]) -> None:
+    """
+    Args:
+        root: The clean checkout to release.
+        last: The newest release tag, None for a first release.
+        bumps: The bumps this release may still have.
+
+    Raises:
+        Refused: A plugin manifest links the tree of another tag than the
+            one about to be cut, so whoever adds the plugin at the new tag
+            would read the old one.
+    """
+    for name in PLUGIN_FILES:
+        path = root / name
+        named = set(PLUGIN_TAG.findall(path.read_text(encoding="utf-8"))) if path.is_file() else set()
+        wrong = [tag for tag in sorted(named) if not any(follows(tag, last, bump) for bump in bumps)]
+        if wrong:
+            raise Refused(f"{name} names {wrong[0]}, not the {' or '.join(bumps)} release after {last}: write the manifests for the new tag, commit them and audit again")
+
+
 def requested(args: argparse.Namespace, pin: dict) -> dict:
     """
     Args:
@@ -378,6 +401,7 @@ def requested(args: argparse.Namespace, pin: dict) -> dict:
     listed = git(root, "diff", "--name-only", "--diff-filter=d", "-z", "--end-of-options", commit, commit_of(root, "HEAD"))
     if not [name for name in listed.split("\0") if name]:
         raise Refused(f"{start}..HEAD changes no file: nothing to release")
+    manifested(root, newest_tag(root), (args.bump,) if args.command == "row" else BUMPS)
     return {
         "root": str(root),
         "start": start,

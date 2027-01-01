@@ -3,7 +3,7 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
-USAGE = "route.py resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files ...] [--busy ...] [--red] [--planner] [--log D] [--round R] [--branch BRANCH] [--ci-jobs N]"
+USAGE = "route.py resolve CLASS --harness HARNESS [--agent NAME] [--package ID] [--files ...] [--busy ...] [--needs ...] [--red] [--planner] [--log D] [--round R] [--branch BRANCH] [--ci-jobs N]"
 
 
 def parsed(argv: list[str] | None, matrix: Path) -> argparse.Namespace:
@@ -27,6 +27,7 @@ def parsed(argv: list[str] | None, matrix: Path) -> argparse.Namespace:
     resolving.add_argument("--package")
     resolving.add_argument("--files", nargs="*", default=[])
     resolving.add_argument("--busy", nargs="*", default=[])
+    resolving.add_argument("--needs", nargs="*", default=[])
     resolving.add_argument("--red", action="store_true")
     resolving.add_argument("--planner", action="store_true")
     resolving.add_argument("--log")

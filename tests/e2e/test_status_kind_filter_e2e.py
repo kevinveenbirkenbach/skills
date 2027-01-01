@@ -16,9 +16,14 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 import hub_e2e_kit as base
 import queue_kit
 from hub_case import HubCase
+from hub_support import OPTIONS
+from kvb_orchestrator.records import digest
+from kvb_orchestrator.register import REGISTER, read_register
+from kvb_orchestrator.tasks import worktrees
 
 OUT = Path(os.environ.get("E2E_OUT") or Path(tempfile.gettempdir()) / "hub-362-filter-shots")
 STATUSES = ("open", "work", "waits", "ended", "running", "waiting", "held", "failed")
+PICKED = "Merge the hub tonight?"
 KIT = """
   const ring = () => document.querySelector(`${QUEUE_PAGE} .queue-clock-ring`);
   const items = () => (ring() ? all(":scope > li:not(.is-leaving)", ring()) : []);
@@ -67,7 +72,7 @@ STATUS = """(async () => {@HELPERS@@KIT@
   const groups = all('#task-filter [aria-label="Task filters"] .task-filter-group').map((group) => [group.getAttribute("aria-label"),
     all("[data-filter]", group).map((label) => [label.dataset.filter, label.querySelector("input").type, label.querySelector("input").checked, text(label.querySelector(".count"))])]);
   const frame = document.querySelector("#task-filter .funnel-box").getBoundingClientRect();
-  return {groups, kinds, inside: frame.left >= 0 && frame.right <= innerWidth + 1,
+  return {groups, kinds, asked: real.inbox.filter((item) => !item.answered && !item.until).length, inside: frame.left >= 0 && frame.right <= innerWidth + 1,
     tasks: real.tasks.map((row) => ({task: row.task, kind: row.kind, status: row.status, ended: row.ended, work: row.open_work.length, queue: row.queue ? row.queue.kind : null})),
     jobs: (real.queue_jobs || []).map((job) => ({id: job.id, kind: job.kind, status: job.status, held: QueueTab.held(job)})), wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
@@ -155,6 +160,7 @@ OPENED = """(async () => {@HELPERS@@KIT@
     inside: box.left >= 0 && box.right <= innerWidth + 1 && box.top >= 0 && box.bottom <= innerHeight + 1, wide: document.documentElement.scrollWidth > innerWidth + 1};
 })()"""
 TARGETS = ("running", "waiting", "menu")
+LAID = {"ended": 2, "failed": 1, "running": 1, "held": 1, "waits": 1}
 
 
 def probe(template: str) -> str:
@@ -166,13 +172,14 @@ def expected_counts(found: dict) -> dict:
         found: the STATUS probe's tasks and jobs as /api/state served them.
 
     Returns:
-        Per status but Waits on you the count the hub's task and queue state holds.
+        Per status the count the hub's task and queue state holds, for Waits on you the open items of its inbox.
     """
     tasks, jobs = found["tasks"], found["jobs"]
     plain = [row for row in tasks if row["kind"] != "queue"]
     return {
         "open": sum(not row["ended"] for row in plain),
         "work": sum(row["work"] > 0 for row in plain),
+        "waits": found["asked"],
         "ended": sum(row["ended"] for row in tasks),
         "running": sum(job["status"] == "active" for job in jobs),
         "waiting": sum(job["status"] == "waiting" and not job["held"] for job in jobs),
@@ -237,18 +244,36 @@ class TestStatusKindFilter(HubCase):
             self.assertNotIn("error", result, result)
         return data["results"]
 
+    def lay_one_of_each_status(self) -> None:
+        now = time.time()
+        self.write_tree()
+        busy = next(tree["path"] for tree in worktrees(self.httpd.hub.tree.get()) if tree["open_work"])
+        waits = {"title": "git pull", "workdir": str(self.outside), "description": "waits", "check": "manual", "status": "queued", "roles": {"Operator": "R"}}
+        queue = json.loads((self.council / "queue.json").read_text(encoding="utf-8"))
+        broken = {**queue["entries"][0], "id": "q-9", "seq": 9, "lock": "7-9", "enqueued": now - 300, "granted": now - 290}
+        self.write_council({
+            REGISTER: {**read_register(self.council / REGISTER), "work/echo": {"title": "Echo", "status": "done", "worker": "Docs", "workdir": busy},
+                       "operator/pull": waits, "operator/picked": {**waits, "title": PICKED, "check": "decision", "options": OPTIONS, "recommended": OPTIONS[0]["label"]}, "operator/later": {**waits, "title": "git gc"}},
+            "queue.json": {**queue, "entries": [*queue["entries"], broken]},
+            "queue-history.jsonl": self.jsonl([{"id": "q-9-1", "kind": "test", "start": now - 290, "end": now - 200, "exit": 2}]),
+        })
+        self.httpd.hub.answers.insert("operator/picked", {"sha256": digest(PICKED), "label": "Wait", "message": "m-1"})
+        self.assertEqual(self.route("/api/inbox/mark", {"kind": "operator", "id": "operator/later", "until": now + 3600, "pinned": False})[0], 200)
+
+    def check_counts(self, found: dict) -> None:
+        self.assertEqual([title for title, _ in found["groups"]], ["Tasks", "Queue jobs"], found)
+        boxes = [entry for _, entries in found["groups"] for entry in entries]
+        self.assertEqual([entry[:3] for entry in boxes], [[status, "checkbox", False] for status in STATUSES], found)
+        want = expected_counts(found)
+        self.assertEqual({entry[0]: entry[3] for entry in boxes if entry[0] in want}, {status: str(count) for status, count in want.items()}, found)
+        self.assertEqual({status: want[status] for status in LAID}, LAID, want)
+        self.assertEqual(want["work"], want["open"] + 1, want)
+
     def test_status_shows_tasks_and_queue_jobs_as_counted_checkboxes_and_kind_every_kind_of_the_data(self):
+        self.lay_one_of_each_status()
         for (width, _), found in zip(((1366, 768), (390, 844)), self.results("status", [self.step("filter-status", STATUS, width, height) for width, height in ((1366, 768), (390, 844))]), strict=True):
             with self.subTest(width=width):
-                titles = [title for title, _ in found["groups"]]
-                self.assertEqual(titles, ["Tasks", "Queue jobs"], found)
-                boxes = [entry for _, entries in found["groups"] for entry in entries]
-                self.assertEqual([entry[:3] for entry in boxes], [[status, "checkbox", False] for status in STATUSES], found)
-                counts = {entry[0]: entry[3] for entry in boxes}
-                want = expected_counts(found)
-                self.assertEqual({status: counts[status] for status in want}, {status: str(count) for status, count in want.items()}, found)
-                self.assertTrue(counts["waits"].isdigit(), counts)
-                self.assertEqual((want["running"], want["held"]), (1, 1), want)
+                self.check_counts(found)
                 self.assertEqual(found["kinds"], expected_kinds(found))
                 self.assertIn("deploy", [kind for kind, _ in found["kinds"][1][1]], found["kinds"])
                 self.assertTrue(found["inside"], found)

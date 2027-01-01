@@ -9,9 +9,10 @@ from urllib.parse import quote
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso, signing
 from kvb_orchestrator.galaxy import orders, sites, world
+from kvb_orchestrator.jobs import AGENT_JOB
 from kvb_orchestrator.register import REGISTER, read_register, status_of
 from kvb_orchestrator.skill_scripts import RASCI, Scripts
-from test_hub_galaxy_model import bare
+from test_hub_galaxy_model import bare, checkout, run_git
 
 ONE = "github.com/alpha/one"
 TWO = "github.com/alpha/two"
@@ -58,6 +59,17 @@ class TestGalaxyOrders(HubCase):
         self.assertEqual([(site["task"], site["stage"], site["title"]) for site in found], [(task, sites.STAGES[0], TITLE)])
         counts = {planet["id"]: planet["sites"] for planet in self.read(world.VIEW_ROUTE)["planets"]}
         self.assertEqual(counts, {ONE: 1, TWO: 0})
+
+    def test_the_signature_alone_starts_no_agent_and_leaves_the_checkout_as_it_was(self):
+        path = self.outside / "scan" / ONE
+        head = checkout(path, {"docs/requirements/101-dock.md": "# 101 - Dock\n"}, int(time.time()))
+        self.claim("s1", "Skills session")
+        before = [claim["agent"] for claim in self.read("/api/state")["claims"]]
+        status, body = self.order(FIELDS, self.proof_for(FIELDS))
+        self.assertEqual(status, 200, body)
+        self.assertEqual([job for job in self.httpd.hub.jobs.listed() if job.get("kind") == AGENT_JOB], [])
+        self.assertEqual(([claim["agent"] for claim in self.read("/api/state")["claims"]], before), (["Skills"], ["Skills"]))
+        self.assertEqual((run_git(path, ["status", "--porcelain"], 0), run_git(path, ["rev-parse", "HEAD"], 0)), ("", head))
 
     def test_a_replayed_proof_answers_409_and_adds_no_second_task(self):
         proof = self.proof_for(FIELDS)

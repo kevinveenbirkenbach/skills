@@ -28,7 +28,7 @@ from kvbq_common import (
 )
 from kvbq_disk import disk_reason, disk_room
 from kvbq_lane import through
-from kvbq_order import priority
+from kvbq_order import moved_before, priority, register_view
 from kvbq_reasons import (
     Pass,
     alone_reason,
@@ -407,9 +407,10 @@ def claim(ledger: Ledger, turn: Turn, reason: str | None) -> None:
 
 def trail(ledger: Ledger, turn: Turn) -> list[str]:
     entry, never, view = turn.entry, ledger.never, ledger.view
+    before = moved_before(entry, ledger.by_id.values(), register_view()) if MOVED in entry else None
     return [
         *priority(entry, view.ranks, view.agents, ledger.modes[2][entry["id"]])[1], f"{view.order} order",
-        *([f"moved before {entry[MOVED]['before']}"] if MOVED in entry else []),
+        *([f"moved before {before}"] if before else []),
         *(["jumped to the front"] if JUMP in entry else []), *(["barrier: nothing behind it starts first"] if BARRIER in entry else []),
         *(["drain head"] if entry["id"] == ledger.drain else []),
         *(f"passes {o}: {o} can never start, {never[o]}" if never.get(o) else f"passes {o}: it waits for the machine" for o in turn.passed),

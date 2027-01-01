@@ -88,7 +88,7 @@ class TestWakeList(unittest.TestCase):
         self.assertEqual(unframed(agent.stdout)[1:], ["sent call to Three, Two", "wake: SendMessage to Two"])
         self.assertEqual(len(self._entries()), 1)
 
-    def test_one_hook_takes_an_entry_and_takes_it_again_only_after_the_retry(self):
+    def test_one_hook_takes_an_entry_and_no_agent_is_asked_a_second_time(self):
         self._operator_call("Two", "s2")
         self.assertEqual(self._wakes("s3"), [WAKE])
         self.assertEqual((self._wakes("s1"), self._wakes("s3")), ([], []))
@@ -98,11 +98,7 @@ class TestWakeList(unittest.TestCase):
         entries = self._entries()
         entries[0]["taken"] -= 3600
         wake.write_text(json.dumps({"entries": entries}), encoding="utf-8")
-        self.assertEqual(self._wakes("s1"), [WAKE])
-        entries = self._entries()
-        entries[0].update(taken=entries[0]["taken"] - 3600, tries=99)
-        wake.write_text(json.dumps({"entries": entries}), encoding="utf-8")
-        self.assertEqual(self._wakes("s3"), [])
+        self.assertEqual((self._wakes("s1"), self._wakes("s3")), ([], []))
 
     def test_the_stop_hook_relays_a_due_entry_and_keeps_the_agent_awake(self):
         self._operator_call("Two", "s2")

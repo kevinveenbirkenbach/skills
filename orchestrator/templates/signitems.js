@@ -127,6 +127,8 @@ const SignItems = (() => {
     sso: (sso) => ({kind: "sso", sso}),
     routing: (routing) => ({kind: "routing", routing}),
     wip: (wip) => ({kind: "wip", wip}),
+    boards: (boards) => ({kind: "task-boards", boards}),
+    answers: (stopped) => ({kind: "line-answers", stopped}),
     never: (never) => ({kind: "never-diff", never}),
     pages: (pages) => ({kind: "card-pages", pages}),
     reveal: (target, id, paths) => ({kind: "reveal", target, id, paths: pySorted(paths)}),

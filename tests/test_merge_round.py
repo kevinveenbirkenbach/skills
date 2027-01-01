@@ -12,7 +12,7 @@ import unittest.mock
 from pathlib import Path
 
 from hub_support import REPO_ROOT
-from kvb_orchestrator import asking, multichoice
+from kvb_orchestrator import asking, cardrules, multichoice
 from stubs import stub
 
 SCRIPTS = REPO_ROOT / "skills" / "kvb-git-pr-merge" / "scripts"
@@ -104,6 +104,7 @@ class TestCard(RoundCase):
         multichoice.distinct_rows(options, multichoice.multi_of(said))
         self.assertEqual(multichoice.recommended_of(said["recommended"], options, True), "skills #7: Benefit 7")
         self.assertEqual(question, WORDS["question"])
+        self.assertEqual(cardrules.faults(question, options), [])
         self.assertEqual(options[0]["description"], f"Two readers, nothing open · 2 {WORDS['passed']} · 2 {WORDS['files']}, +40 −3 · {WORDS['risk']} {WORDS['low']}")
         argv = ["python3", str(self.installed), "merge", f"https://github.com/{REPO}/pull/7", "--head", HEAD, "--base", "main", "--side", "robot"]
         self.assertEqual(shlex.split(options[0]["row"]["command"]), argv)
@@ -125,7 +126,7 @@ class TestCard(RoundCase):
                 self.assertEqual(code, 0)
                 said = json.loads(out)
                 self.assertEqual([option["label"] for option in said["options"]], ["skills #7: Benefit 7"])
-                self.assertEqual(said["question"].splitlines()[1:], [f"{WORDS['open']} skills #8: {WORDS[reason]}"])
+                self.assertEqual(said["question"].splitlines(), [*WORDS["question"].splitlines(), f"{WORDS['open']} skills #8: {WORDS[reason]}"])
 
     def test_talk_the_gate_could_not_read_holds_the_pull_request_and_a_hundred_does_not(self):
         for name in ("threadTotal", "commentTotal", "reviewTotal"):

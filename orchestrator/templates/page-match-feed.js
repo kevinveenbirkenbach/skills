@@ -31,7 +31,7 @@
   async function takeServed(response, epoch) {
     const data = await response.json();
     if (epoch === matchView.epoch || !matchFeed.served) {
-      matchFeed.served = {cards: Array.isArray(data.cards) ? data.cards : [], bindings: Array.isArray(data.bindings) ? data.bindings : []};
+      matchFeed.served = {cards: Array.isArray(data.cards) ? data.cards : [], bindings: Array.isArray(data.bindings) ? data.bindings : [], places: data.places};
       matchFeed.etag = response.headers.get("ETag") || "";
     }
   }
@@ -392,11 +392,15 @@
   /**
    * @param {object} dom matchView.dom.
    * Shows reachWords() in the deck's head while every read since matchFeed.unreachable failed; the deck keeps the cards
-   * of the last answer meanwhile.
+   * of the last answer meanwhile. Beside it stands how many approved rows wait for a free place of the runner and since
+   * when (469).
    */
   function paintReach(dom) {
     dom.reach.hidden = !matchFeed.unreachable;
     dom.reach.textContent = matchFeed.unreachable ? reachWords() : "";
+    const places = matchFeed.served && matchFeed.served.places;
+    dom.places.hidden = !(places && places.count);
+    dom.places.textContent = dom.places.hidden ? "" : `${places.count === 1 ? "1 approved row waits" : `${places.count} approved rows wait`} for a free place since ${clock.format(new Date(places.since * 1000))}`;
   }
 
   /**

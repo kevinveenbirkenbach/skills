@@ -60,7 +60,7 @@ flowchart TD
   - [x] `AvatarBadge.place` returns top and height from the ring band for
         26, 40, 64 and 96 px.
 - Integration:
-  - [ ] n/a: rendering only, no hub API.
+  - [x] n/a: rendering only, no hub API.
 - E2E:
   - [x] Bounding boxes of face and plate on the agent list, the Match
         deck and the agent dialog.

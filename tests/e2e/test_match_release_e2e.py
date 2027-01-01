@@ -135,6 +135,42 @@ FLOW = """(async () => {@HELPERS@
 })()"""
 
 
+BESIDE = """(async () => {@HELPERS@
+  const card = () => document.querySelector("#main .match-card.front");
+  const front = () => (card() ? card().dataset.card : null);
+@WALK@
+  if (!(await until(card, 8000))) {
+    return {error: text(document.getElementById("main"))};
+  }
+  const skipTo = async (id) => {
+    for (let step = 0; step < 8 && front() !== id; step += 1) {
+      const before = front();
+      deckKey("q");
+      await until(() => front() !== before, 3000);
+    }
+    return front() === id;
+  };
+  const release = () => document.querySelector("#main .match-actions .match-release");
+  const look = () => ({state: release().dataset.state, disabled: release().disabled || release().getAttribute("aria-disabled") === "true"});
+  const steps = [await skipTo("@SHIP@")];
+  await walkCard("d");
+  steps.push(await skipTo("release"));
+  const signed = look();
+  release().click();
+  const job = await until(async () => {
+    const read = await (await fetch("/api/state", {cache: "no-store"})).json();
+    const row = read.inbox.find((item) => item.kind === "operator" && item.id === "operator/ship");
+    return row && row.job && row.job.status;
+  }, 15000);
+  await until(() => front() !== "release", 15000);
+  steps.push(await skipTo("@REVIEW@"));
+  await walkCard("d");
+  steps.push(await skipTo("release"));
+  await rest();
+  return {steps, signed, job, rows: all("#main .match-decision").map((row) => [row.dataset.card, row.dataset.release || row.dataset.verdict]), beside: look()};
+})()"""
+
+
 def patch(lines: int) -> str:
     rows = [f"@@ -1,{lines} +1,{lines + 1} @@"] + [f" line {number}" for number in range(1, lines + 1)]
     rows.insert(4, "+added line")
@@ -238,6 +274,20 @@ class TestMatchRelease(HubCase):
         self.settle(lambda: any(call[-1].endswith(reason) for call in self.radio()))
         rejects = [call for call in self.radio() if call[-1].endswith(reason)]
         self.assertEqual([call[:4] for call in rejects], [["send", "call", "--to", "Skills session"]], self.radio())
+
+    def test_chromium_release_stays_open_for_a_new_decision_beside_a_released_row_that_still_runs(self):
+        OUT.mkdir(parents=True, exist_ok=True)
+        flow = BESIDE.replace("@HELPERS@", base.HELPERS).replace("@WALK@", deck_kit.WALK).replace("@SHIP@", self.cards[2]).replace("@REVIEW@", self.cards[1])
+        step = {"width": RELEASE_AT, "height": 768, "url": f"http://localhost:{self.port}/?beside#tasks/match", "probe": flow, "shot": str(OUT / "chromium-beside.png")}
+        with mock.patch.object(batches, "UNDO", 0.3):
+            data = self.drive([step], self.authenticator())
+            self.drained()
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["steps"], found["signed"], found["job"]), ([True] * 4, {"state": "release", "disabled": False}, "queued"), found)
+        self.assertEqual(sorted(found["rows"]), sorted([[self.cards[2], "runs"], [self.cards[1], "accept"]]), found)
+        self.assertEqual(found["beside"], {"state": "release", "disabled": False}, found)
 
     @unittest.skipUnless(shutil.which(os.environ.get("FIREFOX", "firefox")), "no Firefox")
     def test_firefox_swipes_three_cards_and_releases_nothing_unsigned(self):

@@ -236,12 +236,11 @@ class TestCodeGraphHook(CodeGraphCase):
     def test_refused_queue_hold_backs_off_across_sessions(self):
         repo = self._repo("big", files=6)
         self._hook("s1", repo, FAKE_QUEUE_REFUSE="1")
-        inflight = self.state / "inflight.json"
-        self.assertTrue(wait_for(lambda: "failed_at" in json.loads(inflight.read_text(encoding="utf-8")).get(str(repo), {}), 10))
+        self.assertTrue(wait_for(lambda: "failed_at" in self._inflight().get(str(repo), {}), 10))
         for number in range(2, 5):
             self._hook(f"s{number}", repo, FAKE_QUEUE_REFUSE="1")
         self.assertEqual(self._queued(1), 1)
-        self.assertIn("queue exit 2", json.loads(inflight.read_text(encoding="utf-8"))[str(repo)]["state"])
+        self.assertIn("queue exit 2", self._inflight()[str(repo)]["state"])
 
     def test_deferred_root_is_retried_after_the_pause(self):
         repo = self._repo("main")

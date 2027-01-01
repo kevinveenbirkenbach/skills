@@ -68,7 +68,7 @@ NAV_VIEWS = nav_table("VIEWS")
 NAV_TASK_VIEWS = nav_table("TASK_VIEWS")
 VIEWS = tuple(view for view, _ in NAV_VIEWS)
 TASK_VIEWS = ("list", "board", "rasci", "gantt", "burn", "3d")
-SCREENS = ["home", "stream", "tasks/operator", "tasks/match", "rules", "radio", *(f"{tab}/{view}" for tab in ("agents", "artifacts") for view in VIEWS), "agents/hierarchy", *(f"tasks/{view}" for view in TASK_VIEWS), "resources"]
+SCREENS = ["home", "stream", "tasks/operator", "tasks/match", "rules", "radio", *(f"{tab}/{view}" for tab in ("agents", "artifacts") for view in VIEWS), "agents/hierarchy", "artifacts/packages", *(f"tasks/{view}" for view in TASK_VIEWS), "resources"]
 SUBS: list[str] = []
 TABS = [label for _, label in NAV_TABS]
 FRESH = """() => {

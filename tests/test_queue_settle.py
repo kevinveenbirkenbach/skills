@@ -4,23 +4,13 @@ import sys
 import time
 import unittest
 from collections.abc import Callable
+from pathlib import Path
 
 from kvb_org_queue import support as fixtures
 from queue_support import NO_DEFECT, RealHolds, stored_yet
 
-STEP_MB = 5
-STEPS = 10
-GROWTH_KB = 64
 WAIT_SECONDS = 120
-STEADY = (
-    "import os, sys, time\n"
-    f"held = [b'\\1' * ({STEP_MB} << 20) for _ in range({STEPS})]\n"
-    "while not os.path.exists(sys.argv[1]):\n"
-    f"    held.append(b'\\1' * ({GROWTH_KB} << 10))\n"
-    "    time.sleep(0.1)\n"
-    "while not os.path.exists(sys.argv[2]):\n"
-    "    time.sleep(0.05)\n"
-)
+CHILD = Path(__file__).with_name("_queue_growing_child.py")
 
 
 class TestSettledHoldsStartBesideEachOther(RealHolds, unittest.TestCase):
@@ -36,6 +26,7 @@ class TestSettledHoldsStartBesideEachOther(RealHolds, unittest.TestCase):
         done = self.run_queue("overrides", "set", "test", "--ram", "30", "--cpu", "1", "--permanent")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.steady, self.stop = self.base / "steady", self.base / "stop"
+        self.env["QUEUE_GROWS"] = str(self.steady)
 
     def until(self, condition: Callable[[dict[str, dict]], bool]) -> dict[str, dict]:
         deadline = time.monotonic() + WAIT_SECONDS
@@ -52,7 +43,7 @@ class TestSettledHoldsStartBesideEachOther(RealHolds, unittest.TestCase):
         return state
 
     def test_the_second_hold_of_a_steady_50_mb_child_starts_within_two_polls_after_the_first_settles(self):
-        child = (sys.executable, "-c", STEADY, str(self.steady), str(self.stop))
+        child = (sys.executable, str(CHILD), str(self.stop))
         first, _ = self.real_hold("first", NO_DEFECT, "test", *child)
         self.until(lambda state: state.get("test-1", {}).get("status") == "active")
         other = self.base / "other"

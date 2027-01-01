@@ -8,6 +8,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import _probe_files as probe_files
 import hub_e2e_kit as base
 import hub_e2e_rows as rows
 from hub_e2e_browser import needs_chromium
@@ -15,12 +16,13 @@ from hub_e2e_browser import needs_chromium
 FIT = 0.5
 EDGE = 16
 LEAD = 48
+FIXED = 15
 FILL = """(async () => {@HELPERS@
   const shownRows = () => all("#main @ROW@");
   if (!(await until(() => shownRows().length > 1, 12000))) {
     return {error: text(document.getElementById("main")).slice(0, 300)};
   }
-  await rest();
+  await rest();@BEFORE@
   const edge = (node) => node.getBoundingClientRect();
   const dock = edge(document.getElementById("dock"));
   const head = edge(document.querySelector(".head")).bottom;
@@ -57,9 +59,9 @@ class TestRowsFillHeight(base.OrchestratorE2ECase):
         super().setUp()
         rows.seed_rows(self, 150, 150)
 
-    def found(self, name: str, sizes: tuple[tuple[int, int], ...]) -> list[tuple[int, int, dict]]:
+    def found(self, name: str, sizes: tuple[tuple[int, int], ...], before: str) -> list[tuple[int, int, dict]]:
         route, row = rows.PAGES[name]
-        probe = FILL.replace("@HELPERS@", base.HELPERS).replace("@ROW@", row)
+        probe = FILL.replace("@HELPERS@", base.HELPERS).replace("@ROW@", row).replace("@BEFORE@", before)
         steps = [{"width": width, "height": height, "url": f"http://localhost:{self.port}/?fill{width}x{height}{route}", "probe": probe, "shot": self.shot(f"{width}-{height}-rows-fill-{name}")} for width, height in sizes]
         data = self.drive(steps, None)
         (base.OUT / f"chromium-rows-fill-{name}.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
@@ -68,14 +70,14 @@ class TestRowsFillHeight(base.OrchestratorE2ECase):
 
     def test_chromium_the_start_view_holds_at_least_30_entries_at_1920x1310_and_14_at_1366x768(self):
         for name in rows.PAGES:
-            for width, height, found in self.found(name, ((1920, 1310), (1366, 768))):
+            for width, height, found in self.found(name, ((1920, 1310), (1366, 768)), ""):
                 with self.subTest(page=name, width=width, height=height):
                     self.assertNotIn("error", found, found)
                     self.assertGreaterEqual(found["first"]["count"], 30 if height == 1310 else 14, found)
 
     def test_chromium_a_page_ends_where_the_height_ends_and_the_box_reaches_the_bottom_bar_on_every_page(self):
         for name in rows.PAGES:
-            for width, height, found in self.found(name, rows.SIZES):
+            for width, height, found in self.found(name, rows.SIZES, ""):
                 with self.subTest(page=name, width=width, height=height):
                     self.assertNotIn("error", found, found)
                     self.assertIsNotNone(found["second"], found)
@@ -89,6 +91,15 @@ class TestRowsFillHeight(base.OrchestratorE2ECase):
                         self.assertTrue(-FIT <= page["room"] < page["line"] + FIT, found)
                     self.assertNotEqual(found["first"]["at"], found["last"]["at"], found)
                     self.assertFalse(found["wide"], found)
+
+    def test_chromium_negative_control_a_fixed_page_size_leaves_room_for_the_next_entry(self):
+        before = f"await ({probe_files.source('fixed_pages')})({FIXED}, {{rest, rowView}});"
+        for name in rows.PAGES:
+            ((_, _, found),) = self.found(name, ((1920, 1310),), before)
+            with self.subTest(page=name):
+                self.assertNotIn("error", found, found)
+                self.assertEqual(found["first"]["count"], FIXED, found)
+                self.assertGreaterEqual(found["first"]["room"], found["first"]["line"] + FIT, found)
 
 
 if __name__ == "__main__":

@@ -25,6 +25,22 @@ def starts_git(path) -> list[int]:
     return lines
 
 
+def starts_a_program(path) -> bool:
+    """Args:
+        path: a Python source.
+
+    Returns:
+        Whether it imports subprocess or calls a function of os that starts
+        a program.
+    """
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+        names = [alias.name for alias in node.names] if isinstance(node, ast.Import) else [node.module] if isinstance(node, ast.ImportFrom) else []
+        starts = isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name) and node.value.id == "os" and node.attr.startswith(("system", "popen", "exec", "spawn", "posix_spawn"))
+        if "subprocess" in names or starts:
+            return True
+    return False
+
+
 class TestHubTree(HubCase):
     def test_tree_serves_the_pkgmgr_file_with_workers_and_reviews(self):
         root = self.write_tree()
@@ -124,6 +140,11 @@ class TestHubTree(HubCase):
         sources = [HUB / "server.py", *sorted((HUB / "kvb_orchestrator").glob("*.py"))]
         found = {path.name: starts_git(path) for path in sources}
         self.assertEqual({name: lines for name, lines in found.items() if lines}, {})
+
+    def test_no_module_in_a_folder_of_the_orchestrator_starts_a_program(self):
+        folders = [path for path in (HUB / "kvb_orchestrator").rglob("*.py") if path.parent.name != "kvb_orchestrator"]
+        self.assertLessEqual({"galaxy", "queuelist"}, {path.parent.name for path in folders})
+        self.assertEqual([path.name for path in folders if starts_a_program(path)], [])
 
 
 if __name__ == "__main__":

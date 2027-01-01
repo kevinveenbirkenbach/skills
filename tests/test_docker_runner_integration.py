@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import contextlib
 import http.server
+import io
 import json
 import os
 import tempfile
@@ -135,6 +137,17 @@ class TestSignedJob(RunnerCase):
 
 
 class TestRootlessServe(RunnerCase):
+    def test_what_keeps_a_docker_job_or_the_containers_from_the_hub_is_told(self):
+        hub = self.hub([{"command": "kvb-docker-job run"}])
+        trust = fixture.trust_for(self.base, signing.origin_of(hub.server_address[1]))
+        args = docker_runner.arguments(["--port", str(hub.server_address[1]), "--interval", "0", "--approvers", str(trust.approvers), "--replay", str(trust.replay),
+                                        "--state", str(self.base / "state"), "--workspaces", str(self.workspaces), "--policy", str(self.policy), "--docker", str(self.docker_bin), "--once"])
+        stderr = io.StringIO()
+        with mock.patch.object(docker_status, "post", side_effect=OSError("the daemon is gone")), contextlib.redirect_stderr(stderr):
+            docker_runner.serve(args, os.getuid())
+        self.assertRegex(stderr.getvalue(), r"runner: the waiting Docker jobs are not run: KeyError: ")
+        self.assertIn("runner: the hub gets no state of the containers: OSError: the daemon is gone", stderr.getvalue())
+
     def test_a_once_pass_restarts_only_docker_jobs_runs_its_job_and_posts_the_containers(self):
         hub = self.hub([])
         origin = signing.origin_of(hub.server_address[1])

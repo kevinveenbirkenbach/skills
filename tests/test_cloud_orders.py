@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import http.client
+import io
 import json
 import threading
 import time
@@ -113,6 +115,18 @@ class TestOrder(OrderCase):
         self.assertEqual((done["status"], self.sender.tried), ("refused", []))
         self.assertIn("characters 1 to 15", " ".join(done["words"]))
         self.assertNotIn(SECRET, json.dumps(done))
+
+    def test_rules_nobody_could_read_again_after_a_stop_are_told_and_stay_as_they_were(self):
+        script = self.rules / "cloud_rules.py"
+        desk = self.lane.desk._replace(rules=script, state=self.state / "rules.json")
+        (self.rules / "state.json").write_text('{"repositories": []}', encoding="utf-8")
+        runner.cloudorders.keep_state(desk, lambda: False)
+        for text in ("no json", '{"at": 1}'):
+            with self.subTest(text=text), contextlib.redirect_stderr(io.StringIO()) as said:
+                (self.rules / "state.json").write_text(text, encoding="utf-8")
+                runner.cloudorders.keep_state(desk, lambda: False)
+                self.assertIn("the hub shows the cloud rules as they were before the order", said.getvalue())
+                self.assertEqual(json.loads(desk.state.read_text(encoding="utf-8")), {"repositories": []})
 
     def test_an_agent_that_fails_is_named_with_the_reason_and_the_others_get_their_message(self):
         self.sender.failing = {"o/r#7"}

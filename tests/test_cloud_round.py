@@ -127,6 +127,18 @@ class TestStart(CloudRoundCase):
         self.assertIn("session_start0000, started before", done.stdout)
         self.assertEqual(len(self.recorded("claude")), 2)
 
+    def test_an_entry_for_packages_that_means_nothing_stops_the_start_and_is_named(self):
+        shared = self.home / ".local/state/agents-shared/routing.json"
+        shared.parent.mkdir(parents=True, exist_ok=True)
+        for held, words in (({"general": {"colour": "blue"}}, "routing.cloud.packages.general.colour is no setting"), ({"orders": {"fix-a": {"answers": 7}}}, "routing.cloud.packages.orders.fix-a.answers must be")):
+            shared.write_text(json.dumps({"cloud": {"packages": held}}), encoding="utf-8")
+            done = self.start(self.lane("fix-a", "one"))
+            with self.subTest(held=held):
+                self.assertEqual((done.returncode, done.stdout, self.recorded("claude")), (2, "", []))
+                self.assertIn(words, done.stderr)
+        shared.write_text(json.dumps({"cloud": {"packages": {"orders": {"fix-a": {"answers": 1}}}}}), encoding="utf-8")
+        self.assertEqual(self.start(self.lane("fix-a", "one")).returncode, 0)
+
     def test_an_address_of_another_page_is_no_session_and_the_same_row_tries_again(self):
         lane = self.lane("setup", "ENDS Set up first: https://claude.ai/code/onboarding?step=github")
         for tries in (1, 2):

@@ -99,6 +99,21 @@ class TestEdit(SourceHub):
         self.assertEqual(self.jobs(), [("done", "saved OP#123: customField3")])
         self.assertEqual(self.op.writes(), [("PATCH", "/work_packages/123", {"lockVersion": 3, "_links": {"customField3": {"href": "/api/v3/custom_options/5"}}})])
 
+    def test_a_label_with_a_comma_or_a_slash_reaches_github_as_typed(self):
+        labels = {"labels": ["good, first", "area/ui"]}
+        status, answer = self.queue(item("edit", "github", PR, labels, UPDATED), self.pin())
+        self.assertEqual(status, 202, answer)
+        self.cycle()
+        self.assertEqual(self.gh.writes()[0][1], labels)
+
+    def test_a_long_text_of_two_lines_reaches_the_work_package_and_a_character_nobody_sees_is_refused(self):
+        signer = self.pin()
+        status, answer = self.queue(item("edit", "openproject", WP, {"customField7": "One\nTwo"}, "3"), signer)
+        self.assertEqual(status, 202, answer)
+        self.cycle()
+        self.assertEqual(self.op.writes()[0][2], {"lockVersion": 3, "customField7": {"raw": "One\nTwo"}})
+        self.assertIn("U+202E", runner.source_items.problem(item("edit", "openproject", WP, {"customField7": f"One{chr(0x202E)}"}, "3")))
+
     def test_a_source_changed_since_the_popup_opened_shows_both_versions_and_keeps_theirs(self):
         self.gh.issues[f"{REPO}#301"].update({"title": "Their title", "updated_at": "2026-11-30T10:00:00Z"})
         self.assertEqual(self.queue(item("edit", "github", PR, {"title": "Mine"}, UPDATED), self.pin())[0], 202)

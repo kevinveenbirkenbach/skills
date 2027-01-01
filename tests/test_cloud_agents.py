@@ -25,6 +25,7 @@ from cloud_support import (
     opened,
     program,
     pull,
+    stamp,
     status,
     use,
 )
@@ -154,6 +155,33 @@ class TestPosts(TimerCase):
         self.radio()
         self.timer(self.asked("walle-tv", ask("q1")), 0)
         self.assertEqual((len(self.posts()), json.loads((self.out / cloud_agents.ASKED).read_text(encoding="utf-8"))["error"]), (1, ""))
+
+    def quiet(self, minutes: float) -> dict:
+        """Returns:
+            What GitHub holds of an agent whose last sign of life is minutes old.
+        """
+        old = {"commits": {"nodes": [{"commit": {**commit(minutes, "feat: x"), "statusCheckRollup": None}}]}, "createdAt": stamp(minutes)}
+        return {"?pulls": [opened(7, "cloud/walle-tv", {**comment(CLOUD, status(beat=stamp(minutes))), "createdAt": stamp(minutes), "updatedAt": stamp(minutes)}, **old)]}
+
+    def test_an_hour_of_silence_calls_the_coordinator_once_and_again_only_after_a_new_sign(self):
+        self.radio()
+        self.assertEqual(self.timer(self.quiet(45), 0)["lanes"][0]["state"], "silent")
+        self.assertEqual(self.posts(), [])
+        mute = self.quiet(75)
+        for _ in range(2):
+            self.timer(mute, 0)
+        (post,) = self.posts()
+        self.assertEqual((post["from"], post["to"]), ("cloud/walle-tv", ["EOC"]))
+        self.assertIn("walle-tv gives no sign of life for 75 minutes. Pull request: https://github.com/o/r/pull/7", post["text"])
+        self.timer(self.quiet(5), 0)
+        self.timer(self.quiet(65), 0)
+        self.assertEqual(len(self.posts()), 2)
+
+    def test_nobody_is_called_for_an_agent_that_may_have_given_a_sign_ended_or_never_started(self):
+        with unittest.mock.patch.object(cloud_agents, "posted", return_value="") as posted:
+            for lane in (listed("one", silent=True, unread=True, beat=NOW - DAY), listed("two", silent=False, beat=NOW - DAY), listed("three", silent=True, beat=None)):
+                cloud_agents.tell_coordinator((self.out, self.council, self.round.script), [lane], NOW, lambda _file: None, lambda _file, _text: None)
+        posted.assert_not_called()
 
     def test_an_agent_that_asks_without_end_is_posted_only_so_often_a_day(self):
         kept: dict[Path, object] = {}

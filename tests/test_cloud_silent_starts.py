@@ -249,7 +249,8 @@ class TestSilence(faults.FaultCase):
                     inner = self.recorded("claude")[-1]["pid"]
                     os.kill(int(said.read_text(encoding="utf-8")) if claude is catching else inner, number)
                     if claude is catching:
-                        os.kill(inner, signal.SIGKILL)
+                        with contextlib.suppress(ProcessLookupError):
+                            os.kill(inner, signal.SIGKILL)
                     self.assertEqual(program.wait(20), 3)
                 self.later(11)
                 self.fill()

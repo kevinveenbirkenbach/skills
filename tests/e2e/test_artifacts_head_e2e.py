@@ -64,6 +64,20 @@ HEAD = """(async () => {@HELPERS@
 })()"""
 
 
+HINT = """(async () => {@HELPERS@
+  const hint = await until(() => document.querySelector("#page-tools .art-head .space-hint"), 15000);
+  if (!hint) {
+    return {error: text(document.getElementById("main")).slice(0, 300)};
+  }
+  await rest();
+  const said = (node) => [node.innerText, ...all("*", node).map((one) => getComputedStyle(one, "::after").content + getComputedStyle(one, "::before").content)].join(" ");
+  const tip = hint.title || hint.dataset.tip || "";
+  const words = tip.split("·").map((part) => part.trim()).filter(Boolean);
+  const bar = said(document.getElementById("page-tools"));
+  return {icons: all("#page-tools .space-hint").length, seen: hint.getClientRects().length > 0, words, shown: words.filter((word) => bar.toLowerCase().includes(word.toLowerCase()))};
+})()"""
+
+
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
 class TestArtifactsHead(HubCase):
     drive = base.OrchestratorE2ECase.drive
@@ -99,6 +113,15 @@ class TestArtifactsHead(HubCase):
                 self.assertEqual((found["count"]["ellipsis"], found["count"]["nowrap"]), ("ellipsis", "nowrap"), found)
                 self.assertEqual(found["chip"], {"title": f"Delete blocked: {reason}", "beside": True}, found)
                 self.assertEqual(found["every"], {"disabled": True, "wrapper": f"Delete all merged blocked: {reason}"}, found)
+
+    def test_chromium_shows_one_info_icon_and_no_part_of_the_hint_as_text_in_the_whole_bar_of_the_3d_view(self):
+        step = {"width": 1280, "height": 800, "url": f"http://localhost:{self.port}/?hint#artifacts/3d", "probe": HINT.replace("@HELPERS@", base.HELPERS), "shot": str(OUT / "chromium-1280-artifacts-hint.png")}
+        data = self.drive([step], None)
+        self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])
+        found = data["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertGreater(len(found["words"]), 1, found)
+        self.assertEqual((found["icons"], found["seen"], found["shown"]), (1, True, []), found)
 
 
 if __name__ == "__main__":

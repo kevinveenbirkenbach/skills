@@ -64,38 +64,38 @@ flowchart TD
 
 ### Column
 
-- [ ] The backlog is the first column, left of the waiting tasks.
-- [ ] It shows the next eight points open and every other one in its folded
+- [x] The backlog is the first column, left of the waiting tasks.
+- [x] It shows the next eight points open and every other one in its folded
       group, whose head says how many it holds.
-- [ ] With eight points or fewer no empty group is shown.
-- [ ] A point shows its place in the queue, area, repository and number, a
+- [x] With eight points or fewer no empty group is shown.
+- [x] A point shows its place in the queue, area, repository and number, a
       link, and for a document how many of its boxes are ticked.
-- [ ] A point of a private repository carries a mark that can be read without
+- [x] A point of a private repository carries a mark that can be read without
       colour, and it cannot be ticked for a round of remote agents.
-- [ ] Notices of scanners and failed runs appear as numbers only.
+- [x] Notices of scanners and failed runs appear as numbers only.
 
 ### Look
 
-- [ ] An issue named in a new brief is gone from the backlog at the next look.
-- [ ] An answer of GitHub that fails changes nothing but the age of the list.
-- [ ] A look runs without an open session and without a model.
+- [x] An issue named in a new brief is gone from the backlog at the next look.
+- [x] An answer of GitHub that fails changes nothing but the age of the list.
+- [x] A look runs without an open session and without a model.
 
 ### Order and round
 
-- [ ] A point dragged to the front stands there after the next look and after
+- [x] A point dragged to the front stands there after the next look and after
       a restart of the hub, in the first column of the Priority lane.
-- [ ] Every point can be moved and ticked with the keyboard alone.
+- [x] Every point can be moved and ticked with the keyboard alone.
 - [ ] Several ticked points become one round, whose card shows cost and
       probable end before the click.
-- [ ] Two small issues of one repository, ticked together, become one task.
+- [x] Two small issues of one repository, ticked together, become one task.
 
 ### Tests
 
 - Unit:
-  - [ ] the group of a point, for each of the five and for a document at
+  - [x] the group of a point, for each of the five and for a document at
         exactly 80 percent.
-  - [ ] a point named in a brief, and one named in a package.
+  - [x] a point named in a brief, and one named in a package.
 - Integration:
-  - [ ] a look with a failing answer of GitHub keeps the list and its order.
+  - [x] a look with a failing answer of GitHub keeps the list and its order.
 - E2E:
-  - [ ] drag a point forward, tick two and open the card of the round.
+  - [x] drag a point forward, tick two and open the card of the round.

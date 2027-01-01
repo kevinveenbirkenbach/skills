@@ -74,7 +74,8 @@ flowchart TD
   - [x] The predicates of the new queue states; the kind list built from
         fixture data.
 - Integration:
-  - [ ] The counts the page shows equal the hub's task and queue state.
+  - [x] The counts the page shows equal the hub's task and queue state
+        (`tests/e2e/test_status_kind_filter_e2e.py`).
 - E2E:
   - [x] Tick Running only: the clock shows running jobs only; the pause
         menu opens without moving the toolbar.

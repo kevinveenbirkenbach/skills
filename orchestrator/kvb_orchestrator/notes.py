@@ -8,9 +8,11 @@ import sys
 import threading
 import time
 from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
-from .errors import Missing, ToolError
+from .errors import Missing, ToolError, Unavailable
 from .fields import decode, expect, single
 from .jobs import NOTES_JOB, argv_items
 from .records import read_json
@@ -60,6 +62,20 @@ def why_unread(error: Exception) -> str:
         The problem a page shows for it.
     """
     return str(error) if isinstance(error, ToolError) else DAMAGED.format(type(error).__name__, error)
+
+
+@contextmanager
+def readable() -> Iterator[None]:
+    """Raises:
+        Unavailable: the kept notes the block reads are damaged; why_unread()
+            names the cause and the next step.
+    """
+    try:
+        yield
+    except ToolError:
+        raise
+    except UNREADABLE as error:
+        raise Unavailable(why_unread(error)) from error
 
 
 def notes_request(raw: object) -> bool:
@@ -181,7 +197,8 @@ class Notes:
         """
         expect(query, ("note",))
         note = single(query, "note")
-        versions = self.note_history().versions(note)
+        with readable():
+            versions = self.note_history().versions(note)
         if not versions:
             raise Missing(note)
         return {"note": note, "versions": versions[:VERSIONS], "more": len(versions[VERSIONS:])}
@@ -197,9 +214,10 @@ class Notes:
         """
         expect(query, ("note", "commit"))
         note, commit = single(query, "note"), single(query, "commit")
-        history = self.note_history()
-        sides = two_sides(history, note, commit)
-        found = [history.held(note, side) for side in sides]
+        with readable():
+            history = self.note_history()
+            sides = two_sides(history, note, commit)
+            found = [history.held(note, side) for side in sides]
         reason = withheld(found)
         lines = [] if reason else list(difflib.unified_diff(*map(masked, sides, found), n=CONTEXT, lineterm=""))[2:]
         return {"note": note, "commit": commit, "lines": lines, "withheld": reason}

@@ -223,6 +223,20 @@ class TestHubRouting(HubCase):
         status, _, body = self.get("/api/models")
         self.assertEqual(json.loads(body)["resolved"], json.loads((self.council / "models.json").read_text(encoding="utf-8"))["resolved"])
 
+    def test_what_is_set_for_packages_reaches_the_mirror_and_an_entry_that_means_nothing_is_refused_by_its_place(self):
+        self.signer = self.pin()
+        cloud = routing.DEFAULTS["cloud"]
+        for packages, words in (({"general": {"answers": 4}}, "routing.cloud.packages.general.answers must be"), ({"orders": {"walle-tv": {"store": "github"}}}, "routing.cloud.packages.orders.walle-tv.store is no setting"), ("all", "routing.cloud.packages is an object")):
+            with self.subTest(packages=packages):
+                status, _, body = self.post_json("/api/settings", {**self.changed(with_routing(cloud={**cloud, "packages": packages})), "proof": None}, self.guard(self.host))
+                self.assertEqual(status, 400)
+                self.assertIn(words, body.decode("utf-8"))
+        packages = {"general": {"keep_days": 9}, "repositories": {"o/r": {}}, "orders": {}}
+        self.assertEqual(self.signed_save(with_routing(cloud={**cloud, "packages": packages}))[0], 200)
+        self.assertEqual(json.loads((self.council / routing.ROUTING).read_text(encoding="utf-8"))["cloud"]["packages"], packages)
+        self.assertEqual(self.signed_save(with_routing(cloud=cloud))[0], 200)
+        self.assertNotIn("packages", json.loads((self.council / routing.ROUTING).read_text(encoding="utf-8"))["cloud"])
+
     def test_a_spawn_log_in_the_hubs_durable_root_moves_route_py_and_the_hubs_models_alike_whatever_the_hubs_home(self):
         empty = self.agreement()
         rows = runs("judgement", "deep", 20, "ok") + runs("judgement", "fast", 20, "ok") + runs("lookup", "fast", 20, "rework")

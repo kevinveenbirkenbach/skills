@@ -90,6 +90,14 @@ flowchart TD
       cards).
 - [x] The centre shows the running job's title, the load in % and the
       counts of waiting, held and running jobs.
+- [x] While no job shows, the centre says what the row view says: the queue
+      gave no answer, a filter hides the jobs, or nothing waits. Without a
+      listed job it shows no load and no counts
+      (`tests/e2e/test_queue_says_e2e.py`).
+- [x] When the queue gives the hub no list, the last one stays with the jobs
+      that still live, says of when it is, and the hub asks again after 15
+      seconds (`tests/test_hub_queue_overlay.py`,
+      `tests/e2e/test_queue_says_e2e.py`).
 - [x] The centre shows today's p50 flow time of the queue jobs from the
       flow records of requirement 333, with wait | work below it
       (`state.flow_today`, `FlowTime.centre()`, `tests/test_flowtime.py`).

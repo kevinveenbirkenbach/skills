@@ -154,3 +154,23 @@ def learned_minutes(running: list[dict], ahead: list[dict], now: float) -> tuple
 
 def shown(minutes: float) -> str:
     return "less than 1 min" if minutes < 1 else f"{minutes:.0f} min"
+
+
+def say(line: str | None) -> None:
+    if line is not None:
+        print("queue:", line, file=sys.stderr, flush=True)
+
+
+def waits_said(entry_id: str, place: tuple[int | None, str | None], shown: tuple[int | None, str | None] | None) -> tuple[int | None, str | None]:
+    """Args:
+        entry_id: a waiting entry.
+        place: (its position, None for one without; its reason) now.
+        shown: the place its holder said last, None before the first.
+
+    Returns:
+        place, said on stderr when it changed.
+    """
+    position, reason = place
+    where = "" if position is None else f" at position {position}"
+    say(None if place == shown else f"{entry_id} waits{where}: {reason}")
+    return place

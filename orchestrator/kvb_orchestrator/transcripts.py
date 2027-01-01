@@ -9,6 +9,7 @@ import time
 from collections import deque
 from pathlib import Path
 
+from .council import SESSION_ID
 from .records import epoch, iso_epoch, parse_line, shown
 
 STREAM_KEEP = 20_000
@@ -157,6 +158,18 @@ class Transcripts:
             found.extend(known[2])
         self.folders = {folder: known for folder, known in self.folders.items() if folder in seen}
         return found
+
+    def written(self, session: str) -> float | None:
+        """Returns:
+            When the transcript of session was last written; None without
+            one under the root.
+        """
+        if not SESSION_ID.fullmatch(session):
+            return None
+        try:
+            return max((path.stat().st_mtime for path in self.root.glob(f"*/{session}.jsonl")), default=None)
+        except OSError:
+            return None
 
     def due(self, paths: list[str], sweep: bool, now: float) -> list[Path]:
         """Returns:

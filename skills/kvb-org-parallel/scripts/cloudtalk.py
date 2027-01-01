@@ -24,6 +24,7 @@ STAMP = "%Y-%m-%dT%H:%M:%SZ"
 STATES = ("working", "waiting", "stopped", "handed-over", "done", "failed", "wrong-user")
 RISKS = ("money", "access", "delete", "public-name", "risk")
 LAPTOP, OPERATOR = "laptop", "operator"
+TAKEOVER = "takeover"
 # Exception: with a scheme of any length 10000 letters take a second. Of a longer one the last 31 characters go, and the rest is no link.
 MARKUP = re.compile(r"\]\(\S*|(?:[a-z][a-z0-9+.-]{0,30}://|www\.)\S*|[`*<>\[\]|]", re.IGNORECASE)
 UNSEEN = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]")
@@ -33,6 +34,7 @@ SHA256 = re.compile(r"[0-9a-f]{64}")
 SENT_ID = re.compile(r"m-[0-9a-f]{12}")
 READ_ID = re.compile(r"m-[0-9a-f]{12}|c[0-9]{1,20}")
 QUESTION_ID = re.compile(r"[A-Za-z0-9-]{1,32}")
+NAMED = re.compile(rf"{QUESTION_ID.pattern}|{SHA.pattern}")
 SKILL = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+){0,11}")
 SESSION = re.compile(r"https://claude\.ai/code/(?:session|cse)_[A-Za-z0-9]{8,64}")
 ACCOUNT = re.compile(r"account-[1-9][0-9]{0,5}")
@@ -159,8 +161,9 @@ STATUS = record({
     "read": several(like(READ_ID)), "answered": several(like(READ_ID)),
     "skills": several(record({"name": like(SKILL), "commit": like(SHA), "result": one_of(("clean", "open", "not-needed")), "note": words(NOTE_CHARS)})),
     "handover": maybe(record({"name": known(PACKAGE), "bytes": number((int,), BYTES_MOST), "sha256": like(SHA256), "commit": like(SHA), "at": moment})),
+    "taken": maybe(record({"by": words(WORD_CHARS), "commit": like(SHA), "since": moment})),
 })
-MESSAGE = record({"id": like(SENT_ID), "kind": one_of(("say", "answer", "handover", "stop", "go")), "from": words(WORD_CHARS), "answers": maybe(like(QUESTION_ID))})
+MESSAGE = record({"id": like(SENT_ID), "kind": one_of(("say", "answer", "handover", TAKEOVER, "stop", "go")), "from": words(WORD_CHARS), "answers": maybe(like(NAMED))})
 ANSWER = record({"to": like(READ_ID)})
 
 

@@ -13,6 +13,7 @@ HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
+import test_steady_marks_e2e as marks
 from hub_case import HubCase
 from kvb_orchestrator import github, openproject
 from openproject_support import Stub, client, keyring, write_config
@@ -179,6 +180,12 @@ class TestSourceEdits(HubCase):
                 self.assertTrue(found["linked"] and found["unlinked"], found)
                 self.assertFalse(found["wide"], found)
         self.assertEqual([(one["action"], one["changes"]) for one in self.jobs()][:2], [("link", {"other": {"id": 123, "project": 1}}), ("unlink", {"other": {"id": 123, "project": 1}})])
+
+    def test_words_typed_while_a_reply_goes_out_stay(self):
+        given = {"open": {"kind": "source", "id": '#main .gh-board-card[data-github="o/r#6"]'}, "field": "#popup .src-popup .src-reply", "send": '#popup [data-src-action="reply"]', "path": "/api/sources/actions", "words": "Thanks", "more": ", merged soon"}
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?typed#tasks/board", "probe": marks.flow("typed_meanwhile", given), "shot": str(OUT / "chromium-1366-source-reply.png")}
+        [found] = self.drive([step], self.authenticator(), init=(marks.PROBES / "held_answers.js").read_text(encoding="utf-8"))["results"]
+        self.assertEqual(", merged soon", found.get("left"), found)
 
 
 if __name__ == "__main__":

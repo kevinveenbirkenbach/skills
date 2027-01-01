@@ -11,8 +11,12 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import _probe_files as probe_files
 import hub_e2e_kit as base
+import test_match_release_card_e2e as deck
+import test_match_review_e2e as matched
 from hub_case import HubCase
+from hub_e2e_browser import needs_chromium
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-344-profiles-shots")))
 SIZE = {"width": 1366, "height": 768}
@@ -94,6 +98,21 @@ class TestKeyProfilesE2E(HubCase):
         self.assertIn("Accept the front card", result["clash"]["note"])
         self.assertEqual((result["clash"]["reject"], result["clash"]["accept"]), (["a"], ["d", "j"]))
         self.assertEqual((result["on"]["chips"], result["on"]["sheet"], result["on"]["clashes"]), (["d", "j", "k"], "D or J or K", False))
+
+
+@needs_chromium
+class TestReboundAcceptE2E(deck.ReleaseDeck):
+    def test_chromium_a_key_bound_to_accept_in_the_controls_tab_accepts_the_front_card_and_did_nothing_before(self):
+        source = probe_files.source("rebound_accept")
+        probe = f"(async () => {{{base.HELPERS}{matched.CARD}{deck.STEPS}return ({source})({json.dumps({'pressed': 'j'})}, {{card, key, screenShown, text, until, untilPaged, walkCard}});}})()"
+        step = {**SIZE, "url": f"{self.base}?rebound#tasks/match", "probe": probe, "shot": str(OUT / "chromium-1366-rebound.png")}
+        OUT.mkdir(parents=True, exist_ok=True)
+        found = self.drive([step], self.authenticator(), init=deck.INIT)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertEqual((found["before"]["front"], found["before"]["ring"]), (found["before"]["id"], None), found)
+        self.assertTrue(found["bound"], found)
+        self.assertEqual((found["after"]["id"], found["after"]["ring"]), (found["before"]["id"], "accepted"), found)
+        self.assertNotEqual(found["after"]["front"], found["after"]["id"], found)
 
 
 if __name__ == "__main__":

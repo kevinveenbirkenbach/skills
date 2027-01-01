@@ -262,6 +262,25 @@ def cleaned(state: dict) -> tuple[dict, str]:
     return state, "disk alone blocks the head; low-risk cleanup started"
 
 
+def sent(words: list[str], session: str, env: dict[str, str]) -> int | Exception:
+    """Args:
+        words: the radio.py argv of one send.
+        session: the session that sends it.
+        env: the environment of radio.py; its CLAUDE_CODE_SESSION_ID sends
+            the row in place of session.
+
+    Returns:
+        The exit code of radio.py, or why it did not run to its end.
+    """
+    try:
+        return subprocess.run(
+            [EXE, str(RADIO), *words, "--session", session], stdin=subprocess.DEVNULL, capture_output=True,
+            timeout=RADIO_SECONDS, check=False, env=env,
+        ).returncode
+    except (OSError, subprocess.TimeoutExpired) as error:
+        return error
+
+
 def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> list[str]:
     """Args:
         sends: [(label, radio.py argv)] to send over kvb-org-radio, each
@@ -274,15 +293,9 @@ def act(sends: list[tuple[str, list[str]]], logs: list[str], session: str) -> li
     """
     failed, shown = [], []
     for label, words in sends:
-        try:
-            sent = subprocess.run(
-                [EXE, str(RADIO), *words, "--session", session], stdin=subprocess.DEVNULL, capture_output=True,
-                timeout=RADIO_SECONDS, check=False,
-            ).returncode
-        except (OSError, subprocess.TimeoutExpired) as error:
-            sent = error
-        shown.append(label if sent == 0 else f"{label} failed: {sent}")
-        failed += [] if sent == 0 else [label]
+        code = sent(words, session, dict(os.environ))
+        shown.append(label if code == 0 else f"{label} failed: {code}")
+        failed += [] if code == 0 else [label]
     with contextlib.suppress(OSError):
         print("".join(f"queue: {line}\n" for line in [*logs, *shown]), end="", file=sys.stderr, flush=True)
     return failed

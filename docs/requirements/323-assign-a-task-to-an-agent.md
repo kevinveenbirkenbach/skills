@@ -155,10 +155,12 @@ flowchart TD
 - [x] Dropping a waiting crate on a worker sends the same `{kind: "task",
       id, argv}` item as the Row-mode twin for the crate's parent task
       (integration test compares both payloads).
-- [ ] After the drop, `queue.py list` shows the crate's job unchanged under
-      its old holder, waiting or running, and no cancel was sent.
-      (No queue post follows the drop, test_harbour_steer_e2e; a real
-      `queue.py list` after the drop has no test yet.)
+- [x] After the drop, `queue.py list` shows the crate's job unchanged under
+      its old holder, waiting or running, and no cancel was sent
+      (`tests/test_hub_queue_assign.py`
+      test_a_signed_worker_change_leaves_the_tasks_queue_jobs_under_their_holder_while_a_cancel_would_not;
+      no queue post follows the drop,
+      `tests/e2e/test_harbour_steer_e2e.py`).
 - [x] A crate whose job has no register task, or an `operator/` one, shows
       a refusal toast that names why and sends nothing.
 - [x] `SEAMS.assign` and the "not sent" toast are gone (the crate menu's

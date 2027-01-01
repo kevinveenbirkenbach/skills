@@ -355,6 +355,17 @@
    * @param data - the /api/usage response, null before the first answer.
    * @param width - the room of the chart in px.
    */
+  /**
+   * @param {Object[]} days - {day, turns} of the period, the newest day first.
+   * @returns the line that says how many turns of the agents went to mail alone.
+   */
+  function usageMail(days) {
+    const words = days.map(({day, turns}) => `${usageDay.format(new Date(`${day}T00:00:00Z`))}: ${turns}`).join(" · ");
+    const line = h("p", {class: "muted use-note", "data-mail-turns": days.map(({turns}) => turns).join(" ")}, days.length ? `Turns that only handled mail – ${words}` : "No turn of this period only handled mail.");
+    FullText.tip(line, "Turns of the agents that did nothing but read or pass on messages, by UTC day");
+    return line;
+  }
+
   function usageContent(data, width) {
     if (data === null) {
       return [h("p", {class: "muted"}, "…")];
@@ -366,6 +377,7 @@
       usageTable(data),
       data.split ? h("p", {class: "muted use-note", "data-usage-split": ""}, "A message with several tools counts under each of them, so the shares can sum above 100 %.") : null,
       h("p", {class: "muted use-note", title: data.prices.source}, `Est. $ from the list prices of ${data.prices.date}; a model without a known price shows –.`),
+      usageMail(data.mail_turns),
       usageContext(data.context),
     ].filter(Boolean);
   }

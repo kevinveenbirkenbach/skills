@@ -31,7 +31,9 @@ distributions.
 Deterministic logic an operator could run without an agent (branches,
 worktrees, cleanups, releases) lives in
 [package-manager](https://github.com/kevinveenbirkenbach/package-manager) as
-a `pkgmgr` command with its tests, never as a script in a skill. A skill
+a `pkgmgr` command with its tests, never as a script in a skill. The same
+holds for the steps of a change: staging, committing, pushing, and opening,
+answering and merging a pull request (requirement 482). A skill
 wrapping it holds only the agent discipline: claims, picks, handover.
 
 ## Operator actions

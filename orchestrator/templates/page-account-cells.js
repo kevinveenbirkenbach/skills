@@ -262,7 +262,7 @@
    */
   function activeCell(row, pinned) {
     const label = pinned ? `Unpin ${row.account.email}` : `Pin ${row.account.email}`;
-    const hint = pinned ? "Unpin: the newest session start names the active account again; signed with the passkey" : "Pin as the active account until unpinned, over the newest session start; signed with the passkey";
+    const hint = pinned ? "Unpin: the sign-in of Claude Code names the active account again; signed with the passkey" : "Pin as the active account until Claude Code signs in with another one; signed with the passkey";
     const toggle = iconBtn(pinned ? "bi-pin-angle-fill" : "bi-pin-angle", label, "btn small ghost acc-pin", () => pinAccount(row.account, !pinned), hint);
     toggle.setAttribute("aria-pressed", String(pinned));
     toggle.setAttribute("data-pin", row.account.id);

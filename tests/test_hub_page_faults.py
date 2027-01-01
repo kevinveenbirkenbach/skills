@@ -144,8 +144,34 @@ class FocusTest(unittest.TestCase):
         seen = probe("data")
         self.assertEqual([["j2", "j1"], ["j2"]], [seen["other"], seen["passed"]])
 
+    def test_a_row_that_arrives_comes_up_while_the_store_is_empty_or_the_search_hides_every_row(self) -> None:
+        seen = probe("data-empty")
+        self.assertEqual({"rows": [], "says": True, "cells": 0, "count": "0 of 0 rows"}, seen["empty"])
+        self.assertEqual({"rows": ["j1"], "says": False, "cells": 2, "count": "1 of 1 rows"}, seen["arrived"])
+        self.assertEqual({"rows": [], "says": True, "cells": 0, "count": "0 of 1 rows (0 match)"}, seen["hidden"])
+        self.assertEqual({"rows": [], "says": True, "cells": 0, "count": "0 of 2 rows (0 match)"}, seen["still"])
+        self.assertEqual({"rows": ["x3"], "says": False, "cells": 2, "count": "1 of 3 rows (1 match)"}, seen["matched"])
+
 
 @unittest.skipUnless(NODE, "node runs the page scripts")
+class RadioLogTest(unittest.TestCase):
+    def test_a_rename_shows_in_the_log_with_the_next_answer_and_no_new_message(self) -> None:
+        found = probe("radiolog")
+        self.assertEqual((found["before"], found["renamed"]), (["Skills → Main"], ["Tests → Main"]))
+
+    def test_a_chip_on_an_old_name_moves_to_the_name_of_now_and_is_kept_so(self) -> None:
+        chips = {"class": "post", "from": "Tests", "to": "", "agent": "Tests"}
+        self.assertEqual(probe("radiolog")["moved"], {"chips": chips, "says": ["Tests"], "rows": ["Tests → Main"], "kept": chips})
+
+    def test_a_chip_whose_name_nobody_or_more_than_one_agent_left_says_so_and_stays(self) -> None:
+        found = probe("radiolog")
+        self.assertEqual({name: (found[name]["chips"]["from"], found[name]["says"], found[name]["kept"]) for name in ("gone", "two", "quiet")}, {
+            "gone": ("Gone", ["Gone: nobody in this time range goes by it"], None),
+            "two": ("Skills", ["Skills: nobody in this time range goes by it"], None),
+            "quiet": ("Gone", ["Gone"], None),
+        })
+
+
 class DialogTest(unittest.TestCase):
     def test_words_typed_while_a_dialog_sends_stay(self) -> None:
         seen = probe("dialogs")

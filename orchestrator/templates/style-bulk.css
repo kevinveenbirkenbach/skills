@@ -1,0 +1,10 @@
+.match-bulk-pick { gap: var(--sp-1); cursor: pointer; }
+.bulk-threshold { gap: var(--sp-2); align-items: center; flex-wrap: wrap; }
+.bulk-threshold .bulk-over { width: 7em; }
+.bulk-cards > .bulk-card { display: grid; gap: var(--sp-1); }
+.bulk-facts { display: flex; flex-wrap: wrap; gap: var(--sp-1) calc(var(--sp-3) + var(--edge)); margin: 0; }
+.bulk-fact { display: flex; gap: var(--sp-1); }
+.bulk-fact dt { color: var(--muted, inherit); }
+.bulk-fact dd { margin: 0; font-variant-numeric: tabular-nums; }
+.bulk-list li { overflow-wrap: anywhere; }
+.bulk-list-label { margin: var(--edge) 0 0; }

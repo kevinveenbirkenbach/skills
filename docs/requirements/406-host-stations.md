@@ -70,19 +70,19 @@ flowchart TD
 - [x] Every station of the feed has `sun` set to the sun of the inventory that lists it and a slot on the inner orbit (unit).
 - [x] A swarm manager, a backup target, a single-board machine and a plain host yield the four types cluster, storage, node and server (unit over four fixtures).
 - [x] Removing a host from the fixture leaves every other station's `orbit` unchanged (unit).
-- [ ] A running deploy job naming a known host shows one ship between its planet and that station (unit, shared with 395).
+- [x] A running deploy job naming a known host shows one ship between its planet and that station (unit, shared with 395) (`tests/test_hub_galaxy_ships.py` `test_a_running_deploy_with_a_known_target_is_one_ship_from_its_planet_to_that_station`).
 - [x] A deploy job whose target cannot be read shows a waiting ship labelled "target unknown" (unit).
 
 ### Docking
 
-- [ ] A station's deck lists one bay per application of the host and the plaque's CPU, RAM and disk lines from the inventory (e2e against the fixture).
+- [x] A station's deck lists one bay per application of the host and the plaque's CPU, RAM and disk lines from the inventory (e2e against the fixture) (`tests/e2e/test_harbour_galaxy_stations_e2e.py` `test_a_station_at_z1_docks_to_its_deck_with_one_bay_per_application_and_the_hardware_plaque`).
 - [x] The lamp is green, red, amber and dark for a last deploy that succeeded, failed, is running and is not recorded (unit over four cases).
 - [ ] A bay whose application has a probe result shows that result and its age; one without shows "no probe" (unit). Open: the host client that writes `hosts-health.json` is not built, so only the reader passes, against a fixture.
 - [x] The log desk lists the deploy jobs to this host from the queue history, newest first (integration).
 - [x] Opening a log from the desk goes through the queue's signed log opening: without the proof the read route answers its refusal (integration).
 - [ ] "Deploy to this station" opens a Match card of an operator row naming that host and sends nothing before the signature (e2e over the request log).
 - [ ] "Restart" on a bay opens a card naming host and application (e2e).
-- [ ] The Harbour page opens no connection to any host of the inventory: its network log shows requests to the hub only (e2e).
+- [x] The Harbour page opens no connection to any host of the inventory: its network log shows requests to the hub only (e2e) (`tests/e2e/test_harbour_galaxy_stations_e2e.py` `test_the_harbour_page_opens_no_connection_to_any_host_of_the_inventory`).
 
 ### Tests
 

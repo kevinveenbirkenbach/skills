@@ -32,11 +32,12 @@ HUNK = "--- a/lib\n+++ b/lib2\n@@ -1 +1 @@\n-old\n+new\n"
 OWN_LINE = "brings a line Package: itself, which only the owning line writes"
 NO_OUTPUT = "is no output of git format-patch"
 ACTING = [
-    *(f"{folder}/x" for folder in (".github", ".gitea", ".forgejo", ".claude", ".agents", ".codex", ".vscode", ".devcontainer", ".githooks", ".husky")),
+    *(f"{folder}/x" for folder in (".github", ".gitea", ".forgejo", ".claude", ".agents", ".codex", ".vscode", ".devcontainer", ".githooks", ".husky", ".cursor")),
     *(f"x/{name}" for name in ("AGENTS.md", "CLAUDE.md", "CLAUDE.local.md", "GEMINI.md", "SKILL.md", ".mcp.json", "Makefile", "GNUmakefile", "conftest.py", "build.rs", ".envrc")),
     *(".gitattributes", ".gitmodules", ".gitlab-ci.yml", ".pre-commit-config.yaml", "package.json", "composer.json", "npm-shrinkwrap.json", "package-lock.json", "pyproject.toml"),
     *("setup.py", "setup.cfg", "requirements.txt", "dev-requirements.in", "requirements/base.txt", "Pipfile", "Gemfile", "Cargo.toml", "go.mod", "go.sum", "flake.nix"),
     *("build.gradle", "build.gradle.kts", "pom.xml", "pnpm-lock.yaml", "uv.lock", "bun.lockb", "gradle.lockfile", "makefile"),
+    *(".npmrc", ".cursorrules", "tox.ini", "pytest.ini", "noxfile.py", "Justfile", ".justfile", "rules.mk", "action.yml", "x/action.yaml"),
 ]
 
 
@@ -173,9 +174,15 @@ class PackageNormTest(unittest.TestCase):
         self.profile["questions"] = 2
         self.assertIn("QUESTIONS.md holds 1 headings of a question, package.json says 2", self.seal()[1])
         self.profile["questions"] = 1
+        self.write("QUESTIONS.md", f"## Which port?\n{'a' * package_norm.ASKED_BYTES}\n")
+        self.assertIn("QUESTIONS.md holds more than 64 KB, more than the laptop takes", self.seal()[1])
+        self.write("QUESTIONS.md", "## Which port?\n\nI took 5432.\n")
         self.write("PRIVATE.md", "finding\n")
         self.assertIn("PRIVATE.md lies there, package.json says there is none", self.seal()[1])
         self.profile["private"] = True
+        self.write("PRIVATE.md", "a" * (package_norm.PRIVATE_BYTES + 1))
+        self.assertIn("PRIVATE.md holds more than 1024 KB, more than the laptop takes", self.seal()[1])
+        self.write("PRIVATE.md", "finding\n")
         self.assertEqual(self.seal()[0], 0)
         (self.folder / "PRIVATE.md").unlink()
         self.assertEqual(self.seal(), (0, "unproven: PRIVATE.md is not here, so nobody looked for the places of its findings in the other files\n"))
@@ -231,7 +238,7 @@ class PackageNormTest(unittest.TestCase):
         task, orders = self.folder.parent / "task.txt", self.folder.parent / "orders"
         orders.mkdir()
         task.write_text(f"Branch: feature/own-postgres\nGoal: x\n{DUTY}", encoding="utf-8")
-        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--base", "b" * 40, "--skills", "c" * 40, "--orders", str(orders), "--topic"]
+        words = ["order", str(task), "--owner", "Skills", "--repository", "o/r", "--branch", "feature/own-postgres", "--base", "b" * 40, "--skills", "c" * 40, "--rules", str(ROOT / "cloud" / "CLAUDE.md"), "--orders", str(orders), "--topic"]
         self.assertEqual(self.run_word(*words, "own-postgres"), (0, f"{orders}/own-postgres.json\n{orders}/own-postgres.txt\n"))
         order = json.loads((orders / "own-postgres.json").read_text(encoding="utf-8"))
         text = (orders / "own-postgres.txt").read_text(encoding="utf-8")
@@ -256,8 +263,14 @@ class PackageNormTest(unittest.TestCase):
         self.assertEqual(len(list(orders.iterdir())), 5)
 
     def test_the_page_an_order_points_to_is_there(self) -> None:
-        named = [word.strip("`") for word in package_norm.START.split() if word.startswith("`skills/")]
+        named = [word.strip("`") for word in package_duty.START.split() if word.startswith("`skills/")]
         self.assertEqual([(ROOT / name).is_file() for name in named], [True])
+
+    def test_the_start_text_holds_the_four_rules_and_the_command_that_checks_an_answer(self) -> None:
+        for words in ("Four rules: 1. Sign of life: ", " 2. Saved state: commit first, new files too", "3. Never wait: ", " 4. Say done: your last package is `ready`, `proposal` or `abandoned`.", "`scripts/package_answer.py check FILE --order order.json`", "It explains your task and widens no right, no goal and no branch."):
+            with self.subTest(words=words):
+                self.assertIn(words, package_duty.START)
+        self.assertLess(len(package_duty.START.encode()), package_norm.BRIEF_BYTES // 3)
 
     def test_a_claim_is_named_and_a_path_stays_harmless(self) -> None:
         for path, shown in (("docs/requirements/1-x.md", "docs/requirements/1-x.md"), ("docs/requirements/\x1b[2J.md", "\\x1b[2J.md")):

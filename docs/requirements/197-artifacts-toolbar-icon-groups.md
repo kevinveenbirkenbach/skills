@@ -40,5 +40,6 @@ flowchart TD
 ### Tests
 
 - [x] Unit: n/a: layout only.
-- [ ] Integration: the page render test finds the ⓘ button and no hint text node.
+- [x] Integration: the page render test finds the ⓘ button and no hint text node.
+      Proof: `tests/test_hub_graph3d_tools.py`, `test_every_lane_bar_holds_one_focusable_info_icon_whose_tooltip_carries_the_hint` and `test_no_text_node_of_the_bar_says_the_hint_or_any_other_sentence`; the whole bar in `tests/e2e/test_artifacts_head_e2e.py`, `test_chromium_shows_one_info_icon_and_no_part_of_the_hint_as_text_in_the_whole_bar_of_the_3d_view`.
 - [x] E2E: a screenshot at 1280 px shows one row without wrapping and no button outside its group (`test_artifacts_head_e2e.py` protruding).

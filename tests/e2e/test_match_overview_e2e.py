@@ -11,6 +11,7 @@ sys.path[:0] = [str(HERE.parent), str(HERE)]
 
 import hub_e2e_kit as base
 import test_match_focus_e2e as focused
+from _probe_files import filed
 
 FLOW = """(async () => {@HELPERS@
   const card = () => document.querySelector("#main .match-card.front");
@@ -86,6 +87,18 @@ class TestMatchOverviewKeys(focused.TestMatchFocus):
         self.assertEqual(found["buttonAll"], ["fine"] * 7, found)
         self.assertEqual(found["buttonNone"], ["open"] * 7, found)
         self.assertEqual(found["accept"], [True], found)
+
+    def test_chromium_after_x_a_file_never_opened_keeps_accept_disabled_and_named_until_it_is_opened(self):
+        step = {"width": 1366, "height": 768, "url": f"http://localhost:{self.port}/?unopened#tasks/match", "probe": filed("unopened_after_x"), "shot": str(focused.OUT / "chromium-unopened.png")}
+        found = self.drive([step], None)["results"][0]
+        self.assertNotIn("error", found, found)
+        *opened, last = focused.FILES
+        self.assertEqual(found["files"], len(focused.FILES), found)
+        self.assertEqual(found["swept"]["verdicts"], ["fine"] * len(focused.FILES) + ["summary"], found)
+        self.assertEqual((found["swept"]["disabled"], found["swept"]["label"]), (True, "Accept: 1 unseen"), found)
+        self.assertIn(last, found["swept"]["tip"], found)
+        self.assertEqual([path for path in opened if path in found["swept"]["tip"]], [], found)
+        self.assertFalse(found["opened"]["disabled"], found)
 
 
 if __name__ == "__main__":

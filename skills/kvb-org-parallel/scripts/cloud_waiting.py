@@ -41,6 +41,7 @@ from pathlib import Path
 import cloud_door as door
 import cloud_reuse
 import cloud_round as rounds
+import package_settings
 import startlog
 import waitingapproval as approval
 import waitingfacts
@@ -433,6 +434,7 @@ def said(home: Path) -> None:
 
 def cmd_fill(args: argparse.Namespace) -> int:
     signal.signal(signal.SIGTERM, lambda number, _: sys.exit(128 + number))
+    package_settings.held(Path(door.helper("councilroot").root()))
     board, home = waitingfacts.board_in(args.board), door.home()
     code = filled(home, board, args)
     take(home, board, False)

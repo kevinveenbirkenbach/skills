@@ -15,7 +15,7 @@ from hub_case import HubCase
 from hub_support import HUB, REPO_ROOT
 from kvb_orchestrator import exchange, harbour, vendorfiles
 
-SPEC = importlib.util.spec_from_file_location("harbour_models_assets", REPO_ROOT / "scripts" / "harbour_models.py")
+SPEC = importlib.util.spec_from_file_location("harbour_models_assets", REPO_ROOT / "scripts" / "harbour" / "models.py")
 TOOL = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = TOOL
 SPEC.loader.exec_module(TOOL)

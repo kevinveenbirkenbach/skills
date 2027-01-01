@@ -59,7 +59,8 @@ not installed copies) and the skills repository. Measure before changing:
    once per window, not per turn.
 7. **Context window**: `make install` (`scripts/enable-plugins.js`) sets
    `CLAUDE_CODE_AUTO_COMPACT_WINDOW` to 500000 where neither the file nor the
-   user's `settings.json` sets it. Propose a new value only with `context.py` as evidence (cheapest size, compactions, and the operator's
+   `settings.json` of the user or the repository sets it, and takes its own
+   500000 back once one does. Propose a new value only with `context.py` as evidence (cheapest size, compactions, and the operator's
    corrections of agents that lost a detail after one); the operator picks
    and changes it. Never adjust it automatically.
 

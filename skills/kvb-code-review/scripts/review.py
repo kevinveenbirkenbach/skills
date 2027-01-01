@@ -7,10 +7,10 @@ Args:
         push, range for the operator to name, or merge <sha> (remerge.py).
     plan --repo <root> --target <spec> [--harness <name>]... [--names]:
         prints as JSON what the memory holds and what still has to run: per
-        lens its status, how many files it lacks and its model or, where the
-        routing matrix names none, the sentence that says so, and every
-        finding with the skeptic roles it still needs; --names lists those files and the ones
-        left out instead of counting them.
+        lens its status, of how many files it lacks a part and its model or,
+        where the routing matrix names none, the sentence that says so, and
+        every finding with the skeptic roles it still needs; --names lists
+        those files and the ones left out instead of counting them.
     run --repo <root> --target <spec> [--task <register task>]
         [--measure <command>] [--dry-run]: takes one queue.py hold
         (review_lenses.hold()) under the register task --task names (refused
@@ -40,12 +40,12 @@ Args:
         review_lenses.RANGED lenses, which scan the whole range, take them
         as --exclude.
     held-staged|held-all|held-base: run's lenses inside the hold run took;
-        refused with exit 2 anywhere else (review_lenses.own_hold()).
+        refused with exit 2 anywhere else (review_run.own_hold()).
     brief --repo <root> --target <spec> --lens <name>: prints the brief of
-        a judging lens's subagent for the files the memory lacks.
+        a judging lens's subagent for the parts the memory lacks.
     record --repo <root> --target <spec> --lens <name> --findings <file>
         [--harness <name>]...: records a judging or harness lens's JSON
-        array of findings.
+        array of findings, for the parts the memory lacks.
     judge --repo <root> --target <spec> --verdicts <file>: records skeptic
         verdicts, a JSON array of {key, role: lens|blocker, verdict:
         confirmed|refuted, evidence}.
@@ -53,6 +53,9 @@ Args:
         ranked table, the standards read, every skipped or unreviewed lens,
         every left-out file, the harness lenses and
         `verdict: clean|blocked|pending`.
+    findings --repo <root> --target <spec> [--harness <name>]...: prints as
+        JSON every raw finding of the memory, `accepted` true for one the
+        list of accepted findings takes out of the verdict.
     stamp --repo <root> --target <spec> [--harness <name>]...: records that
         verdict for HEAD^{tree} in the review store (review_store.py).
     status --repo <root>: prints `review: clean|blocked|waived|missing` for
@@ -70,11 +73,15 @@ Args:
         while that directory's HEAD^{tree} has neither a clean stamp nor a
         waiver the hub verifies again, or whose stamp's tier and occasion
         do not cover the push's destination.
+    A judging lens keeps its result per changed part of a file
+        (review_parts.split()) and the rules that apply to that file
+        (review_rules.py), so a change elsewhere in the file asks nothing
+        again.
     Every result lives once per content in the review store, shared by all
         clones, with the model, effort and tier it was made at; a review
         reuses it only at or above the level it needs
         (review_tiers.reaches()) and redoes the rest.
-    plan, run, brief, record, judge, verdict and stamp also take --occasion
+    plan, run, brief, record, judge, verdict, findings and stamp also take --occasion
         push|merge|release (default push), --tier small|medium|full to set
         this review's tier instead of the automatic one, --here to leave
         no scan to GitHub, and --runtime
@@ -93,6 +100,7 @@ Returns:
 from __future__ import annotations
 
 import argparse
+import functools
 import json
 import os
 import sqlite3
@@ -103,13 +111,19 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
 import parsers
+import review_accepted
 import review_answer
+import review_brief
+import review_files
 import review_github
 import review_judged
 import review_lenses
 import review_memory
 import review_own
+import review_parts
 import review_plan
+import review_progress
+import review_rules
 import review_run
 import review_scope
 import review_stamp
@@ -123,41 +137,11 @@ NOT_CLEAN = 1
 REFUSED = 2
 
 
-def kept(record: dict | None, required: dict | None, order: list[str]) -> bool:
-    return record is not None and review_tiers.reaches(record["level"], required, order)
-
-
-def file_records(connection: sqlite3.Connection, lens: review_lenses.Lens, files: dict[str, str], context: str) -> tuple[dict[str, str], dict[str, dict | None]]:
-    extra = context if lens.standards else ""
-    keys = [{path: review_memory.file_key(lens.name, version, path, blob, extra) for path, blob in files.items()} for version in review_lenses.versions(lens, files)]
-    found = review_store.fetched(connection, "files", [key for each in keys for key in each.values()])
-    return keys[0], {path: review_words.first(found, [each[path] for each in keys]) for path in files}
-
-
-def judged(connection: sqlite3.Connection, files: dict[str, str], context: str, need: tuple[dict, list[str]]) -> dict[str, list]:
-    """Returns:
-        Per file both judges of a larger tier reviewed at the level a SMALL
-        review's reviewer needs, their findings together, so such a file
-        is never reviewed again in SMALL.
-    """
-    parts = [file_records(connection, lens, files, context)[1] for lens in review_lenses.JUDGES]
-    return {path: [item for records in parts for item in records[path]["value"]] for path in files if all(kept(records[path], *need) for records in parts)}
-
-
-def file_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: dict[str, str], context: str, need: tuple[dict | None, list[str]]) -> dict:
-    keys, records = file_records(connection, lens, files, context)
-    stored = {path: record["value"] for path, record in records.items() if kept(record, *need)}
-    if lens.name == review_lenses.REVIEWER.name:
-        stored = {**judged(connection, {path: blob for path, blob in files.items() if path not in stored}, context, need), **stored}
-    found = [item for entries in stored.values() for item in entries]
-    return {"lens": lens, "version": review_lenses.versions(lens, files)[0], "keys": keys, "required": need[0], "missing": [path for path in keys if path not in stored], "findings": found, "skipped": None}
-
-
 def diff_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: dict[str, str], patch: str, context: str, need: tuple[dict | None, list[str]]) -> dict:
     versions = review_lenses.versions(lens, files)
     keys = [review_memory.diff_key(lens.name, version, patch, context if lens.standards else "") for version in versions]
     record = review_words.first(review_store.fetched(connection, "diffs", keys), keys)
-    held = record["value"] if kept(record, *need) else None
+    held = record["value"] if review_tiers.kept(record, *need) else None
     whole = sorted(files) if lens != review_lenses.SECRETS else [review_lenses.EVERY_COMMIT] if patch else []
     missing = whole if held is None or review_run.unanswered(lens, held) else []
     held = held or {}
@@ -177,30 +161,18 @@ def role_level(found: dict, role: str) -> dict:
     return review_tiers.level(review_plan.model_of(found, review_plan.part_of(role)), found["effort"], found["tier"])
 
 
-def lens_state(connection: sqlite3.Connection, found: dict, lens: review_lenses.Lens, files: dict[str, str], patch: str, context: str) -> dict:
+def lens_state(connection: sqlite3.Connection, found: dict, lens: review_lenses.Lens, files: dict[str, str], patch: str) -> dict:
     need = (required(found, lens), found["order"])
     if lens.scope == "file":
-        return file_state(connection, lens, files, context, need)
-    return diff_state(connection, lens, files, patch, context, need)
+        contexts = {path: review_rules.digest(review_rules.applying(found["rules"], [path])) for path in files}
+        return review_files.file_state(connection, lens, {path: found["parts"][path] for path in files}, contexts, need)
+    return diff_state(connection, lens, files, patch, review_rules.digest(found["rules"]), need)
 
 
 def remembered_verdicts(connection: sqlite3.Connection, found: dict, findings: list[dict]) -> dict[str, dict]:
     roles = {f"{entry['key']}:{role}": role for entry in findings for role in ROLES}
     records = review_store.fetched(connection, "verdicts", roles)
-    return {key: record["value"] for key, record in records.items() if kept(record, role_level(found, roles[key]), found["order"])}
-
-
-def keyed(repo: Path, files: dict[str, str], left_out: dict[str, str], findings: list[dict], sent: str) -> list[dict]:
-    """Args:
-        sent: review_scope.sent(), the key of a file nobody could search, so
-            a verdict on it holds for these commits alone.
-    """
-    out = []
-    for entry in findings:
-        blob = files.get(entry["path"], "")
-        flagged = review_scope.line_text(repo, blob, entry["line"]) if blob and entry["path"] not in left_out else ""
-        out.append({**entry, "key": review_memory.finding_key(entry, sent if entry["rule"] == parsers.UNREAD else blob, flagged)})
-    return out
+    return {key: record["value"] for key, record in records.items() if review_tiers.kept(record, role_level(found, roles[key]), found["order"])}
 
 
 def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace | None = None) -> dict:
@@ -211,11 +183,12 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     Returns:
         The change's scope, files, the ones file-list lenses leave out
         (review_scope.left_out()), the workflow the quality lens is left to
-        (review_github.quality_left()), patch id and standards, its tier,
-        occasion, effort, runtime and model table, per lens what the memory
-        holds, every remembered finding with its key, and the remembered
-        skeptic verdicts; the security lens is not among them while it is
-        left to the workflow "scan" names.
+        (review_github.quality_left()), the changed parts of each file it
+        reads, the rules that apply to one of them, its tier, occasion,
+        effort, runtime and model table, per lens what the memory holds,
+        every remembered finding with its key, apart from them the ones the
+        operator accepted, and the remembered skeptic verdicts; the security
+        lens is not among them while it is left to the workflow "scan" names.
     """
     scope = review_scope.resolve(repo, spec)
     files = review_scope.changed(repo, scope)
@@ -225,22 +198,24 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     inputs = {path: blob for path, blob in code.items() if path not in left_out}
     patch = review_scope.patch_id(repo, scope)
     sent = review_scope.sent(repo, scope)
-    names = review_lenses.standards(repo, list(files))
-    context = review_lenses.standards_digest(repo, names)
+    rules = review_rules.standards(repo, list(files))
+    changes = review_parts.changes(repo, scope, sorted(inputs))
     occasion, runtime = review_tiers.asked(tiering, "occasion", review_tiers.PUSH), review_tiers.asked(tiering, "runtime", review_tiers.RUNTIME)
     tier = review_tiers.tier_of(review_scope.changed_lines(repo, scope), list(files), occasion, review_tiers.limit_of(review_tiers.TABLE), review_tiers.asked(tiering, "tier", None))
     github, models = review_github.quality_left(repo, scope, occasion), review_tiers.models(runtime)
     scan = review_answer.left(repo, scope, tiering)
-    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "scan": scan, "standards": names, "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
+    found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "scan": scan, "standards": review_rules.names(rules), "rules": rules, "changes": changes,
+             "parts": review_parts.split_all(changes), "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
              "runtime": runtime, "models": models, "order": models["order"]}
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
-        lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch, context)
+        lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch)
                   for lens in review_lenses.every(harness, tier, list(files), github is not None)]
         lenses = review_answer.without(lenses, scan)
-        findings = keyed(repo, files, left_out, review_own.own(repo, scope, [entry for item in lenses for entry in item["findings"]]), sent)
+        raw = review_files.settled(repo, files, [entry for item in lenses for entry in item["findings"]])
+        findings, accepted = review_accepted.parted(repo, review_files.keyed(found, review_own.own(repo, scope, raw), sent))
         verdicts = remembered_verdicts(connection, found, findings)
-    return {**found, "lenses": lenses, "findings": findings, "verdicts": verdicts}
+    return {**found, "lenses": lenses, "findings": findings, "accepted": accepted, "verdicts": verdicts}
 
 
 def item_of(found: dict, name: str) -> dict:
@@ -292,16 +267,16 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(json.dumps({"hold": held, "jobs": review_run.shown(jobs), "skipped": skipped}, indent=1))
         return OK
     if held is not None:
-        return review_lenses.taken(held, args.repo)
+        return review_lenses.taken(review_progress.announced(found, jobs, skipped, held), args.repo)
     return executed(found, jobs, skipped)
 
 
 def cmd_held(args: argparse.Namespace) -> int:
-    if not review_lenses.own_hold():
+    if not review_run.own_hold():
         print(f"review: {args.cmd} refused: it runs only inside the queue hold review.py run takes; start review.py run", file=sys.stderr)
         return REFUSED
     os.environ.pop(review_lenses.REVIEW_HOLD)
-    found = state(args.repo, args.target, [], args)
+    found = {**state(args.repo, args.target, [], args), "run": args.run}
     return executed(found, *review_run.lens_jobs(found, args))
 
 
@@ -311,9 +286,16 @@ def cmd_brief(args: argparse.Namespace) -> int:
     if item["lens"].script:
         raise ValueError(f"{args.lens} is a script lens: run it with review.py run")
     review_plan.runnable(found, [args.lens])
-    text = review_lenses.brief(found, item, (review_plan.model_of(found, args.lens), found["effort"], review_tiers.task_class(found["models"], args.lens)))
+    text = review_brief.brief(found, item, (review_plan.model_of(found, args.lens), found["effort"], review_tiers.task_class(found["models"], args.lens)))
     review_judged.told(item)
     print(text)
+    return OK
+
+
+def cmd_findings(args: argparse.Namespace) -> int:
+    found = state(args.repo, args.target, args.harness, args)
+    marked = [{**entry, "accepted": accepted} for accepted, entries in ((False, found["findings"]), (True, found["accepted"])) for entry in entries]
+    print(json.dumps(marked, indent=1))
     return OK
 
 
@@ -332,7 +314,7 @@ def cmd_record(args: argparse.Namespace) -> int:
     review_plan.runnable(found, [args.lens])
     entries = [{**parsers.finding(args.lens, entry, str(entry.get("severity", "")).lower(), str(entry.get("rule") or ""), str(entry.get("message") or "")), "evidence": str(entry.get("evidence") or "")}
                for entry in loaded(args.findings)]
-    review_judged.kept(item, entries)
+    review_judged.kept(item, entries, functools.partial(review_files.flagged, found))
     print(f"recorded {len(entries)} finding(s) of {args.lens}")
     return OK
 
@@ -443,9 +425,10 @@ def parser() -> argparse.ArgumentParser:
         ("target", cmd_target, ()), ("plan", cmd_plan, ("target", "harness", "tiering", "names")), ("run", cmd_run, ("target", "task", "measure", "dry-run", "tiering")),
         ("brief", cmd_brief, ("target", "lens", "tiering")), ("record", cmd_record, ("target", "lens", "findings", "harness", "tiering")),
         ("judge", cmd_record_verdicts, ("target", "verdicts", "tiering")), ("verdict", cmd_verdict, ("target", "harness", "tiering")),
+        ("findings", cmd_findings, ("target", "harness", "tiering")),
         ("stamp", cmd_stamp, ("target", "harness", "tiering")), ("status", cmd_status, ()), ("question", cmd_question, ()),
         ("waive", cmd_waive, ("message", "answer", "agent", "hub")),
-        *((f"{review_lenses.HELD}{mode}", cmd_held, ("target", "task", "measure", "tiering")) for mode in review_lenses.HELD_MODES),
+        *((f"{review_lenses.HELD}{mode}", cmd_held, ("target", "task", "measure", "run", "tiering")) for mode in review_lenses.HELD_MODES),
     ):
         command = sub.add_parser(name)
         command.add_argument("--repo", type=repository, required=True)
@@ -459,7 +442,7 @@ def parser() -> argparse.ArgumentParser:
                 command.add_argument("--here", action="store_true")
             elif flag in ("dry-run", "names"):
                 command.add_argument(f"--{flag}", action="store_true")
-            elif flag in ("task", "measure"):
+            elif flag in ("task", "measure", "run"):
                 command.add_argument(f"--{flag}", default="")
             elif flag in ("findings", "verdicts", "hub"):
                 command.add_argument(f"--{flag}", type=Path, required=True)

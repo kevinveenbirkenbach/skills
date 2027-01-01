@@ -17,8 +17,11 @@ const context = vm.createContext({
   commandChip: (text) => h("code", {}, text), copyButton: (text) => h("button", {"data-copy": text}), window: {setTimeout: (run) => run(), innerHeight: 1080, requestAnimationFrame: () => 1},
   getJson: async (path) => {
     read.push(path);
+    if (!(path in answers)) {
+      throw new Error(`no answer for ${path}`);
+    }
     const data = answers[path];
-    return data ? {ok: true, data, text: ""} : {ok: false, data: null, text: `no answer for ${path}`};
+    return typeof data === "object" ? {ok: true, data, text: ""} : {ok: false, data: null, text: data};
   },
   proofFor: async (items, label, handled, expected) => {
     signed.push({items, label, same: JSON.stringify(items) === JSON.stringify(expected)});
@@ -47,6 +50,7 @@ const texts = (selector) => main.querySelectorAll(selector).map((node) => node.t
   main.querySelectorAll("[data-open-note]").find((node) => node.attrs["data-open-note"] === note).click();
   await settled();
   out.versions = texts("[data-version]");
+  out.problem = main.querySelectorAll("p").filter((node) => node.attrs.role === "alert").map((node) => node.textContent);
   out.changes = main.querySelectorAll("[data-kind]").map((node) => [node.attrs["data-kind"], node.textContent]);
   out.ways = main.querySelectorAll("[data-note-back]").map((node) => node.attrs["data-note-back"]);
   main.querySelector("[data-note-back]").click();

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from .crons import outcome_of, queue_entries
 from .github import GITHUB
+from .livechecks import merged_pulls
 from .needsyou import NEEDS_YOU
 from .records import read_json
 from .running import RUNNING
@@ -74,10 +75,12 @@ class CardWork:
             Each card with running (387): whether its own operator row runs,
             waiting for typed input included, a queue job holds under its
             task, or a check of its branch or pull request head is open;
-            never for another card's or its agent's other work.
+            never for another card's or its agent's other work. One that
+            merges carries merges, its merged_pulls().
         """
         tasks, checks = self.queue_running(), open_checks(self.kept / GITHUB, now)
-        return [{**card, "running": card.get("blocked_kind") in (RUNNING, NEEDS_YOU) or card.get("ref") in tasks or not checks.isdisjoint(check_keys(card))} for card in cards]
+        merging = {card["id"]: pulls for card in cards if (pulls := merged_pulls(card))}
+        return [{**card, **({"merges": merging[card["id"]]} if card["id"] in merging else {}), "running": card.get("blocked_kind") in (RUNNING, NEEDS_YOU) or card.get("ref") in tasks or not checks.isdisjoint(check_keys(card))} for card in cards]
 
     def heads_wanted(self) -> dict:
         """Returns:

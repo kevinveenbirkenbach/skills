@@ -7,7 +7,8 @@ Args:
         cloud session, the look for branches that are not fetched; stderr
         says so.
     --json: print {"branch", "branch_match", "branch_ref", "branch_path",
-        "history", "history_match", "history_sha", "history_why", "matches"}
+        "history", "history_match", "history_sha", "history_why", "matches",
+        "unread"}
         instead of two lines; ref, path, sha and why of the worst match feed
         kvb-quality-score's --branch-match "<ref>:<path>" and
         --history-match "<sha> <why>".
@@ -18,7 +19,10 @@ Returns:
     repository without a staged change, when a `gh` call fails and, in a
     cloud session (CLAUDE_CODE_REMOTE=true), on a shallow clone, without a
     place for the index or when origin does not answer: what nobody read
-    would score as 100. --offline asks neither gh nor origin. A cloud session
+    would score as 100. A pull request whose diff GitHub refuses is named on
+    stderr and in "unread" and the search goes on with the others; it is a
+    failed call only when not one diff came and the reason is not its size.
+    --offline asks neither gh nor origin. A cloud session
     asks for the open pull requests over REST when `gh pr` is refused.
 """
 
@@ -43,6 +47,7 @@ PR_TTL = 900
 CHURN_DAYS = 30
 SUBJECT_DAYS = 90
 PENALTY = {"twin": 0, "near-file": 20, "similar-path": 35, "similar-content": 50, "pr-path": 35, "pr-diff": 20, "reverts": 40, "reapplies": 30, "readds": 60, "in-tree": 50, "churn": 70, "subject": 70, "sidetree": 35}
+TOO_LARGE = re.compile(r"HTTP 406|too_large")
 SLUG = re.compile(r"github\.com[:/]([^/\s]+/[^/\s]+?)(?:\.git)?$")
 
 
@@ -191,29 +196,62 @@ def twin(path: str, others: list[str]) -> str | None:
     return next((other for other in others if other == path or akin(path, other)), None)
 
 
-def pull_prints(db, slug: str, pr: dict) -> dict[str, int]:
-    command = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
-    return store.remembered(db, f"{' '.join(command)} @{pr.get('headRefOid', '')}", PR_TTL, lambda: added_lines(slug, pr["number"], command))
+class Diffs:
+    """Args:
+        db: store.connect().
+    """
+
+    def __init__(self, db):
+        self.db = db
+        self.read = 0
+        self.unread: dict[str, cloudside.Unanswered] = {}
+
+    def prints(self, slug: str, pr: dict) -> dict[str, int]:
+        """Returns:
+            diff_prints() of the pull request, {} for one GitHub refuses,
+            which unread then names with the reason.
+        """
+        command = ["gh", "pr", "diff", str(pr["number"]), "--repo", slug]
+        try:
+            found = store.remembered(self.db, f"{' '.join(command)} @{pr.get('headRefOid', '')}", PR_TTL, lambda: added_lines(slug, pr["number"], command))
+        except cloudside.Unanswered as reason:
+            self.unread[f"{slug}#{pr['number']}"] = reason
+            return {}
+        self.read += 1
+        return found
+
+    def left_out(self) -> dict[str, str]:
+        """Returns:
+            The pull requests nobody compared, each with its reason.
+
+        Raises:
+            cloudside.Unanswered: no diff came at all, and one was refused
+                for something else than its size: GitHub answers nobody.
+        """
+        refused = [reason for reason in self.unread.values() if not TOO_LARGE.search(str(reason))]
+        if refused and not self.read:
+            raise refused[0]
+        return {name: str(reason) for name, reason in self.unread.items()}
 
 
-def pr_matches(db, repo: Path, change: dict) -> Iterator[dict]:
+def pr_matches(db, repo: Path, change: dict, diffs: Diffs) -> Iterator[dict]:
     """Returns:
         pr-path for an open PR that adds a file of the same or a similar
         name, pr-diff for one whose diff adds near the same lines to a file
         the change touches.
     """
     for slug in slugs(repo):
-        yield from slug_matches(db, slug, change)
+        yield from slug_matches(db, slug, change, diffs)
 
 
-def slug_matches(db, slug: str, change: dict) -> Iterator[dict]:
+def slug_matches(db, slug: str, change: dict, diffs: Diffs) -> Iterator[dict]:
     command = ["gh", "pr", "list", "--repo", slug, "--state", "open", "--limit", "200", "--json", "number,files,headRefOid"]
     for pr in store.remembered(db, " ".join(command), PR_TTL, lambda: open_pulls(slug, command)):
         paths = [entry.get("path", "") for entry in pr.get("files") or []]
         ref = f"{slug}#{pr['number']}"
         yield from ({"kind": "pr-path", "sha": ref, "path": hit} for hit in (twin(path, paths) for path in change["added"]) if hit)
         shared = sorted(set(paths) & set(change["prints"]))
-        theirs = pull_prints(db, slug, pr) if shared else {}
+        theirs = diffs.prints(slug, pr) if shared else {}
         yield from ({"kind": "pr-diff", "sha": ref, "path": path} for path in shared if near(change["prints"][path], theirs.get(path, 0), SAME_PRINT))
 
 
@@ -272,6 +310,20 @@ def complete(repo: Path, offline: bool) -> None:
         print(f"aware: --offline: {'branches that are not fetched and ' if cloudside.cloud() else ''}open pull requests are not compared; run it again without --offline to include them", file=sys.stderr)
 
 
+def compared(repo: Path, change: dict, args: argparse.Namespace) -> tuple[list[dict], list[dict], dict[str, str]]:
+    """Returns:
+        The matches of the change on branches and open pull requests, those in the history, and each pull request
+        nobody compared with its reason (Diffs.left_out()).
+    """
+    db = store.connect()
+    key, _ = store.index(db, repo)
+    inside = set(store.text(repo, "rev-list", f"--since={store.WINDOW_DAYS} days ago", "HEAD").split())
+    diffs = Diffs(db)
+    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else list(pr_matches(db, repo, change, diffs)))
+    unread = diffs.left_out()
+    return branch, history_matches(db, repo, key, change, inside, args.subject), unread
+
+
 def score(args: argparse.Namespace) -> int:
     repo = Path(args.repo).resolve()
     change = staged(repo)
@@ -279,11 +331,9 @@ def score(args: argparse.Namespace) -> int:
         print("aware: nothing staged", file=sys.stderr)
         return 2
     complete(repo, args.offline)
-    db = store.connect()
-    key, _ = store.index(db, repo)
-    inside = set(store.text(repo, "rev-list", f"--since={store.WINDOW_DAYS} days ago", "HEAD").split())
-    branch = branch_matches(db, repo, key, change, inside) + sidetree_matches(db, repo, key, change) + ([] if args.offline else list(pr_matches(db, repo, change)))
-    history = history_matches(db, repo, key, change, inside, args.subject)
+    branch, history, unread = compared(repo, change, args)
+    for name, reason in unread.items():
+        print(f"aware: {name} is not compared, {reason}; open it and compare it by hand", file=sys.stderr)
     (branch_score, branch_worst), (history_score, history_worst) = scored(branch), scored(history)
     result = {
         "branch": branch_score, "branch_match": named(repo, branch_worst),
@@ -291,6 +341,7 @@ def score(args: argparse.Namespace) -> int:
         "history": history_score, "history_match": named(repo, history_worst),
         "history_sha": history_worst["sha"] if history_worst else "", "history_why": history_worst["kind"] if history_worst else "",
         "matches": branch + history,
+        "unread": sorted(unread),
     }
     if args.json:
         print(json.dumps(result))

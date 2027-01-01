@@ -18,6 +18,7 @@ import source_items
 OP_FIELDS = {"subject": "subject", "start": "startDate", "due": "dueDate"}
 OP_LINKS = {"status": "statuses", "version": "versions", "assignee": "users"}
 LINK_TYPES = ("CustomOption", "User", "Version", "[]")
+LONG_TEXT = "Formattable"
 API = openproject.API
 
 
@@ -29,8 +30,15 @@ def op_values(raw: dict) -> dict:
     own = openproject.links(raw)
     values = {"subject": raw.get("subject"), "description": halrows.description_text(raw), "start": raw.get("startDate") or "", "due": raw.get("dueDate") or ""}
     values.update({name: openproject.link_id(own.get(name)) for name in OP_LINKS})
-    values.update({key: (own[key].get("title") if isinstance(own.get(key), dict) else raw.get(key)) for key in {*raw, *own} if source_items.CUSTOM.fullmatch(key)})
+    values.update({key: (own[key].get("title") if isinstance(own.get(key), dict) else plain(raw.get(key))) for key in {*raw, *own} if source_items.CUSTOM.fullmatch(key)})
     return values
+
+
+def plain(value: object) -> object:
+    """Returns:
+        The raw text of a long text field, any other value as it is.
+    """
+    return value.get("raw") if isinstance(value, dict) else value
 
 
 def op_href(kind: str, ident: int | None) -> dict:
@@ -48,7 +56,7 @@ def titled_href(value: dict) -> tuple[object, object]:
 def allowed_href(schema: dict, key: str, title: object) -> dict | None:
     """Returns:
         {"href"} of the allowed value of a link field whose title is title,
-        {"href": None} to clear it; None for a plain field the schema lists
+        {"href": None} to clear it with None or ""; None for a plain field the schema lists
         no allowed values for.
 
     Raises:
@@ -58,12 +66,16 @@ def allowed_href(schema: dict, key: str, title: object) -> dict | None:
     values = halrows.allowed_values(entry)
     if not values and not str(entry.get("type", "")).startswith(LINK_TYPES):
         return None
-    if title is None:
+    if title is None or title == "":
         return {"href": None}
     found = next((href for name, href in map(titled_href, values) if name == title and isinstance(href, str)), None)
     if found is None:
         raise signing.Refused(f"refused: {key} does not allow {title!r}; nothing was sent")
     return {"href": found}
+
+
+def long_text(schema: dict, key: str) -> bool:
+    return isinstance(schema.get(key), dict) and schema[key].get("type") == LONG_TEXT
 
 
 def custom_schema(op: openproject.Client, raw: dict, changes: dict) -> dict:
@@ -82,7 +94,8 @@ def op_body(op: openproject.Client, raw: dict, changes: dict) -> dict:
         The PATCH body of a work package edit with its lockVersion: plain
         fields, the description as raw text, status, version and assignee
         by id and every custom field, a link field by the href of its
-        allowed value of that title, read from the work package's schema.
+        allowed value of that title and a long text as raw text, read from
+        the work package's schema.
     """
     body: dict = {"lockVersion": raw.get("lockVersion")}
     links: dict = {}
@@ -95,7 +108,7 @@ def op_body(op: openproject.Client, raw: dict, changes: dict) -> dict:
         elif key in OP_LINKS:
             links[key] = op_href(OP_LINKS[key], value)
         elif (href := allowed_href(schema, key, value)) is None:
-            body[key] = value
+            body[key] = {"raw": value} if long_text(schema, key) else value
         else:
             links[key] = href
     return {**body, "_links": links} if links else body

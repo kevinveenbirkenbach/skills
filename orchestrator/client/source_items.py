@@ -42,12 +42,12 @@ EPOCH_LIMIT = 10**11
 BASE_LIMIT = 64
 TITLE_LIMIT = 256
 BODY_LIMIT = 65536
-VALUE_LIMIT = 1000
 LIST_LIMIT = 20
 REPO = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?/(?!\.\.?\Z)[A-Za-z0-9._-]{1,100}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
-CUSTOM = re.compile(r"customField[1-9][0-9]{0,5}")
+CUSTOM = signing.CUSTOM
+LABEL = re.compile(r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{1,50}")
 GITHUB_EDIT = ("title", "body", "state", "labels", "assignees", "milestone")
 GITHUB_CREATE = ("title", "body", "labels", "assignees")
 OP_EDIT = ("subject", "description", "status", "start", "due", "version", "assignee")
@@ -103,20 +103,20 @@ def target_problem(source: str, target: object, creating: bool) -> str | None:
 
 def scalar(value: object) -> bool:
     if isinstance(value, str):
-        return len(value) <= VALUE_LIMIT
+        return len(value) <= BODY_LIMIT
     return value is None or isinstance(value, bool | int) or isinstance(value, float) and math.isfinite(value)
 
 
-def names(value: object, pattern: re.Pattern | None) -> bool:
+def names(value: object, pattern: re.Pattern) -> bool:
     if not isinstance(value, list) or len(value) > LIST_LIMIT or len(set(map(str, value))) != len(value):
         return False
-    return all(isinstance(entry, str) and (signing.GITHUB_LABEL.fullmatch(entry) if pattern is None else pattern.fullmatch(entry)) for entry in value)
+    return all(isinstance(entry, str) and pattern.fullmatch(entry) for entry in value)
 
 
 def github_field_problem(key: str, value: object) -> str | None:
     checks = {
         "title": lambda: text(value, 1, TITLE_LIMIT), "body": lambda: text(value, 0, BODY_LIMIT), "state": lambda: value in STATES,
-        "labels": lambda: names(value, None), "assignees": lambda: names(value, LOGIN), "milestone": lambda: value is None or text(value, 1, TITLE_LIMIT),
+        "labels": lambda: names(value, LABEL), "assignees": lambda: names(value, LOGIN), "milestone": lambda: value is None or text(value, 1, TITLE_LIMIT),
     }
     return None if checks[key]() else f"{key} holds no value GitHub takes"
 
@@ -129,7 +129,7 @@ def op_field_problem(key: str, value: object) -> str | None:
     }
     if key in checks:
         return None if checks[key]() else f"{key} holds no value OpenProject takes"
-    return None if scalar(value) else f"{key} holds no plain value of at most {VALUE_LIMIT} characters"
+    return None if scalar(value) else f"{key} holds no plain value of at most {BODY_LIMIT} characters"
 
 
 def takes_custom(item: dict) -> bool:
@@ -309,3 +309,22 @@ def remove_ref(text_value: str, token: str) -> str:
     lines = text_value.splitlines(keepends=True)
     kept = [line for line in lines if line.rstrip("\r\n") != token]
     return "".join(kept) if len(kept) != len(lines) else text_value
+
+
+def details_target(key: object) -> dict | None:
+    """Returns:
+        A comment item standing for the sampled target key names, which
+        source_samples() and the scope check take; None for a malformed key.
+    """
+    if not isinstance(key, str):
+        return None
+    source, _, rest = key.partition(":")
+    if source == "github" and "#" in rest:
+        repo, number = rest.rsplit("#", 1)
+        target = {"repo": repo, "number": int(number) if number.isdigit() else 0, "type": "issue"}
+    elif source == "openproject" and rest.isdigit():
+        target = {"id": int(rest), "project": 1}
+    else:
+        return None
+    item = source_item(SourceWrite(action="comment", source=source, target=target, base="", changes={"body": "read"}, not_before=None))
+    return item if problem(item) is None else None

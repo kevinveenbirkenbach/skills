@@ -26,6 +26,17 @@ class TestQueueCleanup(QueueCleanupCase):
         hush = {"since": self.clock.wall, "until": self.clock.wall + 7200, "by": "IAM", "text": "disk full"}
         (self.root / "radio-silence.json").write_text(json.dumps(hush), encoding="utf-8")
 
+    def test_a_round_that_fails_names_what_nobody_was_told(self):
+        said = io.StringIO()
+        with (
+            mock.patch.object(self.cleanup, "publish", side_effect=OSError("disk full")),
+            mock.patch.object(self.cleanup, "send", side_effect=RuntimeError("no radio")),
+            mock.patch.object(self.cleanup, "register") as registered, contextlib.redirect_stderr(said),
+        ):
+            code = self.cleanup.abort({"round": "r1", "chair": "Main"}, ValueError("broken entry"))
+        self.assertEqual((code, registered.call_count), (self.cleanup.FAILED, 1))
+        self.assertIn("ValueError('broken entry'); not told everywhere: OSError('disk full'); not told everywhere: RuntimeError('no radio')", said.getvalue())
+
     def test_a_killed_round_counts_as_dead_and_blocks_no_next_one(self):
         self.queue(self.dead("waiting"))
 

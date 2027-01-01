@@ -10,8 +10,11 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
+from typing import NamedTuple
 
 from kvbq_common import (
     HELD_RAM,
@@ -189,8 +192,63 @@ def counted(sample: dict, before: resource.struct_rusage, code: int) -> int:
     return code
 
 
-def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]],
-              job: tuple[str, list[int], Path, list[int] | None], cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
+class Job(NamedTuple):
+    """Args:
+        entry_id: the job's entry.
+        pinned: the cores it is pinned to.
+        root: the folder whose load-history.jsonl gets one cores.line() per
+            measurement, the tree's CPU over the measurement's load window
+            among it.
+        host: the online cores before the holder pinned itself, with which
+            every measurement widens the tree's pin toward the max of its
+            core span (widen()), None for a fixed pin.
+        look: looked() of the hold after each measurement, None without one.
+    """
+
+    entry_id: str
+    pinned: list[int]
+    root: Path
+    host: list[int] | None
+    look: Callable[[], None] | None = None
+
+
+@dataclass
+class Tree:
+    """Args:
+        child: the running command, leading a session of its own.
+        entry_id: the job's entry.
+        peaks: the resident bytes of its process tree at each poll.
+        away: whether the tree handed work to a daemon at any poll.
+        told: the holding_marks() the entry holds.
+    """
+
+    child: subprocess.Popen
+    entry_id: str
+    peaks: list[int] = field(default_factory=list)
+    away: bool = False
+    told: dict = field(default_factory=dict)
+
+    def read(self, sample: dict, ticks: int) -> dict:
+        """Args:
+            sample: the measurement of this poll.
+            ticks: tree_ticks() of the child at it.
+
+        Returns:
+            The sample with the tree's memory, time and TREE_AWAY.
+        """
+        held, handed = tree_memory(self.child.pid)
+        self.peaks.append(held)
+        self.away = self.away or handed
+        return {**sample, TREE_RSS: held, TREE_TICKS: ticks, TREE_AWAY: self.away}
+
+    def tell(self) -> None:
+        marks = holding_marks(self.peaks, self.away, self.told)
+        if marks != self.told:
+            update(self.entry_id, **marks)
+            self.told = marks
+
+
+def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict], job: Job, cap: memcap.Cap | None = None) -> tuple[int, dict | None]:
     """
     Args:
       cfg: the config.
@@ -199,12 +257,7 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
         followed(); each new one is appended, while the child runs with
         its tree's TREE_RSS, TREE_TICKS and TREE_AWAY (tree_memory()) for
         tree_usage().
-      job: (its entry id, the cores it is pinned to, the root whose
-        load-history.jsonl gets one cores.line() per measurement, the
-        tree's CPU over the measurement's load window among it, the online
-        cores before the holder pinned itself, with which every measurement
-        widens the tree's pin toward the max of its core span (widen()),
-        None for a fixed pin).
+      job: a Job, or its first four values.
       cap: the hold's memcap.Cap, None for no cap.
 
     Returns:
@@ -214,12 +267,11 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
       None) once the tree's resident bytes passed the cap and capped()
       ended it, cap.hit naming the peak.
     """
-    entry_id, pinned, root, host = job
+    entry_id, pinned, root, host, look = Job(*job)
     clock = standstill.Clock(child.pid)
     code = None
     ticks, at = tree_ticks(child.pid), time.monotonic()
-    peaks: list[int] = []
-    away, told = False, {}
+    tree = Tree(child, entry_id)
     start = (at, resource.getrusage(resource.RUSAGE_CHILDREN), bool(samples))
     while code is None:
         code = awaited(child, samples, start)
@@ -228,16 +280,13 @@ def supervise(cfg: dict, child: subprocess.Popen, samples: list[dict[str, float]
         now_ticks, now = tree_ticks(child.pid), time.monotonic()
         window = cores.share(now_ticks - mark, watch.cpu_times()[0] - jiffies)
         if code is None:
-            held, handed = tree_memory(child.pid)
-            peaks.append(held)
-            away = away or handed
-            samples[-1] = {**samples[-1], TREE_RSS: held, TREE_TICKS: now_ticks, TREE_AWAY: away}
-            if cap is not None and breached(cap, held):
+            samples[-1] = tree.read(samples[-1], now_ticks)
+            if cap is not None and breached(cap, tree.peaks[-1]):
                 return capped(entry_id, child, cap), None
-            if (marks := holding_marks(peaks, away, told)) != told:
-                update(entry_id, **marks)
-                told = marks
+            tree.tell()
             pinned = widen(cfg, entry_id, child.pid, host, pinned)
+            if look is not None:
+                look()
         spent = cores.tree_seconds(max(0, now_ticks - ticks)) / max(now - at, 1e-3) / max(1, len(pinned)) * 100
         cores.append(root, cores.line(entry_id, pinned, samples[-1]["cpu"], samples[-1]["mem"], *((spent, window) if code is None else (None, None))))
         ticks, at = now_ticks, now

@@ -9,6 +9,7 @@ from hub_case import HubCase
 from kvb_orchestrator import cloudagents, github, wiplimit
 
 VIEW = (Path(__file__).resolve().parent / "board_view.js").read_text(encoding="utf-8")
+BACKLOG = (Path(__file__).resolve().parent / "backlog_view.js").read_text(encoding="utf-8")
 RUNNING, WAITING, DONE, REMOTE = 110, 70, 80, 40
 AGENTS = ("Main", "Skills", "Core", "Shop", "Quality")
 SESSIONS = {f"s-{name.lower()}-0001": name for name in AGENTS}

@@ -95,9 +95,9 @@ flowchart TD
 
 ### Levels
 
-- [ ] At Z0 every sun of `/api/galaxy` has exactly one spot; at Z1 every planet, moon and station of the shown sun has one (e2e count against the feed fixture).
-- [ ] Zooming in on a sun past the threshold sets `data-level="z1"` and `data-sun` to its id on the screen element; zooming out past it sets `data-level="z0"` (e2e).
-- [ ] A double-click on a sun flies one level in, with Shift one level out (e2e).
+- [x] At Z0 every sun of `/api/galaxy` has exactly one spot; at Z1 every planet, moon and station of the shown sun has one (e2e count against the feed fixture) (`tests/e2e/test_harbour_galaxy_e2e.py` `test_chromium_walks_from_the_galaxy_to_the_build_order_on_the_skills_planet`).
+- [x] Zooming in on a sun past the threshold sets `data-level="z1"` and `data-sun` to its id on the screen element; zooming out past it sets `data-level="z0"` (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_the_wheel_and_a_double_click_go_one_level_in_and_with_shift_one_out`).
+- [x] A double-click on a sun flies one level in, with Shift one level out (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_the_wheel_and_a_double_click_go_one_level_in_and_with_shift_one_out`).
 - [x] Two reads of the same feed place every body at the same world position, to 1e-6 (unit).
 - [x] Over 60 s of frames a planet's world position changes by 0 units; only its rotation changes (unit over the frame function).
 
@@ -120,12 +120,12 @@ flowchart TD
 
 ### Toggle and fallback
 
-- [ ] With a planet in focus V opens `#harbour/bay` with that repository's pier in focus; V again returns to `#harbour/galaxy` with the same planet in focus (e2e).
-- [ ] With a moon in focus V focuses its planet's pier on the map (e2e).
-- [ ] With WebGL disabled the Harbour opens `#harbour/bay` and shows one notice naming the reason (e2e with the context creation stubbed to fail).
-- [ ] With `prefers-reduced-motion: reduce` the Harbour opens `#harbour/bay`; after V the galaxy draws with no flight animation and no idle rotation (e2e).
-- [ ] Tab reaches every spot of the shown level and each spot has an accessible name with the object's kind and label (e2e).
-- [ ] A hub page other than the Harbour requests neither `three.module.js` nor a GLB file (e2e over the network log of Home).
+- [x] With a planet in focus V opens `#harbour/bay` with that repository's pier in focus; V again returns to `#harbour/galaxy` with the same planet in focus (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_v_keeps_a_planet_in_focus_both_ways_and_a_moon_focuses_its_planets_pier`).
+- [x] With a moon in focus V focuses its planet's pier on the map (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_v_keeps_a_planet_in_focus_both_ways_and_a_moon_focuses_its_planets_pier`).
+- [x] With WebGL disabled the Harbour opens `#harbour/bay` and shows one notice naming the reason (e2e with the context creation stubbed to fail) (`tests/e2e/test_harbour_galaxy_e2e.py` `test_chromium_without_webgl_opens_the_map_with_one_notice_naming_the_reason`).
+- [x] With `prefers-reduced-motion: reduce` the Harbour opens `#harbour/bay`; after V the galaxy draws with no flight animation and no idle rotation (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_reduced_motion_opens_the_map_and_v_draws_the_galaxy_without_flights_or_idle_turns`).
+- [x] Tab reaches every spot of the shown level and each spot has an accessible name with the object's kind and label (e2e) (`tests/e2e/test_harbour_galaxy_toggle_e2e.py` `test_tab_reaches_every_spot_of_the_shown_level_and_each_names_its_kind_and_label`).
+- [x] A hub page other than the Harbour requests neither `three.module.js` nor a GLB file (e2e over the network log of Home) (`tests/e2e/test_harbour_galaxy_e2e.py`, the network log of Home).
 
 ### Tests
 

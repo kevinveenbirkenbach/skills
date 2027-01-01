@@ -20,7 +20,7 @@ from .signed import signing
 JOB_ROUTE = re.compile(r"/api/runner/([0-9a-f]{16})/(claim|report|admit)")
 PREVIEWS_ROUTE = "/api/runner/previews"
 RESTART_ROUTE = "/api/runner/restart"
-RECORDS = {RESTART_ROUTE: "restart_runner", CONTAINERS_POST: "record_containers", "/api/runner/harnesses": "record_harnesses", "/api/sources/details": "record_details", PREVIEWS_ROUTE: "record_preview"}
+RECORDS = {RESTART_ROUTE: "restart_runner", CONTAINERS_POST: "record_containers", "/api/runner/harnesses": "record_harnesses", "/api/sources/details": "record_details", PREVIEWS_ROUTE: "record_preview", "/api/runner/places": "record_places", "/api/runner/checks": "record_checks"}
 JOB_CALLS = {"claim": "claim", "report": "report", "admit": "runner_admit"}
 
 

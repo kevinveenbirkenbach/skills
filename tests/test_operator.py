@@ -190,16 +190,16 @@ class TestOperator(OperatorCase):
         (self.bin / "ansible-playbook").symlink_to(shutil.which("true"))
         for slug, command in (("sudo", "sudo systemctl daemon-reload"), ("gpg", "gpg --sign x"), ("become", "ansible-playbook -K site.yml"), ("plain", "make install")):
             self._add(slug, self.base, command, "r", "manual")
-        self.assertEqual(self._out("add", "script", "--dir", str(self.base), "--command", "bash /opt/x/run.sh", "--reason", "r", "--check", "manual", "--cli"), ["added operator/script"])
+        self.assertEqual(self._out("add", "script", "--dir", str(self.base), "--command", "make asks", "--reason", "r", "--check", "manual", "--cli"), ["added operator/script"])
         self._add("ask", self.base, "Edit pcs.yml: sudo first", "r", "decision")
         marked = {task: row.get("terminal", False) for task, row in self._register().items()}
         self.assertEqual(marked, {"operator/sudo": True, "operator/gpg": True, "operator/become": True, "operator/plain": False, "operator/script": True, "operator/ask": False})
-        self._add("script", self.base, "bash /opt/x/run.sh", "r", "manual")
+        self._add("script", self.base, "make asks", "r", "manual")
         self.assertNotIn("terminal", self._register()["operator/script"])
 
     def test_a_reason_never_marks_the_row_terminal_only_cli_or_a_prompting_command_does(self):
-        self._add("hidden", self.base, "bash /opt/x/tune_disks.sh 8192", "CLI ONLY, sudo password inside the script", "manual")
-        self.assertEqual(self._out("add", "flagged", "--dir", str(self.base), "--command", "bash /opt/x/tune_disks.sh 8192", "--reason", "sudo password inside the script", "--check", "manual", "--cli"), ["added operator/flagged"])
+        self._add("hidden", self.base, "make tune_disks", "CLI ONLY, sudo password inside the script", "manual")
+        self.assertEqual(self._out("add", "flagged", "--dir", str(self.base), "--command", "make tune_disks", "--reason", "sudo password inside the script", "--check", "manual", "--cli"), ["added operator/flagged"])
         marked = {task: row.get("terminal", False) for task, row in self._register().items()}
         self.assertEqual(marked, {"operator/hidden": False, "operator/flagged": True})
 

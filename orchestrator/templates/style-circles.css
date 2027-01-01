@@ -5,3 +5,5 @@
 .climb-list { margin: 0; padding: 0; list-style: none; }
 .circles-panel :is(h2, h3, h4, p), .notes-panel :is(h2, h3, p) { margin: 0; }
 .climb-row .note-changes { max-height: 25vh; }
+.circles-panel, .circles-panel .stack, .task-boards { grid-template-columns: minmax(0, 1fr); }
+.circles-panel .pill[role="alert"] { justify-self: start; max-width: 100%; white-space: normal; }

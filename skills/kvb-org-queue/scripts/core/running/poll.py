@@ -46,7 +46,7 @@ from kvbq_common import (
 )
 from kvbq_decision import Poll, aimed, decide, keep_target, labelled, latched
 from kvbq_escalation import DiskState, act, cleaned, cleanup_outcome, stall_logs
-from kvbq_forecast import told_held
+from kvbq_forecast import say, told_held, waits_said
 from kvbq_granted import lane_granted, mark_granted
 from kvbq_heat import heat_step, pass_heat
 from kvbq_hold import pause
@@ -65,6 +65,7 @@ from kvbq_load import (
 )
 from kvbq_overrides import kept_overrides, steered
 from kvbq_reasons import rejoin
+from kvbq_results import buried
 from kvbq_settings import band, fresh
 from kvbq_store import drop_log, living, seen_by, store
 from kvbq_turns import Share, explain, heard, publish, ring, stands
@@ -110,16 +111,29 @@ class Outcome:
     bell: str | None = None
 
 
-def wait(cfg: dict, entry_id: str, caught: list[int], wake: int, unsaid: bool = False) -> tuple[int | None, int, bool, dict | None, list[int]]:
+@dataclass(frozen=True)
+class Listening:
+    """Args:
+        caught: signals the caller caught; the first ends the wait.
+        wake: the hold's bell (belled()), readable once a signal is caught or
+            another hold's pass gives this one its turn (pause()).
+        look: looked() of the hold after each pause, None without one; it
+            fills caught when the job ends with its session.
+    """
+
+    caught: list[int]
+    wake: int
+    look: Callable[[], None] | None = None
+
+
+def wait(cfg: dict, entry_id: str, listening: Listening, unsaid: bool = False) -> tuple[int | None, int, bool, dict | None, list[int]]:
     """Poll until the grant.
 
     Args:
       cfg: the config at the hold's start; every pass reads it anew. A poll
         that Share.followed() answers has no pass.
       entry_id: this hold's entry.
-      caught: signals the caller caught; the first ends the wait.
-      wake: the hold's bell (belled()), readable once a signal is caught or
-        another hold's pass gives this one its turn (pause()).
+      listening: what ends the wait and what cuts a pause short.
       unsaid: whether its expected wait is still to be said: the first poll
         that leaves it waiting says it (told_held()).
 
@@ -139,6 +153,7 @@ def wait(cfg: dict, entry_id: str, caught: list[int], wake: int, unsaid: bool = 
     """
     shown = None
     seen: set[str] = set()
+    caught = listening.caught
     with contextlib.closing(Share(entry_id)) as share:
         while not caught:
             host = code_of(HOST_SKILLS)
@@ -162,13 +177,10 @@ def wait(cfg: dict, entry_id: str, caught: list[int], wake: int, unsaid: bool = 
                 told_held(cfg, entry_id)
                 unsaid = False
             shown = waits_said(entry_id, place, shown)
-            share.rung = pause(wake, share.spent(window))
+            share.rung = pause(listening.wake, share.spent(window))
+            if listening.look is not None:
+                listening.look()
     return 128 + caught[0], 0, False, None, []
-
-
-def say(line: str | None) -> None:
-    if line is not None:
-        print("queue:", line, file=sys.stderr, flush=True)
 
 
 def stored(outcome: Outcome) -> None:
@@ -181,21 +193,6 @@ def stored(outcome: Outcome) -> None:
         sibling("quarantine").sent(act(outcome.told, [], outcome.session), store)
     for e in outcome.gone:
         drop_log(e)
-
-
-def waits_said(entry_id: str, place: tuple[int | None, str | None], shown: tuple[int | None, str | None] | None) -> tuple[int | None, str | None]:
-    """Args:
-        entry_id: a waiting entry.
-        place: (its position, None for one without; its reason) now.
-        shown: the place its holder said last, None before the first.
-
-    Returns:
-        place, said on stderr when it changed.
-    """
-    position, reason = place
-    where = "" if position is None else f" at position {position}"
-    say(None if place == shown else f"{entry_id} waits{where}: {reason}")
-    return place
 
 
 def reported(outcome: Outcome) -> None:
@@ -307,6 +304,7 @@ def passed(cfg: dict, view: dict, entry_id: str, sample: dict, outcome: Outcome,
     cpu, mem, free = sample["cpu"], sample["mem"], sample["free"]
     signatures, kinds = sample["learned"]()
     own, outcome.gone = present(view, entry_id, now)
+    buried(view, outcome.gone, now)
     view[SAMPLE] = {"cpu": cpu, "mem": mem, "at": sample["at"], "busy": {str(core): share for core, share in sample["busy"].items()}}
     kinds = steered(kinds, kept_overrides(view, now), cfg["load_limits"])
     taken = cores.committed(view["entries"], sample["busy"], core_shares(view["entries"], signatures, len(sample["busy"])))

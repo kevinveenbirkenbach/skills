@@ -17,8 +17,10 @@ REPO_ROOT = Path(__file__).resolve().parents[1]
 SKILL = REPO_ROOT / "skills" / "kvb-code-review"
 COUNCILROOT = "kvb-org-organize/scripts/councilroot.py"
 NOFOLLOW = Path(COUNCILROOT).with_name("nofollow.py")
+SESSIONDOOR = "kvb-org-organize/scripts/parts/sessiondoor.py"
 CORES = "kvb-org-queue/scripts/cores.py"
 SHELF = "kvb-check-security/scripts/shelf.py"
+ACCEPTS = "kvb-check-security/scripts/accepts.py"
 STORE = "council/review.sqlite3"
 LENS_SCRIPTS = {
     "security": "kvb-check-security/scripts/security.py",
@@ -97,8 +99,8 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         and no queue job variable, so a suite run inside a hold reviews too.
     """
     shutil.copytree(SKILL, root / "skills" / "kvb-code-review", ignore=shutil.ignore_patterns("__pycache__"))
-    (root / "skills" / COUNCILROOT).parent.mkdir(parents=True, exist_ok=True)
-    for name in (COUNCILROOT, NOFOLLOW):
+    (root / "skills" / SESSIONDOOR).parent.mkdir(parents=True, exist_ok=True)
+    for name in (COUNCILROOT, NOFOLLOW, SESSIONDOOR):
         shutil.copy2(REPO_ROOT / "skills" / name, root / "skills" / name)
     shutil.copytree(REPO_ROOT / "skills" / "kvb-org-route", root / "skills" / "kvb-org-route", ignore=shutil.ignore_patterns("__pycache__"))
     shutil.copytree(REPO_ROOT / "skills" / "kvb-org-perform", root / "skills" / "kvb-org-perform", ignore=shutil.ignore_patterns("__pycache__"), dirs_exist_ok=True)
@@ -107,7 +109,8 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(FAKE.format(name=name, default=OUTPUTS.get(name, {})), encoding="utf-8")
     shutil.copy2(REPO_ROOT / "skills" / CORES, root / "skills" / CORES)
-    shutil.copy2(REPO_ROOT / "skills" / SHELF, root / "skills" / SHELF)
+    for name in (SHELF, ACCEPTS):
+        shutil.copy2(REPO_ROOT / "skills" / name, root / "skills" / name)
     (root / "skills" / "kvb-check-legal").mkdir(parents=True, exist_ok=True)
     (root / "skills" / "kvb-check-legal" / "checks.md").write_text("# Legal checks\n\n## Licences\n\nCheck them.\n", encoding="utf-8")
     bin_dir = root / "bin"

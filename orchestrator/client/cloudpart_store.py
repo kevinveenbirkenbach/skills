@@ -12,12 +12,14 @@ import struct
 import tempfile
 import time
 import zipfile
+from collections import Counter
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from pathlib import Path
-from typing import IO, TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 import cloudpart_packages
+import cloudshelf
 import cloudunpack
 from postbox.arrive import FILE as POSTBOX
 from postbox.arrive import PACKAGES
@@ -26,7 +28,7 @@ if TYPE_CHECKING:
     from cloudparts import Turn
 
 STORE = "cloud-store.json"
-PROFILE, SEAL, QUESTIONS, PATCH = "package.json", "package.mac", "QUESTIONS.md", "commits.patch"
+PROFILE, SEAL, QUESTIONS, PATCH, PRIVATE = "package.json", "package.mac", "QUESTIONS.md", "commits.patch", "PRIVATE.md"
 FINISHED = ("ready", "proposal", "abandoned")
 STATES = ("working", *FINISHED)
 NAME = re.compile(r"([a-z0-9][a-z0-9-]{0,60}?)-(?:[0-9]{1,6}|[0-9]{8}-[0-9]{4,6})\.zip")
@@ -38,8 +40,17 @@ CHANGE = re.compile(rb"^diff --git a/(.{1,300}?) b/", re.MULTILINE)
 TEXT_BYTES = 1 << 20
 PATHS = 500
 MOST = 100
+VERSIONS = 200
 SECONDS = 120
 NUMBER = re.compile(r"[0-9a-f]{32}")
+
+
+class Old(cloudunpack.Refused):
+    """A package handed in before the norm."""
+
+
+class Unfit(cloudunpack.Refused):
+    """A package its own agent sealed, which does not fit its order; the words quote nothing out of it."""
 
 
 def moment(stamp: str) -> float | None:
@@ -80,13 +91,16 @@ def arrived(turn: Turn) -> dict[str, float]:
     return {path.name: path.stat().st_mtime for path in (turn.out / PACKAGES).glob("*.zip") if NAME.fullmatch(path.name)}
 
 
-def opened(package: zipfile.ZipFile, name: str) -> IO[bytes]:
+def plain(package: zipfile.ZipFile) -> None:
     """Raises:
-        cloudunpack.Refused: name is packed in a way that costs memory at will.
+        cloudunpack.Refused: two files have one name, or one is packed in a
+            way that costs memory at will. Others open more of a kept package
+            than read() does.
     """
-    if package.getinfo(name).compress_type not in cloudunpack.METHODS:
-        raise cloudunpack.Refused(f"{name} is packed in another way than a plain zip")
-    return package.open(name)
+    if len(set(package.namelist())) < len(package.namelist()):
+        raise cloudunpack.Refused("it holds two files of one name")
+    if any(info.compress_type not in cloudunpack.METHODS for info in package.infolist()):
+        raise cloudunpack.Refused("it is packed in another way than a plain zip")
 
 
 def part(package: zipfile.ZipFile, name: str) -> bytes:
@@ -98,7 +112,7 @@ def part(package: zipfile.ZipFile, name: str) -> bytes:
     """
     if name not in package.namelist():
         return b""
-    with opened(package, name) as held:
+    with cloudunpack.opened(package, name) as held:
         found = held.read(TEXT_BYTES + 1)
     if len(found) > TEXT_BYTES:
         raise cloudunpack.Refused(f"{name} is larger than a text")
@@ -112,7 +126,7 @@ def paths_in(package: zipfile.ZipFile) -> list[str]:
     if PATCH not in package.namelist():
         return []
     found, left, size = {}, b"", 0
-    with opened(package, PATCH) as held:
+    with cloudunpack.opened(package, PATCH) as held:
         while (chunk := held.read(cloudunpack.CHUNK)) and size < cloudunpack.LIMIT and len(found) < PATHS:
             size += len(chunk)
             whole, _, rest = (left + chunk).rpartition(b"\n")
@@ -123,42 +137,81 @@ def paths_in(package: zipfile.ZipFile) -> list[str]:
 
 def profile_of(raw: bytes, topic: str) -> dict:
     """Raises:
-        cloudunpack.Refused: package.json is not of the norm or of another topic.
+        Unfit: package.json is not of the norm or of another topic.
     """
     try:
         found = json.loads(raw)
     except (ValueError, RecursionError):
-        raise cloudunpack.Refused(f"{PROFILE} is missing or no JSON") from None
+        raise Unfit(f"{PROFILE} is no JSON") from None
     if not isinstance(found, dict) or found.get("topic") != topic:
-        raise cloudunpack.Refused(f"{PROFILE} names another topic than the package")
+        raise Unfit(f"{PROFILE} names another topic than the package")
     if type(found.get("version")) is not int or found.get("state") not in STATES:
-        raise cloudunpack.Refused(f"{PROFILE} names no version or no state of the norm")
+        raise Unfit(f"{PROFILE} names no version or no state of the norm")
     return found
 
 
-def numbers_of(turn: Turn, topic: str) -> list[str]:
+def named(package: zipfile.ZipFile, profile: dict) -> None:
+    """Raises:
+        cloudunpack.Refused: the files that lie there are not exactly the
+            ones package.json names with their checksums, so nobody knows
+            that the agent of the seal laid them there. The seal and the fingerprint cover
+            package.json alone, so without this a second package could carry
+            other files under the seal, the lifted hold and the state of the
+            first.
+    """
+    there = {}
+    for name in {*package.namelist()} - {PROFILE, SEAL}:
+        if not name.endswith("/") or package.getinfo(name).file_size:
+            with cloudunpack.opened(package, name) as held:
+                there[name] = hashlib.file_digest(held, "sha256").hexdigest()
+    if profile.get("files") != there:
+        raise cloudunpack.Refused(f"{PROFILE} does not name exactly the files that lie there, each with its checksum")
+
+
+def sized(package: zipfile.ZipFile, asked: bytes) -> None:
+    """Raises:
+        Unfit: a part is larger than a card shows or an answer is compared with.
+            Both say the same words, as they can go out in public and may not
+            tell which part it is.
+    """
+    if len(asked) > cloudshelf.SHOWN or PRIVATE in package.namelist() and package.getinfo(PRIVATE).file_size > cloudshelf.READ:
+        raise Unfit(f"{QUESTIONS} may hold {cloudshelf.SHOWN >> 10} KB and {PRIVATE} {cloudshelf.READ >> 20} MB, and one of them is larger")
+
+
+def orders_of(turn: Turn, topic: str) -> list[dict]:
     """Returns:
-        The number of each order of the topic that lies in a round.
+        Each order of the topic that lies in a round and has a number.
     """
     orders = [turn.read(file) for file in turn.council.glob(f"rows/cloud-*/{topic}.json")]
-    return [order["number"] for order in orders if isinstance(order, dict) and isinstance(order.get("number"), str) and NUMBER.fullmatch(order["number"])]
+    return [order for order in orders if isinstance(order, dict) and isinstance(order.get("number"), str) and NUMBER.fullmatch(order["number"])]
 
 
-def order_of(profile: bytes, seal: bytes, numbers: list[str]) -> str:
+def digest_of(order: dict) -> str:
+    """Returns:
+        What names an order without its number: a topic can have several, each
+        with versions of its own.
+    """
+    return hashlib.sha256(order["number"].encode()).hexdigest()[:16]
+
+
+def order_of(profile: bytes, seal: bytes, orders: list[dict]) -> dict:
     """Args:
-        numbers: numbers_of() the topic.
+        orders: orders_of() the topic.
 
     Returns:
-        Which order the package answers, a digest of the number its seal is
-        made with: a topic can have several, each with versions of its own.
+        The order the package answers: the one its seal is made with.
 
     Raises:
         cloudunpack.Refused: the seal comes from the agent of none.
     """
-    for number in numbers:
-        if hmac.compare_digest(hmac.new(number.encode(), profile, hashlib.sha256).hexdigest().encode(), seal.strip()):
-            return hashlib.sha256(number.encode()).hexdigest()[:16]
+    for order in orders:
+        if hmac.compare_digest(hmac.new(order["number"].encode(), profile, hashlib.sha256).hexdigest().encode(), seal.strip()):
+            return order
     raise cloudunpack.Refused(f"{SEAL} does not prove that it comes from the agent of an order of this topic")
+
+
+def line_of(value: object) -> str:
+    return " ".join(value.split())[:200] if isinstance(value, str) else ""
 
 
 def questions_in(text: str) -> list[str]:
@@ -175,26 +228,42 @@ def beside(file: Path, data: bytes) -> None:
         held.write(data)
 
 
-def read(file: Path, topic: str, numbers: list[str]) -> tuple[dict, bytes]:
+def read(file: Path, topic: str, orders: list[dict], skills: Path) -> tuple[dict, bytes]:
     """Args:
-        numbers: numbers_of() its topic.
+        orders: orders_of() its topic.
+        skills: the folder the skills are installed in.
 
     Returns:
-        ({order, version, state, finished, questions, paths} of a package,
-        the text of its questions).
+        ({fingerprint, order, version, state, finished, questions, paths, held, owner,
+        repository, branch and cloudshelf.report()} of a package, the text of
+        its questions). held names the places that look like a secret; a
+        package with one is shown to nobody.
 
     Raises:
-        cloudunpack.Refused: it is no package of the norm.
+        Old: it is of the shape before the norm.
+        cloudunpack.Refused: it is no package of the norm or not the one of
+            its order.
     """
     if not cloudunpack.index_fits(file):
         raise cloudunpack.Refused("it is no plain zip with at most 2000 files")
     try:
         with zipfile.ZipFile(file) as package:
+            if PROFILE not in package.namelist():
+                raise Old(f"it is of the shape before the norm: {PROFILE} is missing")
+            cloudunpack.bounded(package)
+            plain(package)
             raw, seal, asked, paths = part(package, PROFILE), part(package, SEAL), part(package, QUESTIONS), paths_in(package)
+            order, profile = order_of(raw, seal, orders), profile_of(raw, topic)
+            if wrong := cloudshelf.differs(profile, order):
+                raise Unfit(f"{PROFILE} names another {' and '.join(wrong)} than its order")
+            named(package, profile)
+            sized(package, asked)
+            held = cloudshelf.leaking(package, skills)
     except (*cloudunpack.UNREADABLE, struct.error, OSError) as error:
         raise cloudunpack.Refused("the zip cannot be read") from error
-    order, profile = order_of(raw, seal, numbers), profile_of(raw, topic)
-    return {"order": order, "version": profile["version"], "state": profile["state"], "finished": profile["state"] in FINISHED, "questions": questions_in(asked.decode("utf-8", "replace")), "paths": paths}, asked
+    known = {"fingerprint": hashlib.sha256(raw).hexdigest(), "order": digest_of(order), "version": profile["version"], "state": profile["state"], "finished": profile["state"] in FINISHED, "held": held}
+    names = {name: line_of(profile.get(name)) for name in ("owner", "repository", "branch")}
+    return {**known, **names, **cloudshelf.report(profile), "questions": questions_in(asked.decode("utf-8", "replace")), "paths": paths}, asked
 
 
 def fetched(turn: Turn, places: tuple[str, str] | None, name: str, file: Path) -> None:
@@ -216,7 +285,7 @@ def kept(turn: Turn, places: tuple[str, str] | None, name: str, at: float) -> di
         read() of the package with at, never later than now, and file, its
         place on this host: only one that counts gets there, so no other
         takes the place of one a line was called for. Its questions lie
-        beside it, for whoever is called.
+        beside it, for whoever is called, unless it is held.
 
     Raises:
         cloudunpack.Refused: as read().
@@ -225,10 +294,10 @@ def kept(turn: Turn, places: tuple[str, str] | None, name: str, at: float) -> di
     with tempfile.TemporaryDirectory(prefix=".load-", dir=week) as folder:
         staged = Path(folder) / name
         fetched(turn, places, name, staged)
-        found, asked = read(staged, topic, numbers_of(turn, topic))
+        found, asked = read(staged, topic, orders_of(turn, topic), turn.scripts.parents[1])
         os.chmod(staged, 0o600)
         os.replace(staged, week / name)
-    if asked:
+    if asked and not found["held"]:
         beside((week / name).with_suffix(".questions.md"), asked)
     return {"at": min(at, turn.now), "file": str(week / name), **found}
 
@@ -247,18 +316,38 @@ def taken(turn: Turn, packages: dict[str, dict], places: tuple[str, str] | None,
         tried: {name, at, tries} of a package of the store.
 
     Returns:
-        {at, tries, trouble}: what the store part keeps of it. tries is 0 once
-        it is read or refused, and counts up while the store does not give it
-        out; trouble says why it counts as none, "" for a good one.
+        {at, tries, trouble, old, proven}: what the store part keeps of it. tries is
+        0 once it is read or refused, and counts up while the store does not
+        give it out; trouble says why it counts as none, "" for a good one;
+        old is whether it is of the shape before the norm, proven whether its
+        own agent sealed one that is refused.
     """
     name, at = tried["name"], tried["at"]
     try:
         joined(packages, NAME.fullmatch(name).group(1), kept(turn, places, name, at))
     except cloudunpack.Refused as error:
-        return {"at": at, "tries": 0, "trouble": str(error)}
+        return {"at": at, "tries": 0, "trouble": str(error), "old": isinstance(error, Old), "proven": isinstance(error, Unfit)}
     except (cloudunpack.Silent, cloudunpack.Missing, OSError) as error:
-        return {"at": at, "tries": tried["tries"] + 1, "trouble": f"the store did not give it out: {error}"}
-    return {"at": at, "tries": 0, "trouble": ""}
+        return {"at": at, "tries": tried["tries"] + 1, "trouble": f"the store did not give it out: {error}", "old": False}
+    return {"at": at, "tries": 0, "trouble": "", "old": False}
+
+
+def beyond(found: dict[str, float]) -> list[str]:
+    """Args:
+        found: as unread() takes it.
+
+    Returns:
+        The packages with VERSIONS newer ones of their topic: none of them is
+        loaded, so nobody fills this host by handing in without end.
+    """
+    counts: Counter[str] = Counter()
+    older = []
+    for name in sorted(found, key=lambda one: (-found[one], one)):
+        topic = NAME.fullmatch(name).group(1)
+        counts[topic] += 1
+        if counts[topic] > VERSIONS:
+            older.append(name)
+    return older
 
 
 def unread(found: dict[str, float], names: dict[str, dict]) -> list[dict]:
@@ -322,6 +411,8 @@ def loaded(turn: Turn, state: dict, places: tuple[str, str] | None, seen: dict[s
     begun = time.monotonic()
     shown = {**seen, **arrived(turn)}
     found = {name: at for name, at in shown.items() if at is not None}
+    for name in beyond(found):
+        state["names"][name] = {"at": found.pop(name), "tries": 0, "trouble": f"the store holds {VERSIONS} newer versions of its topic", "old": False}
     for tried in unread(found, state["names"]):
         if time.monotonic() - begun >= SECONDS:
             break
@@ -341,6 +432,18 @@ def known_until(turn: Turn) -> float:
     return {"fetched": 0, **held}["fetched"]
 
 
+def of_today(state: dict) -> dict:
+    """Returns:
+        state without each package kept before requirement 464 gave it a
+        fingerprint, so that this run reads it again.
+    """
+    before = {topic for topic, package in state["packages"].items() if "fingerprint" not in package}
+    return {
+        **state, "packages": {topic: package for topic, package in state["packages"].items() if topic not in before},
+        "names": {name: row for name, row in state["names"].items() if NAME.fullmatch(name).group(1) not in before},
+    }
+
+
 def run(turn: Turn) -> None:
     """Returns:
         Nothing; t is the time of the last run that knew every package: only
@@ -348,7 +451,7 @@ def run(turn: Turn) -> None:
         had a store knows them all, there are none. A store whose settings
         are gone is silent, and what the postbox brought still counts.
     """
-    state = {"t": None, "store": False, "names": {}, "packages": {}, "unread": {}, **turn.held(), "error": ""}
+    state = of_today({"t": None, "store": False, "names": {}, "packages": {}, "unread": {}, **turn.held(), "error": ""})
     state["store"] |= cloudpart_packages.SETTINGS.exists()
     before, until, (places, seen, silent) = state["unread"], known_until(turn), stored(state["store"])
     try:

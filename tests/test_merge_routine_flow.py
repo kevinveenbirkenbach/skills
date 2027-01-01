@@ -10,7 +10,7 @@ import unittest.mock
 from pathlib import Path
 
 from hub_support import REPO_ROOT, signing
-from kvb_orchestrator import asking, multichoice
+from kvb_orchestrator import asking, cardrules, multichoice
 from test_merge_routine import (
     CORE,
     DEPLOY,
@@ -76,10 +76,11 @@ class TestRound(RoundCase):
         self.assertEqual(code, 10)
         question, options = asking.choice_of(card, True)
         multichoice.distinct_rows(options, multichoice.multi_of(card))
+        self.assertEqual(cardrules.faults(question, options), [])
         labels = ["skills #3: fix: change 3", "core #7: fix: change 7"]
         self.assertEqual([option["label"] for option in options], labels)
         self.assertEqual(multichoice.recommended_of(card["recommended"], options, True), "\n".join(labels))
-        self.assertEqual(question.splitlines(), ["Which pull requests go in?", "Please look at: skills #4 from a fork"])
+        self.assertEqual(question.splitlines(), ["Which pull requests go in?", "Takes away: nothing is deleted; what is merged leaves only by a revert.", "Please look at: skills #4 from a fork"])
         self.assertEqual(options[1]["description"], " · ".join([
             "merges past open checks", "Proof: ci / 0 Batch ⭐ / 🐳🌐🛣🌀𓏛matrix 1: TASK web-app-matrix : Start the server → changed: localhost", "1 still run", "1 red for another cause",
             "1 minor comments go into an issue", "1 files, +40 −3", "Risk medium", f"https://github.com/{CORE}/actions/runs/5/job/11"]))

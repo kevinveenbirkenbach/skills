@@ -262,6 +262,35 @@ class TestServe(DrainCase):
         self.assertIn(("POST", f"/api/runner/{QUEUED}/claim"), hub.seen)
         self.assertEqual([body["code"] for job_id, body in hub.reports if job_id == QUEUED and body["code"] is not None], [0])
 
+    def once(self, jobs: list[dict]) -> str:
+        """Returns:
+            What a runner that polls a hub with these jobs once prints.
+        """
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            runner.serve(runner.arguments(self.arguments(self.hub(jobs), "--interval", "0.1", "--once")), None)
+        return stderr.getvalue()
+
+    def test_a_job_the_runner_cannot_read_is_told_with_its_reason(self):
+        self.assertRegex(self.once([{"task": "operator/x"}]), r"runner: the waiting rows are not run: KeyError: 'id'; the next cycle tries it again")
+        self.assertNotIn("not run", self.once([self.job(QUEUED, "true")]))
+
+    def test_a_fault_of_one_step_is_told_once_until_it_changes_and_ends_no_other_step(self):
+        steps, faults, ran = runner.runnercall.Steps(), iter(["a", "a", "b", None, "b"]), []
+
+        def step() -> None:
+            fault = next(faults)
+            if fault is not None:
+                raise ValueError(fault)
+
+        stderr = io.StringIO()
+        with contextlib.redirect_stderr(stderr):
+            for _ in range(5):
+                steps.run("first", step)
+                steps.run("second", lambda: ran.append(1))
+        self.assertEqual([line.split(";")[0] for line in stderr.getvalue().splitlines()], ["runner: first: ValueError: a", "runner: first: ValueError: b", "runner: first: ValueError: b"])
+        self.assertEqual(len(ran), 5)
+
     def test_a_runner_asked_to_restart_keeps_its_running_row_and_its_result_and_exits_once_it_ended(self):
         release = self.base / "release"
         hub = self.hub([self.job(RUNNING, f"{sys.executable} {STUBS / 'hub' / 'runner' / 'row-await.py'} {release} 60")])

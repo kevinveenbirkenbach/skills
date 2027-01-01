@@ -26,7 +26,7 @@ CHECK_RUNS = re.compile(rf"repos/{REPO}/commits/{SHA}/check-runs\?per_page=100")
 ENDPOINTS = (
     ("GET", re.compile(rf"repos/{REPO}")),
     ("GET", re.compile(rf"repos/{REPO}/pulls/{NUMBER}")),
-    ("GET", re.compile(rf"repos/{REPO}/commits/{SHA}/status")),
+    ("GET", re.compile(rf"repos/{REPO}/(?:commits/{SHA}/status|compare/{SHA}\.\.\.{SHA})")),
     ("POST", re.compile(rf"repos/{REPO}/pulls/{NUMBER}/reviews")),
     ("POST", re.compile(rf"repos/{REPO}/issues/{NUMBER}/comments")),
     ("PATCH", re.compile(rf"repos/{REPO}/(?:pulls|issues)/{NUMBER}")),

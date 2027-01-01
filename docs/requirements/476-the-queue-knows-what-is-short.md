@@ -56,5 +56,5 @@ flowchart TD
 - Integration:
   - [x] a queue on a full disk with the three rows: `tests/kvb_org_queue/test_stated_need.py`.
 - E2E:
-  - [ ] the five names beside a waiting job, on a wide and a narrow screen.
+  - [x] the five names beside a waiting job, on a wide and a narrow screen: `tests/e2e/test_queue_busiest_e2e.py`.
   - [x] the stated need on the card, on a wide and a narrow screen: `tests/e2e/test_row_need_waits_e2e.py`.

@@ -124,9 +124,9 @@ const RejectSheet = (() => {
 
   /**
    * @param {string} kind the card's kind as the deck names it, such as "Command".
-   * @param {string} text the card's title, a command's whole text.
-   * @returns {Object} {line, whole}: line the kind and at most the first SUBJECT_CUT characters of text, an ellipsis
-   * after a cut; whole the kind and the whole text, for the tooltip.
+   * @param {string} text the card's title as the deck shows it, for a command the reason its agent gave.
+   * @returns {Object} {line, whole}: line the kind and at most the first SUBJECT_CUT characters of the title, an
+   * ellipsis after a cut; whole the kind and the whole title, for the tooltip.
    */
   function subject(kind, text) {
     const cut = text.length > SUBJECT_CUT ? `${text.slice(0, SUBJECT_CUT)}…` : text;

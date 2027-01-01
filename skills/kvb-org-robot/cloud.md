@@ -38,6 +38,11 @@ file counts.
 - **A stop** is exit code 3 of any `cloud-agent` call: put the work down, push
   nothing, and call `cloud-agent wait --minutes 9` until a go comes. The
   operator's night does not exist here.
+- **A take-over** is exit code 4: a line on the laptop works on your draft
+  now, and git keeps every push back. Put what is not pushed into
+  `changes.patch` of your package, hand it in with `cloud-agent handover
+  <folder>` and end there, without `cloud-agent finish`. When git refuses a
+  push because GitHub gave no answer, go on and push later.
 - **Helpers** come through `kvb-org-route` and `kvb-org-parallel`.
 
 ## End

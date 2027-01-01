@@ -230,8 +230,11 @@ flowchart TD
   - [x] `test_notice_once_per_session` and `test_notice_silent_with_daemon`.
   - [x] `test_auto_index_read_only`: `agents.py` reads `auto_index` from a
         read-only `_config.db` fixture.
-  - [ ] `test_gc_lists_orphan_graphs` (package-manager): a graph of a missing
+  - [x] `test_gc_lists_orphan_graphs` (package-manager): a graph of a missing
         root and one of a non-git root are listed, a live root's is not.
+        Proof: package-manager
+        `tests/unit/pkgmgr/actions/gc/risk/test_risk_graphs.py`,
+        `test_gc_lists_orphan_graphs`.
 - **Integration**
   - [x] `test_code_graph_fresh_clone`: the real binary, a temporary clone under
         the real cache root (upstream refuses a different `CBM_CACHE_DIR`
@@ -240,8 +243,10 @@ flowchart TD
   - [ ] `test_code_graph_helper_watch`: the hook's helper indexes an
         additional root and the watch outlives the helper under `daemon
         start`.
-  - [ ] `test_code_graph_worktree_prune`: a worktree's graph is gone after
+  - [x] `test_code_graph_worktree_prune`: a worktree's graph is gone after
         `pkgmgr worktree cleanup --apply`.
+        Proof: package-manager `tests/integration/gc/test_gc_report.py`,
+        `test_cleanup_apply_removes_the_worktree_graph`.
 - **E2E**
   - [ ] `tests/e2e/test_code_graph_e2e.py`: a headless agent session in a fresh
         clone answers one structural question through `search_graph` with no

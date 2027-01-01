@@ -35,8 +35,9 @@ Small commits. Every new behaviour gets a test that fails without it.
   --repo . --base <base>`. When a workflow of the repository pins another
   version of `quality`, run that one as well. Never `--staged` alone, it
   misses copied code.
-- **medusa**: install it into an environment of its own, since on `PATH` it
-  hangs some tests, and scan each folder that holds a change of yours whole:
+- **medusa**: when `~/.cloud-ready.json` names it under `installed`, call that
+  one. Otherwise install it into an environment of its own, since on `PATH`
+  it hangs some tests. Scan each folder that holds a change of yours whole:
 
   ```bash
   python3 -m venv /tmp/medusa

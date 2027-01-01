@@ -17,6 +17,7 @@ const gates = [];
 let asked = 0;
 let served = 0;
 let forged = false;
+let ages = false;
 const window = {location: {hostname: "localhost", port: "8737", pathname: "/", hash: ""}};
 const navigator = {credentials: {get: () => {
   asked += 1;
@@ -26,6 +27,7 @@ const sha256 = (text, form) => require("crypto").createHash("sha256").update(tex
 const shown = (action) => [{kind: "board", action}];
 const sendJson = async (path, fields) => {
   served += 1;
+  P.ui.aged = ages;
   const payload = {expires: 1, items: [sha256(JSON.stringify({action: fields.action, kind: "board"}), "hex")], kind: "approve", nonce: served, v: 1};
   const challenge = forged ? "AAAA" : sha256(JSON.stringify(payload), "base64url");
   return {ok: true, data: {payload, challenge, credentials: ["AAAA"]}};
@@ -33,7 +35,7 @@ const sendJson = async (path, fields) => {
 const toast = (title) => toasts.push(title);
 const bytes = new Uint8Array([1]).buffer;
 const credential = {rawId: bytes, response: {clientDataJSON: bytes, authenticatorData: bytes, signature: bytes}};
-const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", `const ui = {aged: false};\\n${source}\\nreturn {signedProof};`)(window, navigator, sendJson, toast, () => [], () => ({}), (label) => label, {body: {}}, () => ({}), () => {});
+const P = new Function("window", "navigator", "sendJson", "toast", "fail", "h", "promptText", "document", "notice", "closeNotice", `const ui = {aged: false};\\n${source}\\nreturn {signedProof, ui};`)(window, navigator, sendJson, toast, () => [], () => ({}), (label) => label, {body: {}}, () => ({}), () => {});
 const tick = async () => {
   for (let round = 0; round < 50 && !gates.length; round += 1) {
     await new Promise((resolve) => setTimeout(resolve, 1));
@@ -60,7 +62,13 @@ const nonce = (signed) => (signed ? signed.proof.payload.nonce : null);
   await tick();
   gates.splice(0).forEach((gate) => gate.resolve(credential));
   const swapped = nonce(await pending);
-  console.log(JSON.stringify({open, both, canceled: dropped, ...settled, swapped, askedAfterSwap: asked, toastsAfterSwap: toasts}));
+  const swap = {askedAfterSwap: asked, toastsAfterSwap: [...toasts]};
+  forged = false;
+  ages = true;
+  const aging = P.signedProof("/api/board/sign", {action: "resume"}, "Aging", undefined, shown("resume"));
+  await tick();
+  gates.splice(0).forEach((gate) => gate.resolve(credential));
+  console.log(JSON.stringify({open, both, canceled: dropped, ...settled, swapped, ...swap, aged: {signed: nonce(await aging), prompts: asked - swap.askedAfterSwap, toast: toasts[toasts.length - 1]}}));
 })();
 """
 CHECKS = """
@@ -114,6 +122,9 @@ class TestPasskeyPage(unittest.TestCase):
         self.assertIsNone(self.data["swapped"])
         self.assertEqual(self.data["askedAfterSwap"], self.data["asked"])
         self.assertEqual(self.data["toastsAfterSwap"][-1], "Swapped: not signed")
+
+    def test_a_signature_of_a_page_that_became_old_meanwhile_ends_before_the_passkey_prompt(self):
+        self.assertEqual(self.data["aged"], {"signed": None, "prompts": 0, "toast": "Aging: not signed"})
 
 
 class TestCanonical(unittest.TestCase):

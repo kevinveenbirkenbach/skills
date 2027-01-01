@@ -7,6 +7,8 @@
   const GONE_NOTICE = "already done or removed elsewhere";
   const CLOSED_WORDS = {terminal: "answered in the terminal", claude: "answered in Claude", ended: "its session ended", denied: "denied already", rejected: "rejected already", withdrawn: "withdrawn by its agent", superseded: "replaced by a newer version"};
   const GRANTED_WORDS = {allowed: "allowed already", approved: "approved already", decided: "answered already", answered: "answered already", queued: "runs already"};
+  const ON_CARD = "Approve on its card";
+  const CARD_WAIT = 50;
   const UNSHIPPED_WORDS = "This card ships no diff, so there is nothing to sign: wait for the runner's diff, or have its agent send it again (approval.py request with the current client).";
   const doneItem = (item) => Boolean(item.held || (item.job && !jobOpen(item.job)));
   const REQUEST_CHIPS = [["open", "Open", "bi-play-circle"], ["expired", "Expired", "bi-hourglass-bottom"], ["stale", "Stale", "bi-exclamation-triangle"], ["failed", "Failed", "bi-x-octagon"], ["all", "All", "bi-list-check"]];
@@ -590,7 +592,7 @@
    * sha256 of the subject this page shows (approving.shown_subject()); the items handover.signed_of(released()) builds
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
    * {gone}, the entries whose request the page does not list; {refused, words}, the reason and what the toast
-   * says, when an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), an approved commit
+   * says, when an approved row has no card here and only its Match card can approve it (carded: on_card), an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), an approved commit
    * question has none (undrawable, undrawnWhy()), the diff mode draws
    * its patches as Files only (undrawn, patchesUndrawn()), this page never showed a picture (pictures, pictureMissing()), a file with a patch was never opened (unopened,
    * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
@@ -616,6 +618,10 @@
       const why = !shown ? "nothing shown for the entry" : !ScriptPick.signedShown(shown, card, entry) ? "picked script params not in the card" : differing && `card differs in ${differing}`;
       if (why) {
         return {other: true, why};
+      }
+      const onCard = entry.verb === "approve" && !card ? shown.on_card || (listed.get(key) || shown).on_card : "";
+      if (onCard) {
+        return {refused: "carded", words: `${onCard}: approve it there.`};
       }
       const drawn = card ? card.files : view && view.diffs ? view.diffs.get(key) : undefined;
       if (entry.verb === "approve" && shown.kind === "review" && !shown.diff_sha256 && !Array.isArray(drawn)) {
@@ -841,9 +847,35 @@
     return blocked.disabled;
   }
 
+  /**
+   * @param {Object} item an operator row with on_card, the reason only its Match card can approve it.
+   * @returns {Promise<void>} brings that card to the front of the deck once the deck was read again, and says why; nothing
+   * is signed. A row that is done or gone since this page listed it has no card: it leaves the list with a notice, and
+   * the page stays.
+   */
+  async function bringCard(item) {
+    const key = keyOf(item);
+    await fetchMatch(true);
+    while (matchView.loading) {
+      await new Promise((done) => {
+        window.setTimeout(done, CARD_WAIT);
+      });
+    }
+    if (!matchFeed.unreachable && !(matchView.cards || []).some((card) => card.id === key)) {
+      closeGone({status: 404}, [key], `Run: ${short(item.title)}`);
+      return;
+    }
+    toast(`${ON_CARD}: ${short(item.title)}`, [`${item.on_card}. Nothing was signed; this is that card.`], false);
+    toFront(key);
+    go("match", null);
+  }
+
   function approveOne(item) {
     if (heldByBlockers(item)) {
       return null;
+    }
+    if (item.on_card) {
+      return bringCard(item);
     }
     if (collecting(item)) {
       collect(item);
@@ -1092,6 +1124,8 @@
     return pill(`reviews ${item.reviews.length - waiting}/${item.reviews.length} approved`, waiting ? "neutral" : "ok");
   }
 
+  const bringButton = (item, label) => h("button", {type: "button", class: "btn small primary", ...named(label, `${ON_CARD}, which this opens: ${item.on_card}`), "data-on-card": "", on: {click: () => bringCard(item)}}, icon("bi-box-arrow-up-right"), label);
+
   function runButton(item) {
     const waiting = unsettled(item);
     if (!waiting.length) {
@@ -1131,6 +1165,8 @@
       buttons.push(...yesNoButtons(item, (label) => (asked(item) ? answerPick(item, label) : chooseOne(item, label))));
     } else if (item.kind === "decision" && item.recommended) {
       grant(h("button", {type: "button", class: "btn small primary", ...named(revealed(`Recommendation: ${shownPick(item.recommended)}`)), on: {click: () => approveOne(item)}}, icon("bi-check-lg"), pickChips(item.recommended)));
+    } else if (item.kind === "operator" && item.runnable && item.on_card) {
+      buttons.push(bringButton(item, "Run"));
     } else if (item.kind === "operator" && item.runnable) {
       grant(runButton(item));
     } else if (item.kind === "operator" && item.blocked) {
@@ -1150,7 +1186,7 @@
   }
 
   function inboxHeadline(item) {
-    return h("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, item.kind === "operator" ? revealed(item.id) : item.kind === "ask" ? revealed(item.title.split(": ")[0]) : titleOfItem(item));
+    return (strange(item.agent) ? asWritten : h)("button", {type: "button", class: "linkish headline", title: "Open", on: {click: () => openItem(item)}}, item.kind === "operator" ? revealed(item.id) : item.kind === "ask" ? revealed(item.title.split(": ")[0]) : titleOfItem(item));
   }
 
   /**
@@ -1182,7 +1218,7 @@
   function itemCode(item, actions) {
     const commanded = item.kind === "ask" || (item.kind === "operator" && !asked(item));
     const command = commanded ? h("div", {class: "command", "data-path": item.directory || "-"}, commandChip(item.command, "approve")) : null;
-    const where = commanded ? h("span", {class: "muted code-where"}, revealed(`in ${dash(item.directory)}`), needLine(item)) : null;
+    const where = commanded ? h("span", {class: "muted code-where"}, revealed(`in ${dash(item.directory)}`), needLine(item), item.on_card ? ` ${item.on_card}` : null) : null;
     const diff = diffBlocks(item);
     return command || diff ? codeBox(keyOf(item), "preview", [command, where, askFacts(item), diff], commanded ? item.command : "", actions, null) : null;
   }
@@ -1215,8 +1251,8 @@
           inboxHeadline(item),
           item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null),
         item.kind === "review" ? h("div", {class: "muted"}, revealed(item.detail), item.score ? revealed(` · ${item.score}`) : "") : null,
-        asked(item) ? questionParts(item.title, "p", "text question") : null,
-        item.kind === "operator" && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason") : null,
+        asked(item) ? questionParts(item.title, "p", "text question", item.agent) : null,
+        item.kind === "operator" && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason", item.agent) : null,
         item.blocked || item.undrawn ? h("p", {class: "item-blocked"}, icon("bi-slash-circle"), item.blocked || revealed(item.undrawn)) : null,
         code,
         item.job ? consoleOf(item.job) : null,
@@ -1269,7 +1305,7 @@
     }
     const mode = grantMode();
     const requests = requestItems().map((item) => [keyOf(item), item.request]);
-    const sig = JSON.stringify([mode, items.map(withoutOutput), items.map((item) => item.kind === "operator" && awaitedOf(item.id)), [...ui.selected], [...choices], [...sending], ui.cursor, ui.snoozed, ui.busy, Math.floor(nowSeconds() / 60), diffView.version, state.messages.map((message) => message.id), requests, triage.chip, [...triage.picked]]);
+    const sig = JSON.stringify([mode, state.row_failures, items.map(withoutOutput), items.map((item) => item.kind === "operator" && awaitedOf(item.id)), [...ui.selected], [...choices], [...sending], ui.cursor, ui.snoozed, ui.busy, Math.floor(nowSeconds() / 60), diffView.version, state.messages.map((message) => message.id), requests, triage.chip, [...triage.picked]]);
     if (sig === inboxSig) {
       repaintConsoles(items);
       return;
@@ -1285,7 +1321,7 @@
         hidden ? h("label", {class: "check"}, snoozed, `${hidden} snoozed`) : null),
       onLocalhost() ? "" : h("p", {class: "muted"}, "The passkey signs grants only under ", localLink()),
       triageBar(),
-      ...inboxRows(items)];
+      ...inboxRows(items), failedRows(state.row_failures || [])];
     fadeSwap(inboxDom, nodes, (root, swap) => {
       keepTyping(root, swap);
       if (swapsDue.get(root) === nodes) {
@@ -1332,9 +1368,9 @@
     }
     const body = [
       h("div", {class: "who"}, pill(ITEM_LABELS[item.kind], KIND_TONES[item.kind]), item.agent ? agentNow(item.agent, (name) => agentLink(name)) : null, when(item.ts)),
-      item.kind === "decision" || asked(item) ? questionParts(item.title, "p", "text question") : h("p", {class: "text"}, revealed(item.title)),
+      item.kind === "decision" || asked(item) ? questionParts(item.title, "p", "text question", item.agent) : h("p", {class: "text"}, revealed(item.title)),
       item.command && !asked(item) ? h("div", {class: "command"}, commandChip(item.command, "approve"), copyButton(item.command)) : null,
-      asked(item) && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason") : null,
+      asked(item) && item.detail && item.detail !== "-" ? questionParts(item.detail, "p", "text reason", item.agent) : null,
       item.kind === "rule" ? ruleRequestBody(item) : null,
       meta([["Directory", item.directory], ...(SignItems.needText(item) ? [["Disk", `${SignItems.needText(item)} ${SignItems.needNote(item)}`]] : []), ["Warnings", item.warnings.join(", ")], ["Id", item.id]]),
       dialogLapsed(item) ? null : choiceOf(item, closeSheet), item.pictures ? loosePictures(item, dialogLapsed(item)) : null, decisionDocuments(item),

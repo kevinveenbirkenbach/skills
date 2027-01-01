@@ -6,7 +6,7 @@
   const ACCOUNT_SORTS = {
     active: (row) => AccountState.RANK[row.state], provider: (row) => row.account.provider, email: (row) => row.account.email, next: (row) => row.next,
     resubscribe: (row) => row.account.resubscribe || null, autorenew: (row) => Number(row.account.autorenew), limit: (row) => row.limit, since: (row) => row.used.since,
-    today: (row) => row.used.today, total: (row) => row.used.total, usage: (row) => row.bar.share, note: (row) => row.account.note || null,
+    today: (row) => row.used.today, total: (row) => row.used.total, usage: (row) => row.use.share, note: (row) => row.account.note || null,
   };
   const ACCOUNT_PAGE = "resources-accounts";
   const accountsView = {data: null, busy: false, again: false, body: null, toggle: null, show: null, chip: null, chipToggle: null, viewSwitch: null, held: new Map(), at: -Infinity, draft: null, sort: null};
@@ -73,26 +73,31 @@
   }
 
   /**
-   * @param data - /api/accounts: {accounts, active, usage, calibrations, estimates}.
+   * @param data - /api/accounts: {accounts, active, usage, estimates, use, reader}.
    * @param now - epoch milliseconds.
-   * @returns the table rows: each account with its next reset, usage entry, usage, limit (its own, else the estimate
-   * of its calibration, else null), whether that limit is estimated, the elapsed week share in percent, its
-   * UsageBar.usage() bar and its computed AccountState.state() with the reason, in AccountState.order(), then one
-   * unassigned row for the tokens of no stored account, when there are any.
+   * @returns the table rows: each account with the weekly reset last read, else the one written by hand, its next
+   * reset, usage entry, usage, limit (its own, else the estimate of its value by hand, else null), whether that limit
+   * is estimated, the elapsed week share in percent, its AccountUse.current() use, the bar {share, used} of it, share 0
+   * and used null while nobody knows it, and its computed AccountState.state() with the reason, in
+   * AccountState.order(), then one unassigned row for the tokens of no stored account, when there are any.
    */
   function accountRows(data, now) {
     const empty = {total: 0, hours: []};
     const estimates = data.estimates || {};
-    const rows = data.accounts.map((account) => {
+    const rows = data.accounts.map((stored) => {
+      const told = data.use[stored.id];
+      const account = told.resets === null ? stored : {...stored, reset: AccountUse.momentOf(told.resets)};
       const entry = data.usage[account.email] || empty;
       const estimated = account.limit === null && Number.isFinite(estimates[account.id]);
       const limit = account.limit !== null ? account.limit : estimated ? estimates[account.id] : null;
       const last = Resources.lastMoment(account.reset, now);
       const next = Resources.nextMoment(account.reset, now);
-      const bar = UsageBar.usage(limit, entry, data.calibrations[account.id], last);
-      const state = AccountState.state(account, bar.share, now);
-      return {account, entry, limit, estimated, week: UsageBar.weekShare(last, next, now), bar, next, used: Resources.accountUsage(entry, account.reset, now),
-        state, reason: AccountState.reason(account, state, bar.share, absolute.format(new Date(next)))};
+      const use = AccountUse.current(told, last);
+      const share = use.share === null ? 0 : use.share;
+      const bar = {share, used: use.share === null || limit === null ? null : Math.round((share * limit) / 100)};
+      const state = AccountState.state(account, use.share, now);
+      return {account, entry, limit, estimated, week: UsageBar.weekShare(last, next, now), use, bar, next, used: Resources.accountUsage(entry, account.reset, now),
+        state, reason: AccountState.reason(account, state, use.share, absolute.format(new Date(next)))};
     });
     const known = new Set(data.accounts.map((account) => account.email));
     const rest = Object.entries(data.usage).filter(([email]) => !known.has(email)).map(([, entry]) => entry);
@@ -117,16 +122,16 @@
     const isActive = account.email === data.active;
     const isPinned = account.id === data.pinned;
     const classes = [isActive ? "acc-active" : "", row.state === "inactive" ? "acc-inactive" : ""].filter(Boolean).join(" ");
-    const why = isPinned ? "Pinned as the active account until it is unpinned" : "The account Claude Code logged in with at the last session start";
+    const why = isPinned ? "Pinned as the active account until Claude Code signs in with another one" : "The account Claude Code is signed in with on this computer";
     const pill = isActive ? h("span", {class: "pill", "data-tone": "ok", title: why}, isPinned ? "pinned" : "active") : null;
     const limit = row.estimated ? `≈ ${Resources.compact(row.limit)}` : cellText(account, "limit", now);
-    const tone = AccountState.tint(row.bar.share, row.state);
+    const tone = AccountState.tint(row.use.share, row.state);
     return h("tr", {"data-account": account.id, "data-state": row.state, ...(isActive ? {"data-active": ""} : {}), ...(isPinned ? {"data-pinned": ""} : {}), ...(tone ? {"data-tint": tone} : {}), ...(classes ? {class: classes} : {})},
       activeCell(row, isPinned), accountCell(account, "provider", cellText(account, "provider", now)), accountCell(account, "email", [account.email, pill]),
-      accountCell(account, "reset", cellText(account, "reset", now), `Weekly reset ${momentText(account.reset)}`), accountCell(account, "resubscribe", cellText(account, "resubscribe", now)),
-      autorenewCell(account), accountCell(account, "limit", limit, row.estimated ? `Weekly token limit: none stored, ${row.limit} estimated from the calibration` : ""),
+      accountCell(account, "reset", cellText(account, "reset", now), `Weekly reset ${momentText(account.reset)}${row.use.resets === null ? "" : ", as last read; it wins over one written by hand"}`), accountCell(account, "resubscribe", cellText(account, "resubscribe", now)),
+      autorenewCell(account), accountCell(account, "limit", limit, row.estimated ? `Weekly token limit: none stored, ${row.limit} estimated from the value by hand` : ""),
       h("td", {}, count(row.used.since)), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)),
-      h("td", {title: usageBasis(row)}, h("div", {class: "acc-left"}, h("span", {"data-usage-value": ""}, usageValue(row)), usageBar(row, now))),
+      useCell(row),
       accountCell(account, "note", cellText(account, "note", now)), h("td", {}, removeAccountButton(account)));
   }
 
@@ -163,22 +168,36 @@
 
   /**
    * @param row - an accountRows() row of a stored account.
-   * @returns the Used or Remaining cell text as the switch picks it: the percent, and the tokens when a limit or its
-   * estimate is known.
+   * @returns the Used or Remaining cell text as the switch picks it: the percent, a dash while nobody knows the use.
    */
   function usageValue(row) {
-    const used = usageShowsUsed();
-    const share = used ? row.bar.share : Math.max(0, 100 - row.bar.share);
-    const tokens = row.bar.used === null ? null : used ? row.bar.used : Math.max(0, row.limit - row.bar.used);
-    return `${Math.round(share)} %${tokens === null ? "" : ` · ${Resources.compact(tokens)}`}`;
+    if (row.use.share === null) {
+      return "–";
+    }
+    return `${Math.round(usageShowsUsed() ? row.bar.share : Math.max(0, 100 - row.bar.share))} %`;
   }
 
-  function usageBasis(row) {
-    const counted = row.bar.calibrated ? "the calibrated share plus the tokens since" : "the tokens since the last reset";
-    if (row.limit === null) {
-      return row.bar.calibrated ? "No weekly limit: the calibrated share holds until the tokens since the reset or a second calibration estimate one" : "No weekly limit: drag the bar to the share the provider shows";
+  /**
+   * @param row - an accountRows() row of a stored account.
+   * @returns the tokens used or left as the switch picks it, for the tooltip; "" without a limit or its estimate.
+   */
+  function usageTokens(row) {
+    if (row.use.share === null || row.bar.used === null) {
+      return "";
     }
-    return `${row.estimated ? `Limit ${row.limit} estimated from the calibration` : `Limit ${row.limit}`}: ${counted}`;
+    return usageShowsUsed() ? `; ${Resources.compact(row.bar.used)} tokens used` : `; ${Resources.compact(Math.max(0, row.limit - row.bar.used))} tokens left`;
+  }
+
+  /**
+   * @param row - an accountRows() row of a stored account.
+   * @returns what the value rests on, for its tooltip.
+   */
+  function usageBasis(row) {
+    const basis = {
+      read: "Read from Claude Code on this computer", hand: "Set by hand", estimated: `Estimated: the tokens since the last reset of the limit ${row.limit}`,
+      reset: "Another computer may use the account since its reset, so its use is not known", none: "Nobody read the use of this account yet",
+    };
+    return `${basis[row.use.kind]}${usageTokens(row)}${row.use.share === null ? "" : `; ${UsageBar.paceText(row.bar.share, row.week)}`}`;
   }
 
   function accountsContent(data) {
@@ -192,24 +211,21 @@
       return h("p", {class: "muted"}, "No account yet. Add one: it stays on this host, in the hub's state only.");
     }
     if (settings.accounts.view === "calendar") {
-      return accountCalendar(rows, data, now);
+      return h("div", {class: "acc-content"}, accountAdvice(rows, data), accountCalendar(rows, data, now));
     }
-    return h("div", {class: "acc-scroll"}, h("table", {class: "acc-table"},
+    return h("div", {class: "acc-content"}, accountAdvice(rows, data), h("div", {class: "acc-scroll"}, h("table", {class: "acc-table"},
       h("thead", {}, h("tr", {}, accountHeads())),
-      h("tbody", {}, draft ? draftRow(draft) : null, sortedAccountRows(rows).map((row) => accountRow(row, data, now)))));
+      h("tbody", {}, draft ? draftRow(draft) : null, sortedAccountRows(rows).map((row) => accountRow(row, data, now))))));
   }
 
   /**
    * @param node - the focused element inside the Accounts body, or null.
-   * @returns a selector that finds its twin after a redraw: the usage bar of its account, or the cell of its field
-   * in its account's row; null for anything else.
+   * @returns a selector that finds its twin after a redraw: the cell of its field in its account's row; null for
+   * anything else.
    */
   function accountFocusKey(node) {
     if (!node) {
       return null;
-    }
-    if (node.hasAttribute("data-usage")) {
-      return `[data-usage="${node.getAttribute("data-usage")}"]`;
     }
     const row = node.closest("tr[data-account]");
     const cell = node.closest("[data-cell]");

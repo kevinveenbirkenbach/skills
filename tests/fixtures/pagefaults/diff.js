@@ -28,7 +28,7 @@ const {fetchMatch, matchView} = load(names, given, ["fetchMatch", "matchView"]);
   const stack = doc.createElement("div");
   doc.body.append(stack);
   const part = () => doc.createElement("span");
-  matchView.dom = {stack, count: part(), tally: part(), peeks: part(), decisions: part(), answer: part(), reach: part(), eye: {paint: () => null}, hidden: part()};
+  matchView.dom = {stack, count: part(), tally: part(), peeks: part(), decisions: part(), answer: part(), places: part(), reach: part(), eye: {paint: () => null}, hidden: part()};
   const words = [];
   const swap = stack.replaceChildren.bind(stack);
   stack.replaceChildren = (...nodes) => {

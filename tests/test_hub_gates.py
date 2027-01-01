@@ -1,18 +1,20 @@
 from __future__ import annotations
 
 import importlib.util
+import io
 import json
 import os
 import subprocess
 import sys
 import time
 import unittest
-from contextlib import closing
+from contextlib import closing, redirect_stderr
 from pathlib import Path
 from unittest import mock
 
 from hub_case import HubCase
 from hub_support import GIT_ENV, REPO_ROOT, RUNNER_ONCE, runner, signing
+from kvb_orchestrator.errors import Lacking
 
 GATES = REPO_ROOT / "skills" / "kvb-check-gate" / "scripts" / "gates.py"
 GATES_SPEC = importlib.util.spec_from_file_location("kvb_gates_for_hub", GATES)
@@ -212,6 +214,14 @@ class TestHubGateView(HubCase):
         self.assertEqual(json.loads(self.get("/api/tree")[2])["gates"], {})
         (self.kept / "gates.db").write_bytes(b"not sqlite")
         self.assertEqual(json.loads(self.get("/api/tree")[2])["gates"], {})
+
+    def test_a_gate_database_nobody_can_read_is_told_once_in_the_log_of_the_hub(self):
+        self.write_tree()
+        (self.kept / "gates.db").write_bytes(b"not sqlite")
+        with mock.patch.dict(Lacking.told, clear=True), redirect_stderr(io.StringIO()) as said:
+            self.get("/api/tree")
+            self.get("/api/tree")
+        self.assertEqual(said.getvalue().count("the tree shows no gates: DatabaseError: file is not a database; check gates.db"), 1, said.getvalue())
 
     def test_a_stored_level_outside_levels_or_an_older_gates_py_without_parents_of_keeps_the_tree_up_without_gates(self):
         root = self.write_tree()

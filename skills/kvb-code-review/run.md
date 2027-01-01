@@ -42,6 +42,39 @@ stays pending. `security` and `waivers` scan the whole range and get each
 catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
 still reads them and its folder-items rule still counts `locale/`.
 
+## What a reader gets
+
+`review.py brief` holds the parts of the change nobody judged yet, each with
+three lines around it. A part is known by its content: a change elsewhere in the
+file, or the part moving, asks nothing again, a changed line always does. An
+answer to `record` may name any line; what lies outside of the parts stays with
+all of them until its line changes.
+
+A file over 200 KiB, and data, settings or a generated file over 50 KiB, stands
+there by path, size, checksum, changed lines and first lines. The reader opens
+what it needs; the scanners still read every byte.
+
+A rule file (`AGENTS.md`, `CONTRIBUTING.md`, `docs/contributing/*`, the tests.md
+beside this page, the checks of `kvb-check-legal`) may say for which files it is,
+in a line of its own before its second heading:
+
+```text
+Applies to: programs, tests
+```
+
+The kinds are `programs`, `tests`, `documents`, `settings` and `data`, told by
+the name of a file; a name that tells nothing counts as every kind. Without the
+line, or with another word in it, the rules are for every file. The `AGENTS.md`
+of a role is for the files of that role. A new or changed rule file asks again
+for the files it applies to and for no other.
+
+## Accepted findings
+
+What `security.py accept` lists is taken out when a verdict is read, so an accept
+voids no stamp. It counts for its repository, rule and line. On a changed path it
+makes the security lens due once more. `review.py findings --target <spec>`
+prints every raw finding, the accepted ones marked.
+
 ## The scan on GitHub
 
 A push of the skills repository itself leaves `security` to GitHub too, where

@@ -50,9 +50,9 @@ def probed(source: str | None = None) -> dict:
         What PROBE found running releasedWhat() and rowTitle() as they stand in source.
     """
     text = TEMPLATE.read_text(encoding="utf-8") if source is None else source
-    found = [re.search(pattern, text, re.MULTILINE | re.DOTALL) for pattern in (r"^  function releasedWhat\(.*?^  }$", r"^  function signedCommand\(.*?^  }$", r"^  const rowTitle = [^\n]*;$")]
+    found = [re.search(pattern, text, re.MULTILINE | re.DOTALL) for pattern in (r"^  function releasedWhat\(.*?^  }$", r"^  function startsCommand\(.*?^  }$", r"^  function signedCommand\(.*?^  }$", r"^  const rowTitle = [^\n]*;$")]
     if None in found:
-        raise AssertionError("releasedWhat, signedCommand or rowTitle not found in page-match.js")
+        raise AssertionError("releasedWhat, startsCommand, signedCommand or rowTitle not found in page-match.js")
     done = subprocess.run(["node", "-e", PROBE, "\n".join(one.group(0).replace("const ", "var ", 1) for one in found), str(HUB / "templates" / "scriptpick.js"), str(HUB / "templates" / "signitems.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])

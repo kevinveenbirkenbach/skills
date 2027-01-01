@@ -9,6 +9,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import time
 from contextlib import redirect_stderr
 from pathlib import Path
 from unittest import main, mock, skipUnless
@@ -158,6 +159,17 @@ class TestFiles(ShownCase):
         with mock.patch.object(rowverdict, "held", side_effect=late), rowverdict.Verdict() as verdict:
             self.assertTrue(Path(verdict.env[rowverdict.ROW_VERDICT]).is_file())
         self.assertEqual(list(Path(signing.scratch_root()).glob("kvb-*-row-*")), [])
+
+    def test_a_runner_that_starts_removes_only_the_empty_folders_no_runner_locked_for_a_day(self):
+        root, day = Path(signing.scratch_root()), rowverdict.STALE_SECONDS
+        for name, age in (("fresh", day - 60), ("old", day + 60), ("used", day + 60)):
+            folder = root / f"{rowverdict.UNLOCKED}{name}"
+            folder.mkdir()
+            if name == "used":
+                (folder / "verdict").touch()
+            os.utime(folder, (time.time() - age,) * 2)
+        rowverdict.clear_ended()
+        self.assertEqual(sorted(path.name for path in root.glob(f"{rowverdict.UNLOCKED}*")), [f"{rowverdict.UNLOCKED}{name}" for name in ("fresh", "used")])
 
     def test_the_folder_of_a_row_an_older_runner_still_waits_for_stays_although_nothing_locks_it(self):
         older = Path(signing.scratch_root(), "kvb-row-older")

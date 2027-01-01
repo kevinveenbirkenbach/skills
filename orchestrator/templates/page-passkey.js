@@ -21,6 +21,10 @@
       toast(`${label}: not signed`, [`${SIGNED_ELSE} (${challenge === null ? "payload cannot be canonicalised" : "challenge differs"})`], false);
       return null;
     }
+    if (ui.aged) {
+      toast(`${label}: not signed`, [AGED_PAGE], false);
+      return null;
+    }
     const prompt = notice({title: "Passkey signs", lines: [promptText(label, prepared, items)], tone: "wait", into: document.body, cls: "passkey-prompt", attrs: {id: "passkey-prompt", "aria-live": "polite"}, hint: "Close: hides this hint; the passkey dialog stays open"});
     try {
       const credential = await navigator.credentials.get({publicKey: {

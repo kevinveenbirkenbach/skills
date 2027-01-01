@@ -184,8 +184,8 @@ class Asking:
                 signing.raw_digest() as diff_sha256; a commit ask without a
                 diff keeps no_diff, why the hook sent none. No rule answers an ask whose
                 timeout is 0, which only its dialog can (permission_hook.told()).
-                An ask sent again under its sent (sent_of()) is the one the
-                hub took before (taken_before()).
+                An ask sent again in the same words under its sent (sent_of())
+                is the one the hub took before (taken_before()).
         """
         payload = decode(body)
         shipped = shipped_diff(payload, self.settings.get()["diffs"]["never"])
@@ -206,7 +206,7 @@ class Asking:
         created = time.time()
         fields = {**values, "tool": tool, "call_key": key, "agent_id": agent_id, "bound": bound, "raw": raw, "closer_digest": closer, "sent": sent, "status": "pending", "decided": None, "proof": None, "diff_files": None if diff is None else len(diff), "no_diff": no_diff if diff is None else "", **repo, **digests}
         with self.asks.changed:
-            if before := taken_before(self.asks.listed(), sent, values["session"]):
+            if before := taken_before(self.asks.listed(), sent, values["session"], {**values, "tool": tool, **digests}):
                 return {"id": before["id"], "status": before["status"]}
             self.forget_lapsed(created)
             ask_id = self.asks.fresh()
@@ -433,7 +433,7 @@ class Asking:
         fields = {"question": question, "options": parsed, "agent": asker, "recommended": recommended, "session": session, "hooked": True, "multi": multi, "call_key": key, "subagent": subagent, "agent_id": agent_id, "bound": bound, "closer_digest": closer, "sent": sent}
         expires = created + seconds(payload, "timeout", ASK_LIFETIME)
         with self.decisions.changed:
-            if before := taken_before(self.decisions.listed(), sent, session):
+            if before := taken_before(self.decisions.listed(), sent, session, {"question": question, "options": parsed, "multi": multi}):
                 return {"id": before["id"], "status": before["status"]}
             record = self.decisions.add({**fields, "status": "pending", "choice": None, "decided": None, "proof": None, "created_ts": created, "expires": expires})
         self.audit.append("decision.created", asker, f"decision:{record['id']}", {"question": question, "options": [option["label"] for option in parsed], "recommended": recommended})

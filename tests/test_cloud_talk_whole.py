@@ -5,6 +5,7 @@ from __future__ import annotations
 import sys
 import unittest
 
+from cloud_support import node_of
 from test_cloud_agent import DUTY, OPERATOR, ROOT, CloudAgentCase
 
 sys.path[:0] = [str(ROOT / "orchestrator" / "client"), str(ROOT / "skills" / "kvb-org-parallel" / "scripts")]
@@ -18,7 +19,7 @@ class TalkWholeTest(CloudAgentCase):
         return {**super().env(), "CLAUDE_CODE_REMOTE_SESSION_ID": "cse_01AbCdEfGh"}
 
     def nodes(self) -> list[dict]:
-        return [{"databaseId": row["id"], "author": {"login": row["user"]["login"], "databaseId": row["user"]["id"]}, "editor": None, "createdAt": row["created_at"], "updatedAt": row["updated_at"], "body": row["body"]} for row in self.forge()["comments"]]
+        return [node_of(row) for row in self.forge()["comments"]]
 
     def seen(self) -> tuple[dict, dict]:
         """Returns:
@@ -45,14 +46,30 @@ class TalkWholeTest(CloudAgentCase):
         self.comment(cloudsend.signed_body("go", "Go on", None)[1])
         for name in DUTY:
             self.said(0, "skill", name, "not-needed", "only a | test <x>")
-        folder = self.base / "package"
-        (folder / "notes").mkdir(parents=True)
-        for name in ("HANDOVER.md", "PRIVATE.md", "changes.patch", "notes/one.md"):
-            (folder / name).write_text(name, encoding="utf-8")
-        self.said(0, "handover", str(folder))
+        self.said(0, "handover", str(self.package()))
         status, _ = self.seen()
         self.assertEqual((status["state"], status["handover"]["name"], len(status["skills"])), ("handed-over", next(self.uploads.iterdir()).name, 5))
         self.assertEqual((status["session"], status["account"]), ("https://claude.ai/code/session_01AbCdEfGh", "account-2"))
+
+    def test_a_take_over_crosses_both_ways_and_its_package_names_another_commit_than_the_draft(self) -> None:
+        self.opens()
+        taken = self.git(self.work, "rev-parse", "HEAD")
+        self.git(self.work, "commit", "--quiet", "--allow-empty", "--message", "not pushed")
+        ident, body = cloudsend.composed("takeover", "Main 2.0", "I repair the tests.", taken)
+        self.comment(body)
+        self.assertEqual([self.seen()[1][ident][key] for key in ("kind", "from", "answers", "read")], ["takeover", "Main 2.0", taken, False])
+        self.assertIn(f"takeover of {taken}, from Main 2.0", self.said(4, "read"))
+        self.said(4, "handover", str(self.package()))
+        status, messages = self.seen()
+        self.assertEqual((status["taken"]["by"], status["taken"]["commit"], status["state"], messages[ident]["answered"]), ("Main 2.0", taken, "handed-over", True))
+        self.assertEqual((status["handover"]["commit"], self.git(self.work, "ls-remote", "origin", "refs/heads/feature/walle-tv").split()[0]), (self.git(self.work, "rev-parse", "HEAD"), taken))
+
+    def test_a_step_with_a_mail_address_is_held_and_only_its_place_is_named(self) -> None:
+        self.opens()
+        said = self.said(2, "step", "1", "2", "asks anna@example.org")
+        self.assertIn("characters 6 to 21: a mail address", said)
+        self.assertNotIn("anna@example.org", said + self.forge_file.read_text(encoding="utf-8"))
+        self.assertEqual(self.status()["step"]["text"], "reads the task")
 
     def test_a_sender_with_line_breaks_prints_no_second_head(self) -> None:
         self.opens()

@@ -175,6 +175,7 @@
   Panels.panel("artifacts/chord", "Artifacts: Chord", "#artifacts/chord", () => homeArt("chord"), "", null, "g.node[data-pick]");
   Panels.panel("artifacts/swimlane", "Artifacts: Swimlane", "#artifacts/swimlane", () => homeArt("swimlane"), "", null, "text.lane-label[data-pick]");
   Panels.panel("artifacts/3d", "Artifacts: 3D", "#artifacts/3d", () => homeTree(() => home3d("artifacts")), "3d", null, Panels.SCENE);
+  Panels.panel("artifacts/packages", "Artifacts: packages", "#artifacts/packages", () => packagesTile(), "", null, ".package-card[data-topic], .package-list > li[data-topic]");
   Panels.panel("tasks/list", "Tasks: list", "#tasks/list", homeTaskList, "", null, "li.task-row[data-task]");
   Panels.panel("tasks/board", "Tasks: kanban", "#tasks/board", homeBoard, "", null, "li.kanban-card[data-task]");
   Panels.panel("tasks/rasci", "Tasks: RASCI", "#tasks/rasci", () => taskMatrix(shownTasks()), "", null, "tr[data-task]");
@@ -211,8 +212,7 @@
   const seriesName = (id) => Panels.raw(id).slice(Panels.raw(id).indexOf(":") + 1);
 
   /**
-   * @returns {HTMLElement} the GitHub tile (124): the summary of githubSummary(), read again once the last read is
-   * GITHUB_POLL seconds old.
+   * @returns {HTMLElement} the GitHub tile (124): githubSummary(), read again once it is GITHUB_POLL seconds old.
    */
   function homeGithub() {
     homeFetch("github", () => (githubFresh() ? null : fetchGithub()));

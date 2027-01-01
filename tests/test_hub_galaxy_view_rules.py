@@ -52,7 +52,7 @@ const names = {nvidia: "ANGLE (NVIDIA, NVIDIA GeForce RTX 4070 Laptop GPU Direct
   swiftshader: "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero)), SwiftShader driver)", llvmpipe: "llvmpipe (LLVM 17.0.6, 256 bits)", none: null};
 out.detect = Object.fromEntries(Object.entries(names).map(([key, name]) => [key, T.detect(name)]));
 out.ranks = T.ORDER;
-out.dials = T.ORDER.map((tier) => ({...T.TIERS[tier], pixelRatio: Number.isFinite(T.TIERS[tier].pixelRatio) ? T.TIERS[tier].pixelRatio : 1e9, shadow: T.SHADOWS.indexOf(T.TIERS[tier].shadows)}));
+out.dials = T.ORDER.map((tier) => ({...T.TIERS[tier], pixelRatio: T.TIERS[tier].pixelRatio === Infinity ? 1e9 : T.TIERS[tier].pixelRatio, shadow: ["none", "blob", "map", "soft"].indexOf(T.TIERS[tier].shadows)}));
 out.budgets = T.BUDGETS;
 out.probe = {slow: T.probe("high", [19, 20, 21, 22, 18]), fast: T.probe("high", [9, 10, 11]), floor: T.probe("low", [80, 90, 99]), empty: T.probe("medium", [])};
 const stepping = (tier, frameMs, seconds) => {
@@ -219,7 +219,7 @@ class TestQualityTiers(unittest.TestCase):
 
     def test_every_dial_grows_from_low_to_ultra(self):
         dials = self.data["dials"]
-        for key in ("pixelRatio", "figures", "near", "triangles", "texture", "shadow"):
+        for key in ("pixelRatio", "shadow", "edges", "figures", "near", "triangles", "texture"):
             with self.subTest(dial=key):
                 values = [tier[key] for tier in dials]
                 self.assertEqual(values, sorted(values))

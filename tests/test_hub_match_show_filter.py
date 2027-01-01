@@ -215,7 +215,7 @@ const sandbox = {
   agentPicked: () => true, state: {now: 0}, githubView: {data: null}, MatchClock: {due: () => false}, matchRefresh: () => 0,
   fetchMatch: () => null, matchOrder: (cards) => cards, githubCards: () => [], settleDrafts: () => null, toast: () => null, rowTitle: String, releasedRows: () => [],
   NeedsYou: {front: (order) => order}, ReleaseStates: {cardShows: () => false}, focusedOn: () => false, followFile: () => null, liveJob: () => null, awaitedOf: () => null,
-  deckSlot: () => null, paintLiveLog: () => null, matchAnswers: () => null,peeksShown: () => false, vanish: () => null, icon: (name) => node("svg", {"data-icon": name}, []),
+  deckSlot: () => null, paintLiveLog: () => null, paintReviews: () => null, matchAnswers: () => null,peeksShown: () => false, vanish: () => null, icon: (name) => node("svg", {"data-icon": name}, []),
   named: (label, hint) => ({title: hint || label, "aria-label": label}), matchGlass: () => node("button", {class: "match-glass large", "aria-label": "Refresh"}, []),
   h: (tag, attrs, ...children) => node(tag, attrs, children),
 };
@@ -232,7 +232,7 @@ vm.runInNewContext(`
   const card = (id, kind, extra) => ({id: kind + ":" + id, ref: id, kind, title: id, hash: "h-" + id, blocked: "", stale: false, ...extra});
   const deck = __DECK__;
   ViewStore.start({funnel: {widgets: {"tasks/match": {show: ["commit", "ask"]}}}});
-  const dom = {stack: {isConnected: true, querySelector: () => null}, count: {textContent: ""}, eye: {paint: (...args) => { eye = args; }}, tally: {textContent: ""}, peeks: {setAttribute: () => null}, decisions: {hidden: false}, reach: {hidden: true, textContent: ""}};
+  const dom = {stack: {isConnected: true, querySelector: () => null}, count: {textContent: ""}, eye: {paint: (...args) => { eye = args; }}, tally: {textContent: ""}, peeks: {setAttribute: () => null}, decisions: {hidden: false}, reach: {hidden: true, textContent: ""}, places: {hidden: true, textContent: ""}};
   Object.assign(matchView, {dom, cards: deck, loading: true, order: deck.map((one) => one.id), needSkipped: new Set(), parked: new Set(), openBefore: 0, focus: null, flipped: "", sig: "", hiddenOnly: false, revealed: false, lingers: 0, release: null, front: null});
   drawMatch(true, true);
 `, sandbox);

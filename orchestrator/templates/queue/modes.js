@@ -40,12 +40,12 @@
    * @param {Object} card a card of QueueTab.cards().
    * @param {Object} job its row of state.queue_jobs.
    * @param {number} waiting how many waiting cards the queue holds.
-   * @returns {HTMLElement} the card of a dial item (316): the agent's face and the headline on one line, QueueTab.tip()
+   * @returns {HTMLElement} the card of a dial item (316): the agent's face and the headline on one line, queueTip()
    * as its tooltip; a click or Enter outside the face opens the job's sheet as the shown jobs hold it then, since
    * QueueClock.paint() keeps a card whose content stays.
    */
   function dialCard(card, job, waiting) {
-    const tip = QueueTab.tip(card, job, nowSeconds(), waiting, queueTime).map(revealed).join("\n");
+    const tip = queueTip(card, job, waiting);
     const open = () => openQueueJob(card.id, shownQueueJobs());
     return h("div", {class: "queue-clock-card", "data-job": card.id, tabindex: "0", "aria-haspopup": "dialog", ...named(revealed(card.headline), tip), on: {
       click: (event) => !event.target.closest("button, a") && open(),
@@ -57,22 +57,25 @@
    * @param {HTMLElement} box the centre of the dial, a live region built once with the dial.
    * @param {Object[]} cards QueueTab.cards() of the shown jobs.
    * @param {Object[]} jobs the shown rows of state.queue_jobs.
+   * @param {string} none queueNoneText() while the ring holds no job, "" otherwise: it stands where the headline does,
+   * and the counts of no job at all stay out.
    * Writes the centre (316) into box only when it changed, so the live region speaks a change and only then: today's
    * p50 flow time of the queue jobs large with wait | work below it (FlowTime.centre() of state.flow_today, 333), the
    * running job's headline on one line, the load and the counts of running, waiting and held jobs as symbols with their
    * tooltips, led by the pause mark while the queue is paused (322).
    */
-  function fillCentre(box, cards, jobs) {
+  function fillCentre(box, cards, jobs, none) {
     const found = QueueClock.centre(cards, jobs);
     const flow = FlowTime.centre(state.flow_today);
     const load = found.load === null ? "–" : `${found.load} %`;
     const title = found.title ? revealed(found.title) : "Nothing runs";
     const flowParts = flow ? [h("strong", {class: "queue-clock-flow", "data-flow": "p50", role: "img", ...named(`p50 ${flow.p50}`, `Today's median flow time of ${flow.n} finished queue jobs, enqueue to end`)}, flow.p50),
       h("span", {class: "queue-clock-split", "data-flow": "split"}, flow.split)] : [];
-    const parts = [queuePauseBadge(), ...flowParts, h("strong", {class: "queue-headline queue-clock-title", title}, found.title ? title : "–"),
-      h("span", {class: "queue-clock-load", "data-load": found.load ?? "", role: "img", ...named(`Load ${load}`, `Load: the host's busy CPU, ${load}`)}, icon("bi-speedometer2"), load),
+    const headline = none ? h("p", {class: "muted queue-none"}, none) : h("strong", {class: "queue-headline queue-clock-title", title}, found.title ? title : "–");
+    const counts = [h("span", {class: "queue-clock-load", "data-load": found.load ?? "", role: "img", ...named(`Load ${load}`, `Load: the host's busy CPU, ${load}`)}, icon("bi-speedometer2"), load),
       h("span", {class: "queue-clock-counts"}, QueueClock.COUNTS.map((spec) => h("span", {class: "queue-clock-count", "data-count": spec.key, role: "img",
         ...named(`${spec.label}: ${found.counts[spec.key]}`)}, icon(spec.icon), String(found.counts[spec.key]))))];
+    const parts = [queuePauseBadge(), ...flowParts, headline, ...(jobs.length ? counts : [])];
     if (box.innerHTML !== h("div", {}, ...parts).innerHTML) {
       box.replaceChildren(...parts.filter(Boolean));
     }
@@ -116,13 +119,17 @@
     const waiting = cards.filter((card) => card.status === "waiting").length;
     const byId = new Map(jobs.map((job) => [job.id, job]));
     QueueClock.paint(dial.ring, QueueClock.layout(cards, jobs, nowSeconds()), {calm: calm.matches, make: (entry) => dialCard(entry.card, byId.get(entry.id), waiting)});
-    fillCentre(dial.centre, QueueTab.cards(listed), listed);
+    fillCentre(dial.centre, QueueTab.cards(listed), listed, jobs.length ? "" : queueNoneText());
     fillArc(dial.arc, listed.find((job) => job.status === "active"));
     return dial.box;
   }
 
   function drawQueueNow() {
     const dom = queueTab.dom;
+    const kept = queueKept();
+    dom.kept.hidden = kept === null;
+    dom.kept.replaceChildren(...(kept ? [kept] : []));
+    drawReviewGroup(dom.reviews);
     if (queueTab.mode !== "clock" || state.queue_jobs === null) {
       fadeSwap(dom.jobs, [queueNow()]).then(() => queueRestoreIn(dom.jobs));
       return;

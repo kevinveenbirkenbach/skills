@@ -315,11 +315,43 @@ const RadioSet = (() => {
     };
   }
 
+  /**
+   * @param {string} chip the name of a chip.
+   * @param {string} chosen what it is set to.
+   * @param {object} offered choices() of the rows.
+   * @param {Array<object>} people {now, names} of each agent of the state: its present name and every one it went by.
+   * @returns {boolean} whether chosen is a name no row shows and no agent goes by.
+   */
+  function unheld(chip, chosen, offered, people) {
+    return chip !== "class" && Boolean(chosen) && !offered[chip].includes(chosen) && !people.some((one) => one.now === chosen);
+  }
+
+  /**
+   * @param {object} chips the picked chips.
+   * @param {object} offered as unheld() takes it.
+   * @param {Array<object>} people as unheld() takes it.
+   * @returns {object} the chips, an unheld() name moved to the present name of the one agent that went by it.
+   */
+  function followed(chips, offered, people) {
+    return Object.fromEntries(CHIPS.map((chip) => {
+      const present = unheld(chip, chips[chip], offered, people) ? [...new Set(people.filter((one) => one.names.includes(chips[chip])).map((one) => one.now))] : [];
+      return [chip, present.length === 1 ? present[0] : chips[chip]];
+    }));
+  }
+
+  /**
+   * @param {Array<object>} rows radio rows or messages of the ledger.
+   * @returns {string} what their senders and recipients go by now, in order.
+   */
+  function called(rows) {
+    return JSON.stringify(rows.map((row) => [row.from_now, row.to_now]));
+  }
+
   function cleared(entry) {
     return {...entry, chips: Object.fromEntries(CHIPS.map((name) => [name, ""])), q: ""};
   }
 
-  return {KEY, MODES, FALLBACKS, KEYED, FRAME, TONES, CLASSES, SPOKEN, TABS, CHIPS, DEFAULTS, GATE, PROSIGNS, valid, picked, heard, voiced, bell, ring, frames, standIn, plan, burst, gateLabel, toAll, ledgerOf, logRows, counts, choices, cleared};
+  return {KEY, MODES, FALLBACKS, KEYED, FRAME, TONES, CLASSES, SPOKEN, TABS, CHIPS, DEFAULTS, GATE, PROSIGNS, valid, picked, heard, voiced, bell, ring, frames, standIn, plan, burst, gateLabel, toAll, ledgerOf, logRows, counts, choices, unheld, followed, called, cleared};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = RadioSet;

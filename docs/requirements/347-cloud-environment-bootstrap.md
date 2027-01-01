@@ -104,11 +104,17 @@ flowchart TD
 - [x] `make cloud` installs exactly the skills whose frontmatter carries
       `metadata: {cloud: true}` plus the third-party skills `cloud.json`
       lists, without the files `cloud.json` excludes.
-- [ ] The build refuses a cloud skill that calls queue.py, radio.py,
+- [x] The build refuses a cloud skill that calls queue.py, radio.py,
       operator.py, the hub's MCP server, a hook, an MCP server, a `!` line or
       the network, naming the skill and the rule.
-- [ ] No installed file contains a path of the operator's host (`/home/`,
+      Evidence: cloud/install.py; tests/test_cloud_install.py,
+      test_each_rule_refuses_its_skill_by_name_and_installs_nothing.
+- [x] No installed file contains a path of the operator's host (`/home/`,
       `.local/state`, `agents-shared`).
+      Evidence: tests/test_cloud_install.py,
+      test_make_cloud_installs_the_set_and_the_contract_then_runs_the_repositorys_agent_setup reads
+      every installed file; the only files left with such a path are those cloud/cloud.json allows
+      by name (441).
 
 ### Contract and repository part
 
@@ -121,14 +127,17 @@ flowchart TD
 
 ### Pin
 
-- [ ] The environment's setup line names a signed tag, and Controls ›
-      Routing flags a newer signed tag than the recorded pin.
+- ~~The environment's setup line names a signed tag, and Controls › Routing flags a newer signed tag
+  than the recorded pin.~~ Superseded by 441 decisions 1 and 7: the setup text names one commit and
+  one checksum and a tag is refused; tests/test_cloud_setup.py. That the page shows the version of
+  each agent belongs to 441.
 
 ### Tests
 
 - Unit:
-  - [ ] Frontmatter selection, each build refusal, the host-path check and
+  - [x] Frontmatter selection, each build refusal, the host-path check and
         the contract copy.
+        Evidence: tests/test_cloud_install.py, TestSelection and TestRefusals.
 - Integration:
   - [x] `make cloud REPO=<fixture>` with a temporary `HOME` installs the set,
         writes the contract and runs the fixture's `agent-setup`.

@@ -14,6 +14,40 @@ Other runtimes use the same store and scripts with `--session <id>` and read
 with `radio.py show` at session start, before every heavy job and at the end
 of every turn; nothing wakes them.
 
+What `radio.py show --full` printed whole counts as read, for that session
+alone: it does not come back at the end of the turn. A row it cut, and one
+behind the first 20,000 characters it printed, stays unread. Read its whole
+output: what `tail`, `head` or `grep` takes away behind it is lost. `show`
+without `--full` and `show --all` count nothing as read, so they may go
+through a pipe.
+
+## Mail of a signed order
+
+`radio.py post --order <id> --to <name>` marks a mail that belongs to an
+order the operator signed, by the id in `[kvb-orchestrator msg <id>]`. The
+`tool` hook asks the hub once, through the session's MCP proxy, whether the
+operator signed that message within a day for the sender or the addressee.
+Only then the mail arrives at the next tool step; an invented id changes
+nothing, and the mail comes at the end of the turn like any other.
+
+## Waking a session without an agent
+
+A call that finds no listener waits for `radio.py wake`, which the host's
+runner starts, when the council's `config.json` names a command for the
+runtime of the addressee:
+
+```json
+{"wake": {"codex": ["/usr/local/bin/codex", "exec", "resume", "{session}", "{text}"]}}
+```
+
+The first word is an absolute path; `{text}` is a fixed line that says mail
+waits, never a text of the call. The command runs in the folder of the
+session. Nothing is named out of the box: Claude Code wakes an idle session
+through its listener, and `claude -p --resume` would open a second copy of a
+session that is still open in a window. Without a command, or when it fails,
+one agent is asked, once; a call that stays unread after that shows in the
+hub as `not reachable`.
+
 ## Peer text arrives framed
 
 `hook`, `tool`, `mailbox`, `listen` and `radio.py show` put the rows they

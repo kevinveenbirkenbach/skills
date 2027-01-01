@@ -691,9 +691,10 @@
   /**
    * @param {object} card a Match card.
    * @returns {object} LineKinds.gated() of its Accept: disabled while a blocker mark holds, reading "Accept (N blockers)",
-   * and for a commit question no page can show (card.undrawn), whose lines a toast then says.
+   * for a commit question no page can show (card.undrawn), whose lines a toast then says, and while a script differs
+   * from its pin, is missing or cannot be held against it (377, ScriptPages.gate()).
    */
-  const acceptGate = (card) => card.undrawn ? {disabled: true, label: "Accept", hint: `Accept: not possible here. ${card.undrawn}`, lines: [card.undrawn]} : LineKinds.gated("Accept", marksOf(card), (mark) => lineWhere(mark.path, mark.line));
+  const acceptGate = (card) => card.undrawn ? {disabled: true, label: "Accept", hint: `Accept: not possible here. ${card.undrawn}`, lines: [card.undrawn]} : card.pin_blocks ? ScriptPages.gate(card.pin_blocks) : LineKinds.gated("Accept", marksOf(card), (mark) => lineWhere(mark.path, mark.line));
 
   /**
    * @param {object} card the Match card.
@@ -795,7 +796,7 @@
   function matchFileRows(card, file) {
     const diffed = patched(card) || Boolean(file.pr);
     const patch = revealedPatch(card, file) ?? file.patch;
-    const rows = diffed ? (patch ? Diffs.rows(patch).map(patchRow) : []) : file.state === "read" ? contentRows(file.content) : [];
+    const rows = diffed ? (patch ? Diffs.rows(patch).map(patchRow) : []) : ScriptPages.readable(file) ? contentRows(file.content) : [];
     const columns = diffed ? 4 : 2;
     const marks = marksOf(card).filter((mark) => mark.path === file.path);
     const placed = new Set();
@@ -907,7 +908,7 @@
     }
     const tone = file.state === "read" ? "ok" : "bad";
     return h("summary", {class: "diff-head"}, h("span", {class: "letter", "data-tone": tone}, icon("bi-file-earmark-text")), pathCode(card.worktree || card.directory, file.path, revealed(file.path)), h("span", {class: "spacer"}),
-      file.state === "read" ? null : h("span", {class: "note", title: file.reason}, icon("bi-exclamation-triangle"), `refused: ${file.reason}`), foldMark(matchFold(card, file).reason, undefined, "", file.path), marks, h("span", {class: "muted"}, `${file.size} B`));
+      ScriptPages.note(file) ? h("span", {class: "note", title: file.reason}, icon("bi-exclamation-triangle"), ScriptPages.note(file)) : null, foldMark(matchFold(card, file).reason, undefined, "", file.path), marks, h("span", {class: "muted"}, `${file.size} B`));
   }
 
   /**
@@ -924,6 +925,16 @@
       return edit ? draftField(card, edit, 1) : markRow(card, mark, 1);
     }), ...(fresh ? [draftField(card, fresh, 1)] : [])];
     return rows.length ? h("table", {class: "diff match-file-notes"}, h("tbody", {}, rows)) : null;
+  }
+
+  /**
+   * @param {object} file one of a card's files.
+   * @returns {HTMLElement|null} the sha256 of a payload file over the one its command pins it with (377), red once its
+   * pin does not hold; null for a file without either.
+   */
+  function fileHashes(file) {
+    const named = ScriptPages.hashes(file);
+    return named.length ? h("dl", {class: "match-file-hashes"}, named.map(([name, value]) => [h("dt", {}, name), h("dd", {}, h("code", {"data-hash": name}, value))])) : null;
   }
 
   /**
@@ -944,7 +955,7 @@
     const rows = matchFileRows(card, file);
     const diffed = patched(card) || Boolean(file.pr);
     const table = rows.length ? h("div", {class: "diff-scroll"}, h("table", {class: "diff"}, h("tbody", {}, rows))) : file.pr ? prFileBody(card, file) : h("p", {class: "muted"}, diffed ? "No patch shipped for this file." : "Not read.");
-    return h("details", {class: "match-file", "data-path": file.path, "data-state": diffed ? null : file.state, "data-fold": mode === "folded" ? fold.reason : null, "data-hunks": hunks, open: opened}, fileHead(card, file), fileNotes(card, file), diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table);
+    return h("details", {class: "match-file", "data-path": file.path, "data-state": diffed ? null : file.state, "data-pin": file.pin || null, "data-fold": mode === "folded" ? fold.reason : null, "data-hunks": hunks, open: opened}, fileHead(card, file), diffed ? null : fileHashes(file), fileNotes(card, file), diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table);
   }
 
   /**
@@ -1320,7 +1331,7 @@
     const commanded = card.kind === "ask" || card.kind === "command";
     const command = commanded ? commandBox(card) : null;
     const code = command || files.length || diffs.length ? codeBox(card.id, "open", [command, list, ...diffs], commanded ? card.command : "", [], null) : list;
-    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), matchPayload(card), code);
+    const body = h("div", {class: "match-body data-scroll"}, fullSize() ? matchLead(card) : matchLead(card).slice(1), card.blocked ? h("p", {class: "match-blocked"}, icon("bi-hourglass-split"), revealed(card.blocked)) : null, waitClock(card), liveChecksOf(card), reviewSlot(card), matchPayload(card), code);
     strayNotes(card, body);
     body.addEventListener("scroll", () => openOnScroll(body, ".match-file"), {passive: true});
     const stamp = greyStamp(card);
@@ -1534,7 +1545,7 @@
     }
     const gate = acceptGate(card);
     if (gate.disabled) {
-      toast(`${gate.label}: not possible now`, gate.lines || LineKinds.blockers(marksOf(card)).map(markLine), false);
+      toast(`${gate.label}: not possible now`, gate.lines || (gate.why ? [gate.why] : LineKinds.blockers(marksOf(card)).map(markLine)), false);
       return;
     }
     if (card.stale) {
@@ -2131,15 +2142,15 @@
    * @param {Array<object>} files its files.
    * @param {number} page the open page, files.length for the summary.
    * @returns {HTMLElement} the dot strip, the ⤢ back to the card view left of it, one dot per file in its verdict's
-   * colour and one for the summary, a click on a dot opening its page, and "4/7 path" of the open page.
+   * colour, red for a script whose pin does not hold (377), and one for the summary, a click on a dot opening its page, and "4/7 path" of the open page.
    */
   function focusDots(card, files, page) {
     const verdicts = judgedOf(card);
-    const dot = (index, words, verdict, file) => h("li", {}, h("button", {type: "button", class: "match-dot", "data-verdict": verdict, "data-path": fileHunks(card, file) ? file.path : null, "data-hunks": fileHunks(card, file) ? JSON.stringify(fileHunks(card, file)) : null,
+    const dot = (index, words, verdict, file) => h("li", {}, h("button", {type: "button", class: "match-dot", "data-verdict": verdict, "data-pin": (file && file.pin) || null, "data-path": fileHunks(card, file) ? file.path : null, "data-hunks": fileHunks(card, file) ? JSON.stringify(fileHunks(card, file)) : null,
       "aria-current": index === page ? "page" : null, ...named(words), on: {click: () => turnPage(card, index - matchView.focus.page)}}));
     const dots = files.map((file, index) => {
       const verdict = verdicts.get(file.path) || "";
-      return dot(index, `${index + 1}/${files.length} ${revealed(file.path)}: ${FOCUS_VERDICTS[verdict][0]}`, verdict || "open", file);
+      return dot(index, `${index + 1}/${files.length} ${revealed(file.path)}: ${FOCUS_VERDICTS[verdict][0]}${file.pin ? `, ${ScriptPages.note(file)}` : ""}`, verdict || "open", file);
     });
     const back = iconBtn("bi-arrows-angle-expand", "Card view", "btn small ghost match-card-view", () => matchFocusQuit(), Shortcuts.hint("focus-close", "Card view"));
     return h("nav", {class: "match-dots", "aria-label": "Pages"}, h("div", {class: "match-dot-line"}, back, h("ol", {class: "match-dot-row"}, dots, dot(files.length, "Summary", "summary"))), h("p", {class: "match-page-words"}, pageWords(files, page)));
@@ -2817,7 +2828,7 @@
     const rows = [...why].map(([id, [title, reason]]) => h("li", {}, h("button", {type: "button", class: "left-out-row", title: revealed(`${title}: ${reason}`), on: {click: () => {
       toFront(id);
       drawMatch(true);
-    }}}, h("span", {class: "left-out-agent"}, agents.get(id) || "-"), h("span", {class: "left-out-title"}, revealed(title)), h("span", {class: "left-out-why", "data-full": revealed(reason), "data-handed": handed.has(id) ? "" : null}, handed.has(id) ? `↩ ${short(reason)}` : revealed(short(reason))))));
+    }}}, h("span", {class: "left-out-agent"}, agents.get(id) || "-"), (strange(agents.get(id)) ? asWritten : h)("span", {class: "left-out-title"}, revealed(title)), h("span", {class: "left-out-why", "data-full": revealed(reason), "data-handed": handed.has(id) ? "" : null}, handed.has(id) ? `↩ ${short(reason)}` : revealed(short(reason))))));
     return [h("ul", {class: "left-out"}, rows), h("details", {class: "left-out-details"}, h("summary", {}, "Details"),
       h("pre", {class: "notice-lines"}, [...why.values()].map(([title, reason]) => `${title}: ${reason}`).join("\n")))];
   }
@@ -3007,6 +3018,10 @@
     }}}, icon(taken ? "bi-shield-fill-exclamation" : "bi-shield-exclamation"), h("span", {class: "match-verdict-text"}, words));
   }
 
+  function startsCommand(card) {
+    return card.command.replace(/\s+/g, " ").trim().startsWith(card.title.replace(/…$/, ""));
+  }
+
   /**
    * @param {object} card a card on the release card.
    * @param {object} decision its decision.
@@ -3018,7 +3033,7 @@
     const verdict = decision.verdict === "reject" ? `Reject, feedback: ${decision.feedback || "no feedback text"}`
       : decision.verdict === "drop" ? `${dropWords(card)}: dismissed, no message goes out`
         : decision.label ? `Accept: ${decision.label}` : "Accept";
-    const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [card.kind === "command" && card.title !== card.command ? card.title : "", `Command: ${signedCommand(card)}`] : [card.title];
+    const subject = card.kind === "commit" ? [`Commit: ${card.title}`, `Tree: ${card.hash}`] : card.command ? [card.kind === "command" && !startsCommand(card) ? card.title : "", `Command: ${signedCommand(card)}`] : [card.title];
     const parts = card.multi ? (decision.label || "").split(PICKED) : [decision.label];
     const handed = decision.verdict === "reject" || decision.verdict === "drop" ? [] : card.handover ? [card.handover] : (card.options || []).filter((option) => option.handover && parts.includes(option.label)).map((option) => option.handover);
     const runs = handed.flatMap((row) => [`Then runs ${row.task}: ${row.command}`, `In: ${row.directory}`]);
@@ -3289,7 +3304,8 @@
     const eye = hiddenEye("match", {reveal: revealHidden, only: showHiddenOnly});
     const hidden = eye.root;
     const reach = h("span", {class: "match-unreachable", role: "status", hidden: true});
-    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye, reach};
+    const places = h("span", {class: "muted match-places", role: "status", hidden: true});
+    matchView.dom = {stack, count, answer, decisions, tally, peeks, hidden, eye, reach, places};
     matchView.sig = "";
     if (matchView.drag) {
       matchView.drag.end();
@@ -3298,7 +3314,7 @@
       matchView.watched = ViewStore.on(Funnel.PATH, () => drawMatch(true));
     }
     const actions = taskMenu("task-actions", "Actions", "Actions: the decisions so far and the row of next cards", "bi-lightning", [taskSection("Match", h("div", {class: "task-menu-tools"}, decisions, peeks))], true);
-    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, typeof bulkBar === "function" ? bulkBar() : null, count, answer, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
+    const bar = boxHead("Tasks", "task-toolbar task-bar match-bar", matchButton(), actions, typeof bulkBar === "function" ? bulkBar() : null, count, answer, places, reach, PageBar.hidden("match", hidden), filterButton(MATCH_PAGE, false, () => null));
     fetchMatch();
     return h("div", {class: "graph tasks match", "data-panel": "tasks/match", "aria-label": "Match"}, PageBar.tools("match", bar), stack);
   }
@@ -3319,7 +3335,7 @@
     host.querySelector(".task-toolbar").remove();
     matchView.dom.home = true;
     matchView.dom.peeks.setAttribute("aria-pressed", String(peeksShown()));
-    homeView.heads.set("tasks/match", h("div", {role: "toolbar", "aria-label": "Match"}, matchView.dom.count, matchView.dom.answer, matchView.dom.reach, matchView.dom.hidden, matchView.dom.decisions, matchView.dom.peeks));
+    homeView.heads.set("tasks/match", h("div", {role: "toolbar", "aria-label": "Match"}, matchView.dom.count, matchView.dom.answer, matchView.dom.places, matchView.dom.reach, matchView.dom.hidden, matchView.dom.decisions, matchView.dom.peeks));
     homeView.hosts.set("tasks/match", host);
     window.setTimeout(() => drawMatch(true), 0);
     return host;
@@ -3395,6 +3411,7 @@
     deckSlot(rotation, byOpen);
     paintLiveLog();
     const sig = JSON.stringify([matchView.slot, matchView.flipped, cards.map((card) => [card.id, card.hash, card.live_hash, card.need_gb, (liveJob(card) || {}).status, card.stale, card.blocked_kind, card.running, awaitedOf(card.ref), card.born, card.gate, card.files ? card.files.length : null, card.merge ? [card.merge.kind, card.merge.target, card.merge.error] : null, (card.pr_diffs || []).map((diff) => [diff.slug, diff.state, diff.head, diff.error])]), [...matchView.decisions].map(([id, decision]) => [id, decision.verdict, decision.feedback, decision.label, decision.hash, decision.risk]), rotation, [...filter], revealing, [...veiled], matchView.hiddenOnly, matchView.revealed, Math.floor(state.now / DAY), githubView.data ? githubView.data.actions : null, released.map((row) => [row.card.id, row.state.name])]);
+    paintReviews(byOpen);
     if (!force && sig === matchView.sig && !cleared) {
       matchView.openBefore = waiting.length;
       return;

@@ -66,6 +66,15 @@ class TestAudit(RebootCase):
         self.assertEqual(self.run_script(RASCI, "audit").returncode, 2)
 
 
+class TestBrokenStore(RebootCase):
+    def test_a_queue_nobody_can_read_after_the_boot_is_named_and_a_missing_one_is_nothing(self):
+        self.assertIn("nothing left behind for One", self.run_script(REBOOT, "run", "--agent", "One").stdout)
+        (self.root / "queue.json").write_text('{"entries": [', encoding="utf-8")
+        done = self.run_script(REBOOT, "run", "--agent", "One")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"unread\t{self.root / 'queue.json'}\t", done.stdout)
+
+
 class TestFindings(unittest.TestCase):
     def test_failed_rows_of_the_agent_and_every_restart_failure_are_listed(self):
         tasks = {

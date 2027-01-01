@@ -1,0 +1,7 @@
+---
+services:
+  coredns:
+    image: coredns/coredns:9.9.9
+
+  other:
+    image: never/asked:1.0

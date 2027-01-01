@@ -107,27 +107,46 @@ flowchart TD
 
 ### On GitHub
 
-- [ ] The upload of a working branch starts the scan without a click, and its log holds only the word green or red beside the steps.
-- [ ] A test change with a known finding is green, and neither its log nor its summary names the rule, the file or a number.
-- [ ] A scan that breaks off hands in its log, and only the key on the laptop opens it.
-- [ ] A scan that stops early, times out or leaves out a file it reads is red; a file no scanner reads is named in the review on the laptop.
-- [ ] The job has only `contents: read` and keeps no sign-in in the checkout.
-- [ ] The artifact opens only with the key of the laptop, and two answers of different length have the same size below one MiB.
-- [ ] No run of a fork and none that a pull request started gives an answer the laptop takes.
+- [x] The upload of a working branch starts the scan without a click, and its log holds only the word green or red beside the steps.
+      (`tests/test_scan_workflow.py`)
+- [x] A test change with a known finding is green, and neither its log nor its summary names the rule, the file or a number.
+      (`tests/test_security_answer.py`; `tests/test_scan_workflow.py`)
+- [x] A scan that breaks off hands in its log, and only the key on the laptop opens it.
+      (`tests/test_scan_workflow.py`)
+- [x] A scan that stops early, times out or leaves out a file it reads is red; a file no scanner reads is named in the review on the laptop.
+      (`tests/test_security_answer.py`;
+      `tests/test_code_review_parts.py`)
+- [x] The job has only `contents: read` and keeps no sign-in in the checkout.
+      (`tests/test_scan_workflow.py`)
+- [x] The artifact opens only with the key of the laptop, and two answers of different length have the same size below one MiB.
+      (`tests/test_security_answer.py`; `tests/test_scan_workflow.py`)
+- [x] No run of a fork and none that a pull request started gives an answer the laptop takes.
+      (`tests/test_review_answer.py`)
 
 ### On the Laptop
 
-- [ ] A push leaves the scan to GitHub only where the pinned workflow runs it; the stamp says so, as it does for the quality check.
-- [ ] The search for secrets runs before each upload, also when the scan is left to GitHub.
-- [ ] A merge row for such a change is refused until the answers are there and every finding is judged.
-- [ ] An answer for another commit, from another repository, or of a commit whose workflow, certificate or scanner differs from every locked branch is refused and named, and the laptop scans by itself.
-- [ ] A lens that broke off leaves the verdict pending and ends the run red; one that has nothing to do does not.
-- [ ] The same file gets the same key on both machines, also when a change is scanned in parts, and another key once a linter is missing.
-- [ ] After the answers are loaded, a scan on the laptop starts no scanner for these files.
-- [ ] The key of the laptop is never printed, committed or put into a request.
+- [x] A push leaves the scan to GitHub only where the pinned workflow runs it; the stamp says so, as it does for the quality check.
+      (`tests/test_code_review_scan.py`; `tests/test_scan_workflow.py`)
+- [x] The search for secrets runs before each upload, also when the scan is left to GitHub.
+      (`tests/test_code_review_github.py`;
+      `tests/test_code_review_scan.py`)
+- [x] A merge row for such a change is refused until the answers are there and every finding is judged.
+      (`tests/test_merge_gate.py`; `tests/test_cloud_duty.py`)
+- [x] An answer for another commit, from another repository, or of a commit whose workflow, certificate or scanner differs from every locked branch is refused and named, and the laptop scans by itself.
+      (`tests/test_review_answer.py`; `tests/test_security_answer.py`)
+- [x] A lens that broke off leaves the verdict pending and ends the run red; one that has nothing to do does not.
+      (`tests/test_code_review_parts.py`)
+- [x] The same file gets the same key on both machines, also when a change is scanned in parts, and another key once a linter is missing.
+      (`tests/test_security_answer.py`)
+- [x] After the answers are loaded, a scan on the laptop starts no scanner for these files.
+      (`tests/test_security_answer.py`)
+- [x] The key of the laptop is never printed, committed or put into a request.
+      (`tests/test_review_answer.py`; `tests/test_security_answer.py`)
 
 ### Tests
 
-- [ ] Unit: the key of a file with another `PATH`, another place and another time of the scanner, and with another linter; each reason to refuse an answer, each with a counter-check; the padding.
-- [ ] Integration: lock an answer with a test certificate, open it, load it, and see a scan that starts no scanner.
+- [x] Unit: the key of a file with another `PATH`, another place and another time of the scanner, and with another linter; each reason to refuse an answer, each with a counter-check; the padding.
+      (`tests/test_security_answer.py`; `tests/test_review_answer.py`)
+- [x] Integration: lock an answer with a test certificate, open it, load it, and see a scan that starts no scanner.
+      (`tests/test_security_answer.py`)
 - [ ] E2E: one real pull request of this repository with a planted finding, from the upload to the refused merge row, measured in minutes against the laptop.

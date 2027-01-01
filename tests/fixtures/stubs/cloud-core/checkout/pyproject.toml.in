@@ -1,0 +1,12 @@
+[project]
+name = "small-core"
+version = "1.0"
+dependencies = ["needed-by-core==@VERSION@"]
+
+[project.optional-dependencies]
+deploy = [
+  "ansible==@VERSION@",
+  "by-address @ https://github.com/infinito-nexus/by-address/by_address-@VERSION@-py3-none-any.whl",
+]
+dev = ["needed-to-test>=99"]
+other = ["never-asked==1.0"]

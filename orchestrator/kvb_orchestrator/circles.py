@@ -146,10 +146,11 @@ def hidden_in(data: bytes) -> str:
         data: the content of a note that may be released.
 
     Returns:
-        signing.hidden_problem() of its text, "" when the page shows every
-        character of it as itself.
+        signing.hidden_problem() of the first line that has one, with its
+        number, "" when the page shows every character of it as itself.
     """
-    return signing.hidden_problem({"text": data.decode("utf-8", "replace")}, "text") or ""
+    lines = enumerate(data.decode("utf-8", "replace").split("\n"), 1)
+    return next((f"{problem} (line {number})" for number, line in lines if (problem := signing.hidden_problem({"text": line}, "text"))), "")
 
 
 class CircleBook(Database):

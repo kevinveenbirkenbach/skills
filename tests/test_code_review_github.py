@@ -396,7 +396,7 @@ class SecretsCommand(GitHubCase):
 class Findings(TestCase):
     def test_a_verdict_on_an_unread_file_holds_for_the_commits_it_was_made_for(self):
         [found], _ = script("parsers").secret_findings({"findings": [], "unchecked": ["dump.sql"]})
-        keys = {script("review").keyed(Path(), {}, {}, [found], sent)[0]["key"] for sent in ("trees of one", "trees of another")}
+        keys = {script("review_files").keyed({"repo": Path(), "files": {}, "left_out": {}, "parts": {}}, [found], sent)[0]["key"] for sent in ("trees of one", "trees of another")}
         self.assertEqual(len(keys), 2)
 
     def test_two_secrets_on_the_same_line_of_two_commits_stay_two_findings(self):

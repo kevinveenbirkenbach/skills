@@ -21,8 +21,9 @@ its code. Its output reaches you and lands in the job log
 `<council>/logs/<id>-<ns>.log` (0600, last 20 MB), which the hub's task
 sheet streams after a passkey; the queue cleanup removes it.
 
-A waiting job names its expected wait on stderr: do other work meanwhile.
-Park one that waits for an event (`order.md` Parked).
+A waiting job names its expected wait on stderr: do other work.
+Park one that waits for an event (`order.md` Parked). Most jobs outlive
+their session: `outlive.md`.
 
 - `<kind>`: a key of `slot_need_gb` in `~/.claude/agents-council/config.json`.
 - `<register task>`: your open `kvb-org-rasci` task; its rank places you.
@@ -73,8 +74,8 @@ queue.py cancel <id>
 
 `list`: position, ETA, reason (`--json`: trace); its head line's `outside
 <n> %` is host CPU over the load window less the running jobs' trees,
-load the queue does not control; `history`: learned values;
-`cancel`: drops your job. Operator commands: `controls.md`.
+load the queue does not control; `history`: learned values.
+Operator commands: `controls.md`.
 
 ## Rules
 

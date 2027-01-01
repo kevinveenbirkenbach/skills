@@ -28,7 +28,7 @@ NOW = NAMED + 60
 SKILLS = Path(__file__).resolve().parents[1] / "skills"
 COMMIT = "b" * 40
 SECRET = "open hole in the login"
-WORDS = {"HANDOVER.md": "Done: a. Missing: b.", "PRIVATE.md": SECRET, "changes.patch": "", "notes/one.md": "n"}
+WORDS = {"HANDOVER.md": "Done: a. Missing: b.\nSet-up minutes: 3\nInstalled by hand: nothing\n", "PRIVATE.md": SECRET, "changes.patch": "", "notes/one.md": "n"}
 CURL = f'''#!{sys.executable}
 import json, os, pathlib, sys
 here = pathlib.Path(__file__).parent
@@ -112,7 +112,7 @@ class PackagesCase(unittest.TestCase):
             (self.share / name).write_bytes(data)
         held = data if data else b"x"
         handover = {"name": name, "bytes": len(held), "sha256": hashlib.sha256(held).hexdigest(), "commit": COMMIT, "at": AT, **changed}
-        return {"topic": topic, "repository": "o/r", "status": {"state": "handed-over", "handover": handover}}
+        return {"topic": topic, "repository": "o/r", "head": COMMIT, "status": {"state": "handed-over", "handover": handover}}
 
     def turn(self, *lanes: dict) -> dict:
         return self.turn_at(NOW, *lanes)

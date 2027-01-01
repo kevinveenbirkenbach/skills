@@ -10,6 +10,7 @@ import time
 import unittest
 from pathlib import Path
 
+from _settings_pairs import PAIRS
 from hub_case import HubCase
 from hub_support import HUB, OPTIONS, signing, template_files
 from kvb_orchestrator import (
@@ -227,9 +228,7 @@ CASES = [
     ("sso", [{"issuer": "https://id.example"}], signing.sso_item({"issuer": "https://id.example"})),
     ("routing", [{"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {}}],
      signing.routing_item({"general": {"point": {"quality": 50, "speed": 20, "tokens": 30}, "mode": "serial", "lanes": 4, "classes": {}}, "agents": {}, "packages": {}})),
-    ("wip", [{"per_session": 4, "hub": 12}], signing.wip_item({"per_session": 4, "hub": 12})),
-    ("never", [["*.glb", "assets/é/*"]], signing.never_item(["*.glb", "assets/é/*"])),
-    ("pages", [{"days": 14}], signing.pages_item({"days": 14})),
+    *PAIRS,
     ("reveal", ["review", "r1", ["b.py", "é.py", "\U0001F600.py", "a.py", "Ａ.py"]], revealing.reveal_item("review", "r1", sorted(["b.py", "é.py", "\U0001F600.py", "a.py", "Ａ.py"]))),
     ("matrix", ["p" * 16, "@a:example.org", "  hi there \n"], humans.shapes.matrix_item("p" * 16, "@a:example.org", "hi there")),
     ("person", ["remove", "p" * 16, {"name": "Al", "github": "al", "openproject": "", "matrix": ""}], humans.person_item("remove", "p" * 16, humans.PersonFields("Al", "al", "", ""))),

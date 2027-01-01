@@ -2,7 +2,7 @@
 # Param: DEFAULT, the default branch. Run in a full checkout of the pushed commit.
 set -euo pipefail
 
-quality="github:infinito-nexus/quality/26cb09ca30099e466359aeee56c67ba55d540611"
+quality="github:infinito-nexus/quality/e11dd050342f93fd8fa778a711964ec97ea15515"
 work="$RUNNER_TEMP/script-review"
 programs="$work/programs"
 repo="$PWD"

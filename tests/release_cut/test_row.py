@@ -18,6 +18,7 @@ from release_cut.fixture import (
     FOREIGN,
     NASTY,
     OPERATOR,
+    PLUGIN_FILES,
     ROWS,
     SLOT,
     TAG,
@@ -60,6 +61,14 @@ class TestRow(Fixture):
         ran = self.hooked()
         self.assertEqual(self.run_on_a_terminal(), 0)
         self.assertFalse(ran.exists())
+
+    def test_a_row_is_refused_before_the_audit_while_the_plugin_names_the_tag_of_another_bump(self):
+        self.plugin({PLUGIN_FILES[1]: "v1.0.1"})
+        code, document = self.row()
+        self.assertEqual((code, document["state"], self.ran()), (1, "refused", None))
+        self.assertIn("names v1.0.1, not the minor release after v1.0.0", document["reason"])
+        self.plugin({})
+        self.assertIn("pkgmgr", self.row_command())
 
     def test_on_a_terminal_the_row_asks_nothing_and_releases(self):
         self.assertEqual(self.run_on_a_terminal(), 0)
@@ -306,7 +315,7 @@ class TestJudge(unittest.TestCase):
 
     def test_a_plan_without_verdict_is_no_pass(self):
         document = {key: self.base[key] for key in ("tree", "range", "profile", "budget", "upstream")}
-        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md", "medusa": {}}
+        plan = {**document, "out": "/x", "files": [], "deleted": [], "seeds": [], "skill": "SKILL.md", "medusa": {}, "pinned": [], "carry": None, "carried": [], "sources": {}, "git": {}}
         self.assertEqual(self.cut.judged(plan, self.request)["state"], "plan")
 
     def test_deferred_units_are_partial(self):

@@ -36,6 +36,18 @@ class TestHeadline(unittest.TestCase):
             "Takes the patch of J. Doe. Nothing after that.": "Takes the patch of J. Doe.",
             "Ready to merge? Every check is green.": "Ready to merge?",
             "No end in sight\nsecond line": "No end in sight",
+            "Ship it. It takes a minute.": "Ship it.",
+            "Merge PR 7. Then nothing.": "Merge PR 7.",
+            "Merge PR 7. Decide the rest later.": "Merge PR 7.",
+            "Run it in CI. It is slow here.": "Run it in CI.",
+            "Nimm z. B. den ersten. Then go.": "Nimm z. B. den ersten.",
+            "See Nr. 7 first. Then go.": "See Nr. 7 first.",
+            "Es beginnt am 5. Dezember. Then go.": "Es beginnt am 5. Dezember.",
+            "1. Build it now. 2. Ship it.": "1. Build it now.",
+            "Startet den 2. Versuch der Ablage. Danach nichts.": "Startet den 2. Versuch der Ablage.",
+            "Es kommt Fr. Muster. Then go.": "Es kommt Fr. Muster.",
+            "Merge #7. Then nothing.": "Merge #7.",
+            "Takes the disk below 40.": "Takes the disk below 40.",
             f"Merge [pull request 7]({address}) with **one click**. Then `make install`.": "Merge pull request 7 with one click.",
         }
         for reason, title in cases.items():

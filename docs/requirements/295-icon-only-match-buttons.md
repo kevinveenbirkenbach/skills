@@ -82,7 +82,14 @@ flowchart TD
   - [x] fake hub with one running row: the card API marks the shown card
         as running, Release is offered.
 - E2E:
-  - [ ] Chromium (`tests/e2e/test_idle_deck_pause_e2e.py`,
+  - [x] Chromium (`tests/e2e/test_idle_deck_pause_e2e.py`,
         `tests/e2e/test_match_release_e2e.py`): sample the Accept icon
         over 7 s, click Accept mid-fade, check Release beside a running
         row.
+        Proof: `tests/e2e/test_idle_deck_pause_e2e.py`,
+        `test_chromium_a_running_card_keeps_round_accept_which_steps_between_a_walking_and_a_standing_person`:
+        samples the icon until eight steps, clicks Accept while it steps and
+        finds Release enabled while the three jobs run; the look of the icon is
+        393 decision 6. `tests/e2e/test_match_release_e2e.py`,
+        `test_chromium_release_stays_open_for_a_new_decision_beside_a_released_row_that_still_runs`:
+        a released row runs, and Release takes the next decision.

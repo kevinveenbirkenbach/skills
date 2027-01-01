@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -11,11 +12,14 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path[:0] = [str(HERE.parent), str(HERE)]
 
+import _probe_files as probe_files
 import hub_e2e_kit as base
 from hub_case import HubCase
 from kvb_orchestrator import routing
 
 OUT = Path(os.environ.get("E2E_OUT", str(Path(tempfile.gettempdir()) / "hub-332-shots")))
+ROUTE_PY = HERE.parents[1] / "skills" / "kvb-org-route" / "scripts" / "route.py"
+KEPT = {"tier-lookup": "balanced", "tier-speech": "fast", "small-effort-review-lens": "high", "place-judgement": "local", "job-verify": "vm", "routing-mode": "parallel", "routing-lanes": "3", "agent-mode-Stage": "serial", "package-tier-t1": "deep"}
 PROBE = """(async () => {@HELPERS@
   if (!(await controlsTab("rules/routing"))) return {error: "no routing leaf"};
   await rest();
@@ -50,7 +54,9 @@ PROBE = """(async () => {@HELPERS@
     [...form().querySelectorAll("button")].find((button) => button.textContent === `Add ${label}`).click();
   };
   add("profile", "Stage");
+  add("profile", "Bare");
   add("package", "t1");
+  add("package", "t2");
   const kept = [form().querySelector('select[name="tier-lookup"]').value, form().querySelector('select[name="routing-mode"]').value, weights()];
   form().querySelector('select[name="agent-mode-Stage"]').value = "serial";
   form().querySelector('select[name="package-tier-t1"]').value = "deep";
@@ -81,10 +87,18 @@ class TestRoutingTab(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
 
+    def resolved(self) -> str:
+        env = {"AGENTS_COUNCIL_ROOT": str(self.council), "SUBAGENT_MODEL_LOG": str(self.kept / "subagent-model.jsonl"), "HOME": str(self.council.parent)}
+        done = subprocess.run([sys.executable, "-I", str(ROUTE_PY), "resolve", "lookup", "--harness", "claude-code"], capture_output=True, text=True, env=env, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout
+
     def test_chromium_drags_the_point_edits_cells_keeps_one_set_to_its_default_sets_agent_and_package_overrides_signs_and_reads_the_effective_source(self):
         OUT.mkdir(parents=True, exist_ok=True)
         step = {"width": 1366, "height": 900, "url": f"http://localhost:{self.port}/?routing#rules", "probe": PROBE, "shot": str(OUT / "chromium-routing-tab.png")}
-        data = self.drive([step], self.authenticator())
+        again = f"(async () => {{{base.HELPERS}return ({probe_files.source('routing_again')})({json.dumps({'names': list(KEPT)})}, {{until, rest, controlsTab}});}})()"
+        before = self.resolved()
+        data = self.drive([step, {**step, "url": f"http://localhost:{self.port}/?routing-again#rules", "probe": again, "shot": str(OUT / "chromium-routing-again.png")}], self.authenticator())
         (OUT / "chromium-routing-tab.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual(data["errors"], [])
         found = data["results"][0]
@@ -109,6 +123,9 @@ class TestRoutingTab(HubCase):
         self.assertFalse(found["wide"], found)
         mirrored = json.loads((self.council / "routing.json").read_text(encoding="utf-8"))
         self.assertEqual(mirrored, setting)
+        self.assertEqual(data["results"][1], KEPT)
+        self.assertNotIn("tier balanced (general)", before)
+        self.assertIn("tier balanced (general)", self.resolved())
 
 
 if __name__ == "__main__":

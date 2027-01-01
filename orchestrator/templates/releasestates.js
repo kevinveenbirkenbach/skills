@@ -16,7 +16,7 @@ const ReleaseStates = (() => {
    * @param {Object|null|undefined} item the row's inbox item now, undefined once the hub dropped it.
    * @returns {Object} {name, symbol, label, pill, tone, iconOnly, moving} of the row's chip (204): a signed command
    * follows its job, Runs while it is queued or running, Needs you while its running job waits for the operator (277),
-   * Done exit 0 or Exit N after; every other signed row is done at the signature.
+   * Done exit 0 or Exit N after, refused when its job never started; every other signed row is done at the signature.
    * iconOnly marks the key state (222): the chip shows only the turning key, its label stays the tooltip and aria-label.
    * pill is the word the state pill shows in the decision column (273), label its tooltip; moving marks the one state
    * whose pill shows the running hourglass, Runs.
@@ -37,6 +37,9 @@ const ReleaseStates = (() => {
     }
     if (OPEN_JOBS.has(job.status)) {
       return {name: "runs", ...ROWS.runs};
+    }
+    if (job.status === "refused") {
+      return {name: "refused", ...ROWS.failed, label: "Not started", pill: "Not started"};
     }
     return job.code === 0 ? {name: "done", ...ROWS.done, label: "Done, exit 0"} : {name: "failed", ...ROWS.failed, label: `Exit ${job.code}`, pill: `Exit ${job.code}`};
   }

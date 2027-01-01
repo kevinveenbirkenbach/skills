@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import tempfile
@@ -29,9 +30,19 @@ class LauncherCase(unittest.TestCase):
         self.fake = self.base / "systemd-run"
         self.fake.write_text(FAKE, encoding="utf-8")
         self.fake.chmod(self.fake.stat().st_mode | stat.S_IXUSR)
+        self.programs = self.base / "programs"
+        self.programs.mkdir()
+        self.scopes_live("false")
+
+    def scopes_live(self, answer: str) -> None:
+        """Args:
+            answer: the program that answers as systemctl: `true` for a scope that lives, `false` for none.
+        """
+        (self.programs / "systemctl").unlink(missing_ok=True)
+        (self.programs / "systemctl").symlink_to(shutil.which(answer))
 
     def launch(self, *args: str) -> tuple[subprocess.CompletedProcess, list[str]]:
-        env = {**os.environ, "HOME": str(self.base), "KVB_SYSTEMD_RUN": str(self.fake), "KVB_CLAUDE": "claude"}
+        env = {**os.environ, "HOME": str(self.base), "PATH": f"{self.programs}{os.pathsep}{os.environ['PATH']}", "KVB_SYSTEMD_RUN": str(self.fake), "KVB_CLAUDE": "claude"}
         done = subprocess.run(["bash", str(LAUNCHER), *args], capture_output=True, text=True, env=env, check=False)
         argv_file = Path(f"{self.fake}.argv")
         return done, json.loads(argv_file.read_text(encoding="utf-8")) if argv_file.exists() else []
@@ -51,6 +62,14 @@ class TestLauncher(LauncherCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("--unit=claude-flow-1234abcd", argv)
         self.assertEqual(argv[-3:], ["claude", "--resume", "1234abcd-5678-90ef"])
+
+    def test_a_resume_starts_beside_the_scope_a_job_of_the_session_still_lives_in(self):
+        self.scopes_live("true")
+        done, argv = self.launch("--name", "Flow", "--resume", "1234abcd-5678-90ef")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertRegex(argv[5], r"^--unit=claude-flow-1234abcd-[0-9a-f]{8}$")
+        _, fresh = self.launch("--name", "Flow")
+        self.assertRegex(fresh[5], r"^--unit=claude-flow-[0-9a-f]{8}$")
 
     def test_a_session_id_with_shell_characters_is_refused_and_runs_nothing(self):
         done, argv = self.launch("--resume", "x;rm -rf /")

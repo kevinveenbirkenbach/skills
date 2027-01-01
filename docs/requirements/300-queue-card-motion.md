@@ -71,7 +71,11 @@ flowchart TD
   requirement 299's renderer.
 - Integration: n/a: no server change.
 - E2E:
-  - [ ] Chromium: run a fake job to finish, sample opacity and x of the
+  - [x] Chromium: run a fake job to finish, sample opacity and x of the
         leaving and neighbouring cards over the transition; add a job,
         sample the arriving card; pixel-check the running pulse edge;
-        negative control: the same pixel check fails on today's glow.
+        negative control: the same pixel check fails on today's glow
+        (`tests/e2e/test_queue_motion_e2e.py`
+        test_a_card_whose_job_finishes_fades_and_slides_left_and_the_next_card_closes_the_gap;
+        `tests/e2e/test_queue_mini_e2e.py` for the arriving card and the
+        pulse edge with its negative control).

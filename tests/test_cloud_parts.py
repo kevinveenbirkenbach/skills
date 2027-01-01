@@ -18,6 +18,7 @@ from hub_support import HUB
 
 sys.path.insert(0, str(HUB / "client"))
 import cloudpart_full
+import cloudpart_packages
 import cloudpart_rules
 import cloudparts
 import cloudsend
@@ -76,6 +77,9 @@ class PartsCase(unittest.TestCase):
         for folder in (self.out, self.scripts):
             folder.mkdir(parents=True)
         shutil.copytree(ROOTS, self.root / "skills" / "kvb-org-organize" / "scripts")
+        patched = unittest.mock.patch.object(cloudpart_packages, "SETTINGS", self.root / "no-store.json")
+        patched.start()
+        self.addCleanup(patched.stop)
         self.answer(rules("off", "one"))
         (self.scripts / "cloud_rules.py").write_text(RULES, encoding="utf-8")
 

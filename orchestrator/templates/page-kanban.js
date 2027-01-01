@@ -1,5 +1,5 @@
   const KANBAN_LABELS = {blocked: "Blocked", stopped: "Stopped"};
-  const KANBAN_COLUMN_ICONS = {waits: "bi-person-raised-hand", open: "bi-record-circle", draft: "bi-pencil-square", review: "bi-chat-left-dots", changes: "bi-arrow-repeat", queued: "bi-hourglass", laptop: "bi-laptop", remote: "bi-cloud", running: "bi-play-circle", ready: "bi-check2-square", done: "bi-check2-circle"};
+  const KANBAN_COLUMN_ICONS = {backlog: "bi-list-ol", waits: "bi-person-raised-hand", open: "bi-record-circle", draft: "bi-pencil-square", review: "bi-chat-left-dots", changes: "bi-arrow-repeat", queued: "bi-hourglass", laptop: "bi-laptop", remote: "bi-cloud", running: "bi-play-circle", ready: "bi-check2-square", done: "bi-check2-circle"};
   const KANBAN_DRAG = "application/x-kvb-task";
   const KANBAN_LAYERS = "kanban.hidden";
   const KANBAN_JOBS_SHOWN = 3;
@@ -603,13 +603,13 @@
     const tasks = (kanban.only ? rows : rows.map((row) => Waits.withCount(row, (laid.under[row.task] || []).length))).filter(picked);
     const loose = kanban.only ? [] : laid.rows.filter((row) => Object.hasOwn(laid.loose, row.task)).map((row) => Waits.cardOf(row, laid.loose[row.task]));
     const seats = boardSessions();
-    const others = whole ? [] : [...loose, ...[...seats, ...boardOthers()].filter(picked)];
+    const {points, others} = besideBacklog(whole ? [] : [...loose, ...[...seats, ...boardOthers()].filter(picked)]);
     const cards = [...tasks, ...others];
     const every = [...cards, ...boardHelpers(cards)];
     const kindOf = new Map(every.map((row) => [row, BoardRules.workerOf(row, kanban.known)]));
     kanban.counts = Object.fromEntries(BoardRules.WORKERS.map(([id]) => [id, [...kindOf.values()].filter((kind) => kind === id).length]));
     const kept = every.filter((row) => !kanban.without.has(kindOf.get(row)));
-    return {tasks: kept.filter((row) => Kanban.sourceOf(row) === "agent"), others: kept.filter((row) => Kanban.sourceOf(row) !== "agent")};
+    return {tasks: kept.filter((row) => Kanban.sourceOf(row) === "agent"), others: [...kept.filter((row) => Kanban.sourceOf(row) !== "agent"), ...points]};
   }
 
   /**
@@ -630,10 +630,10 @@
     bindDragEnd();
     const pick = boardPick();
     const cards = boardCards(rows, shown);
-    const flow = BoardRules.layout(cards.tasks, cards.others, {now: state.now, old: kanban.old, lanes: pick.lanes, statuses: opSourceRows().statuses});
+    const flow = BoardRules.layout(cards.tasks, cards.others, {now: state.now, old: kanban.old, lanes: pick.lanes, statuses: opSourceRows().statuses, backlog: backlogShown()});
     const {bar, listed} = kanbanBar(hidden, stale.length, marked.length);
     kanban.bar = bar;
-    const {frame, pager} = boardGrid(flow, cards.tasks, pick.lanes);
+    const {frame, pager} = boardGrid(backlogSeated(flow, pick.lanes), cards.tasks, pick.lanes);
     const away = ui.screen === "tasks" ? null : boardViewBar(pick);
-    return h("div", {class: "kanban-box"}, listed, boardStarts(), away, frame, pager ? h("div", {class: "kanban-pager"}, pager) : null);
+    return h("div", {class: "kanban-box"}, listed, boardStarts(), away, backlogBar(), frame, pager ? h("div", {class: "kanban-pager"}, pager) : null);
   }

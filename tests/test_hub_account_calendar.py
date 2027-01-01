@@ -22,10 +22,10 @@ const entry = {total: 840, hours: [[local(2026, 10, 20, 10) / 1000, 600], [local
 const box = C.frame("month", NOW);
 const plain = (list) => list.map((segment) => ({from: iso(segment.from), to: iso(segment.to), start: iso(segment.start), kind: segment.kind, share: segment.share === null ? null : Math.round(segment.share * 10) / 10,
   paceName: segment.paceName, color: segment.color, partial: segment.partial}));
-const ending = C.segments({account: account("2026-12-10", false), entry, limit: 1000, share: 40}, box, NOW, false);
-const renewing = C.segments({account: account("2026-12-10", true), entry, limit: 1000, share: 40}, box, NOW, false);
-const forecast = C.segments({account: account("2026-12-10", true), entry, limit: 1000, share: 40}, box, NOW, true);
-const unlimited = C.segments({account: account("", true), entry, limit: null, share: 40}, box, NOW, true);
+const ending = C.segments({account: account("2026-12-10", false), entry, limit: 1000, share: 40, rate: 24 / 86400}, box, NOW, false);
+const renewing = C.segments({account: account("2026-12-10", true), entry, limit: 1000, share: 40, rate: 24 / 86400}, box, NOW, false);
+const forecast = C.segments({account: account("2026-12-10", true), entry, limit: 1000, share: 40, rate: 24 / 86400}, box, NOW, true);
+const unlimited = C.segments({account: account("", true), entry, limit: null, share: 40, rate: null}, box, NOW, true);
 const current = ending[1];
 const marks = (list) => list.map((mark) => [mark.kind, iso(mark.at)]);
 console.log(JSON.stringify({
@@ -85,7 +85,7 @@ class TestAccountCalendar(unittest.TestCase):
         for segment in (future, last):
             self.assertEqual((segment["share"], segment["color"], segment["paceName"]), (None, None, None))
 
-    def test_with_auto_forecast_on_future_weeks_take_the_forecast_colour_and_without_a_limit_they_stay_neutral(self):
+    def test_with_auto_forecast_on_future_weeks_take_the_forecast_colour_and_without_a_forecast_they_stay_neutral(self):
         future = self.found["forecast"][2:]
         self.assertTrue(all(row["share"] == 168 and row["color"] == self.found["futureExpected"] and row["paceName"] == "red" for row in future), future)
         self.assertEqual(self.found["forecast"][1]["color"], self.found["currentExpected"]["color"])

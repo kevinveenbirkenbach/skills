@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import time
+from pathlib import Path
 from unittest import TestCase, main, mock
 
 from github_support import CLIENT, sampler
@@ -179,7 +180,12 @@ class TestHub(Council):
 
 
 class TestRealRow(fixtures.Commands, TestCase):
-    def test_a_row_under_the_queue_waits_since_its_first_waiting_line_and_goes_on(self):
+    def held(self) -> tuple[subprocess.Popen, Path]:
+        """Returns:
+            A real row under the queue that says it waits for RUN, and the
+            folder whose files again, on and end let it say so once more, go
+            on and end.
+        """
         signs = self.base / "signs"
         signs.mkdir()
         env = {**self.env, "KVB_ROW_COMMAND": "wait", "KVB_ROW_SHELL": str(WAITING_ROW), "KVB_ROW_PATH": "/usr/bin:/bin", "PATH": f"{CLIENT}:{self.env['PATH']}", "ROW_SIGNS": str(signs), "ROW_PLACE": RUN}
@@ -187,10 +193,38 @@ class TestRealRow(fixtures.Commands, TestCase):
                                 cwd=self.base, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         self.addCleanup(hold.wait)
         self.addCleanup(hold.kill)
+        return hold, signs
 
-        def said() -> list[dict]:
-            return list(github_waits.waiting(sampler.read_json(self.root / "queue.json"), lambda name: github_waits.plainlog.open_log(self.root, name)).values())
+    def said(self) -> list[dict]:
+        return list(github_waits.waiting(sampler.read_json(self.root / "queue.json"), lambda name: github_waits.plainlog.open_log(self.root, name)).values())
 
+    def test_a_sync_without_an_answer_keeps_the_numbers_of_a_real_row_until_it_goes_on(self):
+        hold, signs = self.held()
+        self.wait_for(self.said)
+        [entry] = self.entries()
+        github, out, now = GitHub(), self.base / "github", int(time.time())
+        out.mkdir()
+
+        def synced(at: int) -> dict | None:
+            github_waits.sync(github_waits.Sync(out=out, council=self.root, run=github, now=at, read=sampler.read_json, write=lambda path, data: path.write_text(json.dumps(data), encoding="utf-8")))
+            return queuewaits.with_waits([{"id": entry["id"], "status": "active"}], self.root, out)[0].get("awaits")
+
+        counted = {"t": now, **COUNTS}
+        first = synced(now)
+        self.assertEqual((first["url"], first["jobs"]), (RUN, counted))
+        github.failure = "no answer"
+        self.assertEqual(synced(now + 60)["jobs"], counted)
+        self.assertGreater(len(github.calls), 1)
+        (signs / "again").touch()
+        (signs / "on").touch()
+        self.wait_for(lambda: not self.said())
+        self.assertIsNone(synced(now + 120))
+        (signs / "end").touch()
+        self.assertEqual(hold.wait(timeout=30), 0)
+
+    def test_a_row_under_the_queue_waits_since_its_first_waiting_line_and_goes_on(self):
+        hold, signs = self.held()
+        said = self.said
         before = int(time.time())
         self.wait_for(lambda: said())
         [first] = said()

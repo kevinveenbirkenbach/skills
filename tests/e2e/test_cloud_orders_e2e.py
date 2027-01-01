@@ -105,7 +105,7 @@ LOOK = """(async () => {@HELPERS@@DESIGN@@SHOWN@@KIT@
   const tree = board.querySelector(".cloud-tree");
   tree.scrollTop = 0;
   return {
-    told: read().told, overlap: parts.flatMap((one, index) => parts.slice(index + 1).filter((two) => cross(one, two)).map((two) => [text(one), text(two)])), over: parts.filter((node) => rect(node).right > rect(board).right + 1).map(text),
+    told: read().told, links: all("a", box).map((node) => node.href), overlap: parts.flatMap((one, index) => parts.slice(index + 1).filter((two) => cross(one, two)).map((two) => [text(one), text(two)])), over: parts.filter((node) => rect(node).right > rect(board).right + 1).map(text),
     wide: document.documentElement.scrollWidth > innerWidth + 1 || tree.scrollWidth > tree.clientWidth + 1, dim: parts.filter((node) => contrast(node) < 4.5).map((node) => [text(node), contrast(node)]),
     nameless: all("button, a, select, textarea", box).filter((node) => !name(node)).length, findings: designFindings().map(({rule, key}) => `${rule}: ${key}`).filter((one) => one.includes("cloud-") || one.includes("overflow")), last: seen(all(".cloud-topic", board).at(-1)),
   };
@@ -203,6 +203,20 @@ class TestCloudOrders(OrderCase):
         self.assertIn(words["handover"], handed["prompts"][-1])
         self.assertEqual([row[:3] for row in self.sender.sent if row[1] == "handover"], [("o/r#9", "handover", "Operator")])
 
+    def test_chromium_the_keyboard_alone_stops_every_agent_and_lets_them_go_on_at_each_width(self):
+        self.beside_the_page()
+        steps = [step for width, height in SIZES for step in (
+            self.step(WATCH, **self.opened(f"keys-{width}"), width=width, height=height),
+            self.step(STOPPED, width=width, height=height, tabTo='[data-cloud-switch="stop"]', keys=["Enter"]),
+            self.step(GOING, width=width, height=height, tabTo='[data-cloud-switch="go"]', keys=["Enter"]),
+        )]
+        found = self.driven(steps)
+        for (width, _), stopped, going in zip(SIZES, found[1::3], found[2::3], strict=True):
+            with self.subTest(width=width):
+                self.assertEqual({topic for topic, state in stopped["states"].items() if state == "stopped"}, {"walle-tv", "gui-look"})
+                self.assertEqual((going["told"], going["buttons"], going["at"]), ([], ["Stop all"], "Stop all"))
+        self.assertEqual(self.words(), ["stop", "go"] * len(SIZES))
+
     def test_chromium_a_message_survives_a_reload_and_goes_to_the_one_agent_it_is_for(self):
         self.beside_the_page()
         typed, sent = self.driven([self.step(WRITE.replace("@TYPE@", "true"), **self.opened("keep-typed-first")), self.step(WRITE.replace("@TYPE@", "false"), **self.opened("keep-typed-again"))])
@@ -224,6 +238,7 @@ class TestCloudOrders(OrderCase):
             for (width, _), found in zip(SIZES, self.driven(steps), strict=True):
                 with self.subTest(theme=theme, width=width):
                     self.assertEqual(len(found["told"]), 3)
+                    self.assertEqual(found["links"], ["https://claude.ai/code"])
                     self.assertEqual({key: found[key] for key in ("overlap", "over", "wide", "dim", "nameless", "findings", "last")}, {"overlap": [], "over": [], "wide": False, "dim": [], "nameless": 0, "findings": [], "last": True})
 
 

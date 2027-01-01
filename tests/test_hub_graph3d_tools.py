@@ -57,6 +57,7 @@ class TestSpaceTools(unittest.TestCase):
                 [hint] = bar["hints"]
                 self.assertEqual((hint["role"], hint["tabindex"], hint["icons"], hint["text"]), ("img", "0", ["bi-info-circle"], ""), hint)
                 self.assertTrue(hint["label"] and hint["title"] and hint["title"] != hint["label"], hint)
+                self.assertEqual([gesture for gesture in ("Drag", "right drag", "wheel", "click") if gesture not in hint["title"]], [], hint)
 
     def test_no_text_node_of_the_bar_says_the_hint_or_any_other_sentence(self):
         for tab, bar in self.found["bars"].items():

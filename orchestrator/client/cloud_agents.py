@@ -10,6 +10,7 @@ from pathlib import Path
 
 OUTPUT = "cloud-agents.json"
 ASKED = "cloud-questions.json"
+SILENT = "cloud-silent.json"
 VERSION = 2
 ROUNDS = "rows/cloud-*/"
 CLAIMS = ("*/claim.json", "*/*/claim.json")
@@ -21,6 +22,7 @@ RADIO_SECONDS = 30
 DAY = 86400
 WEEK = 7 * DAY
 POSTS_A_DAY = 20
+CALL_AFTER = 3600
 NEVER = {"version": VERSION, "t": None, "lanes": [], "read": {}, "over": {}, "accounts": []}
 
 Read = Callable[[Path], object]
@@ -105,48 +107,80 @@ def open_questions(lanes: list[dict]) -> dict[str, tuple[dict, dict]]:
     return {f"{lane['topic']} {hashlib.sha256(json.dumps([lane['repository'], one['id'], one['text']]).encode()).hexdigest()}": (lane, one) for lane, one in asked}
 
 
-def told_before(raw: object, due: dict[str, tuple[dict, dict]], now: float) -> dict[str, float]:
+def silence_text(lane: dict, now: float) -> str:
+    where = lane["pull"]["url"] if lane["pull"] else "none yet"
+    session = f" Session: {lane['url']}" if lane["url"] else ""
+    return f"Cloud agent {lane['topic']} gives no sign of life for {int((now - lane['beat']) // 60)} minutes. Pull request: {where}{session}"
+
+
+def told_before(raw: object, due: dict[str, tuple[str, str, str]], now: float) -> dict[str, float]:
     """Args:
-        raw: what ASKED holds, None without it.
-        due: open_questions().
+        raw: what the ledger holds, None without it.
+        due: as tell() takes it.
 
     Returns:
-        When each question went out, by its key, without those of more than
-        a WEEK ago that nobody asks any longer.
+        When each post went out, by its key, without those of more than a
+        WEEK ago that are not due any longer.
     """
     before = raw["told"] if isinstance(raw, dict) and isinstance(raw.get("told"), dict) else {}
     return {key: at for key, at in before.items() if key in due or now - at < WEEK}
 
 
-def tell_owners(paths: tuple[Path, Path, Path], lanes: list[dict], now: float, read: Read, write: Write) -> None:
-    """Sends each open question to the laptop once, as a radio post to the agent that ordered the work.
+def tell(paths: tuple[Path, Path, Path], posts: tuple[str, dict[str, tuple[str, str, str]]], now: float, read: Read, write: Write) -> None:
+    """Sends each due post once, as a radio post by the name of its cloud agent.
 
     Args:
-        paths, now, read, write: as sync() takes them. ASKED holds what went
-            out, written after each post; one the radio refused goes out with
-            the next run.
-        lanes: those of the list. One that asks more than POSTS_A_DAY times a
-            day is heard on the page alone.
+        paths, now, read, write: as sync() takes them.
+        posts: (ledger, due). ledger is the file of the sampler's directory
+            that holds what went out, written after each post; one the radio
+            refused goes out with the next run. due holds (topic, receiver,
+            text) by a key that starts with the topic. A topic with
+            POSTS_A_DAY posts within a day is heard on the page alone.
     """
-    out, council, script = paths
-    due = open_questions(lanes)
-    told = told_before(read(out / ASKED), due, now)
-    agents, errors = names(council, read), []
-    for key, (lane, question) in due.items():
-        today = sum(now - at < DAY for other, at in told.items() if other.startswith(f"{lane['topic']} "))
+    (out, council, script), (ledger, due) = paths, posts
+    told, errors = told_before(read(out / ledger), due, now), []
+    for key, (topic, *call) in due.items():
+        today = sum(now - at < DAY for other, at in told.items() if other.startswith(f"{topic} "))
         if key in told or today >= POSTS_A_DAY:
             continue
-        error = posted(script.parents[2] / RADIO, council, f"cloud/{lane['topic']}", (receiver(lane["owner"], agents), question_text(lane, question)))
+        error = posted(script.parents[2] / RADIO, council, f"cloud/{topic}", tuple(call))
         if error:
-            errors.append(f"{lane['topic']}: {error}")
+            errors.append(f"{topic}: {error}")
             continue
         told[key] = now
-        write(out / ASKED, json.dumps({"v": 1, "told": told, "error": ""}, sort_keys=True))
-    write(out / ASKED, json.dumps({"v": 1, "told": told, "error": "; ".join(errors)}, sort_keys=True))
+        write(out / ledger, json.dumps({"v": 1, "told": told, "error": ""}, sort_keys=True))
+    write(out / ledger, json.dumps({"v": 1, "told": told, "error": "; ".join(errors)}, sort_keys=True))
+
+
+def tell_owners(paths: tuple[Path, Path, Path], lanes: list[dict], now: float, read: Read, write: Write) -> None:
+    """Sends each open question to the laptop once to the agent that ordered the work.
+
+    Args:
+        paths, now, read, write: as sync() takes them; ASKED is the ledger.
+        lanes: those of the list.
+    """
+    agents = names(paths[1], read)
+    due = {key: (lane["topic"], receiver(lane["owner"], agents), question_text(lane, question)) for key, (lane, question) in open_questions(lanes).items()}
+    tell(paths, (ASKED, due), now, read, write)
+
+
+def tell_coordinator(paths: tuple[Path, Path, Path], lanes: list[dict], now: float, read: Read, write: Write) -> None:
+    """Calls the coordinator once for each cloud agent silent for CALL_AFTER.
+
+    Args:
+        paths, now, read, write: as sync() takes them; SILENT is the ledger,
+            whose key holds the last sign of life, so only a silence after a
+            new one is told again.
+        lanes: those of a list GitHub answered for; one it did not answer for
+            may have given a sign nobody read.
+    """
+    mute = [lane for lane in lanes if lane["silent"] and not lane["unread"] and lane["beat"] is not None and now - lane["beat"] >= CALL_AFTER]
+    due = {f"{lane['topic']} {lane['beat']:.0f}": (lane["topic"], COORDINATOR, silence_text(lane, now)) for lane in mute}
+    tell(paths, (SILENT, due), now, read, write)
 
 
 def sync(paths: tuple[Path, Path, Path], now: float, read: Read, write: Write) -> None:
-    """Writes the list of cloud agents and tells their owners what they ask.
+    """Writes the list of cloud agents, tells their owners what they ask and the coordinator who is silent.
 
     Args:
         paths: the sampler's directory, where OUTPUT holds the list with
@@ -165,3 +199,5 @@ def sync(paths: tuple[Path, Path, Path], now: float, read: Read, write: Write) -
         found = {**(raw if isinstance(raw, dict) and raw.get("version") == VERSION else NEVER), "error": error}
     write(out / OUTPUT, json.dumps({**found, "checked": now}, sort_keys=True, separators=(",", ":")))
     tell_owners(paths, found["lanes"], now, read, write)
+    if not error:
+        tell_coordinator(paths, found["lanes"], now, read, write)

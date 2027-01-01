@@ -26,13 +26,13 @@ const agent = {task: "work/feature", source: "agent", kind: "task", title: "F"};
 const schema = {customField3: {name: "Risk", type: "CustomOption", custom: true, values: ["High", "Low"]}, customField4: {name: "Points", type: "Integer", custom: true, values: []}, status: {name: "Status", custom: false, values: []}};
 out.githubFields = E.fieldsOf(pr, schema).map((field) => [field.key, field.type]);
 out.opFields = E.fieldsOf(wp, schema).map((field) => [field.key, field.type]);
-const start = E.valuesOf(pr, {version: "2026-11-29T09:00:00Z", values: {body: "B", assignees: [], milestone: null}});
+const start = E.valuesOf(pr, {version: "2026-11-29T09:00:00Z", values: {body: "B", assignees: [], milestone: null}}, E.fieldsOf(pr, schema));
 out.start = start;
-out.waiting = E.valuesOf(pr, null).full;
+out.waiting = E.valuesOf(pr, null, E.fieldsOf(pr, schema)).full;
 const changes = E.diff(start.values, {...start.values, title: "Pin it", labels: ["dependencies", "ux"]});
 out.save = E.editItem(pr, start.version, changes);
 out.unchanged = E.diff(start.values, {...start.values});
-out.opStart = E.valuesOf(wp, {version: "3", values: {description: "D"}}).values;
+out.opStart = E.valuesOf(wp, {version: "3", values: {description: "D"}}, E.fieldsOf(wp, schema)).values;
 const context = {columns, statuses, words: {review: "Review", done: "Done", running: "Running", changes: "Changes requested"}, now: input.now, undo: 5};
 out.drops = {
   prReview: E.dropPlan(pr, "review", context), prDraft: E.dropPlan({...pr, draft: false}, "draft", context), prDone: E.dropPlan(pr, "done", context), prChanges: E.dropPlan(pr, "changes", context),
@@ -48,6 +48,13 @@ out.create = [E.createItem("github", {repo: "infinito-nexus/core"}, {title: "T",
 out.comment = E.commentItem(wp, "reply");
 out.allow = [E.needsAllow(out.drops.issueDone.item), E.needsAllow(out.drops.prReview.item), E.needsAllow(out.links.wpPr.item), E.needsAllow(E.item("delete", "openproject", E.targetOf(wp), "", {}, null))];
 out.conflict = [E.conflictOf('conflict: {"key": "k", "base": "1", "now": "2", "fields": [{"field": "title", "yours": "a", "theirs": "b"}]}'), E.conflictOf("saved x"), E.conflictOf("conflict: nope")];
+const labels = ["good, first", 'say "hi"', "plain"];
+out.list = [E.listText(labels), E.listOf(E.listText(labels)), E.listOf(' a ,, "b, c" , a, "open'), E.listOf("")];
+const [text, names, title] = [{label: "Body", type: "textarea"}, {label: "Labels", type: "list"}, {label: "Title", type: "text"}];
+out.arrived = {
+  body: E.arrived(text, "", "mine", "theirs", "theirs"), bodyMoved: E.arrived(text, "old", "mine", "new", "new"), names: E.arrived(names, [], ["a"], ["a", "b, c"], ""), sameNames: E.arrived(names, [], ["a", "b"], ["b"], "b"),
+  moved: E.arrived(title, "Old", "Mine", "New", "New"), emptied: E.arrived(title, "Old", "Mine", null, ""), unmoved: E.arrived(title, "Old", "Mine", "Old", "Old"), agreed: E.arrived(title, "Old", "New", "New", "New"),
+};
 out.lines = [E.lineOf(out.save), E.lineOf(out.links.wpPr.item)];
 console.log(JSON.stringify(out));
 """
@@ -59,6 +66,8 @@ const make = (tag, attrs, children) => {
   const kids = children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false);
   const node = {tag, attrs: attrs || {}, children: kids, listeners: (attrs && attrs.on) || {}, checked: Boolean(attrs && attrs.checked)};
   node.replaceWith = (fresh) => { node.fresh = fresh; };
+  node.replaceChildren = (...fresh) => { node.children = fresh; };
+  node.setRangeText = (text, from, to) => { node.value = node.value.slice(0, from) + text + node.value.slice(to); };
   const picked = tag === "select" ? kids.find((child) => child.attrs && child.attrs.selected) || kids[0] : null;
   node.value = tag === "textarea" ? kids.map(textOf).join("") : tag === "select" ? (picked ? picked.attrs.value : "") : attrs && attrs.value !== undefined ? attrs.value : "";
   return node;
@@ -73,7 +82,7 @@ const context = {
   console, JSON, Math, Date, Object, Array, String, Number, Boolean, Map, Set, RegExp, Error, Promise,
   h: (tag, attrs, ...children) => make(tag, attrs, children), icon: (name) => make("svg", {"data-icon": name}, []), named: (label, hint) => ({title: hint || label, "aria-label": label}),
   pill: (text, tone) => make("span", {class: "pill", "data-tone": tone}, [text]), revealed: String, unsent: (now, sent) => now.slice(sent.length), fadeSwap: () => null, ui: {offline: false},
-  SignItems: require(`${input.dir}/signitems.js`), SourceEdit: require(`${input.dir}/sourceedit.js`), OpenProjectInbox: require(`${input.dir}/openproject.js`), Kanban: require(`${input.dir}/kanban.js`),
+  SignItems: require(`${input.dir}/signitems.js`), SourceEdit: require(`${input.dir}/sourceedit.js`), OpenProjectInbox: require(`${input.dir}/openproject.js`), FullText: {tip: (node, text) => { node.tip = text; }}, Kanban: require(`${input.dir}/kanban.js`),
   opView: {data: {statuses: [], schema: {}, versions: [], users: [], host: {projects: [1]}, discovered: {projects: [{id: 1, name: "Hub"}]}}}, opOverrides: () => ({}), settings: {undo: input.undo},
   nowSeconds: () => input.now, githubView: {data: {prs: [{repo: "infinito-nexus/core"}], issues: []}}, state: {tasks: [agent]}, kanban: {dragging: null}, KANBAN_DRAG: "x",
   micFramed: () => false, boardOthers: () => [pr], fail: (result) => [String(result.status)],
@@ -126,7 +135,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   out.create = log.signed[0].items[0];
   out.newButton = [P.srcNewButton().attrs.id, P.srcNewButton().attrs.title];
   const wp = {task: "OP#123", source: "openproject", kind: "work_package", id: 123, project: {id: 1, name: "Hub"}, title: "Loop", status_id: 7, start: null, due: null, url: "u", op: {customField3: ["Critical"]}};
-  const details = {version: "3", values: {subject: "Loop", description: null, status: 7, start: "", due: "", version: 17, assignee: 9, customField3: "Critical", customField4: null, customField5: null, customField6: null, customField7: {format: "markdown", raw: "Long", html: ""}}, comments: []};
+  const details = {version: "3", values: {subject: "Loop", description: null, status: 7, start: "", due: "", version: 17, assignee: 9, customField3: "Critical", customField4: null, customField5: null, customField6: null, customField7: "Long"}, comments: []};
   const custom = (name, type, values) => ({name, type, custom: true, values});
   context.opView.data.schema = {customField3: custom("Risk", "CustomOption", ["High"]), customField4: custom("Points", "Integer", []), customField5: custom("Ready", "Boolean", []), customField6: custom("Owner", "User", []), customField7: custom("Notes", "Formattable", []), customField8: custom("Elsewhere", "Date", [])};
   view.details[context.SourceEdit.rowKey(wp)] = details;
@@ -148,6 +157,46 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
   find(late, "data-source-field", "subject").fresh.value = "Loop again";
   await find(late, "data-src-action", "save").listeners.click();
   out.late = log.signed[2].items[0].changes;
+  const field = (popup, key) => find(popup, "data-source-field", key);
+  const saved = async (popup) => {
+    log.signed.length = 0;
+    await find(popup, "data-src-action", "save").listeners.click();
+    return log.signed.length ? log.signed[0].items[0].changes : null;
+  };
+  const opened = async (row, read, typing) => {
+    const key = context.SourceEdit.rowKey(row);
+    const kept = view.details[key];
+    delete view.details[key];
+    P.srcSelect(row, null);
+    const popup = log.popups[log.popups.length - 1][1][1];
+    typing(popup);
+    view.details[key] = read;
+    await tick();
+    view.details[key] = kept;
+    return popup;
+  };
+  P.srcSelect(wp, null);
+  await tick();
+  const whole = log.popups[log.popups.length - 1][1][1];
+  out.shown = [field(whole, "customField7").tag, field(whole, "customField7").value, field(whole, "customField5").tag, walk(field(whole, "customField5")).filter((node) => node.tag === "option").map((node) => node.attrs.value)];
+  field(whole, "customField5").value = "false";
+  field(whole, "customField7").value = "Longer";
+  out.whole = await saved(whole);
+  const set = await opened(wp, {...details, values: {...details.values, customField5: true}}, () => null);
+  out.set = [field(set, "customField5").fresh.attrs.type, await saved(set)];
+  const words = {version: "v", values: {title: "Pin", body: "Theirs", labels: ["good, first"], assignees: ["bob"], milestone: null}, comments: []};
+  const early = await opened(pr, words, (popup) => {
+    field(popup, "body").value = "Mine";
+    field(popup, "assignees").value = "ada";
+    field(popup, "milestone").value = "v2";
+  });
+  const text = "Start of a long text. ".repeat(40);
+  const cut = await opened({...wp, op: {...wp.op, customField7: [text.slice(0, 300)]}}, {...details, values: {...details.values, customField7: text}}, (popup) => {
+    out.unread = field(popup, "customField7").value;
+    field(popup, "customField7").value = "Mine";
+  });
+  out.cut = (await saved(cut)).customField7 === `${text}\n\nMine`;
+  out.early = [await saved(early), textOf(walk(early).find((node) => node.attrs.class === "muted src-wait")), field(early, "labels").fresh.value];
   console.log(JSON.stringify(out));
 })().catch((error) => { console.error(error.stack); process.exit(1); });
 """
@@ -216,6 +265,19 @@ class TestSourceEditModule(unittest.TestCase):
         self.assertEqual(self.data["conflict"][1:], [None, None])
         self.assertEqual(self.data["lines"], [f"Save {REPO}#301: title, labels", "Unlink infinito-nexus/core#301 with OP#123 (host Allow)"])
 
+    def test_a_name_with_a_comma_or_a_quote_stays_one_entry_of_a_list(self):
+        text, back, typed, empty = self.data["list"]
+        self.assertEqual(text, '"good, first", "say ""hi""", plain')
+        self.assertEqual(back, ["good, first", 'say "hi"', "plain"])
+        self.assertEqual((typed, empty), (["a", "b, c", '"open'], []))
+
+    def test_what_was_typed_before_the_details_came_stays_and_the_source_is_named_or_put_before_it(self):
+        arrived = self.data["arrived"]
+        self.assertEqual({name: found["ahead"] for name, found in arrived.items() if found["ahead"]}, {"body": "theirs\n\n", "names": '"b, c", '})
+        self.assertEqual({name: found["said"] for name, found in arrived.items() if found["said"]}, {
+            "body": "Body: the text of the source stands before yours now.", "bodyMoved": "Body has another text at the source by now; Save writes yours.",
+            "names": "Labels: the source's entries stand before yours now.", "moved": "Title at the source: New; Save writes yours.", "emptied": "Title at the source: none; Save writes yours."})
+
     def test_every_item_the_page_builds_passes_the_host_check_and_a_task_ref_the_register_argv(self):
         built = [self.data["save"], *[plan["item"] for plan in self.data["drops"].values() if plan["item"]], *[plan["item"] for plan in self.data["links"].values() if "item" in plan], *self.data["create"], self.data["comment"]]
         for one in built:
@@ -241,6 +303,18 @@ class TestSourcePopup(unittest.TestCase):
         self.assertEqual(self.data["kept"], {"subject": "Loop closed"})
         self.assertEqual(self.data["cleared"], {"subject": "Loop closed", "customField3": None})
         self.assertEqual(self.data["late"], {"subject": "Loop again"})
+
+    def test_a_long_text_shows_its_text_and_a_yes_or_no_never_set_takes_a_no(self):
+        self.assertEqual(self.data["shown"], ["textarea", "Long", "select", ["", "true", "false"]])
+        self.assertEqual(self.data["whole"], {"customField5": False, "customField7": "Longer"})
+        self.assertEqual(self.data["set"], ["checkbox", None])
+
+    def test_text_typed_before_the_details_arrive_is_saved_and_loses_nothing_of_the_source(self):
+        changes, said, labels = self.data["early"]
+        self.assertEqual(changes, {"body": "Theirs\n\nMine", "assignees": ["bob", "ada"], "milestone": "v2"})
+        self.assertEqual(said, "Body: the text of the source stands before yours now. Assignees: the source's entries stand before yours now.")
+        self.assertEqual(labels, '"good, first"')
+        self.assertEqual((self.data["unread"], self.data["cut"]), ("", True))
 
     def test_a_source_changed_since_the_popup_opened_shows_both_versions(self):
         self.assertEqual(self.data["conflict"], [["Mine", "Theirs"]])

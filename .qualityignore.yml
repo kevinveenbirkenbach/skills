@@ -131,3 +131,9 @@
 - rule: clean.prefix-groups
   paths: ["skills/kvb-check-security/systemd", "skills/kvb-dream/systemd"]
   reason: systemd and the installer name these units, and a subfolder would hold the same prefix again (the operator decides it with the approval card of this commit, 2026-12-29 and 2026-12-30)
+- rule: clean.folder-items
+  paths: ["orchestrator/systemd"]
+  reason: each timer of the hub is one service and one timer file, and scripts/orchestrator.sh and the root installer copy them by name from this folder; they move together with the planned regrouping of the hub folders (the operator decides it with the approval card of this commit, 2026-12-31)
+- rule: clean.prefix-groups
+  paths: ["orchestrator/systemd"]
+  reason: systemd and the installer name these units, and a subfolder would hold the same prefix again (the operator decides it with the approval card of this commit, 2026-12-31)

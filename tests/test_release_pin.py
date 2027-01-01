@@ -124,7 +124,9 @@ class TestPin(unittest.TestCase):
                 self.assertNotEqual(faults(document, SHAPE, "pin"), [], path)
 
     def test_a_field_written_twice_cannot_hide_a_value(self):
-        for opening in [found.end() for found in re.finditer(r"\{", self.text)]:
+        openings = [found.end() for found in re.finditer(r"\{", self.text)]
+        self.assertTrue(openings)
+        for opening in openings:
             field = re.match(r'\s*"([^"]+)"', self.text[opening:])
             with self.subTest(field=field[1]), self.assertRaises(ValueError):
                 read(f'{self.text[:opening]}"{field[1]}": "{PLANTED}",{self.text[opening:]}')

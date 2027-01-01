@@ -39,14 +39,15 @@ const AccountCalendar = (() => {
   const place = (span, at) => (100 * (at - span.from)) / (span.to - span.from);
 
   /**
-   * @param row - {account, entry, limit, share}: entry its usage {total, hours}, limit its weekly limit or the
-   * estimate of it (null without either), share its used percent since the last reset, calibration included.
+   * @param row - {account, entry, limit, share, rate}: entry its usage {total, hours}, limit its weekly limit or the
+   * estimate of it (null without either), share its used percent since the last reset, null while nobody knows it,
+   * rate the percent per second its read values rise by, null without a forecast.
    * @param span - frame() of the calendar.
    * @param now - epoch milliseconds.
    * @param forecast - whether Auto forecast is on.
    * @returns one segment per weekly cycle inside the span and before the end: {start, stop} the cycle, {from, to}
    * its visible part, kind "past", "current" or "future", share the used percent (past: the tokens of the cycle
-   * over the limit; current: row.share; future: the forecast at the rate of the last 24 hours while forecast is on;
+   * over the limit; current: row.share; future: a whole week at row.rate while forecast is on;
    * null where unknown), pace share minus the elapsed share of the cycle, color and paceName from it (null without
    * a share: neutral), and partial when the hours kept do not reach back to the cycle's start.
    */
@@ -67,8 +68,8 @@ const AccountCalendar = (() => {
         week = U.weekShare(start, next, now);
       } else if (kind === "past" && limit !== null && limit > 0) {
         share = (100 * tokensIn(entry, start, next)) / limit;
-      } else if (kind === "future" && forecast && limit !== null && limit > 0) {
-        share = U.forecast(limit, entry, 0, now, now + (next - start)).share;
+      } else if (kind === "future" && forecast && row.rate !== null) {
+        share = (row.rate * (next - start)) / 1000;
       }
       const pace = share === null ? null : U.pace(share, week);
       found.push({

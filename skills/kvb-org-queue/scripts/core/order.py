@@ -3,7 +3,7 @@ from __future__ import annotations
 import contextlib
 import shlex
 from collections import Counter
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 
 from kvbq_common import (
     AFTER,
@@ -212,18 +212,58 @@ def barred(order: list[dict]) -> list[dict]:
     return placed
 
 
+def moved_before(entry: dict, order: Iterable[dict], register: dict[str, dict]) -> str | None:
+    """Args:
+        entry: an entry `queue.py move` pinned (MOVED).
+        order: waiting entries, in the order they stand.
+        register: register_view().
+
+    Returns:
+        The id of the first entry of order that entry was moved before: the
+        one the command named, or one that stood behind it then, as long as
+        neither its task was pinned to a higher band since nor `queue.py
+        override` started it since. None once none of them is left.
+    """
+
+    def band(of: dict) -> int:
+        pin = register.get(of["task"], {}).get("prio")
+        return 1 if of["hotfix"] else pin if pin in (1, 2) else 3
+
+    def leads(of: dict) -> bool:
+        return OVERRIDE in of and of[OVERRIDE].get("mode") != priorities.NORMAL and of[OVERRIDE]["ts"] > entry[MOVED]["ts"]
+
+    named, behind = entry[MOVED]["before"], entry[MOVED].get("behind", ())
+    near = (e for e in order if (e["id"] == named and e["hotfix"]) or (e["id"] in (named, *behind) and band(e) >= band(entry) and not leads(e)))
+    return next((e["id"] for e in near), None)
+
+
+def moved_ahead(order: list[dict], head: dict) -> list[dict]:
+    """Returns:
+        The entries of order `queue.py move` placed before head
+        (moved_before()); a hotfix and a jump stand ahead of it anyway.
+    """
+    pinned = [e for e in order if e is not head and not e["hotfix"] and JUMP not in e and MOVED in e]
+    register = register_view() if pinned else {}
+    return [e for e in pinned if moved_before(e, [head], register) is not None]
+
+
 def moved_order(order: list[dict]) -> list[dict]:
     """Returns:
         order with every entry `queue.py move` pinned (MOVED), oldest move
-        first, placed right before the entry it names while that one is in
-        order; an entry without --hotfix never lands above one with it.
+        first, placed right before the first entry it was moved before
+        (moved_before()) while one of them is in order and stands ahead of
+        it; an entry without --hotfix never lands above one with it.
     """
     placed = list(order)
-    for entry in sorted((e for e in order if MOVED in e), key=lambda e: e[MOVED]["ts"]):
-        if entry[MOVED]["before"] not in {e["id"] for e in placed}:
+    pinned = sorted((e for e in order if MOVED in e), key=lambda e: e[MOVED]["ts"])
+    register = register_view() if pinned else {}
+    for entry in pinned:
+        before = moved_before(entry, placed, register)
+        ids = [e["id"] for e in placed]
+        if before is None or ids.index(entry["id"]) < ids.index(before):
             continue
         placed.remove(entry)
-        at = [e["id"] for e in placed].index(entry[MOVED]["before"])
+        at = ids.index(before)
         placed.insert(at if entry["hotfix"] else max(at, sum(bool(e["hotfix"]) for e in placed)), entry)
     return placed
 
@@ -232,12 +272,12 @@ def promoted(order: list[dict], drain: str | None) -> list[dict]:
     """Returns:
         order with drain, the entry the queue drains for, moved right behind
         the hotfixes, the entries `queue.py jump` pinned and those
-        `queue.py move` placed before it, so the operator's own order still
-        wins over the drain. Entries that rank before it would otherwise
-        keep starting ahead of it, so the queue never empties for a head
-        that fits only alone while the drain holds back every entry behind
-        it. It stays in place while an entry enqueued before it shares one
-        of its claims, so a line still runs by enqueue time.
+        `queue.py move` placed before it (moved_ahead()), so the operator's
+        own order still wins over the drain. Entries that rank before it
+        would otherwise keep starting ahead of it, so the queue never empties
+        for a head that fits only alone while the drain holds back every
+        entry behind it. It stays in place while an entry enqueued before it
+        shares one of its claims, so a line still runs by enqueue time.
     """
     head = next((e for e in order if e["id"] == drain), None)
     if head is None or head["hotfix"]:
@@ -245,7 +285,7 @@ def promoted(order: list[dict], drain: str | None) -> list[dict]:
     mine = set(claims(head))
     if any(e is not head and set(claims(e)) & mine and (e["enqueued"], e["seq"]) < (head["enqueued"], head["seq"]) for e in order):
         return order
-    moved = [e for e in order if e is not head and not e["hotfix"] and JUMP not in e and MOVED in e and e[MOVED]["before"] == drain]
+    moved = moved_ahead(order, head)
     rest = [e for e in order if e is not head and all(e is not m for m in moved)]
     at = next((index for index, e in enumerate(rest) if not e["hotfix"] and JUMP not in e), len(rest))
     return [*rest[:at], *moved, head, *rest[at:]]

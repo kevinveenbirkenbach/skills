@@ -1,7 +1,8 @@
 """Returns:
     The host runner's side of the words to cloud agents: KIND, an order the
-    operator signed (requirements 435, 439, 440), and MESSAGE_KIND, what a
-    bound agent on this laptop says without a signature. Both go out as one
+    operator signed (requirements 435, 439, 440), REPLY_KIND, his signed
+    answer to the question of one agent (437), and MESSAGE_KIND, what a bound
+    agent on this laptop says without a signature. Each goes out as one
     comment per pull request through cloudsend.
 """
 
@@ -11,6 +12,7 @@ import contextlib
 import importlib
 import json
 import re
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -18,7 +20,9 @@ from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
 
+import cloudanswer
 import cloudswitch
+import cloudtakeover
 import drain
 import github_actions
 import signing
@@ -26,7 +30,8 @@ import verifier
 
 KIND = "cloud-order"
 MESSAGE_KIND = "cloud-message"
-KINDS = (KIND, MESSAGE_KIND)
+REPLY_KIND = "cloud-reply"
+KINDS = (KIND, MESSAGE_KIND, REPLY_KIND)
 OPERATOR = "Operator"
 SENT, FAILED, WAITING = "sent", "failed", "waiting"
 OUTCOMES = {SENT: SENT, FAILED: FAILED, "unknown": WAITING, WAITING: WAITING}
@@ -63,6 +68,8 @@ class Desk(NamedTuple):
         state: where the hub reads the state of the stop, None without a
             GitHub sample.
         standing: the stop or go signed last.
+        agents: the list of cloud agents the timer of this host wrote, None
+            without a GitHub sample.
     """
 
     gh: github_actions.Gh
@@ -70,6 +77,7 @@ class Desk(NamedTuple):
     rules: Path | None
     state: Path | None
     standing: cloudswitch.Standing
+    agents: Path | None
 
 
 class Known(NamedTuple):
@@ -251,6 +259,8 @@ def refusal(job: dict, trust: verifier.Trust, standing: cloudswitch.Standing) ->
     if job.get("kind") == MESSAGE_KIND:
         problem = signing.cloud_message_problem(job.get("message"))
         return f"refused: {problem}" if problem else None
+    if job.get("kind") == REPLY_KIND:
+        return cloudanswer.refusal(job, trust, time.time())
     item, proof = job.get("item"), job.get("proof")
     problem = signing.cloud_problem(item)
     if problem:
@@ -303,11 +313,23 @@ def keep_state(desk: Desk, over: Callable[[], bool]) -> None:
     """
     if desk.rules is None or desk.state is None or not desk.rules.is_file():
         return
-    _, out, _ = cloudswitch.run(desk.rules, ["check", "--json"], over)
-    with contextlib.suppress(ValueError, OSError):
+    code, out, _ = cloudswitch.run(desk.rules, ["check", "--json"], over)
+    try:
         found = json.loads(out)
-        if isinstance(found, dict) and isinstance(found.get("repositories"), list):
-            verifier.write_private(desk.state, found)
+        if not isinstance(found, dict) or not isinstance(found.get("repositories"), list):
+            raise TypeError("it lists no repositories")
+        verifier.write_private(desk.state, found)
+    except (ValueError, TypeError, OSError) as error:
+        print(f"runner: the hub shows the cloud rules as they were before the order, {desk.rules.name} check {ending(code)}: {error}; its timer must read them again", file=sys.stderr)
+
+
+def kept_back(text: str, sender: ModuleType) -> None:
+    """Raises:
+        signing.Refused: the words hold a secret, named by its place alone.
+    """
+    leaked = sender.leaks(text)
+    if leaked:
+        raise signing.Refused(f"refused: the text would publish a secret: {'; '.join(map(str, leaked))}")
 
 
 def order_text(item: dict, sender: ModuleType | None) -> str:
@@ -321,9 +343,8 @@ def order_text(item: dict, sender: ModuleType | None) -> str:
     if not item["text"].strip():
         return WORDS[item["action"]]
     try:
-        leaked = sender.leaks(item["text"]) if sender else []
-        if leaked:
-            raise signing.Refused(f"refused: the text would publish a secret: {'; '.join(map(str, leaked))}")
+        if sender:
+            kept_back(item["text"], sender)
     except signing.Refused:
         if item["action"] not in signing.CLOUD_SWITCHES:
             raise
@@ -415,9 +436,13 @@ def pull_problem(repo: str, pull: dict, those: Known) -> str:
 
 
 def unreachable(desk: Desk, target: dict) -> tuple[str, str] | None:
-    """Returns:
+    """Args:
+        target: {repo, number, kind} of a mail.
+
+    Returns:
         FAILED or, while GitHub does not answer, WAITING and why no words go
-        to the pull request now; None when they may.
+        to the pull request now, or an answer its agent would not hear; None
+        when they may.
 
     Raises:
         signing.Refused as known() does.
@@ -426,7 +451,7 @@ def unreachable(desk: Desk, target: dict) -> tuple[str, str] | None:
     code, pull, error = github_actions.call(desk.gh, ["api", f"repos/{target['repo']}/pulls/{target['number']}"], None)
     if code != 0 or not isinstance(pull, dict):
         return FAILED if code in NOT_RUN or NO_PULL.search(error) else WAITING, error or QUIET
-    problem = pull_problem(target["repo"], pull, those)
+    problem = pull_problem(target["repo"], pull, those) or cloudtakeover.unheard(target, pull, those.cloud)
     return (FAILED, problem) if problem else None
 
 
@@ -445,12 +470,15 @@ def send_message(job: dict, desk: Desk, report: Report) -> None:
     words = {key: message[key] for key in ("kind", "sender", "text", "answers")}
     pull = github_actions.read(desk.gh, f"repos/{message['repo']}/pulls/{message['number']}")
     mail = mail_of(message, sender.composed(*words.values()), words)
-    problem = pull_problem(message["repo"], pull, known(desk.rules)) or sender.refusal(mail, pull, desk.ledger, time.time())
+    those = known(desk.rules)
+    taking = message["kind"] == cloudtakeover.KIND
+    problem = pull_problem(message["repo"], pull, those) or (taking and cloudtakeover.unheard(message, pull, those.cloud)) or sender.refusal(mail, pull, desk.ledger, time.time())
     if problem:
         raise signing.Refused(f"refused: {problem}")
+    if taking:
+        cloudtakeover.after(desk.gh, message)
     delivery = Delivery([message], lambda: False, report)
     delivery.deliver([mail], poster(desk, sender))
+    if taking and delivery.rows[key_of(message)][0] == SENT:
+        delivery.mark([message], SENT, cloudtakeover.told(desk.gh, message))
     delivery.end()
-
-
-LAUNCH = {KIND: send_order, MESSAGE_KIND: send_message}

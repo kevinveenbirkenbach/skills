@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Callable
 
@@ -20,6 +21,7 @@ from .register import (
     read_register,
     runnable,
 )
+from .rowends import word_args
 from .signed import agentstart, notes, operator_signed, rowneed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
@@ -40,7 +42,8 @@ AGENT_JOB = agentstart.KIND
 CLOUD_JOB = "cloud-answer"
 CLOUD_ORDER = "cloud-order"
 CLOUD_MESSAGE = "cloud-message"
-ROWLESS = (*CHANGES, AGENT_JOB, CLOUD_JOB, CLOUD_ORDER, CLOUD_MESSAGE)
+CLOUD_REPLY = "cloud-reply"
+ROWLESS = (*CHANGES, AGENT_JOB, CLOUD_JOB, CLOUD_ORDER, CLOUD_MESSAGE, CLOUD_REPLY)
 ARGV_LIMIT = 100
 ARGV_KEYS = ("kind", "argv")
 UNRUNNABLE = "The hub runner needs a command and an absolute directory, and this row lacks one; run it with operator.py run in a terminal."
@@ -58,6 +61,7 @@ UNSHOWN = "refused: it was approved before the hub was updated, when no job said
 REFUSED_LIMIT = 300
 OWNER_TOLD = "owner_told"
 UNTOLD = {"status": "refused", OWNER_TOLD: False}
+TOLD_SINCE = "told_since"
 RESTART_DOCKER = signing.DOCKER_SCOPE
 CLI_FIELD = "cli"
 CLI = "cli"
@@ -82,7 +86,7 @@ def runner_job(job: dict) -> dict:
     change = {**change, "items": job.get("items")} if job.get("kind") in (GITHUB_JOB, SOURCE_JOB) else change
     change = {"kind": ASSIST_KIND, **{key: job[key] for key in ("harness", "model", "prompt")}} if job.get("kind") == ASSIST_KIND else change
     change = {"kind": AGENT_JOB, "item": job["item"], "prompt": job["prompt"]} if job.get("kind") == AGENT_JOB else change
-    change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER) else change
+    change = {"kind": job["kind"], "item": job["item"]} if job.get("kind") in (CLOUD_JOB, CLOUD_ORDER, CLOUD_REPLY) else change
     change = {"kind": CLOUD_MESSAGE, "message": job["message"]} if job.get("kind") == CLOUD_MESSAGE else change
     shown = {"shown": job["shown"]} if "shown" in job and not job.get("kind") else {}
     held = {"not_before": job["not_before"]} if job.get("not_before") is not None else {}
@@ -589,7 +593,22 @@ class Jobs:
                 self.ended(refused, False)
 
     def untold(self) -> list[dict]:
-        return self.jobs.copied(lambda job: job["status"] == "refused" and job.get(OWNER_TOLD) is False and job.get("kind") != ASSIST_KIND)
+        """Returns:
+            The refused jobs whose owner the hub did not note as told; one
+            whose row was approved again since is noted and left out, as its
+            owner needs no word of the older refusal. TOLD_SINCE of each is
+            when it was refused, as its owner may have been told since.
+        """
+        waiting = self.jobs.copied(lambda job: job["status"] == "refused" and job.get(OWNER_TOLD) is False and job.get("kind") != ASSIST_KIND)
+        if not waiting:
+            return []
+        latest = {}
+        for job in sorted(self.jobs.copied(lambda job: not job.get("kind")), key=lambda job: job["created_ts"]):
+            latest[job["task"]] = job["id"]
+        older = {job["id"] for job in waiting if not job.get("kind") and latest[job["task"]] != job["id"]}
+        for job_id in older:
+            self.jobs.change(job_id, {OWNER_TOLD: True})
+        return [{**job, TOLD_SINCE: epoch(job.get("finished"))} for job in waiting if job["id"] not in older]
 
     def restart_runner(self, body: bytes = b"{}") -> dict:
         """Args:
@@ -609,6 +628,8 @@ class Jobs:
         if payload.get("scope", RESTART_DOCKER) != RESTART_DOCKER:
             raise ToolError(f"scope must be {RESTART_DOCKER} or absent")
         docker = "scope" in payload
+        if not docker:
+            self.runner_seen.left(frozenset())
         failed = []
         for job in self.jobs.listed():
             if (not job.get("kind") and signing.docker_row(job.get("command"))) != docker:
@@ -635,8 +656,9 @@ class Jobs:
             a cancel the runner never took is dropped, so is a Docker job's
             admission, which ends its queue hold, and a queue change
             drops the cached queue rows, so the next state shows it
-            (requirement 249). A refused job is marked OWNER_TOLD last, so a hub
-            that stopped before it tells the owner after its restart
+            (requirement 249). A refused job is marked OWNER_TOLD last, and
+            only once its owner was told, so a hub that stopped before it, or
+            whose operator script failed, tells the owner after its restart
             (tell_refused()).
         """
         self.prompt_answers.take(job["id"])
@@ -649,7 +671,7 @@ class Jobs:
             return {"id": job["id"], "status": status, "code": code, "runs": [], "told": []}
         if job.get("kind") == QUEUE_JOB:
             self.queue_order.stale()
-        if job.get("kind") == CLOUD_JOB:
+        if job.get("kind") in (CLOUD_JOB, CLOUD_REPLY):
             self.lane_answered(job)
         if job.get("kind") == CLOUD_MESSAGE:
             self.message_told(job)
@@ -658,8 +680,19 @@ class Jobs:
         self.log.add({"kind": "run", "title": f"{status}: {job['command'][:200]}", "text": tail, "ref": {"job": job["id"], "task": job["task"], "code": code, "status": status}})
         told = self.tell_applied(job) if job.get("kind") == TASK_JOB else []
         if job.get(OWNER_TOLD) is False:
-            self.jobs.change(job["id"], {OWNER_TOLD: True})
+            self.note_told(job["id"], next((run["code"] for run in runs if run["code"] != 0), 0))
         return {"id": job["id"], "status": status, "code": code, "runs": runs, "told": told}
+
+    def note_told(self, job_id: str, code: int) -> None:
+        """Args:
+            job_id: a refused job whose owner close_row() told.
+            code: how operator.py ended; any other one than 0 told nobody, so
+                the job keeps its mark for the next start of the hub.
+        """
+        if code == 0:
+            self.jobs.change(job_id, {OWNER_TOLD: True})
+        else:
+            print(f"refused job {job_id}: its owner is not told: operator.py ended with code {code}; run `make install` when the installed skills are older than the hub, then restart the hub, which tries it again", file=sys.stderr, flush=True)
 
     def close_row(self, job: dict, status: str, code: int | None, checked: bool) -> list[dict]:
         """Args:
@@ -676,7 +709,9 @@ class Jobs:
             runner restart killed; `cli` with the why of a job the runner
             cancelled for the CLI (requirement 277), which keeps the row open
             as a CLI row; `refused` with refused_why() of a job that never
-            started, which keeps the row open for a new approval; none for a
+            started, which keeps the row open for a new approval, and for
+            one of untold() with TOLD_SINCE, so a hub that stopped before it
+            noted the telling does not send the same words twice; none for a
             task or gate change or an agent start. Each names the adding the
             job was queued for, so a row added again since stays as it is.
         """
@@ -685,11 +720,12 @@ class Jobs:
         slug = job["task"].removeprefix(OPERATOR)
         shown = [slug, f"--command={job['command']}", f"--dir={job['directory']}", *([f"--adding={job['adding']}"] if job.get("adding") else [])]
         if status == "refused":
-            return [self.scripts.run(OPERATOR_SCRIPT, ["refused", *shown, f"--why={refused_why(job['output'])}"])]
+            since = job.get(TOLD_SINCE)
+            return [self.scripts.run(OPERATOR_SCRIPT, ["refused", *shown, f"--why={refused_why(job['output'])}", *([] if since is None else [f"--once-since={since!r}"])])]
         if job.get("cli"):
             return [self.scripts.run(OPERATOR_SCRIPT, ["cli", *shown, f"--why={job['cli']}"])]
         if status == "failed":
             why = RESTARTED if code is None else f"killed by signal {-code}" if code < 0 else f"exit {code}"
             where = f"the console of hub job {job['id']} under the row in Waits on Operator"
-            return [self.scripts.run(OPERATOR_SCRIPT, ["failed", *shown, "--why", why, f"--where={where}"])]
+            return [self.scripts.run(OPERATOR_SCRIPT, ["failed", *shown, "--why", why, f"--where={where}", *word_args(self.scripts.skills, why, job["output"])])]
         return [self.scripts.run(OPERATOR_SCRIPT, ["ran", *shown] if checked else ["ran", *shown, "--check-failed"])]

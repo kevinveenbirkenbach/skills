@@ -99,24 +99,29 @@
     const op = opView.data || {};
     const label = {"aria-label": field.label, "data-source-field": field.key};
     const choose = (options, chosen, cast) => {
-      const node = h("select", {class: "field", ...label}, h("option", {value: ""}, "none"), SourceEdit.choicesOf(options, chosen).map(([id, name]) => h("option", {value: String(id), selected: String(id) === String(chosen)}, revealed(name))));
-      return {node, read: () => (node.value === "" ? null : cast(node.value))};
+      const choices = SourceEdit.choicesOf(options, chosen);
+      const node = h("select", {class: "field", ...label}, h("option", {value: ""}, "none"), choices.map(([id, name]) => h("option", {value: String(id), selected: String(id) === String(chosen)}, revealed(name))));
+      return {node, read: () => (node.value === "" ? null : cast(node.value)), words: () => choices.filter(([id]) => String(id) === node.value).map(([, name]) => name).join("")};
     };
     if (field.type === "textarea") {
       const node = h("textarea", {class: "field src-body", rows: 8, ...label, "data-history": "source-body"}, value || "");
-      return {node, read: () => node.value};
+      return {node, read: () => node.value, words: () => node.value};
     }
     if (field.type === "list") {
-      const node = h("input", {type: "text", class: "field", ...label, "data-history": "source-list", value: (value || []).join(", ")});
-      return {node, read: () => [...new Set(node.value.split(",").map((part) => part.trim()).filter(Boolean))]};
+      const node = h("input", {type: "text", class: "field", ...label, "data-history": "source-list", value: SourceEdit.listText(value || [])});
+      FullText.tip(node, 'Parted by commas; one that holds a comma stands in quotes: "a, b"');
+      return {node, read: () => SourceEdit.listOf(node.value), words: () => node.value};
+    }
+    if (field.type === "bool" && (value === null || value === undefined)) {
+      return choose([[true, "yes"], [false, "no"]], value, (text) => text === "true");
     }
     if (field.type === "bool") {
       const node = h("input", {type: "checkbox", ...label, checked: value === true || value === "true"});
-      return {node, read: () => node.checked};
+      return {node, read: () => node.checked, words: () => (node.checked ? "yes" : "no")};
     }
     if (["date", "number"].includes(field.type)) {
       const node = h("input", {type: field.type, class: "field", ...label, "data-no-history": "date or number picker", value: value === null || value === undefined ? "" : String(value)});
-      return {node, read: () => (field.type === "number" && node.value !== "" ? Number(node.value) : node.value)};
+      return {node, read: () => (field.type === "number" && node.value !== "" ? Number(node.value) : node.value), words: () => node.value};
     }
     if (field.type === "state" || field.type === "select") {
       return choose(field.values.map((entry) => [entry, entry]), value, (text) => text);
@@ -131,7 +136,7 @@
       return choose((op.users || []).map((entry) => [entry.id, entry.name]), value, Number);
     }
     const node = h("input", {type: "text", class: "field", ...label, "data-history": "source-field", value: value === null || value === undefined ? "" : String(value)});
-    return {node, read: () => (field.key === "milestone" && !node.value.trim() ? null : node.value)};
+    return {node, read: () => (field.key === "milestone" && !node.value.trim() ? null : node.value), words: () => node.value};
   }
 
   /**
@@ -211,19 +216,19 @@
    * thread with a reply, the link picker and, for a work package, Delete; the runner reads body, version and thread.
    * The read details swap each field together with its mic frame: micSweep() drops a frame whose mic belongs to another
    * field, and a new field put inside the old frame went with it. Save compares what the inputs held at first with
-   * what they hold now, never with the source: an input nobody touched is not sent, however it shows its value.
+   * what they hold now, never with the source: an input nobody touched is not sent, however it shows its value. One a
+   * person typed into before the details came keeps its text and is compared with the details (SourceEdit.arrived()).
    */
   function srcSelect(row, anchor) {
     const key = SourceEdit.rowKey(row);
     const schema = opView.data ? opView.data.schema : {};
     const detailOf = () => (srcView.data && srcView.data.details ? srcView.data.details[key] || null : null);
-    let start = SourceEdit.valuesOf(row, detailOf());
     const fields = SourceEdit.fieldsOf(row, schema);
+    let start = SourceEdit.valuesOf(row, detailOf(), fields);
     const inputs = new Map(fields.map((field) => [field.key, srcInput(field, start.values[field.key])]));
     const status = h("div", {class: "src-status", "aria-live": "polite"}, srcStatus(SourceEdit.lastJob(srcView.data, key)));
     const thread = h("div", {class: "src-thread-box"}, srcThread(detailOf()));
-    const waiting = h("p", {class: "muted src-wait"}, start.full ? "" : "Reading the body and the version on the host; Save waits for them.");
-    let dirty = false;
+    const waiting = h("p", {class: "muted src-wait", "aria-live": "polite"}, start.full ? "" : "Reading the body and the version on the host; Save waits for them.");
     const values = () => Object.fromEntries([...inputs].map(([field, input]) => [field, input.read()]));
     let opened = values();
     const save = async () => {
@@ -246,24 +251,38 @@
       }
     };
     const remove = SourceEdit.sourceOf(row) === "openproject" ? h("button", {type: "button", class: "btn small ghost", "data-src-action": "delete", ...named("Delete", `Delete ${row.task}: the host asks for Allow`), on: {click: () => signSrc(SourceEdit.item("delete", "openproject", SourceEdit.targetOf(row), "", {}, null))}}, icon("bi-trash"), "Delete") : null;
-    const form = h("div", {class: "src-form", on: {input: () => {
-      dirty = true;
-    }}}, fields.map((field) => h("label", {class: "src-field", "data-field": field.key}, h("span", {class: "muted"}, revealed(field.label)), inputs.get(field.key).node)));
+    const form = h("div", {class: "src-form"}, fields.map((field) => h("label", {class: "src-field", "data-field": field.key}, h("span", {class: "muted"}, revealed(field.label)), inputs.get(field.key).node)));
+    const take = (found) => {
+      start = SourceEdit.valuesOf(row, found, fields);
+      const typed = SourceEdit.diff(opened, values());
+      const said = [];
+      const read = fields.map((field) => {
+        const input = inputs.get(field.key);
+        const fresh = srcInput(field, start.values[field.key]);
+        const value = fresh.read();
+        if (field.key in typed) {
+          const late = SourceEdit.arrived(field, opened[field.key], typed[field.key], value, fresh.words());
+          if (late.ahead) {
+            input.node.setRangeText(late.ahead, 0, 0, "preserve");
+          }
+          said.push(late.said);
+        } else {
+          (micFramed(input.node) ? input.node.parentElement : input.node).replaceWith(fresh.node);
+          inputs.set(field.key, fresh);
+        }
+        return [field.key, value];
+      });
+      opened = Object.fromEntries(read);
+      waiting.replaceChildren(revealed(said.filter(Boolean).join(" ")));
+    };
     const refresh = async () => {
       if (nowSeconds() - srcView.wanted > SRC_WANT / 2) {
         await wantSrcDetails([key]);
       }
       await fetchSrc();
       const found = detailOf();
-      if (!start.full && found && !found.error && !dirty) {
-        start = SourceEdit.valuesOf(row, found);
-        for (const [field, input] of inputs) {
-          const fresh = srcInput(fields.find((entry) => entry.key === field), start.values[field]);
-          (micFramed(input.node) ? input.node.parentElement : input.node).replaceWith(fresh.node);
-          inputs.set(field, fresh);
-        }
-        opened = values();
-        waiting.textContent = "";
+      if (!start.full && found && SourceEdit.valuesOf(row, found, fields).full) {
+        take(found);
       }
       fadeSwap(status, srcStatus(SourceEdit.lastJob(srcView.data, key)));
       fadeSwap(thread, [srcThread(found)]);

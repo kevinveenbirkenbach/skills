@@ -305,6 +305,20 @@ class TestAnswer(unittest.TestCase):
         self.assertEqual(self.take(head).returncode, 0)
         self.assertEqual(len(self.scans()), 2)
 
+    def test_no_take_says_a_line_of_the_key(self):
+        head = self.commit()
+        self.lock()
+        for key, code in (("laptop", 0), ("stranger", 1)):
+            with self.subTest(key=key):
+                self.key = key
+                if key != "laptop":
+                    self.pair(key)
+                done = self.take(head)
+                self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+                lines = (self.base / f"{key}.key").read_text(encoding="utf-8").split()
+                self.assertGreater(len(lines), 5)
+                self.assertEqual([line for line in lines if len(line) > 20 and line in done.stdout + done.stderr], [])
+
     def test_a_locked_text_of_another_shape_is_refused(self):
         head = self.commit()
         self.lock()

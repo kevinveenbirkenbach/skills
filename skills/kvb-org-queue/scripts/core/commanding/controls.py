@@ -4,8 +4,9 @@ import argparse
 import os
 import time
 
-from kvbq_commands import job_class
+from kvbq_commands import job_class, ranked
 from kvbq_common import (
+    ALONE,
     BARRIER,
     CALL_SHOWN,
     HOUR,
@@ -24,6 +25,7 @@ from kvbq_common import (
     REPOSITORY_NAME,
     SCOPE,
     SHARE_FIELDS,
+    STOPPED,
     corespan,
     fail,
     pausing,
@@ -104,11 +106,13 @@ def cmd_unpark(args: argparse.Namespace) -> int:
 
 def operator_cancel(entry_id: str, reason: str | None) -> int:
     """Args:
-        entry_id: a waiting entry of any session.
+        entry_id: a waiting entry of any session, or a running one whose
+            session is gone (ALONE), as nobody else can end that one.
         reason: why the operator cancels it; its whitespace collapses.
 
     Returns:
-        0 once the entry left the queue and its agent got the radio call
+        0 once the entry left the queue, or a running one carries STOPPED,
+        on which its hold ends it, and its agent got the radio call
         `Operator cancelled queue job <id> (<command>): <reason>` (act(),
         the command cut to CALL_SHOWN), one call per part of the radio's untrusted.parts();
         a failed part is logged and the entry stays gone.
@@ -120,9 +124,12 @@ def operator_cancel(entry_id: str, reason: str | None) -> int:
         found = [e for e in data["entries"] if e["id"] == entry_id]
         if not found:
             fail(f"no entry {entry_id}; `queue.py list` shows the ids")
-        if found[0]["status"] != "waiting":
-            fail(f"{entry_id} runs; a running job is never cut short")
-        data["entries"].remove(found[0])
+        if found[0]["status"] == "waiting":
+            data["entries"].remove(found[0])
+        elif ALONE in found[0]:
+            found[0][STOPPED] = said
+        else:
+            fail(f"{entry_id} runs; a running job is never cut short while its session lives")
     entry = found[0]
     text = f"Operator cancelled queue job {entry_id} ({entry['cmd'][:CALL_SHOWN]}): {said}"
     act([(f"called {entry['name']}", ["send", "call", part, "--to", entry["name"], "--sid", entry["session"]]) for part in sibling("untrusted").parts(text)], [], OPERATOR)
@@ -130,20 +137,34 @@ def operator_cancel(entry_id: str, reason: str | None) -> int:
     return 0
 
 
+def movable(data: dict, args: argparse.Namespace, register: dict[str, dict]) -> dict:
+    """Returns:
+        The waiting entry args.id, which may move before args.before; fail()
+        when one of them waits nowhere or they are in two bands.
+    """
+    waiting = {e["id"]: e for e in data["entries"] if e["status"] == "waiting"}
+    missing = [entry_id for entry_id in (args.id, args.before) if entry_id not in waiting]
+    if missing:
+        fail(f"no waiting entry {missing[0]}; `queue.py list` shows the ids")
+    bands = [job_class(waiting[entry_id], register.get(waiting[entry_id]["task"], {}).get("prio")) for entry_id in (args.id, args.before)]
+    if bands[0] != bands[1]:
+        fail(f"{args.id} waits in the {bands[0]} band and {args.before} in the {bands[1]} band; a move stays inside its band and never passes a hotfix")
+    return waiting[args.id]
+
+
 def cmd_move(args: argparse.Namespace) -> int:
     if args.id == args.before:
         fail("a job moves before another job")
     register = sibling("rasci").merged(False)
+    cfg = config()
     with store() as data:
-        waiting = {e["id"]: e for e in data["entries"] if e["status"] == "waiting"}
-        missing = [entry_id for entry_id in (args.id, args.before) if entry_id not in waiting]
-        if missing:
-            fail(f"no waiting entry {missing[0]}; `queue.py list` shows the ids")
-        bands = [job_class(waiting[entry_id], register.get(waiting[entry_id]["task"], {}).get("prio")) for entry_id in (args.id, args.before)]
-        if bands[0] != bands[1]:
-            fail(f"{args.id} waits in the {bands[0]} band and {args.before} in the {bands[1]} band; a move stays inside its band and never passes a hotfix")
-        waiting[args.id][MOVED] = {"before": args.before, "ts": time.time()}
-    print(f"moved {args.id} before {args.before} until {args.id} starts")
+        movable(data, args, register)
+    order = [entry_id for entry_id in ranked(cfg, watch.disk(cfg)[0], time.time(), {})["competing"] if entry_id != args.id]
+    behind = order[order.index(args.before) + 1:] if args.before in order else []
+    with store() as data:
+        movable(data, args, register)[MOVED] = {"before": args.before, "behind": behind, "ts": time.time()}
+    rest = f" and of the {len(behind)} behind it now" if behind else ""
+    print(f"moved {args.id} before {args.before}: until {args.id} starts it stays ahead of {args.before}{rest}")
     return 0
 
 

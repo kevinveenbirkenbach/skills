@@ -3,10 +3,10 @@
     the files.
 
     The range is every file changed since the common ancestor of HEAD and the
-    base of an open pull request of the branch, asked with `gh api` and
-    fetched; of several pull requests each counts. In a repository without an
-    origin the branch CLAUDE_CODE_BASE_REF names is the base, and the output
-    says so.
+    base: the commit the order of this session names, else the base of an open
+    pull request of the branch, asked with `gh api` and fetched; of several
+    orders or pull requests each counts. In a repository without an origin the
+    branch CLAUDE_CODE_BASE_REF names is the base. The output says which it is.
 
     The versions are the working tree, and what HEAD and the index hold where
     a file on disk differs from it: a fix nobody committed does not clean the
@@ -24,6 +24,7 @@ from pathlib import Path, PurePosixPath
 from typing import NamedTuple
 from urllib.parse import quote
 
+import order
 import security
 
 ASK_SECONDS = 120
@@ -144,17 +145,58 @@ def tip(root: Path, where: str, name: str) -> str:
     return heard(root, gone, shlex.join(fetch), "git", "rev-parse", "--verify", f"{found}^{{commit}}")
 
 
+def deepened(root: Path, where: str, name: str) -> str:
+    """Returns:
+        The command that brings a branch or commit with its whole history.
+    """
+    shallow = ["--unshallow"] * (said(root, "git", "rev-parse", "--is-shallow-repository") == "true")
+    return shlex.join(["git", "fetch", *shallow, "--", where, name])
+
+
+def begun(root: Path, base: str) -> str:
+    """Args:
+        base: the commit an order names.
+
+    Returns:
+        The commit the work left it at, older than base on a branch that
+        never held it.
+    """
+    helps = deepened(root, "origin", base)
+    if said(root, "git", "rev-parse", "--verify", "--quiet", f"{base}^{{commit}}") is None:
+        heard(root, "the base of the order cannot be fetched", helps, "git", "fetch", "--quiet", "--no-tags", "--", "origin", base)
+    return heard(root, "the history back to the base of the order is missing here", helps, "git", "merge-base", "HEAD", base)
+
+
+def trunk(root: Path) -> str:
+    """Returns:
+        The name of origin's default branch, as origin tells it now.
+    """
+    ask = ("git", "ls-remote", "--symref", "--", "origin", "HEAD")
+    rows = heard(root, "origin names no default branch", shlex.join(ask), *ask).split("\n")
+    found = next((row.removeprefix("ref: refs/heads/").partition("\t")[0] for row in rows if row.startswith("ref: refs/heads/")), None)
+    if found is None:
+        raise Stuck("origin names no default branch", shlex.join(ask), "")
+    return found
+
+
 def ancestor(root: Path, where: str, name: str) -> str:
     """Args:
         where: as in tip().
     """
-    shallow = ["--unshallow"] * (said(root, "git", "rev-parse", "--is-shallow-repository") == "true")
-    helps = shlex.join(["git", "fetch", *shallow, "--", where, name]) if where else f"git branch --force -- {shlex.quote(name)} <the commit your work started from>"
+    helps = deepened(root, where, name) if where else f"git branch --force -- {shlex.quote(name)} <the commit your work started from>"
     return heard(root, "the history back to the base branch is missing here", helps, "git", "merge-base", "HEAD", tip(root, where, name))
 
 
-def scoped(root: Path) -> Scope:
+def ranged(root: Path) -> tuple[list[str], str]:
+    """Returns:
+        (the commits the work started from, what named them).
+    """
     origin, branch = said(root, "git", "remote", "get-url", "origin"), git(root, "branch", "--show-current").strip()
+    place = REMOTE.search(origin) if origin else None
+    ordered = order.bases(f"{place[1]}/{place[2]}") if place else []
+    if ordered:
+        main = trunk(root)
+        return list(dict.fromkeys([*(begun(root, base) for base in ordered), ancestor(root, "origin", main)])), f"of the order of this session and {main}"
     if origin is None:
         name, note = os.environ.get("CLAUDE_CODE_BASE_REF"), " from CLAUDE_CODE_BASE_REF, there is no origin"
         if name in (None, "", branch):
@@ -164,8 +206,11 @@ def scoped(root: Path) -> Scope:
         pulls, note = pull_bases(root, origin, branch)
         if not pulls:
             raise Stuck("no open pull request names a base", "open the draft pull request of this branch, under the name the branch has here, then scan again", "")
-    bases = [ancestor(root, where, name) for where, name in pulls]
-    head, named = git(root, "rev-parse", "HEAD").strip(), " and ".join(name for _, name in pulls) + note
+    return [ancestor(root, where, name) for where, name in pulls], " and ".join(name for _, name in pulls) + note
+
+
+def scoped(root: Path) -> Scope:
+    head, (bases, named) = git(root, "rev-parse", "HEAD").strip(), ranged(root)
     return Scope(root, head, bases, named, pictured(root, bases), sorted(listed(root, bases, head)))
 
 

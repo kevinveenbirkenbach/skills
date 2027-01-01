@@ -40,7 +40,7 @@ class TestWindowNames(unittest.TestCase):
         self.root = Path(tmp.name)
         self.transcript = self.root / "projects" / "work" / f"{SESSION}.jsonl"
         self.transcript.parent.mkdir(parents=True)
-        self.hub = types.SimpleNamespace(names=Names(self.root / "names.json"), transcripts=Transcripts(self.root / "projects"), watch_names=lambda: None)
+        self.hub = types.SimpleNamespace(names=Names(self.root / "names.json"), transcripts=Transcripts(self.root / "projects"), watch_names=lambda: None, ends=lambda sessions, claims, now: {})
 
     def _says(self, *rows: dict) -> None:
         with self.transcript.open("a", encoding="utf-8") as lines:

@@ -10,6 +10,7 @@ import shutil
 import time
 import unittest
 
+import _probe_files as probe_files
 import hub_e2e_kit as base
 import queue_kit
 import test_queue_mini_e2e as mini
@@ -17,9 +18,12 @@ from hub_case import HubCase
 from hub_support import server
 
 ARRIVE = "/e2e-arrive"
+FINISH = "/e2e-finish"
+FINISHED = "q-1"
 ARRIVAL_MS = 45000
 SHARE = 0.25
 SLACK_MS = 50
+HALF_MS = 450
 MOVES = ("is-arriving", "is-leaving")
 LASTS = """(async () => {@HELPERS@@OPEN@
   const ms = (value) => parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000);
@@ -73,6 +77,7 @@ SLIDE = """(async () => {@HELPERS@@OPEN@
   planted.remove();
   return {kept, resumed, least: QueueTab.MOTION_MS * @SHARE@, arriving: again.classList.contains("is-arriving"), refused: refused.slice(0, seen), planted: refused.length - seen};
 })()"""
+FINISHES = f"(async () => {{@HELPERS@@OPEN@return ({probe_files.source('finished_card')})(@GIVEN@, {{all, card, need, painted, sample, waits: e2eWaits}});}})()"
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
@@ -114,6 +119,22 @@ class TestQueueMotion(HubCase):
         self.assertGreaterEqual(found["resumed"], found["kept"] - SLACK_MS, found)
         self.assertEqual(found["refused"], [], found)
         self.assertGreater(found["planted"], 0, found)
+
+    def test_a_card_whose_job_finishes_fades_and_slides_left_and_the_next_card_closes_the_gap(self):
+        def finish() -> None:
+            if any(len(call.args) == 5 and call.args[2] == FINISH for call in list(server.Handler.log_message.call_args_list)):
+                self.write_rows(True, (FINISHED,))
+
+        self.beside(finish)
+        given = {"finish": FINISH, "finished": FINISHED, "within": ARRIVAL_MS, "half": HALF_MS}
+        found = self.drive([self.step("finish", mini.probe(FINISHES, GIVEN=json.dumps(given)))], None)["results"][0]
+        self.assertNotIn("error", found, found)
+        self.assertTrue(found["working"], found)
+        self.assertLess(found["end"]["opacity"], found["start"]["opacity"], found)
+        self.assertLess(found["end"]["x"], found["start"]["x"], found)
+        self.assertLess(found["rested"]["x"], found["still"]["x"] - 100, found)
+        self.assertTrue([x for x in found["next"] if found["rested"]["x"] + 1 < x < found["still"]["x"] - 1], found)
+        self.assertEqual(found["tops"], 1, found)
 
 
 if __name__ == "__main__":

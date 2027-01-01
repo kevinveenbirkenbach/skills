@@ -39,8 +39,10 @@ flowchart TD
 
 ### Badge
 
-- [ ] With 5 waiting cards and 5 running jobs, the Tasks icon shows one
-      pill "5 │ ▶5", blue left and green right.
+- [x] With 5 waiting cards and 5 running jobs, the Tasks icon shows one
+      pill "5 │ ▶5", blue left and green right
+      (`tests/e2e/test_tasks_pill_e2e.py`
+      `test_five_cards_and_five_running_jobs_show_one_split_pill_whose_halves_open_match_and_the_queue`).
 - [x] With 0 running jobs only the blue half shows; with 0 cards only the
       green half; with both 0 no badge.
 - [x] The tooltip names the cards, the running and the waiting jobs.

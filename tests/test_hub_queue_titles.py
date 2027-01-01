@@ -8,7 +8,8 @@ import unittest
 
 import hub_support
 import resources as sampler
-from kvb_orchestrator import queue_order, tasks
+from kvb_orchestrator import tasks
+from kvb_orchestrator.queuelist.rows import queue_job
 from test_council_root import load
 
 TEMPLATES = hub_support.HUB / "templates"
@@ -79,8 +80,8 @@ class TestHubRows(unittest.TestCase):
         for char in sorted(titles.BLANKS):
             with self.subTest(code=hex(ord(char))):
                 self.assertEqual(tasks.job_title(f"lint{char}now"), "lint now")
-                self.assertEqual(queue_order.queue_job({"id": "t", "status": "waiting", "title": f"lint{char}now"})["title"], "lint now")
-        self.assertNotIn("title", queue_order.queue_job({"id": "t", "status": "waiting", "title": chr(0x3164) * 3}))
+                self.assertEqual(queue_job({"id": "t", "status": "waiting", "title": f"lint{char}now"})["title"], "lint now")
+        self.assertNotIn("title", queue_job({"id": "t", "status": "waiting", "title": chr(0x3164) * 3}))
 
     def test_negative_control_a_visible_letter_next_to_a_filler_stays(self):
         self.assertEqual(tasks.job_title(f"Gate{chr(0x3163)}wt1"), f"Gate{chr(0x3163)}wt1")
@@ -94,10 +95,10 @@ class TestHubRows(unittest.TestCase):
         self.assertEqual((row["title"], row["queue"]["title"]), (CMD, ""))
 
     def test_the_board_row_carries_a_cleaned_title_and_the_command(self):
-        job = queue_order.queue_job({"id": "test-7", "status": "waiting", "title": "x\n\x07y", "cmd": CMD})
+        job = queue_job({"id": "test-7", "status": "waiting", "title": "x\n\x07y", "cmd": CMD})
         self.assertEqual((job["title"], job["cmd"]), ("x y", CMD))
-        self.assertNotIn("title", queue_order.queue_job({"id": "test-8", "status": "waiting", "title": ["no"]}))
-        self.assertNotIn("title", queue_order.queue_job({"id": "test-9", "status": "waiting", "title": "\n\x07"}))
+        self.assertNotIn("title", queue_job({"id": "test-8", "status": "waiting", "title": ["no"]}))
+        self.assertNotIn("title", queue_job({"id": "test-9", "status": "waiting", "title": "\n\x07"}))
 
     def test_the_sampler_keeps_a_cleaned_title_only_when_one_is_left(self):
         rows = [{"id": "a", "agent": "Stage", "task": "t", "title": "Lint\x1b now"}, {"id": "b", "agent": "Docs", "task": "u", "title": "\n"}]

@@ -1,0 +1,278 @@
+{
+  "norm": 1,
+  "hosts": [
+    "codeload.github.com",
+    "pypi.org",
+    "files.pythonhosted.org",
+    "registry.npmjs.org",
+    "github.com",
+    "cache.nixos.org",
+    "ghcr.io",
+    "pkg-containers.githubusercontent.com",
+    "registry-1.docker.io",
+    "auth.docker.io",
+    "production.cloudfront.docker.com"
+  ],
+  "quality": {
+    "flake": "git+https://github.com/infinito-nexus/quality?ref=refs/tags/v{version}&rev={commit}&shallow=1",
+    "newest": "1.11.1",
+    "releases": {
+      "0.1.0": "c7d2ced15cf0ca2c09fd3275fdb6437d893c9344",
+      "0.1.1": "4ef5ebe7ecf04304b45e2c4effc13590f36ddb9c",
+      "0.2.0": "003eed66dd51592c3312a7c21ae429abead54d6f",
+      "0.3.0": "c755358a85b18d30cb55c6ea186a2f5289870807",
+      "0.4.0": "a1fe4b08824ede8d3d8071fd41dc608cd86f2850",
+      "1.0.0": "53d7dfae01de1746e091706f1c817ff3dd7bd257",
+      "1.1.0": "ada4ab42f9a62e36089e831baacea60894e93f31",
+      "1.2.0": "2eaac6f644eb4c47102bd8cc353635c71af5dab9",
+      "1.3.0": "1f3537cbbc3a40e0a218b9699d94bfc65ee87756",
+      "1.4.0": "42cd033c464ddb44f6649f7ea0be032650d640fd",
+      "1.5.0": "51ac36ccacec8a8dc13fcf3c348d53ba7dfabf55",
+      "1.6.0": "735e833003e85de93fc8b56f59aca99b0c9248e5",
+      "1.7.0": "89811de3381392567f27a23608263db14bf11558",
+      "1.8.0": "1a5f5c5cd7fbb0b06b4f93e9fbbf3ef7ac7a8528",
+      "1.8.1": "d876cebe5339b535febd0ed32ba39e0902bf5f92",
+      "1.9.0": "26cb09ca30099e466359aeee56c67ba55d540611",
+      "1.10.0": "e81251585ee50d8f938d8261c00a680f2f350862",
+      "1.10.1": "f0d086c5552aad2def31e07fa2272739695df8b9",
+      "1.10.2": "5447a4adde86a58e6a50027aae4d96c52d03a858",
+      "1.10.3": "000734a8194beab93ee77a3aa4cf23eda932f67a",
+      "1.11.0": "2d8cacb26ad04bd178b329af80411e6ab674da12",
+      "1.11.1": "e11dd050342f93fd8fa778a711964ec97ea15515"
+    }
+  },
+  "core": {
+    "repository": "https://github.com/infinito-nexus/core",
+    "commit": "3d5c729ddf8573463fbf0db591c7be9df68ac65f",
+    "files": [
+      "/default.env",
+      "/pyproject.toml",
+      "/compose.yml",
+      "/meta/distros.yml",
+      "/requirements/",
+      "/scripts/install/venv.sh",
+      "/roles/dev-python/files/shell/install.sh",
+      "/utils/__init__.py",
+      "/utils/yaml_bootstrap.py",
+      "/utils/install/__init__.py",
+      "/utils/install/collections.py"
+    ],
+    "services": [
+      "coredns"
+    ],
+    "gigabytes": {
+      "python": 0.8,
+      "collections": 0.1,
+      "images": 1
+    },
+    "seconds": {
+      "python": 55,
+      "collections": 12,
+      "images": 18
+    },
+    "stay_free": 12
+  },
+  "groups": {
+    "medusa": {},
+    "lint": {},
+    "node": {},
+    "quality": {
+      "packages": [
+        "git",
+        "rsync",
+        "openssh",
+        "gettext",
+        "bandit",
+        "yamllint"
+      ]
+    },
+    "core-python": {
+      "core": "python"
+    },
+    "core-collections": {
+      "core": "collections"
+    },
+    "core-images": {
+      "core": "images"
+    },
+    "machine": {
+      "why": "the image of the machine does not bring it"
+    }
+  },
+  "programs": {
+    "quality": {
+      "asks": "--version",
+      "group": "quality",
+      "holds": ".local/state/quality/db/manifest.json",
+      "limit": "quality has no vulnerability database, 4.7 GB: its first whole check loads it from ghcr.io, pkg-containers.githubusercontent.com and osv-vulnerabilities.storage.googleapis.com in about two minutes. Where these are closed a whole check ends with 2 and only single rules run, with --rule"
+    },
+    "medusa": {
+      "asks": "--version",
+      "group": "medusa",
+      "version": "2026.7.0"
+    },
+    "ruff": {
+      "asks": "--version",
+      "group": "lint",
+      "version": "0.17.6"
+    },
+    "lizard": {
+      "asks": "--version",
+      "group": "lint",
+      "version": "1.24.1"
+    },
+    "jscpd": {
+      "asks": "--version",
+      "group": "node",
+      "version": "5.4.2"
+    },
+    "markdownlint-cli2": {
+      "asks": "--version",
+      "group": "node",
+      "version": "0.25.0"
+    },
+    "actionlint": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "1.7.12"
+    },
+    "ast-grep": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "0.51.0"
+    },
+    "bandit": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "1.9.4",
+      "of": [
+        "medusa"
+      ]
+    },
+    "depcruise": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "18.8.0"
+    },
+    "gitleaks": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "8.30.1",
+      "of": [
+        "medusa"
+      ]
+    },
+    "hadolint": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "2.14.0",
+      "of": [
+        "medusa"
+      ]
+    },
+    "lint-imports": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "2.17"
+    },
+    "osv-scanner": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "2.7.0"
+    },
+    "scancode": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "32.5.0"
+    },
+    "semgrep": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "1.161.0",
+      "of": [
+        "medusa"
+      ],
+      "limit": "semgrep has no rules of its own: with rules from semgrep.dev and no way there it finds nothing and says nothing"
+    },
+    "shellcheck": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "0.11.0",
+      "of": [
+        "medusa"
+      ]
+    },
+    "trivy": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "0.76.1",
+      "of": [
+        "medusa"
+      ],
+      "limit": "trivy has no database: it finds nothing and says nothing until mirror.gcr.io has given it one",
+      "holds": ".cache/trivy/db/metadata.json"
+    },
+    "yamllint": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "1.37.1",
+      "of": [
+        "medusa"
+      ]
+    },
+    "git": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "2.56.0",
+      "fine": [
+        "/usr/bin/git",
+        "--no-lazy-fetch",
+        "--version"
+      ],
+      "limit": "the git of the image, /usr/bin/git, has no --no-lazy-fetch, and programs that search the system folders alone find that one: the tests of skills need 2.45 or newer there. README.md names the way"
+    },
+    "rsync": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "3.5.0"
+    },
+    "envsubst": {
+      "asks": "--version",
+      "group": "quality",
+      "version": "1.0"
+    },
+    "ssh-keygen": {
+      "asks": null,
+      "group": "quality"
+    },
+    "openssl": {
+      "group": "machine",
+      "asks": "version"
+    },
+    "rg": {
+      "asks": "--version",
+      "group": "machine"
+    },
+    "xmllint": {
+      "asks": "--version",
+      "group": "machine",
+      "of": [
+        "medusa"
+      ]
+    },
+    "core-python": {
+      "group": "core-python"
+    },
+    "core-collections": {
+      "group": "core-collections"
+    },
+    "core-images": {
+      "group": "core-images",
+      "fine": [
+        "docker",
+        "info"
+      ],
+      "limit": "no Docker service runs when a session starts: start dockerd before an image is used"
+    }
+  }
+}

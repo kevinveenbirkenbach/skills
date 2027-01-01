@@ -90,6 +90,7 @@ from kvb_orchestrator.language import Model
 from kvb_orchestrator.livestate import LIVE_TTL
 from kvb_orchestrator.notes import copy_watch
 from kvb_orchestrator.redirects import TIMEOUT, Redirects, dial
+from kvb_orchestrator.rowplaces import lapses
 from kvb_orchestrator.skill_scripts import Scripts
 from kvb_orchestrator.speechservice import Service
 
@@ -142,6 +143,7 @@ def main() -> int:
     sighting(hub, threading.Event())
     stations(hub, threading.Event())
     releases(hub, threading.Event())
+    lapses(hub, threading.Event())
     pinning(hub, threading.Event())
     paging(hub, threading.Event())
     copy_watch(hub, threading.Event())

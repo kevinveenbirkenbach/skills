@@ -4,8 +4,11 @@ import json
 import shutil
 import unittest
 
+from hub_case import HubCase
 from hub_support import HUB, signing
+from hub_support import key as passkey
 from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from test_hub_queue_controls import LEARNED
 from test_hub_queue_priority import node
 from test_hub_tab_flyout import DOM_STUB
@@ -103,6 +106,22 @@ class TestStrategyArgv(unittest.TestCase):
                 self.assertRaises(signing.Refused, signing.queue_argv, argv)
 
 
+class TestProfileSave(HubCase):
+    def test_a_profile_is_saved_by_one_signature_and_an_unsigned_or_foreign_save_writes_nothing(self):
+        items, other = [{"kind": "queue", "argv": PROFILE_SET}], [{"kind": "queue", "argv": ["priority", "profile", "reset"]}]
+        signer = self.pin()
+        for name, proof, reason in (("unsigned", None, "needs the passkey signature"), ("signed for another change", self.signed(other, signer), "list every approved item"),
+                                    ("signed by an unknown passkey", self.signed(items, passkey(-7, "stranger")), "not signed")):
+            with self.subTest(name=name):
+                status, _, body = self.post_json("/api/queue", {"items": items, "proof": proof}, self.guard(self.host))
+                self.assertEqual(status, 400, body)
+                self.assertIn(reason, body.decode())
+                self.assertEqual(self.runner_jobs(), [])
+        status, _, body = self.post_json("/api/queue", {"items": items, "proof": self.signed(items, signer)}, self.guard(self.host))
+        self.assertEqual(status, 202, body)
+        self.assertEqual([job["argv"] for job in self.runner_jobs()], [PROFILE_SET])
+
+
 class TestControlsLearned(unittest.TestCase):
     def test_learned_carries_the_control_keys_and_drops_a_malformed_one(self):
         read = queue_order.learned_of(json.dumps(CONTROLS))
@@ -113,9 +132,9 @@ class TestControlsLearned(unittest.TestCase):
         self.assertNotIn("strategy", queue_order.learned_of(json.dumps({**LEARNED, "strategy": "fair"})))
 
     def test_a_row_carries_its_ladder_step_and_its_pause(self):
-        job = queue_order.queue_job({"id": "q-1", "ladder_step": "hotfix", "pause": {"since": 1, "by": "Operator"}})
+        job = queue_job({"id": "q-1", "ladder_step": "hotfix", "pause": {"since": 1, "by": "Operator"}})
         self.assertEqual((job["ladder_step"], job["paused"]), ("hotfix", True))
-        self.assertNotIn("ladder_step", queue_order.queue_job({"id": "q-1", "ladder_step": "<b>"}))
+        self.assertNotIn("ladder_step", queue_job({"id": "q-1", "ladder_step": "<b>"}))
 
 
 class TestQueueControlsModel(unittest.TestCase):

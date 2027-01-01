@@ -11,14 +11,19 @@ from review_support import SKILL
 sys.path.insert(0, str(SKILL / "scripts"))
 
 import review
+import review_files
 import review_lenses
 import review_memory
+import review_parts
 import review_store
+import review_tiers
 import review_words
 
 STANDARDS = next(lens for lens in review_lenses.LENSES if lens.name == "standards")
 HARNESS = review_lenses.Lens(f"{review_lenses.HARNESS}code-review", "diff", False, False)
 FILES = {"src/app.py": "blob-1"}
+PARTS = {path: [review_parts.Part(path, blob)] for path, blob in FILES.items()}
+RULES = dict.fromkeys(FILES, "rules")
 FOUND = [{"rule": "AGENTS.md:1", "path": "src/app.py"}]
 
 
@@ -46,8 +51,8 @@ class ReadingsOutliveTheSkillText(unittest.TestCase):
         review_store.written(self.connection, "diffs", [(review_memory.diff_key(HARNESS.name, harness, "patch", ""), {"findings": FOUND}, {})])
 
     def missing(self) -> tuple[list[str], list[str]]:
-        with unittest.mock.patch.object(review, "kept", lambda record, *_: record is not None):
-            files = review.file_state(self.connection, STANDARDS, FILES, "rules", ({}, []))
+        with unittest.mock.patch.object(review_tiers, "kept", lambda record, *_: record is not None):
+            files = review_files.file_state(self.connection, STANDARDS, PARTS, RULES, ({}, []))
             whole = review.diff_state(self.connection, HARNESS, FILES, "patch", "", ({}, []))
         if not files["missing"] and not whole["missing"]:
             self.assertEqual((files["findings"], whole["findings"]), (FOUND, FOUND))

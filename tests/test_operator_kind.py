@@ -14,7 +14,10 @@ SHIPPED = base.REPO_ROOT / "orchestrator" / "client" / "approval.py"
 
 
 class TestQueueKind(unittest.TestCase):
-    setUp = base.TestOperator.setUp
+    def setUp(self):
+        base.TestOperator.setUp(self)
+        self.env["KVB_ROW_ADDED_BY"] = "hub"
+
     _feedback_settings = base.TestOperator._feedback_settings
     _run = base.TestOperator._run
     _as = base.TestOperator._as
@@ -40,6 +43,17 @@ class TestQueueKind(unittest.TestCase):
                 if slug == "direct" and not os.access(INSTALLED, os.X_OK):
                     self.skipTest(f"{INSTALLED} is not installed here, and add refuses a program it cannot find")
                 self.assertEqual(self.kind(slug, command, "--kind", "operator", *pin), "operator")
+
+    def test_a_kind_no_config_can_confirm_is_said_with_the_fault_of_the_config(self):
+        config = Path(self.env["HOME"]) / ".claude" / "agents-council" / "config.json"
+        config.parent.mkdir(parents=True, exist_ok=True)
+        add = ("--dir", self.tmp.name, "--command", "docker system prune", "--reason", "r", "--check", "manual", "--kind", "no-such-kind")
+        config.write_text('{"slot_need_gb": {"test": 1}}', encoding="utf-8")
+        self.assertIn("is no key of slot_need_gb", self._run("add", "clean", *add).stderr)
+        config.write_text('{"slot_need_gb": ', encoding="utf-8")
+        done = self._run("add", "clean", *add)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("--kind no-such-kind is not checked", done.stderr)
 
     def test_the_disk_need_a_row_states_stays_on_it_until_it_is_added_without_one(self):
         def need(*flags: str) -> object:

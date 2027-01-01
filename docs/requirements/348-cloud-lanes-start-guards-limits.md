@@ -63,6 +63,18 @@ and CPU serve only the work that must stay local.
    come before any card; the operator deletes the session once the result
    landed or was dropped.
 
+## Decisions of the agent (not confirmed)
+
+1. **The numbers of the usage gate come from the reading of 484** instead of
+   the status line of decision 4: the status line runs only in an open
+   terminal session, and 484 reads each account by a timer. It keeps its
+   reading in `account-use.json`; `rate-limits.json`, which `limits.py`
+   reads, is written by nothing yet (open box of 484).
+2. **Without a number for the 5-hour window the gate refuses with "no
+   data"**, as today. The answer measured in 484 named no such meter, so its
+   box below stays open until one arrives or the operator lets the weekly
+   pace decide alone.
+
 ## Approach
 
 ```mermaid
@@ -109,8 +121,13 @@ flowchart TD
 
 ### Stage 1 start
 
-- [ ] `cloud_round.py` starts one `claude --cloud` per pinned brief and
-      records each lane's session id and URL in the register.
+- [x] `cloud_round.py` starts one `claude --cloud` per pinned brief and
+      records each lane's session id and URL ~~in the register~~ in the start log of
+      the lane (423 decision 3).
+      Evidence: tests/test_cloud_round.py,
+      test_each_lane_starts_from_a_trusted_clone_of_its_base_and_nothing_stays_behind; the start log
+      of the lane holds the address and the list of 423 decision 3 reads it from there;
+      tests/test_cloudstat.py.
 - [x] `cloud_round.py` exits non-zero before any start when a brief's sha256
       differs from its pin.
       Evidence: tests/test_cloud_round.py,
@@ -135,8 +152,11 @@ flowchart TD
       threshold, naming the reset time. Open again: the check stands and is
       tested, but nothing writes the captured limits yet.
       Evidence: limits.py:45 usage_refusal reads the hub's rate-limits.json (the
-      captured status line rate_limits); tests/test_route_cloud_gates.py:76, 86.
-      The two files have no writer yet; the writers are open as a separate requirement (operator pick 74f215ab).
+      captured status line rate_limits); tests/test_route_cloud_gates.py:76, 86. The reason line and
+      the page name the reset time: tests/test_hub_routing_cloud.py,
+      test_a_start_refused_by_a_usage_window_says_on_the_page_when_to_try_again.
+      The two files have no writer yet; the writers are open as a separate requirement (operator pick 74f215ab),
+      the one of rate-limits.json as 484 (decision 1 of the agent).
 - [x] A start is refused when it would exceed the lane's or the total CI
       cap.
       Evidence: limits.py:70 ci_refusal; tests/test_route_cloud_gates.py:90, 97.
@@ -152,8 +172,9 @@ flowchart TD
 
 ### Return
 
-- [ ] A lane branch reaches a card only with its hand-back (349), a review
-      stamp, a clean MEDUSA scan and a clean leak check.
+- ~~A lane branch reaches a card only with its hand-back (349), a review stamp, a clean MEDUSA scan
+  and a clean leak check.~~ Superseded by 441 decisions 3 and 6: the merge gate holds a pull request
+  until its status names the five skills for its last commit; tests/test_cloud_duty.py.
 - [ ] Closing a lane asks the operator to delete its session; the register
       keeps the lane open until the operator confirms.
 

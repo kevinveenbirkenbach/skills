@@ -15,6 +15,7 @@ import tempfile
 import zipfile
 import zlib
 from pathlib import Path
+from typing import IO
 
 LIMIT = 100 << 20
 FILES = 2000
@@ -123,6 +124,15 @@ def index_fits(file: Path) -> bool:
     return mark == END_MARK and not comment and count <= FILES and length <= INDEX_BYTES and not tail.startswith(LARGE_MARK)
 
 
+def opened(package: zipfile.ZipFile, name: str) -> IO[bytes]:
+    """Raises:
+        Refused: name is packed in a way that costs memory at will.
+    """
+    if package.getinfo(name).compress_type not in METHODS:
+        raise Refused(f"{name} is packed in another way than a plain zip")
+    return package.open(name)
+
+
 def inside(info: zipfile.ZipInfo) -> bool:
     """Returns:
         Whether the path is plain, short and stays below its folder.
@@ -130,6 +140,27 @@ def inside(info: zipfile.ZipInfo) -> bool:
     name = info.filename
     plain = name == info.orig_filename and name.isprintable() and "\\" not in name and len(name.encode()) <= NAME_BYTES
     return plain and not {"", ".", ".."} & set(name.rstrip("/").split("/"))
+
+
+def plain_file(info: zipfile.ZipInfo) -> bool:
+    """Returns:
+        Whether the entry is a file, or a folder by its name, and no link.
+    """
+    return stat.S_IFMT(info.external_attr >> 16) in (0, stat.S_IFDIR if info.filename.endswith("/") else stat.S_IFREG)
+
+
+def bounded(package: zipfile.ZipFile) -> None:
+    """Raises:
+        Refused: a path leads outside, an entry is no plain file, or what it
+            holds grows over LIMIT: zipfile reads of a file no more than the
+            zip says.
+    """
+    held = package.infolist()
+    foreign = [info.filename for info in held if not inside(info) or not plain_file(info)]
+    if foreign:
+        raise Refused(f"it holds {foreign[0][:NAME_BYTES]!r}, which leads outside, is a link or cannot be read")
+    if sum(info.file_size for info in held) > LIMIT:
+        raise Refused(f"it grows over {LIMIT >> 20} MB")
 
 
 def entry_name(info: zipfile.ZipInfo) -> str:
@@ -140,17 +171,16 @@ def entry_name(info: zipfile.ZipInfo) -> str:
         Refused: it is anything else than one of the four parts, or packed
             by a method whose reader takes the memory the zip asks for.
     """
-    name, kind = info.filename, stat.S_IFMT(info.external_attr >> 16)
-    folder = name.endswith("/")
+    name = info.filename
     if not inside(info):
         raise Refused("it holds a path that leads outside or cannot be read")
-    if kind not in (0, stat.S_IFDIR if folder else stat.S_IFREG):
+    if not plain_file(info):
         raise Refused("it holds something else than plain files")
     if info.compress_type not in METHODS:
         raise Refused("it is packed in another way than stored or deflated")
     if name not in PARTS and not name.startswith(NOTES):
         raise Refused("it holds a file that is none of the four parts")
-    return "" if folder else name
+    return "" if name.endswith("/") else name
 
 
 def distinct(names: list[str]) -> bool:

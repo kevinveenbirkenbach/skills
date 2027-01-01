@@ -454,12 +454,12 @@ class TestHubTasks(HubCase):
         self.assertEqual(job["status"], "refused")
         self.assertIn(jobs.shown_output(f"{linked} is a symlink, no directory or not owned by uid"), job["output"])
         self.assertNotIn("prio", json.loads((self.council / "rasci.json").read_text(encoding="utf-8"))["work/feature"])
-        self.assertIsNone(runner.council_refusal(self.council))
+        self.assertIsNone(runner.councilfolder.council_refusal(self.council))
         for path in (self.council / "rasci.json", self.council / "missing", Path(""), Path("council")):
             with self.subTest(path=path):
-                self.assertTrue(runner.council_refusal(path).startswith("refused: "))
+                self.assertTrue(runner.councilfolder.council_refusal(path).startswith("refused: "))
         with mock.patch("os.geteuid", return_value=os.geteuid() + 1):
-            self.assertIn("not owned by uid", runner.council_refusal(self.council))
+            self.assertIn("not owned by uid", runner.councilfolder.council_refusal(self.council))
 
     def test_a_signed_task_change_never_writes_through_a_register_swapped_for_a_link(self):
         register = {"work/feature": {"title": "F", "status": "running"}}

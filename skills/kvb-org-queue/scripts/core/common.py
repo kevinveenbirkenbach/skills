@@ -18,8 +18,8 @@ SCRIPT = HERE / "queue.py"
 DESCRIPTION = ast.get_docstring(ast.parse(SCRIPT.read_text(encoding="utf-8"))).splitlines()[0]
 PART_NAMES = (
     "host/heat", "commanding/settings", "signatures", "host/learning", "commanding/overrides", "store", "host/load", "waiting/waitmark",
-    "running/joblog", "waiting/disk", "reasons", "waiting/backfill", "order", "waiting/lane", "running/grant", "decision",
-    "host/escalation", "commanding/block", "host/widen", "waiting/turns", "running/hold", "commanding/commands", "waiting/forecast",
+    "running/terminals", "running/joblog", "waiting/disk", "reasons", "waiting/backfill", "order", "waiting/lane", "running/grant", "decision",
+    "host/escalation", "commanding/block", "host/widen", "waiting/turns", "running/hold", "running/bond", "running/results", "commanding/commands", "waiting/forecast",
     "waiting/granted", "running/poll", "running/holder", "commanding/controls", "commanding/configure",
 )
 SIBLINGS = {
@@ -163,6 +163,21 @@ PARKED_BY = "parked: "
 PARK_SHOWN = 200
 SAMPLE = "sample"
 OPERATOR = "Operator"
+SPEAKER = "kvb-org-queue"
+CALLER = "CLAUDE_CODE_SESSION_ID"
+STAYS = "stays"
+DOCKER = "docker"
+SANDBOX = "sandbox"
+SESSION = "session"
+ALONE = "alone"
+PARENT = "session_process"
+STOPPED = "stopped"
+ENDED = "ended"
+ENDED_KEPT = 100
+ENDED_SECONDS = 7 * 86400
+TIE = "KVB_QUEUE_TIE"
+SESSION_GRACE = 5.0
+UNTOLD = 1
 CALL_SHOWN = 200
 NICE = ("nice", "-n", "10")
 IONICE = ("ionice", "-c3")

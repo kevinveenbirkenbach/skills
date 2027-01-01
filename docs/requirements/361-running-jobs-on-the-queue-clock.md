@@ -69,7 +69,7 @@ flowchart TD
         0, 1 and 15 waiting; the running order; the centre title for a
         null headline.
 - Integration:
-  - [ ] n/a: page-only change on the queue state the hub already sends.
+  - [x] n/a: page-only change on the queue state the hub already sends.
 - E2E:
   - [x] A fixture with 3 running and 15 waiting jobs: positions around 12,
         both switches and the reload.

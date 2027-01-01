@@ -27,7 +27,7 @@ const profile = mkdtempSync(join(tmpdir(), "cdp-"));
 // --ignore-certificate-errors: the https station fixtures use a throwaway self-signed certificate.
 const flags = ["--headless", "--no-sandbox", "--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-certificate-errors", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"];
 const browser = spawn(binary, flags, {stdio: ["ignore", "ignore", "pipe"]});
-const KEYS = {Enter: [13, "\r"], Tab: [9, ""], ArrowLeft: [37, ""], ArrowRight: [39, ""], ArrowUp: [38, ""], ArrowDown: [40, ""], Escape: [27, ""], Home: [36, ""], End: [35, ""], PageUp: [33, ""], PageDown: [34, ""], v: [86, "v"]};
+const KEYS = {Enter: [13, "\r"], Tab: [9, ""], ArrowLeft: [37, ""], ArrowRight: [39, ""], ArrowUp: [38, ""], ArrowDown: [40, ""], Escape: [27, ""], Home: [36, ""], End: [35, ""], PageUp: [33, ""], PageDown: [34, ""], v: [86, "v"], Space: [32, " "]};
 const SHIFT = 8;
 const TAB_LIMIT = 120;
 const LOAD_MS = 30000;

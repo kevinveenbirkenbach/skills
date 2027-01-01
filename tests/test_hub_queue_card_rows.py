@@ -7,7 +7,7 @@ import unittest
 
 from hub_case import HubCase
 from hub_support import HUB
-from kvb_orchestrator import queue_order
+from kvb_orchestrator.queuelist.rows import queue_job
 from test_hub_queue_overlay import NEW_QUEUE, ROWS, board_council, fake_queue
 
 QUEUE_TAB = HUB / "templates" / "queuetab.js"
@@ -93,11 +93,11 @@ class TestQueueCardTimes(unittest.TestCase):
 
 class TestQueueRowTimes(unittest.TestCase):
     def test_a_row_carries_its_times_bounded_and_an_older_row_none_of_them(self):
-        job = queue_order.queue_job({"id": "q-1", "status": "waiting", "enqueued": 5.0, "granted": None, "start_eta_s": 60, "run_s": -1, "eta_source": "own-few"})
+        job = queue_job({"id": "q-1", "status": "waiting", "enqueued": 5.0, "granted": None, "start_eta_s": 60, "run_s": -1, "eta_source": "own-few"})
         self.assertEqual({key: job[key] for key in ("enqueued", "granted", "start_eta_s", "run_s", "eta_source")},
                          {"enqueued": 5.0, "granted": None, "start_eta_s": 60.0, "run_s": None, "eta_source": "own-few"})
-        self.assertIsNone(queue_order.queue_job({"id": "q-1", "enqueued": 5, "eta_source": "guess"})["eta_source"])
-        self.assertFalse({"enqueued", "granted", "start_eta_s", "run_s", "eta_source"} & set(queue_order.queue_job({"id": "q-2"})))
+        self.assertIsNone(queue_job({"id": "q-1", "enqueued": 5, "eta_source": "guess"})["eta_source"])
+        self.assertFalse({"enqueued", "granted", "start_eta_s", "run_s", "eta_source"} & set(queue_job({"id": "q-2"})))
 
 
 class TestHubQueueCardRows(HubCase):

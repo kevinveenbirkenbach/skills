@@ -15,6 +15,55 @@
       shown.since === null ? null : h("small", {class: "muted queue-awaited-clock"}, " · began to wait ", when(shown.since)));
   }
 
+  const FATES = {
+    none: {card: "", text: "It goes on"},
+    docker: {card: "Ends with its session", text: "It ends with its session, because it uses Docker"},
+    sandbox: {card: "Ends with its session", text: "It ends with its session, because the sandbox of the session ends with it"},
+    session: {card: "", text: "It ends with the program that asked for it"},
+  };
+
+  /**
+   * @param {Object} job a row of state.queue_jobs.
+   * @returns {Object|null} what becomes of the job without its session (475), null for a row that does not say: {card,
+   * text}, card the words its card carries, "" for a job that simply goes on, text the sentence of its sheet.
+   */
+  function fateOf(job) {
+    if (job.alone) {
+      return {card: "Session gone, goes on", text: "The session is gone and the job goes on. Cancel… ends it"};
+    }
+    return FATES[job.stays === null ? "none" : job.stays] || null;
+  }
+
+  /**
+   * @param {Object} job a row of state.queue_jobs.
+   * @returns {HTMLElement|null} before the reason on the card, what becomes of the job without its session (475), the
+   * whole sentence as its tooltip; null for a job that simply goes on or does not say.
+   */
+  function queueFate(job) {
+    const found = fateOf(job);
+    return found && found.card ? h("span", {class: "queue-fate muted", "data-tip": found.text}, `${found.card} · `) : null;
+  }
+
+  /**
+   * @param {Object} card a card of QueueTab.cards().
+   * @param {Object} job its row of state.queue_jobs.
+   * @param {number} waiting how many waiting cards the queue holds.
+   * @returns {string} the tooltip of the job: the lines of QueueTab.tip() and the sentence of fateOf().
+   */
+  function queueTip(card, job, waiting) {
+    const found = fateOf(job);
+    return [...QueueTab.tip(card, job, nowSeconds(), waiting, queueTime), ...(found ? [found.text] : [])].map(revealed).join("\n");
+  }
+
+  /**
+   * @param {Object} job a row of state.queue_jobs.
+   * @returns {Array} the [term, value] rows of its sheet: those of QueueTab.details() and the sentence of fateOf().
+   */
+  function queueDetails(job) {
+    const found = fateOf(job);
+    return [...QueueTab.details(job), ...(found ? [["Without its session", found.text]] : [])];
+  }
+
   /**
    * @param {string} task an operator row's task.
    * @returns {Object|null} the running queue job of it that waits for something outside (474), null without one.

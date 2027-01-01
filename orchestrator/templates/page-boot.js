@@ -32,7 +32,7 @@
   startMaster();
   document.addEventListener("click", menuClick);
   document.addEventListener("toggle", menuLinger, true);
-  document.addEventListener("toggle", menuInside, true);
+  document.addEventListener("toggle", (event) => menuInside(event.target), true);
   document.addEventListener("scroll", placeStations, {capture: true, passive: true});
   document.addEventListener("fullscreenchange", () => {
     if (!document.fullscreenElement) {
@@ -57,6 +57,7 @@
   window.addEventListener("resize", placePopup);
   window.addEventListener("resize", placeStations);
   window.addEventListener("resize", repageLeaf);
+  window.addEventListener("resize", () => window.requestAnimationFrame(() => document.querySelectorAll("details.menu[open]").forEach(menuInside)));
   tinted(document.documentElement, "--motion", `${QueueTab.MOTION_MS}ms`);
   keyHeader();
   keysBoot();

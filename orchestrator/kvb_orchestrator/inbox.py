@@ -31,7 +31,7 @@ WAIVER_QUESTION = "Waive the review for the push of tree "
 
 
 def item_base() -> dict:
-    return {"agent": "", "to": "", "detail": "", "green": False, "gate": "", "score": "", "warnings": [], "options": [], "recommended": "", "multi": False, "waiver": False, "check": "", "command": "", "directory": "", "sha256": "", "runnable": False, "deniable": False, "job": None, "rule": None, "dry_run": None, "diff": None, "settled": False, "answered": "", "reviews": [], "blocked": "", "stale": False, "claude": False, "failed": "", "documents": []}
+    return {"agent": "", "to": "", "detail": "", "green": False, "gate": "", "score": "", "warnings": [], "options": [], "recommended": "", "multi": False, "waiver": False, "check": "", "command": "", "directory": "", "sha256": "", "runnable": False, "on_card": "", "deniable": False, "job": None, "rule": None, "dry_run": None, "diff": None, "settled": False, "answered": "", "reviews": [], "blocked": "", "stale": False, "claude": False, "failed": "", "documents": []}
 
 
 def undrawn_words(why: str) -> str:
@@ -129,7 +129,7 @@ class Inbox:
             busy = row["task"] in held
             answer = self.answers.get(row["task"])
             fields = {"answered": answer["label"] if answered(answer, row) else "", "title": row["command"], "detail": row["why"], "agent": adder(tasks[row["task"]]), "to": requester_of(claims, adder(tasks[row["task"]]))[0], "command": row["command"], "directory": row["directory"], "need_gb": row["need_gb"], "sha256": digest(row["command"]), "check": row["check"], "options": row["options"], "recommended": row["recommended"]}
-            state = {"runnable": runnable(row) and not busy, "deniable": not busy, "job": console_of(consoles.get(row["task"])), "reviews": self.linked(row["command"]), "blocked": row_blocked(row, reasons), "stale": self.row_moved(row), "failed": row["failed"], **cli_fields(row["task"], marks, hub)}
+            state = {"runnable": runnable(row) and not busy, "deniable": not busy, "job": console_of(consoles.get(row["task"])), "reviews": self.linked(row["command"]), "blocked": row_blocked(row, reasons), "on_card": self.on_card(row), "stale": self.row_moved(row), "failed": row["failed"], **cli_fields(row["task"], marks, hub)}
             items.append({**base, "kind": "operator", "id": row["task"], "ts": self.watch.first(row["task"], now), **fields, **state})
         listed = {row["task"] for row in rows}
         for task, job in consoles.items():

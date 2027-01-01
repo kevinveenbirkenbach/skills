@@ -12,7 +12,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MATCH_NAMES = ("patched", "matchFileRows", "fileSeen", "hunkVerdicts", "cardFolds", "matchFold", "fileHead", "fileHunks", "fileDetails", "matchOpenKey")
+MATCH_NAMES = ("patched", "matchFileRows", "fileSeen", "hunkVerdicts", "cardFolds", "matchFold", "fileHead", "fileHunks", "fileHashes", "fileDetails", "matchOpenKey")
 SEEN_NAMES = ("REVEALED_SEEN", "revealedPatch", "matchSeenView")
 MOVED = "9f8e7d6c5b4a39281706f5e4d3c2b1a098765432"
 PIN = "abcdef1234567"
@@ -157,7 +157,7 @@ def probed(changes: dict[str, tuple[str, str]]) -> dict:
             text = text.replace(old, new, 1)
         return text
 
-    script = f"{read('diffs.js')}\n{read('diffmodes.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}\n{extracted(read('page-seen.js'), SEEN_NAMES)}"
+    script = f"{read('diffs.js')}\n{read('diffmodes.js')}\n{read('scriptpages.js')}\n{read('page-prdiffs.js')}\n{extracted(read('page-match.js'), MATCH_NAMES)}\n{extracted(read('page-seen.js'), SEEN_NAMES)}"
     done = subprocess.run(["node", "-e", PROBE, script, CASES, str(TEMPLATES / "matchseen.js"), str(TEMPLATES / "dial.js")], capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])

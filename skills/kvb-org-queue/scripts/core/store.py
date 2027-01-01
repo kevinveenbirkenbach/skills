@@ -258,6 +258,20 @@ def hand_over(entry_id: str) -> None:
             }
 
 
+def handed_down(pid: int) -> None:
+    """Args:
+        pid: of the hold before parted() made this process its keeper. A
+            version without a keeper left its hand_over() under that pid,
+            which goes on under this one, so enqueue() finds it.
+    """
+    if str(pid) not in read_store().get(HANDOVER, {}):
+        return
+    with store() as data:
+        left = data.get(HANDOVER, {})
+        if str(pid) in left:
+            left[str(os.getpid())] = left.pop(str(pid))
+
+
 def update(entry_id: str, **fields: object) -> None:
     with store() as data:
         for entry in data["entries"]:

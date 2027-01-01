@@ -56,16 +56,23 @@ WORK_WIDTH = 40
 RASCI = Path(__file__).resolve().parents[2] / "kvb-org-rasci" / "scripts" / "rasci.py"
 
 
-def live_sessions() -> dict[str, str | None]:
-    found: dict[str, str | None] = {}
+def sessions() -> dict[str, dict]:
+    """Returns:
+        By session id what Claude Code keeps of each of its live sessions.
+    """
+    found: dict[str, dict] = {}
     for path in (Path.home() / ".claude" / "sessions").glob("*.json"):
         try:
             data = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             continue
         if data.get("sessionId"):
-            found[data["sessionId"]] = data.get("name")
+            found[data["sessionId"]] = data
     return found
+
+
+def live_sessions() -> dict[str, str | None]:
+    return {sid: data.get("name") for sid, data in sessions().items()}
 
 
 def caller(session: str | None) -> tuple[str, str]:
