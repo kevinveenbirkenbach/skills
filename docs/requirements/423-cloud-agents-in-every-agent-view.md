@@ -54,7 +54,8 @@ that one page tells me who works on what and who needs me.
    line of another form is ignored, and no agent takes one as an order.
 4. **Owner**: the `owner:` line of the brief, else a fixed table for the
    lanes that ran before briefs had one, else the agent whose name starts
-   with the first word of the topic, else the coordinator EOC.
+   with the first word of the topic, else whoever holds the chair; while
+   nobody does, the question waits and the page says so.
 5. **What counts as started and pushed**: a pushed branch without a start log
    means started, with its first own commit as the start. A session may push
    to its own name `claude/<topic>-<suffix>`. A branch whose last commit is

@@ -189,15 +189,12 @@ class TestFunnelLoneCard(HubCase):
 class TestFunnelResources(HubCase):
     drive = base.OrchestratorE2ECase.drive
     sample = w4.TestWorkbenchResources.sample
+    sampled = w4.TestWorkbenchResources.sampled
 
     def setUp(self):
         super().setUp()
-        now = int(time.time())
-        self.start = now - now % 60 - w4.ROWS * 60
-        folder = self.kept / "resources"
-        folder.mkdir()
-        (folder / "samples.jsonl").write_text(self.jsonl([self.sample(index) for index in range(w4.ROWS)]), encoding="utf-8")
-        (folder / "tokens.jsonl").write_text(self.jsonl([{"t": now - 60, "agent": "Skills", "model": "claude-opus-5-5", "input": 40, "output": 2, "cache_read": 0, "cache_write": 0, "account": EMAIL}]), encoding="utf-8")
+        folder = self.sampled(w4.ROWS)
+        (folder / "tokens.jsonl").write_text(self.jsonl([{"t": int(time.time()) - 60, "agent": "Skills", "model": "claude-opus-5-5", "input": 40, "output": 2, "cache_read": 0, "cache_write": 0, "account": EMAIL}]), encoding="utf-8")
         reset = {"day": (datetime.datetime.now().isoweekday() % 7 + 3) % 7, "time": "12:00"}
         self.httpd.hub.accounts.ledger.add(accounts.valid_account({"provider": "Anthropic", "email": EMAIL, "reset": reset, "resubscribe": "", "autorenew": True, "limit": 1000, "note": "seat"}))
 

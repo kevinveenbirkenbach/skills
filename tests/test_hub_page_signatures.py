@@ -25,6 +25,7 @@ from kvb_orchestrator import (
     joblogs,
     leaks,
     needsyou,
+    notecover,
     revealing,
     triage,
 )
@@ -214,6 +215,7 @@ CASES = [
     ("joblog", ["gate-1.log"], joblogs.job_log_item("gate-1.log")),
     ("flow", ["add", "/r", "a", "b"], flows.item("add", "/r", "a", "b")),
     ("accountPin", [""], accounts.pin_item("")),
+    ("accountNote", ["a" * 16], notecover.note_item("a" * 16)),
     ("needsAnswer", ["job-7", "yes"], needsyou.answer_item("job-7", "yes")),
     ("jobCancel", ["job-7"], jobcancel.cancel_item("job-7")),
     ("leakClose", ["a" * 16, "job", "b" * 16], leaks.close_item("a" * 16, "job", "b" * 16)),

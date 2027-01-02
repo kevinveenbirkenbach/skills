@@ -124,15 +124,22 @@ class TestCloudBoard(unittest.TestCase):
                 self.assertEqual(self.board("talk", messages), words)
         self.assertEqual([one["words"] for one in self.called("cloudboard.js", "markOf", [[sent], [read], [answered]])], ["sent, not read yet", "read", "answered"])
 
-    def test_a_lane_belongs_to_the_agent_of_that_name_else_to_one_that_starts_with_it_else_to_the_coordinator(self):
-        for word, owner in (("Skills", "Skills"), ("skills", "Skills"), ("main", "Main 2.0"), ("Walle Support", "walle support"), ("walle", "walle support"), ("core", "EOC"), ("", "EOC")):
+    def test_a_lane_belongs_to_the_agent_of_that_name_else_to_one_that_starts_with_it_else_to_the_chairman(self):
+        for word, owner in (("Skills", "Skills"), ("skills", "Skills"), ("main", "Main 2.0"), ("Walle Support", "walle support"), ("walle", "walle support"), ("core", "Stage"), ("", "Stage")):
             with self.subTest(word=word):
-                self.assertEqual(self.board("ownerOf", word, AGENTS), owner)
+                self.assertEqual(self.board("ownerOf", word, AGENTS, "Stage"), owner)
+
+    def test_a_lane_of_nobody_says_that_there_is_no_chairman_while_the_chair_is_vacant(self):
+        self.assertEqual([self.board("ownerOf", word, AGENTS, "") for word in ("core", "", "skills")], ["No chairman", "No chairman", "Skills"])
+
+    def test_the_chairman_is_the_agent_of_the_claim_of_the_chair(self):
+        held, line = {"office": "chair", "kind": "chair", "agent": "Stage"}, {"office": "area/line", "kind": "line", "dimension": "area", "agent": "Skills"}
+        self.assertEqual(self.called("organigram.js", "chairman", [[[line, held]], [[line]], [[{**held, "agent": ""}]], [[]]]), ["Stage", "", "", ""])
 
     def test_the_agent_with_the_most_urgent_lane_comes_first_and_the_lanes_of_each_by_urgency(self):
         states = {"skills-a": "done", "skills-b": "working", "skills-c": "at the limit", "skills-d": "handed over", "stage-a": "working", "stage-z": "silent", "core-x": "needs an answer", "main-1": "working"}
-        found = [(group["owner"], [lane["topic"] for lane in group["lanes"]]) for group in self.board("groups", [listed(topic, state=state) for topic, state in states.items()], AGENTS)]
-        self.assertEqual(found, [("EOC", ["core-x"]), ("Stage", ["stage-z", "stage-a"]), ("Skills", ["skills-c", "skills-b", "skills-d", "skills-a"]), ("Main 2.0", ["main-1"])])
+        found = [(group["owner"], [lane["topic"] for lane in group["lanes"]]) for group in self.board("groups", [listed(topic, state=state) for topic, state in states.items()], AGENTS, "Cosmos")]
+        self.assertEqual(found, [("Cosmos", ["core-x"]), ("Stage", ["stage-z", "stage-a"]), ("Skills", ["skills-c", "skills-b", "skills-d", "skills-a"]), ("Main 2.0", ["main-1"])])
 
     def test_a_pull_request_reads_as_number_draft_and_checks(self):
         for pull, words in (({"number": 44, "draft": True, "checks": "success"}, "#44 draft, checks green"), ({"number": 7, "draft": False, "checks": "failure"}, "#7, checks red"), ({"number": 7, "draft": False, "checks": ""}, "#7")):

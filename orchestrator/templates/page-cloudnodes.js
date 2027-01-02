@@ -13,7 +13,7 @@
     const due = cloudShown() && live() && ui.screen === "agents" && scopeMode() !== HumanAgents.EXTERNAL;
     const lanes = due ? cloudBoard.data.lanes || [] : [];
     const known = new Set(state.graph.nodes.map((node) => node.id));
-    return CloudBoard.groups(lanes, cloudAgentNames()).flatMap(({owner, lanes: own}) => {
+    return CloudBoard.groups(lanes, cloudAgentNames(), Organigram.chairman(state.claims)).flatMap(({owner, lanes: own}) => {
       const key = agentKey(owner);
       return own.map((lane) => ({id: `${CLOUD_ID}${lane.topic}`, kind: "subagent", parent: known.has(key) ? key : chairKey(), owner: revealed(owner), label: lane.topic, timeline: [], tasks: [], claims: [], cloud: lane}));
     });

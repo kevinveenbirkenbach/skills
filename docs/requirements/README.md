@@ -492,3 +492,4 @@ skill defines the format.
 - [500 - A Figure Tells Who It Is](500-a-figure-tells-who-it-is.md)
 - [519 - An Old Page Never Signs](519-an-old-page-never-signs.md)
 - [532 - A Cloud Agent Reuses What Is There](532-a-cloud-agent-reuses-what-is-there.md)
+- [551 - A Note Never Shows a Key](551-a-note-never-shows-a-key.md)

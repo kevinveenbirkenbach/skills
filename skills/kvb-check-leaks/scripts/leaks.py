@@ -135,6 +135,26 @@ def secret_shaped(text: str) -> bool:
     return any(shape.search(text) for shape in SHAPES.values()) or any(random_word(word) for word in WORD.findall(text))
 
 
+def hex_key(word: str) -> bool:
+    """Returns:
+        Whether word is one hex run with letters and digits, which a shown
+        text of a person never holds as the digest random_word() lets pass.
+    """
+    return HEX.fullmatch(word) is not None and any(map(str.isdigit, word)) and any(map(str.isalpha, word))
+
+
+def secret_spans(text: str) -> list[tuple[int, int]]:
+    """Returns:
+        The [start, end) of every part of text to cover where it is shown:
+        each SHAPES match, a private key through the end of text, each
+        random_word() and each hex_key(). The hub loads this function from the
+        installed skill to cover the keys in the notes of its accounts.
+    """
+    shaped = [(found.start(), len(text) if name == "private-key" else found.end()) for name, shape in SHAPES.items() for found in shape.finditer(text)]
+    words = [found.span() for found in WORD.finditer(text) if random_word(found.group()) or hex_key(found.group())]
+    return sorted(shaped + words)
+
+
 def line_findings(text: str) -> list[str]:
     """Args:
         text: one line of a file.

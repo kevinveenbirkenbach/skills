@@ -1,6 +1,6 @@
 const CloudBoard = (() => {
   "use strict";
-  const COORDINATOR = "EOC";
+  const VACANT = "No chairman";
   const OPERATOR = "operator";
   const NEEDS = "needs you";
   const SILENT = "silent";
@@ -181,26 +181,29 @@ const CloudBoard = (() => {
   /**
    * @param {string} word the owner of a lane: a name from its brief or the first word of its topic.
    * @param {string[]} agents the names of the known agents, the present ones first.
+   * @param {string} coordinator who holds the chair, "" while nobody does.
    * @returns {string} the agent of that name, else the first whose name starts with it, upper and lower case alike,
-   * else the coordinator.
+   * else the coordinator, else VACANT.
    */
-  function ownerOf(word, agents) {
+  function ownerOf(word, agents, coordinator) {
     const wanted = word.toLowerCase();
-    const found = (fits) => agents.find((name) => fits(name.toLowerCase()));
-    return (wanted && (found((name) => name === wanted) || found((name) => name.startsWith(wanted)))) || COORDINATOR;
+    const named = (fits) => agents.filter((name) => wanted !== "" && fits(name.toLowerCase()));
+    const [owner] = [...named((name) => name === wanted), ...named((name) => name.startsWith(wanted)), coordinator].filter(Boolean);
+    return owner === undefined ? VACANT : owner;
   }
 
   /**
    * @param {Object[]} lanes the lanes of /api/cloud-agents.
    * @param {string[]} agents as ownerOf() takes them.
+   * @param {string} coordinator as ownerOf() takes it.
    * @returns {Object[]} {owner, lanes} per agent, by its most urgent lane, then by name; the lanes of each by ORDER,
    * then by topic.
    */
-  function groups(lanes, agents) {
+  function groups(lanes, agents, coordinator) {
     const rank = (lane) => ORDER.indexOf(stateOf(lane));
     const held = new Map();
     for (const lane of [...lanes].sort((one, two) => rank(one) - rank(two) || one.topic.localeCompare(two.topic))) {
-      const owner = ownerOf(lane.owner, agents);
+      const owner = ownerOf(lane.owner, agents, coordinator);
       held.set(owner, [...(held.get(owner) || []), lane]);
     }
     return [...held].map(([owner, own]) => ({owner, lanes: own})).sort((one, two) => rank(one.lanes[0]) - rank(two.lanes[0]) || one.owner.localeCompare(two.owner));

@@ -15,7 +15,8 @@ VERSION = 2
 ROUNDS = "rows/cloud-*/"
 CLAIMS = ("*/claim.json", "*/*/claim.json")
 RADIO = "kvb-org-radio/scripts/radio.py"
-COORDINATOR = "EOC"
+CHAIR = "chair/claim.json"
+VACANT = "nobody holds the chair, so nobody was told; appoint one on the hub's page Agents, and the next run tells it"
 LAPTOP = "laptop"
 SECONDS = 100
 RADIO_SECONDS = 30
@@ -61,7 +62,30 @@ def names(council: Path, read: Read) -> list[str]:
     return [name for found in held for name in sorted(found, key=lambda name: (len(name), name)) if name]
 
 
-def receiver(owner: str, agents: list[str]) -> str:
+def chairman(council: Path, read: Read) -> str:
+    """Returns:
+        Who coordinates: the name in the claim of the chair, the session of
+        one without a name, "" while nobody holds it or the Claude Code
+        session that claimed it has ended.
+    """
+    claim = read(council / CHAIR)
+    if not isinstance(claim, dict):
+        return ""
+    if claim.get("runtime") == "claude-code":
+        live = [found.get("sessionId") for found in map(read, (Path.home() / ".claude" / "sessions").glob("*.json")) if isinstance(found, dict)]
+        if claim.get("session") not in live:
+            return ""
+    return next((name.strip() for name in (claim.get("name"), claim.get("session")) if isinstance(name, str) and name.strip()), "")
+
+
+def present(council: Path, read: Read) -> tuple[list[str], str]:
+    """Returns:
+        (names(), chairman()): whom receiver() picks from.
+    """
+    return names(council, read), chairman(council, read)
+
+
+def receiver(owner: str, agents: list[str], coordinator: str) -> str:
     """Returns:
         The agent of that name, else the first whose name starts with it,
         upper and lower case alike, else the coordinator: whom the page shows
@@ -69,7 +93,7 @@ def receiver(owner: str, agents: list[str]) -> str:
     """
     wanted = owner.lower()
     fits = [name for name in agents if name.lower() == wanted] or [name for name in agents if wanted and name.lower().startswith(wanted)]
-    return fits[0] if fits else COORDINATOR
+    return fits[0] if fits else coordinator
 
 
 def question_text(lane: dict, question: dict) -> str:
@@ -81,11 +105,14 @@ def posted(radio: Path, council: Path, sender: str, call: tuple[str, str]) -> st
     """Args:
         sender: the cloud agent, by its own name and never the operator's:
             the words are foreign.
-        call: (the receiver, the text).
+        call: (the receiver, the text); "" receives while nobody holds the
+            chair.
 
     Returns:
         Why the radio did not take the post, "" once it did.
     """
+    if not call[0]:
+        return VACANT
     argv = [sys.executable, str(radio), "post", "--to", call[0], "--session", sender, call[1]]
     env = {"PATH": os.environ["PATH"], "HOME": str(Path.home()), "AGENTS_COUNCIL_ROOT": str(council)}
     try:
@@ -133,8 +160,9 @@ def tell(paths: tuple[Path, Path, Path], posts: tuple[str, dict[str, tuple[str, 
         paths, now, read, write: as sync() takes them.
         posts: (ledger, due). ledger is the file of the sampler's directory
             that holds what went out, written after each post; one the radio
-            refused goes out with the next run. due holds (topic, receiver,
-            text) by a key that starts with the topic. A topic with
+            refused goes out with the next run, as does one without a
+            receiver. due holds (topic, receiver, text) by a key that starts
+            with the topic. A topic with
             POSTS_A_DAY posts within a day is heard on the page alone.
     """
     (out, council, script), (ledger, due) = paths, posts
@@ -159,8 +187,8 @@ def tell_owners(paths: tuple[Path, Path, Path], lanes: list[dict], now: float, r
         paths, now, read, write: as sync() takes them; ASKED is the ledger.
         lanes: those of the list.
     """
-    agents = names(paths[1], read)
-    due = {key: (lane["topic"], receiver(lane["owner"], agents), question_text(lane, question)) for key, (lane, question) in open_questions(lanes).items()}
+    here = present(paths[1], read)
+    due = {key: (lane["topic"], receiver(lane["owner"], *here), question_text(lane, question)) for key, (lane, question) in open_questions(lanes).items()}
     tell(paths, (ASKED, due), now, read, write)
 
 
@@ -175,7 +203,8 @@ def tell_coordinator(paths: tuple[Path, Path, Path], lanes: list[dict], now: flo
             may have given a sign nobody read.
     """
     mute = [lane for lane in lanes if lane["silent"] and not lane["unread"] and lane["beat"] is not None and now - lane["beat"] >= CALL_AFTER]
-    due = {f"{lane['topic']} {lane['beat']:.0f}": (lane["topic"], COORDINATOR, silence_text(lane, now)) for lane in mute}
+    coordinator = chairman(paths[1], read)
+    due = {f"{lane['topic']} {lane['beat']:.0f}": (lane["topic"], coordinator, silence_text(lane, now)) for lane in mute}
     tell(paths, (SILENT, due), now, read, write)
 
 

@@ -226,9 +226,9 @@ def shares(*weeks: float | None) -> list[dict]:
 def owned() -> dict[str, str]:
     """Returns:
         The name of each of lanes() in a view and the id of the agent it stands under: s1 is the Chair, which takes
-        those of EOC too, whom this hub does not know.
+        those of core too, whom this hub does not know.
     """
-    owners = {"stage": ("Stage", "s2"), "skills": ("Skills", "s1"), "core": ("EOC", "s1")}
+    owners = {"stage": ("Stage", "s2"), "skills": ("Skills", "s1"), "core": ("Skills", "s1")}
     held = [(lane, *owners[lane["owner"]]) for lane in lanes()]
     return {f"{lane['topic']}, Cloud agent of {name}, {lane['state']}": sid for lane, name, sid in held}
 
@@ -274,8 +274,8 @@ class TestCloudBoard(base.OrchestratorE2ECase):
                     self.assertEqual(timeless(found["head"]), "Cloud agents2 need you1 silentmain not closed in 1 repository1 start failed · 2 working · 6 not started · 1 done · data N min old")
                     self.assertEqual(found["findings"], [f'worded-button: li button.linkish "{owner}"' for owner in ("Stage", "Skills")])
                     self.assertEqual((found["loud"], found["clouds"]), (["2 need you", "1 silent", "main not closed in 1 repository", "needs you", "needs you", "silent"], len(lanes())))
-                    self.assertEqual([owner for owner, _ in found["owners"]], ["Stage", "EOC", "Skills"])
-                    self.assertEqual(found["owners"][2][1], ["skills-perf", "skills-board", "skills-review-fix", "skills-audit"])
+                    self.assertEqual([owner for owner, _ in found["owners"]], ["Stage", "Skills"])
+                    self.assertEqual(found["owners"][1][1], ["core-broken", "skills-perf", "skills-board", "skills-review-fix", *[f"core-plan-{number}" for number in range(1, 7)], "skills-audit"])
         login, board = found["lanes"]["stage-login"], found["lanes"]["skills-board"]
         self.assertIn("3/5 tests the login <img src=x onerror=alert(1)>", login["row"])
         self.assertEqual((login["question"], login["subagents"]), (f"For you:{QUESTION}Answer in its session", ["running: writes the tests", "done: maps the code"]))

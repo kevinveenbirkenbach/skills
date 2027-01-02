@@ -125,16 +125,16 @@ def told_before(turn: Turn, packages: dict[str, dict]) -> dict[str, float]:
     return told | {key: turn.now for topic, package in old.items() for key in package_calls(topic, package, {}, look_at(turn, topic, package))[0]}
 
 
-def called(turn: Turn, topic: str, text: str, agents: list[str]) -> str:
+def called(turn: Turn, topic: str, text: str, here: tuple[list[str], str]) -> str:
     """Args:
-        agents: the names of the agents on this laptop.
+        here: the names of the agents on this laptop, and who holds the chair.
 
     Returns:
         Why the line that owns topic was not called, "" once it was.
     """
     owners = {lane["topic"]: lane["owner"] for lane in turn.listed.get("lanes") or []}
     owner = owners[topic] if topic in owners else topic.split("-")[0]
-    return cloud_agents.posted(turn.scripts.parents[1] / cloud_agents.RADIO, turn.council, f"cloud/{topic}", (cloud_agents.receiver(owner, agents), text))
+    return cloud_agents.posted(turn.scripts.parents[1] / cloud_agents.RADIO, turn.council, f"cloud/{topic}", (cloud_agents.receiver(owner, *here), text))
 
 
 def silenced(told: dict[str, float], topic: str, keys: list[str], now: float) -> bool:
@@ -155,11 +155,11 @@ def run(turn: Turn) -> None:
     """
     packages = held(turn, STORE, "packages") or {}
     told, errors = told_before(turn, packages), []
-    agents = cloud_agents.names(turn.council, turn.read)
+    here = cloud_agents.present(turn.council, turn.read)
     for topic, keys, text in due(turn, packages, told):
         if silenced(told, topic, keys, turn.now):
             continue
-        if error := called(turn, topic, text, agents):
+        if error := called(turn, topic, text, here):
             errors.append(f"{topic}: {error}")
             continue
         told |= dict.fromkeys(keys, turn.now)

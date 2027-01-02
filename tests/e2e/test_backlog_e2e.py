@@ -17,6 +17,7 @@ from hub_case import HubCase
 from hub_e2e_browser import needs_chromium
 from kvb_orchestrator import cloudagents, skill_scripts
 
+CHAIRMAN = "Cosmos"
 HOUR = 3600
 SMALL = ["good first issue"]
 FREE = {"first": [], "next": []}
@@ -55,6 +56,7 @@ class TestBacklog(HubCase):
         self.host_side.package("lost", "done", "# Lost\n", home="")
         self.host_side.ci = {SHOP: {"state": "red"}}
         self.look(self.now - 600)
+        self.write_council({"chair/claim.json": {"office": "chair", "session": "s1", "runtime": "claude", "name": CHAIRMAN, "since": iso(self.now - 7200), "beat": self.now, "work": "allocate"}})
 
     def issue(self, number: int, labels: list[str]) -> dict:
         return issue(number, 0, labels, title=f"The basket forgets its content after {number} minutes on a slow phone", created=iso(self.now - (90 - number) * 86400))
@@ -156,7 +158,7 @@ class TestBacklog(HubCase):
         ])
         self.assertTrue(any(": sent" in text for text in toasts), toasts)
         (script, args), = self.scripts.calls
-        self.assertEqual((script, args[:4]), (skill_scripts.RADIO, ["send", "call", "--to", "EOC"]))
+        self.assertEqual((script, args[:4]), (skill_scripts.RADIO, ["send", "call", "--to", CHAIRMAN]))
         self.assertIn(f"1. {SHOP}: issue #1 https://github.com/{SHOP}/issues/1", args[-1])
 
     def test_the_keyboard_alone_moves_a_point_and_ticks_it(self):

@@ -143,10 +143,39 @@ class TestPosts(TimerCase):
         self.timer(self.asked("walle-tv", ask("q3")), 0)
         self.assertEqual([part in self.posts()[1]["text"] for part in ("(q3)", "(q1)")], [True, False])
 
-    def test_a_question_of_an_agent_whose_owner_is_not_here_goes_to_the_coordinator(self):
+    def chair(self, **claim: str) -> None:
+        file = self.council / cloud_agents.CHAIR
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(json.dumps({"session": "s9", "work": "leads", **claim}), encoding="utf-8")
+
+    def test_a_question_of_an_agent_whose_owner_is_not_here_goes_to_who_holds_the_chair_now(self):
         self.radio()
+        self.chair(name="Cosmos")
         self.timer(self.asked("core-perf-2", ask("q1")), 0)
-        self.assertEqual([post["to"] for post in self.posts()], [["EOC"]])
+        self.chair(name="Stage")
+        self.timer(self.asked("core-perf-2", ask("q1"), ask("q2")), 0)
+        self.assertEqual([post["to"] for post in self.posts()], [["Cosmos"], ["Stage"]])
+
+    def test_a_chair_whose_session_has_ended_counts_as_vacant(self):
+        self.chair(name="Cosmos", runtime="claude-code")
+        sessions = self.root / ".claude" / "sessions"
+        sessions.mkdir(parents=True)
+        with unittest.mock.patch.object(cloud_agents.Path, "home", return_value=self.root):
+            found = [cloud_agents.chairman(self.council, lambda path: json.loads(path.read_text(encoding="utf-8")))]
+            (sessions / "9.json").write_text(json.dumps({"sessionId": "s9", "name": "Cosmos"}), encoding="utf-8")
+            found.append(cloud_agents.chairman(self.council, lambda path: json.loads(path.read_text(encoding="utf-8"))))
+        self.assertEqual(found, ["", "Cosmos"])
+
+    def test_a_question_to_a_vacant_chair_names_the_next_step_and_goes_out_once_it_is_held(self):
+        self.radio()
+        asked = self.asked("core-perf-2", ask("q1"))
+        self.timer(asked, 0)
+        ledger = json.loads((self.out / cloud_agents.ASKED).read_text(encoding="utf-8"))
+        self.assertEqual((self.posts(), ledger["told"]), ([], {}))
+        self.assertIn("appoint one on the hub's page Agents", ledger["error"])
+        self.chair(name="Cosmos")
+        self.timer(asked, 0)
+        self.assertEqual([post["to"] for post in self.posts()], [["Cosmos"]])
 
     def test_a_post_the_radio_did_not_take_goes_out_with_the_next_run_and_the_list_stands_meanwhile(self):
         written = self.timer(self.asked("walle-tv", ask("q1")), 0)
@@ -165,13 +194,14 @@ class TestPosts(TimerCase):
 
     def test_an_hour_of_silence_calls_the_coordinator_once_and_again_only_after_a_new_sign(self):
         self.radio()
+        self.chair(name="Cosmos")
         self.assertEqual(self.timer(self.quiet(45), 0)["lanes"][0]["state"], "silent")
         self.assertEqual(self.posts(), [])
         mute = self.quiet(75)
         for _ in range(2):
             self.timer(mute, 0)
         (post,) = self.posts()
-        self.assertEqual((post["from"], post["to"]), ("cloud/walle-tv", ["EOC"]))
+        self.assertEqual((post["from"], post["to"]), ("cloud/walle-tv", ["Cosmos"]))
         self.assertIn("walle-tv gives no sign of life for 75 minutes. Pull request: https://github.com/o/r/pull/7", post["text"])
         self.timer(self.quiet(5), 0)
         self.timer(self.quiet(65), 0)
@@ -184,7 +214,7 @@ class TestPosts(TimerCase):
         posted.assert_not_called()
 
     def test_an_agent_that_asks_without_end_is_posted_only_so_often_a_day(self):
-        kept: dict[Path, object] = {}
+        kept: dict[Path, object] = {self.council / cloud_agents.CHAIR: {"name": "Cosmos"}}
         questions = [asks(f"question {number}", id=f"q{number}", to="laptop") for number in range(cloud_agents.POSTS_A_DAY + 5)]
         loud = listed("loud", questions=questions, pull={"number": 7, "url": "https://github.com/o/r/pull/7"})
         calm = {**loud, "topic": "calm", "questions": questions[:1]}

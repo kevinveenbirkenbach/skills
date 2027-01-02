@@ -1,17 +1,20 @@
   const PACKAGES_ROUTE = "/api/packages";
   const PACKAGES_EVERY = 30000;
+  const PACKAGE_PAUSE = 10;
   const PACKAGE_PAGES = "artifacts/package";
   const packagesPage = {data: null, problem: "", seen: "", open: "", texts: {}, typed: {}, dom: null, timer: 0};
 
   const typesPackage = () => packagesPage.dom !== null && packagesPage.dom.contains(document.activeElement) && document.activeElement.matches("textarea");
 
   /**
-   * @returns {Promise<void>} once the packages are read again, and drawn if something but the time of the look changed and nobody types.
+   * @returns {Promise<void>} once the packages are read again, and drawn if something but the time of a later look
+   * changed and nobody types.
    */
   async function fetchPackages() {
     const found = await getJson(PACKAGES_ROUTE);
     const news = found.ok && found.data ? {data: found.data, problem: ""} : {problem: fail(found)[0]};
-    const seen = JSON.stringify([{...news.data, at: 0}, news.problem]);
+    const looked = Boolean(news.data) && news.data.at !== null;
+    const seen = JSON.stringify([{...news.data, at: looked}, news.problem]);
     if (seen !== packagesPage.seen && !typesPackage()) {
       Object.assign(packagesPage, news, {seen});
       drawPackages();
@@ -20,19 +23,20 @@
 
   async function fetchPackageText(row) {
     const found = await sendJson(`${PACKAGES_ROUTE}/text`, {topic: row.topic});
-    packagesPage.texts[row.topic] = {mark: row.fingerprint, texts: found.ok ? found.data : null, problem: found.ok ? "" : fail(found)[0]};
+    packagesPage.texts[row.topic] = {mark: row.fingerprint, texts: found.ok ? found.data : null, problem: found.ok ? "" : fail(found)[0], at: nowSeconds()};
     drawPackages();
   }
 
   /**
-   * @returns {Object|null} the texts of the package once they are here, null while they are on their way.
+   * @returns {Object|null} the texts of the package once they are here, null while they are on their way; a read that
+   * failed PACKAGE_PAUSE ago or longer starts again.
    */
   function packageTexts(row) {
     const held = packagesPage.texts[row.topic];
-    if (held && held.mark === row.fingerprint) {
+    if (held && held.mark === row.fingerprint && !(held.problem && nowSeconds() - held.at >= PACKAGE_PAUSE)) {
       return held;
     }
-    packagesPage.texts[row.topic] = {mark: row.fingerprint, texts: null, problem: ""};
+    packagesPage.texts[row.topic] = {mark: row.fingerprint, texts: null, problem: "", at: nowSeconds()};
     fetchPackageText(row);
     return null;
   }
@@ -121,7 +125,18 @@
       return h("section", {class: "card package-card", "data-held": ""}, h("p", {}, "Something in it looks like a secret, so nobody sees it. A card on Match asks you for a new credential."), h("ul", {}, row.held.map((place) => h("li", {}, h("code", {}, place)))));
     }
     const found = packageTexts(row);
-    return found === null || found.texts === null ? h("p", {class: "muted"}, found && found.problem ? found.problem : "Reading …") : sectionPages(PACKAGE_PAGES, packageSections(row, found.texts));
+    if (found !== null && found.problem) {
+      return packageUnread(row, found.problem);
+    }
+    return found === null || found.texts === null ? h("p", {class: "muted"}, "Reading …") : sectionPages(PACKAGE_PAGES, packageSections(row, found.texts));
+  }
+
+  function packageUnread(row, problem) {
+    const again = () => {
+      delete packagesPage.texts[row.topic];
+      openPackage(row.topic);
+    };
+    return h("section", {class: "card package-card", "data-unread": ""}, h("p", {role: "status"}, problem), h("div", {class: "actions"}, h("button", {type: "button", class: "btn small soft", "data-again": "", on: {click: again}}, icon("bi-arrow-clockwise"), "Try again")));
   }
 
   const packageLine = (row, words, tone) => h("p", {class: "package-line"}, pill(words, tone), ` Version ${row.version}, ${Packages.STATES[row.state]}, `, when(row.at), [row.owner, row.repository, row.reason].filter(Boolean).map((part) => ` · ${part}`).join(""));

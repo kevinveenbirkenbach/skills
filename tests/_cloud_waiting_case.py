@@ -35,6 +35,9 @@ class CloudWaitingCase(CloudRoundCase):
         self.council = self.home / "council"
         self.folder = self.council / "rows" / "cloud-first"
         self.folder.mkdir(parents=True)
+        self.chair_claim = self.council / "chair" / "claim.json"
+        self.chair_claim.parent.mkdir()
+        self.chair_claim.write_text(json.dumps({"session": "s9", "name": "Cosmos"}), encoding="utf-8")
         self.agents: dict[str, dict] = {}
         self.packages: dict[str, dict] = {}
         self.over: dict[str, float] = {}
