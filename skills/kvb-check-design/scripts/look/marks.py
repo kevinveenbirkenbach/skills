@@ -108,16 +108,17 @@ def keep(digest: str, answer: dict) -> None:
     """Raises:
         Refused: these pictures have all the marks they need.
     """
-    read = readings(digest)
-    if not wanting(read):
-        raise Refused("these pictures have their marks; the same picture is judged once")
-    if answer in read:
-        raise Refused("this is what the first reader answered; let another one look")
-    council.keep(kept_as(digest), [*read, answer])
+    with council.alone(kept_as(digest)):
+        read = readings(digest)
+        if not wanting(read):
+            raise Refused("these pictures have their marks; the same picture is judged once")
+        if answer in read:
+            raise Refused("this is what the first reader answered; let another one look")
+        council.keep(kept_as(digest), [*read, answer])
 
 
 def number(total: float) -> str:
-    return f"{round(total, 1):g}"
+    return f"{round(total, 2):g}"
 
 
 def told(entry: dict) -> str:

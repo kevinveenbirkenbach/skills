@@ -70,7 +70,6 @@ find('.next').onclick = () => turn(now + 1)
 find('.language').onclick = () => speak(LANGUAGES.find(language => language !== root.lang))
 all('.answer').forEach(button => { button.onclick = () => pick(button) })
 addEventListener('hashchange', fromHash)
-addEventListener('beforeprint', () => all('.quiz').forEach(quiz => explain(quiz, true)))
 addEventListener('keydown', event => {
   if (elsewhere(event)) return
   if (STEPS[event.key]) { event.preventDefault(); turn(now + STEPS[event.key]) }

@@ -113,7 +113,7 @@ class TestLanguages(DeckCase):
     def test_a_part_built_another_way_stops_instead_of_losing_its_text(self):
         whole = copy.deepcopy(self.content)
         for said, name, parts in (("slide problem, de: unknown key pionts", "problem", {"pionts": ["x"]}), ("slide problem, de, points: must be a list", "problem", {"points": "one text"}),
-                                  ("slide quiz-1, de, quiz: must be a mapping", "quiz-1", {"quiz": "x"}), ("no title", "problem", {"title": ""}), ("slide problem, de, lead: must be a text", "problem", {"lead": []})):
+                                  ("slide quiz-1, de, quiz: must be a mapping", "quiz-1", {"quiz": "x"}), ("slide problem, de, title: must not be empty", "problem", {"title": ""}), ("slide problem, de, lead: must be a text", "problem", {"lead": []})):
             with self.subTest(said=said):
                 self.content = copy.deepcopy(whole)
                 for language in ("de", "en"):
@@ -241,7 +241,7 @@ class TestPullRequest(DeckCase):
             odd: what each of them says instead.
         """
         own = {"name": "Test", "status": "completed", "event": "push", "commit": self.head, "home": "some/project", "source": "some/project"}
-        rows = [{**own, "conclusion": end, "url": f"https://github.com/some/project/actions/runs/{number}", "started": f"2026-12-0{number}", "file": f".github/workflows/{file}", "branch": branch, **odd} for number, end, file, branch in runs]
+        rows = [{**own, "id": number, "conclusion": end, "url": f"https://github.com/some/project/actions/runs/{number}", "started": f"2026-12-0{number}", "file": f".github/workflows/{file}", "branch": branch, **odd} for number, end, file, branch in runs]
         (self.answers / f"repos-some-project-actions-runs-head-sha-{self.head}-per-page-100-page-1").write_text("".join(json.dumps(run) + "\n" for run in rows), encoding="utf-8")
 
     def deck(self) -> tuple[str, dict]:
@@ -263,6 +263,12 @@ class TestPullRequest(DeckCase):
         self.assertIn("Test ✅ passed", found)
         self.assertNotIn("failed", found)
         self.assertIn("Review of the change not measured", found)
+
+    def test_of_two_runs_that_started_in_the_same_second_the_later_one_counts(self):
+        for rows in (((2, "failure", "test.yml", "main"), (1, "success", "test.yml", "main")), ((1, "success", "test.yml", "main"), (2, "failure", "test.yml", "main"))):
+            with self.subTest(rows=rows):
+                self.ran(*rows, started="2026-12-01")
+                self.assertEqual([run["state"] for run in self.deck()[1]["runs"]], ["red"])
 
     def test_a_green_run_never_hides_a_red_one_of_another_workflow_with_its_name(self):
         self.ran((3, "success", "test.yml", "v1"), (2, "success", "other.yml", "main"), (1, "failure", "test.yml", "main"))
@@ -376,10 +382,22 @@ class TestPictures(DeckCase):
         drawn = self.style({"sum": moving, "still": still}, self.folder)
         self.assertRegex(drawn, r"(?s)data:image/gif.*@media print, \(prefers-reduced-motion: reduce\).*data:image/webp")
 
+    def test_a_picture_of_any_kind_that_moves_needs_a_still_one_that_does_not(self):
+        size, still = (28).to_bytes(4, "big"), self.named("webp", b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x10")
+        for kind, moving, calm in (("webp", b"RIFF\0\0\0\0WEBPVP8X\x0a\0\0\0\x12", b"RIFF\0\0\0\0WEBPVP8 acTL avis"), ("png", b"\x89PNG\r\n\x1a\n\0\0\0\x08acTL\0IDAT", b"\x89PNG\r\n\x1a\n\0\0\0\x08IDATacTL"),
+                                   ("avif", size + b"ftypavis\0\0\0\0avifmif1miaf", size + b"ftypavif\0\0\0\0avifmif1miaf avis")):
+            with self.subTest(kind=kind):
+                digest = self.named(kind, moving)
+                self.assertNotIn("@media", self.style({"sum": self.named(kind, calm)}, self.folder))
+                self.assertIn("prefers-reduced-motion: reduce", self.style({"sum": digest, "still": still}, self.folder))
+                for lacking in (None, digest):
+                    with self.assertRaisesRegex(PICTURES.Stop, "needs a still one"):
+                        self.style({"sum": digest, "still": lacking}, self.folder)
+
     def test_every_picture_says_in_it_and_in_the_file_that_an_ai_made_it(self):
         deck_page = module("comic.page")
         frame = module("deck").framed()[0]
-        content = module("comic.content").load(CONTENT)
+        content = module("comic.content").load(self.content, CONTENT)
         drawn = {role: f".picture-{role} {{}}" for role in ("cover", "question", "quiz", "end")}
         page = deck_page.Deck(content, frame, drawn, module("comic.record").read(RECORD)).page()
         panels = re.findall(r'<div class="panel picture-\w+"(.*?)</aside>', page, re.DOTALL)
@@ -430,7 +448,7 @@ class TestNothingPrivate(DeckCase):
 
     def test_the_address_behind_the_brand_is_a_link_like_any_other(self):
         self.content["home"] = "javascript:alert(1)"
-        self.stopped("javascript:alert(1)", "a link goes to")
+        self.stopped("deck.yml, home: must be an https:// address")
 
     def test_a_mark_and_the_name_of_a_run_stay_text(self):
         said = "<b>[x](https://example.org/y) {{z}} z"

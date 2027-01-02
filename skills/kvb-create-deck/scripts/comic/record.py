@@ -19,7 +19,7 @@ import review_left
 import review_scope
 
 FACTS, CHANGE = "pull.json", "change.diff"
-RUNS = '.workflow_runs[] | {name, event, branch: .head_branch, file: .path, status, conclusion, url: .html_url, started: .run_started_at, commit: .head_sha, home: .repository.full_name, source: .head_repository.full_name}'
+RUNS = '.workflow_runs[] | {id, name, event, branch: .head_branch, file: .path, status, conclusion, url: .html_url, started: .run_started_at, commit: .head_sha, home: .repository.full_name, source: .head_repository.full_name}'
 WORKFLOWS = ".github/workflows/"
 COLUMNS = 3
 
@@ -62,12 +62,13 @@ def runs(repository: str, head: str) -> list[dict]:
     """Returns:
         Of each workflow file, event and branch or tag the newest run on the
         commit that is its own(), by name; two that share their name say which
-        one they are, so a green one never hides a red one.
+        one they are, so a green one never hides a red one. Of two that
+        started in the same second the one with the higher id is newer.
     """
     bodies = rest.pages(f"/repos/{repository}/actions/runs?head_sha={head}", RUNS)
     newest = {}
     listed = (json.loads(line) for body in bodies for line in body.splitlines())
-    for run in sorted((run for run in listed if own(run, repository, head)), key=lambda run: run["started"]):
+    for run in sorted((run for run in listed if own(run, repository, head)), key=lambda run: (run["started"], run["id"])):
         newest[run["file"], run["event"], run["branch"]] = run
     names = Counter(run["name"] for run in newest.values())
     shown = [{"name": run["name"] if names[run["name"]] == 1 else f"{run['name']} ({run['event']}, {run['branch']}, {run['file']})", "state": marks.run_state(run["status"], run["conclusion"]), "url": run["url"]} for run in newest.values()]

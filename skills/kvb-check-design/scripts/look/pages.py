@@ -88,7 +88,7 @@ class Site:
             if text is None:
                 self.unread.append(path)
                 continue
-            included = reading.INCLUDED.findall(text)
+            included = reading.included(text)
             rooted = self.rooted(path, included)
             for used in self.used(path, text) | rooted:
                 self.users[used].add(path)

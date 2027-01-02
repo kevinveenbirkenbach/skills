@@ -62,9 +62,10 @@ class TestDeckInTheBrowser(DeckCase, PageCase):
                 self.assertNotEqual(missed["why"], hit["why"])
                 self.assertEqual(hit["id"], "quiz-1")
 
-    def test_each_quiz_is_explained_on_paper(self):
-        before, paper = self.walk([self.look(SIZES[1], url=f"{self.url}#quiz-1"), {**self.look(SIZES[1]), "probe": probe("deck_print")}])
-        asked = [slide[before["language"]]["quiz"]["why"].split("[")[0].strip() for slide in self.content["slides"] if slide["id"].startswith("quiz-")]
+    def test_each_quiz_is_explained_on_paper_and_the_screen_keeps_its_answer(self):
+        missed, paper, after = self.walk([self.look(SIZES[1], "Enter", url=f"{self.url}#quiz-1", tabTo='#quiz-1 [data-answer="1"]'), self.look(SIZES[1], paper=True, probe=probe("deck_print")), self.look(SIZES[1])])
+        self.assertEqual((after["id"], after["why"]), ("quiz-1", missed["why"]))
+        asked = [slide[missed["language"]]["quiz"]["why"].split("[")[0].strip() for slide in self.content["slides"] if slide["id"].startswith("quiz-")]
         self.assertEqual(len(paper), len(asked))
         for why, said in zip(asked, paper, strict=True):
             self.assertIn(why, said)

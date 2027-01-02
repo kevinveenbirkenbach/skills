@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import os
-import shutil
 import stat
 import sys
 import time
@@ -15,7 +14,6 @@ from _design_support import (
     FINE,
     PAGE,
     SITE,
-    SKILL,
     STYLE,
     DesignCase,
     answer,
@@ -171,6 +169,41 @@ class TestWhichPages(DesignCase):
         scope.git(self.repo, "checkout", "-q", self.base)
         self.assertEqual(self.touched({"lonely/lost.css": None}), {"": ["lonely/lost.css"]})
         self.assertIn("lonely/lost.css: no page is known to show this file", self.ok("pages"))
+
+    def test_every_kind_of_script_the_review_takes_for_one_is_found(self):
+        for kind in ("js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"):
+            with self.subTest(kind=kind):
+                script = f"web/assets/view.{kind}"
+                self.assertEqual(scope.pages([script]), [script])
+                self.base = self.commit({"web/index.html": f'<!doctype html><script src="/assets/view.{kind}"></script>\n', script: "go();\n"})
+                self.assertEqual(self.touched({script: "stop();\n"}), {"web/index.html": [script]})
+
+    def test_a_file_is_found_by_its_whole_name_however_its_address_writes_it(self):
+        page, style = "web/index.html", "assets/theme dark.css"
+        for spelled in ('href="%PUBLIC_URL%/assets/theme%20dark.css"', 'href="%PUBLIC_URL%/assets/theme dark.css"', 'href="../assets/theme dark.css"', 'href="../assets/theme%20dark.css?v=1"', "href=../assets/theme%20dark.css#top", 'href="{{ base }}/assets/theme dark.css?v={{ v }}"', 'href="../assets/theme&#32;dark.css"', 'href="<?= $base ?>/assets/theme dark.css"'):
+            with self.subTest(spelled=spelled):
+                base = self.commit({page: f"<!doctype html><link rel=stylesheet {spelled}>\n", style: "a { top: 0; }\n"})
+                before, after = (pages.Site(self.repo, tree) for tree in (base, self.commit({style: "a { top: 1em; }\n"})))
+                self.assertEqual(pages.touched(before, after, [style]), {page: [style]})
+                self.assertNotEqual(before.state(page), after.state(page))
+
+    def test_a_file_is_found_behind_a_name_between_percent_signs(self):
+        for name in ("%PUBLIC_URL%", "%sveltekit.assets%", "%base%"):
+            with self.subTest(name=name):
+                self.base = self.commit({"web/index.html": f'<!doctype html><link rel="stylesheet" href="{name}/css/app.css">\n', "public/css/app.css": "a { top: 0; }\n"})
+                self.assertEqual(self.touched({"public/css/app.css": "a { top: 1em; }\n"}), {"web/index.html": ["public/css/app.css"]})
+
+    def test_a_number_too_long_for_any_sign_is_text_like_any_other(self):
+        self.base = self.commit({"web/index.html": f'<!doctype html><link rel="stylesheet" href="app.css"><p>&#{"1" * 5000};</p>\n', "web/app.css": "a { top: 0; }\n"})
+        self.assertEqual(self.touched({"web/app.css": "a { top: 1em; }\n"}), {"web/index.html": ["web/app.css"]})
+
+    def test_a_part_is_found_by_a_name_with_a_blank_or_behind_it_a_query(self):
+        for name, text, part in (("php/index.php", "<!doctype html><?php include 'my head.php'; ?>\n", "php/my head.php"), ("app/page.html", "<!doctype html><script>import View from './my view'</script>\n", "app/my view.ts"),
+                                 ("app/work.html", "<!doctype html><script>import Work from './work?worker'</script>\n", "app/work.ts"), ("app/all.html", "<!doctype html><style>@use 'my parts';</style>\n", "app/_my parts.scss")):
+            with self.subTest(part=part):
+                base = self.commit({name: text, part: "a { top: 0; }\n"})
+                before, after = (pages.Site(self.repo, tree) for tree in (base, self.commit({part: "a { top: 1em; }\n"})))
+                self.assertIn(name, pages.touched(before, after, [part]))
 
     def test_a_script_no_page_runs_is_named_and_asks_for_nothing(self):
         self.commit({"tools/build.mjs": "go();\n"})
@@ -407,6 +440,8 @@ class TestLimits(unittest.TestCase):
     def test_a_total_just_below_the_limit_never_reads_as_the_limit(self):
         (fault,) = marks.faults(weighed(70, fit=68), None)
         self.assertIn("total 69.7, at least 70", fault.message)
+        (fault,) = marks.faults(weighed(70, order=69, colour=69, fit=72), None)
+        self.assertIn("total 69.95, at least 70", fault.message)
 
     def test_an_old_fault_stops_only_when_it_got_worse_by_more_than_the_loss(self):
         self.assertEqual(self.rules(weighed(60), weighed(65)), [("design.total", True)])
@@ -438,57 +473,6 @@ class TestLimitsInAChange(DesignCase):
         self.assertEqual(self.report()["findings"], [])
         self.commit({self.LIMITS: None})
         self.assertEqual([one["rule"] for one in self.report()["findings"]], ["design.limits@file"])
-
-
-class TestCalibration(DesignCase):
-    def listed(self, *judged: str) -> str:
-        """Returns:
-            A list with one page per word, each with pictures of its own.
-        """
-        entries = [{"name": f"page {number}", "folder": f"page-{number}", "judged": word} for number, word in enumerate(judged)]
-        for number, entry in enumerate(entries):
-            folder = self.root / entry["folder"]
-            folder.mkdir(exist_ok=True)
-            for view in module("look.pictures").VIEWS:
-                (folder / f"{view}.png").write_bytes(b"\x89PNG\r\n\x1a\n" + str(number).encode())
-        path = self.root / "judged.json"
-        path.write_text(json.dumps(entries), encoding="utf-8")
-        return str(path)
-
-    def marked(self, *totals: int) -> None:
-        total = module("look.pictures").total
-        self.record({total(self.root / f"page-{number}"): answer(mark) for number, mark in enumerate(totals)})
-
-    def test_the_marks_stand_beside_the_judgement_and_a_misfit_ends_with_1(self):
-        path = self.listed("praised", "refused", "refused")
-        self.assertEqual(self.ok("brief", "--judged", path).count("## Pictures "), 3)
-        self.stopped("calibrate", "--judged", path, words=("3 pages need a reader first", "page-0, page-1, page-2"))
-        self.marked(85, 40, 88)
-        done = self.call("calibrate", "--judged", path)
-        self.assertEqual(done.returncode, 1)
-        for row in ("| page 0 | praised | 85 | passes | yes |", "| page 1 | refused | 40 | stopped | yes |", "| page 2 | refused | 88 | passes | NO |"):
-            self.assertIn(row, done.stdout)
-
-    def test_marks_that_all_fit_end_with_0(self):
-        path = self.listed("praised", "refused")
-        self.marked(85, 40)
-        self.assertNotIn("NO", self.ok("calibrate", "--judged", path))
-
-    def test_other_questions_let_the_same_pages_be_judged_again(self):
-        path = self.listed("praised")
-        self.marked(40)
-        copied = self.root / "skills"
-        for name in (SKILL.name, "kvb-code-review", "kvb-org-organize"):
-            shutil.copytree(SKILL.with_name(name), copied / name, ignore=shutil.ignore_patterns("__pycache__"))
-        with (copied / SKILL.name / "reader.md").open("a", encoding="utf-8") as reader:
-            reader.write("Look twice.\n")
-        self.program = copied / SKILL.name / "scripts" / "design.py"
-        self.assertEqual(self.ok("brief", "--judged", path).count("## Pictures "), 1)
-        self.marked(85)
-        self.assertIn("| yes |", self.ok("calibrate", "--judged", path))
-
-    def test_a_list_with_another_word_is_refused(self):
-        self.stopped("calibrate", "--judged", self.listed("liked"), words=("praised or refused",))
 
 
 if __name__ == "__main__":

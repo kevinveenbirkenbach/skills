@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+import html
 import re
+from urllib.parse import unquote
 
 MARKUP = ("html", "htm", "php", "erb", "hbs", "twig", "vue", "svelte")
 CODED = ("php", "erb", "hbs", "twig")
 STYLE = ("css", "scss", "sass", "less")
-SCRIPT = ("js", "mjs", "cjs", "ts", "tsx", "jsx")
+SCRIPT = ("js", "mjs", "cjs", "ts", "mts", "cts", "tsx", "jsx")
 MEDIA = ("png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "ico", "woff", "woff2", "ttf", "otf", "eot")
+KNOWN = {*MARKUP, *STYLE, *SCRIPT, *MEDIA}
 ALONE = {*MARKUP, *STYLE, "tsx", "jsx"}
 SURE = {"html", "htm", "blade", *STYLE}
 TEMPLATE = re.compile(r"\.(?:j2|jinja2?)$", re.IGNORECASE)
@@ -20,12 +23,13 @@ SHOWN = re.compile(
     re.IGNORECASE,
 )
 EMBEDDED = re.compile(r"data:[\w.+-]+/[\w.+-]+(?:;[\w=.+-]+)*,[^\s\"'`)<>]*", re.IGNORECASE)
-WORD = re.compile(r"[\w@.+~/-]+")
+WORD = re.compile(r"(?:[\w@.+~/-]|%[0-9A-Fa-f]{2})+")
+EDGE = re.compile(r"""["'`\n}>?#]|%(?=/)""")
 ENDED = re.compile(rf"\.(?:{'|'.join((*MARKUP, *STYLE, *SCRIPT, *MEDIA))})(?:\.(?:j2|jinja2?))?(?!\w)", re.IGNORECASE)
-NEAR = re.compile(r"""["'`]((?:\.{1,2}|[@~])/[\w@.+~/-]+)["'`]""")
+NEAR = re.compile(r"""["'`]((?:\.{1,2}|[@~])/[^"'`\n?#]+)""")
 SASS = re.compile(r"@(?:import|use|forward)\b([^;{}]*)")
-QUOTED = re.compile(r"""["']([\w@.+~/-]+)["']""")
-INCLUDED = re.compile(r"""\b(?:from|import|include|include_once|require|require_once|extends|embed|render)\b[\s(]*["']([\w@.+~/-]+)["']""")
+QUOTED = re.compile(r"""["']([^"'\n]+)["']""")
+INCLUDED = re.compile(r"""\b(?:from|import|include|include_once|require|require_once|extends|embed|render)\b[\s(]*["']([^"'\n?#]+)""")
 LINK = re.compile(r"""\b(?:href|(?:form)?action)\s*=\s*(\\?"[^"]*"|\\?'[^']*'|[^\s"'>]+)""", re.IGNORECASE)
 
 
@@ -73,9 +77,41 @@ def addressed(text: str) -> list[str]:
     return list(found)
 
 
+def unescaped(text: str) -> str:
+    """Returns:
+        The text with each sign written as a code of HTML, or as it stands
+        when it holds a number too long for any sign.
+    """
+    try:
+        return html.unescape(text)
+    except ValueError:
+        return text
+
+
+def whole(text: str) -> list[str]:
+    """Returns:
+        Each address of a page file that holds a sign no WORD has, such as a
+        blank, without its query.
+    """
+    parts = (part.strip(" \t\r\\") for part in EDGE.split(unescaped(text)))
+    return [part for part in parts if kind(part) in KNOWN and not WORD.fullmatch(part)]
+
+
+def decoded(found: list[str]) -> list[str]:
+    """Returns:
+        The names, and behind them what the ones with a sign written as a
+        code of an address mean.
+    """
+    return [*found, *(unquote(name) for name in found if "%" in name)]
+
+
+def included(text: str) -> list[str]:
+    return decoded(INCLUDED.findall(text))
+
+
 def called(text: str) -> list[str]:
     parts = [name for line in SASS.findall(text) for name in QUOTED.findall(line)]
-    return [*addressed(text), *NEAR.findall(text), *INCLUDED.findall(text), *parts]
+    return decoded([*addressed(text), *whole(text), *NEAR.findall(text), *INCLUDED.findall(text), *parts])
 
 
 def names(text: str) -> tuple[list[str], list[str]]:

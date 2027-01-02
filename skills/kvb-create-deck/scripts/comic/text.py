@@ -20,16 +20,20 @@ PERCENT = re.compile(r"(?<=\d) %")
 KEYWORDS = ("as|async|await|break|case|catch|class|const|continue|def|del|do|done|elif|else|esac|except|export|false|False|fi|finally|for|from|function|if|import|in|is|lambda|let|local|new|None|not|null|or|pass|raise|"
             "return|self|set|then|this|throw|true|True|try|type|undefined|while|with|yield")
 TOKENS = re.compile(rf"(?P<string>'[^'\n]*'|\"[^\"\n]*\"|`[^`\n]*`)|(?P<word>\b(?:{KEYWORDS})\b)|(?P<number>\b\d+[A-Za-z]?\b)")
+SCHEMES = ("http", "ftp", "file", "data", "mailto", "javascript")
 OUTSIDE = ' target="_blank" rel="noopener"'
 
 
 def anchor(url: str, label: str) -> str:
     """Returns:
         A link to a slide or to a page behind https; Stop for any other
-        address, as a deck runs nothing it was given as text.
+        address, as a deck runs nothing it was given as text. It names one
+        of SCHEMES and nothing else of the address, which may hold sign-in
+        data.
     """
     if not url.startswith(("#", "https://")):
-        raise Stop(f"{url}: a link goes to https://, code: or a slide")
+        scheme = url.partition(":")[0].lower()
+        raise Stop(f"a link goes to https://, code: or a slide, not to {f'{scheme}:' if scheme in SCHEMES else 'an address that begins another way'}")
     return f'<a href="{html.escape(url)}"{"" if url.startswith("#") else OUTSIDE}>{label}</a>'
 
 
@@ -110,7 +114,7 @@ class Words:
 
     def link(self, match: re.Match) -> str:
         if "{{" in match[2] or "}}" in match[2]:
-            raise Stop(f"{match[2]}: an address holds no word of the glossary; put the word into the text of the link")
+            raise Stop("an address holds no word of the glossary; put the word into the text of the link")
         return anchor(self.target(html.unescape(match[2])), match[1])
 
     def text(self, raw: object) -> str:

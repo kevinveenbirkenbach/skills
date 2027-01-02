@@ -11,14 +11,18 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import NamedTuple
 
+import review_rules
 import review_scope
 from look import camera, marks, pictures
 from look.pages import Site, touched
 from look.pictures import Missing
+from look.reading import CODED, MARKUP, MEDIA, SCRIPT, STYLE, kind
 
 BLOCKS, TELLS = "high", "low"
 LIMITS = "kvb-check-design/limits.json"
 MOVED, COPIED, ADDED, DELETED = "R", "C", "A", "D"
+SEEN = {*MARKUP, *STYLE, *MEDIA} - {*CODED}
+TAKEN_IN = {suffix.removeprefix(".") for name in (review_rules.PROGRAMS, review_rules.SETTINGS, review_rules.DATA) for suffix in review_rules.SUFFIXES[name]}.union(SCRIPT) - SEEN
 MANIFEST, DEPENDENCIES = "package.json", ("node_modules", ".venv")
 TOO_LARGE = "is too large to read, so nobody knows which files it uses: when one of them changed, look at this one too"
 UNKNOWN = "no page is known to show this file; look for one yourself"
@@ -70,6 +74,14 @@ def camera_of(repo: Path, ends: dict[str, str]) -> list[str] | None:
         named before, None when it names none.
     """
     return next(filter(None, (camera.named(repo, ends[state]) for state in reversed(pictures.STATES))), None)
+
+
+def taken_in(path: str, status: str) -> bool:
+    """Returns:
+        Whether a camera may take the changed file in without naming it in
+        its command: a program or its data, added or of a test.
+    """
+    return kind(path) in TAKEN_IN and (status == ADDED or review_rules.TEST.search(path) is not None)
 
 
 class Change:
@@ -194,15 +206,17 @@ class Change:
 
     def needed(self, command: list[str]) -> list[str]:
         """Returns:
-            What the camera of now needs of the change: the files it adds
-            beside its pages, each changed MANIFEST and the changed files the
-            command names.
+            What the camera of now needs of the change: each changed
+            MANIFEST, the changed files the command names, and of its tests
+            and the files it adds the ones a program takes in; never one a
+            reader sees, and of those nobody named none a page shows.
         """
         listing = review_scope.git(self.repo, "diff", "--name-status", "--no-renames", "-z", *self.ends.values()).split("\0")
         states = dict(zip(listing[1::2], listing[::2], strict=False))
-        added = {path for path, status in states.items() if status == ADDED}.difference(*self.touched.values())
-        named = {path for path in map(posixpath.normpath, command) if path in states} | {path for path in states if posixpath.basename(path) == MANIFEST}
-        return sorted(added | {path for path in named if states[path] != DELETED})
+        beside = {path for path, status in states.items() if taken_in(path, status)}
+        words = set(map(posixpath.normpath, command))
+        named = {path for path in states if (path in words and kind(path) not in SEEN) or posixpath.basename(path) == MANIFEST}
+        return sorted(path for path in beside.difference(*self.touched.values()) | named if states[path] != DELETED)
 
     def equip(self, tree: Path, command: list[str]) -> None:
         """Args:

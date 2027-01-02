@@ -101,7 +101,9 @@ flowchart TD
   Without one the review says so and goes on, also when it cannot read the files (`TestCamera`).
   Only pictures the program took on this computer count; ones a change brings along are refused.
 - [x] The pictures from before are taken by the camera of now, with the packages installed here; a
-  page it cannot show counts as new, and the review says so.
+  page it cannot show counts as new, and the review says so. Of the change it gets the
+  files its command names and, from its tests and the files it adds, the programs and their data, but
+  never a picture, a font or what a page shows.
   Proof: `TestStateBefore`.
 - [x] The camera runs only after somebody said that the change is their own and that they read it.
   Proof: `TestWhoseWork`. A second look refuses a commit that neither the default branch of origin
@@ -138,7 +140,7 @@ flowchart TD
 ### Tests
 
 - [x] **Unit**: choice of pages for a change; the three limits; the stored mark.
-  Proof: `tests/test_check_design.py`.
+  Proof: `tests/test_check_design.py` and `tests/test_check_design_kept.py`.
 - [x] **Integration**: a review with a stand-in for the reader that gives a good, a bad and no
       mark.
   Proof: `tests/test_code_review_design.py`, through the real review.

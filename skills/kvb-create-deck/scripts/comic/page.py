@@ -7,6 +7,7 @@ import hashlib
 import html
 import re
 from pathlib import Path
+from urllib.parse import quote
 
 from comic import measured, pictures
 from comic.content import LANGUAGES, LETTERS, Stop
@@ -19,17 +20,6 @@ INSIDE = re.compile(r"</?(?:a|b|i|em|strong|code|span|button)\b[^>]*>")
 UNSEEN = re.compile(r"<(style|script)\b.*?</\1>", re.DOTALL)
 SECTION = re.compile(r'<section class="[^"]*" id="([^"]+)">(.*?)</section>', re.DOTALL)
 NAMED = re.compile(r'href="(#[^"]+)"')
-
-
-def texts(part: object) -> list[str]:
-    """Returns:
-        Every text in a part of the content, as written.
-    """
-    if isinstance(part, dict):
-        return [text for entry in part.values() for text in texts(entry)]
-    if isinstance(part, list):
-        return [text for entry in part for text in texts(entry)]
-    return [str(part)]
 
 
 def heard(page: str) -> dict[str, str]:
@@ -84,23 +74,33 @@ class Deck:
             raise Stop("code:, code, bars, marks and runs need a pull request")
         return self.facts, self.diff
 
+    def file(self, path: str, lines: str) -> str:
+        """Args:
+            path: as the diff names it, any sign of an address among it.
+            lines: the part behind the address that names its lines.
+
+        Returns:
+            The address of the file at the head of the pull request.
+        """
+        facts, _ = self.needed()
+        return f"https://github.com/{facts['repository']}/blob/{facts['head']}/{quote(path)}{lines}"
+
     def target(self, url: str) -> str:
         """Returns:
             The address itself; for `code:PATH` or `code:PATH#TEXT` the one of
-            the file, or of its first line with that text, at the head of the
-            pull request.
+            the file(), or of its first line with that text.
         """
         if not url.startswith("code:"):
             return url
-        facts, diff = self.needed()
+        _, diff = self.needed()
         path, _, text = url.removeprefix("code:").partition("#")
         diff.lines(path)
-        return f"https://github.com/{facts['repository']}/blob/{facts['head']}/{path}{f'#L{diff.place(path, text)}' if text else ''}"
+        return self.file(path, f"#L{diff.place(path, text)}" if text else "")
 
     def code(self, snippet: dict, language: str) -> str:
         _, diff = self.needed()
         parts, path = diff.excerpt(snippet), snippet["path"]
-        place = f"{self.target(f'code:{path}')}#L{parts[0][0].number}-L{parts[-1][-1].number}"
+        place = self.file(path, f"#L{parts[0][0].number}-L{parts[-1][-1].number}")
         name = html.escape(path.rsplit("/", 1)[-1])
         return f'<figure class="code"><figcaption><b>{name}</b>{anchor(place, html.escape(self.frame[language]["real"]))}</figcaption><pre tabindex="0">{excerpt(parts, marked(snippet))}</pre></figure>'
 
@@ -126,8 +126,9 @@ class Deck:
             for number, answer in enumerate(quiz["answers"], 1)
         )
         why = words.text(quiz["why"])
-        verdicts = "".join(f'<template class="{kind}"><strong>{html.escape(frame[kind])}</strong> {why}</template>' for kind in ("yes", "no"))
-        return f'<div class="quiz">{answers}{verdicts}<p class="why" role="status"></p></div>'
+        told = {kind: f"<strong>{html.escape(frame[kind])}</strong> {why}" for kind in ("yes", "no")}
+        verdicts = "".join(f'<template class="{kind}">{text}</template>' for kind, text in told.items())
+        return f'<div class="quiz">{answers}{verdicts}<p class="why" role="status"></p><p class="why paper">{told["yes"]}</p></div>'
 
     def body(self, slide: dict, language: str) -> str:
         words, said = self.words[language], slide[language]
@@ -193,11 +194,16 @@ class Deck:
                 raise Stop(f"slide {slide['id']}: {lost.args[0]} is missing") from lost
         return "".join(out)
 
+    def meaning(self, entry: dict, language: str) -> str:
+        try:
+            return self.words[language].text(entry["meaning"])
+        except Stop as stop:
+            raise Stop(f"the glossary, {entry['word']}: {stop}") from stop
+
     def cards(self, language: str) -> str:
-        words = self.words[language]
         return "".join(
-            f'<div class="word-card" id="word-{language}-{number}" popover><h3>{html.escape(str(entry["word"]))}</h3><p>{words.text(entry["meaning"])}</p></div>'
-            for number, entry in enumerate(words.glossary)
+            f'<div class="word-card" id="word-{language}-{number}" popover><h3>{html.escape(str(entry["word"]))}</h3><p>{self.meaning(entry, language)}</p></div>'
+            for number, entry in enumerate(self.content[language]["glossary"])
         )
 
     def index(self, language: str) -> str:
@@ -206,19 +212,6 @@ class Deck:
 
     def label(self, key: str, kind: str = "") -> str:
         return "".join(side("span", language, html.escape(self.frame[language][key]), kind) for language in LANGUAGES)
-
-    def said(self) -> dict[str, list[str]]:
-        """Returns:
-            Per slide, once for the deck and once for the record, each text
-            as somebody wrote it.
-        """
-        around = {key: part for key, part in self.content.items() if key != "slides"}
-        found = {"the deck": texts(around)}
-        for slide in self.content["slides"]:
-            found[f"slide {slide['id']}"] = texts(slide)
-        if self.facts is not None:
-            found["the record"] = texts([self.facts["commits"], self.facts["runs"]])
-        return found
 
     def page(self) -> str:
         """Returns:

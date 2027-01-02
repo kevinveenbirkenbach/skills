@@ -2,7 +2,8 @@
 
 A YAML file. Everything a reader sees stands under `de` and `en`; both hold the
 same keys and lists of the same length, or no deck is built. A text that is only
-a number, a date, `yes` or `no` needs quotes.
+a number, a date, `yes` or `no` needs quotes. Only a cell of a table may be
+empty.
 
 ## The deck
 

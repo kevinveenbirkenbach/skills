@@ -119,7 +119,7 @@ def asked(paths: list[str], gone: list[str]) -> list[Lens]:
     return [*catalogs, DESIGN] if review_scope.pages([*paths, *gone]) else catalogs
 
 
-def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None, github: bool = False, gone: list[str] | None = None) -> list[Lens]:
+def every(harness: list[str], tier: str, paths: list[str], github: bool, gone: list[str]) -> list[Lens]:
     """Args:
         github: whether review_github.quality_left() names a workflow.
 
@@ -129,9 +129,9 @@ def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | 
         what review_tiers.harness_lenses() keeps.
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
-    kept = review_tiers.harness_lenses(tier, harness, paths or [])
+    kept = review_tiers.harness_lenses(tier, harness, paths)
     scripts = [lens for lens in SCRIPTS if not (github and lens == QUALITY)]
-    return [*scripts, *asked(paths or [], gone or []), *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
+    return [*scripts, *asked(paths, gone), *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:

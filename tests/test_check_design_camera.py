@@ -108,6 +108,31 @@ class TestStateBefore(DesignCase):
         self.assertTrue((self.repo / "node_modules" / "lens").is_dir())
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
 
+    def test_a_picture_or_a_font_the_change_adds_is_not_there_before_it(self):
+        self.base = self.commit({PAGE: '<!doctype html><link rel="stylesheet" href="look.css"><img src="logo.svg"><img src="{{ hero }}">\n'})
+        self.commit({"site/logo.svg": "<svg/>\n", "site/hero.png": "x\n", "site/one.woff2": "x\n", "tools/draw.sh": "x\n", STYLE: NAVY})
+        looks = "test ! -e site/logo.svg && test ! -e site/hero.png && test ! -e site/one.woff2 && test -e tools/draw.sh"
+        self.assertIn("took 4 pictures", self.ok("take", "--state", "before", "--", "sh", "-c", f"{looks} && exec python3 -I {CAMERA}"))
+        self.shows_the_base()
+
+    def test_what_a_changed_camera_takes_in_comes_along_and_the_program_of_the_page_does_not(self):
+        draws = CAMERA.read_text(encoding="utf-8")
+        self.base = self.commit({"tests/camera.py": f"from helper import one\n{draws}", "tests/helper.py": "one = 1\n", "srv/app.py": "old = 1\n"})
+        self.commit({"tests/camera.py": f"from helper import two\n{draws}", "tests/helper.py": "two = 2\n", "srv/app.py": "new = 2\n", STYLE: NAVY})
+        for command in (("python3", "tests/camera.py"), ("sh", "-c", "grep -q old srv/app.py && exec python3 tests/camera.py")):
+            with self.subTest(command=command):
+                self.assertIn("took 4 pictures", self.ok("take", "--state", "before", "--", *command))
+                self.shows_the_base()
+
+    def test_what_a_reader_sees_stays_as_it_was_also_in_a_folder_of_tests_or_named_by_the_command(self):
+        stays = ("docs/spec/chapter.md", "tests/site/hero.png", "tests/site/page.html", "e2e/one.woff2")
+        comes = ("tests/shop.json", "e2e/lens.mts", "specs/steps.py", "test/show.php")
+        self.base = self.commit(dict.fromkeys((*stays, *comes), "old\n"))
+        self.commit({**dict.fromkeys((*stays, *comes), "new\n"), "docs/more.md": "new\n", PAGE: "<!doctype html><h1>New</h1>\n"})
+        looks = f"grep -L old {' '.join(stays)} | wc -l | grep -qx 0 && grep -L new {' '.join(comes)} | wc -l | grep -qx 0 && test ! -e docs/more.md"
+        self.assertIn("took 4 pictures", self.ok("take", "--state", "before", "--", "sh", "-c", f"{looks} && exec python3 -I {CAMERA}", PAGE))
+        self.shows_the_base()
+
     def test_a_page_the_camera_cannot_show_any_more_counts_as_new(self):
         self.commit({STYLE: NAVY})
         for camera in ("false", "no-such-camera"):

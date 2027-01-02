@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import shutil
 import subprocess
 from collections.abc import Iterable
 from pathlib import Path
@@ -96,12 +95,15 @@ def unnamed(digest: str, folder: Path, repo: Path) -> list[Path]:
         repo: the repository the copies lie in.
 
     Returns:
-        A copy of each picture in a folder that tells nothing.
+        A copy of each picture in a folder that tells nothing; it may be the
+        folder itself, so each one is read before any is taken away.
     """
+    shown = {path.name: path.read_bytes() for path in views(folder)}
     target = room(repo, SETS, [digest]) / digest
-    for view in VIEWS:
-        (target / f"{view}.png").unlink(missing_ok=True)
-    return [Path(shutil.copyfile(path, target / path.name)) for path in views(folder)]
+    for name, picture in shown.items():
+        (target / name).unlink(missing_ok=True)
+        (target / name).write_bytes(picture)
+    return [target / name for name in shown]
 
 
 def given_up(root: Path, page: str, state: str) -> bool:
@@ -172,5 +174,6 @@ def take(command: list[str], where: Path, repo: Path, name: str, states: dict[st
             sums[page], lost = [state, None], str(missing)
     if lost and name == STATES[-1]:
         raise Missing(lost)
-    council.keep(note(root), {**taken(root), **sums})
+    with council.alone(note(root)):
+        council.keep(note(root), {**taken(root), **sums})
     return lost

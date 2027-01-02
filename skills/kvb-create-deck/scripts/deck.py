@@ -67,21 +67,31 @@ def recorded(args: argparse.Namespace, fresh: Path) -> Path | None:
     return fresh
 
 
-def private(deck: Deck, page: str) -> None:
+def private(told: dict[str, str]) -> None:
     """Args:
-        deck: whose texts are read as they were written.
-        page: the finished file, read as it is and as a reader sees it; the
-            bytes of its pictures and the sums in its policy are no text.
+        told: per place its text.
 
     Raises:
         Stop: one of them holds what no public text may, by its place and
             never by its value.
     """
-    written = [(place, "\n".join(told)) for place, told in deck.said().items()]
-    for place, text in [*written, *heard(page).items(), ("the finished page", POLICY.sub("", DRAWN.sub('""', page), count=1))]:
+    for place, text in told.items():
         found = public_text.leaks(text)
         if found:
             raise content.Stop(f"{place} holds private data: {'; '.join(found)}")
+
+
+def drawn_up(deck: Deck) -> str:
+    """Returns:
+        The finished file, searched with what the record says, as it is and
+        as a reader sees it; the bytes of its pictures and the sums in its
+        policy are no text.
+    """
+    if deck.facts is not None:
+        private({"the record": "\n".join(content.texts([deck.facts["commits"], deck.facts["runs"]]))})
+    page = deck.page()
+    private({**heard(page), "the finished page": POLICY.sub("", DRAWN.sub('""', page), count=1)})
+    return page
 
 
 def cleared(args: argparse.Namespace, target: Path) -> None:
@@ -95,15 +105,15 @@ def cleared(args: argparse.Namespace, target: Path) -> None:
 def built(args: argparse.Namespace) -> str:
     target = args.out / f"{args.content.stem}.html"
     cleared(args, target)
-    told = content.load(args.content)
+    found = content.read(args.content)
+    private(content.written(found))
+    told = content.load(found, args.content)
     frame, named = framed()
     roles = sorted({slide["picture"] for slide in told["slides"] if "picture" in slide})
     drawn = pictures.styles(named[told["theme"]], roles, args.pictures)
     with tempfile.TemporaryDirectory() as fresh:
         folder = recorded(args, Path(fresh))
-        deck = Deck(told, frame, drawn, None if folder is None else record.read(folder))
-        page = deck.page()
-        private(deck, page)
+        page = drawn_up(Deck(told, frame, drawn, None if folder is None else record.read(folder)))
         args.out.mkdir(parents=True, exist_ok=True)
         if args.pull is not None:
             shutil.copytree(folder, args.out / RECORD, dirs_exist_ok=True)

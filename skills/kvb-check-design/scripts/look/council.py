@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import fcntl
 import importlib.util
 import json
 import os
+from collections.abc import Iterator
+from contextlib import contextmanager
 from functools import cache
 from pathlib import Path
 from types import ModuleType
@@ -22,6 +25,14 @@ def councilroot() -> ModuleType:
 
 def place(name: str) -> Path:
     return Path(councilroot().directory(councilroot().root(), "design")) / f"{name}.json"
+
+
+@contextmanager
+def alone(name: str) -> Iterator[None]:
+    """Lets no other session change what is kept under the name meanwhile."""
+    with place(name).with_suffix(".lock").open("a", encoding="utf-8") as held:
+        fcntl.flock(held, fcntl.LOCK_EX)
+        yield
 
 
 def kept(name: str) -> list | dict | None:

@@ -9,7 +9,7 @@ from pathlib import Path
 from comic.content import Stop
 
 KINDS = {".webp": "image/webp", ".png": "image/png", ".jpg": "image/jpeg", ".avif": "image/avif", ".gif": "image/gif"}
-MOVING = ".gif"
+WEBP_MOVES = 2
 MADE_BY_AI = "https://cv.iptc.org/newscodes/digitalsourcetype/trainedAlgorithmicMedia"
 
 
@@ -22,6 +22,21 @@ def found(folder: Path, digest: str) -> Path | None:
     if path is not None and hashlib.sha256(path.read_bytes()).hexdigest() != digest:
         raise Stop(f"{path.name}: the picture does not have the sum its name gives")
     return path
+
+
+def moves(path: Path) -> bool:
+    """Returns:
+        Whether the picture moves, as the head of its file says; every GIF
+        counts as one that does.
+    """
+    data = path.read_bytes()
+    found = {
+        ".gif": True,
+        ".webp": data[12:16] == b"VP8X" and bool(int.from_bytes(data[20:21], "big") & WEBP_MOVES),
+        ".png": b"acTL" in data.partition(b"IDAT")[0],
+        ".avif": b"avis" in data[8:int.from_bytes(data[:4], "big")],
+    }
+    return path.suffix in found and found[path.suffix]
 
 
 def source(path: Path) -> str:
@@ -41,10 +56,10 @@ def rule(role: str, entry: dict, folder: Path | None) -> str | None:
     if path is None:
         return None
     drawn = f".picture-{role} {{ background-image: {source(path)}; }}"
-    if path.suffix != MOVING:
+    if not moves(path):
         return drawn
     still = found(folder, entry["still"]) if entry.get("still") else None
-    if still is None:
+    if still is None or moves(still):
         raise Stop(f"picture {role}: it moves, so it needs a still one for everybody who switched motion off")
     return f"{drawn}\n@media print, (prefers-reduced-motion: reduce) {{ .picture-{role} {{ background-image: {source(still)}; }} }}"
 

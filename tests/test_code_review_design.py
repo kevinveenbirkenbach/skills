@@ -121,6 +121,12 @@ class TestDesignLens(ReviewCase):
         self.assertIn("skipped: design: not looked at: foreign work, nobody looked", verdict)
         self.assertNotIn("design ran", verdict)
 
+    def test_whoever_asks_for_the_lenses_must_name_the_deleted_files(self):
+        lenses = module("review_lenses")
+        self.assertIn(lenses.DESIGN, lenses.every([], "full", [], False, [STYLE]))
+        with self.assertRaises(TypeError):
+            lenses.every([], "full", [], False)
+
     def test_a_lowered_limit_stops_without_a_camera_and_no_skeptic_clears_it(self):
         limits = json.loads((SKILL / "limits.json").read_text(encoding="utf-8"))
         name = "skills/kvb-check-design/limits.json"
