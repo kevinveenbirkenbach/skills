@@ -6,12 +6,14 @@
   };
   const IMAGE_KEYS = ["Tab", "Enter", " "];
   const IMAGE_SLIDER = {swipe: "Border between before and after", overlay: "Share of the picture after the change"};
+  const IMAGE_UNHELD = "Not shown: this card holds no picture of the file.";
+  const IMAGE_UNREAD = "Not shown: the hub did not hand over the list of pictures, so this card may hold one. Reload the page to ask again.";
   const IMAGE_UNCOVERED = "For comparison only: your signature covers the picture after the change, not this one.";
 
   /**
    * @param {Object} source filesSource() of the card.
-   * @returns {Promise<Object>} the sides the hub lists per path, {} for a card without pictures; one request per card
-   * and digest, asked again after a failure.
+   * @returns {Promise<Object|null>} the sides the hub lists per path, {} for a card without pictures, null when the hub
+   * gave no list; one request per card and digest, asked again after a failure.
    */
   function imageList(source) {
     const key = `${ImageDiff.route(source, "")}#${source.digest}`;
@@ -21,7 +23,7 @@
         .then((found) => found.images || {})
         .catch(() => {
           imageView.lists.delete(key);
-          return {};
+          return null;
         }));
     }
     return imageView.lists.get(key);
@@ -149,18 +151,33 @@
   }
 
   /**
+   * @param {HTMLElement} root the block of a file that shows no picture.
+   * @param {string} words why, below its facts, "" for a file nobody expects one of.
+   */
+  function imageMissing(root, words) {
+    root.dataset.state = "none";
+    if (words) {
+      root.append(h("p", {class: "muted image-reason"}, words));
+    }
+  }
+
+  /**
    * @param {Object} card a Match card or an inbox item, as FileMode.sourceOf() takes it.
    * @param {Object} file its diff entry.
+   * @param {string} closed the reason the hub ships the file closed (241), "" for a file named like a picture (336).
    * @returns {HTMLElement|null} the pictures of the file before and after the change, asked for once the block shows on
-   * the screen; name, size and checksum of an opaque file without; null for a file that is neither.
+   * the screen; name, size and checksum of an opaque file without, and why one named like a picture shows none; null for
+   * a file that is neither.
    */
-  function imageBlock(card, file) {
+  function imageBlock(card, file, closed) {
     const source = filesSource(card);
     if (!ImageDiff.asks(file)) {
       return null;
     }
     const root = h("div", {class: "image-diff", "data-state": "waiting"}, file.status === "B" ? imageUnshown(file) : null);
+    const unheld = file.status === "B" && !closed ? IMAGE_UNHELD : "";
     if (!source || source.kind === "decision") {
+      imageMissing(root, unheld);
       return root;
     }
     const seen = new IntersectionObserver((entries) => {
@@ -169,11 +186,17 @@
       }
       seen.disconnect();
       imageList(source).then((images) => {
-        const sides = Object.hasOwn(images, file.path) ? ImageDiff.drawn(source, file, images[file.path]) : [];
-        root.dataset.state = sides.length ? "shown" : "none";
-        if (sides.length) {
-          root.replaceChildren(ImageDiff.comparable(sides) ? imageCompare(fileModeKey(source, file.path), sides) : h("div", {class: "image-stage"}, sides.map(imageSide)));
+        if (images === null) {
+          imageMissing(root, closed ? "" : IMAGE_UNREAD);
+          return;
         }
+        const sides = Object.hasOwn(images, file.path) ? ImageDiff.drawn(source, file, images[file.path]) : [];
+        if (!sides.length) {
+          imageMissing(root, unheld);
+          return;
+        }
+        root.dataset.state = "shown";
+        root.replaceChildren(ImageDiff.comparable(sides) ? imageCompare(fileModeKey(source, file.path), sides) : h("div", {class: "image-stage"}, sides.map(imageSide)));
       });
     });
     seen.observe(root);

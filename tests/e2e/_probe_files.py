@@ -10,7 +10,7 @@ import test_match_release_card_e2e as deck
 import test_match_review_e2e as matched
 
 PROBES = Path(__file__).resolve().parent / "probes"
-KIT = ("all", "card", "key", "pick", "releasing", "screenShown", "sleep", "text", "until")
+KIT = ("all", "card", "inboxShown", "key", "pick", "releasing", "screenShown", "sleep", "text", "until")
 
 
 def source(name: str) -> str:

@@ -432,7 +432,7 @@ class Messaging:
         known = current_order(renamed(read_register(self.council / REGISTER), directory, now), claims, self.council, directory, now)
         unknown = [name for name in names if name not in known]
         if unknown:
-            raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
+            raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] if known else 'none'}")
         return names
 
     def proven_targets(self, action: str, body: bytes, claims: list[dict]) -> list[str]:

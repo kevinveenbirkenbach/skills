@@ -303,11 +303,15 @@
     }
     const body = h("tbody", {});
     const pages = pagedInto("resources/daily", body, AgentLines.daily(agentLines.days).map(agentDayRow));
+    agentLines.daysDom.replaceChildren(agentDaysNote(), agentDaysTable(body), pages);
+  }
+
+  const agentDaysNote = () => (agentLines.daysProblem ? h("p", {class: "muted", "data-measured": ""}, revealed(agentLines.daysProblem))
+    : h("p", {class: "muted"}, "Measured ", when(agentLines.days.at), ", days in UTC, every session of an agent with its helpers."));
+
+  function agentDaysTable(body) {
     const head = [["Day"], ["Agent"], ...AGENT_DAY_CELLS.map(([key, label]) => [label, AGENT_DAY_HINTS[key]]), ["Finished", "Tasks of the register that ended on that day"]].map(([label, hint]) => h("th", {scope: "col", "data-tip": hint || null}, label));
-    agentLines.daysDom.replaceChildren(...[
-      agentLines.daysProblem ? h("p", {class: "muted", "data-measured": ""}, revealed(agentLines.daysProblem)) : h("p", {class: "muted"}, "Measured ", when(agentLines.days.at), ", days in UTC, every session of an agent with its helpers."),
-      h("table", {class: "table lines-table days-table", "aria-label": "Measurement per agent and day"}, h("thead", {}, h("tr", {}, head)), body), pages,
-    ]);
+    return h("table", {class: "table lines-table days-table", "aria-label": "Measurement per agent and day"}, h("thead", {}, h("tr", {}, head)), body);
   }
 
   const AGENT_DAY_HINTS = {
@@ -326,5 +330,19 @@
   function agentDaysScreen() {
     agentLines.daysDom = h("div", {class: "stack"}, h("p", {class: "muted"}, "Loading the measurement."));
     window.setTimeout(fetchAgentDays, 0);
-    return h("div", {class: "graph resources agent-days"}, PageBar.tools("resources", boxHead("Per agent", "")), h("section", {class: "card", "aria-label": "Per agent"}, agentLines.daysDom));
+    return h("div", {class: "graph resources agent-days"}, PageBar.tools("resources", boxHead("Per agent", "")), h("section", {class: "card", "data-panel": "resources/daily", "aria-label": "Per agent"}, agentLines.daysDom));
+  }
+
+  /**
+   * @param {Object} size {w, h} of the tile in grid cells.
+   * @returns {HTMLElement} the Home tile of Resources › Per agent: the first lines of its table under what the page says
+   * about the measurement, or why there are none.
+   */
+  function homeAgentDays(size) {
+    homeFetch("agent-days", fetchAgentDays);
+    if (!agentLines.days) {
+      return agentLines.daysProblem ? emptyState("No measurement", revealed(agentLines.daysProblem)) : homeWait("Reading the measurement …");
+    }
+    const rows = AgentLines.daily(agentLines.days).slice(0, Math.max(3, size.h * 2)).map(agentDayRow);
+    return h("div", {class: "stack agent-days"}, agentDaysNote(), agentDaysTable(h("tbody", {}, rows)));
   }

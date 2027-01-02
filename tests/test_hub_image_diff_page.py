@@ -7,9 +7,11 @@ import unittest
 
 import staged_diff
 from hub_support import HUB, REPO_ROOT
+from test_hub_tab_flyout import DOM_STUB
 
 TEMPLATES = HUB / "templates"
 PROBE = (REPO_ROOT / "tests" / "fixtures" / "imagediff" / "page.js").read_text(encoding="utf-8")
+REASONS = DOM_STUB + (REPO_ROOT / "tests" / "fixtures" / "imagediff" / "reasons.js").read_text(encoding="utf-8")
 NEW, OLD, LIES = (hashlib.sha256(word).hexdigest() for word in (b"new", b"old", b"lies"))
 OID = {"old": "a" * 40, "new": "b" * 40}
 ROUTE = "/api/diffs/review/0123456789abcdef/images"
@@ -86,8 +88,16 @@ class TestImageDiffPage(unittest.TestCase):
 
     def test_the_list_is_asked_once_per_card_and_digest_and_again_after_a_failure(self):
         self.assertEqual(self.found["once"], [{"a.png": {}}, {"a.png": {}}, {"b.png": {}}, [ROUTE, ROUTE]])
-        self.assertEqual(self.found["failed"], [{}, {}, {"c.png": {}}, 3])
+        self.assertEqual(self.found["failed"], [None, None, {"c.png": {}}, 3])
         self.assertEqual(self.found["gone"], [{}, {}, [ROUTE.replace("review", "ask")]])
+
+    def test_a_file_without_a_picture_says_why_only_when_its_name_promises_one_and_a_failed_list_claims_nothing(self):
+        done = subprocess.run(["node", "-e", REASONS, str(TEMPLATES)], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-4000:])
+        found = json.loads(done.stdout)
+        unheld, unread = "Not shown: this card holds no picture of the file.", "Not shown: the hub did not hand over the list of pictures, so this card may hold one. Reload the page to ask again."
+        self.assertEqual(found, {"empty": {"picture": [unheld], "font": [], "drawing": []}, "unasked": {"picture": [unheld], "font": [], "drawing": []},
+                                 "failed": {"picture": [unread], "font": [], "drawing": [unread]}, "offline": {"picture": [unread], "font": [], "drawing": [unread]}})
 
 
 if __name__ == "__main__":

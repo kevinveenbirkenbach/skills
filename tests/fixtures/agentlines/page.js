@@ -27,6 +27,7 @@ const context = vm.createContext({
   pill: (text, tone) => h("span", {class: "pill", "data-tone": tone}, text), when: (at) => h("time", {}, `t${at}`), compactCount: (count) => `${count} in short`, commandChip: (command) => h("code", {"data-command": ""}, command),
   boxHead: (label) => h("div", {"aria-label": label}), PageBar: {tools: (_, node) => node}, agentNames: () => names, placePopup: () => null, savedSpace: () => "space", openAgent: (name) => out.opened.push(name),
   window: {setTimeout: (run, wait) => (wait ? waits.push(run) : run()), innerHeight: 5000, requestAnimationFrame: () => 1}, getJson: async (path) => ({ok: Boolean(answers[path]), data: answers[path], text: "no answer"}),
+  homeFetch: (_, work) => work(), homeWait: (title) => h("p", {}, title), emptyState: (title, text) => h("p", {}, `${title}: ${text}`),
   proofFor: async (items, label, _, expected) => {
     out.signed.push({argvs: items.map((item) => item.argv), label, same: JSON.stringify(items) === JSON.stringify(expected)});
     return refused === "passkey" ? null : {proof: {signed: label}};
@@ -54,7 +55,7 @@ const control = (node) => ({
 });
 const shown = () => ({
   rows: having("data-line").map((node) => ({line: node.attrs["data-line"], head: node.querySelector("th").textContent, cells: Object.fromEntries(node.all().filter((cell) => cell.tag === "td").map((cell) => [cell.attrs["data-label"], cell.textContent])), controls: node.all().filter((found) => "aria-label" in found.attrs).map(control)})),
-  beaten: having("data-beaten").map((node) => node.textContent), buttons: having("data-lines-sign").map((node) => node.textContent.trim()), text: main.textContent, days: having("data-day").map((node) => node.all().filter((cell) => ["th", "td"].includes(cell.tag)).map((cell) => cell.textContent)),
+  panels: having("data-panel").map((node) => node.attrs["data-panel"]), beaten: having("data-beaten").map((node) => node.textContent), buttons: having("data-lines-sign").map((node) => node.textContent.trim()), text: main.textContent, days: having("data-day").map((node) => node.all().filter((cell) => ["th", "td"].includes(cell.tag)).map((cell) => cell.textContent)),
   fields: Object.fromEntries(having("data-field-of").map((node) => [node.attrs["data-field-of"], node.textContent])), command: having("data-command").map((node) => node.textContent), focus: doc.activeElement && doc.activeElement.isConnected ? doc.activeElement.attrs["aria-label"] || doc.activeElement.attrs["data-pane"] : null,
 });
 
@@ -62,6 +63,7 @@ const shown = () => ({
   const pages = {
     table: () => context.agentLinesPanel(),
     days: () => context.agentDaysScreen(),
+    tile: () => context.homeAgentDays({w: 12, h: 1}),
     dialog: (name) => {
       const pane = context.agentLinePane(name);
       pane.hidden = false;
@@ -78,6 +80,7 @@ const shown = () => ({
     },
     press: (attr, value) => having(attr, value)[0].click(),
     focus: (label) => having("aria-label", label)[0].focus(),
+    lost: () => { answers["/api/agent-days"] = null; },
     later: (looks) => {
       Object.assign(view, then);
       waits.splice(0, looks).forEach((run) => run());

@@ -754,7 +754,7 @@
     if (mode === "files") {
       return h("section", {class: "diff-file", "data-path": file.path, "data-status": file.status, "data-patch": "files", "data-hidden": shown}, h("div", {class: "diff-head"}, head));
     }
-    const ref = keyOf(item), pictures = clear === undefined ? imageBlock(item, raw) : null;
+    const ref = keyOf(item), pictures = clear === undefined ? imageBlock(item, raw, closed.reason) : null;
     if (!mustOpen(file) && !pictures) {
       return h("section", {class: "diff-file", "data-path": file.path, "data-status": file.status, "data-patch": "none", "data-hidden": shown}, h("div", {class: "diff-head"}, head));
     }

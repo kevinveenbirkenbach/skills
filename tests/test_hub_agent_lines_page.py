@@ -183,9 +183,22 @@ class TestDays(PageCase):
         ])
         self.assertEqual(done["opened"], ["Ada"])
 
-    def test_without_an_answer_the_daily_page_says_so(self):
-        (seen,) = self.page(["open", "days"])["seen"]
-        self.assertEqual((seen["days"], "no answer" in seen["text"]), ([], True))
+    def test_the_home_tile_shows_the_first_lines_of_the_daily_page(self):
+        days = {"at": 5, "problem": "", "days": [{"day": "2026-01-05", "agents": [{"agent": "Ada", "measured": FACT, "finished": 2}]}, *({"day": f"2026-01-0{day}", "agents": None} for day in (4, 3, 2))]}
+        waits, tile, page = self.page(["open", "tile"], ["open", "tile"], ["open", "days"], days=days)["seen"]
+        self.assertEqual(waits["text"], "Reading the measurement …")
+        self.assertEqual((len(page["days"]), tile["days"], page["panels"]), (4, page["days"][:3], ["resources/daily"]))
+
+    def test_the_home_tile_names_why_days_are_unmeasured_or_old_as_the_page_does(self):
+        days = {"at": 5, "problem": "no measurement yet", "days": [{"day": "2026-01-05", "agents": None}]}
+        _, tile, page = self.page(["open", "tile"], ["open", "tile"], ["open", "days"], days=days)["seen"]
+        self.assertEqual([("no measurement yet" in seen["text"], seen["days"]) for seen in (tile, page)], [(True, [["2026-01-05", "not measured"]])] * 2)
+        *_, tile, page = self.page(["open", "tile"], ["open", "tile"], ["lost"], ["open", "tile"], ["open", "tile"], ["open", "days"], days={**days, "problem": ""})["seen"]
+        self.assertEqual([("no answer" in seen["text"], len(seen["days"])) for seen in (tile, page)], [(True, 1)] * 2)
+
+    def test_without_an_answer_the_daily_page_and_its_home_tile_say_so(self):
+        seen, _, tile = self.page(["open", "days"], ["open", "tile"], ["open", "tile"])["seen"]
+        self.assertEqual((seen["days"], "no answer" in seen["text"], tile["text"]), ([], True, "No measurement: no answer"))
 
 
 if __name__ == "__main__":

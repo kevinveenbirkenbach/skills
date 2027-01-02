@@ -223,7 +223,7 @@
         h("span", {class: "spacer"}),
         stat(file)),
       file.detail ? h("p", {class: "muted pad"}, file.detail) : null,
-      file.item ? imageBlock(file.item, file.entry) : null,
+      file.item ? imageBlock(file.item, file.entry, foldsOf(file.key, file.path).reason) : null,
       file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? foldSeen(ref, file.path, withLineMarks(ref, file.path, file.lines.map(diffRow), true), file.seen, file.verdicts, 4) : file.lines.map(diffRow)))) : null);
     if (file.key) {
       details.addEventListener("toggle", () => {

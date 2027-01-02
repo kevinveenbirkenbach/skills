@@ -36,7 +36,7 @@
    * profile, each cap and the whole prompt.
    */
   function agentStartFacts(shown) {
-    const rows = [["Task", shown.task], ["Agent", shown.agent], ["Worktree", shown.worktree || "-"], ["Runtime", shown.runtime || "-"], ["Profile", shown.profile || "-"], ["Settings", shown.line],
+    const rows = [["Task", shown.task], ["Agent", shown.agent], ["Worktree", dash(shown.worktree)], ["Runtime", dash(shown.runtime)], ["Profile", dash(shown.profile)], ["Settings", shown.line],
       ...(shown.limits ? AgentStart.limitRows(shown.limits) : [])];
     return h("dl", {class: "meta agent-start-facts"}, rows.map(([label, value]) => [h("dt", {}, label), h("dd", {"data-fact": label}, revealed(String(value)))]));
   }
