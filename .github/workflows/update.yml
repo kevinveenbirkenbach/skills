@@ -9,6 +9,133 @@ permissions:
   contents: read
 
 jobs:
+  raise-pins:
+    name: 📌 Raise ${{ matrix.part }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [quality, core, linters, medusa]
+    steps:
+      - name: ⬇️ Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: 🔧 Set up Node.js
+        if: matrix.part == 'linters'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: lts/*
+
+      - name: 🧰 Set up uv
+        if: matrix.part == 'linters' || matrix.part == 'medusa'
+        uses: astral-sh/setup-uv@11f9893b081a58869d3b5fccaea48c9e9e46f990 # v8.3.2
+        with:
+          enable-cache: false
+
+      - name: ❄️ Set up Nix
+        if: matrix.part == 'quality'
+        uses: cachix/install-nix-action@f0447bf06aa65bf41cbcb8dc59be1676534b620c # v32.1.1
+
+      - name: 📌 Raise the versions
+        env:
+          PART: ${{ matrix.part }}
+        run: |
+          python3 -I cloud/raise_pins.py "${PART}" pins.md
+          bash .github/scripts/changed.sh pins pins.md
+
+      - name: 📤 Hand over the change
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pins-${{ matrix.part }}
+          path: pins
+          if-no-files-found: error
+          retention-days: 1
+
+  open-pins:
+    name: 📂 Open PR for ${{ matrix.part }}
+    needs: raise-pins
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: quality
+            paths: |
+              cloud/tools.json
+              skills/kvb-check-security/scripts/cloud/quality.txt
+              skills/kvb-code-clean/scripts/clean_cloud.py
+          - part: core
+            paths: cloud/tools.json
+          - part: linters
+            paths: |
+              cloud/tools.json
+              pyproject.toml
+              requirements-ci.txt
+              scripts/install.sh
+              skills/kvb-check-gate/scripts/quickcheck/tools.py
+              skills/kvb-code-clean/scripts/clean_cloud.py
+              skills/kvb-code-clean/scripts/cloud_tools.txt
+              tools/package.json
+              tools/package-lock.json
+          - part: medusa
+            paths: |
+              cloud/tools.json
+              skills/kvb-check-security/scripts/cloud/medusa.txt
+    steps:
+      - name: ⬇️ Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: 📥 Take the change
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: pins-${{ matrix.part }}
+          path: ${{ runner.temp }}/pins
+
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+
+      - name: 🩹 Take the numbers and lists
+        env:
+          PART: ${{ matrix.part }}
+        run: python3 -I cloud/take_pins.py "${PART}" "${RUNNER_TEMP}/pins" "${RUNNER_TEMP}/pins.md"
+
+      - name: 📂 Open PR
+        id: pull
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
+        with:
+          branch: update/pins-${{ matrix.part }}
+          commit-message: "update(cloud): raise the versions of ${{ matrix.part }}"
+          title: "update(cloud): raise the versions of ${{ matrix.part }}"
+          body-path: ${{ runner.temp }}/pins.md
+          add-paths: ${{ matrix.paths }}
+
+      - name: 🧪 Start the checks
+        if: contains(fromJSON('["created", "updated"]'), steps.pull.outputs.pull-request-operation)
+        env:
+          BRANCH: update/pins-${{ matrix.part }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run test.yml --ref "${BRANCH}"
+          gh workflow run scan.yml --ref "${BRANCH}"
+
   update-skills:
     name: 🧠 Update skills-lock.json
     runs-on: ubuntu-24.04
@@ -67,6 +194,10 @@ jobs:
         uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: skills-lock
+          path: ${{ runner.temp }}/skills-lock
+
+      - name: 🩹 Put it into its place
+        run: cp "${RUNNER_TEMP}/skills-lock/skills-lock.json" skills-lock.json
 
       - name: 📂 Open PR
         uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5

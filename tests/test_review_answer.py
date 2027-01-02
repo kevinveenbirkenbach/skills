@@ -123,6 +123,12 @@ class TestReviewAnswer(unittest.TestCase):
                 self.assertEqual(self.take()[0], 1)
                 git(self.repo, "reset", "-q", "--hard", before)
 
+    def test_a_raised_version_the_scan_does_not_read_keeps_the_answer(self):
+        self.write("cloud/tools.json", "raised")
+        self.commit()
+        self.runs = [{**RUN, "head_sha": self.head()}]
+        self.assertEqual(self.take(), (0, "taken: 3 files"))
+
     def test_only_a_branch_nobody_pushes_to_vouches_for_the_scan(self):
         tip = git(self.repo, "rev-parse", "refs/remotes/origin/release/v1").strip()
         git(self.repo, "update-ref", "-d", "refs/remotes/origin/release/v1")

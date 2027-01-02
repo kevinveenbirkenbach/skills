@@ -44,6 +44,9 @@
   "core": {
     "repository": "https://github.com/infinito-nexus/core",
     "commit": "3d5c729ddf8573463fbf0db591c7be9df68ac65f",
+    "releases": {
+      "18.1.0": "f096e15a7f6465ec6f0f7eabc4e80a45f48b97ac"
+    },
     "files": [
       "/default.env",
       "/pyproject.toml",

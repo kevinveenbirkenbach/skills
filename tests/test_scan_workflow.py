@@ -18,6 +18,7 @@ from review_support import script
 ROOT = Path(__file__).resolve().parents[1]
 GITHUB = ROOT / ".github"
 SECRET = "app.py:3 a finding nobody may read"
+FLAKE = f"github:infinito-nexus/quality/{'2' * 40}"
 SCAN = f"""#!/bin/sh
 case "$1" in
   */answer.py) echo "$PATH" > "$SEEN"; echo "{SECRET}"; echo "{SECRET}" >&2; exit "$FAKE_EXIT" ;;
@@ -42,9 +43,10 @@ class TestScanWorkflow(unittest.TestCase):
         self.assertFalse(any(given["persist-credentials"] for given in checkouts))
         self.assertNotIn("secrets.", (GITHUB / "workflows" / "scan.yml").read_text(encoding="utf-8"))
 
-    def test_only_a_push_starts_it_as_a_pull_request_runs_the_workflow_of_its_merge(self):
+    def test_only_a_push_or_a_start_without_inputs_runs_it_as_both_take_the_workflow_of_the_branch(self):
         self.assertIn("push", self.workflow[True])
-        self.assertFalse([event for event in self.workflow[True] if event.startswith(("pull_request", "workflow", "issue", "repository_dispatch"))])
+        self.assertFalse([event for event in self.workflow[True] if event.startswith(("pull_request", "workflow_run", "workflow_call", "issue", "repository_dispatch"))])
+        self.assertFalse(self.workflow[True]["workflow_dispatch"])
 
     def test_no_step_builds_its_command_from_the_event(self):
         ran = [step["run"] for step in self.job["steps"] if "run" in step]
@@ -77,14 +79,22 @@ class TestScanWorkflow(unittest.TestCase):
         for path in (".github/scripts/launch.py", "skills/kvb-check-security/scripts/answer.py"):
             (base / path).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / path, base / path)
+        (base / "skills/kvb-check-security/scripts/cloud").mkdir()
+        (base / "skills/kvb-check-security/scripts/cloud/quality.txt").write_text(f"{FLAKE}\n", encoding="utf-8")
         openssl(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test", "-keyout", str(base / "key.pem"), "-out", str(base / ".github/script-review.pem")], b"")
         (base / "skills/more.py").write_text("raise SystemExit(9)\n", encoding="utf-8")
-        for name, text in (("python3", SCAN), ("nix", "#!/bin/sh\n"), ("git", "#!/bin/sh\necho HEAD\n"), ("docker", "#!/bin/sh\n"), ("openssl", f'#!/bin/sh\nexec {shlex.quote(shutil.which("openssl"))} "$@"\n')):
+        for name, text in (("python3", SCAN), ("nix", '#!/bin/sh\necho "$@" >> "$SEEN.nix"\n'), ("git", "#!/bin/sh\necho HEAD\n"), ("docker", "#!/bin/sh\n"), ("openssl", f'#!/bin/sh\nexec {shlex.quote(shutil.which("openssl"))} "$@"\n')):
             (base / "bin" / name).write_text(text, encoding="utf-8")
             (base / "bin" / name).chmod(0o755)
         env = {"PATH": f"{base / 'bin'}:{os.environ['PATH']}", "RUNNER_TEMP": str(base / "runner"), "DEFAULT": "main", "FAKE_EXIT": code, "SEEN": str(base / "seen")}
         self.base = base
         return subprocess.run(["bash", str(GITHUB / "scripts" / "scan.sh")], cwd=base, env=env, capture_output=True, text=True, check=False)
+
+    def test_the_scan_builds_its_programs_from_the_commit_beside_the_scanner(self):
+        self.scan("0")
+        asked = (self.base / "seen.nix").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line for line in asked if FLAKE not in line], [])
+        self.assertTrue(asked)
 
     def test_the_log_never_holds_what_the_scan_said(self):
         for code in ("0", "1"):
