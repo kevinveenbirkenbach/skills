@@ -2,7 +2,7 @@ import {spawn} from "node:child_process";
 import {mkdtempSync, writeFileSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {WAITS, connect, dial, discard, missing, opened, place, reach, readPlan, report, stepWaits} from "./driver.mjs";
+import {WAITS, connect, dial, discard, middleOf, missing, opened, place, reach, readPlan, report, stepWaits} from "./driver.mjs";
 
 /**
  * @param binary the browser, the first argument
@@ -10,9 +10,12 @@ import {WAITS, connect, dial, discard, missing, opened, place, reach, readPlan, 
  * paper showing the page as the printer gets it, until being [what, expression]: the step goes on once the expression holds in the page and fails with what else; without
  * it a step with a url goes on once the page is at rest (rest() of page_waits.mjs), as every step does before and after an
  * input; wait being a number of milliseconds in place of both, 0 for a probe that waits by itself, keys being real key presses
- * (the names of KEYS, each with an optional Shift+ before it) on the focused element before the probe, tabTo a CSS
- * selector: real Tab presses, at most TAB_LIMIT, until the focused element matches it, before the keys, drag
- * [[x, y], [x, y]] a real left mouse drag between two viewport points after the keys, and gesture running the probe with a
+ * (the names of KEYS or a small letter, each with an optional Shift+ before it) on the focused element before the probe, tabTo a CSS
+ * selector: real Tab presses, at most TAB_LIMIT, until the focused element matches it, before the keys, click a CSS
+ * selector: a real left click on the middle of that element (middleOf()) before the keys, menu the same with the right
+ * button, drag
+ * [[x, y], [x, y]] a real left mouse drag between two viewport points after the keys, or the text of an expression that
+ * returns them, twice the same point being a click, and gesture running the probe with a
  * user activation like a click; an optional init, the text of a function every new document runs before its own scripts,
  * and an optional authenticator {credentialId, privateKey, rpId}: base64 id and PKCS#8 key of a passkey the page may sign
  * with
@@ -27,7 +30,7 @@ const profile = mkdtempSync(join(tmpdir(), "cdp-"));
 // --ignore-certificate-errors: the https station fixtures use a throwaway self-signed certificate.
 const flags = ["--headless", "--no-sandbox", "--disable-gpu", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-certificate-errors", "--use-fake-device-for-media-stream", "--use-fake-ui-for-media-stream", "--mute-audio", "--no-first-run", "--no-default-browser-check", "--hide-scrollbars", `--user-data-dir=${profile}`, "--remote-debugging-port=0", "about:blank"];
 const browser = spawn(binary, flags, {stdio: ["ignore", "ignore", "pipe"]});
-const KEYS = {Enter: [13, "\r"], Tab: [9, ""], ArrowLeft: [37, ""], ArrowRight: [39, ""], ArrowUp: [38, ""], ArrowDown: [40, ""], Escape: [27, ""], Home: [36, ""], End: [35, ""], PageUp: [33, ""], PageDown: [34, ""], v: [86, "v"], Space: [32, " "], z: [90, "z"]};
+const KEYS = {Enter: [13, "\r"], Tab: [9, ""], f: [70, "f"], ArrowLeft: [37, ""], ArrowRight: [39, ""], ArrowUp: [38, ""], ArrowDown: [40, ""], Escape: [27, ""], Home: [36, ""], End: [35, ""], PageUp: [33, ""], PageDown: [34, ""], v: [86, "v"], Space: [32, " "], ContextMenu: [93, ""], ",": [188, ","], ".": [190, "."], z: [90, "z"]};
 const SHIFT = 8;
 const TAB_LIMIT = 120;
 const LOAD_MS = 30000;
@@ -74,11 +77,18 @@ try {
   const press = async (chord) => {
     const shift = chord.startsWith("Shift+");
     const name = shift ? chord.slice(6) : chord;
-    const [code, typed] = KEYS[name];
+    const [code, typed] = KEYS[name] || (/^[a-z]$/.test(name) ? [name.toUpperCase().charCodeAt(0), name] : []);
     const text = shift ? typed.toUpperCase() : typed;
     const pressed = {key: text && text !== "\r" ? text : name, code: name.length === 1 ? `Key${name.toUpperCase()}` : name, windowsVirtualKeyCode: code, modifiers: shift ? SHIFT : 0};
     await page("Input.dispatchKeyEvent", {type: "keyDown", ...pressed, text});
     await page("Input.dispatchKeyEvent", {type: "keyUp", ...pressed});
+  };
+  const mouse = async ([x0, y0], [x1, y1]) => {
+    await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x0, y: y0});
+    await page("Input.dispatchMouseEvent", {type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1});
+    await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x1, y: y1, button: "left", buttons: 1});
+    await page("Input.dispatchMouseEvent", {type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1});
+    await waits.rest();
   };
   const tab = async () => {
     await press("Tab");
@@ -104,6 +114,17 @@ try {
       if (step.tabTo) {
         await reach(step.tabTo, () => evaluate(`Boolean(document.activeElement && document.activeElement.matches(${JSON.stringify(step.tabTo)}))`), tab, TAB_LIMIT);
       }
+      if (step.click) {
+        const middle = await evaluate(`(${middleOf})(${JSON.stringify(step.click)})`);
+        await mouse(middle, middle);
+      }
+      if (step.menu) {
+        const [x, y] = await evaluate(`(${middleOf})(${JSON.stringify(step.menu)})`);
+        await page("Input.dispatchMouseEvent", {type: "mouseMoved", x, y});
+        await page("Input.dispatchMouseEvent", {type: "mousePressed", x, y, button: "right", buttons: 2, clickCount: 1});
+        await page("Input.dispatchMouseEvent", {type: "mouseReleased", x, y, button: "right", buttons: 0, clickCount: 1});
+        await waits.rest();
+      }
     } catch (error) {
       absent.push(...(await waits.ended(place(index, step), error)));
       break;
@@ -117,12 +138,7 @@ try {
       await waits.rest();
     }
     if (step.drag) {
-      const [[x0, y0], [x1, y1]] = step.drag;
-      await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x0, y: y0});
-      await page("Input.dispatchMouseEvent", {type: "mousePressed", x: x0, y: y0, button: "left", buttons: 1, clickCount: 1});
-      await page("Input.dispatchMouseEvent", {type: "mouseMoved", x: x1, y: y1, button: "left", buttons: 1});
-      await page("Input.dispatchMouseEvent", {type: "mouseReleased", x: x1, y: y1, button: "left", buttons: 0, clickCount: 1});
-      await waits.rest();
+      await mouse(...(typeof step.drag === "string" ? await evaluate(step.drag) : step.drag));
     }
     if (step.hover) {
       const [x, y] = step.hover;

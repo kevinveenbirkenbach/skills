@@ -22,6 +22,14 @@ The world is 394. Replay draws the same views as the live world (395 to 398, 402
 12. **A plan survives**: the draft plan is kept in the hub's view store per operator, so a reload or another browser shows it. There is one draft plan at a time; "discard" empties it.
 13. **Assets before code**: implemented only after the assets of 407 exist and Higgsfield is connected (394 decision 8).
 
+## Proposed, not confirmed yet
+
+- **14. The bay first** (1 January 2027): the replay that exists is the bay's
+    (317). It now steps a minute back and on by button and by comma and
+    period, End goes back to live, and no entry or drag steers while the past
+    is shown. The keys work while the picture has the focus, because the comma
+    opens the settings everywhere else. The galaxy's own time stays open.
+
 ## Approach
 
 ```mermaid
@@ -62,6 +70,9 @@ flowchart TD
 ### Replay
 
 - [ ] `/api/galaxy?at=<time>` answers with the same top-level keys as the live answer (integration).
+      Open: the galaxy has no time of its own yet; most of its facts keep no
+      history, so a past galaxy would show today's. The same holds for the
+      boxes up to the digest.
 - [ ] For a time before a fixture job started the job is waiting, between start and end it is running, after its end it is absent from the running list (unit over three times on `tests/queue-replay-20261114.json`).
 - [ ] A radio post of the fixture appears as a bubble at its sender for the replayed minute it was posted in and not a minute earlier (unit).
 - [ ] A planet whose repository was created after the replayed time is absent at that time, and every other planet stands in its current slot (unit).
@@ -72,19 +83,36 @@ flowchart TD
 ### Driving time
 
 - [ ] Dragging the handle to a time sets `data-time` on the screen element to that time and requests the galaxy for it (e2e).
-- [ ] Comma and period move the time by one step back and forward; End returns to now and removes the tint (e2e).
-- [ ] At speed 60 one second of wall clock advances the replayed time by one minute, within one frame (unit with a fake clock).
-- [ ] Play stops at the now line and the world is live again (unit).
+      Open: the handle is the bay's and asks the hub for nothing; the
+      galaxy's comes with `at`.
+- [x] Comma and period move the time by one step back and forward; End returns to now and removes the tint (e2e).
+      Evidence: `tests/e2e/test_harbour_replay_e2e.py`, by mouse and by
+      keyboard at 390 and 1920 px, for the bay; a step is one minute.
+- [x] At speed 60 one second of wall clock advances the replayed time by one minute, within one frame (unit with a fake clock).
+      Evidence: `tests/test_hub_harbour_engine.py`
+      `test_a_second_at_sixty_times_replays_a_minute_and_the_replay_is_live_once_it_reaches_now`,
+      for the bay.
+- [x] Play stops at the now line and the world is live again (unit).
+      Evidence: the same test.
 
 ### Read-only
 
-- [ ] While the handle is left of now, every action entry of 399 decision 2 is disabled and names "replay" (e2e over the list).
+- [x] While the handle is left of now, every action entry of 399 decision 2 is disabled and names "replay" (e2e over the list).
+      Evidence: the same test over every entry of a pier's menu, for the
+      bay: each is greyed, names the replay and changes nothing. The other
+      entries of that list belong to the galaxy, which has no replay yet.
 - [ ] While replaying, a card arriving live raises the attention chip's number (e2e with a pushed fixture card).
-- [ ] The banner shows the replayed time in the hub's time format (e2e).
+      Open: the attention chip is 404, not built; the badge of Match stays
+      live meanwhile.
+- [x] The banner shows the replayed time in the hub's time format (e2e).
+      Evidence: the same test reads the clock beside the handle.
 
 ### What-if
 
 - [ ] In plan mode the gesture "pause the queue" adds one planned step and shows no card (e2e).
+      Open: there is no plan mode: it needs the estimates of 404 and the
+      card overlay of 399. The same holds for every box of What-if and
+      Apply.
 - [ ] Between entering plan mode and "Apply", the hub's request log shows only read routes, the projection route and the plan's view-store route (e2e over the log).
 - [ ] A plan of two jobs of a kind with a known duration projects the second job's start at or after the first one's projected end when the queue runs them in turn (unit).
 - [ ] The projection's queue order for a set of planned jobs equals the order the queue's own ordering returns for the same set (integration against the queue module).

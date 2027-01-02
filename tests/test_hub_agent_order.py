@@ -13,7 +13,8 @@ from typing import ClassVar
 from hub_support import REPO_ROOT
 from kvb_orchestrator.council import UNASSIGNED, canonical_agent, canonical_agents
 from kvb_orchestrator.register import agent_order
-from kvb_orchestrator.tasks import queue_chain, register_ranks
+from kvb_orchestrator.tasks import queue_chain
+from test_hub_circle_rank import ranks_of
 
 TEMPLATES = REPO_ROOT / "orchestrator" / "templates"
 RASCI = REPO_ROOT / "skills" / "kvb-org-rasci" / "scripts" / "rasci.py"
@@ -115,11 +116,11 @@ class TestAgentOrder(unittest.TestCase):
         self.assertEqual(agent_order(self.TASKS, [], [UNASSIGNED, "Beta"]), ["Beta", "Alpha", UNASSIGNED])
 
     def test_the_register_rank_puts_every_task_of_a_stored_agent_first_whatever_its_worker_text(self):
-        ranks = register_ranks(self.TASKS, ["Beta", "Alpha"])
+        ranks = ranks_of(self.TASKS, ["Beta", "Alpha"])
         self.assertEqual(sorted(ranks, key=ranks.get), ["work/b", "work/s", "work/a", "work/a2", "work/h"])
-        plain = register_ranks(self.TASKS, [])
+        plain = ranks_of(self.TASKS, [])
         self.assertEqual(sorted(plain, key=plain.get), ["work/h", "work/a", "work/a2", "work/b", "work/s"])
-        stored = register_ranks(self.TASKS, [UNASSIGNED, "Beta"])
+        stored = ranks_of(self.TASKS, [UNASSIGNED, "Beta"])
         self.assertEqual(sorted(stored, key=stored.get), ["work/b", "work/s", "work/h", "work/a", "work/a2"])
 
     def test_the_grant_chain_ranks_a_holder_named_with_its_session_or_suffix_as_its_agent(self):

@@ -76,6 +76,7 @@
   accountNoteBoot();
   notifyLabel();
   announce();
+  noticeLate();
   grantBoot();
   measure();
   homeBoot();
@@ -88,3 +89,6 @@
   motion.asOf = ui.asOf;
   relayout(0);
   startTimers();
+  if (settings.latitude === null) {
+    load();
+  }

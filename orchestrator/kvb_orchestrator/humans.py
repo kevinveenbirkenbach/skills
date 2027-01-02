@@ -7,6 +7,7 @@ from .clientfacts import AVATAR_KEY, HUMANS_WANTED, LOGIN, OPERATOR_KEY, RECORD_
 from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
 from .github import GITHUB, GITHUB_FILE, served
+from .instances import users as openproject_people
 from .matrixmessages import MATRIX_CLIENT, MatrixMessages
 from .participants import (
     OPENPROJECT,
@@ -38,8 +39,8 @@ from .peopleitems import (
 from .records import read_json
 
 __all__ = [
-    "AVATAR_ROUTE", "BELT_ROUTE", "BELT_SIGN", "CLIENT_READS", "GRAVATAR_KEY", "HUMANS_ROUTE", "HUMANS_WANTED", "HUMAN_ACTIONS", "IDENTITIES_ROUTE",
-    "IDENTITIES_SIGN", "LOGIN", "MATRIX_CLIENT", "NODE", "RECORD_ID", "Humans", "github_authors", "identity_item",
+    "AVATAR_ROUTE", "BELT_ROUTE", "BELT_SIGN", "GRAVATAR_KEY", "HUMANS_ROUTE", "HUMANS_WANTED", "HUMAN_ACTIONS", "IDENTITIES_ROUTE",
+    "IDENTITIES_SIGN", "LOGIN", "MATRIX_CLIENT", "MATRIX_JOBS", "NODE", "RECORD_ID", "Humans", "github_authors", "identity_item",
     "identity_item_problem", "identity_problem", "openproject_users", "participants", "person_item", "person_problem", "principal_item",
     "principal_problem", "sample", "shapes", "suggestions",
 ]
@@ -68,7 +69,6 @@ HUMAN_ACTIONS = {
 }
 PRINCIPAL_FIELDS = ("id", "scope", "roles")
 IDENTITY_FIELDS = ("action", "identity", "value", "person")
-CLIENT_READS = (HUMANS_WANTED, MATRIX_JOBS)
 
 
 def node_of(record: dict, avatar: bool, rows: list[dict], belt: dict) -> dict:
@@ -124,8 +124,7 @@ class Humans(MatrixMessages):
     def sampled_participants(self, records: list[dict]) -> list[dict]:
         github = sample(self.kept / GITHUB / GITHUB_FILE)
         accounts = [account["email"] for account in self.accounts.ledger.listed() if isinstance(account.get("email"), str)]
-        users = openproject_users(sample(self.kept / OPENPROJECT / OPENPROJECT_FILE))
-        return participants(records, github_authors(github if isinstance(github, dict) else {}), users, accounts)
+        return participants(records, github_authors(github if isinstance(github, dict) else {}), openproject_people(self.kept / OPENPROJECT), accounts)
 
     def humans_page(self) -> dict:
         """Returns:
@@ -270,16 +269,20 @@ class Humans(MatrixMessages):
         Returns:
             {"id", "action"}: the record added or removed, only once a
             pinned key signed exactly this item, used here for the first
-            time.
+            time. A removal forgets the person twice: first, so one that
+            broke off can be signed again, and last for what came in
+            meanwhile.
         """
         payload = decode(body)
         expect(payload, ("action", "id", *PERSON_FIELDS, "proof"))
         item = self.person_change(payload)
         proof = self.operator_proven(payload["proof"], item)
         if item["action"] == "remove":
+            self.forget_person(item["id"])
             self.humans.remove(item["id"])
             self.sync_radio_acl()
             self.log.add({"kind": "approval", "title": f"Person removed: {item['name']}", "text": "", "ref": {"person": item["id"]}})
+            self.forget_person(item["id"])
             return {"id": item["id"], "action": "remove"}
         fields = {key: item[key] for key in PERSON_FIELDS}
         record = self.humans.add_checked({**fields, "proof": proof, "created_ts": time.time()}, lambda records: self.unique_person(item, records))

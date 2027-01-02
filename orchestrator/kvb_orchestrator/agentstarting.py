@@ -5,11 +5,13 @@
 
 from __future__ import annotations
 
+import math
 import time
 
 from .errors import Conflict, Missing, ToolError, Unsigned
 from .fields import decode, expect
 from .fields import field as id_field
+from .frozen import derived
 from .jobs import AGENT_JOB, JOB_OPEN
 from .register import REGISTER, read_register
 from .signed import agentstart
@@ -23,6 +25,10 @@ START_ACTIONS = {PREVIEW_ROUTE: "preview_start", SIGN_ROUTE: "sign_start", START
 STOP_AUDIT = "agent.stop"
 START_FIELDS = ("task", "note")
 STOPPED = "stopped by the operator before the runner started it"
+FROM_HUB = "from_hub"
+TERMINATED = 143
+GOES_ON = "Only its call on this computer ends. In its container the run may go on for up to {} min; this ends it there: {}"
+STILL_THERE = "the call of {} was cut off, but in its container the run may go on for up to {} min: wait, or end it with {} and close its row in the Inbox"
 
 
 def key_results(stored: dict) -> list[str]:
@@ -30,12 +36,66 @@ def key_results(stored: dict) -> list[str]:
     return [entry["text"] for entry in raw if isinstance(entry, dict) and isinstance(entry.get("text"), str)] if isinstance(raw, list) else []
 
 
+def hub_named(jobs: list[dict]) -> list[str]:
+    """Args:
+        jobs: every stored job.
+
+    Returns:
+        The names of the agents whose start the operator signed and the runner
+        runs now.
+    """
+    return sorted({agentstart.agent_name(job["task"]) for job in jobs if job.get("kind") == AGENT_JOB and job["started"] is not None and job["status"] in JOB_OPEN})
+
+
+def cut_off(job: dict) -> bool:
+    """Returns:
+        Whether the call of an agent start ended before its run did, by Stop,
+        the token budget or the end of its runner: the run is a child of the
+        container and may go on there.
+    """
+    code = job["code"]
+    return job["status"] == "failed" and job["started"] is not None and (code is None or code < 0 or code == TERMINATED)
+
+
+def minutes_left(job: dict, now: float) -> int:
+    """Args:
+        job: an agent start the runner took.
+
+    Returns:
+        The minutes until the container ends its run at the latest, 0 once
+        that is over.
+    """
+    return max(0, math.ceil((job["started"] + job["item"]["limits"]["wall_seconds"] + agentstart.KILL_AFTER - now) / 60))
+
+
 class AgentStarting:
+    def with_origin(self, people: dict[str, dict]) -> dict[str, dict]:
+        """Args:
+            people: stateparts.people_of() of the state.
+
+        Returns:
+            The same, with FROM_HUB true on each agent that goes by the name
+            of a start the operator signed, while the runner runs it.
+        """
+        started = derived(self.jobs.rows(), hub_named)
+        return {key: {**entry, FROM_HUB: True} if {entry["now"], *entry["names"]}.intersection(started) else entry for key, entry in people.items()}
+
     def hub_agents(self) -> list[dict]:
         """Returns:
             The agent starts queued or running now, oldest first.
         """
         return self.jobs.copied(lambda job: job.get("kind") == AGENT_JOB and job["status"] in JOB_OPEN)
+
+    def still_there(self, now: float) -> str:
+        """Returns:
+            Why no agent may start while the run of a start that was cut off
+            may still work in its container, "" when none does.
+        """
+        for job in self.jobs.copied(lambda job: job.get("kind") == AGENT_JOB and cut_off(job)):
+            left = minutes_left(job, now)
+            if left:
+                return STILL_THERE.format(agentstart.agent_name(job["task"]), left, agentstart.ending(job["directory"]))
+        return ""
 
     def start_plan(self, payload: dict) -> tuple[dict, str, dict, str | None]:
         """Args:
@@ -47,7 +107,7 @@ class AgentStarting:
             register's row of the task in the hub's tree, the prompt
             agentstart.prompt_of() builds from it and the note, its
             start_item() and agentstart.item_problem() of that item now, else
-            laptop_hold() of the task.
+            still_there(), else laptop_hold() of the task.
 
         Raises:
             Missing for a task the register does not hold; ToolError for a
@@ -68,7 +128,7 @@ class AgentStarting:
         except ValueError as error:
             raise ToolError(str(error)) from None
         item = agentstart.start_item(row, prompt, agentstart.RUNTIMES[0])
-        return row, prompt, item, agentstart.item_problem(item, row, prompt, len(self.hub_agents())) or self.laptop_hold(stored)
+        return row, prompt, item, agentstart.item_problem(item, row, prompt, len(self.hub_agents())) or self.still_there(time.time()) or self.laptop_hold(stored)
 
     def running_view(self) -> dict | None:
         found = self.hub_agents()
@@ -81,15 +141,15 @@ class AgentStarting:
         Returns:
             What the start dialog shows before the passkey: task, agent name,
             worktree, the whole prompt, runtime, profile and limits, the item
-            the passkey signs, reason (why Start is refused, None when it may
-            start), running, the hub-started agent of now or None, and line,
-            the signed settings it starts with or why they cannot be read
-            (501).
+            the passkey signs, down, the command that ends the run in its
+            container, reason (why Start is refused, None when it may start),
+            running, the hub-started agent of now or None, and line, the
+            signed settings it starts with or why they cannot be read (501).
         """
         payload = decode(body)
         expect(payload, START_FIELDS)
         row, prompt, item, reason = self.start_plan(payload)
-        shown = {"worktree": row.get("worktree", ""), "prompt": prompt, "runtime": item.get("runtime"), "profile": item.get("profile"), "limits": item.get("limits"), "item": item or None}
+        shown = {"worktree": row.get("worktree", ""), "prompt": prompt, "runtime": item.get("runtime"), "profile": item.get("profile"), "limits": item.get("limits"), "item": item or None, "down": agentstart.ending(row["worktree"]) if item else None}
         return {"task": payload["task"], "agent": agentstart.agent_name(payload["task"]), **shown, "reason": reason, "running": self.running_view(), "line": self.starting_line(payload["task"])}
 
     def startable_plan(self, payload: dict) -> tuple[dict, str, dict]:
@@ -140,9 +200,11 @@ class AgentStarting:
             body: {"id"}: an agent start that is queued or runs.
 
         Returns:
-            {"id", "stop": true}: a queued start ends at once and never
-            reaches the runner, a running one ends at the runner's next
-            report, which then stops its process group; no passkey, since
+            {"id", "stop": true, "goes_on"}: a queued start ends at once and
+            never reaches the runner, a running one ends at the runner's next
+            report, which then stops its process group; goes_on says that its
+            run may go on in the container, for how long at most and what
+            ends it, "" for a queued one. No passkey, since
             stopping only takes rights away (decision 6). One STOP_AUDIT row
             each. Missing for an unknown job, Conflict for one that is no
             open agent start.
@@ -162,4 +224,5 @@ class AgentStarting:
             self.job_cancels.put(job_id)
         self.audit.append(STOP_AUDIT, "Operator", f"job:{job_id}", {"task": record["task"], "status": record["status"], "agent": agentstart.agent_name(record["task"])})
         self.log.add({"kind": "approval", "title": f"Agent stopped: {agentstart.agent_name(record['task'])}", "text": job_id, "ref": {"job": job_id, "verb": "stop"}})
-        return {"id": job_id, "stop": True}
+        goes_on = "" if changed else GOES_ON.format(minutes_left(ended, time.time()), agentstart.ending(ended["directory"]))
+        return {"id": job_id, "stop": True, "goes_on": goes_on}

@@ -107,6 +107,27 @@ worktree, guarded, capped and without credentials of its own.
     starts. Rejected: a binding signed together with the start (the key does
     not exist before the run; first claim wins was rejected by 325 decision
     9); the repository's own settings (`--restricted` ignores them).
+15. **The token budget is counted by the runner** (proposal of 2027-01-01;
+    pending operator confirmation): `orchestrator/client/agentbounds.py`
+    counts the new tokens of the run's own stream-json output, each message
+    once and without what the cache gave back. Once the signed number is
+    passed the runner ends its call with its next report; the run's log and
+    its row in the Stream say why, that the run in the box may go on until
+    its 2 h are over, and how to end it there. Only `claude` can be started
+    and only its stream is read: another runtime needs a reader of its own
+    before it may start. Rejected: counting what the cache gives back (a long
+    run reads the same text again with each step, so the budget would end it
+    by its number of steps).
+16. **Where the mark comes from** (proposal of 2027-01-01; pending operator
+    confirmation): an agent wears "started from the hub" while the runner
+    runs an `agent-start` job of its name
+    (`kvb_orchestrator/agentstarting.py with_origin`), never because it says
+    so itself. The name is all that ties the two: another agent that takes it
+    during the run wears the mark as well, and it opens no right.
+    Its face holds a square at the top and its words say the
+    same, so the mark does not hang on a colour. Model and effort of a
+    start come from the agent's settings once the table of 336 is in; until
+    then the run takes the defaults of its runtime.
 
 ## Approach
 
@@ -158,6 +179,11 @@ flowchart TD
 
 ### Container
 
+The open boxes of Container, Permissions, Limits and Credentials need a run
+inside the image of the agentbox repository; this repository holds the
+signed argv, its settings and the runner that checks both, and no image was
+built for them yet.
+
 - [ ] `docker inspect` of the started container shows the task's worktree
       as its only bind mount, no Docker socket and no path of the host
       home.
@@ -178,8 +204,28 @@ flowchart TD
 
 - [x] A second start while one hub-started agent runs is refused with the
       reason, in the dialog and by the route.
-- [ ] The agent is stopped when 2 h of wall clock pass, and the stop shows
+      Evidence: tests/test_hub_agent_start.py,
+      test_a_second_start_while_one_is_queued_or_runs_is_refused_with_the_reason_in_the_dialog_and_by_the_route.
+      A run whose call was cut off, by Stop, the budget or the end of the
+      runner, may go on in its container: until its signed time is over, a
+      second start is refused too, unless the operator ended the container
+      and closed the row in the Inbox. The hub takes the operator's word for
+      that and does not look into the container. Evidence: TestCutOff of the
+      same file.
+- [x] The agent is stopped when 2 h of wall clock pass, and the stop shows
       in the Stream.
+      Evidence: tests/test_hub_agent_bounds.py,
+      test_a_run_the_box_ended_after_two_hours_says_so_in_the_stream; the
+      stop itself is `timeout 7200` in the signed argv
+      (tests/test_agent_start.py).
+- [ ] A run that has used more new tokens than its signed budget is ended,
+      and its log and the Stream say why.
+      Open: the runner ends its own call, but the run is a child of the
+      container and may go on in the box until its 2 h are over; ending it
+      there needs a run inside the image. The count and the words are built
+      (tests/test_hub_agent_bounds.py,
+      test_a_run_past_its_signed_tokens_is_let_go_and_the_stream_says_that_its_box_may_go_on and
+      test_a_message_counts_once_and_what_the_cache_gave_back_does_not_count).
 - [ ] The container's cgroup holds a memory cap; a fixture that allocates
       past it is stopped without touching other processes.
 - [ ] A heavy step the agent runs outside `queue.py hold` is refused by the
@@ -194,7 +240,12 @@ flowchart TD
 
 - [ ] Within one poll after the start, the agent shows on the agent faces
       with the "started from the hub" mark, its radio name is claimed, and
-      the task's worker is that name.
+      the task's worker is that name. The mark and the worker are built
+      (tests/test_hub_agent_bounds.py,
+      test_the_agent_of_a_signed_start_carries_the_mark_and_no_other_agent_does;
+      tests/e2e/test_agent_origin_e2e.py, by mouse and by key at 390 and
+      1920 px); the claim is open: a run in the box makes it, and no run in
+      the box was made here.
 - [x] The run's output streams into a hub job log while it runs, and the
       job ends when the task's turn ends.
       Evidence: tests/test_hub_agent_start.py,
@@ -203,12 +254,16 @@ flowchart TD
       (`tests/test_hub_agent_start.py`
       test_the_output_reaches_the_job_log_while_the_run_goes_on_and_the_job_ends_with_the_run,
       against a stand-in runtime).
-- [x] Stop ends the agent's process tree without a passkey prompt and
+- [ ] Stop ends the agent's process tree without a passkey prompt and
       writes an audit row.
-      Evidence: tests/test_hub_agent_start.py,
+      Open: Stop ends the call on this computer, but the run is a child of
+      the container and may go on in the box until its 2 h are over; ending
+      it there needs a run inside the image. The start dialog and the answer
+      to Stop say so, for how long at most, and name the command that ends
+      it. The rest is built (tests/test_hub_agent_start.py,
       test_the_output_shows_while_the_agent_runs_and_stop_ends_its_whole_process_tree,
       test_stop_ends_a_queued_start_without_a_passkey_and_writes_one_audit_row and
-      test_stop_of_a_running_start_reaches_the_runner_at_its_next_report.
+      test_stop_of_a_running_start_reaches_the_runner_at_its_next_report_and_says_what_goes_on).
 
 ### Harbour
 

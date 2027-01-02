@@ -13,7 +13,9 @@ const HarbourGalaxySurface = (() => {
   const SITE_ROW = {from: [-42, -12], step: [0, -8], columns: 3, column: [-8, 0]};
   const STAGES = {staked: "kit-pegs-sign", blueprint: "kit-easel", scaffold: "kit-scaffold", inspection: "kit-scaffold"};
   const STAGE_WORDS = {staked: "staked plot", blueprint: "blueprint", scaffold: "scaffold", inspection: "inspection"};
-  const BUILT = ["finished", "launched"];
+  const LAUNCHED = "launched";
+  const BUILT = ["finished", LAUNCHED];
+  const LAUNCH = {from: [-12, 24], gap: 5, turn: Math.PI / 2};
   const README_STEPS = [500, 2000, 6000, 15000];
   const WINDOWS = 24;
   const SITES = 24;
@@ -117,7 +119,23 @@ const HarbourGalaxySurface = (() => {
       const offset = [0, 1].map((axis) => SITE_ROW.from[axis] + row * SITE_ROW.step[axis] + column * SITE_ROW.column[axis]);
       const title = text(site.title) ? site.title : site.id;
       const parts = finite(site.total) ? ` · ${finite(site.ticked) ? site.ticked : 0} of ${site.total}` : "";
-      return {id: site.id, kind: "site", label: title, model: STAGES[stage], stage, pos: inside(at(offset)), beam: stage === "inspection" ? signalOf(site.ci) : null, name: `Building site ${title} · ${STAGE_WORDS[stage]}${parts}`};
+      return {id: site.id, kind: "site", label: title, task: text(site.task) ? site.task : null, model: STAGES[stage], stage, pos: inside(at(offset)), beam: stage === "inspection" ? signalOf(site.beam) : null, name: `Building site ${title} · ${STAGE_WORDS[stage]}${parts}`};
+    });
+  }
+
+  /**
+   * @param {Object|null} surface the surface answer, null while unread.
+   * @param {Object|null} before the answer read before it, null on the first read of this planet.
+   * @returns {Object[]} the ships that leave the release harbour {id, kind, label, pos, turn, name}: one for each site
+   * that stands launched now and stood unlaunched a read ago, with the building's pennant (401 decision 3); none on
+   * the first read, as nobody saw those leave.
+   */
+  function launches(surface, before) {
+    const stood = new Map((before && Array.isArray(before.sites) ? before.sites : []).filter((site) => site && text(site.id)).map((site) => [site.id, site.stage]));
+    const left = (surface && Array.isArray(surface.sites) ? surface.sites : []).filter((site) => site && site.stage === LAUNCHED && stood.has(site.id) && stood.get(site.id) !== LAUNCHED);
+    return left.slice(0, HULLS).map((site, index) => {
+      const title = text(site.title) ? site.title : site.id;
+      return {id: `ship:${site.id}`, kind: "launch", label: title, pos: inside(at([LAUNCH.from[0] + index * LAUNCH.gap, LAUNCH.from[1]])), turn: LAUNCH.turn, name: `Ship leaving the release harbour · ${title}`};
     });
   }
 
@@ -147,14 +165,15 @@ const HarbourGalaxySurface = (() => {
   /**
    * @param {Object|null} surface the surface answer of the planet stood on, null while unread.
    * @param {Object} planet the planet's body of the world.
-   * @returns {Object} the drawn surface {planet, plate, landing, town, buildings, sites, lookouts, checkout}: a round
+   * @param {Object|null} before the surface answer read before this one, null on the first.
+   * @returns {Object} the drawn surface {planet, plate, landing, town, buildings, sites, launches, lookouts, checkout}: a round
    * paper plate PLATE.radius metres wide, one unit one metre (394 decision 6), landing the quay where the camera
    * lands facing town, the middle of the six buildings.
    */
-  function town(surface, planet) {
+  function town(surface, planet, before = null) {
     const placed = buildings(surface, planet);
     const middle = [0, 1].map((axis) => placed.reduce((sum, one) => sum + one.pos[axis], 0) / placed.length);
-    return {planet: planet.id, plate: PLATE, landing: [...LANDING], town: middle, buildings: placed, sites: sites(surface, planet), lookouts: lookouts(),
+    return {planet: planet.id, plate: PLATE, landing: [...LANDING], town: middle, buildings: placed, sites: sites(surface, planet), launches: launches(surface, before), lookouts: lookouts(),
       checkout: !(surface && surface.checkout === false)};
   }
 
@@ -165,7 +184,7 @@ const HarbourGalaxySurface = (() => {
    */
   const onPlate = (x, z) => Math.hypot(x, z) <= PLATE.radius;
 
-  return {PLATE, LANDING, BUILDINGS, STAGES, BUILT, README_STEPS, WINDOWS, SITES, HULLS, HOUSES, modelOf, storeys, buildings, sites, moonTown, lookouts, town, onPlate};
+  return {PLATE, LANDING, BUILDINGS, STAGES, BUILT, README_STEPS, WINDOWS, SITES, HULLS, HOUSES, modelOf, storeys, buildings, sites, launches, moonTown, lookouts, town, onPlate};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = HarbourGalaxySurface;

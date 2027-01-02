@@ -171,8 +171,9 @@ class TestHubAsks(HubCase):
             ask = self.first_ask()
             self.assertTrue(self.httpd.hub.asks.get(ask["id"])["diff_sha256"])
             self.httpd.hub.asks.change(ask["id"], swap)
-            body = self.proven([self.entry("ask", ask["id"], "", "")], key(-7, "main"))
-            self.assertEqual(self.call("POST", f"/api/asks/{ask['id']}/allow", body, self.guard(self.host))[0], 200)
+            with mock.patch.object(type(self.httpd.hub), "diff_gap", return_value=""):
+                body = self.proven([self.entry("ask", ask["id"], "", "")], key(-7, "main"))
+                self.assertEqual(self.call("POST", f"/api/asks/{ask['id']}/allow", body, self.guard(self.host))[0], 200)
             return self.finish(process)
 
         code, out = granted({})

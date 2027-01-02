@@ -32,6 +32,16 @@ The world is 394; the places with levers are 395 to 398 and 406. Creating suns, 
 9. **Nothing outside signs**: text from an external channel (391 decision 4) and words spoken to an agent (403) can lead to a card being shown, never to one being answered.
 10. **Assets before code**: implemented only after the assets of 407 exist and Higgsfield is connected (394 decision 8).
 
+## Proposed, not confirmed yet
+
+- **11. What can be started today** (1 January 2027): a right-click, or the menu
+    key on the focused body, offers "New planet" on a sun (400) and "Start an
+    agent" on a planet, or on a building site with a task, where it starts on
+    that task. Both open the dialogs Row mode has, so the same item is signed
+    (`tests/e2e/test_galaxy_levers_e2e.py`, by mouse and by keyboard at 390
+    and 1920 px). The menu key opened the page's own menu before, so by
+    keyboard nothing of the galaxy could be reached.
+
 ## Approach
 
 ```mermaid
@@ -69,7 +79,10 @@ flowchart TD
 ### Card overlay
 
 - [ ] Choosing "pause the queue" at the shipyard lever shows a card whose DOM is produced by the Match page's card function: the overlay contains the same root class and the same fields as the card in the Match deck for that request (e2e comparing both).
+      Open: needs the Match card drawn over the galaxy, which no page builds
+      yet; the levers of this page use the dialogs of Row mode instead.
 - [ ] The overlay is joined to its object: its anchor's screen position lies within 4 px of the object's spot while the camera moves (e2e over three frames).
+      Open: built for the build order, not measured over moving frames.
 - [ ] A card with `root: true` shows the red tint and runs only after the 1 s hold inside the overlay (e2e, the 392 spec run against the overlay).
 - [ ] With the overlay open, W, A, S, D, E, Q, T, F, V and U change neither camera nor figure (e2e over the ten keys).
 - [ ] With the overlay open, the Match keys answer the card as on the Match page (e2e on accept and reject).
@@ -79,6 +92,8 @@ flowchart TD
 - [ ] Each row of decision 2's table has an e2e that performs the in-world gesture and asserts the request kind of the shown card.
 - [ ] Before the signature no action route has been called: the hub's request log between gesture and signature shows read routes and the preview only (e2e over the log, per action).
 - [ ] The card shown for "start an agent" in a workshop equals, field by field, the card the task's Row-mode menu shows for the same task (e2e).
+      Open: the entry is there (decision 11) and opens the one dialog of Row
+      mode; a comparison field by field waits for the Match card of 324.
 - [ ] Dragging a waiting hull before another opens the reorder card naming both jobs in that order (e2e).
 - [ ] After the signature the hull changes its place only once the queue state lists the new order (unit with a delayed state fixture).
 
@@ -91,9 +106,20 @@ flowchart TD
 
 ### Guarantee
 
-- [ ] For every galaxy route registered as an action post, a POST without a proof answers 401 or 403 and the digest of the hub's state directory is unchanged (integration over the registered list).
+- [x] For every galaxy route registered as an action post, a POST without a proof answers 401 or 403 and the digest of the hub's state directory is unchanged (integration over the registered list).
+      Evidence: `tests/test_hub_galaxy_guarantee.py`
+      `test_every_route_of_the_galaxy_that_acts_refuses_a_post_without_a_proof_and_changes_no_file`,
+      over every route of `galaxy.ANSWERS`; the saved hosts answered 400
+      before and answer 403 now.
 - [ ] The only galaxy routes that accept a POST without a proof are the view-store routes, and a POST to them changes no file outside the operator's view store (integration, digest of the other state files).
-- [ ] A radio post from an external principal that names an action leaves the Match deck without a new answered card (integration, shared with 403).
+      Open: one more route does: `/api/harbour/pier` writes the waiting
+      operator row before the passkey, as the bay's build menu does since
+      317. `tests/test_hub_galaxy_guarantee.py` holds that it writes this
+      row alone and that the layout routes write their own store alone. The
+      operator decides whether the row may wait unsigned.
+- [x] A radio post from an external principal that names an action leaves the Match deck without a new answered card (integration, shared with 403).
+      Evidence: `tests/test_hub_talk_decides_nothing.py`
+      `test_a_signed_yes_to_the_agent_and_a_guests_line_leave_its_cards_open_and_only_the_signed_card_closes`.
 
 ### Tests
 
@@ -101,5 +127,7 @@ flowchart TD
   - [ ] Slip states, effect only on state change, the action table's mapping of gesture to control.
 - Integration:
   - [ ] Every changing galaxy route without and with a proof; view-store routes confined to their files.
+        Open: without a proof: proven; with one, only the build order and
+        the hosts are.
 - E2E:
   - [ ] In CI: one spec per action of decision 2, the overlay's keys, the 392 hold inside the overlay, slips.

@@ -106,6 +106,15 @@ the merge, in a clone at the pushed commit:
 
 Until then the merge gate refuses the merge, also while a finding is confirmed.
 
+## A receipt from the cloud
+
+`scripts/review_receipt.py signed --receipt <file>` says whether a receipt comes from a sender
+this laptop knows, before anything in it is read; the signature lies beside it as
+`<file>.sig`. The senders stand in `~/.config/kvb-orchestrator/review-senders`, which only the
+operator writes. A refused receipt counts for nothing: never open it to look why. Nothing
+takes a receipt into the memory yet (requirement 530), so a known one is read like any other
+claim and changes no lens.
+
 ## Before the commits exist
 
 A range can be checked while its commit cards are still open, as `run` keeps

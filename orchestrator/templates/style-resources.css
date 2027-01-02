@@ -235,6 +235,7 @@ svg .res-target text { fill: var(--muted); font-size: var(--fs-2xs); }
 .res-therm.k-package, .res-limit-step.k-max { --c: color-mix(in srgb, var(--bad) 50%, var(--warn)); }
 .res-therm.k-min, .res-limit-step.k-min { --c: var(--info); }
 .res-therm.k-median, .res-limit-step.k-median { --c: var(--violet); }
+.res-therm.k-second, .res-limit-step.k-second { --c: var(--warn); }
 .res-therm.k-max { --c: var(--bad); }
 svg .res-limit-step { fill: none; stroke: var(--c); stroke-width: 1; opacity: 0.7; }
 svg .res-limit-step.light { stroke-dasharray: 6 3; }

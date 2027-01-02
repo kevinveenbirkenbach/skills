@@ -61,7 +61,7 @@ class TestStationsHub(HubCase):
 
     def test_a_setting_saved_without_its_passkey_proof_configures_nothing(self):
         self.pin()
-        self.assertEqual(self.post(galaxy_hosts.SAVE_ROUTE, {"hosts": self.hosts, "proof": None})[0], 400)
+        self.assertEqual(self.post(galaxy_hosts.SAVE_ROUTE, {"hosts": self.hosts, "proof": None})[0], 403)
         self.assertEqual(self.post(galaxy_hosts.SAVE_ROUTE, {"hosts": {**self.hosts, "deploys": []}, "proof": None})[0], 400)
         self.assertEqual((self.feed()["hosts"], self.feed()["stations"]), (stations.NOT_CONFIGURED, []))
 

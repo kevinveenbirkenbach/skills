@@ -17,7 +17,6 @@ from .diffs import (
     DIFF_SUFFIX,
     FILES_SUFFIX,
     SEALED_SUFFIX,
-    bound_diff,
     bound_documents,
     diff_bytes,
     drop_sealed,
@@ -257,11 +256,10 @@ class Reviewing:
             (179, 231), and folds: per path why the hub ships it closed and
             the digest its audit rows are kept under (241), and hunks: per
             path its hunk hashes (seen.hunks_of()), which the page asks the
-            operator's seen memory about (321); a review's only while it is
-            the diff its record binds (diffs.bound_diff()).
+            operator's seen memory about (321); only while it is the diff
+            its record binds (carddiffs.shown_diff()).
         """
-        review = self.reviews.get(item_id) if kind_name == "review" else None
-        found = bound_diff(self.reviews.pages, review) if review is not None else stored_diff(self.reviews.pages, kind_name, item_id)
+        found = self.shown_diff(kind_name, item_id)
         return {**found, "verdicts": self.seen_hunks.of(f"{kind_name}:{item_id}", found["diff"]), "folds": diff_folds(found["diff"]), "hunks": hunks_of(found["diff"])}
 
     def remember_hunks(self, kind_name: str, item_id: str, title: str, verdict: str) -> None:
@@ -344,6 +342,7 @@ class Reviewing:
         if status == "approved":
             payload = decode(body)
             expect(payload, ("proof",))
+            self.drawn("review", review)
             proof = self.covered(payload["proof"], [review_signed(review)], time.time())
         decided, changed = self.reviews.decide(review_id, {"status": status, "proof": proof})
         if not changed:

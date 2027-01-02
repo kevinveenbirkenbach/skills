@@ -20,7 +20,7 @@ from _design_support import (
     module,
 )
 
-marks, pages, scope = module("look.marks"), module("look.pages"), module("review_scope")
+marks, pages, rules, scope = module("look.marks"), module("look.pages"), module("review_rules"), module("review_scope")
 GOOD = answer(80)
 
 
@@ -174,7 +174,7 @@ class TestWhichPages(DesignCase):
         for kind in ("js", "mjs", "cjs", "ts", "mts", "cts", "jsx", "tsx"):
             with self.subTest(kind=kind):
                 script = f"web/assets/view.{kind}"
-                self.assertEqual(scope.pages([script]), [script])
+                self.assertEqual(rules.pages([script]), [script])
                 self.base = self.commit({"web/index.html": f'<!doctype html><script src="/assets/view.{kind}"></script>\n', script: "go();\n"})
                 self.assertEqual(self.touched({script: "stop();\n"}), {"web/index.html": [script]})
 

@@ -21,6 +21,7 @@ from .diffimages import store_asked, taken_images
 from .diffs import (
     ask_digests,
     drop_sealed,
+    raw_digests,
     shipped_diff,
     store_files,
     valid_documents,
@@ -146,24 +147,6 @@ def choice_of(arguments: dict, bindable: bool) -> tuple[str, list[dict]]:
     if len({option["label"] for option in parsed}) != len(parsed):
         raise ToolError("option labels must be distinct")
     return question, parsed
-
-
-def raw_digests(raw: bool, tool: str, diff: list[dict] | None, digests: dict) -> dict:
-    """Args:
-        raw: the raw flag of an ask (flag_of()).
-        tool: its tool.
-        diff: its shipped diff, None for none.
-        digests: diffs.ask_digests() of it.
-
-    Returns:
-        digests; for a raw ask {"diff_sha256": signing.raw_digest()}, and
-        ToolError for one that is no Bash ask without a diff.
-    """
-    if not raw:
-        return digests
-    if diff is not None or tool != "Bash":
-        raise ToolError("only a Bash ask without a diff goes raw")
-    return {"diff_sha256": signing.raw_digest()}
 
 
 class Asking:
@@ -386,6 +369,7 @@ class Asking:
             if verb == "allow":
                 payload = decode(body)
                 expect(payload, ("proof",))
+                self.drawn("ask", record)
                 proof = self.covered(payload["proof"], [ask_signed(record)], time.time())
             decided, changed = self.asks.decide(item_id, {"status": ANSWERS[verb], "proof": proof})
             if not changed:

@@ -12,7 +12,7 @@
     const view = galaxyView;
     const body = view.world.bodies.get(view.surface.id) || view.surface.body;
     view.surface.town = body.kind === "citadel" ? HarbourGalaxyCitadel.drawn(galaxyCitadelInput(), view.surface.inside)
-      : HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body);
+      : HarbourGalaxySurface.town(view.towns.get(view.surface.id) || null, body, view.townsBefore.get(view.surface.id) || null);
     view.scene.land(view.surface.town);
     galaxyResize();
   }

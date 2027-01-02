@@ -22,7 +22,8 @@ PAGE = r"""
 const AgentStart = require(process.argv[1]);
 const cases = JSON.parse(process.argv[2]);
 const shown = JSON.parse(process.argv[3]);
-console.log(JSON.stringify({startable: cases.map((row) => AgentStart.startable(row)), item: AgentStart.item(shown, shown.digest), limits: AgentStart.limitRows(shown.limits),
+console.log(JSON.stringify({startable: cases.map((row) => AgentStart.startable(row)), item: AgentStart.item(shown, shown.digest), limits: AgentStart.limitRows(shown),
+  stopped: ["", "It may go on"].map((words) => AgentStart.stopped("Hub x", {goes_on: words})),
   bench: AgentStart.workbenchTasks(cases, "github.com/me/demo").map((row) => row.task), all: AgentStart.workbenchTasks(cases, null).map((row) => row.task)}));
 """
 
@@ -177,15 +178,17 @@ class TestPageTwin(unittest.TestCase):
             {**ROW, "task": "t" * 61, "repo": "github.com/me/demo"}, {**ROW, "task": "skills/other", "repo": "github.com/me/other"},
         ]
         found = item()
-        shown = {**{key: found[key] for key in ("task", "worktree", "runtime", "profile", "limits")}, "digest": found["prompt_sha256"]}
+        shown = {**{key: found[key] for key in ("task", "worktree", "runtime", "profile", "limits")}, "digest": found["prompt_sha256"], "down": start.ending(found["worktree"])}
         done = subprocess.run(["node", "-e", PAGE, str(TEMPLATES / "agentstart.js"), json.dumps(rows), json.dumps(shown)], capture_output=True, text=True, timeout=60, check=True)
         page = json.loads(done.stdout)
         self.assertEqual([reason is None for reason in page["startable"]], [start.startable(row) is None for row in rows])
         self.assertEqual(page["item"], found)
         self.assertEqual(page["bench"], ["skills/hub-324"])
         self.assertEqual(page["all"], ["skills/hub-324", "skills/other"])
-        self.assertEqual([label for label, _ in page["limits"]], ["Wall clock", "Memory", "Token budget"])
+        self.assertEqual([label for label, _ in page["limits"]], ["Wall clock", "Memory", "Token budget", "After Stop or the budget"])
         self.assertEqual(page["limits"][0][1], "2 h")
+        self.assertIn(f"may go on until the 2 h are over; this ends it there: agentbox --workspace {ROW['worktree']} down", page["limits"][-1][1])
+        self.assertEqual(page["stopped"], [{"title": "Stopped: Hub x", "lines": []}, {"title": "Stop goes to the runner: Hub x", "lines": ["It may go on"]}])
 
 
 if __name__ == "__main__":

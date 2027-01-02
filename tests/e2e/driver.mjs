@@ -7,7 +7,7 @@ export const WAITS = `(${pageWaits})();`;
 const ANSWER_MS = 240000;
 const TERM_MS = 3000;
 const REPLACED = 5;
-const INPUTS = ["tabTo", "keys", "type", "drag", "hover"];
+const INPUTS = ["tabTo", "click", "menu", "keys", "type", "drag", "hover"];
 const EMPTIED = 50;
 const EMPTY_MS = 200;
 const LOOK_MS = 20;
@@ -180,6 +180,26 @@ export async function reach(selector, reached, tab, limit) {
     }
     await tab();
   }
+}
+
+/**
+ * @param selector the element to click; this runs in the page
+ * @returns [x, y], the middle of the first shown element it matches, scrolled into view; it throws when there is none or
+ * another element lies over that point, so a person could not click it either
+ */
+export function middleOf(selector) {
+  const node = [...document.querySelectorAll(selector)].find((one) => one.getClientRects().length);
+  if (!node) {
+    throw new Error(`nothing shown matches ${selector}`);
+  }
+  node.scrollIntoView({block: "center", inline: "center", behavior: "instant"});
+  const box = node.getBoundingClientRect();
+  const middle = [box.x + box.width / 2, box.y + box.height / 2];
+  const over = document.elementFromPoint(...middle);
+  if (!over || !(node.contains(over) || over.contains(node))) {
+    throw new Error(`${selector} lies under ${over ? `${over.tagName} ${over.className}` : "the edge of the window"}`);
+  }
+  return middle;
 }
 
 /**

@@ -22,7 +22,7 @@ from .clientfacts import AVATAR_LIMIT, LOGIN, OPERATOR_KEY, PARTICIPANT_KEY, ima
 from .errors import Missing
 from .github import GITHUB, GITHUB_FILE
 from .humans import GRAVATAR_KEY, sample
-from .people import folded, identity_key
+from .people import elsewhere, folded, identity_key
 from .records import READ_FLAGS
 
 PEOPLE = "people"
@@ -69,7 +69,7 @@ def participant_avatar(row: dict) -> dict | None:
         hex of the sha256 of its kind and folded value; None for a mapped participant, drawn as its person, and for any
         other kind: no e-mail of an unmapped participant leaves the host, so it keeps its initials.
     """
-    if row["person"] or row["kind"] not in PICTURE_SOURCES:
+    if row["person"] or row["kind"] not in PICTURE_SOURCES or elsewhere(row):
         return None
     digest = hashlib.sha256(f"{row['kind']}:{identity_key(row['kind'], row['value'])}".encode()).hexdigest()[:16]
     handle = {kind: row["value"] if kind == row["kind"] else "" for kind in PICTURE_SOURCES}

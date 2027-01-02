@@ -152,7 +152,7 @@
       return;
     }
     const problem = circlesPage.problem || (circlesPage.view && circlesPage.view.problem);
-    const sections = () => [climbBlock(), circlesBlock(), ...circlesPage.view.circles.map(circleCard), ...(circlesPage.view.released.length ? [releasedBlock()] : []), taskBoardsCard()];
+    const sections = () => [climbBlock(), circlesBlock(), ...(circlesPage.view.circles.length ? [circleOrderBlock()] : []), ...channelSections(), ...circlesPage.view.circles.map(circleCard), ...(circlesPage.view.released.length ? [releasedBlock()] : []), taskBoardsCard(), instancesCard(), personTaskCard()].filter(Boolean);
     circlesPage.dom.replaceChildren(...[problem ? h("p", {class: "pill", "data-tone": "bad", role: "alert"}, problem) : null, circlesPage.view && sectionPages("rules/circles", sections())].filter(Boolean));
   }
 
@@ -162,6 +162,6 @@
    */
   function circlesPanel() {
     circlesPage.dom = h("div", {class: "stack"});
-    window.setTimeout(fetchCircles, 0);
+    window.setTimeout(() => fetchChannels().then(fetchCircles), 0);
     return h("section", {class: "stack circles-panel", "aria-label": "Circles"}, circlesPage.dom);
   }

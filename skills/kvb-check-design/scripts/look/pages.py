@@ -8,6 +8,7 @@ import re
 from collections.abc import Iterable, Iterator
 from pathlib import Path, PurePosixPath
 
+import review_rules
 import review_scope
 from look import reading
 from look.reading import kind, plain
@@ -30,7 +31,7 @@ def listed(repo: Path, tree: str) -> dict[str, str]:
         Per page file, picture and font of the tree its blob.
     """
     rows = [row.split("\t", 1) for row in review_scope.git(repo, "ls-tree", "-r", "-z", "--full-tree", tree).split("\0") if row]
-    wanted = {*review_scope.pages([path for _, path in rows]), *(path for _, path in rows if kind(path) in reading.MEDIA)}
+    wanted = {*review_rules.pages([path for _, path in rows]), *(path for _, path in rows if kind(path) in reading.MEDIA)}
     return {path: meta.split()[2] for meta, path in rows if path in wanted and meta.split()[1] == "blob"}
 
 
@@ -250,7 +251,7 @@ def touched(before: Site, after: Site, paths: list[str]) -> dict[str, list[str]]
         ones no page is known to show.
     """
     found: dict[str, list[str]] = {}
-    for path in (path for path in review_scope.pages(paths) if kind(path) != "json"):
+    for path in (path for path in review_rules.pages(paths) if kind(path) != "json"):
         shown = after.seen_on(path) if path in after.blobs else missed(before, after, path)
         for page in sorted(shown) if shown else [""]:
             found.setdefault(page, []).append(path)

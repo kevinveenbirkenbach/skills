@@ -7,9 +7,9 @@
 
 Returns:
     startable(), agent_name(), prompt_of(), start_item(), item_problem(),
-    settings_of(), mcp_config(), launch_argv(), argv_problem() and
-    settings_problem(); each problem is a reason in words, None when nothing
-    is wrong.
+    settings_of(), mcp_config(), launch_argv(), ending(), argv_problem()
+    and settings_problem(); each problem is a reason in words, None when
+    nothing is wrong.
 """
 
 from __future__ import annotations
@@ -17,6 +17,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import shlex
 import unicodedata
 
 KIND = "agent-start"
@@ -195,6 +196,14 @@ def launch_argv(item: dict, hub_mcp: str, options: tuple[str, ...] = (), variabl
         "--settings", json.dumps(settings_of(), sort_keys=True), "--strict-mcp-config", "--mcp-config", json.dumps(mcp_config(hub_mcp), sort_keys=True),
         "--name", name, "--output-format", "stream-json", "--verbose",
     ]
+
+
+def ending(worktree: str) -> str:
+    """Returns:
+        The command that ends the run in the task's container, where it may
+        go on after its call on the host ended.
+    """
+    return shlex.join([BOX, "--workspace", worktree, "down"])
 
 
 def argv_problem(argv: list[str]) -> str | None:

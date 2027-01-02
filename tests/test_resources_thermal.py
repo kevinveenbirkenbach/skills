@@ -118,10 +118,10 @@ class TestPanelMath(unittest.TestCase):
                 machine.signing.queue_argv(argv)
 
     def test_the_panel_takes_the_core_readings_and_the_steps_from_the_thermal_gate_of_learned(self):
-        gate = {"reading": {"package": 61.0, "min": 50.0, "median": 57.0, "max": 88.0}, "values": {}, "step": "full", "reason": None,
+        gate = {"reading": {"package": 61.0, "min": 50.0, "median": 57.0, "second": 66.0, "max": 88.0}, "values": {}, "step": "full", "reason": None,
                 "steps": {"hold": {"upper": {"median": 90}, "lower": {"median": 85}}}, "polls": 3, "legacy": False, "fallback": False, "bounds": {"polls": [1, 10]}, "note": None}
-        self.assertEqual(machine.thermal_view({"thermal_gate": gate}), {"temp_min_c": 50.0, "temp_median_c": 57.0, "temp_max_c": 88.0, "thermal": {key: gate[key] for key in machine.GATE}})
-        self.assertEqual(machine.thermal_view({}), {"temp_min_c": None, "temp_median_c": None, "temp_max_c": None, "thermal": None})
+        self.assertEqual(machine.thermal_view({"thermal_gate": gate}), {"temp_min_c": 50.0, "temp_median_c": 57.0, "temp_second_c": 66.0, "temp_max_c": 88.0, "thermal": {key: gate[key] for key in machine.GATE}})
+        self.assertEqual(machine.thermal_view({}), {"temp_min_c": None, "temp_median_c": None, "temp_second_c": None, "temp_max_c": None, "thermal": None})
 
 
 class Runs:

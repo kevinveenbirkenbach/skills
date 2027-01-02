@@ -2,6 +2,7 @@ const HarbourEngine = (() => {
   "use strict";
   const SPEED = 60;
   const HOLD_S = 1;
+  const STEP_S = 60;
   const LIVE = "live";
   const REPLAY = "replay";
   const KEEP = Math.max(...Object.values(HarbourCarriers.SECONDS), HarbourShip.SAIL_S);
@@ -195,6 +196,20 @@ const HarbourEngine = (() => {
 
   /**
    * @param {Object} engine create()'s engine.
+   * @param {number} steps how many steps of STEP_S seconds to go, back below 0; a step on from live stays live.
+   * @param {number} wall the wall clock, seconds.
+   */
+  function step(engine, steps, wall) {
+    const at = time(engine, wall) + steps * STEP_S;
+    if (at >= wall) {
+      live(engine);
+    } else {
+      seek(engine, at, wall);
+    }
+  }
+
+  /**
+   * @param {Object} engine create()'s engine.
    * @param {boolean} on play or pause the replay; playing from live starts at the span's beginning.
    * @param {number} wall the wall clock, seconds.
    * @param {number} [speed] replayed seconds per wall second from now on, SPEED unless a caller such as a tour asks for
@@ -259,7 +274,7 @@ const HarbourEngine = (() => {
     return shown;
   }
 
-  return {SPEED, HOLD_S, LIVE, REPLAY, KEEP, UNKNOWN, ALARM, MARKS, create, boot, page, feed, reopen, scene, span, time, seek, play, live, view};
+  return {SPEED, HOLD_S, STEP_S, LIVE, REPLAY, KEEP, UNKNOWN, ALARM, MARKS, create, boot, page, feed, reopen, scene, span, time, seek, step, play, live, view};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = HarbourEngine;

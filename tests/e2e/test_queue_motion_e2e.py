@@ -23,7 +23,6 @@ FINISHED = "q-1"
 ARRIVAL_MS = 45000
 SHARE = 0.25
 SLACK_MS = 50
-HALF_MS = 450
 MOVES = ("is-arriving", "is-leaving")
 LASTS = """(async () => {@HELPERS@@OPEN@
   const ms = (value) => parseFloat(value) * (value.trim().endsWith("ms") ? 1 : 1000);
@@ -126,12 +125,12 @@ class TestQueueMotion(HubCase):
                 self.write_rows(True, (FINISHED,))
 
         self.beside(finish)
-        given = {"finish": FINISH, "finished": FINISHED, "within": ARRIVAL_MS, "half": HALF_MS}
+        given = {"finish": FINISH, "finished": FINISHED, "within": ARRIVAL_MS}
         found = self.drive([self.step("finish", mini.probe(FINISHES, GIVEN=json.dumps(given)))], None)["results"][0]
         self.assertNotIn("error", found, found)
         self.assertTrue(found["working"], found)
         self.assertLess(found["end"]["opacity"], found["start"]["opacity"], found)
-        self.assertLess(found["end"]["x"], found["start"]["x"], found)
+        self.assertLess(found["leftmost"], found["start"]["x"], found)
         self.assertLess(found["rested"]["x"], found["still"]["x"] - 100, found)
         self.assertTrue([x for x in found["next"] if found["rested"]["x"] + 1 < x < found["still"]["x"] - 1], found)
         self.assertEqual(found["tops"], 1, found)

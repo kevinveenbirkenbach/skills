@@ -144,7 +144,7 @@ INVOLVES = f"involved: search(type: ISSUE, query: $q_involved, first: {PAGE}, af
 REFERENCE = "nodes { number url repository { nameWithOwner } }"
 FRAGMENTS = f"""
 fragment Pr on PullRequest {{
-  id title number url state createdAt updatedAt isDraft reviewDecision baseRefName headRefName changedFiles
+  id title number url state createdAt updatedAt isDraft reviewDecision baseRefName headRefName isCrossRepository changedFiles
   author {{ login }}
   {REPOSITORY}
   labels(first: {LIST_LIMIT}) {{ nodes {{ name color }} }}
@@ -596,7 +596,7 @@ def item(node: dict) -> dict | None:
         return {**shared, "assignees": [login(person) for person in nodes(node.get("assignees"))], "prs": references(node.get("closedByPullRequestsReferences"))}
     return {
         **shared, "reviews": reviews_of(node), "draft": node.get("isDraft") is True, "review_decision": text(node.get("reviewDecision")), "reviewers": [name for name in map(reviewer, nodes(node.get("reviewRequests"))) if name],
-        "checks": checkruns.rollup(head_commit(node)), "runs": checkruns.runs(head_commit(node)), "open_threads": open_threads(node), "base": text(node.get("baseRefName")), "head": text(node.get("headRefName")), "files": whole(node.get("changedFiles")),
+        "checks": checkruns.rollup(head_commit(node)), "runs": checkruns.runs(head_commit(node)), "open_threads": open_threads(node), "base": text(node.get("baseRefName")), "head": text(node.get("headRefName")), "fork": node.get("isCrossRepository") is not False, "files": whole(node.get("changedFiles")),
         "paths": changed_files(node), "pushed": text(head_commit(node).get("committedDate")), "sha": text(head_commit(node).get("oid")), "closes": references(node.get("closingIssuesReferences")),
     }
 

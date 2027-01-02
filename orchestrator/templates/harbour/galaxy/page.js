@@ -6,7 +6,7 @@
   const GALAXY_SURFACE_BOUNDS = {radius: 200, reach: HarbourGalaxySurface.PLATE.radius};
   const GALAXY_SPOT_RADIUS = {ship: 1, surface: 3};
   const GALAXY_TIER_NAMES = {auto: "Auto", low: "Low", medium: "Medium", high: "High", ultra: "Ultra"};
-  const galaxyView = {dom: null, scene: null, three: null, world: HarbourGalaxyWorld.build(null), feed: null, towns: new Map(), cam: null, above: null,
+  const galaxyView = {dom: null, scene: null, three: null, world: HarbourGalaxyWorld.build(null), feed: null, towns: new Map(), townsBefore: new Map(), cam: null, above: null,
     flight: null, surface: null, level: "z0", sun: null, focus: null, pending: null, handoff: null, schedule: HarbourGalaxyReads.create(HARBOUR_READ_MS), timer: 0, frame: 0,
     last: 0, drawnAt: 0, drew: false, shownAt: 0, still: 0, changed: true, pointer: null, drag: null, times: [], watcher: HarbourGalaxyTiers.watcher(),
     detected: null, tier: null, probe: null, leftAt: null, frames: 0, anyway: false, missing: false, spots: new Map(), order: null, steps: null, built: false};
@@ -338,6 +338,7 @@
       galaxyCitadelSigns();
       galaxyHanded();
     } else if (view.surface && request.url === HarbourGalaxyReads.surface(view.surface.id).url) {
+      view.townsBefore.set(view.surface.id, view.towns.get(view.surface.id) || null);
       view.towns.set(view.surface.id, answer.data);
       galaxyTown();
     }
@@ -488,5 +489,5 @@
       view.scene.dispose();
     }
     Object.assign(view, {dom: null, scene: null, steps: null, built: false, frame: 0, timer: 0, flight: null, cam: view.surface ? view.above : view.cam, surface: null, leftAt: null, spots: new Map(),
-      towns: new Map(), drew: false, last: 0, pointer: null, drag: null, probe: null, level: "z0", sun: null, changed: true});
+      towns: new Map(), townsBefore: new Map(), drew: false, last: 0, pointer: null, drag: null, probe: null, level: "z0", sun: null, changed: true});
   }

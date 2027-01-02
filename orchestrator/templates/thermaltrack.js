@@ -1,7 +1,7 @@
   const THERMAL = {
     scale: [0, 55, 110], row: 22, lane: 6,
-    series: [["temp_c", "package", "Package"], ["temp_min_c", "min", "Core min"], ["temp_median_c", "median", "Core median"], ["temp_max_c", "max", "Core max"]],
-    steps: ["hold", "light"], bounds: ["upper", "lower"], metrics: ["min", "median", "max"],
+    series: [["temp_c", "package", "Package"], ["temp_min_c", "min", "Core min"], ["temp_median_c", "median", "Core median"], ["temp_second_c", "second", "Core second"], ["temp_max_c", "max", "Core max"]],
+    steps: ["hold", "light"], bounds: ["upper", "lower"], metrics: ["min", "median", "second", "max"],
   };
   const thermalNumber = (value) => (typeof value === "number" && Number.isFinite(value) ? value : null);
   const thermalShare = (share) => (share === null ? "–" : `${Math.round(share * 100)} %`);
@@ -9,7 +9,7 @@
 
   /**
    * @param samples - sampler rows.
-   * @returns the package and the core min, median and max temperature as series of the thermal panel, each with the
+   * @returns the package and the core min, median, second and max temperature as series of the thermal panel, each with the
    * last reading in its label.
    */
   function thermalSeries(samples) {

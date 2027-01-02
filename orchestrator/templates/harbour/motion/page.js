@@ -12,6 +12,25 @@
   const harbourMotionAt = (nowMs) => HarbourEngine.view(harbourMotion.engine, nowMs / 1000, {calm: calm.matches, detail: harbourMotionDetail()});
   const harbourMotionFrozen = (view) => view.mode === HarbourEngine.REPLAY && !view.playing;
 
+  /**
+   * @returns {string} why nothing can be steered now: while the bay replays the past, no lever acts on the present (405
+   * decision 7); "" while it is live.
+   */
+  const harbourReplaying = () => (harbourMotion.engine.clock.mode === HarbourEngine.REPLAY ? "Not during the replay: go back to live first (End)" : "");
+
+  /**
+   * @param {number} steps the steps of a minute the bay's replay goes on, back below 0.
+   */
+  function harbourReplayStep(steps) {
+    HarbourEngine.step(harbourMotion.engine, steps, harbourMotionWall());
+    harbourPaint();
+  }
+
+  function harbourReplayLive() {
+    HarbourEngine.live(harbourMotion.engine);
+    harbourPaint();
+  }
+
   function harbourMotionBar() {
     const engine = harbourMotion.engine;
     const scrub = h("input", {type: "range", class: "harbour-replay-time", step: "any", ...named("Replay time", "Drag through the last 24 hours"),
@@ -23,15 +42,14 @@
       HarbourEngine.play(engine, !(engine.clock.mode === HarbourEngine.REPLAY && engine.clock.playing), harbourMotionWall());
       harbourPaint();
     }, HARBOUR_MOTION_PLAY);
-    const live = iconBtn("bi-record-circle", "Live", "btn small", () => {
-      HarbourEngine.live(engine);
-      harbourPaint();
-    }, "Back to live");
+    const back = iconBtn("bi-skip-backward", "One minute back", "btn small", () => harbourReplayStep(-1), Shortcuts.hint("harbour-replay-back", "Show the bay a minute earlier"));
+    const on = iconBtn("bi-skip-forward", "One minute on", "btn small", () => harbourReplayStep(1), Shortcuts.hint("harbour-replay-on", "Show the bay a minute later, up to now"));
+    const live = iconBtn("bi-record-circle", "Live", "btn small", harbourReplayLive, Shortcuts.hint("harbour-replay-live", "Back to live"));
     const shown = h("output", {class: "harbour-replay-clock"}, "Live");
     const keep = (event) => event.stopPropagation();
     const node = h("div", {class: "harbour-replay", role: "group", "aria-label": "Replay", on: {pointerdown: keep, wheel: keep, dblclick: keep, keydown: keep}},
-      icon("bi-clock-history"), play, scrub, live, shown);
-    return {node, scrub, play, live, clock: shown};
+      icon("bi-clock-history"), back, play, on, scrub, live, shown);
+    return {node, scrub, play, on, live, clock: shown};
   }
 
   /**
@@ -196,6 +214,7 @@
     bar.play.setAttribute("aria-label", view.playing ? "Pause the replay" : "Play the replay");
     FullText.tip(bar.play, view.playing ? "Pause the replay" : HARBOUR_MOTION_PLAY);
     bar.live.disabled = !replay;
+    bar.on.disabled = !replay;
     motion.box.dataset[HarbourEngine.ALARM] = view.marks.has(HarbourEngine.ALARM) ? "mayday" : "";
   }
 

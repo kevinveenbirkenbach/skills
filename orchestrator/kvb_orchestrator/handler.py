@@ -27,6 +27,7 @@ from .agentsettings import LINES_READS, LINES_ROUTE
 from .agentstarting import START_ACTIONS
 from .boardlimits import BOARD_ACTIONS, BOARD_ROUTE
 from .cardpages import CARD_KINDS
+from .channels import CHANNEL_ACTIONS, CHANNELS_READS
 from .circles import CIRCLES_READS
 from .cloudagents import CLOUD_ROUTE, PACKAGES_ROUTE
 from .cloudordering import ORDER_ACTIONS, ORDERS_ROUTE
@@ -53,23 +54,25 @@ from .handover import RETRY_ACTIONS
 from .hostpair import HOST_OFFER, HOST_ROUTE, PAIR_ACTIONS, hostkey
 from .humans import (
     AVATAR_ROUTE,
-    CLIENT_READS,
     HUMAN_ACTIONS,
     HUMANS_ROUTE,
     HUMANS_WANTED,
     MATRIX_CLIENT,
+    MATRIX_JOBS,
 )
+from .instances import served as openproject_served
 from .jobcancel import CANCEL_ACTIONS
 from .leaks import LEAK_ACTIONS
 from .livechecks import CHECK_ACTIONS, CHECKS_ROUTE
 from .livechecks import WANTED_ROUTE as CHECKS_WANTED
+from .mailmessages import MAIL_CLIENT, MAIL_JOBS
 from .memory import MEMORY_ROUTE
 from .memory import view as memory_view
 from .needsyou import NEEDS_ACTIONS
 from .notecover import NOTE_ACTIONS
 from .notes import NOTES_READS, NOTES_ROUTE
 from .openproject import OPENPROJECT
-from .openproject import served as openproject_served
+from .pageplace import HEADERS as PLACE_HEADERS
 from .passkeyswitch import SWITCH_ACTIONS
 from .principals import PRINCIPAL_ACTIONS, PRINCIPAL_JOBS, PRINCIPAL_REPORT
 from .rates import rated
@@ -190,7 +193,8 @@ MARKS_ROUTE = "/api/match/marks"
 JOB_LOG_POSTS = {"/api/queue/logs": "job_logs", "/api/queue/log/sign": "sign_job_log", "/api/queue/log/open": "open_job_log", "/api/queue/log/read": "read_job_log", "/api/queue/log/close": "close_job_log", "/api/queue/log/tail": "tail_job_log"}
 QUIET_POSTS = ("/api/queue/logs", "/api/queue/log/read", "/api/queue/log/tail", OPENED_ROUTE, MARKS_ROUTE, ASK_RAN)
 SESSION_FREE = (sso.LOGIN_ROUTE, sso.CALLBACK_ROUTE, CALLBACK_ROUTE, "/mcp")
-CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_READS, "/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, CHECKS_WANTED, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
+SIGNED_JOBS = {JOBS_ROUTE: "connect_jobs", PRINCIPAL_JOBS: "principal_jobs", MAIL_JOBS: "mail_jobs", MATRIX_JOBS: "matrix_jobs"}
+CLIENT_GETS = (*MATCH_READS, *SIGNED_JOBS, HOST_ROUTE, HUMANS_WANTED,"/api/runner/jobs", runnerdoor.PREVIEWS_ROUTE, PR_WANTED_ROUTE, HEADS_WANTED_ROUTE, SOURCE_WANTED_ROUTE, CHECKS_WANTED, ADMISSIONS_ROUTE, galaxy.WANTED_ROUTE)
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
 VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view", CHECKS_ROUTE: "live_checks", PACKAGES_ROUTE: "packages_page"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
@@ -268,7 +272,7 @@ class Handler(Exchange):
         if self.command == "GET":
             item = ITEM.fullmatch(path)
             return path in CLIENT_GETS or bool(item and item.group(3) is None) or PROOF_ROUTE.fullmatch(path) is not None
-        return self.command == "POST" and (path in CLIENT_POSTS or any(route.fullmatch(path) is not None for route in (MATRIX_CLIENT, runnerdoor.JOB_ROUTE, ADMISSION_ROUTE, principalcalls.ROUTE, WITHDRAW_ROUTE, enrolment.ROUTE)))
+        return self.command == "POST" and (path in CLIENT_POSTS or any(route.fullmatch(path) is not None for route in (MATRIX_CLIENT, MAIL_CLIENT, runnerdoor.JOB_ROUTE, ADMISSION_ROUTE, principalcalls.ROUTE, WITHDRAW_ROUTE, enrolment.ROUTE)))
 
     def document(self, path: str) -> bool:
         """Returns:
@@ -484,16 +488,18 @@ class Handler(Exchange):
             self.answer(getattr(hub, EXTERNAL_READS[path]), HTTPStatus.OK)
         elif path == HOST_ROUTE:
             self.answer(hub.host_view, HTTPStatus.OK)
-        elif path in (JOBS_ROUTE, PRINCIPAL_JOBS):
+        elif path in SIGNED_JOBS:
             if self.client():
-                self.host_signed(b"", hub.connect_jobs if path == JOBS_ROUTE else hub.principal_jobs)
-            else:
-                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the connections client calls with the X-Kvb-Orchestrator header and no origin only")
-        elif path in CLIENT_READS:
-            if self.client():
-                self.answer(hub.human_wanted if path == HUMANS_WANTED else hub.matrix_jobs, HTTPStatus.OK)
+                self.host_signed(b"", getattr(hub, SIGNED_JOBS[path]))
             else:
                 self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the host clients call with the X-Kvb-Orchestrator header and no origin only")
+        elif path == HUMANS_WANTED:
+            if self.client():
+                self.answer(hub.human_wanted, HTTPStatus.OK)
+            else:
+                self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the host clients call with the X-Kvb-Orchestrator header and no origin only")
+        elif path in CHANNELS_READS:
+            self.answer(lambda: getattr(hub, CHANNELS_READS[path])(self.query()), HTTPStatus.OK)
         elif path == GITHUB_ROUTE:
             self.answer(lambda: {**github_served(hub.kept / GITHUB, hub.settings.get()["github"]["mig"]), "actions": hub.github_actions()}, HTTPStatus.OK)
         elif path == CLOUD_ROUTE:
@@ -577,7 +583,7 @@ class Handler(Exchange):
             return self.sso_logout
         if path in galaxy.ANSWERS:
             return lambda body: galaxy.ANSWERS[path](self, path, body)
-        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS, **CHECK_ACTIONS, **NOTE_ACTIONS, SOURCE_WANT_ROUTE: "want_details"}
+        guarded = {**HUMAN_ACTIONS, **CHANNEL_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS, **CHECK_ACTIONS, **NOTE_ACTIONS, SOURCE_WANT_ROUTE: "want_details"}
         if path in guarded:
             method = getattr(hub, guarded[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
@@ -767,6 +773,11 @@ class Handler(Exchange):
                 return lambda body: self.host_signed(body, lambda: self.server.hub.matrix_client(path, body))
             self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the Matrix client calls with the X-Kvb-Orchestrator header and no origin only")
             return None
+        if MAIL_CLIENT.fullmatch(path):
+            if self.client():
+                return lambda body: self.host_signed(body, lambda: self.server.hub.mail_client(path, body))
+            self.send_text(HTTPStatus.FORBIDDEN, "forbidden: the mail client calls with the X-Kvb-Orchestrator header and no origin only")
+            return None
         if runnerdoor.taken(path):
             if self.client():
                 return lambda body: self.runner(path, body)
@@ -826,7 +837,7 @@ class Handler(Exchange):
     def index(self) -> None:
         nonce = secrets.token_urlsafe(18)
         page, csp = self.server.hub.render(nonce)
-        headers = {"Content-Security-Policy": csp, "X-Frame-Options": "DENY"}
+        headers = {"Content-Security-Policy": csp, "X-Frame-Options": "DENY", **PLACE_HEADERS}
         self.send(HTTPStatus.OK, "text/html; charset=utf-8", page.encode("utf-8"), headers)
 
     def encoder(self) -> None:

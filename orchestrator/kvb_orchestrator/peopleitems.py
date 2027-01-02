@@ -4,12 +4,11 @@ import re
 from dataclasses import dataclass
 
 from .accounts import EMAIL
-from .clientfacts import LOGIN, OP_USER, RECORD_ID
+from .clientfacts import LOGIN, OP_IDENTITY, OP_USER, RECORD_ID
 from .oidc import sso_identity
 from .people import IDENTITY_KINDS, roles_problem
-from .signed import client_module, signing
-
-shapes = client_module("matrix_jobs", {"signing": signing})
+from .signed import channelitems, notes, signing
+from .signed import matrix_shapes as shapes
 
 PERSON_KIND = "person"
 PERSON_KEYS = ("kind", "action", "id", "name", "github", "openproject", "matrix")
@@ -98,14 +97,15 @@ def identity_problem(kind: object, value: object) -> str | None:
     """Returns:
         Why value is no identity of kind, or None: a git author e-mail or a
         Claude account's e-mail, a GitHub login, a Matrix user id, the
-        digits of an OpenProject user or an SSO identity, issuer|subject
+        digits of an OpenProject user, with @ and the name of a further
+        instance (375), or an SSO identity, issuer|subject
         (228).
     """
     if kind not in IDENTITY_KINDS:
         return f"identity must be one of {', '.join(IDENTITY_KINDS)}"
     if not isinstance(value, str):
         return "value must be text"
-    shapes_of = {"git_email": EMAIL.fullmatch, "claude": EMAIL.fullmatch, "github": LOGIN.fullmatch, "openproject": OP_USER.fullmatch, "matrix": shapes.matrix_user, "sso": sso_identity}
+    shapes_of = {"git_email": EMAIL.fullmatch, "claude": EMAIL.fullmatch, "github": LOGIN.fullmatch, "openproject": OP_IDENTITY.fullmatch, "matrix": shapes.matrix_user, "sso": sso_identity, "email": channelitems.ADDRESS.fullmatch, "radio": notes.a_name}
     shaped = shapes_of[kind](value)
     return None if shaped else f"value is no {kind} identity"
 

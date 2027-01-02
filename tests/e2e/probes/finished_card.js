@@ -8,9 +8,12 @@
   if (!(await waits.untilTurned(leaving, args.within, () => painted(1)))) {
     return {error: "the finished card does not leave", order};
   }
-  const rows = await sample(pair, args.half);
-  await need("the row at rest without the finished card", () => !card(args.finished));
+  const rows = [];
+  if (!(await waits.untilTurned(() => !card(args.finished), args.within, async () => rows.push(...await sample(pair, 0))))) {
+    return {error: "the finished card stays in the row", order};
+  }
+  await need("the next card at rest", () => card(order[order.indexOf(args.finished) + 1]));
   const [[, rested]] = await sample(pair, 0);
   const left = rows.map(([ghost]) => ghost).filter(Boolean);
-  return {working, still, rested, next: rows.map(([, next]) => next.x), start: left[0], end: left.at(-1), tops: new Set([still, rested, ...left].map((one) => Math.round(one.top))).size};
+  return {working, still, rested, next: rows.map(([, next]) => next).filter(Boolean).map((next) => next.x), start: left[0], end: left.at(-1), leftmost: Math.min(...left.map((ghost) => ghost.x)), tops: new Set([still, rested, ...left].map((one) => Math.round(one.top))).size};
 })

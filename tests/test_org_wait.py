@@ -46,7 +46,7 @@ class WaitCase(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.dir = Path(self.temp.name)
-        patch = mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.dir / "council")})
+        patch = mock.patch.dict(os.environ, {"AGENTS_COUNCIL_ROOT": str(self.dir / "council"), "CLAUDE_CODE_REMOTE": ""})
         patch.start()
         self.addCleanup(patch.stop)
         (self.dir / "council").mkdir(mode=0o700)

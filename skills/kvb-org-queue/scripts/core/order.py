@@ -122,7 +122,7 @@ def ordered(waiting: list[dict], ranks: dict[str, int], agents: dict[str, int],
     """
     parts = ladder_parts(waiting, ranks, agents, modes, rule)
     order = (ladders.HOTFIX, ladders.PROFILE, ladders.RANK, ladders.AGENT, ladders.ORDER)
-    return moved_order(sorted(waiting, key=lambda e: tuple(value for step in order for value in parts[e["id"]][step])))
+    return moved_order(sorted(waiting, key=lambda e: tuple(value for step in order for value in parts[e["id"]][step])), modes)
 
 
 def ladder_parts(waiting: list[dict], ranks: dict[str, int], agents: dict[str, int],
@@ -166,7 +166,7 @@ def laddered(waiting: list[dict], ranks: dict[str, int], agents: dict[str, int],
     parts = ladder_parts(waiting, ranks, agents, modes, rule)
     order = sorted(waiting, key=lambda e: (*(value for step in on if step != ladders.MOVE for value in parts[e["id"]][step]), e["seq"]))
     if ladders.MOVE in on:
-        order = moved_order(order)
+        order = moved_order(order, modes)
         if ladders.JUMP in on and on.index(ladders.JUMP) < on.index(ladders.MOVE):
             order = jumped(order)
     return order
@@ -212,17 +212,21 @@ def barred(order: list[dict]) -> list[dict]:
     return placed
 
 
-def moved_before(entry: dict, order: Iterable[dict], register: dict[str, dict]) -> str | None:
+def moved_before(entry: dict, order: Iterable[dict], register: dict[str, dict],
+                 modes: dict[str, tuple[str, str | None]] | None = None) -> str | None:
     """Args:
         entry: an entry `queue.py move` pinned (MOVED).
         order: waiting entries, in the order they stand.
         register: register_view().
+        modes: the modes ordered() sorts by (profiled()), None while every
+            profile leads.
 
     Returns:
         The id of the first entry of order that entry was moved before: the
         one the command named, or one that stood behind it then, as long as
         neither its task was pinned to a higher band since nor `queue.py
-        override` started it since. None once none of them is left.
+        override` lifted it since; a profile that keeps the rank lifts
+        nothing. None once none of them is left.
     """
 
     def band(of: dict) -> int:
@@ -230,24 +234,26 @@ def moved_before(entry: dict, order: Iterable[dict], register: dict[str, dict]) 
         return 1 if of["hotfix"] else pin if pin in (1, 2) else 3
 
     def leads(of: dict) -> bool:
-        return OVERRIDE in of and of[OVERRIDE].get("mode") != priorities.NORMAL and of[OVERRIDE]["ts"] > entry[MOVED]["ts"]
+        if OVERRIDE not in of or of[OVERRIDE]["ts"] <= entry[MOVED]["ts"]:
+            return False
+        return (of[OVERRIDE].get("mode") if modes is None else modes[of["id"]][0]) != priorities.NORMAL
 
     named, behind = entry[MOVED]["before"], entry[MOVED].get("behind", ())
     near = (e for e in order if (e["id"] == named and e["hotfix"]) or (e["id"] in (named, *behind) and band(e) >= band(entry) and not leads(e)))
     return next((e["id"] for e in near), None)
 
 
-def moved_ahead(order: list[dict], head: dict) -> list[dict]:
+def moved_ahead(order: list[dict], head: dict, modes: dict[str, tuple[str, str | None]] | None = None) -> list[dict]:
     """Returns:
         The entries of order `queue.py move` placed before head
         (moved_before()); a hotfix and a jump stand ahead of it anyway.
     """
     pinned = [e for e in order if e is not head and not e["hotfix"] and JUMP not in e and MOVED in e]
     register = register_view() if pinned else {}
-    return [e for e in pinned if moved_before(e, [head], register) is not None]
+    return [e for e in pinned if moved_before(e, [head], register, modes) is not None]
 
 
-def moved_order(order: list[dict]) -> list[dict]:
+def moved_order(order: list[dict], modes: dict[str, tuple[str, str | None]] | None = None) -> list[dict]:
     """Returns:
         order with every entry `queue.py move` pinned (MOVED), oldest move
         first, placed right before the first entry it was moved before
@@ -258,7 +264,7 @@ def moved_order(order: list[dict]) -> list[dict]:
     pinned = sorted((e for e in order if MOVED in e), key=lambda e: e[MOVED]["ts"])
     register = register_view() if pinned else {}
     for entry in pinned:
-        before = moved_before(entry, placed, register)
+        before = moved_before(entry, placed, register, modes)
         ids = [e["id"] for e in placed]
         if before is None or ids.index(entry["id"]) < ids.index(before):
             continue
@@ -268,7 +274,7 @@ def moved_order(order: list[dict]) -> list[dict]:
     return placed
 
 
-def promoted(order: list[dict], drain: str | None) -> list[dict]:
+def promoted(order: list[dict], drain: str | None, modes: dict[str, tuple[str, str | None]] | None = None) -> list[dict]:
     """Returns:
         order with drain, the entry the queue drains for, moved right behind
         the hotfixes, the entries `queue.py jump` pinned and those
@@ -285,7 +291,7 @@ def promoted(order: list[dict], drain: str | None) -> list[dict]:
     mine = set(claims(head))
     if any(e is not head and set(claims(e)) & mine and (e["enqueued"], e["seq"]) < (head["enqueued"], head["seq"]) for e in order):
         return order
-    moved = moved_ahead(order, head)
+    moved = moved_ahead(order, head, modes)
     rest = [e for e in order if e is not head and all(e is not m for m in moved)]
     at = next((index for index, e in enumerate(rest) if not e["hotfix"] and JUMP not in e), len(rest))
     return [*rest[:at], *moved, head, *rest[at:]]
@@ -328,6 +334,10 @@ def profiled(entries: list[dict], rules: list[dict], knobs: dict[str, dict]) -> 
     return true_modes, knob, modes
 
 
+def row_modes(rows: list[tuple], rules: list[dict] | None, named: dict[str, dict]) -> tuple[dict, dict, dict]:
+    return profiled([entry for _, entry, *_ in rows], rules or [], named)
+
+
 def ladder_steps_of(cfg: dict, order: list[dict]) -> dict[str, str]:
     """Returns:
         ladders.deciding() of the waiting entries in grant order: the ladder
@@ -340,8 +350,13 @@ def ladder_steps_of(cfg: dict, order: list[dict]) -> dict[str, str]:
 
 
 def register_ranks() -> dict[str, int]:
-    rasci = sibling("rasci")
-    return {task: index for index, task in enumerate(rasci.ranked(register_view()))}
+    """Returns:
+        Ranking.ranks() of kvb-org-rasci over the register: circle, agent,
+        pin, WSJF (requirement 380); equal tasks share a rank, so their jobs
+        run by arrival.
+    """
+    register = register_view()
+    return sibling("rasci").order_of(register).ranks(register)
 
 
 def register_scores() -> dict[str, float]:

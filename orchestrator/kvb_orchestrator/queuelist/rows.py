@@ -180,6 +180,17 @@ def pinned(value: object) -> bool | None:
     return True if value is True else None
 
 
+def place_of(value: object) -> dict | None:
+    """Returns:
+        {"layer", "text"}: which layer of the register's order placed the
+        task of the job, and what each says of it (requirement 380); None for
+        anything else.
+    """
+    if not isinstance(value, dict) or step_of(value.get("layer")) is None or words(value.get("text")) is None:
+        return None
+    return {"layer": value["layer"], "text": words(value["text"])}
+
+
 OPTIONAL_FIELDS = {
     "cmd": words,
     "workdir": words,
@@ -195,6 +206,8 @@ OPTIONAL_FIELDS = {
     "outside_cpu": amount,
     "priority": priority_of,
     "ladder_step": step_of,
+    "place": place_of,
+    "waits_past_minutes": amount,
     "p85_s": amount,
     "p95_s": amount,
 }
@@ -240,6 +253,8 @@ def queue_job(raw: object) -> dict | None:
         queue, only for a row naming it as an amount(); timing_of() (248)
         only for a row naming enqueued; priority (285) only for a row
         naming one (priority_of()); p85_s and p95_s (316) only as amount();
+        place (380) only for a row naming one (place_of());
+        waits_past_minutes, the limit a job waited past, only as amount();
         stays, one of STAYS or None for a job that goes on without its
         session, and alone, whether that session is gone (475), only for a
         row naming stays.

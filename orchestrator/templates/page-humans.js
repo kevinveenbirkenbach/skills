@@ -403,7 +403,7 @@
     const mapping = humanPeople().length
       ? identityForm({identity: row.kind, value: row.value, person: ""}, () => closePopup())
       : h("p", {class: "muted"}, "No confirmed principal yet: confirm one first.");
-    const fresh = PERSON_SEEDS.has(row.kind) ? h("details", {}, h("summary", {}, "New principal …"), personForm(seed, () => closePopup())) : null;
+    const fresh = PERSON_SEEDS.has(row.kind) && !(row.kind === "openproject" && row.value.includes("@")) ? h("details", {}, h("summary", {}, "New principal …"), personForm(seed, () => closePopup())) : null;
     openPopup(row.label, [
       popupHead(ringedFace(key, true), row.label, h("span", {class: "muted"}, `${kindLabel} · ${HumanAgents.SCOPES[HumanAgents.scopeOf(row)]} · not mapped`)),
       h("div", {class: "popup-body", "data-item": key}, h("p", {class: "muted"}, `${kindLabel} ${row.value} · seen in ${row.sources.join(", ")}`),
@@ -456,6 +456,7 @@
     openPopup(node.label, [
       popupHead(ringedFace(key, true), node.label, h("span", {class: "muted principal-line"}, principalLine(node))),
       h("div", {class: "popup-body", "data-item": `person:${node.person.id}`}, personIds(node),
+        h("p", {class: "muted"}, "The hub keeps your talks with this person by mail and Matrix until you remove them, which deletes these talks; only the lines in the Stream and the audit log stay."),
         h("div", {class: "actions"}, h("span", {class: "spacer"}), btn("Remove …", "btn small ghost", () => personAct("remove", fields))),
         principalForm(node),
         principalSheet(node),

@@ -20,6 +20,13 @@ for (const mode of ["light", "dark"]) {
     }
   }
 }
+const heights = Array.from({length: 181}, (_, at) => A.skyAt(at - 90)).flatMap(({top, bottom}) => [top, bottom]);
+const grounds = [A.hex("#000000"), A.hex("#ffffff"), ...heights];
+const worst = ["light", "dark"].flatMap((mode) => {
+  const ratio = (name, surface, veil) => Math.min(...grounds.map((ground) => A.contrast(A.hex(A.THEMES[mode][name]), A.mix(ground, A.hex(A.THEMES[mode][surface]), veil))));
+  const bars = ["bg", "panel"].flatMap((surface) => ["text", "muted"].map((name) => [mode, `${name} on a bar over ${surface}`, ratio(name, surface, A.GLASS)]));
+  return [...bars, ...["text", "muted", "faint"].map((name) => [mode, `${name} on a card`, ratio(name, "panel", A.CARD)])];
+});
 const slots = JSON.parse(process.argv[3]).map(([day, minute]) => ({day, minute}));
 console.log(JSON.stringify({
   sun: pick(A.sun(at("1992-10-13T00:00:00Z"), 0, 0), ["ra", "dec", "eot"]),
@@ -34,6 +41,7 @@ console.log(JSON.stringify({
   modes: [-10, 3.9, 4, 40].map(A.modeAt),
   black: A.contrast([0, 0, 0], [255, 255, 255]),
   surfaces,
+  worst,
   slot: A.slotOf(new Date(2024, 5, 21, 7, 30)),
   playing: slots.map((slot) => (A.activeStream(JSON.parse(process.argv[2]), slot) || {name: null}).name),
 }));
@@ -77,6 +85,12 @@ class TestAmbience(unittest.TestCase):
             with self.subTest(mode=row["mode"], surface=row["surface"], sky=row["sky"]):
                 self.assertGreaterEqual(row["text"], 7.0)
                 self.assertGreaterEqual(row["muted"], 4.5)
+
+    def test_every_text_of_a_bar_and_a_card_stays_readable_at_every_height_of_the_sun_and_over_black_and_white(self):
+        self.assertEqual(len(self.data["worst"]), 14)
+        for mode, words, ratio in self.data["worst"]:
+            with self.subTest(mode=mode, words=words):
+                self.assertGreaterEqual(ratio, 4.5)
 
     def test_streams_play_on_their_weekdays_and_hours(self):
         self.assertEqual(self.data["slot"], {"day": 4, "minute": 450})

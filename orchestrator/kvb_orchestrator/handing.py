@@ -204,8 +204,9 @@ class Handing:
             the row its card id names, else its first picked row that failed.
 
         Raises:
-            ToolError for a card of no SOURCES kind; Conflict while no row of
-            it failed or each failed one runs.
+            ToolError for a card of no SOURCES kind and for a review whose
+            diff the hub cannot show any more; Conflict while no row of it
+            failed or each failed one runs.
         """
         source, task = retry_source(raw)
         record, specs = self.handed_source(source)
@@ -216,7 +217,23 @@ class Handing:
         item = next((item for item in items if failed_job(handed.get(item["id"]), source)), None)
         if item is None:
             raise Conflict({"id": source, "status": "not failed"})
-        return item, ([review_signed(record)] if source.startswith("review:") else []) + signed_parts(item), handed[item["id"]]
+        return item, self.approved_again(source, record) + signed_parts(item), handed[item["id"]]
+
+    def approved_again(self, source: str, record: dict) -> list[dict]:
+        """Args:
+            source: the card id a Retry names, record what it stands for.
+
+        Returns:
+            The item of a review, which the Retry approves once more; none
+            for a decision.
+
+        Raises:
+            ToolError for a review whose diff the hub cannot show any more.
+        """
+        if not source.startswith("review:"):
+            return []
+        self.drawn("review", record)
+        return [review_signed(record)]
 
     def sign_retry(self, body: bytes) -> dict:
         """Returns:

@@ -884,12 +884,12 @@ def checked_words(args: argparse.Namespace) -> tuple[str, str]:
 
     Returns:
         The stripped command and the reason of the row, its lines and an
-        indent of two spaces kept and the spaces inside them single; ends the
-        run for an empty text, an unprintable command and a session id of no
-        shape.
+        indent of two spaces or a tab kept as two spaces, the spaces inside
+        them single; ends the run for an empty text, an unprintable command
+        and a session id of no shape.
     """
     command = args.command.strip()
-    reason = "\n".join((INDENT * line.startswith(INDENT) + " ".join(line.split())).rstrip() for line in args.reason.strip().splitlines())
+    reason = "\n".join((INDENT * line.expandtabs().startswith(INDENT) + " ".join(line.split())).rstrip() for line in args.reason.strip().splitlines())
     if not command or not reason:
         fail("--command and --reason must not be empty")
     if args.sid is not None and not NAME.fullmatch(args.sid):
@@ -998,6 +998,7 @@ def check_commanded(args: argparse.Namespace) -> None:
         fail(f"{', '.join(missing)} required with --command")
     if args.param:
         fail("--param needs --script")
+    args.command = TRIAL.LINES.spelled(args.command)
     covered = covering(args.command)
     if covered:
         fail(f"--command {args.command!r} runs the operator script {covered}; add it with --script {covered} --param KEY=VALUE")
@@ -1171,7 +1172,7 @@ def open_rows(rasci: ModuleType, caller: str | None) -> list[dict]:
         agents = addressees(holders, caller)
         if agents:
             text = f"{visible(task, '')} done: check passed ({visible(checks[task], '')})"
-            print(f"operator: {visible(task, '')} done; {told(agents, text, 'the result')}", file=sys.stderr)
+            print(f"operator: {visible(task, '')} done" + reported(agents, text), file=sys.stderr)
 
     def rank(task: str) -> tuple:
         kind = "manual" if problem(checks[task]) else checks[task].partition(":")[0]
@@ -1628,7 +1629,7 @@ def sent_as(name: str, sid: str | None, channel: str, once_since: float | None) 
     return ["send", channel, f"--to={name}", *([f"--sid={sid}"] if sid else []), *once]
 
 
-def sent_to(name: str, sid: str | None, text: str, channel: str = "call", once_since: float | None = None) -> str:
+def sent_to(name: str, sid: str | None, text: str, channel: str, once_since: float | None) -> str:
     """Args:
         channel: call (at once) or post (read at the agent's turn end).
         once_since: as the radio's --once-since takes it, None to send in any case.
@@ -1651,7 +1652,7 @@ def sent_to(name: str, sid: str | None, text: str, channel: str = "call", once_s
     return f"{visible(name, '')} as a {how}"
 
 
-def told(agents: list[tuple[str, str | None]], text: str, what: str, channel: str = "call", once_since: float | None = None) -> str:
+def told(agents: list[tuple[str, str | None]], text: str, what: str, channel: str, once_since: float | None) -> str:
     """Args:
         agents: each agent's name and stored session id, None on a row from
             before that field.
@@ -1680,7 +1681,7 @@ def reported(agents: list[tuple[str, str | None]], text: str, channel: str = "ca
     """Returns:
         "; " and how text went to the agents, or "" when there is none.
     """
-    return f"; {told(agents, text, 'the result', channel)}" if agents else ""
+    return f"; {told(agents, text, 'the result', channel, None)}" if agents else ""
 
 
 def feedback_of(outcome: str, row: dict, code: int | None, note: str, full: str, content: str | None = None) -> tuple[str, str]:
@@ -1788,7 +1789,7 @@ def cancel(rasci: ModuleType, row: dict, reason: str, noted: bool = False) -> st
     if agents is None:
         return f"{name} changed or closed since it was shown; nothing cancelled"
     text, channel = feedback_of("cancel", row, feedback().CANCEL_CODE, reason, f"Operator cancelled {shown_as(row)}: {visible(reason, '')}", "code" if noted else None)
-    return f"cancelled {name}; " + told(agents, text, "the reason" if visible(reason, "") in text else "the code", channel)
+    return f"cancelled {name}; " + told(agents, text, "the reason" if visible(reason, "") in text else "the code", channel, None)
 
 
 def failure(rasci: ModuleType, row: dict, why: str, where: str, word: str = "") -> str:
@@ -1819,7 +1820,7 @@ def failure(rasci: ModuleType, row: dict, why: str, where: str, word: str = "") 
         f"Find the cause, then queue the corrected command with operator.py add {slug}, or drop the step with operator.py dismiss {slug}."
     )
     text, channel = feedback_of("failure", row, code, f"{why}; operator.py show {slug}", full)
-    return f"failed {name}: {why}; listed as FAILED until added again or dismissed, " + told(agents, text, "the error", channel)
+    return f"failed {name}: {why}; listed as FAILED until added again or dismissed, " + told(agents, text, "the error", channel, None)
 
 
 def kept_back(rasci: ModuleType, row: dict, why: str, once_since: float | None) -> str:

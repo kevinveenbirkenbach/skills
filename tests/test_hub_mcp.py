@@ -14,8 +14,8 @@ from kvb_orchestrator.principals import fingerprint as session_fingerprint
 from kvb_orchestrator.requesting import AGENT_CAP
 from kvb_orchestrator.rules import rule_matches, subject_of
 
-TOOLS = {"board_steer", "cloud_answer", "cloud_package", "review_request", "review_status", "review_wait", "review_list", "review_withdraw", "decision_request", "decision_wait", "decision_withdraw", "rule_request", "rule_request_wait", "operator_message",
-         "match_visible", "cloud_message", "principal_bind", "principal_act", "principal_status", "principal_unbind", "caller_bind", *LEAK_TOOLS}
+TOOLS = {"board_steer", "caller_leave", "cloud_answer", "cloud_package", "review_request", "review_status", "review_wait", "review_list", "review_withdraw", "decision_request", "decision_wait", "decision_withdraw", "rule_request", "rule_request_wait", "operator_message",
+         "match_visible", "cloud_message", "principal_bind", "principal_act", "principal_status", "principal_unbind", "caller_bind", "window_request", *LEAK_TOOLS}
 
 
 class TestHubMcp(HubCase):

@@ -46,13 +46,13 @@
   }
 
   /**
-   * @param {number|null} saved the project a circle has, null without one.
-   * @returns {Array[]} [id, name] of each project to pick, with the saved one also while OpenProject does not name it,
-   * so it shows and can be taken away.
+   * @param {string} saved the project a circle has as the settings keep it, "" without one.
+   * @returns {string[][]} [value, words] of each project to pick, with the saved one also while OpenProject does not
+   * name it, so it shows and can be taken away.
    */
   function projectChoices(saved) {
-    const found = boardProjects();
-    return saved === null || found.some(([id]) => id === saved) ? found : [...found, [saved, projectName(saved)]];
+    const found = placeChoices(false);
+    return saved === "" || found.some(([value]) => value === saved) ? found : [...found, [saved, placeWords(CircleBoards.placeOf(saved))]];
   }
 
   function projectName(id) {
@@ -61,7 +61,7 @@
   }
 
   /**
-   * @returns {HTMLElement} a project for each circle; an agent whose circle has none takes the one of the circle around it.
+   * @returns {HTMLElement} a project for each circle, on any instance (375); a circle without one takes the one of the circle around it.
    */
   function circleBoards() {
     const {circles} = circlesPage.view;
@@ -71,11 +71,12 @@
     const {boards} = settings.task_boards;
     const pick = (circle) => (value) => {
       const others = Object.fromEntries(Object.entries(boards).filter(([id]) => id !== circle.id));
-      return saveTaskBoards({boards: value ? {...others, [circle.id]: Number(value)} : others}, `${revealed(circle.name)}: ${value ? projectName(Number(value)) : "no project"}`);
+      const place = CircleBoards.placeOf(value);
+      return saveTaskBoards({boards: value ? {...others, [circle.id]: CircleBoards.valueOf(place)} : others}, `${revealed(circle.name)}: ${value ? placeWords(place) : "no project"}`);
     };
-    const savedOf = (circle) => (Object.hasOwn(boards, circle.id) ? boards[circle.id] : null);
+    const savedOf = (circle) => (Object.hasOwn(boards, circle.id) ? String(boards[circle.id]) : "");
     return h("div", {class: "task-boards-list"}, circles.map((circle) => h("label", {class: "task-board"}, h("span", {}, revealed(circle.name)),
-      boardPicker(`circle:${circle.id}`, `Project of the circle ${revealed(circle.name)}`, [["", "No project"], ...projectChoices(savedOf(circle))], savedOf(circle) === null ? "" : String(savedOf(circle)), pick(circle)))));
+      boardPicker(`circle:${circle.id}`, `Project of the circle ${revealed(circle.name)}`, [["", "No project"], ...projectChoices(savedOf(circle))], savedOf(circle), pick(circle)))));
   }
 
   /**
@@ -117,8 +118,8 @@
   }
 
   /**
-   * @returns {HTMLElement} the page of Controls › Circles for the large tasks of the agents (453): off by default, from
-   * which size a task is large, the project of each circle and the rules.
+   * @returns {HTMLElement} the page of Controls › Circles for the large tasks of the agents (453): the project
+   * of each circle, and, off by default, from which size a task is large and the rules.
    */
   function taskBoardsCard() {
     const {on, size} = settings.task_boards;
@@ -127,11 +128,9 @@
     const sizes = h("label", {class: "task-board"}, h("span", {}, "Large from complexity"),
       boardPicker("size", "Large from complexity", TASK_SIZES.map((one) => [one, String(one)]), String(size), (value) => saveTaskBoards({size: Number(value)}, `Large from complexity ${value}`)));
     const {problem} = state.task_boards;
-    const more = on ? [problem ? h("p", {class: "task-problem"}, revealed(problem)) : null, sizes, h("p", {class: "muted"}, "A requirement or a release always counts as large."), h("h4", {}, "Project of each circle"), circleBoards(), h("h4", {}, "Rules"), boardRules()] : [];
-    if (on) {
-      needBoardProjects();
-    }
-    return h("section", {class: "card stack-tight task-boards", "aria-label": "Tasks in OpenProject"}, h("h3", {}, "Tasks in OpenProject"), toggle, ...more);
+    const more = on ? [problem ? h("p", {class: "task-problem"}, revealed(problem)) : null, sizes, h("p", {class: "muted"}, "A requirement or a release always counts as large."), h("h4", {}, "Rules"), boardRules()] : [];
+    needBoardProjects();
+    return h("section", {class: "card stack-tight task-boards", "aria-label": "Tasks in OpenProject"}, h("h3", {}, "Tasks in OpenProject"), h("h4", {}, "Project of each circle"), circleBoards(), toggle, ...more);
   }
 
   /**

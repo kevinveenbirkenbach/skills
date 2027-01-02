@@ -8,6 +8,7 @@ import stat
 import unicodedata
 from collections.abc import Callable, Iterable
 from pathlib import Path
+from types import ModuleType
 
 FILE = "radio-acl.json"
 CLAIM = "claim.json"
@@ -88,18 +89,48 @@ def alike(name: object, others: Iterable[object]) -> object | None:
     return next((other for other in others if own and skeleton(other) == own), None)
 
 
+def apart(value: str) -> list[str]:
+    return [name for part in value.split(",") if (name := part.strip())]
+
+
 def named(value: str) -> list[str]:
     """Args:
         value: one --to, a name or several with commas between them.
+
+    Returns:
+        The value as it is, for addressed().
 
     Raises:
         argparse.ArgumentTypeError: it holds no name, so a post never turns
             into a newsletter to all.
     """
-    found = [name for part in value.split(",") if (name := part.strip())]
-    if not found:
+    if not apart(value):
         raise argparse.ArgumentTypeError("names nobody")
-    return found
+    return [value]
+
+
+def addressed(values: list[str], root: Path, council: ModuleType, data: object) -> list[str]:
+    """Args:
+        values: each --to as named() took it.
+        council: kvb-org-organize's council.py.
+        data: what FILE holds.
+
+    Returns:
+        The names they hold. A value with a comma is one name while a live
+        session or claim bears it whole and no live session, claim, ended or
+        not, principal or authority bears a part of it, so a window title
+        with a comma takes no mail of the ones it lists.
+    """
+    held: set[str] = set()
+    others = [*names(data), *AUTHORITY, *WORDS]
+    if any("," in value for value in values):
+        held.update(*present(root, council.live_sessions(), council.is_stale))
+        others += [*held, *(found["name"] for found in claims(root))]
+
+    def whole(value: str) -> bool:
+        return value.strip() in held and not any(alike(part, others) for part in apart(value))
+
+    return [name for value in values for name in ([value.strip()] if whole(value) else apart(value))]
 
 
 def authority(name: object) -> bool:

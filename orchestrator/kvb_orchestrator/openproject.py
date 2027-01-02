@@ -8,6 +8,7 @@ from .records import read_json
 from .signed import client_module
 
 sources = client_module("openproject_sources", {})
+instances = client_module("openproject_instances", {"openproject_sources": sources})
 
 OPENPROJECT = "openproject"
 OPENPROJECT_FILE = "openproject.json"

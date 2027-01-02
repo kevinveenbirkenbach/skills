@@ -49,12 +49,19 @@ def fail(message: str) -> None:
     sys.exit(2)
 
 
+def answered(repo: Path, *args: str) -> tuple[str | None, str]:
+    """Returns:
+        (what git printed, or None when it failed; what it said beside it).
+    """
+    done = subprocess.run(["git", *args], cwd=repo, stdin=subprocess.DEVNULL, capture_output=True, check=False)
+    return None if done.returncode else done.stdout.decode(errors="replace"), done.stderr.decode(errors="replace").strip()
+
+
 def git(repo: Path, *args: str) -> str:
-    result = subprocess.run(["git", *args], cwd=repo, capture_output=True, check=False)
-    if result.returncode != 0:
-        said = result.stderr.decode(errors="replace").strip()
+    printed, said = answered(repo, *args)
+    if printed is None:
         fail(said if said else f"git {args[0]} failed in {repo} without a word; run it there yourself")
-    return result.stdout.decode(errors="replace")
+    return printed
 
 
 def digest(text: str) -> str:

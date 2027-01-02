@@ -12,7 +12,7 @@ const given = {
     }
   },
   keepDrafts: (root, swap) => swap(), keepTyping: (root, swap) => swap(),
-  window: {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, addEventListener: () => null, setInterval: () => 0},
+  window: {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, addEventListener: () => null, setInterval: () => 0},
   settings: {match: {refresh: 5}}, state: {now: 1, jobs: [], inbox: [], tasks: [], claims: []}, prJoined: (one) => one, ProgressStamp: {kept: (cards) => cards, next: () => null},
   fetch: async (url) => {
     asked.push(url.split("?")[0]);

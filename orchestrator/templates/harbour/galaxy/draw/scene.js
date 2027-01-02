@@ -22,7 +22,7 @@ const HarbourGalaxyScene = (() => {
    * @param {Object} tier a tier of HarbourGalaxyTiers.TIERS.
    * @returns {string} what the drawn galaxy depends on, so an unchanged read rebuilds nothing.
    */
-  const signature = (world, tier) => JSON.stringify([tier.edges, [...world.bodies.values()].map((body) => [body.id, body.pos, body.radius, body.glow, body.ring, body.sites, body.health]),
+  const signature = (world, tier) => JSON.stringify([tier.edges, [...world.bodies.values()].map((body) => [body.id, body.pos, body.radius, body.glow, body.ring, body.sites, body.health, body.kind, body.building]),
     world.ships.map((ship) => [ship.id, ship.pos, ship.sails, ship.more, ship.flag, ship.lantern, ship.fading])]);
 
   /**
@@ -102,7 +102,7 @@ const HarbourGalaxyScene = (() => {
         P.swap(citadel, load(CITADEL_MODEL), fitted(2 * HarbourGalaxyOrrery.CITADEL.radius));
         held.set(world.citadel.id, {group: citadel, body: world.citadel});
         yield "Citadel";
-        for (const [label, bodies] of [["Suns", world.suns], ["Planets", world.planets], ["Moons", world.moons]]) {
+        for (const [label, bodies] of [["Suns", world.suns], ["Planets", [...world.planets, ...world.plots]], ["Moons", world.moons]]) {
           bodies.forEach((body) => held.set(body.id, {group: place(edged(P.body(paper, body), tier), body.pos), body}));
           yield label;
         }
@@ -143,7 +143,7 @@ const HarbourGalaxyScene = (() => {
      * @param {Object} world HarbourGalaxyWorld.build()'s world.
      * @param {Object} tier the effective tier of HarbourGalaxyTiers.TIERS.
      * @returns {Iterator<string>} the build of sync() one step at a time: the citadel at the core, every sun, planet,
-     * moon and station at its place with orbit lines about the suns, and the ships on their lanes. It yields nothing
+     * plot, moon and station at its place with orbit lines about the suns, and the ships on their lanes. It yields nothing
      * when the drawn facts and the tier's cut edges are unchanged, and stops at its next step once another build began
      * or the scene was disposed.
      */

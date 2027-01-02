@@ -31,6 +31,7 @@ DEFINED = re.compile(r"(?:^|[\s;&|(])(?:function\s+)?([\w.-]+)\s*\(\s*\)")
 PATH_CHANGED = re.compile(r"(?:^|[\s;&|(])PATH=|(?:^|[\n;&|({]|\b(?:then|do|else)\s)\s*(?:source|\.)\s")
 UNREADABLE = re.compile(r"(?:^|[\s;&|(])case\s|\w\+?=\(|\[\[(?:(?!\]\]).)*[&|()<>]|\(\(")
 WRITTEN = r"""(?<!<)(?:(?<=\s)\d+|&)?>>?(?:\||&(?![\d-]))?\s*(?P<file>(?:'[^']*'|"[^"]*"|[^\s;&|<>()"'])+)"""
+GIVEN = re.compile(r"""\s*(?P<name>[A-Za-z_]\w*)=(?P<quote>["']?)(?P<value>(?!-)[\w./+-]+)(?P=quote)\s*;\s*(?P<around>"?)\$(?:(?P=name)|\{(?P=name)\})(?P=around)(?=[\s;]|$)""")
 READ_IN = re.compile(r"(?<![<>\d&])<(?![<&(])\s*([^\s;&|<>()]+)")
 
 
@@ -83,6 +84,18 @@ def placed(folder: str | None, word: str) -> str | None:
     if not PLAIN.fullmatch(word) or not (os.path.isabs(path) or folder):
         return None
     return os.path.normpath(path if os.path.isabs(path) else os.path.join(folder, path))
+
+
+def spelled(command: str) -> str:
+    """Returns:
+        The command with its plain program in place of the name it gives it, as
+        in `tool=/usr/bin/env; $tool true`, so whatever reads the row sees what
+        runs; unchanged for any other one and when the name is used again.
+    """
+    found = GIVEN.match(command)
+    if not found or re.search(rf"\b{found['name']}\b", command[found.end():]):
+        return command
+    return command[: found.start("around")] + found["value"] + command[found.end():]
 
 
 def plain_of(text: str, watch: ModuleType) -> tuple[str, list[str]]:

@@ -10,6 +10,7 @@ import test_match_release_card_e2e as deck
 import test_match_review_e2e as matched
 
 PROBES = Path(__file__).resolve().parent / "probes"
+TEMPLATES = PROBES.parents[2] / "orchestrator" / "templates"
 KIT = ("all", "card", "inboxShown", "key", "pick", "releasing", "screenShown", "sleep", "text", "until")
 
 
@@ -21,6 +22,20 @@ def source(name: str) -> str:
         Its function as an expression.
     """
     return (PROBES / f"{name}.js").read_text(encoding="utf-8").strip().removesuffix(";")
+
+
+def with_page_files(name: str, files: tuple[str, ...], *functions: str) -> str:
+    """Args:
+        name: as source() takes it.
+        files: page files below the templates, in their order.
+        functions: what the probe takes of them.
+
+    Returns:
+        The page expression that runs the probe with these functions, which
+        the page itself keeps to itself.
+    """
+    parts = "\n".join((TEMPLATES / file).read_text(encoding="utf-8") for file in files)
+    return f"(async () => {{{parts}\n  return ({source(name)})({{{', '.join(functions)}}});\n}})()"
 
 
 def filed(name: str, **args: object) -> str:

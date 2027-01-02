@@ -140,7 +140,7 @@ pre.notes { max-height: 260px; margin: 12px 0 0; padding: 10px 12px; overflow: a
 .btn { display: inline-flex; align-items: center; gap: 6px; padding: 7px 14px; border: 1px solid var(--line-strong); border-radius: 10px; background: var(--panel); color: var(--text); font-weight: 580; text-decoration: none; cursor: pointer; transition: background .15s, border-color .15s, transform .05s; }
 .btn:hover { background: var(--hover); }
 .btn:active { transform: translateY(1px); }
-.btn:disabled, .btn[aria-disabled="true"], .menu-item[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
+.btn:disabled, .btn[aria-disabled="true"], .menu-item[aria-disabled="true"], .ctx-item[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 .btn.small { padding: 4px 10px; font-size: var(--fs-sm); }
 .btn.ghost { border-color: transparent; background: transparent; color: var(--muted); }
 .btn.ghost:hover { background: var(--hover); color: var(--text); }

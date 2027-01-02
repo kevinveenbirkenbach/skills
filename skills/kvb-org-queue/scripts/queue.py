@@ -253,7 +253,8 @@ optional, laid value by value over the steps of ../thermal.json, which holds
 every thermal value and the bounds config set checks it against: polls, the
 readings whose median each metric is, and the steps hold (a job without a
 Start now waits) and light (only light kinds start), each an upper and a
-lower {metric: whole °C} map over package, min, median and max (the coretemp
+lower {metric: whole °C} map over package, min, median, second (the second
+hottest core; requirement 554) and max (the coretemp
 hwmon found by name under KVB_QUEUE_SYS where set, else /sys:
 thermal.readings()); a step starts once a value reaches its upper and lasts
 until every value is at or under its lower, each metric with both or

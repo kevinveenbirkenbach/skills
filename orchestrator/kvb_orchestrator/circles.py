@@ -12,6 +12,7 @@ from .council import read_claims
 from .errors import ToolError
 from .fields import expect
 from .notes import UNREADABLE, masked, why_unread, withheld
+from .placing import check_ranked
 from .records import read_json, write_atomic
 from .register import REGISTER, read_register
 from .signed import notes, signing
@@ -244,9 +245,12 @@ class Circles:
 
         Raises:
             ToolError: a change of a circle does not fit the circles after
-                the ones before it, or a text is not releasable().
+                the ones before it, it drops one a channel reaches or that is
+                mapped, or a text is not releasable().
         """
+        self.kept_by_channels(of_circles(items))
         check_changes(self.circle_book.listed(), of_circles(items))
+        check_ranked(self.circle_book.listed(), items)
         for argv in (item["argv"] for item in items):
             if argv[0] == notes.RELEASE:
                 self.releasable(argv[1], argv[2])
@@ -289,12 +293,13 @@ class Circles:
         expect(query, ())
         circles = self.circle_book.listed()
         view = {"circles": [], "leaving": [], "first": [] if circles else [{"id": key, "name": name} for key, name in FIRST], "handing": False, "agents": sorted(set(self.session_names(False)) | {claim["address"] for claim in read_claims(self.council) if claim["address"]}),
-                "people": [{"id": person["id"], "name": person["name"]} for person in self.humans.listed()], "climb": [], "released": [], "problem": ""}
+                "people": [{"id": person["id"], "name": person["name"]} for person in self.humans.listed()], "climb": [], "released": [], "ranked": [], "problem": ""}
         rows, module, there = [], None, {}
         try:
             module = self.circle_script()
             ledger = module.Ledger(script_module(self.scripts.skills / "kvb-dream/scripts/history.py").History(Path("/"), self.kept))
             there, view["handing"] = dict(ledger.circles()), ledger.handing()
+            view["ranked"] = ledger.order()
             view["leaving"] = [there[circle]["name"] for circle in sorted(there.keys() - circles.keys())]
             kept = self.kept_notes(module, ledger)
             rows = kept.rows

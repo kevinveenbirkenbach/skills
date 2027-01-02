@@ -53,6 +53,7 @@
       drawPerson();
       drawOperatorAvatar();
       drawQueueJobs();
+      noticeLate();
       drawStream(true);
       fieldMarksAll();
       if (motion.current.size === 0 || ui.asOf !== motion.asOf) {

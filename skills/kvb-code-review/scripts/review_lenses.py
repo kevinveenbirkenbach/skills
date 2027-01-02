@@ -116,7 +116,7 @@ def asked(paths: list[str], gone: list[str]) -> list[Lens]:
         gone, the deleted ones, hold a page, a style or a script of a page.
     """
     catalogs = [CATALOGS] if review_scope.catalogs(paths) else []
-    return [*catalogs, DESIGN] if review_scope.pages([*paths, *gone]) else catalogs
+    return [*catalogs, DESIGN] if review_rules.pages([*paths, *gone]) else catalogs
 
 
 def every(harness: list[str], tier: str, paths: list[str], github: bool, gone: list[str]) -> list[Lens]:

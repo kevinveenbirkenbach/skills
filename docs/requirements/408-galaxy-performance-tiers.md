@@ -76,6 +76,7 @@ flowchart TD
 - [x] A probe whose median frame time is above the tier's budget starts one tier lower; one below it keeps the tier (unit with fake frame times) (`tests/test_hub_galaxy_view_rules.py` `test_the_probe_starts_one_tier_lower_when_its_median_misses_the_budget`).
 - [x] Five seconds of frames a quarter over budget step down exactly one tier and raise one notice; the next five slow seconds step down again, and fast frames never step up (unit) (`tests/test_hub_galaxy_view_rules.py` `test_five_slow_seconds_step_down_once_each_with_a_notice_and_never_back_up`).
 - [ ] At low no more than four figures are rigged models at once with ten figures in near distance; the other six are cut-outs (unit, with 402).
+      Open: the figures of 402 are not built.
 - [ ] Every model of the manifest of 407 is at or below its class's triangle budget and has its two reduced levels (asset test, shared with 407).
 
 ### Override
@@ -87,6 +88,9 @@ flowchart TD
 ### PRIME row
 
 - [ ] The script and its twin exist under `operator-scripts/` and pass the repository's script lint (the lint target's log).
+      Open: no launcher file of the hub exists in this repository, so the
+      script has nothing it could change. The operator names the file first.
+      The other open boxes of this section wait for it.
 - [ ] Run against a fixture launcher file, the script adds the offload variables; run a second time the file is byte-equal to the first result (script test).
 - [ ] The twin restores the fixture file byte-equal to its original (script test).
 - [ ] With an Intel renderer and an NVIDIA chip in the machine reading, the menu offers the row; with an NVIDIA renderer it does not (unit).
@@ -97,8 +101,17 @@ flowchart TD
 
 - [x] With the thermal admission holding, the effective tier is one below the chosen one and the frame interval is at least 33 ms; when the hold ends the chosen tier returns (unit with a fake machine reading) (`tests/test_hub_galaxy_view_rules.py` `test_heat_drops_one_tier_and_caps_the_frame_rate`).
 - [ ] With the document hidden for five seconds the frame counter and the feed's request counter do not rise and the audio context is suspended (e2e with a visibility stub).
+      Open: frames and reads are proven by
+      `tests/e2e/test_galaxy_hidden_e2e.py`
+      `test_a_hidden_page_draws_no_frame_and_reads_no_galaxy_until_it_is_shown_again`;
+      the galaxy has no sound of its own yet, so there is no audio context
+      to suspend.
 - [x] At low, ten seconds without input or change draw no frame; a feed change draws one (unit with a fake clock) (`tests/test_hub_galaxy_view_rules.py` `test_every_tier_stops_drawing_after_ten_idle_seconds_unless_something_changed_or_moves`).
-- [ ] Leaving a surface for a minute releases its models: the renderer's geometry count returns to its Z1 value (unit with a fake clock).
+- [x] Leaving a surface for a minute releases its models: the renderer's geometry count returns to its Z1 value (unit with a fake clock).
+      Evidence: `tests/test_hub_galaxy_harbour.py`
+      `test_a_released_surface_holds_no_geometry_and_no_model_any_more`; the
+      minute itself is `releaseDue()` in
+      `tests/test_hub_galaxy_view_rules.py`.
 
 ### Measured budgets
 

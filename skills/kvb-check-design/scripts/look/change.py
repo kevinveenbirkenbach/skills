@@ -251,7 +251,7 @@ class Change:
                 self.equip(tree, command)
                 yield tree
             return
-        beside = review_scope.pages(review_scope.git(self.repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
+        beside = review_rules.pages(review_scope.git(self.repo, "ls-files", "--others", "--exclude-standard", "-z").split("\0"))
         if beside or not all(review_scope.succeeds(self.repo, "diff", "--quiet", *extra) for extra in ([], ["--cached", self.ends[state]])):
             raise Missing(f"the working tree holds other files than the change{f', such as {beside[0]}' if beside else ''}: commit, stage or stash them first")
         yield self.repo

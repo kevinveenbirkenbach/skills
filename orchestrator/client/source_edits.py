@@ -226,9 +226,9 @@ def op_status(op: openproject.Client, item: dict) -> str:
 
 def op_create(op: openproject.Client, item: dict) -> str:
     changes = item["changes"]
-    body = {"subject": changes["subject"], **({"description": {"raw": changes["description"]}} if changes.get("description") else {})}
+    body = {"subject": changes["subject"], **({"description": {"raw": changes["description"]}} if changes.get("description") else {}), **({"_links": {"assignee": op_href("users", changes["assignee"])}} if changes.get("assignee") else {})}
     found = op.request("POST", f"/projects/{item['target']['project']}/work_packages", None, body)
-    return f"created OP#{found.get('id')}"
+    return f"created OP#{found.get('id')}{' on ' + item['target'][source_items.INSTANCE] if source_items.INSTANCE in item['target'] else ''}"
 
 
 def op_comment(op: openproject.Client, item: dict) -> str:

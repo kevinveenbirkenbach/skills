@@ -15,6 +15,7 @@ from unittest import mock
 from hub_case import HubCase
 from hub_support import REPO_ROOT, iso, key, runner, signing, verifier
 from kvb_orchestrator import crons, jobs, records, settings, skill_scripts, tasks, tree
+from test_hub_circle_rank import ranks_of
 
 BROKEN = {"pull": [], "push": [], "source": "invalid"}
 FLOW = {"pull": ["origin/main", "store-i18n"], "push": ["main", "production"], "source": "file"}
@@ -552,18 +553,17 @@ class TestHubTasks(HubCase):
         now = time.time()
         register, queue = self.plan_register(now)
         entries = [(entry, entry["enqueued"]) for entry in queue["entries"]]
-        chain = tasks.queue_chain(entries, register, [])
-        self.assertEqual(chain, [("deploy-1", False), ("hot-4", True), ("gate-3", True), ("gate-2", True), ("old-5", True)])
-        self.assertEqual(tasks.register_ranks(register, []), {"work/pinned": 0, "work/child": 1, "work/next": 2, "work/side": 3})
+        self.assertEqual(tasks.queue_chain(entries, ranks_of(register, []), []), [("deploy-1", False), ("hot-4", True), ("gate-3", True), ("gate-2", True), ("old-5", True)])
+        self.assertEqual(ranks_of(register, []), {"work/pinned": 0, "work/child": 1, "work/next": 1, "work/side": 1})
         waiting = [entry for entry in queue["entries"] if entry["status"] == "waiting"]
         queue_py = load_queue()
         jumped = [({**entry, "jump": {"ts": now - 5, "at": 0}} if entry["id"] == "gate-2" else entry, entry["enqueued"]) for entry in queue["entries"]]
-        self.assertEqual([job for job, waits in tasks.queue_chain(jumped, register, []) if waits], ["gate-2", "hot-4", "gate-3", "old-5"])
+        self.assertEqual([job for job, waits in tasks.queue_chain(jumped, ranks_of(register, []), []) if waits], ["gate-2", "hot-4", "gate-3", "old-5"])
         for agents, first in (([], "gate-3"), (["Stage", "Docs"], "gate-3")):
             with self.subTest(agents=agents):
-                ranks = tasks.register_ranks(register, agents)
+                ranks = ranks_of(register, agents)
                 expected = [entry["id"] for entry in queue_py.ordered(waiting, ranks, {name: index for index, name in enumerate(agents)})]
-                found = [job for job, waits in tasks.queue_chain(entries, register, agents) if waits]
+                found = [job for job, waits in tasks.queue_chain(entries, ranks, agents) if waits]
                 self.assertEqual(found, expected)
                 self.assertEqual(found[:2], ["hot-4", first])
 

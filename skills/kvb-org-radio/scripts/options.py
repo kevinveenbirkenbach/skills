@@ -9,6 +9,7 @@ from collections.abc import Callable
 SEND = ("call", "broadcast", "security", "pan-pan", "mayday", "direct")
 FEEDBACKS = ("post", "call")
 DURATION = re.compile(r"(\d+)([smhd])")
+THREAD = re.compile(r"thr-[a-z2-7]{26}")
 UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 
 Run = Callable[[argparse.Namespace], int]
@@ -22,12 +23,19 @@ def duration(text: str) -> int:
     return int(match[1]) * UNITS[match[2]]
 
 
+def thread(text: str) -> str:
+    if THREAD.fullmatch(text) is None:
+        raise argparse.ArgumentTypeError(f"{text!r} is no id of a thread")
+    return text
+
+
 def message(parser: argparse.ArgumentParser, named: Named) -> None:
     parser.add_argument("text")
     parser.add_argument("--to", action="extend", type=named)
     parser.add_argument("--once-since", type=float)
     parser.add_argument("--session")
     parser.add_argument("--principal")
+    parser.add_argument("--thread", type=thread)
 
 
 def feedback(sub: argparse._SubParsersAction, run: dict[str, Run], named: Named) -> None:

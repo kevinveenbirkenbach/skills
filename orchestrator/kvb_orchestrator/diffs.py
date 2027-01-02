@@ -428,6 +428,24 @@ def ask_digests(payload: dict, shipped: tuple[list[dict] | None, dict[str, str],
     return {} if diff is None else {**parts, "diff_sha256": signing.ask_digest(diff, parts)}
 
 
+def raw_digests(raw: bool, tool: str, diff: list[dict] | None, digests: dict) -> dict:
+    """Args:
+        raw: the raw flag of an ask (flag_of()).
+        tool: its tool.
+        diff: its shipped diff, None for none.
+        digests: ask_digests() of it.
+
+    Returns:
+        digests; for a raw ask {"diff_sha256": signing.raw_digest()}, and
+        ToolError for one that is no Bash ask without a diff.
+    """
+    if not raw:
+        return digests
+    if diff is not None or tool != "Bash":
+        raise ToolError("only a Bash ask without a diff goes raw")
+    return {"diff_sha256": signing.raw_digest()}
+
+
 def store_shipped(folder: Path, ask_id: str, shipped: tuple[list[dict] | None, dict[str, str], dict[str, dict]]) -> None:
     """Args:
         folder: the hub's page folder.

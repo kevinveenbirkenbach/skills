@@ -5,7 +5,9 @@
     --channels: the host file ~/.config/kvb-orchestrator/channels.json,
         {"matrix": {<Matrix user id>: {"principal": <radio-acl.json
         principal id>, "room": <room id>, "agents": [<radio names it may
-        address>], "broadcast": <bool>}}}; it holds no secret.
+        address>], "broadcast": <bool>}}}; it holds no secret. A name with a
+        comma makes its entry malformed: the radio would send to the names
+        between the commas, which the entry does not list.
     --council: the radio's council root, which holds radio-acl.json and
         news.jsonl.
     --radio: kvb-org-radio's radio.py; its acl.py sits beside it.
@@ -68,7 +70,7 @@ def shaped(entry: object) -> bool:
     if not isinstance(entry, dict):
         return False
     agents, room = entry.get("agents"), entry.get("room")
-    listed = isinstance(agents, list) and all(isinstance(agent, str) and agent for agent in agents)
+    listed = isinstance(agents, list) and all(isinstance(agent, str) and agent and "," not in agent for agent in agents)
     return isinstance(entry.get("principal"), str) and isinstance(room, str) and room.startswith("!") and listed and isinstance(entry.get("broadcast"), bool)
 
 
@@ -136,14 +138,15 @@ def messages(sync: dict) -> Iterator[tuple[str, dict]]:
 def fresh(event: dict, me: str, state: dict) -> tuple[str, str] | None:
     """Returns:
         (sender, body) of an event not seen, not me's and not older than the
-        floor, which joins state["seen"]; None for any other.
+        floor, which joins state["seen"]; None for any other. The body has a
+        mark for each character no program takes as an argument.
     """
     event_id, sender, stamp, body = dig(event, "event_id"), dig(event, "sender"), dig(event, "origin_server_ts"), dig(event, "content", "body")
     whole = isinstance(event_id, str) and isinstance(stamp, int) and isinstance(body, str)
     if not whole or event_id in state["seen"] or sender == me or stamp < state["floor"]:
         return None
     state["seen"].append(event_id)
-    return sender, body
+    return sender, matrix_jobs.plain(body).replace("\0", "?")
 
 
 def inbound(sync: dict, me: str, mapped: dict[str, dict], state: dict, folded: Callable[[object], str]) -> list[dict]:
@@ -226,7 +229,7 @@ def cycle(server: matrix.Homeserver, args: argparse.Namespace, acl: ModuleType, 
         return {"posted": 0, "sent": 0, "dropped": state["dropped"]}
     _, refused, me = matrix.signed_in(server, "")
     if not me:
-        raise matrix.MatrixError(refused)
+        raise matrix.MatrixError(refused, 0)
     rooms = sorted({entry["room"] for entry in mapped.values()})
     wanted = {"presence": {"not_types": ["*"]}, "account_data": {"not_types": ["*"]}, "room": {"rooms": rooms, "timeline": {"limit": 50, "types": ["m.room.message"]}, "state": {"lazy_load_members": True}, "ephemeral": {"not_types": ["*"]}}}
     query = urllib.parse.urlencode({"timeout": 0, "filter": json.dumps(wanted), **({"since": state["since"]} if state["since"] else {})})

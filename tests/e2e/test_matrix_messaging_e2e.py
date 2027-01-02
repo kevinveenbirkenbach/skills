@@ -67,7 +67,7 @@ class TestMatrixMessaging(base.OrchestratorE2ECase):
         self.assertEqual(status, 200, body)
 
     def answer_jobs(self) -> None:
-        status, _, body = self.call("GET", "/api/matrix/jobs", None, self.client())
+        status, _, body = self.host_call(self.pair, "GET", "/api/matrix/jobs")
         for job in json.loads(body)["jobs"] if status == 200 else []:
             self.host_call(self.pair, "POST", f"/api/matrix/{job['id']}/claim", {})
             self.host_call(self.pair, "POST", f"/api/matrix/{job['id']}/report", {"status": "sent", "output": "sent as $e1"})

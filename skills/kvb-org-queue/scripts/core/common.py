@@ -46,6 +46,7 @@ SIBLINGS = {
     "strategy": HERE / "strategy.py",
     "ladder": HERE / "ladder.py",
     "pausing": HERE / "pausing.py",
+    "starving": HERE / "core" / "waiting" / "starving.py",
     "memcap": HERE / "memcap.py",
     "swapgate": HERE / "swapgate.py",
     "shortlane": HERE / "core" / "waiting" / "shortlane.py",
@@ -220,6 +221,7 @@ priorities = sibling("priority")
 thermal = sibling("thermal")
 failsafe = sibling("failsafe")
 signing = sibling("signing")
+starving = sibling("starving")
 hubrows = sibling("hubrows")
 strategies = sibling("strategy")
 ladders = sibling("ladder")

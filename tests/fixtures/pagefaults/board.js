@@ -24,13 +24,13 @@ const given = {
     run();
     resolve();
   })),
-  window: {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, innerHeight: Number(process.argv[2]), innerWidth: 1400, requestAnimationFrame: () => 0, getComputedStyle: () => ({})}, Date: class extends Date {
+  window: {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, innerHeight: Number(process.argv[2]), innerWidth: 1400, requestAnimationFrame: () => 0, getComputedStyle: () => ({})}, Date: class extends Date {
     static now() {
       return time.now();
     }
   },
 };
-const names = ["plan.js", "kanban-marks.js", "prune.js", "kanban.js", "waits.js", "nav.js", "taskquery.js", "cloudboard.js", "boardrules.js", "backlog.js", "page-dom.js", "page-keep.js", "page-leafpager.js", "page-tasks.js", "page-kanban.js", "page-boardcard.js", "page-backlog.js", "page-boardsteer.js", "page-boardgrid.js", "page-waits.js", "page-tasks-views.js"];
+const names = ["plan.js", "kanban-marks.js", "prune.js", "kanban.js", "waits.js", "nav.js", "taskquery.js", "cloudboard.js", "boardrules.js", "backlog.js", "page-dom.js", "page-keep.js", "page-leafpager.js", "page-placing.js", "page-tasks.js", "page-kanban.js", "page-boardcard.js", "page-backlog.js", "page-boardsteer.js", "page-boardgrid.js", "page-waits.js", "page-tasks-views.js"];
 const {drawTasks, taskView, boardSteer} = load(names, given, ["drawTasks", "taskView", "boardSteer"]);
 boardSteer.view = {limits: {laptop: 4}, working: {laptop: 3}, may_steer: true};
 const part = () => doc.createElement("div");

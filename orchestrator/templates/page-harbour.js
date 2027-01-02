@@ -69,6 +69,8 @@
     zoom: harbourLive((cam, factor, x, y) => harbourMove(HarbourCamera.zoomAt(cam, factor, x, y, harbourView.size), false)),
     jump: harbourLive((cam, x, y, up) => harbourMove(HarbourCamera.jump(cam, x, y, harbourContext(), up), true)),
     fit: harbourLive(() => harbourMove(HarbourCamera.fit(harbourView.scene.world, harbourView.size), true)),
+    step: (minutes) => harbourReplayStep(minutes),
+    live: () => harbourReplayLive(),
   };
 
   /**

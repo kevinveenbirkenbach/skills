@@ -19,8 +19,8 @@ class El {
   replaceChildren(...nodes) { this.children = nodes; }
 }
 (async () => {
-  const swap = {El, document: {}, Node: El, Intl, Element: El};
-  vm.runInNewContext(read("page-dom.js"), swap);
+  const swap = vm.createContext({El, document: {}, window: {getSelection: () => null}, Node: El, Intl, Element: El});
+  for (const name of ["page-dom.js", "page-keep.js"]) vm.runInContext(read(name), swap);
   const box = new El();
   const kept = new El();
   await swap.fadeSwap(box, [kept, null, undefined]);

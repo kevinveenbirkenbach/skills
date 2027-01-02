@@ -1,0 +1,5 @@
+.late-jobs, .circle-ranks { display: grid; gap: var(--sp-1); margin: 0; padding: 0; }
+.late-jobs { list-style: none; }
+.late-jobs li, .circle-ranks li { align-items: center; display: flex; gap: var(--sp-2); min-width: 0; }
+.late-jobs li > span, .circle-ranks li > span { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
+.circle-ranks { list-style: none; max-width: 32rem; }

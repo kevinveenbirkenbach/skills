@@ -56,6 +56,9 @@ flowchart TD
 ### Suns
 
 - [ ] A right-click on empty space at Z0 lists "link an account"; the same click on a body does not (e2e).
+      Open: linking an account reaches a forge outside this hub; the work of
+      1 January 2027 takes no new outside service. The same holds for the
+      whole section.
 - [ ] The link card for GitHub offers no "create organisation" control and shows the sentence that GitHub offers no API for it (e2e).
 - [ ] The link card for the operator's Gitea offers "create organisation" and "create user" (e2e).
 - [ ] After a signed link with a stubbed forge, `/api/galaxy` lists the new sun with `linked: true` in the lowest free slot, and every older sun's `orbit` is unchanged (integration).
@@ -65,16 +68,37 @@ flowchart TD
 
 ### Planets
 
-- [ ] A right-click on a sun lists "new planet" (e2e).
-- [ ] The signed card adds one operator row whose command is pkgmgr's create for `<host>/<owner>/<name>` of that sun (integration on the row).
-- [ ] While that row is open, `/api/galaxy` lists the planet with `building: true` in a slot no other planet holds (integration).
-- [ ] A name failing the repository pattern or equal to an existing planet of the sun disables the card's accept and shows the reason (e2e over both cases).
+- [x] A right-click on a sun lists "new planet" (e2e).
+      Evidence: `tests/e2e/test_galaxy_levers_e2e.py`
+      `test_a_right_click_on_a_sun_creates_a_planet_that_stands_as_a_construction_site_on_a_phone`
+      and `_on_a_desktop`, by mouse and by the menu key.
+- [x] The signed card adds one operator row whose command is pkgmgr's create for `<host>/<owner>/<name>` of that sun (integration on the row).
+      Evidence: the same test reads the row: pkgmgr's create for that
+      account. The row waits for the passkey, which the form asks for at
+      once (decision 3).
+- [x] While that row is open, `/api/galaxy` lists the planet with `building: true` in a slot no other planet holds (integration).
+      Evidence: `tests/test_hub_galaxy_newborn.py`
+      `test_a_repository_whose_creation_runs_is_a_planet_under_construction_in_a_slot_of_its_own_and_keeps_it`.
+- [x] A name failing the repository pattern or equal to an existing planet of the sun disables the card's accept and shows the reason (e2e over both cases).
+      Evidence: the same browser test over a bad and a taken name;
+      `test_the_form_takes_exactly_the_names_the_hub_takes_and_none_that_stands`
+      holds the page's rule to the hub's.
 - [ ] After the row has ended and the tree lists the checkout, the planet's surface shows one construction site titled with the card's first requirement (integration, with 401).
-- [ ] A row that failed leaves the slot marked as a failed site with the row's link, and no planet (integration).
+      Open: the form takes the name only; a first requirement would need a
+      place to wait until the checkout stands.
+- [x] A row that failed leaves the slot marked as a failed site with the row's link, and no planet (integration).
+      Evidence: `tests/test_hub_galaxy_newborn.py`
+      `test_a_creation_that_failed_leaves_its_slot_as_a_plot_with_its_row_and_no_planet`;
+      in the browser
+      `test_a_creation_that_failed_stays_as_a_plot_whose_row_opens_on_a_phone`
+      and `_on_a_desktop`.
 
 ### Moons
 
 - [ ] A right-click on a planet lists "new moon" (e2e).
+      Open: the branch is made by a command of package-manager, another
+      repository (scope rule of `AGENTS.md`). The same holds for the whole
+      section.
 - [ ] The signed card adds one operator row that creates the named branch from the chosen base in the planet's checkout (integration against a fixture repository: the branch exists afterwards and points at the base's commit).
 - [ ] The new moon appears with distance 0 and no older moon's `orbit` changes (integration).
 - [ ] A branch name that already exists on the planet disables accept with the reason (e2e).
@@ -82,8 +106,12 @@ flowchart TD
 ### Ghost and signing
 
 - [ ] While a creation card is open, one translucent body stands in the slot the feed later reports for the created thing (e2e comparing the ghost's slot with the later feed).
+      Open: no ghost is drawn while the name is typed.
 - [ ] Closing the card without an answer removes the ghost and changes no state file (integration, directory digest).
 - [ ] None of the three creations sends its action before the passkey proof (e2e over the request log, per creation).
+      Open: the new planet adds its waiting row before the passkey, as
+      decision 3 takes over from the bay; the command itself runs only after
+      it.
 
 ### Tests
 

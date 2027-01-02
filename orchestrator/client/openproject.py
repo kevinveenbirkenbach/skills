@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Args:
-    sample --out DIR --config FILE: DIR receives openproject.json, the unit
-        passes ${KVB_ORCHESTRATOR_KEPT}/openproject in the kept root the hub
-        mounts read-only; FILE is the host file of openproject_sources.py.
-    pick --file FILE --url URL [--projects ID ...] [--boards ID ...]: the
-        operator row the hub's discovery menu shows, the only writer of
-        FILE.
+    sample --out DIR --config FILE --state DIR: the first DIR receives
+        openproject.json, the unit passes ${KVB_ORCHESTRATOR_KEPT}/openproject
+        in the kept root the hub mounts read-only; FILE is the host file of
+        openproject_sources.py; --state is the hub's own folder.
+    pick --file FILE --url URL [--projects ID ...] [--boards ID ...]
+        [--name NAME]: the operator row the hub's discovery menu shows, the
+        only writer of FILE. The first NAME of a further instance moves FILE
+        into the list of openproject_instances.py (375).
 
 Returns:
     sample runs on the host every 5 minutes through
@@ -14,8 +16,8 @@ Returns:
     (openproject_sources.lookup_argv()); the token stays in this process,
     never in the file, a log line or an error. openproject.json holds
     {version, t, checked, url, items_url, config, error, store, sources,
-    discovered, statuses, schema, schema_reads, users, work_packages,
-    versions}: t the epoch of the last run that reached the instance;
+    discovered, statuses, schema, schema_reads, users, groups, groups_error,
+    mirror_error, work_packages, versions}: t the epoch of the last run that reached the instance;
     items_url the instance the kept items come from; config the ticked project and
     board ids; store the operator row that stores the token; sources one
     {id, kind, name, error, t, count} per ticked project or board, a source
@@ -26,7 +28,8 @@ Returns:
     menu; schema the merged work package fields, custom fields included
     ({key: {name, type, custom, values}}); schema_reads when each of them was
     read and which fields it listed; work_packages and versions the
-    items of the ticked sources. The exit code is 0.
+    items of the ticked sources. Each further instance gets a file of its
+    own, and one that fails keeps none of the others waiting. The exit code is 0.
 """
 
 from __future__ import annotations
@@ -44,6 +47,8 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import openproject_hosts
+import openproject_instances as instances
 import openproject_sources
 import packagereads
 from halclient import (
@@ -70,11 +75,13 @@ from halrows import (
     whole,
     work_package,
 )
+from openproject_groups import Mirrored, groups_of, kept, mirrored, users_of
 
-__all__ = ["API", "embedded", "link_id", "links", "schema_fields"]
+__all__ = ["API", "embedded", "link_id", "links", "schema_fields", "user"]
 
 VERSION = 1
 OUTPUT = "openproject.json"
+NAMES = "instances.json"
 FILE_BYTES = 1 << 16
 KEYRING_SECONDS = 10
 DISCOVERY_LIMIT = 50
@@ -117,6 +124,8 @@ def host_config(path: Path) -> tuple[dict, str]:
         missing, its sources when openproject_sources.host_problem()
         accepts them, else HOST_DEFAULTS and why the file is refused.
     """
+    if any(openproject_hosts.rows_of(path)):
+        return openproject_hosts.config_of(path, instances.DEFAULT)
     defaults = {key: list(value) if isinstance(value, list) else value for key, value in openproject_sources.HOST_DEFAULTS.items()}
     if not path.exists():
         return defaults, ""
@@ -369,19 +378,14 @@ def token_for(url: str, problem: str, token_of: Callable[[str], tuple[str, str]]
     return token_of(url)
 
 
-def users_of(client: Client, previous: dict) -> list[dict]:
-    """Returns:
-        The users the token may see, those of the last run when the
-        instance refuses to list them.
-    """
-    try:
-        return shaped(client.users(), user)
-    except ApiError:
-        return previous.get("users") or []
-
-
 def sample(out: Path, config_path: Path, token_of: Callable[[str], tuple[str, str]], send: Send, now: float) -> dict:
+    return sampled(out, (*host_config(config_path), Mirrored(frozenset(), "")), token_of, send, now)
+
+
+def sampled(out: Path, host: tuple[dict, str, Mirrored], token_of: Callable[[str], tuple[str, str]], send: Send, now: float) -> dict:
     """Args:
+        host: (config, error, mirror) of the instance this run reads, mirror
+            the groups whose members it keeps, those a circle mirrors.
         token_of: keyring_token() or a stand-in.
         send: send_http() or a stand-in.
 
@@ -389,11 +393,12 @@ def sample(out: Path, config_path: Path, token_of: Callable[[str], tuple[str, st
         The openproject.json this run wrote into out; what a failed read
         keeps of the last run is never that of another instance.
     """
-    config, problem = host_config(config_path)
+    config, problem, mirror = host
     url, previous = config["url"], last_run(out)
     if url and items_url(previous) != url:
         previous = {}
-    result = carried(config, problem, previous, now)
+    wanted = mirror.wanted(previous)
+    result = {**carried(config, problem, previous, now), "groups": kept(previous.get("groups") or [], wanted), "mirror_error": mirror.problem}
     token, failure = token_for(url, problem, token_of)
     if not token:
         return written(out, {**result, "error": failure})
@@ -412,25 +417,58 @@ def sample(out: Path, config_path: Path, token_of: Callable[[str], tuple[str, st
     packagereads.linked(client, items, found.elements, previous, now)
     return written(out, {
         **result, "t": int(now), "error": "", "statuses": statuses, "discovered": {"projects": projects, "boards": [{key: entry[key] for key in ("id", "name", "project")} for entry in boards]},
-        "sources": found.sources, "schema": schema, "schema_reads": schema_reads, "users": users, "work_packages": sorted(items, key=lambda entry: entry["id"]), "versions": found.versions,
+        "sources": found.sources, "schema": schema, "schema_reads": schema_reads, "users": users, **groups_of(client, previous, wanted), "work_packages": sorted(items, key=lambda entry: entry["id"]), "versions": found.versions,
     })
 
 
 def written(out: Path, result: dict) -> dict:
-    full = {**result, **{key: result.get(key) or [] for key in ("statuses", "users", "work_packages", "versions")}, "schema": result.get("schema") or {}, "discovered": result.get("discovered") or {"projects": [], "boards": []}}
+    full = {**result, **{key: result.get(key) or [] for key in ("statuses", "users", "groups", "work_packages", "versions")}, "schema": result.get("schema") or {}, "discovered": result.get("discovered") or {"projects": [], "boards": []}}
     replace(out / OUTPUT, json.dumps(full, sort_keys=True, separators=(",", ":")), 0o644)
     return full
 
 
+def every(out: Path, given: tuple[Path, Path], token_of: Callable[[str], tuple[str, str]], send: Send, now: float) -> list[str]:
+    """Args:
+        given: the host file and the state folder of the hub, whose circles
+            mirror groups of the default instance only.
+
+    Returns:
+        The names of the further instances, each read into a folder of its own
+        below out; they are kept in NAMES for the hub.
+    """
+    config_path, state = given
+
+    def run(folder: Path, name: str) -> dict:
+        host = (*host_config(config_path), mirrored(state)) if name == instances.DEFAULT else (*openproject_hosts.config_of(config_path, name), Mirrored(frozenset(), ""))
+        return sampled(folder, host, token_of, send, now)
+
+    names = openproject_hosts.every(out / OUTPUT, config_path, run)
+    replace(out / NAMES, json.dumps({"version": VERSION, "names": names}), 0o644)
+    return names
+
+
 def pick(path: Path, url: str, projects: list[int], boards: list[int]) -> int:
-    config = {"url": url, "projects": projects, "boards": boards}
-    found = openproject_sources.host_problem(config)
+    return picked(path, {"name": instances.DEFAULT, "url": url, "projects": projects, "boards": boards})
+
+
+def picked(path: Path, row: dict) -> int:
+    """Args:
+        row: an instance with its name; the first further one moves path into
+            the list as the default instance and leaves it as .imported.
+    """
+    config = {key: row[key] for key in openproject_sources.HOST_KEYS}
+    listed, broken = openproject_hosts.listed(path, row, host_config)
+    found = openproject_sources.host_problem(config) or broken
     if found:
         print(f"refused: {found}", file=sys.stderr)
         return 2
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-    replace(path, json.dumps(config, indent=1, sort_keys=True) + "\n", 0o600)
-    print(json.dumps(config, sort_keys=True))
+    file, content = (path.with_name(instances.LIST_FILE), listed) if listed else (path, config)
+    moving = listed is not None and not file.exists() and path.exists()
+    replace(file, json.dumps(content, indent=1, sort_keys=True) + "\n", 0o600)
+    if moving:
+        path.rename(path.with_name(path.name + instances.IMPORTED))
+    print(json.dumps(content, sort_keys=True))
     return 0
 
 
@@ -440,18 +478,20 @@ def main() -> int:
     run = commands.add_parser("sample", help=f"write {OUTPUT} into --out")
     run.add_argument("--out", type=Path, required=True, help=f"the directory that receives {OUTPUT}; created when missing")
     run.add_argument("--config", type=Path, required=True, help=f"the host file {openproject_sources.HOST_PATH}, which the hub cannot write")
+    run.add_argument("--state", type=Path, required=True, help="the state folder of the hub, read for the groups its circles mirror")
     chosen = commands.add_parser("pick", help="write the host file; the hub shows this row from its discovery menu")
     chosen.add_argument("--file", type=Path, required=True)
     chosen.add_argument("--url", required=True)
     chosen.add_argument("--projects", nargs="*", type=int, default=[])
     chosen.add_argument("--boards", nargs="*", type=int, default=[])
+    chosen.add_argument("--name", help="a further instance; without it the one the hub works with")
     args = parser.parse_args()
     if args.command == "pick":
-        return pick(args.file.expanduser(), args.url, args.projects, args.boards)
+        return picked(args.file.expanduser(), {"name": args.name or instances.DEFAULT, "url": args.url, "projects": args.projects, "boards": args.boards})
     if args.out.exists() and not args.out.is_dir():
         parser.error(f"--out must be a directory that receives {OUTPUT}, not the file {args.out}")
     args.out.mkdir(parents=True, exist_ok=True)
-    sample(args.out, args.config.expanduser(), keyring_token, send_http, time.time())
+    every(args.out, (args.config.expanduser(), args.state), keyring_token, send_http, time.time())
     return 0
 
 

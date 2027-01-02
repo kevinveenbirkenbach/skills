@@ -7,6 +7,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -162,6 +163,23 @@ class PackageNormTest(unittest.TestCase):
                 (self.folder / name).unlink()
         (self.folder / "notes/link").symlink_to("/etc/hostname")
         self.assertEqual(self.seal(), (1, "broken: 'notes/link' is no plain file\n"))
+
+    def test_a_note_older_skills_sealed_is_refused_by_name_and_a_new_seal_without_it_is_enough(self) -> None:
+        names = ("notes/tox.ini", "notes/rules.mk")
+        for name in names:
+            self.write(name, "x\n")
+        with unittest.mock.patch.object(package_norm, "ACTS", re.compile("(?!)")):
+            self.assertEqual(self.seal()[0], 0)
+        code, told = self.check("0")
+        refused = [f"broken: {name!r} has no place in a package" for name in sorted(names)]
+        self.assertEqual((code, told.splitlines()[:2]), (1, refused))
+        for name in names:
+            self.assertIn(f"repair: {name!r} makes something run, which older skills did not refuse; take it out, a new seal without it is enough\n", told)
+            (self.folder / name).unlink()
+        self.assertEqual(self.seal()[0], 0)
+        self.assertEqual(self.check("0")[0], 0)
+        self.write("run.sh", "x\n")
+        self.assertNotIn("repair:", self.check("0")[1])
 
     def test_a_package_stays_small(self) -> None:
         self.seal()

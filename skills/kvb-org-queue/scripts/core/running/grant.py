@@ -407,7 +407,7 @@ def claim(ledger: Ledger, turn: Turn, reason: str | None) -> None:
 
 def trail(ledger: Ledger, turn: Turn) -> list[str]:
     entry, never, view = turn.entry, ledger.never, ledger.view
-    before = moved_before(entry, ledger.by_id.values(), register_view()) if MOVED in entry else None
+    before = moved_before(entry, ledger.by_id.values(), register_view(), ledger.modes[2]) if MOVED in entry else None
     return [
         *priority(entry, view.ranks, view.agents, ledger.modes[2][entry["id"]])[1], f"{view.order} order",
         *([f"moved before {before}"] if before else []),

@@ -161,7 +161,7 @@ class TestHoldList(Commands, unittest.TestCase):
             "priority", "workdir", "need_gb", "need_stated", "log", "moved", "parked", "lane", "jump", "barrier", "needs", "learning", "free", "outside_cpu",
             "enqueued", "granted", "start_eta_s", "run_s", "eta_source",
         ]
-        self.assertEqual([list(row) for row in rows], [keys, [*keys, "ladder_step"], [*keys, "ladder_step"]])
+        self.assertEqual([list(row) for row in rows], [[*keys, "place"], [*keys, "ladder_step", "place"], [*keys, "ladder_step", "place"]])
         self.assertEqual({row["id"]: (row["enqueued"], row["granted"]) for row in rows}, {
             "test-3": (now - 120, now - 60), "deploy-1": (now - 120, None), "test-2": (now - 120, None),
         })

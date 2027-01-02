@@ -8,12 +8,12 @@ from .errors import Conflict, Missing, ToolError
 from .fields import decode, expect
 from .github import GITHUB
 from .github import served as github_served
+from .instances import instances, served_on
 from .jobs import JOB_OPEN
 from .openproject import OPENPROJECT
-from .openproject import served as openproject_served
 from .signed import client_module, signing
 
-items = client_module("source_items", {"signing": signing})
+items = client_module("source_items", {"signing": signing, "openproject_instances": instances})
 
 SOURCE_JOB = items.KIND
 SOURCE_TASK = "source"
@@ -118,7 +118,7 @@ class SourceEditing:
         if problem:
             raise ToolError(f"source write: {problem}")
         github = github_served(self.kept / GITHUB, "")
-        op = openproject_served(self.kept / OPENPROJECT)
+        op = served_on(self.kept / OPENPROJECT, items.instance_of(item["target"]))
         sides = [(item["source"], item["target"], item["action"] == "create")]
         if item["action"] in ("link", "unlink"):
             other = item["changes"]["other"]

@@ -38,7 +38,7 @@ const body = (id, pos) => ({id, pos, radius: 1, sun: "s", to: "p"});
 const sun = body("s", [0, 0, 0]);
 const galaxy = (x, type) => {
   const planet = body("p", [x, 0, 0]);
-  return {citadel: body("citadel", [0, 0, 0]), suns: [sun], planets: [planet], moons: [], stations: [{...body("st", [20, 0, 0]), type}], ships: [body("sh", [5, 0, 0])],
+  return {citadel: body("citadel", [0, 0, 0]), suns: [sun], planets: [planet], plots: [], moons: [], stations: [{...body("st", [20, 0, 0]), type}], ships: [body("sh", [5, 0, 0])],
     bodies: new Map([["s", sun], ["p", planet]])};
 };
 const tier = {edges: false};

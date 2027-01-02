@@ -121,16 +121,12 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   const floating = await until(() => document.querySelector(".feedback-float:not([hidden])"), 4000);
   const nearby = Boolean(floating);
   const opened = () => document.querySelector(".ctx-menu:not([hidden])");
-  let pressed = null;
-  const context = await until(() => {
-    if (pressed && pressed.isConnected) {
-      return opened();
-    }
-    const box = select(cells()[1], cells()[2]);
-    pressed = cells()[1];
-    pressed.dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
-    return null;
-  }, 4000);
+  const box = cells()[1].getBoundingClientRect();
+  cells()[1].dispatchEvent(new MouseEvent("contextmenu", {bubbles: true, cancelable: true, clientX: box.left + 4, clientY: box.top + 4}));
+  const context = await until(opened, 4000);
+  if (!context) {
+    return {error: `the right-click opened no menu, marked: ${JSON.stringify(String(window.getSelection()))}, comment button: ${nearby}`};
+  }
   const menu = context && context.getAttribute("role");
   const labels = {float: floating ? unlabelled(floating) : null, menu: context ? unlabelled(context) : null};
   const first = context && context.querySelector('[role="menuitem"]');
@@ -154,12 +150,11 @@ FEEDBACK = """(async () => {@HELPERS@@UNLABELLED@
   };
   const ask = () => mine("@TAG@ keyed");
   await onPage("@TAG@ keyed");
-  const keyed = await until(() => {
-    const code = ask().querySelector(".command code");
-    select(code, code);
-    document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "f", bubbles: true, cancelable: true}));
-    return document.querySelector("#sheet:not([hidden]) .sheet-box textarea");
-  }, 4000);
+  const code = ask().querySelector(".command code");
+  select(code, code);
+  await until(() => document.querySelector(".feedback-float:not([hidden])"), 4000);
+  document.body.dispatchEvent(new KeyboardEvent("keydown", {key: "f", bubbles: true, cancelable: true}));
+  const keyed = await until(() => document.querySelector("#sheet:not([hidden]) .sheet-box textarea"), 4000);
   if (!keyed) {
     const over = ["sheet", "palette"].filter((id) => !document.getElementById(id).hidden);
     return {error: `f opened no comment on the command, marked: ${JSON.stringify(String(window.getSelection()))}, open: ${over}, focus: ${document.activeElement.tagName}`};
@@ -226,6 +221,10 @@ class TestWorkbenchOperatorTasks(HubCase):
             steps.append({"width": width, "height": height, "url": None, "wait": 0, "probe": probe(FEEDBACK, tag, signs), "shot": f"{shot}-feedback.png"})
         return steps
 
+    def faults(self, data: dict) -> list[str]:
+        places = [f"{width} px, {part}" for width, _ in base.WIDTHS for part in ("tasks", "comments")]
+        return [f"{place}: {result['error']}" for place, result in zip(places, data["results"], strict=True) if "error" in result]
+
     def check(self, data: dict, browser: str, signs: bool) -> None:
         results = iter(data["results"])
         for width, _ in base.WIDTHS:
@@ -276,7 +275,7 @@ class TestWorkbenchOperatorTasks(HubCase):
     def test_chromium_shows_operator_tasks_with_a_badge_diffs_bulk_grants_and_line_comments_in_the_deny_call_and_grant_post_at_three_widths(self):
         with mock.patch.object(batches, "UNDO", 0.3):
             data = self.drive(self.steps("chromium", True), self.authenticator())
-            self.assertEqual([result["error"] for result in data["results"] if "error" in result], [])
+            self.assertEqual(self.faults(data), [])
             self.settle(lambda: all(ask["status"] == "denied" for ask in self.httpd.hub.asks.listed() if "keyed" in ask["command"]))
         (OUT / "chromium-operator.json").write_text(json.dumps(data, indent=1), encoding="utf-8")
         self.assertEqual([error for error in data["errors"] if "/favicon.ico" not in error], [])

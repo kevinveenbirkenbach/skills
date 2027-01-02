@@ -52,12 +52,14 @@ if (fs.existsSync(settingsPath)) {
 
 data.extraKnownMarketplaces = data.extraKnownMarketplaces || {};
 const lock = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "skills-lock.json"), "utf8"));
+const pins = {};
 for (const [name, repo] of Object.entries(MARKETPLACES)) {
   const known = data.extraKnownMarketplaces[name];
   const locked = Object.values(lock.skills).find((entry) => entry.source === repo);
   if (!locked) throw new Error(`skills-lock.json names no commit of ${repo}`);
   if (!known || (known.source || {}).repo === repo) {
     data.extraKnownMarketplaces[name] = { ...known, source: { source: "github", repo, ref: locked.commit } };
+    pins[name] = locked.commit;
   }
 }
 data.enabledPlugins = Object.assign(data.enabledPlugins || {}, PLUGINS);
@@ -166,4 +168,8 @@ for (const [script, event, matcher, sub, extra, , name] of [...SCRIPT_HOOKS, ...
 }
 
 fs.writeFileSync(settingsPath, JSON.stringify(data, null, 2) + "\n");
+const claudeHome = path.join(os.homedir(), ".claude");
+if (path.dirname(path.resolve(settingsPath)) === claudeHome) {
+  for (const line of require("../tools/plugin-pins").offPin(pins, path.join(claudeHome, "plugins", "installed_plugins.json"))) console.warn(line);
+}
 console.log(`skills: enabled the caveman and ponytail plugins (plugin skill copies dropped from this .claude), the ${REMINDERS.join(" + ")} reminders, the kvb-org-organize claim gate, resource watch and session account hook, the kvb-org-radio hooks, the kvb-org-perform log, the kvb-agent-optimize code graph hook, the kvb-dream notes hooks that wait for their switch, one Bash hook dispatcher (radio, watch, queue, graph, log) per event and the queue's load band gate on Agent spawns in ${settingsPath}; the must-have hooks ${hookSet.managedPath()} holds stay out of it (${managedDropped} dropped here)`);

@@ -27,10 +27,12 @@ from .boardcolumns import BoardColumns
 from .boardlimits import BOARD_FILE, BoardSteering, BoardStore
 from .bundles import Bundles, built
 from .callers import CallerDesk, Callers
+from .carddiffs import CardDiffs
 from .cardgate import RULES_FILE, CardGate, RulesSince
 from .cardpages import CardPages
 from .cardwork import CardWork
 from .chairman import ORDERS_FILE, Chairman, ChairOrders
+from .channels import ChannelDesk, Channels
 from .choosing import Choosing
 from .circles import CLIMB, CircleBook, Circles, ClimbDesk
 from .cleanup import Cleaning, Spool
@@ -67,6 +69,7 @@ from .joblogs import JobLogs, LogGrants
 from .jobs import Jobs, long_ended
 from .language import Language, Model
 from .leaks import LEAKS_FILE, Leaks
+from .leaving import Leaving
 from .ledger import Archived, Ledger, Marks, Reviews, Sealed
 from .limiting import Limiting
 from .livechecks import LiveChecking, LiveChecks
@@ -124,6 +127,7 @@ from .speechgate import CpuGate
 from .sso import SsoDesk, SsoLogin
 from .takingback import TakingBack
 from .tasking import Tasking
+from .templating import environment
 from .timeline import Timeline
 from .transcripts import Transcripts
 from .tree import TREE_HEARTBEAT, Tree
@@ -131,6 +135,7 @@ from .triage import Triage
 from .view import RADIO_WINDOW, View
 from .viewstore import ViewStore
 from .voicenotes import VoiceNotes
+from .windows import Windows
 from .wiplimit import WipLimit
 
 
@@ -144,41 +149,8 @@ class Places:
     kept: Path
 
 
-class Compiled(jinja2.BytecodeCache):
-    def __init__(self) -> None:
-        self.store: dict[str, bytes] = {}
-        self.lock = threading.Lock()
-
-    def load_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
-        with self.lock:
-            code = self.store.get(bucket.key)
-        if code is not None:
-            bucket.bytecode_from_string(code)
-
-    def dump_bytecode(self, bucket: jinja2.bccache.Bucket) -> None:
-        code = bucket.bytecode_to_string()
-        with self.lock:
-            self.store[bucket.key] = code
-
-
-COMPILED = Compiled()
-
-
-def environment(templates: Path) -> jinja2.Environment:
-    env = jinja2.Environment(
-        loader=jinja2.FileSystemLoader(templates),
-        autoescape=True,
-        undefined=jinja2.StrictUndefined,
-        trim_blocks=True,
-        lstrip_blocks=True,
-        bytecode_cache=COMPILED,
-    )
-    env.policies["json.dumps_kwargs"] = {"sort_keys": False}
-    return env
-
-
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, CardGate, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, LiveChecking, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, AccountNotes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Drawing, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentSettings, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Leaving, Windows, Reviewing, Revealing, CardDiffs, CardGate, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, LiveChecking, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, AccountNotes, Circles, Channels, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Drawing, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentSettings, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int
@@ -244,6 +216,7 @@ class Hub(Mcp, Callers, Reviewing, Revealing, CardGate, Asking, Messaging, Choos
     humans: People
     circle_book: CircleBook
     climb_desk: ClimbDesk
+    channel_desk: ChannelDesk
     matrix: Ledger
     audit: Audit
     flows: Flows
@@ -393,6 +366,7 @@ def ledgers(state: Path) -> dict:
         "humans": People(state / PEOPLE_DB, state / "humans.json"),
         "circle_book": CircleBook(state / PEOPLE_DB),
         "climb_desk": ClimbDesk(state / CLIMB),
+        "channel_desk": ChannelDesk.kept(state),
         "matrix": Ledger(state / "matrix.json"),
         "leaks": Ledger(state / LEAKS_FILE),
         "board_store": BoardStore(state / BOARD_FILE),

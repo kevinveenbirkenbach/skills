@@ -52,7 +52,7 @@ STATUSES = ("queued", "running", "blocked", "done", "stopped")
 ENDED = ("done", "stopped")
 FIELDS = (
     "title", "objective", "description", "prio", "status", "worker", "start", "end", "workdir",
-    "branch", "base", "kind", "repo",
+    "branch", "base", "kind", "repo", "circle",
 )
 TEXT_FIELDS = ("title", "objective", "description", "worker", "workdir", "branch", "base")
 LIST_FIELDS = {"tools": "tool", "after": "after", "refs": "ref"}
@@ -99,8 +99,9 @@ def script(name: str, path: Path) -> ModuleType:
 
 nofollow = script("kvb_rasci_nofollow", ORGANIZE / "nofollow.py")
 CORE = Path(__file__).resolve().parent / "core"
-setoptions, registerfile, staffing = (script(f"kvb_rasci_{part}", CORE / f"{part}.py") for part in ("setoptions", "registerfile", "staffing"))
-ROOT = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py").root()
+setoptions, registerfile, staffing, ranking = (script(f"kvb_rasci_{part}", CORE / f"{part}.py") for part in ("setoptions", "registerfile", "staffing", "ranking"))
+councilroot = script("kvb_rasci_councilroot", ORGANIZE / "councilroot.py")
+ROOT = councilroot.root()
 DB = ROOT / "rasci.json"
 ARCHIVE = ROOT / "rasci-archive.json"
 ARCHIVE_AFTER = datetime.timedelta(days=7)
@@ -414,32 +415,24 @@ def worker_agents(rows: dict[str, dict], known: list[str]) -> dict[str, str]:
     return canonical_agents([row["worker"] for row in rows.values() if isinstance(row.get("worker"), str)], known)
 
 
-def ranked(rows: dict[str, dict]) -> list[str]:
+def circles() -> object:
+    try:
+        return ranking.held(councilroot.durable())
+    except LookupError as error:
+        fail(f"the order of the circles: {error}; put its last state back from a copy")
+
+
+def order_of(rows: dict[str, dict]) -> object:
+    """Returns:
+        ranking.Ranking of the register's rows: by circle, agent, pin, WSJF.
+    """
     stored = agent_order()
-    order = {name: index for index, name in enumerate(name for name in stored if name != UNASSIGNED)}
-    agents = worker_agents(rows, stored)
+    agents = {worker: "" if agent == UNASSIGNED else agent for worker, agent in worker_agents(rows, stored).items()}
+    return ranking.Ranking(agents, [name for name in stored if name != UNASSIGNED], circles(), lambda row: (wsjf(row) or (None, None, None))[2])
 
-    def key(task: str) -> tuple:
-        row = rows[task]
-        score = wsjf(row)
-        pinned = row.get("prio")
-        worker = row.get("worker")
-        agent = order.get(agents[worker], len(order)) if isinstance(worker, str) else len(order)
-        return (agent, pinned is None, pinned or 0, score is None, -(score[2] if score else 0), task)
 
-    placed: list[str] = []
-
-    def place(task: str, trail: frozenset) -> None:
-        if task in placed or task in trail:
-            return
-        for before in rows[task].get("after", []):
-            if before in rows:
-                place(before, trail | {task})
-        placed.append(task)
-
-    for task in sorted(rows, key=key):
-        place(task, frozenset())
-    return placed
+def ranked(rows: dict[str, dict]) -> list[str]:
+    return order_of(rows).ranked(rows)
 
 
 def by_agent(rows: dict[str, dict], known: list[str]) -> dict[str, list[str]]:
@@ -647,7 +640,7 @@ def cmd_set(args: argparse.Namespace) -> int:
             fail(f"{args.task}: {open_results(entry)} key result(s) open; mark them met or set stopped")
         if args.status == "stopped" and registerfile.running(entry):
             fail(f"{args.task} {registerfile.running(entry)}; a status does not end it, stop it where it runs")
-        for field in (*TEXT_FIELDS, "prio", "kind", "repo"):
+        for field in (*TEXT_FIELDS, "prio", "kind", "repo", "circle"):
             value = getattr(args, field)
             if value is not None:
                 entry[field] = value
@@ -724,6 +717,8 @@ def cmd_get(args: argparse.Namespace) -> int:
     if row is None:
         fail(f"{args.task}: not in the register")
     print(f"task: {args.task}")
+    current = merged(False)
+    sys.stdout.write(order_of(current).line(current, args.task))
     for field in FIELDS:
         if row.get(field) not in (None, ""):
             print(f"{field}: " + str(row[field]).replace("\n", "\n  "))
@@ -984,7 +979,7 @@ def cmd_show(args: argparse.Namespace) -> int:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="cmd", required=True)
-    setoptions.set_parser(sub.add_parser("set"), TEXT_FIELDS, (*LIST_FIELDS.values(), "artifact"), STATUSES).set_defaults(func=cmd_set)
+    ranking.with_circle(setoptions.set_parser(sub.add_parser("set"), TEXT_FIELDS, (*LIST_FIELDS.values(), "artifact"), STATUSES), circles).set_defaults(func=cmd_set)
     p = sub.add_parser("estimate")
     p.add_argument("task")
     p.add_argument("party")

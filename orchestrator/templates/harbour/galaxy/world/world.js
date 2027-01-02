@@ -1,7 +1,7 @@
 const HarbourGalaxyWorld = (() => {
   "use strict";
   const O = HarbourGalaxyOrrery;
-  const KINDS = {citadel: "Citadel", sun: "Sun", planet: "Planet", moon: "Moon", station: "Station", ship: "Ship"};
+  const KINDS = {citadel: "Citadel", sun: "Sun", planet: "Planet", moon: "Moon", station: "Station", ship: "Ship", plot: "Plot"};
   const CITADEL = "citadel";
   const SAILS = 12;
   const SAIL_RANK = ["green", "amber", "red"];
@@ -14,7 +14,7 @@ const HarbourGalaxyWorld = (() => {
   const CI_WORDS = {green: "CI green", red: "CI red", amber: "CI running"};
   const BOUND = 2.2;
   const DEPLOY_WAIT = 0.85;
-  const SPIN = {sun: 0.00004, planet: 0.00012, moon: 0.0003, station: 0.0002, citadel: 0.00002};
+  const SPIN = {sun: 0.00004, planet: 0.00012, moon: 0.0003, station: 0.0002, citadel: 0.00002, plot: 0};
   const BREATH = {ms: 4200, depth: 0.03};
 
   const text = (value) => typeof value === "string" && value.trim() !== "";
@@ -93,7 +93,7 @@ const HarbourGalaxyWorld = (() => {
 
   /**
    * @param {Object} feed the /api/galaxy answer: {galaxy, galaxies, suns, planets, moons, stations, ships, ...}.
-   * @returns {Object} the drawn world {galaxy, citadel, suns, planets, moons, stations, ships, bodies, bounds,
+   * @returns {Object} the drawn world {galaxy, citadel, suns, planets, plots, moons, stations, ships, bodies, bounds,
    * skipped}: every body {id, kind, label, name, pos, radius, ...} at the place its stored orbit slot gives, the
    * citadel at the origin, bounds {radius, reach} the sphere the camera's eye stays in and how far its target may go,
    * skipped the ids left out for a missing slot or an unknown parent. The page computes no fact here; it only turns
@@ -129,7 +129,13 @@ const HarbourGalaxyWorld = (() => {
       const label = tail(planet.id);
       return keep({id: planet.id, kind: "planet", sun: planet.sun, label, pos: sun && sun.kind === "sun" ? O.planetAt(sun.pos, planet.orbit) : null, radius: O.radius(count(planet.size), largest),
         glow: O.glow(activity, highest), ring: signal, sites, building: planet.building === true, size: count(planet.size), activity,
-        name: `${KINDS.planet} ${label} · ${ciWords(signal)} · ${activity === null ? "activity unknown" : `${activity} in 24 h`}${sites ? ` · ${sites} building sites` : ""}`}, planet);
+        name: planet.building === true ? `${KINDS.planet} ${label} · under construction` : `${KINDS.planet} ${label} · ${ciWords(signal)} · ${activity === null ? "activity unknown" : `${activity} in 24 h`}${sites ? ` · ${sites} building sites` : ""}`}, planet);
+    }).filter(Boolean);
+    const plots = list(data.plots).map((plot) => {
+      const sun = bodies.get(plot.sun);
+      const why = text(plot.why) ? plot.why : "no reason given";
+      return keep({id: plot.id, kind: "plot", sun: plot.sun, label: tail(plot.id), task: text(plot.task) ? plot.task : null, radius: O.radius(null, largest),
+        pos: sun && sun.kind === "sun" ? O.planetAt(sun.pos, plot.orbit) : null, name: `${KINDS.plot} ${tail(plot.id)} · creation failed: ${why}`}, plot);
     }).filter(Boolean);
     const moons = list(data.moons).map((moon) => {
       const planet = bodies.get(moon.planet);
@@ -153,7 +159,7 @@ const HarbourGalaxyWorld = (() => {
     const ships = list(data.ships).map((ship) => shipOf(ship, bodies)).filter(Boolean);
     const reach = Math.max(O.SUN.first, ...suns.map((sun) => Math.hypot(sun.pos[0], sun.pos[2]))) + O.extent();
     const galaxy = data.galaxy && text(data.galaxy.id) ? {id: data.galaxy.id, label: text(data.galaxy.label) ? data.galaxy.label : data.galaxy.id} : null;
-    return {galaxy, citadel, suns, planets, moons, stations, ships, bodies, bounds: {radius: BOUND * reach, reach}, skipped};
+    return {galaxy, citadel, suns, planets, plots, moons, stations, ships, bodies, bounds: {radius: BOUND * reach, reach}, skipped};
   }
 
   /**
@@ -186,7 +192,7 @@ const HarbourGalaxyWorld = (() => {
    * @param {Object} world build()'s world.
    * @param {Object} view {level, sun}: the zoom level z0 or z1 and the shown sun's id at z1.
    * @returns {Object[]} the bodies that get a spot: at z0 the citadel and every sun, at z1 the shown sun with its
-   * planets, their moons, its stations and the ships between them; none at another level, where the surface brings
+   * planets, the plots of failed creations, their moons, its stations and the ships between them; none at another level, where the surface brings
    * its own.
    */
   function spots(world, view) {
@@ -197,7 +203,7 @@ const HarbourGalaxyWorld = (() => {
       return [];
     }
     const mine = (body) => sunOf(world, body.id) === view.sun;
-    return [world.bodies.get(view.sun), ...world.planets.filter(mine), ...world.moons.filter(mine), ...world.stations.filter(mine), ...world.ships.filter(mine)];
+    return [world.bodies.get(view.sun), ...world.planets.filter(mine), ...world.plots.filter(mine), ...world.moons.filter(mine), ...world.stations.filter(mine), ...world.ships.filter(mine)];
   }
 
   /**

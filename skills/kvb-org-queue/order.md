@@ -6,10 +6,12 @@ starts its own job only; the others read the result. Once the evaluating hold
 ends or is killed, the next one that polls takes over. Each job is judged by
 the cores its own hold may use, whichever hold evaluates.
 
-1. Hotfixes first, then the register rank (`rasci.py show`), one place
-   earlier per whole hour waited, then arrival; an open `after` task holds a
-   job. Main first needs Main in `rasci.py agents` (else no tiebreak); a job
-   aged an hour still passes Main's.
+1. Absolute overrides and priority rules first, then flexible overrides,
+   jumps and hotfixes, then the register rank (`rasci.py show`): the rank of
+   the task's circle, of its agent in that circle, its prio, its WSJF; equals
+   run first in, first out. Waiting moves no job: past `policy.warn_minutes`
+   the hub warns the operator, who can jump it. An open `after` task holds a
+   job. Main first needs Main in `rasci.py agents` (else no tiebreak).
 2. A job waits at disk stage stop or critical, at warn when it needs disk,
    at memory stage stop, during a radio-silence mayday, while a
    configured `slot_limits` cap of its kind is reached,

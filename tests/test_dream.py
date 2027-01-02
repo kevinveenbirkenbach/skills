@@ -11,7 +11,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from stubs import stub
+from stubs import one_busy_core, stub
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 DREAM = REPO_ROOT / "skills" / "kvb-dream"
@@ -292,7 +292,7 @@ class TestSettingsRegistration(unittest.TestCase):
         home.mkdir()
         env = {"PATH": "/usr/bin:/bin", "HOME": str(home), "AGENTS_COUNCIL_ROOT": str(home / "council"), "XDG_STATE_HOME": str(home / "state"), "AGENTS_COUNCIL_CONFIG": str(path)}
         for tool, given in {"Bash": {"command": "ruff check app.py"}, "Agent": {"description": "d", "prompt": "p"}}.items():
-            with self.subTest(tool=tool):
+            with self.subTest(tool=tool), one_busy_core():
                 payload = json.dumps({"session_id": "s", "hook_event_name": "PreToolUse", "tool_name": tool, "tool_input": given, "cwd": self.tmp.name})
                 commands = [hook["command"] for entry in data["hooks"]["PreToolUse"] if (not entry.get("matcher") or re.fullmatch(entry["matcher"], tool)) for hook in entry["hooks"]]
                 outs = [subprocess.run(["sh", "-c", command], input=payload, cwd="/", env=env, capture_output=True, text=True, timeout=60, check=False).stdout for command in commands]

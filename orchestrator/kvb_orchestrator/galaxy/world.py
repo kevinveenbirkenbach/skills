@@ -13,7 +13,7 @@ from ..register import REGISTER, read_register
 from ..resources import RESOURCES, SAMPLES, rows_between
 from ..tasks import worktrees
 from ..tree import Tree
-from . import facts, orbits, ships, sites
+from . import facts, newborn, orbits, ships, sites
 
 VIEW_ROUTE = "/api/galaxy"
 SURFACE_ROUTE = "/api/galaxy/surface"
@@ -236,7 +236,8 @@ def view(sources: Sources, now: float) -> dict:
         The whole galaxy in one answer (394 decision 5): the own hub as the
         one galaxy, a sun per host and owner, a planet per repository of the
         pkgmgr tree, a moon per branch row, each with its stored orbit
-        (orbits.orbits(), orbits None in its error state), the ships of
+        (orbits.orbits(), orbits None in its error state), plots, the slots
+        of the repositories whose creation failed (400), the ships of
         ships.ships_of() and hud heat, sources.heat() (408 decision 9);
         stations, heroes and the rest of hud stay empty until 406, 402 and
         404 fill them. Reads only: the orbit store is the one file it writes.
@@ -247,16 +248,16 @@ def view(sources: Sources, now: float) -> dict:
         context = context_of(sources, tree, now)
     with timing.phase("planets"):
         found = [planet_of(name, repo, context) for name, repo in repos_of(tree).items()]
-    planets = [planet for planet, _ in found]
+    planets, plots = newborn.grown([planet for planet, _ in found], context.built, sources.council)
     moons = [moon for _, listed in found for moon in listed]
-    suns = [sun_of(sun_id, context.forge) for sun_id in sorted({planet["sun"] for planet in planets})]
-    wanted = {"suns": {HOME: [sun["id"] for sun in suns]}, "planets": by_parent(planets, "sun"), "moons": by_parent(moons, "planet"), "stations": {}}
+    suns = [sun_of(sun_id, context.forge) for sun_id in sorted({one["sun"] for one in (*planets, *plots)})]
+    wanted = {"suns": {HOME: [sun["id"] for sun in suns]}, "planets": by_parent([*planets, *plots], "sun"), "moons": by_parent(moons, "planet"), "stations": {}}
     with timing.phase("orbits"):
         store = orbits.orbits(sources.council, wanted)
     with timing.phase("ships"):
         sailing = ships.ships_of(repos_of(tree), moons, context.forge, sources, now)
     return {
-        "galaxy": dict(GALAXY), "galaxies": [dict(GALAXY)], "suns": orbited(suns, "suns", None, store), "planets": orbited(planets, "planets", "sun", store),
+        "galaxy": dict(GALAXY), "galaxies": [dict(GALAXY)], "suns": orbited(suns, "suns", None, store), "planets": orbited(planets, "planets", "sun", store), "plots": orbited(plots, "planets", "sun", store),
         "moons": orbited(moons, "moons", "planet", store), "stations": [], "ships": sailing, "heroes": [], "hud": {"heat": sources.heat()}, "orbits": "ok" if store is not None else None, "read_at": int(now),
     }
 

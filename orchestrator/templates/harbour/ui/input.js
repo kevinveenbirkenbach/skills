@@ -7,6 +7,7 @@ const HarbourInput = (() => {
   const MOVES = {
     in: ["zoom", HarbourCamera.STEP], out: ["zoom", 1 / HarbourCamera.STEP], fit: ["fit"],
     left: ["pan", PAN_PX, 0], right: ["pan", -PAN_PX, 0], up: ["pan", 0, PAN_PX], down: ["pan", 0, -PAN_PX],
+    "replay-back": ["step", -1], "replay-on": ["step", 1], "replay-live": ["live"],
   };
   const SCOPE = "harbour";
   const KIND = "stage";
@@ -36,7 +37,7 @@ const HarbourInput = (() => {
 
   /**
    * @param {Element} stage the element holding canvas and overlay.
-   * @param {Object} ops {pan(dx, dy), zoom(factor, x, y), jump(x, y, up), fit()}: x and y in CSS pixels from the stage's
+   * @param {Object} ops {pan(dx, dy), zoom(factor, x, y), jump(x, y, up), fit(), step(minutes), live()}: x and y in CSS pixels from the stage's
    * top left corner.
    * @returns {Function} detaches every listener again. One pointer drags the view, two pinch it, the wheel zooms about
    * the pointer, a double-click jumps one level in (with Shift one out), the stage keys (keyOf()) do the same from the
@@ -125,7 +126,7 @@ const HarbourInput = (() => {
         } else if (op === "pan") {
           ops.pan(args[0], args[1]);
         } else {
-          ops.fit();
+          ops[op](...args);
         }
       },
     };

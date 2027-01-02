@@ -11,34 +11,39 @@ const BoardSources = (() => {
   const MERGED_STATE = "merged-clean";
   const tail = (path) => String(path).split("/").filter(Boolean).slice(-2).join("/");
 
+  const wpKey = (row) => (row.instance ? row.task : row.id);
+  const at = (row) => (row.instance ? `${row.instance}:` : "");
+
   /**
    * @param {Object} row a board row.
    * @returns {string[]} the boards it belongs to, the ids the switcher and the ticks use: agent, github, gantt and
    * artifact for their sources, op:project:<id> and op:board:<id> for a work package, a Gantt version also under its
-   * project.
+   * project; on a further instance its name stands behind op:.
    */
   function boardsOf(row) {
     const source = sourceOf(row);
     if (source === "openproject") {
-      return [`op:project:${row.project.id}`, ...row.boards.map((id) => `op:board:${id}`)];
+      return [`op:${at(row)}project:${row.project.id}`, ...row.boards.map((id) => `op:${at(row)}board:${id}`)];
     }
     if (source === "gantt") {
-      return ["gantt", ...(row.project && row.project.id !== null && row.project.id !== undefined ? [`op:project:${row.project.id}`] : [])];
+      return ["gantt", ...(row.project && row.project.id !== null && row.project.id !== undefined ? [`op:${at(row)}project:${row.project.id}`] : [])];
     }
     return [source];
   }
 
   /**
    * @param {Object[]} rows every board row of every source.
-   * @param {Object} discovered the served {projects, boards} of OpenProject, for the names.
+   * @param {Object} discovered the served {projects, boards} of OpenProject, for the names, further the same of each
+   * further instance with its name.
    * @returns {Object[]} {id, label} of the switcher: Merged first, then every source, then each OpenProject project and
    * board a row belongs to, by name.
    */
   function choices(rows, discovered) {
-    const projects = new Map(((discovered || {}).projects || []).map((entry) => [`op:project:${entry.id}`, entry.name]));
-    const boards = new Map(((discovered || {}).boards || []).map((entry) => [`op:board:${entry.id}`, entry.name]));
-    const named = (id) => projects.get(id) || boards.get(id) || id;
-    const own = [...new Set(rows.flatMap(boardsOf))].filter((id) => id.startsWith("op:")).map((id) => ({id, label: `${id.startsWith("op:board:") ? "Board" : "Project"}: ${named(id)}`}))
+    const found = discovered ? [discovered, ...(discovered.further || [])] : [];
+    const names = new Map(found.flatMap((one) => [["project", one.projects], ["board", one.boards]].flatMap(([kind, entries]) => (entries || [])
+      .map((entry) => [`op:${one.name ? `${one.name}:` : ""}${kind}:${entry.id}`, `${entry.name}${one.name ? ` (${one.name})` : ""}`]))));
+    const named = (id) => names.get(id) || id;
+    const own = [...new Set(rows.flatMap(boardsOf))].filter((id) => id.startsWith("op:")).map((id) => ({id, label: `${/^op:(?:[a-z0-9-]+:)?board:/.test(id) ? "Board" : "Project"}: ${named(id)}`}))
       .sort((a, b) => a.label.localeCompare(b.label, "en"));
     return [{id: MERGED, label: "Merged"}, ...SOURCES.map(([id, label]) => ({id, label: `${label} only`})), ...own];
   }
@@ -58,12 +63,12 @@ const BoardSources = (() => {
   /**
    * @param {Object[]} wps the work package rows.
    * @param {Object[]} github the GitHub rows.
-   * @returns {Map<number, Set<string>>} work package id to the GitHub tasks (repo#number) linked to it, from
+   * @returns {Map<number|string, Set<string>>} work package id, on a further instance its task, to the GitHub tasks (repo#number) linked to it, from
    * OpenProject's own GitHub links, owner/repo#n in its subject or description, OP#<id> in a PR or issue title and a
    * wp/<id>-… head branch; only links to a work package of wps count. No manual link exists.
    */
   function linksOf(wps, github) {
-    const ids = new Set(wps.map((row) => row.id));
+    const ids = new Set(wps.map(wpKey));
     const found = new Map();
     const add = (id, task) => {
       if (ids.has(id)) {
@@ -72,10 +77,10 @@ const BoardSources = (() => {
     };
     for (const wp of wps) {
       for (const ref of wp.github || []) {
-        add(wp.id, ref.task || `${ref.repo}#${ref.number}`);
+        add(wpKey(wp), ref.task || `${ref.repo}#${ref.number}`);
       }
       for (const match of String(wp.text || "").matchAll(GITHUB_REF)) {
-        add(wp.id, `${match[1]}#${Number(match[2])}`);
+        add(wpKey(wp), `${match[1]}#${Number(match[2])}`);
       }
     }
     for (const row of github) {
@@ -112,7 +117,7 @@ const BoardSources = (() => {
     const byTask = new Map(github.map((row) => [row.task, row]));
     const members = new Set();
     const rows = wps.map((wp) => {
-      const linked = [...(links.get(wp.id) || [])].sort();
+      const linked = [...(links.get(wpKey(wp)) || [])].sort();
       if (!linked.length) {
         return wp;
       }

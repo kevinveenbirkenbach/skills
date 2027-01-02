@@ -39,14 +39,24 @@ const AgentStart = (() => {
     limits: {wall_seconds: shown.limits.wall_seconds, memory_bytes: shown.limits.memory_bytes, tokens: shown.limits.tokens}});
 
   /**
-   * @param {Object} limits {wall_seconds, memory_bytes, tokens}.
-   * @returns {Array<Array<string>>} [label, words] per cap the dialog shows before the passkey.
+   * @param {Object} shown the preview the dialog drew: limits {wall_seconds, memory_bytes, tokens} and down, the command
+   * that ends the run in its container.
+   * @returns {Array<Array<string>>} [label, words] per cap the dialog shows before the passkey, and what Stop and the
+   * budget leave behind.
    */
-  const limitRows = (limits) => [
+  const limitRows = ({limits, down}) => [
     ["Wall clock", `${limits.wall_seconds / 3600} h`],
     ["Memory", `${limits.memory_bytes / 2 ** 30} GiB`],
     ["Token budget", `${Number(limits.tokens).toLocaleString("en-US")} tokens`],
+    ["After Stop or the budget", `Only the call on this computer ends. In its container the run may go on until the ${limits.wall_seconds / 3600} h are over; this ends it there: ${down}`],
   ];
+
+  /**
+   * @param {string} agent the agent's name as the page shows it.
+   * @param {Object} answer what the stop route said: goes_on, "" for a start the runner never took.
+   * @returns {Object} {title, lines} of the notice.
+   */
+  const stopped = (agent, {goes_on: goesOn}) => ({title: goesOn ? `Stop goes to the runner: ${agent}` : `Stopped: ${agent}`, lines: goesOn ? [goesOn] : []});
 
   /**
    * @param {Array<Object>} rows state.tasks.
@@ -55,7 +65,7 @@ const AgentStart = (() => {
    */
   const workbenchTasks = (rows, repo) => (rows || []).filter((row) => !startable(row) && (repo === null || row.repo === repo));
 
-  return {KIND, agentName, startable, item, limitRows, workbenchTasks};
+  return {KIND, agentName, startable, item, limitRows, stopped, workbenchTasks};
 })();
 
 if (typeof module === "object" && module.exports) {

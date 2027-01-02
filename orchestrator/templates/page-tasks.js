@@ -348,7 +348,7 @@
       stage3d("tasks", dom.stage);
     }
     const q = taskView.q;
-    const sig = JSON.stringify([state.tasks, Waits.open(state.inbox).map((item) => [item.id, item.title, item.command, item.check, item.agent, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, settings.task_boards, state.task_boards, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, cloudBoard.data.t, Boolean(tree.data), taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
+    const sig = JSON.stringify([state.tasks, state.unranked, Waits.open(state.inbox).map((item) => [item.id, item.title, item.command, item.check, item.agent, item.blocked]), openInbox().filter((item) => !item.until).map((item) => item.agent), state.jobs, state.task_edges, state.queue_line, Kanban.queueSig(state.queue_jobs), state.beats, state.runner, settings.estimation, settings.trend, settings.bookmarks, settings.board, settings.openproject, settings.task_boards, state.task_boards, agentNames(), githubView.at, GitHubInbox.hiddenNow(), opView.at, opView.view, cloudBoard.data.t, Boolean(tree.data), taskView.sort, taskView.descending, taskView.forecast, taskView.scope, q, waitingCount(), Math.floor(nowSeconds() / 60)]);
     if (sig === taskView.sig) {
       return;
     }
@@ -395,7 +395,7 @@
     kanban.bar = null;
     const board = dom.view === "board" && (boardOthers().length || Waits.open(state.inbox).length);
     const tasks = shown.length || github.length || board || dom.view === "burn" ? views[dom.view](shown) : noTaskState(dom);
-    const nodes = [tasks, ...(dom.view === "list" ? [taskGapsLine(), githubList(github)] : [])].flat().filter(Boolean);
+    const nodes = [unrankedLine(), tasks, ...(dom.view === "list" ? [taskGapsLine(), githubList(github)] : [])].flat().filter(Boolean);
     if (dom.view === "board") {
       placeBoardTools(dom);
     }

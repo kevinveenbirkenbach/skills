@@ -24,9 +24,14 @@ class Database:
                 db.execute(statement)
 
     def connect(self) -> sqlite3.Connection:
+        """Returns:
+            A connection that keeps foreign keys and overwrites what it
+            deletes, so the file holds nothing of it any more.
+        """
         db = sqlite3.connect(self.file, timeout=TIMEOUT)
         db.row_factory = sqlite3.Row
         db.execute("PRAGMA foreign_keys = ON")
+        db.execute("PRAGMA secure_delete = ON")
         return db
 
     @contextlib.contextmanager

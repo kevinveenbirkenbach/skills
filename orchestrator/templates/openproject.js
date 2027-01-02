@@ -178,7 +178,9 @@ const OpenProjectInbox = (() => {
    * @param {Object} overrides the openproject.statuses of the hub settings.
    * @param {number} now epoch seconds.
    * @returns {Object} {rows, versions, columns, statuses}: rowOf() of every work package with own_status, versionRow() of
-   * every version with the project names filled in, the status mapping used, and the ownStatus() names in their order.
+   * every version with the project names filled in, the status mapping used, and the ownStatus() names in their order;
+   * then those of every further instance (375) under the mapping its own statuses give, each row naming its instance
+   * and its task as OP@<instance>#<id>, so the same id on two instances is two rows.
    */
   function rowsOf(view, overrides, now) {
     if (!view) {
@@ -192,7 +194,10 @@ const OpenProjectInbox = (() => {
       const row = versionRow(entry, now);
       return {...row, repo: names.get(entry.project) || "", project: {id: entry.project, name: names.get(entry.project) || ""}};
     });
-    return {rows, versions, columns, statuses: [...own.values()]};
+    const more = (view.further || []).map((one) => ({at: one.name, ...rowsOf({...one, further: []}, {}, now)}));
+    const placed = (at, row) => ({...row, instance: at, task: row.task.replace("#", `@${at}#`), ref: null});
+    return {rows: [...rows, ...more.flatMap((one) => one.rows.map((row) => placed(one.at, row)))], versions: [...versions, ...more.flatMap((one) => one.versions.map((row) => placed(one.at, row)))],
+      columns, statuses: [...new Set([...own.values(), ...more.flatMap((one) => one.statuses)])]};
   }
 
   /**
@@ -227,13 +232,14 @@ const OpenProjectInbox = (() => {
    * @param {Object} host the served host {script, file}.
    * @param {string} url the instance base the hub served, checked against the client's URL pattern.
    * @param {Object} picks {projects, boards}: the ticked ids as Sets.
+   * @param {string} name the further instance meant, "" for the default one.
    * @returns {string} the operator row that writes the ticks into the host file, as openproject_sources.command()
    * builds it: words joined unquoted, so the shell expands the leading ~, the ids in ascending order.
    */
-  function pickCommand(host, url, picks) {
+  function pickCommand(host, url, picks, name) {
     const ids = (set) => [...set].filter(Number.isInteger).sort((a, b) => a - b).map(String);
     const [projects, boards] = [ids(picks.projects), ids(picks.boards)];
-    return ["python3", host.script, "pick", "--file", host.file, "--url", url, ...(projects.length ? ["--projects", ...projects] : []), ...(boards.length ? ["--boards", ...boards] : [])].join(" ");
+    return ["python3", host.script, "pick", "--file", host.file, "--url", url, ...(projects.length ? ["--projects", ...projects] : []), ...(boards.length ? ["--boards", ...boards] : []), ...(name ? ["--name", name] : [])].join(" ");
   }
 
   return {PREFIX, pickCommand, defaultColumn, ownStatus, mapping, standing, overriding, dayEpoch, slug, filterKeys, rowOf, versionRow, rowsOf, valueCounts, ganttBars};

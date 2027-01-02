@@ -76,7 +76,7 @@
    * @returns {HTMLElement[]} where it lives and what binds it (382): the place row, a resolution's upstream warning, a
    * commit card's parent, the files a commit card shows no patch of and why (card.unshown), a stale card's reason, and
    * why the last approval of a command card did not start it (card.refused), and why a commit question can only be
-   * answered in the editor (card.undrawn), each null where it does not apply.
+   * answered in the editor (card.undrawn), and the lenses of its review read in the cloud (530), each null where it does not apply.
    */
   function matchFacts(card) {
     const counted = card.kind === "commit" && card.view === "resolution" && card.upstream ? card.upstream : "";
@@ -86,5 +86,6 @@
       card.unshown ? h("p", {class: "commit-unshown", "data-tone": "warn"}, icon("bi-eye-slash"), revealed(card.unshown)) : null,
       card.stale ? h("p", {class: "match-stale"}, icon("bi-exclamation-triangle"), revealed(card.stale_reason)) : null,
       card.refused ? h("p", {class: "match-stale match-refused"}, icon("bi-arrow-counterclockwise"), revealed(`Not started: ${card.refused}`)) : null,
-      card.undrawn ? h("p", {class: "match-stale match-undrawn"}, icon("bi-eye-slash"), revealed(`${card.undrawn}.`)) : null];
+      card.undrawn ? h("p", {class: "match-stale match-undrawn"}, icon("bi-eye-slash"), revealed(`${card.undrawn}.`)) : null,
+      card.cloud_lenses ? h("p", {class: "muted match-cloud-lenses"}, icon("bi-cloud"), ` Read in the cloud: ${card.cloud_lenses.join(", ")}`) : null];
   }

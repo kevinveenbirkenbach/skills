@@ -60,6 +60,8 @@ flowchart TD
 ### Speak and type
 
 - [ ] With a hero at 3 m in front, holding the talk key starts a recording and marks that hero as the target; at 8 m it starts none and shows one notice (e2e with a stubbed microphone).
+      Open: the talk needs the figures of 398 and 402, which are not built;
+      so does every other open box of this page.
 - [ ] With two figures in reach the nearer is the target (unit).
 - [ ] A stubbed transcript "check the gate" appears in the operator's bubble on release and, after the undo window, as one radio post addressed to the target (integration on the radio file).
 - [ ] Escape within the undo window sends nothing (integration: no new radio row).
@@ -80,9 +82,13 @@ flowchart TD
 ### Commands
 
 - [ ] A request an agent files after a spoken line appears as a Match card anchored at that agent's figure (e2e with a fixture request).
-- [ ] After the operator posts "yes, do it" to an agent with a pending card, the card is still unanswered (integration).
+- [x] After the operator posts "yes, do it" to an agent with a pending card, the card is still unanswered (integration).
+      Evidence: `tests/test_hub_talk_decides_nothing.py`
+      `test_a_signed_yes_to_the_agent_and_a_guests_line_leave_its_cards_open_and_only_the_signed_card_closes`.
 - [ ] A line posted to a guest figure is delivered to the channel adapter of 391 and its answer's bubble carries the external mark (integration with a stub adapter).
-- [ ] A guest's line that names an approval leaves every pending card unanswered (integration, shared with 399).
+- [x] A guest's line that names an approval leaves every pending card unanswered (integration, shared with 399).
+      Evidence: the same test, with three lines of a guest, one of them the
+      exact words of an answered card.
 
 ### Sound stays
 

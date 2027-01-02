@@ -434,7 +434,11 @@ def judged(folder: Path, order: dict | None, after: int) -> int:
 
 
 def cmd_check(args: argparse.Namespace) -> int:
-    return judged(args.folder, ordered(args.order) if args.order else None, args.after)
+    code = judged(args.folder, ordered(args.order) if args.order else None, args.after)
+    for name in held(args.folder):
+        if name.startswith(f"{NOTES}/") and ACTS.search(name):
+            print(f"repair: {name!r} makes something run, which older skills did not refuse; take it out, a new seal without it is enough")
+    return code
 
 
 def cmd_seal(args: argparse.Namespace) -> int:

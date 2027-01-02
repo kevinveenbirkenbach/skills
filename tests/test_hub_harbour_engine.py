@@ -69,6 +69,22 @@ const played = (speed) => {
   return clockOf(one);
 };
 out.play = {untouched: clockOf(engine()), ...Object.fromEntries([["infinity", Infinity], ["nan", NaN], ["zero", 0], ["negative", -5], ["tour", 1600]].map(([name, speed]) => [name, played(speed)]))};
+const replayed = engine();
+E.seek(replayed, 1000, 2000);
+E.play(replayed, true, 2000);
+const seconds = [2000, 2001, 2016].map((wall) => E.time(replayed, wall));
+const stepped = (from, steps, wall) => {
+  const one = engine();
+  if (from !== null) {
+    E.seek(one, from, wall);
+  }
+  E.step(one, steps, wall);
+  return [one.clock.mode, E.time(one, wall)];
+};
+out.clock = {
+  seconds, before: E.time(replayed, 2016.5), running: replayed.clock.mode, end: E.time(replayed, 2017), after: clockOf(replayed), later: E.time(replayed, 2100),
+  back: stepped(1500, -1, 2000), on: stepped(1500, 1, 2000), last: stepped(1970, 1, 2000), fromLive: stepped(null, -1, 2000), stays: stepped(null, 1, 2000),
+};
 const marked = (harbour, radio) => {
   const one = engine();
   E.feed(one, {state: {...base, radio, until: 2000, now: 2000}, harbour}, 2000);
@@ -107,6 +123,18 @@ class TestHarbourEngine(unittest.TestCase):
 
     def test_a_live_event_stamped_ahead_of_the_browser_clock_moves_from_the_browsers_now(self):
         self.assertEqual(probed()["ahead"], [[{"id": "radio:1100 Ann 0>s-bob", "p": 0}], []])
+
+    def test_a_second_at_sixty_times_replays_a_minute_and_the_replay_is_live_once_it_reaches_now(self):
+        found = probed()["clock"]
+        self.assertEqual(found["seconds"], [1000, 1060, 1960])
+        self.assertEqual((found["before"], found["running"]), (1990, "replay"))
+        self.assertEqual((found["end"], found["after"]["mode"], found["after"]["playing"], found["later"]), (2017, "live", False, 2100))
+
+    def test_a_step_goes_one_minute_back_or_on_and_a_step_to_now_is_live(self):
+        found = probed()["clock"]
+        self.assertEqual((found["back"], found["on"]), (["replay", 1440], ["replay", 1560]))
+        self.assertEqual((found["last"], found["stays"]), (["live", 2000], ["live", 2000]))
+        self.assertEqual(found["fromLive"], ["replay", 1940])
 
     def test_the_replay_span_never_starts_after_now(self):
         self.assertEqual(probed()["span"], {"inverted": [2000, 2000], "normal": [1500, 2000]})

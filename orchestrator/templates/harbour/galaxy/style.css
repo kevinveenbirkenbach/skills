@@ -20,6 +20,7 @@ main:has(> .harbour-galaxy) { padding: 0; }
 .galaxy-order-foot { display: flex; justify-content: flex-end; }
 .galaxy-quality-bar { display: inline-flex; align-items: center; gap: var(--sp-1); }
 .galaxy-renderer, .galaxy-frame-time { font-size: var(--fs-xs); }
+@media (max-width: 720px) { .galaxy-frame-time { display: none; } .galaxy-renderer { display: inline-block; max-width: 3.5rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: middle; } }
 .galaxy-steps { position: absolute; top: var(--sp-3); left: var(--sp-3); z-index: 3; display: grid; gap: var(--sp-2); min-width: 240px; max-width: min(420px, calc(100% - 2 * var(--sp-3)));
   padding: var(--sp-3); border-radius: 6px; background: var(--panel); color: var(--text); box-shadow: 0 6px 24px rgb(0 0 0 / 0.45); transition: opacity 0.5s ease; pointer-events: none; }
 .galaxy-steps[hidden] { display: none; }

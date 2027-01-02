@@ -25,6 +25,7 @@ SUFFIXES = {
     DATA: (".csv", ".geojson", ".json", ".jsonl", ".lock", ".map", ".ndjson", ".po", ".pot", ".svg", ".tsv", ".xml", ".yaml", ".yml"),
 }
 TEST = re.compile(r"(^|/)(tests?|specs?|__tests__|e2e)/|(^|/)(test_[^/]*|conftest\.py|[^/]*(_test|\.test|_spec|\.spec|Tests?)\.[^/]+)$")
+PAGE_FILE = re.compile(r"(?!(?i:.*\.(?:test|spec|d)\.[cm]?[jt]sx?)$)(?!(?:.*/)?(?:tests?|__tests__|fixtures|vendor|node_modules|dist|build)/)(?:(?i:.*\.(?:html?|php|erb|hbs|twig|vue|svelte|css|scss|sass|less|[cm]?[jt]s|[jt]sx)(?:\.(?:j2|jinja2?))?)|(?:.*/)?kvb-check-design/limits\.json)", re.DOTALL)
 ABSENT = "absent"
 
 
@@ -54,6 +55,14 @@ def kinds(path: str) -> frozenset[str]:
     suffix = PurePosixPath(path).suffix.lower()
     found = {kind for kind, suffixes in SUFFIXES.items() if suffix in suffixes}
     return frozenset(found | ({TESTS} if TEST.search(path) else set())) if found else KINDS
+
+
+def pages(paths: list[str]) -> list[str]:
+    """Returns:
+        The pages, styles and scripts among paths, and the limits their marks
+        are held against; nothing of a test or of somebody else.
+    """
+    return sorted(path for path in paths if PAGE_FILE.fullmatch(path))
 
 
 def meant(text: str) -> frozenset[str]:
