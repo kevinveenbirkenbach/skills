@@ -50,6 +50,7 @@
     "kvb-org-parallel/scripts/cloudshare.py",
     "kvb-org-parallel/scripts/cloudstat.py",
     "kvb-org-parallel/scripts/cloudtaken.py",
+    "kvb-org-parallel/scripts/lanerules.py",
     "kvb-org-parallel/scripts/rulesets.py",
     "kvb-org-parallel/scripts/reuse/before_start.py",
     "kvb-org-parallel/scripts/reuse/handedin.py",
@@ -73,6 +74,8 @@
   ],
   "allow": {
     "kvb-check-legal/scripts/legal/registry.py": ["network"],
+    "kvb-check-security/scripts/trivydb.py": ["network"],
+    "kvb-check-security/scripts/trivyfetch.py": ["network"],
     "kvb-ci-observe/SKILL.md": ["radio.py"],
     "kvb-ci-triage/SKILL.md": ["radio.py"],
     "kvb-ci-triage/funnel.md": ["queue.py", "radio.py"],

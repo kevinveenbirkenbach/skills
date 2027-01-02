@@ -157,8 +157,8 @@
   }
 
   function resourcesScreen() {
-    if ((ui.views || {}).resources === "machine") {
-      return machineScreen();
+    if (["machine", "daily"].includes((ui.views || {}).resources)) {
+      return ui.views.resources === "machine" ? machineScreen() : agentDaysScreen();
     }
     const count = h("span", {class: "count", title: "Samples", "aria-label": "Samples"}, "0");
     const switches = {

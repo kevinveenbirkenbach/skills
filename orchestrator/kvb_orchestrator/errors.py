@@ -14,6 +14,10 @@ class Missing(Exception):
     pass
 
 
+class Oversized(Exception):
+    pass
+
+
 class Unsigned(Exception):
     pass
 

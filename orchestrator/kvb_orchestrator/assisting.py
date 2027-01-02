@@ -58,6 +58,13 @@ def masked(text: str) -> str:
     return text
 
 
+def masked_spans(text: str) -> list[tuple[int, int]]:
+    """Returns:
+        The [start, end) of every part of text masked() replaces.
+    """
+    return [found.span(3) for pattern in KEYED for found in pattern.finditer(text)] + [found.span() for pattern in SHAPED for found in pattern.finditer(text)]
+
+
 SHOWN: collections.OrderedDict[bytes, str] = collections.OrderedDict()
 SHOWN_LOCK = threading.Lock()
 

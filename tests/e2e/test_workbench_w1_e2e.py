@@ -246,7 +246,7 @@ class TestWorkbenchOperatorTasks(HubCase):
                 self.assertIn(f"{tag} ship the build", operator["text"])
                 for label in ("Run", "Deny", "Copy", "1 h", "tomorrow", "pin"):
                     self.assertIn(label, operator["buttons"])
-                self.assertEqual([(entry["path"], entry["status"], entry["open"]) for entry in tasks["files"]], [("src/app.py", "M", True), ("logo.png", "B", None), ("big.txt", "M", False), ("key.txt", "A", None)])
+                self.assertEqual([(entry["path"], entry["status"], entry["open"]) for entry in tasks["files"]], [("src/app.py", "M", True), ("logo.png", "B", True), ("big.txt", "M", False), ("key.txt", "A", None)])
                 self.assertEqual((tasks["files"][0]["rows"], tasks["files"][0]["note"], tasks["files"][0]["colours"]), (3, [], 2))
                 self.assertEqual((tasks["files"][3]["note"], tasks["files"][3]["mode"]), ([WITHHELD], ["100755"]))
                 self.assertEqual((tasks["grant"], tasks["confirm"], tasks["listed"]), ("Grant selection (3)", "Grant 3", 3))

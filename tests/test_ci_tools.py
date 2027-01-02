@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
@@ -109,6 +110,31 @@ class TestCiFailures(unittest.TestCase):
             "##[error]Process completed with exit code 2.\n"
         )
         self.assertEqual(self.ci.signature(text), "TASK [svc-db-redis : Probe the container] **** fatal: [localhost]: FAILED! => changed=false")
+
+
+class TestRedTests(unittest.TestCase):
+    def setUp(self):
+        self.ci = _load(CI_FAILURES)
+
+    def test_every_runner_names_its_red_tests_in_its_own_words(self):
+        cases = {
+            "FAIL: test_a (tests.test_x.TestX.test_a)\nA doc line\nERROR: test_b (tests.test_x.TestX)": ["test_a (tests.test_x.TestX.test_a)", "test_b (tests.test_x.TestX)"],
+            "ERROR tests/test_x.py - ImportError: x\nERROR tests/test_y.py::test_c - x\nFAILED tests/test_y.py::test_c[a b] - x": ["tests/test_x.py", "tests/test_y.py::test_c", "tests/test_y.py::test_c[a b]"],
+            "=== RUN   TestSum\n    --- FAIL: TestSum/two (0.00s)\n--- PASS: TestMul (0.00s)": ["TestSum/two"],
+            "test sum::two ... FAILED\ntest sum::one ... ok": ["sum::two"],
+            "  1) [chromium] › login.spec.js:98:5 › logs in ─────\n    Error: x\n  1) [chromium] › login.spec.js:98:5 › logs in": ["[chromium] › login.spec.js:98:5 › logs in"],
+            "ok 1 - a\nnot ok 2 - b\nnot ok 3 - c # TODO later\nnot ok 4 - d # skip no net": ["b"],
+            "ERROR something else went wrong\nFAILED to load\n0 failed": [],
+        }
+        for log, names in cases.items():
+            with self.subTest(log=log):
+                self.assertEqual(self.ci.red_tests(log), names)
+
+    def test_a_line_without_end_costs_no_time(self):
+        started = time.monotonic()
+        for line in ("SUBFAILED" + " a(" * 200000, "FAILED " + "a::" * 200000 + " ", "SUBFAILED " + "a::" * 100000 + " x", "1) [a] › " + "a:1:" * 200000):
+            self.ci.red_tests(line)
+        self.assertLess(time.monotonic() - started, 5)
 
 
 @unittest.skipUnless(shutil.which("git"), "git not installed")

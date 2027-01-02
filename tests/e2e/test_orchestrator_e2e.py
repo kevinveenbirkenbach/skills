@@ -96,7 +96,7 @@ class TestOrchestratorE2E(base.OrchestratorE2ECase):
                 self.assertTrue(agent["flat"], "#agents/orbit scrolls")
                 self.popped(agent, "Stage")
                 self.assertEqual(agent["shown"]["face"], {"key": "s2", "svg": True, "text": ""})
-                self.assertEqual(agent["shown"]["sections"], ["Tasks", "History", "Claims", "Subagents"])
+                self.assertEqual(agent["shown"]["sections"], ["Tasks", "History", "Settings", "Claims", "Subagents"])
                 self.assertTrue(agent["shown"]["composer"])
                 self.assertRegex(agent["shown"]["offices"], r"^Offices: .*identity/oidc")
                 escaped = agent["escaped"]

@@ -74,7 +74,7 @@ class TestWholeRound(CloudCase):
         self.run_skill("kvb-org-rasci/rasci.py", "set", topic, "--objective", f"Repair {topic}", "--branch", f"feature/{topic}", "--base", "main", "--workdir", str(self.work))
         self.run_skill("kvb-org-rasci/rasci.py", "kr", topic, "add", "tests green")
         text = self.run_skill("kvb-org-parallel/brief.py", topic, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", commit, "--ci-jobs", "2",
-                              "--files", *files, "--claims", "it is broken", "--memory", str(self.folder))
+                              "--files", *files, "--claims", "it is broken", "--work", "change", "--memory", str(self.folder))
         (self.folder / f"{topic}.txt").write_text(text, encoding="utf-8")
         return {"topic": topic, "branch": f"feature/{topic}", "repository": REPO, "base": "main", "model": "opus", "effort": "high", "sha256": hashlib.sha256(text.encode()).hexdigest()}
 

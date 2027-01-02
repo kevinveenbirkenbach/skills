@@ -148,3 +148,18 @@ def whole(query: dict[str, list[str]], name: str) -> int | None:
     if not COUNT.fullmatch(text):
         raise ToolError(f"{name} must be a whole number")
     return int(text)
+
+
+def new_order(payload: dict) -> list[str]:
+    """Args:
+        payload: a new order of the agents; its "agents" are taken out of it.
+
+    Returns:
+        The names, the first in rank first.
+    """
+    names = payload.pop("agents", None)
+    if not isinstance(names, list) or not names or not all(isinstance(n, str) and ORDER_NAME.fullmatch(n) for n in names):
+        raise ToolError("agents must be a non-empty list of agent names without commas")
+    if len(set(names)) != len(names):
+        raise ToolError("agents must be distinct")
+    return names

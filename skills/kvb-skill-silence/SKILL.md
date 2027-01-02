@@ -36,6 +36,8 @@ not installed copies) and the skills repository. Measure before changing:
 - One session: the same with `--session <id>` instead of days: cost by kind,
   repeated calls, the size compacting is cheapest at, scripts without a
   skill. No word of a conversation is printed.
+- One row per day and session: `--daily --days 7` instead of a threshold:
+  steps, tokens, cost, pauses, standstill, failures.
 
 ## Levers, in this order
 

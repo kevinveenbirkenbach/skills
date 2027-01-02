@@ -1,0 +1,24 @@
+.lines-panel :is(h2, h3, p), .agent-line :is(h3, p), .agent-days p { margin: 0; }
+.lines-table { --size-w: calc(var(--sp-7) * 3); }
+.lines-table :is(th, td) { padding: var(--sp-1) var(--sp-2); overflow-wrap: anywhere; text-align: start; }
+.lines-table .field { width: 100%; min-width: 0; }
+.line-cell { display: grid; gap: var(--edge); min-width: 0; }
+.line-size { display: grid; gap: var(--edge); min-width: var(--size-w, 0); font-variant-numeric: tabular-nums; }
+.line-size input[type="range"] { width: 100%; margin: 0; accent-color: var(--accent); }
+.line-size output { font-size: var(--fs-sm); }
+.line-beaten { color: var(--warn); overflow-wrap: anywhere; }
+.line-back { white-space: nowrap; }
+.agent-line { display: grid; gap: var(--sp-3); }
+.agent-line[hidden] { display: none; }
+.line-field { display: grid; gap: var(--sp-1); }
+.line-field h3 { font-size: var(--fs-sm); }
+.days-table td { font-variant-numeric: tabular-nums; }
+@media (max-width: 720px) {
+  .lines-table, .lines-table tbody { display: block; }
+  .lines-table thead { position: absolute; width: var(--hair); height: var(--hair); overflow: hidden; clip-path: inset(50%); }
+  .lines-table tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--edge) var(--sp-3); padding: var(--sp-2) 0; border-bottom: var(--hair) solid var(--line-strong); }
+  .lines-table tbody :is(th, td) { padding: 0; }
+  .lines-table tbody th { grid-column: 1 / -1; }
+  .lines-table td[data-label]::before { display: block; content: attr(data-label); color: var(--muted); font-size: var(--fs-xs); }
+  .days-table tbody tr { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}

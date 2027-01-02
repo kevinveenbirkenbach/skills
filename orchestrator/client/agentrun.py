@@ -10,12 +10,15 @@ Returns:
 from __future__ import annotations
 
 import json
+import os
 import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
+import agentlines
 import agentstart
+import councilfolder
 import signing
 import verifier
 
@@ -111,6 +114,24 @@ def environment() -> dict[str, str]:
     return {"PATH": SAFE_PATH, "HOME": str(Path.home())}
 
 
+def line_of(task: str, kept: Path | None) -> dict:
+    """Returns:
+        The signed line the hub-started agent of task starts with
+        (agentlines.chosen()), {} without one or while nothing stands where
+        the folder of the lines belongs.
+
+    Raises:
+        LookupError: the lines cannot be read, or the folder is not the
+            runner's own (councilfolder.council_refusal()).
+    """
+    if kept is None or not os.path.lexists(kept):
+        return {}
+    problem = councilfolder.council_refusal(kept)
+    if problem:
+        raise LookupError(f"{problem.removeprefix('refused: ')}; the signed lines of the agent settings stand there: make it a folder of the runner's user")
+    return agentlines.chosen(agentlines.read(kept), agentstart.agent_name(task), agentlines.HUB)
+
+
 def name_worker(task: str, rasci: Path, council: Path, spawn: Callable[..., int]) -> None:
     """Returns:
         Nothing once `rasci.py set <task> --worker <agent name>` ran; a name
@@ -123,19 +144,21 @@ def name_worker(task: str, rasci: Path, council: Path, spawn: Callable[..., int]
     spawn([sys.executable, "-I", "-B", str(rasci), *argv], "/", {**environment(), "AGENTS_COUNCIL_ROOT": str(council)}, lambda _result: {}, WORKER_LIMIT)
 
 
-def launch(job: dict, register: tuple[Path, Path] | None, hub: str, report: Callable[[dict], object], spawn: Callable[..., int]) -> int | None:
+def launch(job: dict, register: tuple[Path, Path, Path | None] | None, hub: str, report: Callable[[dict], object], spawn: Callable[..., int]) -> int | None:
     """Args:
         job: a claimed agent start refusal() let pass.
-        register: (rasci.py, council) of the runner, None without them;
-            with them the task's worker becomes the agent's name first.
+        register: (rasci.py, council, the folder of the agent settings or
+            None) of the runner, None without them; with them the task's
+            worker becomes the agent's name first.
         hub: the hub's base url on loopback, http://127.0.0.1:<port>.
         report: called with {"output", "code", "refused"}.
         spawn: runner.spawn().
 
     Returns:
         The exit code of the run, None when it was refused: the argv and its
-        settings fail launch_problem(), the runner knows no hub url, or
-        another agent start runs here. The run gets the prompt on its input,
+        settings fail launch_problem(), the runner knows no hub url, the
+        lines of the agent settings cannot be read (line_of()), or another
+        agent start runs here. The run gets the prompt on its input,
         environment() and a backstop kill KILL_AFTER plus MARGIN seconds
         after the box's own end at wall_seconds.
     """
@@ -144,8 +167,9 @@ def launch(job: dict, register: tuple[Path, Path] | None, hub: str, report: Call
         report({"output": NO_HUB, "code": None, "refused": True})
         return None
     try:
-        argv = agentstart.launch_argv(item, f"{hub}/mcp")
-    except ValueError as error:
+        line = line_of(item["task"], register[2] if register is not None else None)
+        argv = agentstart.launch_argv(item, f"{hub}/mcp", tuple(agentlines.options(line)), tuple(f"{name}={value}" for name, value in agentlines.variables(line).items()))
+    except (ValueError, LookupError) as error:
         report({"output": f"refused: {error}", "code": None, "refused": True})
         return None
     problem = launch_problem(argv)

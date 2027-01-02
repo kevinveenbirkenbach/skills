@@ -13,6 +13,14 @@
   const rankText = (order, name) => (order.includes(name) ? `#${order.indexOf(name) + 1} of ${order.length}` : "Not ranked");
 
   /**
+   * @param {string[]} signed the signed agent order.
+   * @param {string[]} order the order the next signature is for, the signed one while none waits.
+   * @param {string} name an agent's name.
+   * @returns {string} its signed rank, as "#3 of 14"; while a move waits for the passkey "#3 of 14 → #1, not signed".
+   */
+  const rankShown = (signed, order, name) => (signed.indexOf(name) === order.indexOf(name) ? rankText(signed, name) : `${rankText(signed, name)} → #${order.indexOf(name) + 1}, not signed`);
+
+  /**
    * @param {string[]} order the signed agent order.
    * @param {string} name an agent's name.
    * @param {number} step -1 one rank up, 1 one rank down.
@@ -111,18 +119,34 @@
     }
   }
 
+  const rankMove = {order: null, timer: 0};
+  const rankOrder = () => rankMove.order || state.agent_order;
+
   /**
    * @param {string} name an agent's name.
    * @param {number} step -1 one rank up, 1 one rank down.
-   * Moves it one rank in the agent order and signs the order with the passkey as the Agent priority page does (305),
-   * for ▲ and ▼ of the dialog's priority row and its ring 1 menu alike (359); a step past either end moves nothing.
+   * Moves it one rank in the agent order, for ▲ and ▼ of the dialog's priority row and its ring 1 menu alike (353, 359).
+   * The passkey signs once, PRIORITY_SETTLE ms after the last step, only the final order; steps that lead back to the
+   * signed order ask for no signature, and one past either end moves nothing.
    */
-  async function agentRankStep(name, step) {
-    const next = rankMoved(state.agent_order, name, step);
-    if (next && (await act("order", `Priority ${name}`, {agents: next}))) {
-      drawAgent();
-      drawAgentOrder();
+  function agentRankStep(name, step) {
+    const next = rankMoved(rankOrder(), name, step);
+    if (!next) {
+      return;
     }
+    window.clearTimeout(rankMove.timer);
+    const moved = !orderSame(next, state.agent_order);
+    Object.assign(rankMove, {order: moved ? next : null, timer: moved ? window.setTimeout(() => signRankMove(name, next), PRIORITY_SETTLE) : 0});
+    drawAgent();
+  }
+
+  async function signRankMove(name, order) {
+    await signAgentOrder(`Priority ${name}`, order);
+    if (rankMove.order === order) {
+      rankMove.order = null;
+    }
+    drawAgent();
+    drawAgentOrder();
   }
 
   /**
@@ -134,7 +158,7 @@
   function agentRankRow(name) {
     const rank = h("span", {class: "agent-rank", "data-agent-rank": ""});
     const steps = RANK_STEPS.map(([step, glyph, word]) => iconBtn(glyph, `${word} one rank`, "btn small ghost agent-rank-step", () => agentRankStep(name, step),
-      `${word}: move ${name} one rank ${word.toLowerCase()} in the agent order, signed with the passkey`));
+      `${word}: move ${name} one rank ${word.toLowerCase()} in the agent order, signed with the passkey 1.5 s after the last step`));
     const profile = h("details", {class: "menu agent-profile", "data-agent-profile": name},
       h("summary", {class: "btn small agent-chip", ...named("Priority profile", `Priority profile of ${name}: ring 1 of its avatar; a pick signs it with the passkey`)}, h("span", {}), caret()),
       h("div", {class: "menu-box agent-menu", role: "group", "aria-label": "Priority profile"}));
@@ -143,12 +167,12 @@
 
   /**
    * @param {string} name the dialog's agent.
-   * Fills its priority row: the rank, ▲ and ▼ disabled where they cannot move it, the profile and the menu of every
+   * Fills its priority row: the rank, beside it the one it moves to until the passkey signed, ▲ and ▼ disabled where they cannot move it, the profile and the menu of every
    * priority profile and Normal, the current one marked; rebuilt only when either changed, so an open menu keeps focus.
    */
   function drawAgentRank(name) {
-    const order = state.agent_order;
-    agentDom.rank.textContent = rankText(order, name);
+    const order = rankOrder();
+    agentDom.rank.textContent = rankShown(state.agent_order, order, name);
     agentDom.steps.forEach((button, at) => {
       button.disabled = !rankMoved(order, name, RANK_STEPS[at][0]);
     });
@@ -220,7 +244,7 @@
         drawAgent();
       }}));
     const steps = RANK_STEPS.map(([step, glyph, word]) => ({label: `Rank ${word.toLowerCase()}`, icon: glyph, run: () => agentRankStep(name, step),
-      hint: rankMoved(state.agent_order, name, step) ? `move ${name} one rank ${word.toLowerCase()} in the agent order, signed with the passkey` : `${name} cannot move ${word.toLowerCase()}: ${rankText(state.agent_order, name)}`}));
+      hint: rankMoved(rankOrder(), name, step) ? `move ${name} one rank ${word.toLowerCase()} in the agent order, signed with the passkey` : `${name} cannot move ${word.toLowerCase()}: ${rankShown(state.agent_order, rankOrder(), name)}`}));
     return [...profiles, ...steps];
   }
 
@@ -289,7 +313,7 @@
    * @param {HTMLElement} body the scrolling body of the agent card.
    * @param {Array} panes [id, label, pane] of each tab, the first shown unless the browser remembers another.
    * @returns {HTMLElement} the tab bar: a pick shows its pane only, remembers it per browser, and puts History at its
-   * newest entry and Tasks at its top.
+   * newest entry and the others at their top; the dialog then takes the place its new height needs.
    */
   function agentTabs(body, panes) {
     const buttons = panes.map(([id, label]) => h("button", {type: "button", role: "tab", class: "chip agent-tab", "data-tab": id, on: {click: () => show(id)}}, label));
@@ -303,10 +327,11 @@
       keep(AGENT_TAB_KEY, id);
       ui.agentPinned = true;
       body.scrollTop = id === "history" ? body.scrollHeight : 0;
+      placePopup();
     }
     const saved = stored(AGENT_TAB_KEY, "");
     show(panes.some(([id]) => id === saved) ? saved : panes[0][0]);
-    return h("div", {class: "agent-tabs", role: "tablist", "aria-label": "Tasks or history"}, buttons);
+    return h("div", {class: "agent-tabs", role: "tablist", "aria-label": "Tasks, history or settings"}, buttons);
   }
 
   async function loadSubagents(key, holder, life, count) {
@@ -399,8 +424,9 @@
     const body = h("div", {class: "popup-body agent-body", "data-item": `agent:${key}`});
     const tasksPane = h("div", {class: "agent-pane", "data-pane": "tasks"}, info, h("details", {class: "agent-fold"}, h("summary", {}, "Subagents", subsCount), subs));
     const historyPane = h("div", {class: "agent-pane", "data-pane": "history", hidden: true}, log);
-    const tabs = agentTabs(body, [["tasks", "Tasks", tasksPane], ["history", "History", historyPane]]);
-    body.append(tabs, tasksPane, historyPane);
+    const linePane = agentLinePane(name);
+    const tabs = agentTabs(body, [["tasks", "Tasks", tasksPane], ["history", "History", historyPane], ["settings", "Settings", linePane]]);
+    body.append(tabs, tasksPane, historyPane, linePane);
     body.addEventListener("scroll", () => {
       ui.agentPinned = body.scrollTop + body.clientHeight >= body.scrollHeight - AGENT_FOLLOW_PX;
     });

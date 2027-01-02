@@ -53,6 +53,9 @@ python3 <this skill>/scripts/package_norm.py seal package --order order.json
 - `acts:` the change acts by itself, gives orders to agents or is no text, or
   a file holds characters nobody sees. Say in `HANDOVER.md` why it is needed,
   or leave it out.
+- Your order holds a `step`: you go on from the saved state of another agent.
+  Version 1 names that step in `HANDOVER.md` in the same words, with what you
+  do about it, and no question what comes next.
 - `claims:` a line of a requirement speaks of a decision of the operator
   without its number, or a criterion has other words. Name where the decision
   stands. An answer of a line is the word of an agent, never such a decision.

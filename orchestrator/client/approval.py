@@ -174,6 +174,7 @@ from trusting import (
     review_body,
     review_id,
     trust_store,
+    with_images,
     withdraw_review,
 )
 from verifier import Trust, check_approved
@@ -426,7 +427,7 @@ def request_review(args: argparse.Namespace, rules: Path | None, ledger: Path) -
     session = os.environ.get("CLAUDE_CODE_SESSION_ID")
     arguments = {key: item[key] for key in ("repo", "worktree", "branch", "tree")}
     arguments.update(title=args.title, page=str(args.page), notes=notes, message=message, parent=parents, gate=args.gate, score=args.score, agent=args.agent, salt=salt, rules_sha256=rules_sha256, **({"view": view} if view else {}), **({"upstream": upstream} if upstream else {}), **({"agent_session": session} if session else {}), **({"row": row} if row is not None else {}))
-    body = review_body({**arguments, "diff": diff, "sealed": sealed, "files": files})
+    body = review_body(with_images(cwd, parents, view, {**arguments, "diff": diff, "sealed": sealed, "files": files}))
     if len(body) > DIFF_BODY_LIMIT:
         print(f"approval: the review goes without its whole files, its {len(body)} bytes pass the hub's {DIFF_BODY_LIMIT}", file=sys.stderr)
         body = review_body({**arguments, "diff": diff, "sealed": sealed, "files_sha256": part_digest(files, salt)})

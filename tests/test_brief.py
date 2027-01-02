@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 import cloud_support
@@ -241,6 +242,19 @@ class TestUsage(BriefCase):
                 done = self.run_brief(self.host, task, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", commit, "--files", path, "--claims", "c", "--memory", memory)
                 self.assertEqual((done.returncode, done.stdout), (2, ""))
                 self.assertIn(reason, done.stderr)
+
+
+class TestRoundRules(BriefCase):
+    def test_a_cloud_brief_says_what_it_is_and_who_checked_it_in_the_words_the_round_reads(self):
+        with unittest.mock.patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+            rules = loaded(SCRIPTS / "lanerules.py")
+        asked = (TASK, "--class", "judgement", "--harness", "claude-code", "--repo", REPO, "--commit", "fd7837f", "--files", *FILES, "--claims", "c", "--memory", str(self.host / "memory"))
+        for more, fits in ((("--work", "change", "--checked-by", "lea on opus"), True), ((), False)):
+            with self.subTest(more=more):
+                done = self.run_brief(self.host, *asked, *more)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                faults = (rules.unfit(done.stdout, "claude-sonnet"), rules.misplaced(done.stdout, REPO, lambda _: False))
+                self.assertEqual([not fault for fault in faults], [fits, fits], faults)
 
 
 class TestRoundTrip(BriefCase):

@@ -469,6 +469,11 @@ def bound_parents(cwd: Path, head: str) -> str:
     return " ".join([head, *merged])
 
 
+def compared(parents: str, view: str) -> list[str]:
+    """Returns the one parent reviewed_diff() compares with, none for a first commit."""
+    return parents.split()[1:2] if view == UPSTREAM_VIEW else parents.split()[:1]
+
+
 def reviewed_diff(cwd: Path, tree: str, parents: str, view: str, rules: Path | None) -> tuple[list[dict], dict[str, str], dict[str, dict]]:
     """Args:
         parents: the parents the review binds, space-joined.
@@ -486,7 +491,7 @@ def reviewed_diff(cwd: Path, tree: str, parents: str, view: str, rules: Path | N
             diff, sealed, files = staged_diff.remerge_review(cwd, tree, parents.split(), rules)
             against = []
         else:
-            against = parents.split()[1:2] if view == UPSTREAM_VIEW else parents.split()[:1]
+            against = compared(parents, view)
             diff, sealed, files = staged_diff.commit_tree_review(cwd, tree, against, rules)
         return provenance.marked(diff, provenance.reviewed_marks(cwd, tree, parents.split(), against)), sealed, files
     except (OSError, ValueError, staged_diff.DiffError) as error:

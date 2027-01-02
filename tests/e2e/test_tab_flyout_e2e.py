@@ -27,11 +27,11 @@ PRESS_MS = (500, 900)
 JOIN_PX = 0.5
 ROW_GAP_PX = 4
 APART_PX = 4
-CONTROL_ROW = ("overview", "tools", "rules", "schedules", "models", "notes", "circles", "diffs", "keys", "machine", "strip")
+CONTROL_ROW = ("overview", "tools", "rules", "schedules", "models", "agents", "notes", "circles", "diffs", "keys", "machine", "strip")
 RULE_ROW = ("rules/signed", "rules/skips", "rules/dialogs", "rules/settings", "rules/patterns", "rules/groups", "rules/limits", "rules/sets", "rules/routing")
 CONTROLS = "rules"
 BRANCH, BRANCH_LABEL = "rules", "Rules"
-SAMPLE_ROWS = {CONTROLS: CONTROL_ROW, "resources": ("overview", "machine")}
+SAMPLE_ROWS = {CONTROLS: CONTROL_ROW, "resources": ("overview", "machine", "daily")}
 GALAXY_LOW ='() => window.localStorage.setItem("kvb-orchestrator.galaxy-quality", JSON.stringify("low"))'
 OPEN = """(async () => {@HELPERS@
   const group = await until(() => document.querySelector('.tab-group[data-flyout="@TAB@"]'), 8000);

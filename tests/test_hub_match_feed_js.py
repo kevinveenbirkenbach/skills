@@ -1,10 +1,10 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
+from _page_parts import extracted
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
@@ -279,19 +279,6 @@ vm.runInNewContext(require("fs").readFileSync(0, "utf8"), sandbox);
 """
 
 
-def extracted(source: str) -> str:
-    """Returns:
-        Every NAMES declaration of source, its constants as var, so the probe can swap a function for a stub.
-    """
-    parts = []
-    for name in NAMES:
-        found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:async )?(?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
-        if found is None:
-            raise AssertionError(f"{name} not found")
-        parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
-    return "\n".join(parts)
-
-
 def probed(old: str = "", new: str = "") -> dict:
     """Args:
         old: text of page-match.js to replace once, a negative control; empty for the file as it is.
@@ -305,7 +292,7 @@ def probed(old: str = "", new: str = "") -> dict:
         if old not in match:
             raise AssertionError(f"page-match.js lost {old!r}")
         match = match.replace(old, new, 1)
-    script = f"{(TEMPLATES / 'matchclock.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'needsyou.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'shortcuts.js').read_text(encoding='utf-8')}\n{extracted(match)}"
+    script = f"{(TEMPLATES / 'matchclock.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'needsyou.js').read_text(encoding='utf-8')}\n{(TEMPLATES / 'shortcuts.js').read_text(encoding='utf-8')}\n{extracted(match, NAMES)}"
     done = subprocess.run(["node", "-e", PROBE.replace("@DAY@", str(DAY_MS))], input=script, capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])

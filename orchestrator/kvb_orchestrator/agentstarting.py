@@ -82,13 +82,15 @@ class AgentStarting:
             What the start dialog shows before the passkey: task, agent name,
             worktree, the whole prompt, runtime, profile and limits, the item
             the passkey signs, reason (why Start is refused, None when it may
-            start) and running, the hub-started agent of now or None.
+            start), running, the hub-started agent of now or None, and line,
+            the signed settings it starts with or why they cannot be read
+            (501).
         """
         payload = decode(body)
         expect(payload, START_FIELDS)
         row, prompt, item, reason = self.start_plan(payload)
         shown = {"worktree": row.get("worktree", ""), "prompt": prompt, "runtime": item.get("runtime"), "profile": item.get("profile"), "limits": item.get("limits"), "item": item or None}
-        return {"task": payload["task"], "agent": agentstart.agent_name(payload["task"]), **shown, "reason": reason, "running": self.running_view()}
+        return {"task": payload["task"], "agent": agentstart.agent_name(payload["task"]), **shown, "reason": reason, "running": self.running_view(), "line": self.starting_line(payload["task"])}
 
     def startable_plan(self, payload: dict) -> tuple[dict, str, dict]:
         row, prompt, item, reason = self.start_plan(payload)

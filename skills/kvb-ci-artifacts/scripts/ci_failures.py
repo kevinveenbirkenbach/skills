@@ -49,6 +49,18 @@ TASK = re.compile(r"^TASK \[")
 RESULT = re.compile(r"^(ok|changed|fatal|failed|skipping): \[")
 TOLERATED = re.compile(r"""\bfailed_when_result["']?\s*:\s*false\b""", re.IGNORECASE)
 IGNORING = "...ignoring"
+LINE_CHARS = 2000
+SUMMARY = re.compile(r"^=+ short test summary info =+$")
+TOTAL = re.compile(r"^(?:=+ )?\d+ (?:failed|passed|skipped|errors?|xfailed|xpassed|deselected|warnings?|subtests)\b.* in [\d.]+s")
+RED = (
+    re.compile(r"^(?:FAILED|ERROR) (?P<test>\S+::[^\[]+?(?:\[.*?\])?|\S+\.py)(?: - .*)?$"),
+    re.compile(r"^SUBFAILED.*? (?P<test>[^\s(\[]\S*::\S+)(?: - .*)?$"),
+    re.compile(r"^(?:FAIL|ERROR): (?P<test>\w+ \([\w.]+\))"),
+    re.compile(r"^--- FAIL: (?P<test>\S+) \("),
+    re.compile(r"^test (?P<test>\S+) \.\.\. FAILED$"),
+    re.compile(r"^\d+\) (?P<test>\[[^\]]+\] › \S+:\d+:\d+ › .+?)(?: ─+)?$"),
+    re.compile(r"^not ok \d+ (?:- )?(?P<test>(?!.*# (?i:todo|skip)\b).+)$"),
+)
 REFUSAL = "terminal escape sequences"
 
 
@@ -140,6 +152,24 @@ def failing(text: str) -> str:
                 found = ANNOTATION.sub("", line).strip()
                 return f"{task} {found}" if with_task and task else found
     return lines[-1][1] if lines else "<empty log>"
+
+
+def red_tests(text: str) -> list[str]:
+    """Returns:
+        The name of each red test, once and in the order of the log, as
+        pytest, unittest, go test, cargo test, Playwright or a TAP runner
+        writes it. Where pytest sums up its red tests, that list alone counts:
+        what a test printed may look like the result of another run.
+    """
+    lines = [line[:LINE_CHARS] for _, line in output_lines(text)]
+    summed = any(map(SUMMARY.match, lines))
+    found, inside = {}, not summed
+    for line in lines:
+        if summed and (SUMMARY.match(line) or TOTAL.match(line)):
+            inside = SUMMARY.match(line) is not None
+        elif inside:
+            found |= {match["test"]: None for match in (pattern.match(line) for pattern in RED) if match}
+    return list(found)
 
 
 def signature(text: str) -> str:

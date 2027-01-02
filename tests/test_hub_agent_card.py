@@ -54,7 +54,7 @@ class Node {
 const saved = {};
 const outputs = {sound: true, aloud: false, bubbles: true};
 const sandbox = {
-  out: {}, Node, saved, ui: {}, agentDom: null,
+  out: {}, placed: [], seen: () => null, placePopup: () => sandbox.placed.push(sandbox.seen()), Node, saved, ui: {}, agentDom: null,
   h: (tag, attrs, ...kids) => new Node(tag, attrs || {}, kids),
   named: (label, hint) => ({title: hint || label, "aria-label": label}),
   icon: (name) => new Node("svg", {"data-icon": name}, []),
@@ -85,7 +85,11 @@ vm.runInContext(`
   };
   const first = tabsOf();
   out.fresh = first.state();
+  seen = () => first.state().hidden;
+  placed.length = 0;
   first.bar.kids[1].click();
+  out.placed = [...placed];
+  seen = () => null;
   out.history = first.state();
   out.stored = saved[AGENT_TAB_KEY];
   out.again = tabsOf().state();
@@ -177,6 +181,9 @@ class TestAgentCardChips(unittest.TestCase):
         self.assertEqual(self.data["history"], {"tab": "history", "hidden": [True, False], "selected": ["false", "true"], "top": 900})
         self.assertEqual(self.data["stored"], '"history"')
         self.assertEqual(self.data["again"]["tab"], "history")
+
+    def test_the_dialog_is_placed_anew_once_the_picked_pane_shows(self):
+        self.assertEqual(self.data["placed"], [[True, False]])
 
     def test_history_follows_its_newest_entry_only_while_pinned(self):
         self.assertEqual((self.data["scrolledUp"], self.data["pinned"]), (100, 900))

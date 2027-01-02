@@ -4,7 +4,6 @@ import json
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from collections import Counter
 from pathlib import Path
@@ -87,15 +86,12 @@ def observed(found: dict) -> dict:
 @unittest.skipUnless(shutil.which("chromium"), "no Chromium")
 class TestResourcesThermal(HubCase):
     drive = base.OrchestratorE2ECase.drive
+    sampled = w4.TestWorkbenchResources.sampled
 
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        now = int(time.time())
-        self.start = now - now % 60 - ROWS * 60
-        folder = self.kept / "resources"
-        folder.mkdir()
-        (folder / "samples.jsonl").write_text(self.jsonl([self.sample(index) for index in range(ROWS)]), encoding="utf-8")
+        folder = self.sampled(ROWS)
         (folder / "tokens.jsonl").write_text("", encoding="utf-8")
         self.base = f"http://{self.host}/"
 

@@ -13,6 +13,12 @@ Args:
         of the report whose settings say another one, with the file that
         sets it (window.py). Changes no settings.
     --days: how many days back, one row per day, newest last.
+    --daily: with --days, what each session did per day instead (daily.py,
+        requirement 501): steps, tokens, cost, pauses, standstill, failures.
+    --out: with --daily, the file that keeps the report; a run measures
+        again only from the last day the file holds.
+    --older: with --out, the minutes a report has to be old; a younger one
+        stays and nothing is read.
     --threshold: a context size in tokens; per threshold the report adds the
         share of turns above it and the share of context tokens above it.
         Repeatable.
@@ -38,6 +44,7 @@ import importlib.util
 import json
 import sys
 import time
+from collections.abc import Iterable
 from pathlib import Path
 from types import ModuleType
 
@@ -164,7 +171,7 @@ def costs(root: Path, since: str, families: dict) -> dict[str, float]:
     for path in transcripts(root):
         if path.stat().st_mtime < start:
             continue
-        for key, day, cost in filter(None, (dated(entry, families) for entry in spend.lines(path))):
+        for key, day, cost in filter(None, (dated(entry, families) for entry in spend.lines(path, 0))):
             if day >= since:
                 turns[key] = (day, cost)
     by_day: dict[str, list[float]] = {}
@@ -181,7 +188,7 @@ def folders(root: Path, since: float) -> dict[str, Path]:
     found = {}
     for path in root.glob("*/*.jsonl"):
         if path.stat().st_mtime >= since:
-            folder = next((entry["cwd"] for entry in spend.lines(path) if isinstance(entry.get("cwd"), str)), None)
+            folder = next((entry["cwd"] for entry in spend.lines(path, 0) if isinstance(entry.get("cwd"), str)), None)
             if folder:
                 found[path.stem] = Path(folder)
     return found
@@ -201,6 +208,13 @@ def astray(sessions: dict[str, Path], wanted: int) -> list[str]:
     return said
 
 
+def shown(lines: Iterable[str]) -> str:
+    """Returns:
+        The lines as text in which no folder or script name adds a line or moves the terminal.
+    """
+    return "\n".join("".join(char if char.isprintable() or char == "\t" else "?" for char in line) for line in lines)
+
+
 def one(args: argparse.Namespace, root: Path) -> int:
     spend = part("spend")
     try:
@@ -208,7 +222,7 @@ def one(args: argparse.Namespace, root: Path) -> int:
     except LookupError as error:
         fail(str(error))
     found["limit"] = astray({args.session: Path(found["folder"])}, args.wanted) if args.wanted else []
-    print(json.dumps(found, indent=1) if args.json else "\n".join([*spend.told(found), *found["limit"]]))
+    print(json.dumps(found, indent=1) if args.json else shown([*spend.told(found), *found["limit"]]))
     return 0
 
 
@@ -230,8 +244,35 @@ def days(args: argparse.Namespace, root: Path) -> int:
         over = " ".join(f">{k}: {v['turns']}% {v['tokens']}%" for k, v in row["over"].items())
         spent = "" if row["step_cost"] is None else f"\t{row['step_cost']:.4f} USD per turn"
         print(f"{row['day']}\t{row['turns']}\t{row['tokens']}\t{row['median']}\t{row['p90']}\t{row['compactions']}\t{over}{spent}")
-    print("\n".join(differing), end="\n" if differing else "")
+    print(shown(differing), end="\n" if differing else "")
     return 0
+
+
+def daily(args: argparse.Namespace, root: Path) -> int:
+    spend, measure, window = part("spend"), part("daily"), part("window")
+    now = time.time()
+    try:
+        if args.older is not None and measure.young(args.out, now, args.older):
+            return 0
+        found = measure.report(transcripts(root), measure.Span(args.days, now), measure.Priced(spend, spend.price_table(args.prices)), functools.partial(window.beaten, home=Path.home(), managed=window.MANAGED), args.out)
+    except LookupError as error:
+        fail(str(error))
+    if not args.out:
+        print(json.dumps(found, indent=1) if args.json else shown(measure.told(found)))
+    return 0
+
+
+def misused(args: argparse.Namespace) -> str | None:
+    """Returns:
+        Why the options do not fit together, None when they do.
+    """
+    if args.out and not args.daily:
+        return "--out keeps the report of --daily"
+    if args.older is not None and not args.out:
+        return "--older asks how old the report of --out is"
+    if not args.days or args.days < 1 or not (args.threshold or args.daily):
+        return "name a --session, or --days of at least 1 with a --threshold or --daily"
+    return None
 
 
 def main() -> int:
@@ -242,6 +283,9 @@ def main() -> int:
     parser.add_argument("--wanted", type=int)
     parser.add_argument("--days", type=int)
     parser.add_argument("--threshold", type=int, action="append")
+    parser.add_argument("--daily", action="store_true")
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--older", type=int)
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     root = Path(args.root).expanduser()
@@ -249,9 +293,9 @@ def main() -> int:
         fail("--root must be a directory")
     if args.session:
         return one(args, root)
-    if not args.days or args.days < 1 or not args.threshold:
-        fail("name a --session, or --days of at least 1 with a --threshold")
-    return days(args, root)
+    if problem := misused(args):
+        fail(problem)
+    return daily(args, root) if args.daily else days(args, root)
 
 
 if __name__ == "__main__":

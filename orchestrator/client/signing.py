@@ -534,7 +534,8 @@ def board_item(action: str, agents: list[str]) -> dict:
         action: the board action.
         agents: the session ids a night action is limited to, sorted; empty
             for every agent, which keeps the item of a board action without
-            agents unchanged.
+            agents unchanged; for the action order every agent's name, the
+            first in rank first.
 
     Returns:
         The item the operator's passkey signs.

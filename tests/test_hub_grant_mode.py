@@ -7,7 +7,7 @@ import unittest
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-MODULES = ["signitems.js", "scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "filemode.js", "page-filemode.js", "page-expiry.js", "page-inbox.js", "page-grant.js"]
+MODULES = ["signitems.js", "scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-opened.js", "page-codebox.js", "filemode.js", "page-filemode.js", "imagediff.js", "page-images.js", "page-expiry.js", "page-inbox.js", "page-grant.js"]
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -213,7 +213,7 @@ const byName = (node, label) => buttons(node).find((button) => button.getAttribu
   console.log(JSON.stringify(results));
 })().catch((error) => { console.error(error && error.stack || error); process.exit(1); });
 `;
-vm.runInNewContext(`${source}\n${probe}`, {...context, process});
+vm.runInNewContext(`${source}\n${probe}`, {...context, IntersectionObserver: class { observe() {} }, process});
 """
 
 

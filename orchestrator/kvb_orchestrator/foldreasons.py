@@ -17,7 +17,7 @@ import hashlib
 import json
 from pathlib import Path
 
-from .signed import limits
+from .signed import imageparts, limits
 
 LISTED = json.loads((Path(__file__).resolve().parent.parent / "templates" / "fold-reasons.json").read_text(encoding="utf-8"))
 REASONS = LISTED["reasons"]
@@ -55,12 +55,13 @@ def diff_reason(entry: dict) -> str:
         entry: a checked diff entry (diffs.DIFF_KEYS).
 
     Returns:
-        Why the hub ships it closed: binary for an opaque file, the
-        NOTE_REASONS reason of its note, unshown for a file without a patch
-        whose mode does not turn executable; "" for a file that opens.
+        Why the hub ships it closed: binary for an opaque file no browser
+        shows as a picture (336), the NOTE_REASONS reason of its note,
+        unshown for a file without a patch whose mode does not turn
+        executable; "" for a file that opens.
     """
     if entry["status"] == "B":
-        return BINARY
+        return "" if imageparts.shows(entry["path"]) else BINARY
     if entry["note"] in NOTE_REASONS:
         return NOTE_REASONS[entry["note"]]
     if not entry["patch"] and not entry["mode"].endswith(EXECUTABLE):

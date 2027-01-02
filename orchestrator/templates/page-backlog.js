@@ -1,5 +1,4 @@
   const BACKLOG_ORDER = "kanban.backlog";
-  const BACKLOG_DESK = "EOC";
   const BACKLOG_MARKS = {issue: "bi-record-circle", document: "bi-file-text", package: "bi-box-seam"};
   const backlog = {opened: new Set(), ticked: new Set(), sent: false, bound: false};
 
@@ -212,14 +211,6 @@
   }
 
   /**
-   * @returns {string} who writes the briefs of a round: the holder of the chair, else the coordinator.
-   */
-  function backlogDesk() {
-    const {chair} = Organigram.chart(state.claims);
-    return chair && chair.agent ? chair.agent : BACKLOG_DESK;
-  }
-
-  /**
    * @param {number} count the tasks of the round.
    * @returns {string[][]} [label, words] on its cost and its probable end, from the remote agents that ended and the use
    * of the accounts.
@@ -239,11 +230,16 @@
 
   /**
    * @returns {void} the one card of the round is open: its tasks, its cost and its probable end. Its button signs a call
-   * to backlogDesk(); the points stay in the backlog until a brief names them.
+   * to the chairman, who writes the briefs; the points stay in the backlog until a brief names them. While nobody holds
+   * the chair no card opens and the ticks stay.
    */
   function backlogRound() {
     const tasks = Backlog.tasksOf(backlogTicked());
-    const desk = backlogDesk();
+    const desk = Organigram.chairman(state.claims);
+    if (desk === "") {
+      toast("No round was opened", ["Nobody holds the chair, and the chairman writes the briefs. Appoint one on the page Agents, then open the round again."], false);
+      return;
+    }
     const send = async (event) => {
       if (backlog.sent) {
         return;

@@ -42,9 +42,11 @@ flowchart TD
 - [x] Dragging an agent row in the Home widget to another place marks the
       moved rows dashed and shows ✓ and ↺.
 - [x] Alt+↑ and Alt+↓ on a focused row move it.
-- [ ] ✓ signs the order once; the Agent priority page then shows the same
-      order. Decided, being built (owner 2026-12-29, issue 70): until then ✓
-      saves the order without a signature and both show it.
+- [x] ✓ signs the order once; the Agent priority page then shows the same
+      order (owner 2026-12-29, issue 70).
+      Proof: `tests/test_hub_agent_priority_cycle.py`
+      `test_save_asks_the_passkey_for_exactly_the_shown_order_and_hands_its_proof_over`,
+      `test_the_home_widget_is_the_page_list_kept_in_one_box_with_drag_keys_save_and_reset`.
 - [x] ↺ or a reload drops an unsaved order.
 - [x] `homeOrder()` in `page-home.js` builds no list of its own.
 

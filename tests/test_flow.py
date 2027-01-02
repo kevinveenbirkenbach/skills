@@ -16,7 +16,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parents[1]
 HUB = REPO_ROOT / "orchestrator"
 sys.path.insert(0, str(HUB))
-from _git_witness import program, witness
+from _git_witness import nested, program, witness
 from kvb_orchestrator import flows, sqlitedb
 from stubs import stub
 
@@ -291,6 +291,45 @@ class TestApply(FixtureCase):
             (self.repo / ".git" / "hooks" / hook).symlink_to(program(self.base))
         self.apply()
         self.assertEqual(self.results(), {("iam", "store"): "merged", ("iam", "ha"): "merged"})
+        self.assertFalse(seen.exists())
+
+    def linked(self, tree: Path) -> None:
+        """Commits in tree the repository that nested() made in the store worktree as a link."""
+        head = git(self.store_tree / "inner", "rev-parse", "HEAD")
+        git(tree, "update-index", "--add", "--cacheinfo", f"160000,{head},inner")
+        git(tree, "commit", "--quiet", "-m", "link")
+
+    def test_a_target_that_lists_a_repository_of_its_own_waits_and_keeps_it(self):
+        self.link(("iam", "store"))
+        self.commit("iam", "inner", "a file in its place\n")
+        seen = nested(self.store_tree, self.base)
+        self.linked(self.store_tree)
+        seen.unlink(missing_ok=True)
+        self.apply()
+        stored = self.edges.listed()[0]
+        self.assertEqual((stored["result"], "merge there by hand: inner" in stored["reason"]), ("waiting", True))
+        self.assertEqual((self.store_tree / "inner" / "a.txt").read_text(encoding="utf-8"), "b\n")
+        self.assertFalse(seen.exists())
+
+    def test_a_link_somebody_just_took_out_of_the_index_makes_the_target_wait(self):
+        nested(self.store_tree, self.base)
+        self.linked(self.store_tree)
+        git(self.store_tree, "rm", "--quiet", "--cached", "inner")
+        self.assertIn("uncommitted changes", self.flow.merging.busy(self.store_tree, []))
+
+    def test_a_conflict_starts_no_program_of_a_repository_the_source_links(self):
+        self.link(("further", "store"))
+        seen = nested(self.store_tree, self.base)
+        self.linked(self.further_tree)
+        self.commit("further", "shared.txt", "further side\n")
+        tip = self.commit("store", "shared.txt", "store side\n")
+        git(self.repo, "config", "submodule.recurse", "true")
+        seen.unlink(missing_ok=True)
+        self.apply()
+        stored = self.edges.listed()[0]
+        self.assertEqual((stored["result"], stored["files"]), ("conflict", ["shared.txt"]))
+        self.assertEqual(git(self.repo, "rev-parse", "store"), tip)
+        self.assertEqual((self.store_tree / "inner" / "a.txt").read_text(encoding="utf-8"), "b\n")
         self.assertFalse(seen.exists())
 
     def test_settings_that_name_a_program_or_another_folder_make_every_target_wait(self):

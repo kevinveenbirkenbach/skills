@@ -44,6 +44,15 @@ const Organigram = (() => {
     };
   }
 
+  /**
+   * @param claims - the council claims.
+   * @returns the agent that holds the chair and so coordinates, "" while nobody does.
+   */
+  function chairman(claims) {
+    const {chair} = chart(claims);
+    return chair && chair.agent ? chair.agent : "";
+  }
+
   function officesOf(claims) {
     const offices = new Map();
     for (const claim of claims.filter((entry) => entry.agent).sort(ranked)) {
@@ -169,7 +178,7 @@ const Organigram = (() => {
     return `M ${start} C ${one} ${two} ${end}`;
   }
 
-  return {position, chart, dotted, solid, dashed};
+  return {position, chart, chairman, dotted, solid, dashed};
 })();
 if (typeof module === "object" && module.exports) {
   module.exports = Organigram;

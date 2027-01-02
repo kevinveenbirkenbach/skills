@@ -27,6 +27,19 @@ Agents shows each lane from then on (requirements 435 to 442 and 480).
 - A brief names each point of the backlog it takes: an issue by its link or
   as `#<number>`, a requirement document by its path. At the next look the
   point leaves the first column of the board (requirement 497).
+- A task on Sonnet has one line `Checked by: <agent> on opus`: that agent
+  planned the task and checked its text. Without it the task does not start,
+  also when the model comes from the signed line of the cloud agents.
+  `brief.py --checked-by '<agent> on opus'` writes it.
+- One line `Work: change`, `Work: audit` or `Work: review` says what a task
+  is. An audit or a review of a repository that is not public stays on the
+  laptop; a repository GitHub does not call public needs `Work: change` to
+  start at all. `brief.py --work change` writes it. An approval and each
+  start ask GitHub anew.
+- To go on from the saved state of another agent, give `package_norm.py order`
+  its last package with `--goes-on FOLDER --at ADDRESS`. The start text names
+  the next step of its `HANDOVER.md`, and the first package of the new agent
+  has to name it too, else `seal` calls it broken.
 - A message to an agent says that an agent answers, and for which line.
 
 ## The check before a start

@@ -41,14 +41,13 @@ file at its new path included, once and prints one line: 100 % is safe, each cri
 costs 50, 25, 10 and 2. Pass the value as `--security` and the `critical <n>`
 count as `--critical` to `score.py`. A complete run is cached per file. Run long
 files in the background, the log under `skills/.state`.
-trivy's vulnerability database is shared by all scans while it is valid, in
-`~/.cache/kvb-security/trivy` (2 to 4 GB per trivy version, delete only while no scan runs);
-what trivy keeps about files is each scan's own. Under systemd,
-`kvb-trivy-database.timer` keeps it fresh, so a sandboxed scan only reads it. A scan
-tries a failed download again after an hour. A folder that is linked,
-another user's or locked for ten minutes is not
-used. A scan without a shared database says so; one whose trivy
-misses a planted fault ends with exit 4, never clean.
+All scans share trivy's vulnerability database (2 to 4 GB per trivy version, delete
+only while no scan runs): in `~/.cache/kvb-security/trivy`, kept fresh by
+`kvb-trivy-database.timer`, else in `trivy` of the council root, which a sandbox may
+write. It comes from three servers at once, once two name the same digest; a sandboxed
+scan that loads it needs the `HOSTS` of `scripts/trivyfetch.py`. A scan
+tries a failed download again after an hour. A scan without a shared
+database says so; one whose trivy misses a planted fault ends with exit 4, never clean.
 
 - Exit 0: 100 %. Exit 3: below 100 without a critical; the score gate asks
   the operator. Exit 1: a critical; the gate forbids the commit. Exit 2: usage.

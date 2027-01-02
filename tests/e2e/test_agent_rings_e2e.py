@@ -156,7 +156,7 @@ PICKS = """(async () => {@HELPERS@@KIT@
   if (!(await openRing("priority")) || !pick(out.word)) {
     return {...out, error: `no ${out.word} in ring 1`, menu: menuOf()};
   }
-  out.after = await until(() => rank() !== out.before && rank(), 10000);
+  out.after = await until(() => rank() !== out.before && !rank().includes("not signed") && rank(), 10000);
   out.rankTip = await until(() => !(tipOf("priority") || "").endsWith(out.profileTip.slice(out.profileTip.indexOf(" · "))) && tipOf("priority"), 6000);
   out.shown = tipOf("belt");
   if (!(await openRing("belt"))) {

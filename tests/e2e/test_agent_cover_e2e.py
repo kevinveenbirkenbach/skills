@@ -60,7 +60,7 @@ COVER = """(async () => {@HELPERS@
   const before = rank();
   const step = before.startsWith("#1 ") ? "Down one rank" : "Up one rank";
   cover.querySelector(`.agent-rank-step[aria-label="${step}"]`).click();
-  const after = await until(() => rank() !== before && rank(), 10000);
+  const after = await until(() => rank() !== before && !rank().includes("not signed") && rank(), 10000);
   const menu = cover.querySelector(".agent-profile");
   menu.querySelector("summary").click();
   const modes = () => [...menu.querySelectorAll(".menu-box button[data-mode]")];

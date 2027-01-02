@@ -6,9 +6,12 @@ import stat
 import unittest
 
 from hub_case import HubCase
+from hub_support import REPO_ROOT
 from kvb_orchestrator import accounts, accounts_io
 from kvb_orchestrator.errors import ToolError
+from kvb_orchestrator.notecover import NoteCover
 
+COVER = NoteCover(REPO_ROOT / "skills")
 ONE = {
     "id": "a" * 16, "created": "2026-11-27T08:00:00+00:00", "provider": "Anthropic", "email": "a@example.org",
     "reset": {"day": 3, "time": "18:30"}, "resubscribe": "", "autorenew": True, "limit": None,
@@ -32,7 +35,7 @@ def body(text: str, mapping: dict | None, separator: str, choices: dict) -> dict
 
 
 def previewed(text: str, stored: list[dict]) -> dict:
-    return accounts_io.preview(body(text, None, "", {}), stored)
+    return accounts_io.preview(body(text, None, "", {}), stored, COVER)
 
 
 class TestExport(unittest.TestCase):
@@ -80,9 +83,9 @@ class TestMapping(unittest.TestCase):
         for separator in accounts_io.SEPARATORS:
             with self.subTest(separator=repr(separator)):
                 self.assertEqual(previewed(f"a{separator}b\n", [])["separator"], separator)
-        self.assertEqual(accounts_io.preview(body("a,b;c\n", None, ";", {}), [])["separator"], ";")
+        self.assertEqual(accounts_io.preview(body("a,b;c\n", None, ";", {}), [], COVER)["separator"], ";")
         with self.assertRaises(ToolError):
-            accounts_io.preview(body("a,b\n", None, "|", {}), [])
+            accounts_io.preview(body("a,b\n", None, "|", {}), [], COVER)
 
     def test_weekday_spellings_one_or_two_columns_and_bad_days_name_their_column(self):
         self.assertEqual({accounts_io.weekday(word, "c") for word in ("0", "Sun", "Sunday", "So", "Sonntag")}, {0})
@@ -107,7 +110,7 @@ class TestMapping(unittest.TestCase):
         long = MINIMAL + "X,c@example.org,Mon 10:00\n" * (accounts_io.ROW_LIMIT + 1)
         for raw in (encoded(big), encoded(long), base64.b64encode(b"provider\n\xff\xfe\n").decode(), "not base64!"):
             with self.subTest(raw=raw[:20]), self.assertRaises(ToolError):
-                accounts_io.preview({"file": raw, "separator": "", "mapping": None, "choices": {}}, [])
+                accounts_io.preview({"file": raw, "separator": "", "mapping": None, "choices": {}}, [], COVER)
         self.assertEqual(accounts_io.file_text(encoded(chr(0xFEFF) + "a,b")), "a,b")
 
 

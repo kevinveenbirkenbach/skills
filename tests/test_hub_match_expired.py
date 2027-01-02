@@ -114,7 +114,7 @@ class TestExpiredRelease(MatchCase):
         added = self.create_ask(CALLED)
         self.assertEqual({ask["id"] for ask in asks.listed()}, {denied, recent, added})
         self.assertEqual(set(json.loads((self.state / "asks.json").read_text(encoding="utf-8"))), {denied, recent, added})
-        self.assertEqual([path.exists() for path in sealed], [False, False, True, True])
+        self.assertEqual({path.name for path in sealed if path.exists()}, {f"{recent}{suffix}" for suffix in DROPPED_SUFFIXES["ask"]})
 
     def test_the_call_key_is_the_digest_of_the_canonical_tool_name_and_input(self):
         self.assertEqual(signing.call_key("Bash", {"command": "make deploy", "description": "d"}), signing.call_key("Bash", {"description": "d", "command": "make deploy"}))

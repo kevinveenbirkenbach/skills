@@ -30,7 +30,8 @@ BRANCH = re.compile(rf"[A-Za-z0-9._/+-]{{1,{BRANCH_LIMIT}}}")
 DIFF_SUFFIX = {"review": ".review-diff.json", "ask": ".ask-diff.json"}
 SEALED_SUFFIX = {"review": ".review-sealed.json", "ask": ".ask-sealed.json"}
 FILES_SUFFIX = {"review": ".review-files.json", "ask": ".ask-files.json", "decision": ".decision-files.json"}
-DROPPED_SUFFIXES = {**{kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_name]) for kind_name in SEALED_SUFFIX}, "decision": (FILES_SUFFIX["decision"],)}
+IMAGES_SUFFIX = {"review": ".review-images.json", "ask": ".ask-images.json"}
+DROPPED_SUFFIXES = {**{kind_name: (SEALED_SUFFIX[kind_name], FILES_SUFFIX[kind_name], IMAGES_SUFFIX[kind_name]) for kind_name in SEALED_SUFFIX}, "decision": (FILES_SUFFIX["decision"],)}
 DOCUMENT_CAP = 12
 DOCUMENT_SUFFIX = ".md"
 SALT_BYTES = 32
@@ -217,8 +218,8 @@ def sealed_file(folder: Path, kind_name: str, item_id: str) -> Path:
 
 def drop_sealed(folder: Path, kind_name: str, item_id: str) -> None:
     """Args:
-        kind_name: review or ask; its sealed clear patches and its whole
-            files, each of DROPPED_SUFFIXES, are deleted together.
+        kind_name: review or ask; its sealed clear patches, its whole files
+            and its pictures, each of DROPPED_SUFFIXES, are deleted together.
     """
     for suffix in DROPPED_SUFFIXES[kind_name]:
         (folder / f"{item_id}{suffix}").unlink(missing_ok=True)

@@ -35,7 +35,9 @@ sub-skill for the target:
 `add` prints the target id; `wait` runs as a background task and its exit
 code is the wake-up: 10 new clusters (one line each), 20 every target
 terminal and acked, 30 terminal with a cluster unacked, 3 gh failed, 0
-timeout. The docstring holds the full contract. Every call is fixed and
+timeout. Its last lines name every red test of a run, a pull request or a
+branch, or it ends with the one line `green` once all is green. The
+docstring holds the full contract. Every call is fixed and
 read-only; the operator allows it once in `settings.json`, so a watch asks
 nothing.
 

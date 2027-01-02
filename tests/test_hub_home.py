@@ -407,7 +407,7 @@ class TestHomeOpen(unittest.TestCase):
         "stream", "radio-log", "agents/orbit", "agents/chord", "agents/swimlane", "agents/3d", "agents/tree", "agents/hierarchy", "agents/order",
         "artifacts/orbit", "artifacts/chord", "artifacts/swimlane", "artifacts/tree", "artifacts/3d", "artifacts/packages",
         "tasks/list", "tasks/board", "tasks/rasci", "tasks/gantt", "tasks/burn", "tasks/3d", "tasks/operator", "stream/schedules",
-        "resources-accounts", "resources-usage", "resources-github", "resources/machine",
+        "resources-accounts", "resources-usage", "resources-github", "resources/machine", "resources/daily",
     )
     RESOURCE_PANELS = ("resources-accounts", "resources-usage", "resources-github")
     ITEMS: ClassVar[dict] = {

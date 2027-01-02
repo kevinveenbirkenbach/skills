@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import unittest
 
+from _page_parts import extracted
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
@@ -24,6 +25,7 @@ const sandbox = {
   synced: [],
   MatchSeen: require(process.argv[3]),
   diffView: {revealed: new Map()},
+  imageBlock: (card, file) => (file.status === "B" ? node("div", {class: "image-diff", "data-path": file.path}) : null),
   seenSync: (card, hashes) => sandbox.synced.push(hashes),
   settings: {},
   h: (tag, attrs, ...children) => Object.assign(node(tag, attrs, ...children), {style: {setProperty: (name, value) => sandbox.styles.push([name, value])}}),
@@ -119,25 +121,12 @@ out.middle = [...synced];
 const commit = {id: "review:3", kind: "commit", diff_sha256: "d3", files: [{path: "s.env", patch: "@@ -1 +1 @@\n-KEY=a\n+KEY=[masked]"}]};
 diffView.revealed.set("review:3@d3", new Map([["s.env", "@@ -1 +1 @@\n-KEY=a\n+KEY=clear"]]));
 out.clear = matchFileRows(commit, commit.files[0]).map((row) => row.dataset.text);
+const drawnImages = (owner, one) => flat(fileDetails(owner, one, true)).filter((node) => node.attrs.class === "image-diff").map((node) => node.attrs["data-path"]);
+const opaque = {path: "logo.png", status: "B", additions: 0, deletions: 0, patch: "", note: ""};
+out.images = {own: drawnImages({...commit, files: [opaque]}, opaque), text: drawnImages(commit, commit.files[0]), pr: drawnImages(joined, {...joined.files.find((one) => one.name === "src/app.py"), status: "B"}),
+  words: words(fileDetails({...commit, files: [opaque]}, opaque)).includes("No patch shipped")};
 out.ownModes = flat(fileDetails(commit, commit.files[0], true)).some((one) => one.attrs.class === "file-mode");
 """.replace("@PIN@", PIN).replace("@MOVED@", MOVED)
-
-
-def extracted(source: str, names: tuple[str, ...]) -> str:
-    """Args:
-        source: a page-*.js template.
-        names: its top-level constants and functions to lift out.
-
-    Returns:
-        Their source, each const turned into a var so the probe's context sees it.
-    """
-    parts = []
-    for name in names:
-        found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
-        if found is None:
-            raise AssertionError(f"{name} not found")
-        parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
-    return "\n".join(parts)
 
 
 def probed(changes: dict[str, tuple[str, str]]) -> dict:
@@ -204,6 +193,9 @@ class TestMatchPrDiffsPage(unittest.TestCase):
 
     def test_an_own_diffed_file_gets_the_diff_and_file_switch_a_pull_request_file_does_not(self):
         self.assertEqual((self.data["ownModes"], self.data["shown"]["modes"]), (True, False))
+
+    def test_an_opaque_file_of_the_card_gets_its_pictures_and_one_of_a_pull_request_does_not(self):
+        self.assertEqual(self.data["images"], {"own": ["logo.png"], "text": [], "pr": [], "words": False})
 
     def test_negative_control_without_the_switch_an_own_diffed_file_shows_its_patch_alone(self):
         found = probed({"page-match.js": ("diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table", "table")})

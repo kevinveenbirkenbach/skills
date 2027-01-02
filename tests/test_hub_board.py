@@ -63,6 +63,9 @@ class TestHubBoard(HubCase):
         self.assertEqual(self.post_json("/api/messages", {"to": "Skills", "text": "hi", "upload": "", "class": "post", "voice": "", "proof": None}, {"Host": self.host, "X-Kvb-Orchestrator": "1"})[0], 403)
         self.assertEqual(len(self.scripts.calls), 1)
 
+    def ordered(self, signer: object, names: list[str]) -> int:
+        return self.post_json("/api/board/order", {"agents": names, "proof": self.board_proof("order", signer, names)}, self.guard(self.host))[0]
+
     def test_board_actions_run_the_skill_scripts(self):
         self.claim("s1", "Skills session")
         self.claim("s2", "Gatekeeper")
@@ -98,20 +101,20 @@ class TestHubBoard(HubCase):
         self.assertEqual(self.tell_all({"text": "main is green", "class": "newsletter"}, signer)[0], 200)
         message_id = self.tool("operator_message", {"id": self.snapshot()["messages"][-1]["id"], "text": "main is green", "to": "Skills"})["structuredContent"]["id"]
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RADIO, ["post", "--session", "Operator", f"[kvb-orchestrator msg {message_id}] main is green"]))
-        self.assertEqual(board("order", {"agents": ["Gatekeeper", "A", "B"]})[0], 200)
+        self.assertEqual(self.ordered(signer, ["Gatekeeper", "A", "B"]), 200)
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", "Gatekeeper,A,B"]))
         calls = len(self.scripts.calls)
         for payload in ({"agents": ["A,B"]}, {"agents": ["A", "A"]}, {"agents": []}, {"agents": ["-x"]}, {"agents": "A"}, {"text": "x"}, {"agents": ["A", "Nobody"]}, {"agents": ["C"]}, {"agents": ["B session"]}):
             with self.subTest(payload=payload):
-                self.assertEqual(board("order", payload)[0], 400)
+                self.assertEqual((board("order", {**payload, "proof": None})[0], self.post_json("/api/board/sign", {"action": "order", **payload}, self.guard(self.host))[0]), (400, 400))
         self.assertEqual(len(self.scripts.calls), calls)
         self.assertEqual((self.council / "rasci.json").read_text(encoding="utf-8"), register)
         self.write_council({"agent-order.json": {"agents": ["B session", "Gatekeeper"], "set": "2026-11-07T11:00:00+00:00"}})
         shown = self.snapshot()["agent_order"]
         self.assertEqual(shown, ["B session", "Gatekeeper", "A", "Skills session"])
-        self.assertEqual(board("order", {"agents": shown})[0], 200)
+        self.assertEqual(self.ordered(signer, shown), 200)
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", ",".join(shown)]))
-        self.assertEqual(board("order", {"agents": ["B", "Gatekeeper"]})[0], 400)
+        self.assertEqual(board("order", {"agents": ["B", "Gatekeeper"], "proof": None})[0], 400)
         calls = len(self.scripts.calls)
         self.assertEqual(board("drain", signed("drain"))[0], 200)
         self.assertEqual(self.scripts.calls[calls:], [
@@ -143,15 +146,38 @@ class TestHubBoard(HubCase):
         })
         shown = self.snapshot()["agent_order"]
         self.assertEqual(shown, ["B session", "Gatekeeper", "A", "Skills session"])
-        self.assertEqual(self.post_json("/api/board/order", {"agents": shown}, self.guard(self.host))[0], 200)
+        signer = self.pin()
+        self.assertEqual(self.ordered(signer, shown), 200)
         self.assertEqual(self.scripts.calls[-1], (skill_scripts.RASCI, ["agents", "order", ",".join(shown)]))
-        self.assertEqual(self.post_json("/api/board/order", {"agents": ["B", "Gatekeeper"]}, self.guard(self.host))[0], 400)
+        self.assertEqual(self.post_json("/api/board/order", {"agents": ["B", "Gatekeeper"], "proof": None}, self.guard(self.host))[0], 400)
+
+    def test_the_order_of_the_agents_changes_only_with_one_signature_over_exactly_that_order(self):
+        self.claim("s1", "Ann")
+        self.claim("s2", "Bob")
+        signer = self.pin()
+        order, turned = ["Bob", "Ann"], ["Ann", "Bob"]
+
+        def sent(agents: list[str], **proof: object) -> tuple[int, bytes]:
+            status, _, body = self.post_json("/api/board/order", {"agents": agents, **proof}, self.guard(self.host))
+            return status, body
+
+        self.assertEqual(sent(order)[0], 400)
+        self.assertEqual(sent(order, proof=None), (400, b"not signed: no signature\n"))
+        proof = self.board_proof("order", signer, order)
+        self.assertEqual(sent(turned, proof=proof), (400, b"not signed: the signature does not list this item\n"))
+        self.assertEqual(sent(order[:1], proof=proof), (400, b"not signed: the signature does not list this item\n"))
+        self.assertEqual(sent(order, proof=key(-7, "stranger").proof(proof["payload"], self.origin)), (400, b"not signed: the signing key is not pinned\n"))
+        self.assertEqual(self.scripts.calls, [])
+        self.assertEqual(sent(order, proof=proof)[0], 200)
+        self.assertEqual(self.scripts.calls, [(skill_scripts.RASCI, ["agents", "order", "Bob,Ann"])])
+        self.assertEqual([entry["text"] for entry in self.httpd.hub.log.listed() if entry["title"] == "Order of the agents signed"], ["Bob\nAnn"])
+        self.assertEqual(sent(order, proof=proof), (400, b"not signed: this signature was already used for this item\n"))
 
     def test_board_actions_that_speak_for_the_operator_need_the_passkey(self):
         self.claim("s1", "Skills session")
         signer = self.pin()
         good = self.guard(self.host)
-        self.assertEqual(messaging.SIGNED_BOARD, ("clear-mayday", "drain", "suspend", "resume", "estimates"))
+        self.assertEqual(messaging.SIGNED_BOARD, ("clear-mayday", "drain", "suspend", "resume", "estimates", "order"))
         for action, other in (("clear-mayday", "resume"), ("drain", "suspend"), ("suspend", "drain"), ("resume", "clear-mayday")):
             with self.subTest(action=action):
                 self.assertEqual(self.post_json(f"/api/board/{action}", {}, good)[0], 400)
