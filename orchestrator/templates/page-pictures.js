@@ -173,14 +173,15 @@
 
   /**
    * @param {HTMLElement} article the front card.
-   * @returns {boolean} whether it has a picture, whose first one now shows large.
+   * @returns {boolean} whether it has a picture, whose first one now shows large, or without one a changed picture in
+   * an open file, whose view buttons now hold the focus.
    */
   function frontPicture(article) {
     const thumb = article.querySelector(".picture-thumb");
     if (thumb) {
       thumb.click();
     }
-    return Boolean(thumb);
+    return Boolean(thumb) || imageFocus(article);
   }
 
   /**

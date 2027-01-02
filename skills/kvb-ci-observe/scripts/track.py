@@ -39,6 +39,13 @@ Args:
         the timeout; run it as a background task, its end wakes the agent.
         In a cloud session (rest.py) one call ends after nine minutes at the
         latest, and add prints one target id per kind of alert.
+        Unless it ends with 0 or 3 its last lines say how the runs of a
+        run, pull request or branch stand: `red\\t<target>\\t<label>\\t<count>\\t<test>`
+        per red test with the number of jobs it is red in, `no test named:`
+        and the failing line for a job whose log names none, or one line
+        `green\\t<targets>\\t<count> runs` once every run ended well, or
+        `unfinished\\t<target>\\t<count> runs` for one that ended before
+        its runs did.
     ack <fingerprint> --verdict <text>: silence a triaged cluster in every
         target, as an Alertmanager silence does.
 
@@ -93,6 +100,9 @@ ENDS = (NEW, TERMINAL, STUCK)
 ERRORS = 3
 ACKS = "acks.json"
 NUMBERED = ("run", "pr", "comments")
+RAN = ("run", "pr", "branch")
+WELL = ("success", "neutral", "skipped")
+NAMES = 50
 ALERTS = ("codeql", "secrets", "dependabot")
 PICKS = ("first", "last")
 SIDES = ("before", "after")
@@ -124,6 +134,7 @@ ASSIGNED = re.compile(r"""(?i)\b(password|passwd|token|secret|api[_-]?key)(["']?
 TOKEN = re.compile(r"[A-Za-z0-9_+=]{24,}")
 LETTER = re.compile(r"[A-Za-z]")
 DIGIT = re.compile(r"[0-9]")
+CODE = re.compile(r"[^\s\[\]]+(?:::[^\s\[\]]+)+|\w+ \([\w.]+\)|Test\w*")
 
 
 def load(name: str, path: Path) -> ModuleType:
@@ -306,41 +317,64 @@ def job_label(name: str, rules: dict) -> str:
     return label.strip()
 
 
-def job_line(clients: Clients, repo: str, job: dict, rules: dict) -> str:
+def named(test: str) -> str:
+    """Returns:
+        The name of a test, masked() but for the part that is a name in
+        code, where a long one with a digit would look like a token.
+    """
+    shown = printable(test)
+    code = CODE.match(shown)
+    end = code.end() if code else 0
+    return f"{shown[:end]}{masked(shown[end:])}"[:LINE]
+
+
+def job_read(clients: Clients, repo: str, job: dict, rules: dict) -> tuple[str, list[str]]:
+    """Returns:
+        (the line that ended the job, the names of its red tests).
+    """
     if job["conclusion"] == "cancelled":
-        return "cancelled"
+        return "cancelled", []
     try:
         log = out(clients, ["api", "--allow-escape-sequences", f"/repos/{repo}/actions/jobs/{int(job['id'])}/logs"])
     except Failed as error:
         if any(code in str(error) for code in GONE):
-            return "no log"
+            return "no log", []
         raise
-    return failing_line(log, rules)
+    return failing_line(log, rules), [named(test) for test in CI.red_tests(log)]
 
 
-def run_jobs(clients: Clients, state: dict, run_id: str, rules: dict) -> None:
+def run_jobs(clients: Clients, state: dict, run_id: str, ended: str | None, rules: dict) -> None:
     """Args:
         clients: the gh and hotfix callables.
         state: the target; every failed job of the run not yet in its jobs
-            is added there with fingerprint, label, text and masked line.
+            is added there with fingerprint, label, text, masked line and
+            red tests, and its runs take how this one stands.
         run_id: the Actions run.
+        ended: its conclusion, None while it runs.
         rules: rules_of() the target's rules file.
     """
     listing = out(clients, ["api", "--paginate", f"/repos/{state['repo']}/actions/runs/{run_id}/jobs?{PAGE}", "--jq", JOBS])
+    red = []
     for job in rows(listing):
         key = str(job["id"])
-        if key in state["jobs"] or job["status"] != "completed" or job["conclusion"] not in CI.FAILED:
+        if job["status"] != "completed" or job["conclusion"] not in CI.FAILED:
             continue
-        line = masked(job_line(clients, state["repo"], job, rules))[:LINE]
+        red.append(key)
+        if key in state["jobs"] and "tests" in state["jobs"][key]:
+            continue
+        said, tests = job_read(clients, state["repo"], job, rules)
+        line = masked(said)[:LINE]
         label = job_label(job["name"], rules)
         text = CI.normalise(line)
-        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, job)), "label": label, "text": text, "line": line}
+        state["jobs"][key] = {"fp": fingerprint(label, text, *REST.unread(line, job)), "label": label, "text": text, "line": line, "tests": tests}
+    state["runs"][run_id] = {"ended": ended, "red": red}
 
 
 def scan_run(clients: Clients, state: dict) -> tuple[list[dict], bool]:
     rules = rules_of(state["rules"])
     meta = json.loads(out(clients, ["api", f"/repos/{state['repo']}/actions/runs/{state['ref']}"]))
-    run_jobs(clients, state, state["ref"], rules)
+    state["runs"] = {}
+    run_jobs(clients, state, state["ref"], meta["conclusion"], rules)
     return list(state["jobs"].values()), meta["status"] == "completed"
 
 
@@ -353,8 +387,9 @@ def head_runs(clients: Clients, state: dict, head: str) -> list[dict]:
         raise ValueError(f"head {head!r} is no commit id")
     rules = rules_of(state["rules"])
     runs = rows(out(clients, ["api", f"/repos/{state['repo']}/actions/runs?head_sha={head}&per_page=100", "--jq", RUNS]))
+    state["runs"] = {}
     for item in runs:
-        run_jobs(clients, state, str(int(item["id"])), rules)
+        run_jobs(clients, state, str(int(item["id"])), item["conclusion"], rules)
     return runs
 
 
@@ -514,18 +549,93 @@ def outcome(lines: list[str], broken: bool, states: list[dict], acks: dict) -> i
     return TERMINAL if all(settled(state, acks) for state in states) else STUCK
 
 
+def told(state: dict) -> bool:
+    """Returns:
+        Whether state holds how its runs stand; one kept before track.py
+        wrote that down does not, and is read once more.
+    """
+    return state["kind"] not in RAN or "runs" in state
+
+
+def red_of(number: str, run: dict, jobs: dict) -> Iterator[tuple[str, str]]:
+    """Args:
+        number: the number of the run.
+        run: what its target keeps of it.
+        jobs: every job of the target.
+
+    Returns:
+        (label, red test) of each red job, of the run itself when it ended
+        badly without one.
+    """
+    for job in (jobs[key] for key in run["red"]):
+        named = job["tests"] if job["tests"] else [f"no test named: {job['text']}"]
+        yield from ((job["label"], test) for test in named)
+    if not run["red"] and run["ended"] not in (None, *WELL):
+        yield f"run {number}", f"no test named: it ended with {run['ended']}"
+
+
+def reds(state: dict) -> Counter:
+    """Returns:
+        (label, red test) with the number of jobs of its newest runs.
+    """
+    return Counter(found for number, run in state["runs"].items() for found in red_of(number, run, state["jobs"]))
+
+
+def red_lines(state: dict) -> list[tuple[str, ...]]:
+    found = [("red", state["id"], label, str(count), test) for (label, test), count in reds(state).items()]
+    return found if len(found) <= NAMES else [*found[:NAMES], ("red", state["id"], "-", str(len(found) - NAMES), "more")]
+
+
+def unfinished(state: dict) -> int:
+    return sum(run["ended"] is None for run in state["runs"].values())
+
+
+def over(state: dict) -> bool:
+    return bool(state["runs"]) and not unfinished(state)
+
+
+def green(ran: list[dict]) -> tuple[str, str, str]:
+    return "green", " ".join(state["id"] for state in ran), f"{sum(len(state['runs']) for state in ran)} runs"
+
+
+def closing(states: list[dict]) -> list[str]:
+    """Returns:
+        How the runs of the targets stand, as wait prints it last.
+    """
+    ran = [state for state in states if state["kind"] in RAN]
+    lines = [line for state in ran for line in red_lines(state)]
+    if ran and not lines:
+        lines = [green(ran)] if all(map(over, ran)) else [("unfinished", state["id"], f"{unfinished(state)} runs") for state in ran]
+    return ["\t".join(map(printable, cells)) for cells in lines]
+
+
+def due(state: dict) -> bool:
+    return not state["terminal"] or not told(state)
+
+
+def looked(clients: Clients, target: str, state: dict, acks: dict) -> list[str] | None:
+    """Returns:
+        What poll_target() found, None when the target could not be read,
+        which stderr names.
+    """
+    try:
+        return poll_target(clients, state, acks)
+    except (Failed, ValueError, KeyError, TypeError) as error:
+        print(f"track: {target}: {error}; it is read again at the next look", file=sys.stderr)
+        return None
+
+
 def poll(folder: Path, targets: list[str], clients: Clients) -> int:
     acks, lines, states, broken = read(folder / ACKS), [], [], False
     for target in targets:
         with locked(folder, target):
             state = read(folder / f"{target}.json")
-            if not state["terminal"]:
-                try:
-                    lines += poll_target(clients, state, acks)
-                except (Failed, ValueError, KeyError, TypeError) as error:
-                    print(f"track: {target}: {error}", file=sys.stderr)
+            if due(state):
+                found = looked(clients, target, state, acks)
+                if found is None:
                     broken = True
                     continue
+                lines += found
                 write(folder / f"{target}.json", state)
         states.append(state)
     for line in lines:
@@ -533,11 +643,19 @@ def poll(folder: Path, targets: list[str], clients: Clients) -> int:
     return outcome(lines, broken, states, acks)
 
 
+def end_told(folder: Path, targets: list[str]) -> None:
+    states = [read(folder / f"{target}.json") for target in targets]
+    for line in closing([state for state in states if told(state)]):
+        print(line, flush=True)
+
+
 def wait(folder: Path, targets: list[str], clients: Clients, interval: int, timeout: int) -> int:
     end, errors = time.monotonic() + timeout, 0
     while True:
         code = poll(folder, targets, clients)
         errors = errors + 1 if code == BROKEN else 0
+        if code in ENDS:
+            end_told(folder, targets)
         if code in ENDS or errors >= ERRORS or time.monotonic() + interval > end:
             return code
         time.sleep(interval)

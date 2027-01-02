@@ -73,10 +73,11 @@ def session_of(topic: str, council: Path) -> str | None:
     return found.group(1) if found else None
 
 
-def launch(job: dict, register: tuple[Path, Path] | None, _hub: str, report: Callable[[dict], object], spawn: Callable[..., int]) -> int | None:
+def launch(job: dict, register: tuple[Path, Path, Path | None] | None, _hub: str, report: Callable[[dict], object], spawn: Callable[..., int]) -> int | None:
     """Args:
         job: a claimed answer refusal() let pass.
-        register: (rasci.py, council) of the runner, None without them.
+        register: (rasci.py, council, the folder of the agent settings) of
+            the runner, None without them.
         _hub: unused; agentrun.launch() takes it in this place.
         report: called with {"output", "code", "refused"}.
         spawn: runner.spawn().

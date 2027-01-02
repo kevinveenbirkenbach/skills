@@ -10,6 +10,7 @@ from hub_support import HUB, template_files
 
 TEMPLATES = HUB / "templates"
 PAGES = {
+    "page-agentlines.js": {"resources"},
     "page-stream.js": {"stream"},
     "page-artifacts.js": {"artifacts"},
     "page-packages.js": {"artifacts"},

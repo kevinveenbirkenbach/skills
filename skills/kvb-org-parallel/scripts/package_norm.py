@@ -9,13 +9,17 @@
         clone it joins the patch in.
     seal FOLDER --order FILE: write the fingerprints into package.json and
         package.mac beside it, as the last step before the package goes out.
-    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --base COMMIT --skills COMMIT --orders DIR --rules FILE:
+    order TASK --topic T --owner LINE --repository OWNER/NAME --branch B --base COMMIT --skills COMMIT --orders DIR --rules FILE
+        [--goes-on FOLDER --at ADDRESS]:
         make the number of one new order and write DIR/T.json, the order, and
         DIR/T.txt, the text of the file TASK with how to hand in below it;
         TASK lies elsewhere, holds the lines Requirement, Static, E2E and
         Minutes, and neither of the two exists before. Both hold the number,
         so only their paths are printed. --base is the commit of the start,
         --skills the one of the skills that counts, --rules its cloud/CLAUDE.md.
+        --goes-on is the last package of the agent before, its saved state
+        (savedstate.py), --at where the new agent loads it: the text names its
+        next step, and the first package of the new agent has to name it too.
 
 Output:
     One line per finding: `broken: <what>`, `acts: <path>` for a change that
@@ -34,9 +38,7 @@ import contextlib
 import hashlib
 import hmac
 import json
-import os
 import re
-import secrets
 import stat
 import subprocess
 import sys
@@ -47,9 +49,10 @@ from pathlib import Path
 
 import package_claims
 import package_duty
-from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
+import package_order
+import savedstate
+from cloudnames import OWN_BRANCH, OWN_TOPIC
 from cloudtalk import UNSEEN
-from reuse import reuseblock
 
 PROFILE, SEAL, NOTES, PATCH = "package.json", "package.mac", "notes", "commits.patch"
 QUESTIONS, PRIVATE = "QUESTIONS.md", "PRIVATE.md"
@@ -345,7 +348,7 @@ def broken(folder: Path, order: dict | None, after: int) -> list[str]:
         return found
     if profile["version"] <= after:
         found.append(f"version {profile['version']} is not above {after}")
-    return [*found, *listed(files, profile), *said(files, profile), *(foreign(files, profile, order) if order else [])]
+    return [*found, *listed(files, profile), *said(files, profile), *(foreign(files, profile, order) if order else []), *savedstate.unnamed(files, profile, order)]
 
 
 def readable(mails: list[Path]) -> dict[str, bool]:
@@ -444,26 +447,12 @@ def cmd_seal(args: argparse.Namespace) -> int:
     return judged(args.folder, order, 0)
 
 
-def private(path: Path, text: str) -> None:
-    with open(path, "x", encoding="utf-8", opener=lambda name, flags: os.open(name, flags, 0o600)) as file:
-        file.write(text)
-
-
 def cmd_order(args: argparse.Namespace) -> int:
     order = {name: getattr(args, name) for name in FROM_ORDER}
     wrong = [name for name in FROM_ORDER if not FIELDS[name](order[name])]
     if wrong:
         raise ValueError(f"no valid {', '.join(wrong)}")
-    task, line = args.task.read_text(encoding="utf-8").rstrip(), json.dumps({**order, "number": secrets.token_hex(16)})
-    text = f"{reuseblock.with_block(task, reuseblock.points_of(args.rules))}\n{package_duty.START.format(skills=order['skills'])}{package_duty.ordered_tests(task)}{line}\n"
-    if len(text.encode()) > BRIEF_BYTES:
-        raise ValueError(f"the task with its start text holds {len(text.encode())} bytes, over {BRIEF_BYTES}")
-    written = {args.orders / f"{args.topic}.json": f"{line}\n", args.orders / f"{args.topic}.txt": text}
-    there = [str(path) for path in written if path.exists()]
-    if there:
-        raise ValueError(f"an order is written once, and there is {', '.join(there)}")
-    for path, content in written.items():
-        private(path, content)
+    for path in package_order.written(args, order, FIELDS):
         print(path)
     return 0
 
@@ -481,6 +470,8 @@ def main(argv: list[str]) -> int:
     new.add_argument("task", type=Path)
     for name in (*FROM_ORDER, "orders", "rules"):
         new.add_argument(f"--{name}", type=str if name in FROM_ORDER else Path, required=True)
+    new.add_argument("--goes-on", type=Path)
+    new.add_argument("--at")
     new.set_defaults(run=cmd_order)
     args = parser.parse_args(argv)
     try:

@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 import time
 
+from .diffimages import store_images, taken_images
 from .diffs import (
     bound,
     bound_diff,
@@ -28,7 +29,7 @@ ERROR_LIMIT = 500
 SHOWN = ("task", "command", "head", "base", "target", "diff")
 FAILED = ("task", "command", "head", "error")
 REVIEW_SHOWN = ("id", "head", "diff")
-REVIEW_PARTS = ("files", "sealed", "sealed_sha256", "files_sha256", "rules_sha256")
+REVIEW_PARTS = ("files", "images", "sealed", "sealed_sha256", "files_sha256", "rules_sha256")
 SEALING_FAILED = "sealing_failed"
 REVIEW_FAILED = ("id", "head", "error")
 ASK_SHOWN = ("ask", "head", "base", "target", "diff")
@@ -293,7 +294,8 @@ class Previewing:
     def record_review_preview(self, payload: dict) -> dict:
         """Args:
             payload: {id, head, diff} with files, the whole files of the
-                File mode (valid_files), when the runner shipped them,
+                File mode (valid_files), and images, its changed pictures
+                (diffimages.valid_images()), when the runner shipped them,
                 sealed_sha256 and files_sha256 (diffs.part_of()) for the
                 sealed patches it keeps and whole files it left out, and
                 rules_sha256 (diffs.rules_of()); or {id, head, error}.
@@ -327,6 +329,7 @@ class Previewing:
             record["diff"] = valid_diff(payload["diff"], self.settings.get()["diffs"]["never"])
             files = valid_files(payload["files"], record["diff"]) if "files" in payload else None
             sealed = valid_sealed(payload["sealed"], record["diff"]) if "sealed" in payload else None
+            images = taken_images(payload, record["diff"], files)
             salt = review.get("salt", "")
             parts = {"sealed_sha256": part_of(payload, "sealed", sealed, salt), "files_sha256": part_of(payload, "files", files, salt), "rules_sha256": rules_of(payload)}
             with self.reviews.changed:
@@ -334,6 +337,7 @@ class Previewing:
                     raise Missing(review_id)
                 if files:
                     store_files(self.reviews.pages, "review", review_id, files)
+                store_images(self.reviews.pages, "review", review_id, images)
                 if sealed:
                     store_sealed(self.reviews.pages, "review", review_id, sealed)
                 self.reviews.change(review_id, {**parts, "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head, "", "")})

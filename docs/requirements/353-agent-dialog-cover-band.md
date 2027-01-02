@@ -63,10 +63,14 @@ flowchart TD
 
 ### Priority
 
-- [ ] ▲ moves the agent one rank up in the signed agent order and ▼ one
+- [x] ▲ moves the agent one rank up in the signed agent order and ▼ one
       down; the rank text shows the new rank once the passkey signed.
-      Decided, being built (owner 2026-12-29, issue 70): until then both
-      move the agent without a signature.
+      Several steps ask the passkey once, 1.5 s after the last one, for the
+      final order (owner 2026-12-29, issue 70); until then the row reads
+      "#4 of 5 → #1, not signed".
+      Proof: `tests/test_hub_agent_cover.py`
+      `test_several_steps_ask_the_passkey_once_for_the_final_order_and_the_rank_turns_after_it`,
+      `test_a_refused_passkey_leaves_the_signed_rank_and_the_next_step_starts_from_it`.
 - [x] The profile menu lists every priority profile and Normal; a pick
       changes ring 1 of the avatar once signed.
 

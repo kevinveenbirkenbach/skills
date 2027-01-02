@@ -8,14 +8,15 @@
    * @param {string} key the diffKey() of that item, whose hunks this browser signed before fold (seenOf()) unless the
    * file is risky, whose hub verdicts name when and where (verdictsOf()), and under which an opened file counts and
    * reaches the hub's seen memory (recordOpened()).
+   * @param {Object|null} item that inbox item, null without one, whose pictures a file shows (imageBlock()).
    * @returns {Array|string|null} that diff as the file list the tree and diff panes draw, "loading" while it loads,
    * null without one; the panes show nothing but the diff the signature binds.
    */
-  function boundList(found, key) {
+  function boundList(found, key, item) {
     if (!Array.isArray(found)) {
       return found === "loading" ? found : null;
     }
-    return found.map((file) => ({path: file.path, old: file.from || null, status: BOUND_STATUS[file.status] || "", section: "", tags: [file.note, turnsExecutable(file) ? `mode ${file.mode}` : ""].filter(Boolean), added: file.additions, removed: file.deletions, detail: "", seen: DiffModes.risky(file) ? undefined : seenOf(key, file.path), verdicts: verdictsOf(key, file.path), key,
+    return found.map((file) => ({item, entry: file, path: file.path, old: file.from || null, status: BOUND_STATUS[file.status] || "", section: "", tags: [file.note, turnsExecutable(file) ? `mode ${file.mode}` : ""].filter(Boolean), added: file.additions, removed: file.deletions, detail: "", seen: DiffModes.risky(file) ? undefined : seenOf(key, file.path), verdicts: verdictsOf(key, file.path), key,
       lines: file.patch ? Diffs.rows(file.patch).map((row) => ({kind: row.kind, old: row.old, new: row.new, text: revealed(row.text)})) : []}));
   }
 
@@ -44,7 +45,7 @@
     const item = state.inbox.find((entry) => entry.kind === "review" && entry.id === review.id);
     const ref = item ? keyOf(item) : null;
     const signed = item || review;
-    const list = boundList(item ? diffOf(item) : null, item ? diffKey(item) : "");
+    const list = boundList(item ? diffOf(item) : null, item ? diffKey(item) : "", item || null);
     const treeNav = h("nav", {class: "card tree", "aria-label": "Changed files"}, treePane(list));
     const diff = h("section", {class: "card diff-pane", "aria-label": "Diff"}, diffPane(list, ref, signed.worktree));
     const notes = h("div", {class: "review-notes"}, ref ? feedbackList(ref) : null);
@@ -82,7 +83,7 @@
 
   function repaintReview() {
     const stack = reviewDom && reviewDom.ref ? reviewDom.diff.querySelector(".review-stack") : null;
-    const list = reviewDom && reviewDom.item ? boundList(diffOf(reviewDom.item), diffKey(reviewDom.item)) : null;
+    const list = reviewDom && reviewDom.item ? boundList(diffOf(reviewDom.item), diffKey(reviewDom.item), reviewDom.item) : null;
     if (!Array.isArray(list)) {
       return;
     }
@@ -222,6 +223,7 @@
         h("span", {class: "spacer"}),
         stat(file)),
       file.detail ? h("p", {class: "muted pad"}, file.detail) : null,
+      file.item ? imageBlock(file.item, file.entry) : null,
       file.lines.length ? h("div", {class: "diff-wide"}, h("table", {class: "diff"}, h("tbody", {}, ref ? foldSeen(ref, file.path, withLineMarks(ref, file.path, file.lines.map(diffRow), true), file.seen, file.verdicts, 4) : file.lines.map(diffRow)))) : null);
     if (file.key) {
       details.addEventListener("toggle", () => {

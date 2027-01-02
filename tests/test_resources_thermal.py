@@ -255,7 +255,7 @@ class TestPanelProbe(unittest.TestCase):
     def test_resources_redirects_to_its_first_leaf_and_machine_is_a_leaf(self):
         self.assertEqual(self.data["routes"][0], {"screen": "resources", "view": "overview", "redirect": "#resources/overview"})
         self.assertEqual(self.data["routes"][1], {"screen": "resources", "view": "machine", "redirect": None})
-        self.assertEqual(self.data["leaves"], ["overview", "machine"])
+        self.assertEqual(self.data["leaves"], ["overview", "machine", "daily"])
         self.assertEqual(self.data["problems"], [])
 
 

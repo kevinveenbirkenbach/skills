@@ -88,6 +88,8 @@ import git_lines
 import gitobjects
 import hub_api
 import hub_limits
+import imageparts
+import imagesides
 import passkey
 import rule_match
 import shell_segments
@@ -320,8 +322,9 @@ def commit_shown(ask: dict, rules: Path | None) -> tuple[dict | None, dict, str]
         file; None when either cannot be read) and {"diff": the preview of
         exactly that tree against the pinned parent, "sealed": the clear
         patches of its masked files, "files": its masked whole files,
-        "parent": that parent, "branch": the branch it lands on, and that
-        "message" for a -F file}, {} when it cannot be built; None and {}
+        "parent": that parent, "branch": the branch it lands on, that
+        "message" for a -F file, and "images": its changed pictures
+        (imagesides)}, {} when it cannot be built; None and {}
         for any other ask; and why a commit ask goes without its diff
         (undrawn()), "" for every other one.
     """
@@ -335,9 +338,11 @@ def commit_shown(ask: dict, rules: Path | None) -> tuple[dict | None, dict, str]
         print(f"kvb-orchestrator: the ask goes without its diff and an allow of it turns into a deny: {error}", file=sys.stderr)
         return None, {}, undrawn(error)
     try:
-        diff, sealed, files = staged_diff.commit_tree_review(target, pinned["tree"], [pinned["parent"]] if pinned["parent"] else [], rules)
-        filed = {"message": pinned["message"]} if "message" in pinned else {}
-        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"], **filed}, ""
+        against = [pinned["parent"]] if pinned["parent"] else []
+        diff, sealed, files = staged_diff.commit_tree_review(target, pinned["tree"], against, rules)
+        images = imagesides.changed_images(target, pinned["tree"], against, diff, files)
+        more = {**({"message": pinned["message"]} if "message" in pinned else {}), **({"images": images} if images else {})}
+        return pinned, {"diff": diff, "sealed": sealed, "files": files, "parent": pinned["parent"], "branch": pinned["branch"], **more}, ""
     except FAILURES as error:
         print(f"kvb-orchestrator: the ask goes without its diff: {error}", file=sys.stderr)
         return pinned, {}, undrawn(error)
@@ -546,6 +551,7 @@ def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> t
         (signing.diff_ask_item()).
     """
     digest = signing.raw_digest() if called.get("raw") else shown_digest(shown)
+    shown, images = imageparts.apart(shown)
     fields = {**ask, "timeout": timeout, **called, **shown}
     size = len(encoded(fields))
     if size > hub_limits.DIFF_BODY_LIMIT:
@@ -557,7 +563,7 @@ def create(base: str, ask: dict, timeout: float, shown: dict, called: dict) -> t
         print(f"kvb-orchestrator: the ask goes without its diff, its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}", file=sys.stderr)
         large = TOO_LARGE.format(f"its {size} bytes pass the hub's {hub_limits.DIFF_BODY_LIMIT}")
         fields, digest = {**ask, **called, "no_diff": large}, ""
-    ask_id = hub_api.posted(f"{base}/api/asks", fields, timeout)["id"]
+    ask_id = hub_api.posted(f"{base}/api/asks", imageparts.pictured(fields, images, size), timeout)["id"]
     if not isinstance(ask_id, str) or not signing.ID.fullmatch(ask_id):
         raise ValueError("the hub answered no ask id")
     return ask_id, digest

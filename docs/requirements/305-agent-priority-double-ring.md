@@ -113,9 +113,14 @@ flowchart TD
       10 second undo follows; until Save the moved rows are dashed, and ↺
       or leaving the Agent priority view drops the unsaved order
       (operator pick 2026-12-09; `tests/test_hub_agent_priority_cycle.py`).
-- [ ] The click on Save signs the order with the passkey. Decided, being
-      built (owner 2026-12-29, issue 70): until then it saves the order
-      without a signature.
+- [x] The click on Save signs the order with the passkey, once at the end
+      (owner 2026-12-29, issue 70). Without a signature over exactly that
+      order the hub refuses it.
+      Proof: `tests/test_hub_board.py`
+      `test_the_order_of_the_agents_changes_only_with_one_signature_over_exactly_that_order`;
+      `tests/test_hub_agent_priority_cycle.py`
+      `test_save_asks_the_passkey_for_exactly_the_shown_order_and_hands_its_proof_over`,
+      `test_a_refused_passkey_saves_nothing_and_the_order_stays_unsaved`.
 - [x] Reloading the page drops an unsaved order and the list shows the saved
       order (operator pick 2026-12-09;
       `tests/e2e/test_agent_priority_cycle_e2e.py`, browser run only).

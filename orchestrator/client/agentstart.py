@@ -171,10 +171,14 @@ def mcp_config(hub_mcp: str) -> dict:
     return {"mcpServers": {SERVER: {"type": "stdio", "command": BOX_PYTHON, "args": [BOX_PROXY, hub_mcp]}}}
 
 
-def launch_argv(item: dict, hub_mcp: str) -> list[str]:
+def launch_argv(item: dict, hub_mcp: str, options: tuple[str, ...] = (), variables: tuple[str, ...] = ()) -> list[str]:
     """Args:
         item: a signed start item item_problem() passed.
         hub_mcp: the hub's MCP url on loopback.
+        options: the runtime's options for the model and effort of the
+            agent's signed line (requirement 501).
+        variables: the NAME=value pairs the run gets inside the box for
+            that line.
 
     Returns:
         The argv the runner starts without a shell: one headless run in the
@@ -187,7 +191,7 @@ def launch_argv(item: dict, hub_mcp: str) -> list[str]:
     return [
         BOX, "--workspace", item["worktree"], "run",
         "timeout", f"--kill-after={KILL_AFTER}", str(item["limits"]["wall_seconds"]),
-        item["runtime"], "-p", "--restricted", "--tools", TOOLS, MODE_FLAG, MODE,
+        *(["env", *variables] if variables else []), item["runtime"], *options, "-p", "--restricted", "--tools", TOOLS, MODE_FLAG, MODE,
         "--settings", json.dumps(settings_of(), sort_keys=True), "--strict-mcp-config", "--mcp-config", json.dumps(mcp_config(hub_mcp), sort_keys=True),
         "--name", name, "--output-format", "stream-json", "--verbose",
     ]

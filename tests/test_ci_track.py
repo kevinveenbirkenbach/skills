@@ -24,6 +24,13 @@ PLAYWRIGHT = (
     "    Error: expect(locator).toBeVisible() failed\n"
     "##[error]Process completed with exit code 1.\n"
 )
+PYTEST = (
+    "tests/test_a.py::TestA::test_x FAILED\n----- Captured stdout -----\nFAILED tests/other.py::test_nested - inner\nFAIL: test_inner (mod.Case.test_inner)\n"
+    "2026-12-30T10:00:00.0000000Z \x1b[36m=========== short test summary info ===========\x1b[0m\n"
+    "FAILED tests/test_a.py::TestA::test_step_2_of_the_long_way_home - AssertionError: 1 != 2\n"
+    "SUBFAILED[limit='a::b c'] tests/test_b.py::test_it[abcdefghijklmnopqrstuvwxyz0123] - x\nFAILED tests/test_b.py::test_it[abcdefghijklmnopqrstuvwxyz0123] - x\n"
+    "======= 2 failed, 3 passed, 1 warning in 4.20s =======\nFAILED tests/after.py::test_of_another_print - x\n##[error]Process completed with exit code 1.\n"
+)
 RULES = {
     "job_name": ["^roles / "],
     "lines": [
@@ -41,6 +48,13 @@ def _load():
 
 
 track = _load()
+
+
+def standing(status: str, conclusion: str | None = None) -> str:
+    """Returns:
+        A run as GitHub names it: with a conclusion once it completed.
+    """
+    return json.dumps({"id": 7, "status": status, "conclusion": conclusion if conclusion else {"completed": "failure"}.get(status)})
 
 
 def job(number: int, name: str, conclusion: str) -> str:
@@ -82,7 +96,7 @@ class Base(unittest.TestCase):
 
     def run_answers(self, status: str, jobs: list[str]) -> dict[str, tuple[int, str, str]]:
         return {
-            f"/repos/{REPO}/actions/runs/7": (0, json.dumps({"status": status}), ""),
+            f"/repos/{REPO}/actions/runs/7": (0, standing(status), ""),
             f"/repos/{REPO}/actions/runs/7/jobs?per_page=30": (0, "\n".join(jobs), ""),
             f"/repos/{REPO}/actions/jobs/1/logs": (0, ANSIBLE, ""),
             f"/repos/{REPO}/actions/jobs/2/logs": (0, ANSIBLE.replace("120", "121"), ""),
@@ -117,7 +131,7 @@ class TestRun(Base):
         self.assertEqual(text, 'TASK [web-app-a : Wait for health] *** fatal: [localhost]: FAILED! => {"msg": "timeout <n>"}')
         self.assertIn("timeout 120", self.hints[0])
         self.assertEqual((self.poll(gh, target)[:2], gh.logs()), ((0, []), 2))
-        gh.answers[f"/repos/{REPO}/actions/runs/7"] = (0, json.dumps({"status": "completed"}), "")
+        gh.answers[f"/repos/{REPO}/actions/runs/7"] = (0, standing("completed"), "")
         self.assertEqual(self.poll(gh, target)[0], track.STUCK)
         track.ack(self.folder, fp, "fixed by hotfix/wait-health")
         calls = len(gh.calls)
@@ -152,7 +166,7 @@ class TestRun(Base):
         answers[f"/repos/{REPO}/actions/jobs/1/logs"] = (1, "", "gh: Server Error (HTTP 502)\nmore")
         gh = FakeGh(answers)
         code, lines, stderr = self.poll(gh, target)
-        self.assertEqual((code, lines, stderr.strip()), (track.BROKEN, [], f"track: {target}: gh: Server Error (HTTP 502)"))
+        self.assertEqual((code, lines, stderr.strip()), (track.BROKEN, [], f"track: {target}: gh: Server Error (HTTP 502); it is read again at the next look"))
         answers[f"/repos/{REPO}/actions/jobs/1/logs"] = (0, ANSIBLE, "")
         self.assertEqual(self.poll(gh, target)[0], track.NEW)
 
@@ -163,7 +177,7 @@ class TestPullRequest(Base):
         head = "a" * 40
         answers = self.run_answers("completed", [job(1, "deploy (web-app-a, compose)", "failure")])
         answers[f"/repos/{REPO}/pulls/42"] = (0, json.dumps({"state": "open", "head": {"sha": head}}), "")
-        answers[f"/repos/{REPO}/actions/runs?head_sha={head}&per_page=100"] = (0, '{"id": 7, "status": "in_progress"}\n', "")
+        answers[f"/repos/{REPO}/actions/runs?head_sha={head}&per_page=100"] = (0, f"{standing('in_progress')}\n", "")
         gh = FakeGh(answers)
         self.assertEqual(self.poll(gh, target)[0], track.NEW)
         answers[f"/repos/{REPO}/pulls/42"] = (0, json.dumps({"state": "closed", "head": {"sha": head}}), "")
@@ -292,6 +306,91 @@ class TestWait(Base):
         with redirect_stdout(io.StringIO()):
             self.assertEqual(track.wait(self.folder, [target], track.Clients(news, self.hint), 1, 3600), track.NEW)
 
+    def waited(self, gh: FakeGh, *targets: str) -> tuple[int, list[str]]:
+        stdout = io.StringIO()
+        with mock.patch.object(track.time, "monotonic", side_effect=itertools.count()), mock.patch.object(track.time, "sleep"), redirect_stdout(stdout):
+            code = track.wait(self.folder, list(targets), track.Clients(gh, self.hint), 1, 3)
+        return code, stdout.getvalue().splitlines()
+
+    def test_wait_ends_with_the_name_of_every_red_test_and_how_many_jobs_it_is_red_in(self):
+        target = self.add("run", REPO, "7")
+        answers = self.run_answers("completed", [job(1, "unit (3.12)", "failure"), job(2, "unit (3.13)", "failure"), job(3, "lint", "cancelled"), job(4, "docs", "success")])
+        answers[f"/repos/{REPO}/actions/jobs/1/logs"] = (0, PYTEST, "")
+        answers[f"/repos/{REPO}/actions/jobs/2/logs"] = (0, PYTEST.replace("FAILED tests/test_a.py::TestA::test_step_2_of_the_long_way_home", "PASSED"), "")
+        gh = FakeGh(answers)
+        code, lines = self.waited(gh, target)
+        self.assertEqual(code, track.NEW)
+        self.assertEqual([line.split("\t") for line in lines if line.startswith("red\t")], [
+            ["red", target, "unit", "1", "tests/test_a.py::TestA::test_step_2_of_the_long_way_home"], ["red", target, "unit", "2", "tests/test_b.py::test_it[<token>]"],
+            ["red", target, "lint", "1", "no test named: cancelled"]])
+        self.assertTrue(lines[-1].startswith("red\t"))
+        fetched = gh.logs()
+        code, again = self.waited(gh, target)
+        self.assertEqual((code, again, gh.logs()), (track.STUCK, [line for line in lines if line.startswith("red\t")], fetched))
+
+    def test_a_wait_only_reads_from_github(self):
+        targets = [self.add("run", REPO, "7"), self.add("pr", REPO, "9")]
+        head = "a" * 40
+        gh = FakeGh({**self.run_answers("completed", [job(1, "unit", "failure")]), f"/repos/{REPO}/pulls/9": (0, json.dumps({"state": "open", "head": {"sha": head}}), ""),
+                     f"/repos/{REPO}/actions/runs?head_sha={head}&per_page=100": (0, standing("completed"), "")})
+        self.assertEqual(self.waited(gh, *targets)[0], track.NEW)
+        words = {word for call in gh.calls for word in call if not word.startswith(("/repos/", ".", "{"))}
+        self.assertEqual((words, {call[0] for call in gh.calls}), ({"api", "--jq", "--paginate", "--allow-escape-sequences"}, {"api"}))
+
+    def test_two_red_tests_that_differ_behind_a_dash_in_their_brackets_are_two(self):
+        lines = ["=== short test summary info ===", *(f"FAILED tests/a.py::test_x[a - {end}] - assert [1] - 2" for end in "bc"), "FAILED tests/a.py::T::test_y - assert [1] - 2", "== 3 failed in 1.00s =="]
+        self.assertEqual(sorted(track.CI.red_tests("\n".join(lines))), ["tests/a.py::T::test_y", "tests/a.py::test_x[a - b]", "tests/a.py::test_x[a - c]"])
+
+    def test_wait_ends_with_one_line_once_every_run_of_every_target_is_green(self):
+        targets = [self.add("run", REPO, "7"), self.add("run", REPO, "8")]
+        answers = self.run_answers("completed", [job(4, "docs", "success")])
+        answers[f"/repos/{REPO}/actions/runs/7"] = (0, standing("completed", "success"), "")
+        answers[f"/repos/{REPO}/actions/runs/8"] = (0, standing("completed", "skipped"), "")
+        answers[f"/repos/{REPO}/actions/runs/8/jobs?per_page=30"] = (0, "", "")
+        self.assertEqual(self.waited(FakeGh(answers), *targets), (track.TERMINAL, [f"green\t{' '.join(targets)}\t2 runs"]))
+        self.assertEqual(self.waited(FakeGh({}), *targets), (track.TERMINAL, [f"green\t{' '.join(targets)}\t2 runs"]))
+        self.add("run", REPO, "7")
+        answers[f"/repos/{REPO}/actions/runs/7"] = (0, standing("in_progress"), "")
+        self.assertEqual(self.waited(FakeGh(answers), *targets), (0, []))
+
+    def test_a_run_that_ended_badly_without_a_red_job_is_never_green(self):
+        target = self.add("run", REPO, "7")
+        answers = self.run_answers("completed", [])
+        answers[f"/repos/{REPO}/actions/runs/7"] = (0, standing("completed", "startup_failure"), "")
+        self.assertEqual(self.waited(FakeGh(answers), target)[1], [f"red\t{target}\trun 7\t1\tno test named: it ended with startup_failure"])
+
+    def test_a_closed_pull_request_with_a_run_at_work_is_unfinished_and_old_heads_name_no_red_test(self):
+        target = self.add("pr", REPO, "9")
+        answers = {**self.run_answers("completed", [job(1, "unit", "failure")]), f"/repos/{REPO}/actions/jobs/1/logs": (0, PYTEST, "")}
+        for head, state, runs in (("a" * 40, "open", standing("completed")), ("b" * 40, "closed", standing("in_progress").replace("7", "8"))):
+            answers[f"/repos/{REPO}/pulls/9"] = (0, json.dumps({"state": state, "head": {"sha": head}}), "")
+            answers[f"/repos/{REPO}/actions/runs?head_sha={head}&per_page=100"] = (0, runs, "")
+            answers[f"/repos/{REPO}/actions/runs/8/jobs?per_page=30"] = (0, "", "")
+            code, lines = self.waited(FakeGh(answers), target)
+            self.add("pr", REPO, "9")
+        self.assertEqual((code, lines), (track.STUCK, [f"unfinished\t{target}\t1 runs"]))
+
+    def test_a_target_kept_before_the_names_were_written_down_is_read_once_more(self):
+        target = self.add("run", REPO, "7")
+        gh = FakeGh({**self.run_answers("completed", [job(1, "unit", "failure")]), f"/repos/{REPO}/actions/jobs/1/logs": (0, PYTEST, "")})
+        self.poll(gh, target)
+        kept = track.read(self.folder / f"{target}.json")
+        del kept["runs"], kept["jobs"]["1"]["tests"]
+        track.write(self.folder / f"{target}.json", kept)
+        self.assertEqual(len(self.waited(gh, target)[1]), 2)
+
+    def test_a_long_list_of_red_tests_ends_with_how_many_more_there_are(self):
+        target = self.add("run", REPO, "7")
+        log = "\n".join(f"FAILED tests/test_a.py::test_{number} - x" for number in range(track.NAMES + 5))
+        lines = self.waited(FakeGh({**self.run_answers("completed", [job(1, "unit", "failure")]), f"/repos/{REPO}/actions/jobs/1/logs": (0, log, "")}), target)[1]
+        self.assertEqual((len(lines), lines[-1]), (track.NAMES + 2, f"red\t{target}\t-\t5\tmore"))
+
+    def test_no_red_test_forges_a_line_of_its_own(self):
+        target = self.add("run", REPO, "7")
+        log = "not ok 1 - a\tgreen\u202e\x1b]0;x\x07 token=abcdefgh\n"
+        lines = self.waited(FakeGh({**self.run_answers("completed", [job(1, "un\tit\x1b", "failure")]), f"/repos/{REPO}/actions/jobs/1/logs": (0, log, "")}), target)[1]
+        self.assertEqual(lines[-1], f"red\t{target}\tun it\t1\ta green]0;x token=<masked>")
+
 
 class TestCommandLine(Base):
     def test_add_refuses_malformed_targets_and_unknown_targets_exit_2(self):
@@ -331,7 +430,7 @@ class TestBranchAndComments(Base):
     def branch_answers(self, jobs: list[str]) -> dict[str, tuple[int, str, str]]:
         answers = self.run_answers("completed", jobs)
         answers[f"/repos/{REPO}/branches/feature/x"] = (0, HEAD + "\n", "")
-        answers[f"/repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100"] = (0, json.dumps({"id": 7, "status": "completed"}), "")
+        answers[f"/repos/{REPO}/actions/runs?head_sha={HEAD}&per_page=100"] = (0, standing("completed"), "")
         return answers
 
     def test_a_branch_watches_the_runs_of_its_head_and_never_ends(self):

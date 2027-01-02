@@ -60,7 +60,7 @@ const Shortcuts = (() => {
     {id: "match-scroll-down", page: "match", keys: ["ArrowDown"], label: "Front card: scroll down", kind: "micro", move: "scrollDown"},
     {id: "match-file-before", page: "match", keys: ["ArrowLeft"], label: "Front card: the file before the open one", kind: "micro", move: "fileBefore"},
     {id: "match-file-after", page: "match", keys: ["ArrowRight"], label: "Front card: the file after the open one", kind: "micro", move: "fileAfter"},
-    {id: "match-picture", page: "match", keys: ["z"], label: "Front card: its first picture large; there the arrow keys go to the next, S shows two side by side, Z or Esc closes", kind: "micro", move: "picture"},
+    {id: "match-picture", page: "match", keys: ["z"], label: "Front card: its first picture large; there the arrow keys go to the next, S shows two side by side, Z or Esc closes; without one the views of the first changed picture in an open file, Tab goes on from there", kind: "micro", move: "picture"},
     {id: "match-file-close", page: "match", keys: ["Tab"], label: "Front card: close the open file; on the Release card the next row that needs a manual release, nothing is released; Space runs its main action", kind: "micro", move: "fileClose"},
     {id: "match-file-reopen", page: "match", keys: ["Shift+Tab"], label: "Front card: reopen the file closed last; on the Release card the previous row that needs a manual release", kind: "micro", move: "fileReopen"},
     {id: "match-focus", page: "match", keys: ["Enter"], label: "Front card: file mode (focus mode), one file per page", kind: "zoom", move: "focusOpen"},

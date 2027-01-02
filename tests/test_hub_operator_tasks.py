@@ -199,6 +199,7 @@ class TestStagedDiff(StagedDiffCase):
                 index = subprocess.run(["git", "ls-files", "-s", "-z"], cwd=self.repo, capture_output=True, check=True).stdout
                 diff, sealed, files = staged_diff.bound_review(self.repo, hashlib.sha256(index).hexdigest(), self.rules)
                 self.assertEqual((diff, sealed), staged_diff.review_diff(self.repo, self.rules))
+                self.assertEqual({path: sides["new"]["oid"] for path, sides in shown.pop("images").items()}, {"logo.png": git(self.repo, "rev-parse", ":logo.png").strip()})
                 head = git(self.repo, "rev-parse", "HEAD").strip()
                 self.assertEqual((pinned["binding"], pinned["parent"], shown), (hashlib.sha256(index).hexdigest(), head, {"diff": diff, "sealed": sealed, "files": files, "parent": head, "branch": "main"}))
                 self.assertEqual(permission_hook.bound(ALLOW, ask, pinned), ALLOW)

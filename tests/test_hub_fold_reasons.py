@@ -31,7 +31,7 @@ def server_entries() -> dict[str, dict]:
     """
     found = {note: entry("a.py", patch="" if note in (limits.WITHHELD, *limits.UNSHOWN) else PATCH, note=note) for note in diffs.NOTES}
     found.update({
-        "opaque": entry("logo.png", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE),
+        "opaque": entry("logo.woff2", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE),
         "empty": entry("empty.txt", status="A", patch="", additions=0, deletions=0),
         "executable": entry("run.sh", mode="100644 => 100755", patch="", additions=0, deletions=0),
     })
@@ -255,7 +255,7 @@ class TestAuditRowsPerFile(HubCase):
     def test_a_seen_file_returns_its_audit_rows_and_an_unseen_one_none(self):
         signer = self.pin()
         seen = self.review("a", [entry("app.py")])
-        unseen = self.review("b", [entry("lib.py", patch="@@ -1 +1 @@\n-x\n+y"), entry("logo.png", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE)])
+        unseen = self.review("b", [entry("lib.py", patch="@@ -1 +1 @@\n-x\n+y"), entry("logo.woff2", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE)])
         folds = self.folds(seen)
         self.assertEqual(self.audit(folds["app.py"]["digest"]), [])
         proven = self.proven([self.entry("review", seen, "", "")], signer)
@@ -265,8 +265,8 @@ class TestAuditRowsPerFile(HubCase):
                          {"actor": "operator", "action": "seen", "digest": folds["app.py"]["digest"], "path": "app.py", "card": f"review:{seen}", "title": "feat: a"})
         self.assertIsInstance(row["ts"], float)
         later = self.folds(unseen)
-        self.assertEqual((self.audit(later["lib.py"]["digest"]), self.audit(later["logo.png"]["digest"])), ([], []))
-        self.assertEqual((later["lib.py"]["reason"], later["logo.png"]["reason"]), ("", "binary"))
+        self.assertEqual((self.audit(later["lib.py"]["digest"]), self.audit(later["logo.woff2"]["digest"])), ([], []))
+        self.assertEqual((later["lib.py"]["reason"], later["logo.woff2"]["reason"]), ("", "binary"))
 
     def test_the_rows_of_one_file_come_newest_first_across_cards(self):
         signer = self.pin()
@@ -282,9 +282,9 @@ class TestAuditRowsPerFile(HubCase):
         self.assertGreater(rows[0]["ts"], rows[1]["ts"])
 
     def test_the_diff_and_the_match_card_name_the_same_reason_and_digest_per_file(self):
-        review_id = self.review("c", [entry("app.py"), entry("logo.png", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE), entry("big.py", patch="", note=limits.OVER_DIFF)])
+        review_id = self.review("c", [entry("app.py"), entry("logo.woff2", status="B", patch="", additions=0, deletions=0, note=BINARY_NOTE), entry("big.py", patch="", note=limits.OVER_DIFF)])
         self.assertEqual(self.folds(review_id), self.card_folds(review_id))
-        self.assertEqual({path: found["reason"] for path, found in self.folds(review_id).items()}, {"app.py": "", "logo.png": "binary", "big.py": "size"})
+        self.assertEqual({path: found["reason"] for path, found in self.folds(review_id).items()}, {"app.py": "", "logo.woff2": "binary", "big.py": "size"})
 
     def test_negative_control_a_digest_that_is_no_sha256_is_refused(self):
         for digest in ("", "x" * 64, "a" * 63):

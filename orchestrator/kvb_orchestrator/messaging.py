@@ -8,7 +8,7 @@ from types import ModuleType
 
 from .council import HUMAN, NEWS, agent, read_claims
 from .errors import Conflict, Missing, ToolError
-from .fields import NAME_LIMIT, ORDER_NAME, decode, expect, field, message_text, single
+from .fields import NAME_LIMIT, decode, expect, field, message_text, new_order, single
 from .nights import ALONE, NIGHTS, night_targets, reached
 from .records import epoch, iso_epoch, stamp, write_atomic
 from .register import REGISTER, current_order, order_pins, read_register, renamed
@@ -27,17 +27,8 @@ PURPOSES = ("read", "waive", "waived", "order")
 FRESH = 86400
 MESSAGE_KEYS = ("to", "text", "upload", "class", "voice")
 MESSAGE_BATCH = 20
-SIGNED_BOARD = ("clear-mayday", *NIGHTS, "estimates")
-
-
-def new_order(payload: dict) -> list[str]:
-    expect(payload, ("agents",))
-    names = payload["agents"]
-    if not isinstance(names, list) or not names or not all(isinstance(n, str) and ORDER_NAME.fullmatch(n) for n in names):
-        raise ToolError("agents must be a non-empty list of agent names without commas")
-    if len(set(names)) != len(names):
-        raise ToolError("agents must be distinct")
-    return names
+ORDERED = "order"
+SIGNED_BOARD = ("clear-mayday", *NIGHTS, "estimates", ORDERED)
 
 
 def chosen(payload: dict, choices: dict[str, list[str]]) -> list[str]:
@@ -423,19 +414,36 @@ class Messaging:
         action = payload.get("action")
         if action not in SIGNED_BOARD:
             raise ToolError(f"action must be one of {', '.join(SIGNED_BOARD)}")
-        agents = night_targets(action, payload, read_claims(self.council))
+        agents = self.board_agents(action, payload, read_claims(self.council))
         expect(payload, ("action",))
         return self.challenge_for([signing.board_item(action, agents)])
 
+    def board_agents(self, action: str, payload: dict, claims: list[dict]) -> list[str]:
+        """Args:
+            payload: the request; its "agents" are taken out of it.
+
+        Returns:
+            What the signature of the action lists: every agent of a new
+            order in that order, else the action's night_targets().
+        """
+        if action != ORDERED:
+            return night_targets(action, payload, claims)
+        names, now, directory = new_order(payload), time.time(), self.names.directory()
+        known = current_order(renamed(read_register(self.council / REGISTER), directory, now), claims, self.council, directory, now)
+        unknown = [name for name in names if name not in known]
+        if unknown:
+            raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
+        return names
+
     def proven_targets(self, action: str, body: bytes, claims: list[dict]) -> list[str]:
         """Returns:
-            The night_targets() of a SIGNED_BOARD action once the operator
+            The board_agents() of a SIGNED_BOARD action once the operator
             signed it; empty for an action that needs no signature.
         """
         if action not in SIGNED_BOARD:
             return []
         payload = decode(body)
-        agents = night_targets(action, payload, claims)
+        agents = self.board_agents(action, payload, claims)
         expect(payload, ("proof",))
         self.operator_proven(payload["proof"], signing.board_item(action, agents))
         return agents
@@ -478,14 +486,10 @@ class Messaging:
             payload = decode(body)
             expect(payload, ("text", "class", "voice", "proof"))
             runs = self.relay({**payload, "to": EVERYONE, "upload": ""}, TO_ALL)["runs"]
-        elif action == "order":
-            names = new_order(decode(body))
+        elif action == ORDERED:
             register, now, directory = read_register(self.council / REGISTER), time.time(), self.names.directory()
-            known = current_order(renamed(register, directory, now), claims, self.council, directory, now)
-            unknown = [name for name in names if name not in known]
-            if unknown:
-                raise ToolError(f"unknown agents: {', '.join(unknown)[:300]}; the register and the council know {', '.join(known)[:600] or 'none'}")
-            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(names), *order_pins(names, register, claims, self.council, lambda name: directory.find(name, now))])]
+            runs = [self.scripts.run(RASCI, ["agents", "order", ",".join(agents), *order_pins(agents, register, claims, self.council, lambda name: directory.find(name, now))])]
+            self.log.add({"kind": "run", "title": "Order of the agents signed", "text": "\n".join(agents), "ref": {"code": runs[0]["code"]}})
         elif action == "estimates":
             runs = [self.request_estimates()]
         else:

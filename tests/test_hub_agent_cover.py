@@ -13,7 +13,9 @@ from kvb_orchestrator import skill_scripts
 from test_hub_match_cli_only import extracted
 
 AGENT = HUB / "templates" / "page-agent.js"
+ORDER_PAGE = HUB / "templates" / "page-agent-order.js"
 NAMES = ("rankText", "rankMoved", "officeSplit")
+STEPS = ("rankText", "rankShown", "rankMoved", "rankMove", "rankOrder", "agentRankStep", "signRankMove")
 ORDER = ["Ann", "Bob", "Cid", "Dee", "Eve"]
 OFFICES = ["identity/oidc", "identity/ldap", "web/nextcloud", "web/gitea", "svc/db", "svc/proxy"]
 PROBE = r"""
@@ -77,6 +79,34 @@ class TestAgentCover(unittest.TestCase):
         self.assertNotEqual(probed(changed)["up"], self.data["up"])
 
 
+STEPPED = (REPO_ROOT / "tests" / "fixtures" / "agentorder" / "steps.js").read_text(encoding="utf-8")
+
+
+@unittest.skipUnless(shutil.which("node"), "no node")
+class TestRankSteps(unittest.TestCase):
+    def stepped(self, *rounds: list) -> list[dict]:
+        done = subprocess.run(["node", "-e", STEPPED, "\n".join([extracted(AGENT.read_text(encoding="utf-8"), STEPS), extracted(ORDER_PAGE.read_text(encoding="utf-8"), ("orderSame",))]), json.dumps(ORDER), json.dumps(rounds)], capture_output=True, text=True, timeout=60, check=False)
+        self.assertEqual(done.returncode, 0, done.stderr[-3000:])
+        return json.loads(done.stdout)
+
+    def test_several_steps_ask_the_passkey_once_for_the_final_order_and_the_rank_turns_after_it(self):
+        (found,) = self.stepped([True, ["Dee", -1], ["Dee", -1], ["Dee", -1]])
+        final = ["Dee", "Ann", "Bob", "Cid", "Eve"]
+        self.assertEqual(found["shown"], ["#4 of 5 → #3, not signed", "#4 of 5 → #2, not signed", "#4 of 5 → #1, not signed"])
+        self.assertEqual((found["waits"], found["asked"]), ([1500], [["Priority Dee", final]]))
+        self.assertEqual((found["after"], found["order"]), ("#1 of 5", final))
+
+    def test_a_refused_passkey_leaves_the_signed_rank_and_the_next_step_starts_from_it(self):
+        refused, again = self.stepped([False, ["Bob", 1]], [True, ["Bob", -1]])
+        self.assertEqual((refused["after"], refused["order"]), ("#2 of 5", ORDER))
+        self.assertEqual(again["asked"], [["Priority Bob", ["Bob", "Ann", "Cid", "Dee", "Eve"]]])
+
+    def test_steps_back_to_the_signed_order_and_past_an_end_ask_for_nothing(self):
+        back, end = self.stepped([True, ["Cid", 1], ["Cid", -1]], [True, ["Ann", -1]])
+        self.assertEqual((back["shown"], back["asked"], back["waits"]), (["#3 of 5 → #4, not signed", "#3 of 5"], [], []))
+        self.assertEqual((end["shown"], end["asked"]), (["#1 of 5"], []))
+
+
 STEP = r"""
 const vm = require("vm");
 const sandbox = {};
@@ -99,7 +129,7 @@ class TestAgentRankStep(HubCase):
         self.addCleanup(home.cleanup)
         real = skill_scripts.Scripts(skills=REPO_ROOT / "skills", council=self.council, home=Path(home.name))
         self.scripts.run = real.run
-        status, _, body = self.post_json("/api/board/order", {"agents": moved}, self.guard(self.host))
+        status, _, body = self.post_json("/api/board/order", {"agents": moved, "proof": self.board_proof("order", self.pin(), moved)}, self.guard(self.host))
         self.assertEqual(status, 200, body)
         self.assertEqual(self.snapshot()["agent_order"], moved)
 

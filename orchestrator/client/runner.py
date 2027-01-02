@@ -31,6 +31,10 @@
     --notes: the folder of the installed history.py and backup.py, e.g.
         ~/.claude/skills/kvb-dream/scripts; optional, bringing back a note
         and setting the copies need it, --rasci and --council.
+    --kept: the host-only root no agent can write, e.g.
+        ~/.local/state/agents-council; optional, the signed settings per
+        agent (requirement 501) stand there and need it, --rasci and
+        --council.
     --operator: the installed operator script, e.g.
         ~/.claude/skills/kvb-org-operator/scripts/operator.py; optional,
         without it no row closes done after exit 0. With --council, before
@@ -184,6 +188,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import NamedTuple
 
+import agentlines
 import agentrun
 import assistant
 import cloudanswer
@@ -198,6 +203,8 @@ import github_actions
 import github_owners
 import hub_api
 import hub_limits
+import imageparts
+import imagesides
 import livechecks
 import notes
 import openproject
@@ -260,10 +267,11 @@ QUEUE_JOB = "queue"
 SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
 NOTES_JOB = notes.KIND
+LINES_JOB = agentlines.KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = source_items.KIND
 HEADLESS = {agentrun.KIND: agentrun, cloudanswer.KIND: cloudanswer}
-DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB})
+DISPATCHED = frozenset({assistant.KIND, GITHUB_JOB, SOURCE_JOB, TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB, LINES_JOB})
 DETAILS_WANTED = "/api/sources/wanted"
 DETAILS_POST = "/api/sources/details"
 DETAILS_LIMIT = 5
@@ -278,6 +286,7 @@ UNREGISTERED = "refused: this runner was started without --rasci and --council; 
 UNGATED = "refused: this runner was started without --gates; reinstall its unit with make orchestrator-runner"
 UNQUEUED = "refused: this runner was started without --queue and --council; reinstall its unit with make orchestrator-runner"
 UNSCHEDULED = "refused: this runner was started without --schedules and --council; reinstall its unit with make orchestrator-runner"
+UNLINED = "refused: this runner was started without --rasci, --council and --kept; reinstall its unit with make orchestrator-runner"
 UNPRUNED = "refused: this runner was started without --radio, --rasci and --council; reinstall its unit with make orchestrator-runner"
 UNNOTED = "refused: this runner was started without --notes, --rasci and --council; reinstall its unit with make orchestrator-runner"
 UNFORGED = "refused: this runner was started without --github, --gh and --sources; reinstall its unit with make orchestrator-runner"
@@ -294,8 +303,16 @@ REASON_LIMIT = 500
 
 
 class Register(NamedTuple):
+    """Args:
+        rasci: the installed rasci.py.
+        council: the council directory.
+        kept: the host-only root, which holds the lines of the agent settings
+            (requirement 501); None signs and starts with none.
+    """
+
     rasci: Path
     council: Path
+    kept: Path | None = None
 
 
 class Scripts(NamedTuple):
@@ -553,6 +570,19 @@ def notes_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
         its argv and a pinned key signed it.
     """
     return argv_refusal(job, trust, now, notes.notes_argv, notes.notes_item)
+
+
+def lines_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
+    """Args:
+        job: the claimed change of the agent settings with argv and proof.
+        trust: the pinned keys, the runner's replay store and the origin.
+        now: the current time in epoch seconds.
+
+    Returns:
+        Why the change must not run, or None when agentlines.argv_of()
+        accepts its argv and a pinned key signed it.
+    """
+    return argv_refusal(job, trust, now, agentlines.argv_of, agentlines.item_of)
 
 
 def prune_refusal(job: dict, trust: verifier.Trust, now: float) -> str | None:
@@ -861,7 +891,8 @@ def review_preview(row: dict, rules: Path | None) -> dict | None:
     Returns:
         {id, head, diff, files, sealed_sha256, files_sha256, rules_sha256}:
         the review's tree against its worktree's HEAD, the whole files of
-        its File mode (staged_diff.tree_review), signing.part_digest() of
+        its File mode (staged_diff.tree_review), its changed pictures as
+        images (imagesides) while they fit, signing.part_digest() of
         its sealed patches and whole files with the row's salt and
         staged_diff.rules_digest() of the rules, without files when
         they would pass the hub's body limit, or {id, head, error} when it
@@ -873,11 +904,13 @@ def review_preview(row: dict, rules: Path | None) -> dict | None:
         head, shown = "", {"error": str(error)[:ERROR_LIMIT]}
     else:
         shown = None
+    images: dict[str, dict] = {}
     if head == row["head"]:
         return None
     if shown is None:
         try:
             diff, sealed, files = staged_diff.tree_review(Path(row["worktree"]), row["tree"], rules)
+            images = imagesides.changed_images(Path(row["worktree"]), row["tree"], [head], diff, files)
             shown = {"diff": diff, "files": files, "sealed": sealed, "sealed_sha256": signing.part_digest(sealed, row["salt"]), "files_sha256": signing.part_digest(files, row["salt"]), "rules_sha256": staged_diff.rules_digest(rules)}
         except PREVIEW_FAILURES as error:
             shown = {"error": str(error)[:ERROR_LIMIT]}
@@ -885,7 +918,7 @@ def review_preview(row: dict, rules: Path | None) -> dict | None:
     for part in ("files", "sealed"):
         if part in found and len(json.dumps(found).encode()) > hub_limits.DIFF_BODY_LIMIT:
             del found[part]
-    return found
+    return imageparts.pictured(found, images, len(json.dumps(found).encode()))
 
 
 def oversized(shown: dict, keys: tuple[str, ...]) -> dict:
@@ -1421,6 +1454,28 @@ def note(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
     return spawn(isolated(scripts.notes / notes.SCRIPTS[argv[0]], argv), "/", {**needs, **council_env(scripts), "PATH": NOTES_PATH}, report, NOTES_LIMIT)
 
 
+def keep_line(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
+    """Args:
+        job: the claimed and verified change of the agent settings with argv.
+        scripts: the runner's scripts; the register's kept set.
+        report: called with {"output", "code", "refused"}.
+
+    Returns:
+        0 once agentlines.apply() wrote the line, 1 when the file cannot be
+        read or written or takes no further line, which keeps it as it was.
+
+    Raises:
+        signing.Refused for an argv of any other shape.
+    """
+    argv = agentlines.argv_of(job["argv"])
+    try:
+        output, code = agentlines.apply(scripts.register.kept, argv), 0
+    except (LookupError, OSError, signing.Refused) as error:
+        output, code = f"nothing changed: {error}", 1
+    report({"output": output, "code": code, "refused": False})
+    return code
+
+
 def prune(job: dict, scripts: Scripts, report: Callable[[dict], None]) -> int:
     """Args:
         job: the claimed and verified prune job with argv and not_before.
@@ -1692,6 +1747,8 @@ def refused(claimed: dict, trust: verifier.Trust, scripts: Scripts, forged: Forg
         return UNSCHEDULED if scripts.schedules is None or register is None else councilfolder.council_refusal(register.council) or schedule_refusal(claimed, trust, time.time())
     if kind == NOTES_JOB:
         return UNNOTED if scripts.notes is None or register is None else councilfolder.council_refusal(register.council) or notes_refusal(claimed, trust, time.time())
+    if kind == LINES_JOB:
+        return UNLINED if register is None or register.kept is None else councilfolder.council_refusal(register.kept) or lines_refusal(claimed, trust, time.time())
     if kind == PRUNE_JOB:
         return UNPRUNED if scripts.radio is None or register is None else councilfolder.council_refusal(register.council) or prune_refusal(claimed, trust, time.time())
     return refusal(claimed, trust, time.time())
@@ -1717,6 +1774,8 @@ def run(claimed: dict, scripts: Scripts, host: Host, forged: Forge, send: Callab
         schedule(claimed, scripts, send)
     elif kind == NOTES_JOB:
         note(claimed, scripts, send)
+    elif kind == LINES_JOB:
+        keep_line(claimed, scripts, send)
     elif kind == PRUNE_JOB:
         prune(claimed, scripts, send)
     elif host.docker is not None:
@@ -1864,6 +1923,7 @@ def arguments(argv: list[str] | None) -> argparse.Namespace:
     parser.add_argument("--schedules", type=Path)
     parser.add_argument("--radio", type=Path)
     parser.add_argument("--notes", type=Path)
+    parser.add_argument("--kept", type=Path)
     parser.add_argument("--operator", type=Path)
     parser.add_argument("--github", type=Path)
     parser.add_argument("--gh", type=Path)
@@ -1889,7 +1949,7 @@ def serve(args: argparse.Namespace, rules: Path | None) -> int:
     """
     base, runnercall.DOOR.secret_tool = hub_api.base_url(args.port), args.secret_tool
     trust = verifier.Trust(approvers=args.approvers, replay=args.replay, origin=signing.origin_of(args.port))
-    scripts = Scripts(register=Register(rasci=args.rasci, council=args.council) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio, notes=args.notes)
+    scripts = Scripts(register=Register(rasci=args.rasci, council=args.council, kept=args.kept) if args.rasci and args.council else None, gates=args.gates, queue=args.queue, schedules=args.schedules, radio=args.radio, notes=args.notes)
     host = Host(shell=os.environ.get("SHELL") or pwd.getpwuid(os.geteuid()).pw_shell, operator=args.operator, council=args.council, markers=args.state / MARKERS, queue=args.queue, drain=args.replay.parent, hub=base, rules=rules)
     forged = Forge(sample=args.github, gh=args.gh, audit=args.replay.with_name(AUDIT), sources=args.sources, confirm=github_actions.notifier(args.notify, CONFIRM_SECONDS),
                    op_sample=args.openproject, op_config=args.op_config)

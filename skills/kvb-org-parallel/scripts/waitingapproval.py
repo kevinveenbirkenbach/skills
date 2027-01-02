@@ -112,10 +112,12 @@ def lined_up(before: list[dict], tasks: list[dict], now: float) -> list[dict]:
 
 def text_of(task: dict) -> tuple[dict, str]:
     """Returns:
-        (the lane with its text, "") while the brief is the approved one,
-        else ({}, what changed).
+        (the lane with its text, "") while the brief is the approved one and
+        fits the rules of today, else ({}, what is wrong with it).
     """
     try:
         return rounds.lane_of({name: task[name] for name in rounds.FIELDS}, Path(task["folder"])), ""
+    except rounds.lanerules.Unfit as error:
+        return {}, f"its approved text breaks a rule that came later, so it alone does not start; repair the text and approve it again: {error}"
     except (OSError, ValueError, rounds.Refused) as error:
         return {}, f"its text is not the approved one, so it alone does not start: {error}"

@@ -754,14 +754,14 @@
     if (mode === "files") {
       return h("section", {class: "diff-file", "data-path": file.path, "data-status": file.status, "data-patch": "files", "data-hidden": shown}, h("div", {class: "diff-head"}, head));
     }
-    if (!mustOpen(file)) {
+    const ref = keyOf(item), pictures = clear === undefined ? imageBlock(item, raw) : null;
+    if (!mustOpen(file) && !pictures) {
       return h("section", {class: "diff-file", "data-path": file.path, "data-status": file.status, "data-patch": "none", "data-hidden": shown}, h("div", {class: "diff-head"}, head));
     }
-    const ref = keyOf(item);
-    const body = file.patch
+    const body = file.status === "B" ? null : file.patch
       ? fileModes(item, raw, h("div", {class: "diff-scroll"}, h("table", {class: "diff"}, h("tbody", {}, foldSeen(ref, file.path, withLineMarks(ref, file.path, Diffs.rows(file.patch).map(patchRow), false), signed, verdicts, 4)))))
       : h("p", {class: "muted mode-change"}, `mode ${file.mode}: the file turns executable`);
-    const details = h("details", {open: mode === "open", "data-open-key": key, "data-open-path": raw.path, "data-fold": mode === "folded" ? fold.reason : null}, h("summary", {class: "diff-head"}, head), body);
+    const details = h("details", {open: mode === "open", "data-open-key": key, "data-open-path": raw.path, "data-fold": mode === "folded" ? fold.reason : null}, h("summary", {class: "diff-head"}, head), pictures, body);
     details.addEventListener("toggle", () => {
       if (details.open) {
         markOpened(key, raw.path);

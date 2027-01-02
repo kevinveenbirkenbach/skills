@@ -1,11 +1,12 @@
 [Unit]
-Description=Orchestrator tokens: the transcripts' token counts, into the file the orchestrator reads
+Description=Orchestrator tokens: the transcripts' token counts and once an hour what each agent did per day, into the files the orchestrator reads
 
 [Service]
 Type=oneshot
 Environment=PATH=/usr/bin:/bin
 EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
 ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/resources.py tokens --state ${KVB_ORCHESTRATOR_KEPT}/resources --council ${KVB_ORCHESTRATOR_COUNCIL} --transcripts ${KVB_ORCHESTRATOR_PROJECTS}
+ExecStart=/usr/bin/env python3 ${KVB_ORCHESTRATOR_SKILLS}/kvb-skill-silence/scripts/context.py --root ${KVB_ORCHESTRATOR_PROJECTS} --prices %h/.local/share/kvb-orchestrator/kvb_orchestrator/prices.json --days 7 --daily --out ${KVB_ORCHESTRATOR_KEPT}/resources/daily.json --older 55
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=300

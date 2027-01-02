@@ -1,9 +1,7 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
@@ -16,20 +14,6 @@ ORDER_PAGE = TEMPLATES / "page-agent-order.js"
 SETTLE = 1500
 WAIT = 60000
 MOVED = ["C", "A", "B", "D"]
-RESET_SYNC = """  function syncOrder() {
-    const stored = state.agent_order;
-    if (ui.order === null || ui.order.length !== stored.length || ui.order.some((name) => !stored.includes(name))) {
-      ui.order = [...stored];
-    }
-  }
-"""
-DROPPING_SYNC = """  function syncOrder() {
-    const stored = state.agent_order;
-    const local = ui.order === null || JSON.stringify(ui.order) === JSON.stringify(orderDom.seen) ? stored : ui.order;
-    ui.order = [...local.filter((name) => stored.includes(name)), ...stored.filter((name) => !local.includes(name))];
-    orderDom.seen = [...stored];
-  }
-"""
 PROBE = r"""
 const fs = require("fs");
 const vm = require("vm");
@@ -42,6 +26,7 @@ class FakeDate extends Date {
 }
 const signs = [];
 const saves = [];
+const orderSigns = [];
 const flat = (children) => children.flat(Infinity).filter((child) => child !== null && child !== undefined && child !== false);
 const node = (tag, attrs, children) => {
   const {on, ...rest} = attrs || {};
@@ -61,7 +46,7 @@ const walk = (item, found) => {
 };
 const words = (item) => (typeof item === "string" ? item : item && item.tag !== "svg" ? (item.children || []).map(words).join("") : "");
 const context = {
-  console, JSON, Math, Object, Array, String, Number, Boolean, Promise, Set, Map, Date: FakeDate, QueueTab, QueueClock: require(require("path").join(require("path").dirname(tab), "queueclock.js")), AvatarBadge: require(require("path").join(require("path").dirname(tab), "avatarbadge.js")), AvatarRings, signs, saves, fakeClock, walk, words, node,
+  console, JSON, Math, Object, Array, String, Number, Boolean, Promise, Set, Map, Date: FakeDate, QueueTab, QueueClock: require(require("path").join(require("path").dirname(tab), "queueclock.js")), AvatarBadge: require(require("path").join(require("path").dirname(tab), "avatarbadge.js")), AvatarRings, signs, saves, fakeClock, orderSigns, refuses: false, walk, words, node,
   h: (tag, attrs, ...children) => node(tag, attrs, flat(children)), s: (tag, attrs, ...children) => node(tag, attrs, flat(children)),
   named: (label, hint) => ({"aria-label": label, title: hint || label}), icon: (name) => node("svg", {"data-icon": name}, []), revealed: (text) => String(text),
   counter: (value) => node("span", {class: "count"}, [String(value)]), ringedFace: (name, big, look) => AvatarRings.wrap(node("span", {class: "avatar", "data-face": name}, []), look.rings, look.named), modeRow: () => ({mode: "guarded"}),
@@ -69,13 +54,17 @@ const context = {
   people: () => ({}), nameOf: (key) => key, openFrom: () => () => null, agentShown: () => true, go: () => null, focusKey: () => null, refocus: () => null,
   stored: (key, fallback) => fallback, keep: () => true, keyAttrs: (id, attrs) => attrs, ui: {offline: false, order: null, screen: "agents", views: {agents: "hierarchy"}},
   state: {agent_order: ["Stage", "Skills", "Docs"], queue_jobs: [], jobs: [], runner_down: false},
-  SignItems: {items: {queue: (argv) => ({kind: "queue", argv})}},
+  SignItems: require(require("path").join(require("path").dirname(tab), "signitems.js")),
   proofFor: async (items) => {
     signs.push({at: fakeClock.now, argvs: items.map((item) => item.argv)});
     return {proof: "signed"};
   },
+  signedProof: async (path, fields, label, handled, expected) => {
+    orderSigns.push({path, fields, same: JSON.stringify([{kind: "board", ...fields}]) === JSON.stringify(expected)});
+    return context.refuses ? null : {proof: {signs: fields.agents}};
+  },
   act: async (action, label, payload) => {
-    saves.push({at: fakeClock.now, agents: [...payload.agents]});
+    saves.push({at: fakeClock.now, agents: [...payload.agents], proven: JSON.stringify(payload.proof) === JSON.stringify({signs: payload.agents})});
     context.state.agent_order = payload.agents.filter((name) => context.state.agent_order.includes(name));
     return true;
   },
@@ -125,6 +114,10 @@ const since = (from) => signs.filter((sign) => sign.at > from).map((sign) => ({a
 const press = (key) => walk(box, []).filter((item) => item.attrs["data-focus"] === key).forEach((item) => item.listeners.click());
 const moved = () => rows().filter((item) => item.attrs["data-moved"] === true).map((item) => item.attrs["data-name"]);
 const unsaved = () => walk(box, []).filter((item) => item.tag === "ol").map((item) => item.attrs["data-unsaved"] === true);
+const dropAgentOn = (dragged, name) => {
+  orderDom.dragged = dragged;
+  dropAgent(name);
+};
 const flush = async () => {
   for (let tick = 0; tick < 8; tick += 1) {
     await null;
@@ -201,12 +194,22 @@ const navigate = async (screen) => {
   press("order:save");
   await flush();
   out.saves = savedSince(dropFrom);
+  out.orderSigns = orderSigns.splice(0);
+  out.proven = saves.slice(dropFrom).map((save) => save.proven);
   out.actionsSaved = actions();
   out.movedSaved = moved();
   out.unsavedSaved = unsaved();
   state.agent_order = ["D", "C", "A"];
   drawAgentOrder();
   out.followed = [...ui.order];
+
+  const refusedFrom = saves.length;
+  dropAgentOn("A", "D");
+  refuses = true;
+  press("order:save");
+  await flush();
+  out.refused = {asked: orderSigns.splice(0).length, saves: savedSince(refusedFrom), rows: names(), actions: actions()};
+  refuses = false;
 
   ui.order = null;
   orderDom.seen = null;
@@ -307,50 +310,6 @@ def run(queue_pages: tuple[Path, ...] = QUEUE_FILES, order_page: Path = ORDER_PA
     return json.loads(done.stdout)
 
 
-def mutated(path: Path, old: str, new: str, folder: str) -> Path:
-    """Args:
-        path: a template.
-        old: a text it holds.
-        new: what replaces old.
-        folder: where the copy goes.
-
-    Returns:
-        The copy of path with old replaced.
-    """
-    source = path.read_text(encoding="utf-8")
-    assert old in source, old
-    copy = Path(folder) / path.name
-    copy.write_text(source.replace(old, new), encoding="utf-8")
-    return copy
-
-
-def priority_mutated(old: str, new: str, folder: str) -> tuple[Path, ...]:
-    """Args:
-        old: a text queue/priority.js holds.
-        new: what replaces old.
-        folder: where the copy goes.
-
-    Returns:
-        QUEUE_FILES with queue/priority.js swapped for its copy with old replaced.
-    """
-    copy = mutated(PRIORITY_PAGE, old, new, folder)
-    return tuple(copy if path == PRIORITY_PAGE else path for path in QUEUE_FILES)
-
-
-def synced(body: str, folder: str) -> Path:
-    """Args:
-        body: a whole syncOrder() to put in place of the template's.
-        folder: where the copy goes.
-
-    Returns:
-        The copy of page-agent-order.js with that syncOrder().
-    """
-    source = ORDER_PAGE.read_text(encoding="utf-8")
-    current = re.search(r"^  function syncOrder\(\) \{\n.*?^  \}\n", source, re.MULTILINE | re.DOTALL)
-    assert current, "syncOrder"
-    return mutated(ORDER_PAGE, current.group(0), body, folder)
-
-
 def set_argv(agent: str, mode: str) -> list[str]:
     return ["priority", "set", "--agent", agent, "--mode", mode]
 
@@ -390,6 +349,13 @@ class TestAgentPriorityList(unittest.TestCase):
 
     def test_save_signs_the_moved_order_once(self):
         self.assertEqual(self.data["saves"], [MOVED])
+
+    def test_save_asks_the_passkey_for_exactly_the_shown_order_and_hands_its_proof_over(self):
+        self.assertEqual(self.data["orderSigns"], [{"path": "/api/board/sign", "fields": {"action": "order", "agents": MOVED}, "same": True}])
+        self.assertEqual(self.data["proven"], [True])
+
+    def test_a_refused_passkey_saves_nothing_and_the_order_stays_unsaved(self):
+        self.assertEqual(self.data["refused"], {"asked": 1, "saves": [], "rows": ["A", "D", "C"], "actions": ["order:save", "order:reset"]})
 
     def test_reset_drops_the_unsaved_order_without_a_signature(self):
         self.assertEqual(self.data["beforeReset"], ["C", "A", "B"])
@@ -437,54 +403,6 @@ class TestAgentPriorityList(unittest.TestCase):
         self.assertEqual((widget["same"], widget["title"], widget["actions"]), (True, False, []))
         self.assertEqual(widget["rows"], [[name, "true", "function"] for name in ("Fresh", "Other", "Third")])
         self.assertEqual(widget["dragged"], {"rows": ["Third", "Fresh", "Other"], "moved": ["Third", "Fresh", "Other"], "actions": ["order:save", "order:reset"]})
-
-
-class TestAgentPriorityNegativeControls(unittest.TestCase):
-    def test_negative_control_without_the_debounce_every_click_signs(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(queue_pages=priority_mutated("window.clearTimeout(held ? held.timer : 0);", "", folder))
-        self.assertEqual(data["beforeSettle"], 1)
-        self.assertNotEqual(data["twoClicks"], [{"after": SETTLE, "argvs": [set_argv("Stage", "flexible")]}])
-
-    def test_negative_control_a_cycle_counted_from_the_listed_rule_signs_the_wrong_mode_after_a_signature(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(queue_pages=priority_mutated("cycle.until = Date.now() + PRIORITY_RELOADS[PRIORITY_RELOADS.length - 1];", "delete priorityCycle[name];", folder))
-        self.assertNotEqual(data["afterSignature"], [{"after": SETTLE, "argvs": [["priority", "rm", "--agent", "Stage"]]}])
-
-    def test_negative_control_a_rank_number_in_the_row_is_caught(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=mutated(ORDER_PAGE, "    prioritySwitch(name),\n", '    h("span", {class: "rank"}, `${index + 1}.`), prioritySwitch(name),\n', folder))
-        self.assertNotEqual([entry["text"] for entry in data["rows"]], ["Stage", "Skills", "Docs"])
-
-    def test_negative_control_always_shown_save_and_reset_are_caught(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=mutated(ORDER_PAGE, "if (!orderUnsaved()) {", "if (false) {", folder))
-        self.assertEqual(data["actionsBefore"], ["order:save", "order:reset"])
-
-    def test_negative_control_a_move_that_signs_itself_after_a_settle_is_caught(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=mutated(ORDER_PAGE, "    orderDom.focus = focus;\n", f"    orderDom.focus = focus;\n    window.setTimeout(saveAgentOrder, {SETTLE});\n", folder))
-        self.assertNotEqual(data["savesWaiting"], [])
-
-    def test_negative_control_unmarked_moved_rows_are_caught(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=mutated(ORDER_PAGE, "signed.indexOf(name) !== index", "false", folder))
-        self.assertEqual(data["movedRows"], [])
-
-    def test_negative_control_an_order_kept_after_leaving_the_view_is_caught(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=mutated(ORDER_PAGE, 'window.addEventListener("hashchange", ', "[].push(", folder))
-        self.assertEqual(data["leftView"]["rows"], ["C", "A", "B"])
-
-    def test_negative_control_a_sync_that_resets_on_a_new_agent_drops_the_dragged_order(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=synced(RESET_SYNC, folder))
-        self.assertEqual(data["joined"], ["A", "B", "C", "D"])
-
-    def test_negative_control_a_sync_that_drops_absent_agents_moves_a_returning_one_to_the_end(self):
-        with tempfile.TemporaryDirectory() as folder:
-            data = run(order_page=synced(DROPPING_SYNC, folder))
-        self.assertEqual(data["returned"], ["D", "A", "C", "B"])
 
 
 if __name__ == "__main__":

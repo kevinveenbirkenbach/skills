@@ -62,6 +62,27 @@ conversation again was 49 to 72 % of the cost, the answers 4 to 11 %. A conversa
    heed. This replaces decision 2 of the agent for these steps; the other rows of its table
    stay.
 
+## As built
+
+- **What changed**: `look.py` of `kvb-org-matrix` reads the register, the offices, the
+  queue, the runs `track.py` watches, the radio and the working tree. It keeps the last
+  look of each session and repository for 14 days and names a source it cannot read.
+  GitHub is not asked; pull requests come in as targets of `track.py`.
+- **Wait for a run**: `track.py wait` of `kvb-ci-observe` ends with one line per red test,
+  or `green`, or `unfinished` for a pull request closed before its runs ended. A job
+  whose log names no test stands with its failing line.
+- **Check, format, stage**: no script here. Staging is the work of a `pkgmgr` command since
+  30 December (see above), so the script built for `kvb-code-clean` is a proposal for
+  package-manager and no part of this repository.
+- **Saved state**: `package_norm.py order --goes-on FOLDER --at ADDRESS` of
+  `kvb-org-parallel` puts the next step of the old package into the order and the start
+  text. `seal` and `check` refuse a first package that does not name it.
+- **Checker and place**: `cloud_round.py` and the waiting list refuse a task on Sonnet
+  without the line `Checked by: <agent> on opus`, and an audit or a review of a
+  repository GitHub does not call public. The approval and each start ask GitHub anew;
+  no answer counts as private. A task for such a repository says `Work: change`.
+  `brief.py` writes both lines from `--checked-by` and `--work`.
+
 ## Approach
 
 ```mermaid
@@ -106,18 +127,31 @@ flowchart TD
 
 - [ ] Every work of the table has one script in one skill, or one `pkgmgr` command that a
       skill calls, and no skill or agent text names an old one.
+      Open: the first two works and the packages have theirs, and no text names an old
+      one. The `pkgmgr` commands for staging to merging are not there yet. Which scripts of
+      the operator rows are still in use beside `approval.py` and `merge_row.py` shows only
+      on the laptop, where the old ones lie.
 - [ ] No skill holds a script that stages, commits, pushes, or opens, answers or merges a
       pull request.
-- [ ] A second look without a change prints one line.
-- [ ] The waiting script ends with the names of the red tests, or with one line when all is
+- [x] A second look without a change prints one line.
+      Proof: `test_look.py`,
+      `test_two_looks_at_one_state_then_one_after_each_change`.
+- [x] The waiting script ends with the names of the red tests, or with one line when all is
       green.
-- [ ] A script that writes to GitHub runs only from an operator row, as before.
+      Proof: `test_ci_track.py`,
+      `test_wait_ends_with_the_name_of_every_red_test_and_how_many_jobs_it_is_red_in` and
+      `test_wait_ends_with_one_line_once_every_run_of_every_target_is_green`.
+- [x] A script that writes to GitHub runs only from an operator row, as before.
+      Proof: the two new scripts write nothing there:
+      `test_it_writes_nothing_but_its_own_last_look_and_forgets_an_old_one` and
+      `test_a_wait_only_reads_from_github`. The operator rows are unchanged.
 
 ### Quiet
 
 - [x] A session with two names that read a call under one of them is not woken for it again.
       Proof: `test_a_call_read_under_one_name_wakes_the_session_under_none_of_its_others`.
 - [x] A post wakes nobody.
+      Proof: `test_radio_wake.py`, `test_a_post_wakes_nobody`.
 - [x] `queue.py hold` refuses a call that cannot run in under two seconds, before it takes a
       place.
       Proof: `kvb_org_queue/test_hold_review.py`,
@@ -125,15 +159,24 @@ flowchart TD
 
 ### Cloud
 
-- [ ] A cloud agent that starts from a saved state names the next step of the old one without
+- [x] A cloud agent that starts from a saved state names the next step of the old one without
       a question.
-- [ ] A task on Sonnet 5.6 carries the name of the agent on Opus 5.6 that checked it.
-- [ ] No audit or review of a private project starts in the cloud.
+      Proof: `test_package_norm.py`,
+      `test_an_order_from_a_saved_state_names_its_next_step_and_the_first_package_has_to_name_it`.
+- [x] A task on Sonnet 5.6 carries the name of the agent on Opus 5.6 that checked it.
+      Proof: `test_cloud_round.py`,
+      `test_a_task_on_sonnet_starts_only_with_the_agent_on_opus_that_checked_it`.
+- [x] No audit or review of a private project starts in the cloud.
+      Proof: `test_cloud_round.py`,
+      `test_no_audit_and_no_review_of_a_private_project_starts_in_the_cloud`, and
+      `test_cloud_waiting.py`,
+      `test_a_repository_that_became_private_since_the_approval_gets_no_review_and_only_a_start_asks`.
 
 ### Result
 
 - [ ] The mean cost of a step over a week is lower than in the week before, both numbers
       from the same program.
+      Open: it needs a week of measuring after the new skills are installed.
 
 ### Tests
 
@@ -142,7 +185,8 @@ flowchart TD
         conversation; the file that wins among user, project and local settings.
         Proof: `test_spend.py`.
 - Integration:
-  - [ ] Two looks at one state, then one after a change.
+  - [x] Two looks at one state, then one after a change.
+        Proof: `test_look.py`.
   - [x] A call to a session with two names, read under one.
         Proof: `test_radio_wake.py`.
 - E2E: n/a: no page changes.

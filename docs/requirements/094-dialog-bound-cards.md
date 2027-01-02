@@ -49,6 +49,16 @@ while its dialog in Claude is still open.
    an older hook registered without a closer still closes by its call key
    on PostToolUse, with no choice.
    Rejected: signing each report with a passkey (a click per tool call).
+7. **A new ask comes first** (operator, 2026-12-29, confirmed as built in the order for
+   501): its agent stands still, and the dialog closes within seconds. It takes the
+   second place while the release card shows (092, decision 6) or the operator is at
+   the front card: a text field, a draft or the detail view is open, or mouse, wheel
+   or a key moved in the last 10 s. Once the hand rests it comes to the front; until
+   then a notice says that it waits. The deck takes no click, no key and no gamepad
+   press for one second whenever its front card changes without the operator, so none
+   meant for the card before decides the next; a key of the deck pressed in that
+   second says so in a notice. An ask sent to the back stays there. Asks that came one
+   after the other also wait behind the card a Backspace brings back, in that order.
 
 ## Decisions of the agent (not confirmed)
 
@@ -57,17 +67,7 @@ agent while Match showed no card for it, and ordered the cause found and fixed.
 Measured under load on a copy of the hub's state: the deck lists an ask 0.5 s
 after the hub got it, as its last card.
 
-1. **A new ask comes first**: its agent stands still, and the dialog closes
-   within seconds. It takes the second place while the release card shows (092,
-   decision 6) or the operator is at the front card: a text field, a draft or the
-   detail view is open, or mouse, wheel or a key moved in the last 10 s. Once the
-   hand rests it comes to the front; until then a notice says that it waits. The deck
-   takes no click, no key and no gamepad press for one second whenever its front card
-   changes without the operator, so none meant for the card before decides the next; a
-   key of the deck pressed in that second says so in a notice. An ask sent to the
-   back stays there. Asks that came one after the other also wait behind the card a
-   Backspace brings back, in that order.
-2. **Every dialog has a card**: an ask the hook cannot send for a grant (more
+1. **Every dialog has a card**: an ask the hook cannot send for a grant (more
    than 4000 characters, a git line outside the allow-list, a substitution, a
    hidden character) and a question the hub refuses go to the hub with a wait of 0
    and the first 300 characters, of a call that writes a file only its name, of a
@@ -75,20 +75,20 @@ after the hub got it, as its last card.
    loaded anew shows such a card first. It says "open in Claude: answer it there"
    from the start, closes by decision 3 above, and neither a rule nor an approval
    answers it. The filter for expired cards does not hide it, as it is not expired.
-3. **A call that failed closes its card too**: Claude Code reports it as
+2. **A call that failed closes its card too**: Claude Code reports it as
    PostToolUseFailure, which counts as PostToolUse.
 
-4. **A hub that is away is waited for**: while nothing takes the connection, as
+3. **A hub that is away is waited for**: while nothing takes the connection, as
    during a restart, the hook knocks every half second for up to two minutes; an
    answer that takes long is waited for until the hook's own wait ends. The dialog in
    Claude is open meanwhile (decision 5 above). A hook that waits for a pick outlives
    a restart the same way.
-5. **One refused question hides no other**: the hub answers only a whole call, so
+4. **One refused question hides no other**: the hub answers only a whole call, so
    once it refuses one question of it every other one stays listed as open in Claude,
    and one card names the refused ones.
-6. **The number on Tasks counts them**: a card open in Claude counts, and the tooltip
+5. **The number on Tasks counts them**: a card open in Claude counts, and the tooltip
    names how many of the cards are open in Claude.
-7. **The store forgets**: an ask still undecided a week after its expiry leaves the
+6. **The store forgets**: an ask still undecided a week after its expiry leaves the
    hub's store with the next ask, as no card shows it any more (080, decision 3).
 
 ## Approach
