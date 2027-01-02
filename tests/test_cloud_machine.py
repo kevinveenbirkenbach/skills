@@ -173,7 +173,9 @@ class TestPin(HomeCase):
                 self.assertEqual(repository.pinned(self.held(files)), wanted)
 
     def test_this_repository_gets_the_release_its_own_workflow_installs(self):
-        self.assertEqual(repository.pinned(REPO_ROOT), REAL["quality"]["newest"])
+        commit = REAL["quality"]["releases"][repository.pinned(REPO_ROOT)]
+        workflow = (REPO_ROOT / ".github" / "workflows" / "test.yml").read_text(encoding="utf-8")
+        self.assertIn(f"quality.yml@{commit}", workflow)
 
     def test_a_pin_nobody_can_read_is_refused_and_never_the_newest(self):
         lines = (

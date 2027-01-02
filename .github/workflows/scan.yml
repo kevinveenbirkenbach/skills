@@ -10,6 +10,7 @@ on:
       - chore/**
       - documentation/**
       - agent/**
+  workflow_dispatch:
 
 concurrency:
   group: scan-${{ github.ref }}

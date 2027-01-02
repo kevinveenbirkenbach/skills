@@ -2,7 +2,6 @@
 # Param: DEFAULT, the default branch. Run in a full checkout of the pushed commit.
 set -euo pipefail
 
-quality="github:infinito-nexus/quality/e11dd050342f93fd8fa778a711964ec97ea15515"
 work="$RUNNER_TEMP/script-review"
 programs="$work/programs"
 repo="$PWD"
@@ -14,6 +13,7 @@ mkdir -p "$programs"
 cp -r skills/kvb-check-security/scripts "$work/scripts"
 cp .github/script-review.pem .github/scripts/launch.py "$work/"
 cd "$work"
+quality=$(<scripts/cloud/quality.txt)
 
 python3 -I -m venv scanner
 scanner/bin/pip install --quiet --require-hashes --requirement scripts/cloud/medusa.txt

@@ -140,7 +140,36 @@ named commit and loads what they name. No version of core stands in this reposit
 
 ## Change a version
 
-Change it in `tools.json`, for a program of PyPI or npm also in the list that fixes it. A new
-release of Quality needs its number and its commit under `quality.releases`; as `newest` it
-brings the scanners of its `flake.lock`, so their versions change with it. For core only the
-commit under `core` changes. Then print a new text from the pushed commit.
+[raise_pins.py](raise_pins.py) does it, and the workflow `update.yml` runs it every day. Each
+part gets a pull request of its own, only when something changed, and nobody but a person
+merges it:
+
+| Part | What it raises |
+| --- | --- |
+| `quality` | the releases of Quality with their commits, the newest one, the versions its scanners answer with and the commit the script review on GitHub builds from |
+| `core` | the commit of the newest release of core |
+| `linters` | `ruff`, `lizard`, `jscpd` and `markdownlint-cli2`, with the lists that fix them by hash |
+| `medusa` | MEDUSA with its list. The laptop takes the scan of GitHub only with its own version, so install the skills soon after this merge |
+
+- **It changes nothing and ends red** when a known release of Quality or core is gone or its
+  commit moved, when a program tells no version, or when the newest release of a program is
+  older than the one here. Files are written only once every download of the part worked.
+- **A release from PyPI or npm is taken once it is 3 days old**, also one of a package these
+  programs need. Quality and core have no waiting time.
+- **Nobody has read the new releases** when the pull request opens. Its text names the old and
+  the new versions. The daily run rewrites the branch, so a commit made there by hand is lost.
+- **The job that may write trusts the other one little.** [take_pins.py](take_pins.py) takes only
+  numbers and lists of packages with their sums, and writes each other file and the text itself.
+  It looks up itself how old a raised program is, and names each package that moved in a list. It
+  ends red on a list in a shape it does not know, on a package that brings a command nobody here
+  held, and when a release of Quality came out while the other job ran: the next run takes that one.
+- **The workflow starts `test.yml` and `scan.yml` for the branch itself**, as GitHub starts no
+  run for a push made with its token. `review_answer.py` takes only the answer of a run a push
+  started, so the script review of these branches still runs on the laptop.
+
+`uses:` in `test.yml` is raised by Dependabot, because a workflow may not change workflow files:
+merge the part `quality` first, before it the tests of that pull request do not know the
+release. `pin.json` of `kvb-release-cut` follows the release installed on the laptop and is
+raised by hand, so it may lag behind.
+
+After a merge print a new text from the pushed commit.
