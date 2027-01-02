@@ -279,6 +279,18 @@ class TestStarts(CloudWaitingCase):
         self.fill()
         self.assertEqual(self.starts().count("fix-a"), 7)
 
+    def test_a_text_that_breaks_a_later_rule_is_not_called_changed(self):
+        self.approved(self.task("fix-a"))
+        kept = self.home / DOOR / "cloud-waiting.json"
+        held = json.loads(kept.read_text(encoding="utf-8"))
+        held["tasks"][0]["model"] = "claude-sonnet-5-6"
+        kept.write_text(json.dumps(held), encoding="utf-8")
+        self.fill()
+        reason = self.rows()["fix-a"]["reason"]
+        self.assertEqual((self.starts(), self.rows()["fix-a"]["state"]), ([], "changed"))
+        self.assertIn("breaks a rule that came later", reason)
+        self.assertNotIn("not the approved one", reason)
+
     def test_a_changed_text_stops_its_own_task_alone_and_says_so(self):
         self.approved(self.task("fix-a"), self.task("fix-b"))
         brief = self.folder / "fix-a.txt"
@@ -290,6 +302,21 @@ class TestStarts(CloudWaitingCase):
         brief.write_text(held, encoding="utf-8")
         self.fill()
         self.assertEqual(self.starts(), ["fix-b", "fix-a"])
+
+    def test_a_repository_that_became_private_since_the_approval_gets_no_review_and_only_a_start_asks(self):
+        asked = self.home / "asked.jsonl"
+        self.approved({**self.task("fix-a"), **self.said("fix-a", "Work: review")}, {**self.task("fix-b"), **self.said("fix-b", "Work: change")})
+        self.assertEqual(len(asked.read_text(encoding="utf-8").splitlines()), 1)
+        self.limit = 0
+        self.fill()
+        self.assertEqual(len(asked.read_text(encoding="utf-8").splitlines()), 1)
+        self.limit = 2
+        (self.home / "closed-since").touch()
+        self.assertEqual(self.fill().returncode, 3)
+        self.assertEqual((self.starts(), self.rows()["fix-a"]["state"]), ([], "waiting"))
+        self.assertIn("o/r is private, and any review of it stays on this machine", self.rows()["fix-a"]["reason"])
+        self.fill()
+        self.assertEqual(self.starts(), ["fix-b"])
 
     def test_a_link_planted_as_the_log_of_a_start_leads_nowhere(self):
         victim = self.home / "victim"

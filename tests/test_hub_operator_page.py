@@ -9,7 +9,7 @@ from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
 DIFFS = TEMPLATES / "diffs.js"
-PAGE_MODULES = ["scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "cardtext.js", "page-cardtext.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-opened.js", "page-filemode.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-needsyou.js", "page-stream.js", "page-screens.js", "page-leaks.js", "page-keyboard.js", "page-mention.js"]
+PAGE_MODULES = ["scriptpick.js", "page-constants.js", "answers.js", "page-reveal.js", "page-dom.js", "page-face.js", "cardtext.js", "page-cardtext.js", "page-dialog.js", "unshown.js", "page-diff.js", "page-opened.js", "page-filemode.js", "imagediff.js", "page-images.js", "page-codebox.js", "page-inbox.js", "page-grant.js", "page-needsyou.js", "page-stream.js", "page-screens.js", "page-leaks.js", "page-keyboard.js", "page-mention.js"]
 LINE_NOTES_GO = "Your line comments go to the requesting agent with Deny as a call. A blocker keeps Grant grey; after Grant each follow-up becomes a register task with one call, feedback goes as a post."
 DIFFS_PROBE = """
 const D = require(process.argv[1]);
@@ -122,7 +122,7 @@ ViewStore = null;
 const selection = {picked: [pickedCard.attrs["aria-selected"], pressedOf(pickedCard)], free: [freeCard.attrs["aria-selected"], pressedOf(freeCard)], direct: [operatorCard.attrs["aria-selected"] || null, pressedOf(operatorCard)]};
 diffView.cache.set("review:0123456789abcdef", [
   {path: "src/app.py", status: "M", mode: "100644", additions: 2, deletions: 1, patch: "@@ -1,2 +1,3 @@\\n keep\\n-old\\n+new\\n+more", note: ""},
-  {path: "logo.png", status: "B", mode: "100644", additions: 0, deletions: 0, patch: "", note: ""},
+  {path: "logo.png", status: "B", mode: "100644", additions: 0, deletions: 0, patch: "", note: "binary changed, 27 bytes, sha256 bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"},
   {path: "big.txt", status: "M", mode: "100644 => 100755", additions: 300, deletions: 101, patch: "@@ -1 +1 @@\\n-a\\n+b", note: ""},
   {path: "late.txt", status: "A", mode: "100644", additions: 9, deletions: 0, patch: "", note: "content withheld"},
 ]);
@@ -138,7 +138,7 @@ const sections = all(reviewCard).filter((el) => classes(el).includes("diff-file"
 const read = (section) => {
   const details = all(section).find((el) => el.tag === "details") || null;
   const rows = all(section).filter((el) => el.tag === "tr");
-  return {path: section.dataset.path, status: section.dataset.status, open: details ? details.getAttribute("open") !== null : null, table: rows.length > 0,
+  return {path: section.dataset.path, status: section.dataset.status, facts: all(section).filter((el) => el.tag === "dd").map((el) => el.textContent), open: details ? details.getAttribute("open") !== null : null, table: rows.length > 0,
     rows: rows.map((row) => [classes(row).join(" "), row.dataset.line || null]),
     note: all(section).filter((el) => classes(el).includes("note")).map((el) => el.textContent), mode: all(section).filter((el) => classes(el).includes("mode")).map((el) => el.textContent),
     stat: all(section).filter((el) => classes(el).includes("add") || classes(el).includes("del")).filter((el) => el.tag === "span").map((el) => el.textContent)};
@@ -233,7 +233,7 @@ setTimeout(() => {
   }, 20);
 }, 20);
 `;
-vm.runInNewContext(`${source}\n${probe}`, {...context, setTimeout, Element: El, HTMLElement: El, now, operator, review, ask, decision, calls, all, classes, labels});
+vm.runInNewContext(`${source}\n${probe}`, {...context, IntersectionObserver: class { observe() {} }, setTimeout, Element: El, HTMLElement: El, now, operator, review, ask, decision, calls, all, classes, labels});
 """
 
 
@@ -306,8 +306,9 @@ class TestOperatorPage(unittest.TestCase):
     def test_a_review_card_shows_one_unified_block_per_file_expanded_collapsed_past_400_lines_and_binary_named_only(self):
         files = self.data["review"]["files"]
         self.assertEqual([(entry["path"], entry["status"], entry["open"], entry["table"]) for entry in files], [
-            ("src/app.py", "M", True, True), ("logo.png", "B", None, False), ("big.txt", "M", False, True), ("late.txt", "A", None, False),
+            ("src/app.py", "M", True, True), ("logo.png", "B", True, False), ("big.txt", "M", False, True), ("late.txt", "A", None, False),
         ])
+        self.assertEqual([entry["facts"] for entry in files], [[], ["logo.png", "27 bytes", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"], [], []])
         self.assertEqual(files[0]["rows"], [["hunk", None], ["ctx", "1"], ["del", "2"], ["add", "2"], ["add", "3"]])
         self.assertEqual((files[0]["note"], files[0]["mode"], files[0]["stat"]), ([], [], ["+2", "-1"]))
         self.assertEqual((files[2]["mode"], files[3]["note"], files[3]["stat"]), (["100644 => 100755"], [WITHHELD], ["+9", "-0"]))

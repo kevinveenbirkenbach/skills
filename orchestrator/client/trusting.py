@@ -13,11 +13,13 @@ from collections.abc import Callable
 from pathlib import Path
 
 import committing
+import imageparts
+import imagesides
 import staged_diff
 from hub_api import GUARD, SLACK, base_url, load
 from passkey import attested, b64decode
 from signing import ALGORITHMS, ID, Refused, ask_digest, origin_of, part_digest
-from staged_tree import commit_message
+from staged_tree import RESOLUTION, commit_message, compared
 from verifier import pin
 
 LOOSE = stat.S_IWGRP | stat.S_IWOTH
@@ -142,6 +144,21 @@ def review_id(text: str) -> str:
 def review_body(arguments: dict) -> bytes:
     call = {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "review_request", "arguments": arguments}}
     return json.dumps(call, ensure_ascii=False).encode("utf-8")
+
+
+def with_images(cwd: Path, parents: str, view: str, arguments: dict) -> dict:
+    """Args:
+        parents, view: as reviewed_diff() takes them.
+        arguments: the review with its tree, diff and whole files.
+
+    Returns:
+        arguments with the changed pictures that fit, none for RESOLUTION,
+        whose old side is an automatic merge and no file of a commit.
+    """
+    if view == RESOLUTION:
+        return arguments
+    images = imagesides.changed_images(cwd, arguments["tree"], compared(parents, view), arguments["diff"], arguments["files"])
+    return imageparts.pictured(arguments, images, len(review_body(arguments)))
 
 
 def requested_message(args: argparse.Namespace, cwd: Path, commit: str) -> str:

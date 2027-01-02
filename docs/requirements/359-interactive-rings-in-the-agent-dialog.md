@@ -64,9 +64,12 @@ flowchart TD
 
 - [x] Right-click on ring 1 lists the profiles, Normal, "Rank up" and
       "Rank down"; a picked profile changes the ring once signed.
-- [ ] "Rank up" and "Rank down" change the rank once the passkey signed.
-      Decided, being built (owner 2026-12-29, issue 70): until then both
-      move the agent without a signature.
+- [x] "Rank up" and "Rank down" change the rank once the passkey signed,
+      one signature for the final order as for ▲ and ▼ of 353 (owner
+      2026-12-29, issue 70).
+      Proof: `tests/test_hub_agent_cover.py`
+      `test_several_steps_ask_the_passkey_once_for_the_final_order_and_the_rank_turns_after_it`;
+      the menu calls the same `agentRankStep()`.
 - [x] Right-click on ring 3 sets or clears the belt override through the
       signed belt field; ring 3 then shows the overridden belt.
 - [x] Right-click on ring 2 shows the measured isolation and the next

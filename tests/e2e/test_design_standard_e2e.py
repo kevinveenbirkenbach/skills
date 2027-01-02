@@ -20,6 +20,7 @@ WIDTHS = ((900, 900), (1440, 900))
 FIXTURE_VIEW = "#tasks/list"
 RULES = ("name-wraps", "overflow", "worded-button", "no-tooltip", "steers")
 STEER_VIEW = "#resources/machine"
+PICKLESS = (STEER_VIEW, "#resources/daily")
 LEAVES = """
 const N = require(process.argv[1]);
 const tabs = N.TABS.flatMap(([tab]) => {
@@ -162,18 +163,18 @@ PROBE = """(async () => {@HELPERS@@DESIGN@
     const route = Nav.route(location.hash);
     return document.getElementById("main").getAttribute("aria-labelledby") === `tab-${route.screen}`;
   }, 8000));
-  await until(() => {
-    if (!shown) {
-      return true;
-    }
+  const leaf = () => {
     const route = Nav.route(location.hash);
     const panel = route.screen === "rules" ? `#controls-${String(route.view).split("/").join("-")}:not([hidden])` : `#main [data-panel="${route.screen}/${route.view}"]`;
     return !route.view || document.querySelector(panel);
-  }, 3000);
+  };
+  await until(() => !shown || leaf(), 3000);
   await until(() => !(text(document.querySelector("#main .space-note")) || "").startsWith("Loading") && !all("#main .empty h2").some((title) => text(title).endsWith("…")), 8000);
+  const filled = () => shown && [leaf()].some((node) => node instanceof Element && visible(node) && text(node) && !text(node).startsWith("Loading"));
+  await until(() => !shown || !(leaf() instanceof Element) || !text(leaf()).startsWith("Loading"), 8000);
   await rest();
   @FIXTURE@
-  return {shown, hash: location.hash, findings: await pagedAll(designFindings), revealed: window.e2eRevealed || null};
+  return {shown, filled: filled(), hash: location.hash, findings: await pagedAll(designFindings), revealed: window.e2eRevealed || null};
 })()"""
 FIXTURES = {"wrapped-name": "name-wraps", "overflow-row": "overflow", "worded-button": "worded-button", "untipped-control": "no-tooltip"}
 REVEAL = """
@@ -330,12 +331,14 @@ class TestDesignStandard(base.OrchestratorE2ECase):
 
     def test_the_resources_leaves_with_every_panel_and_the_metric_card_shown_hold_no_steering_control(self):
         routes = [route for route in leaf_routes() if route.startswith("#resources")]
-        self.assertIn(STEER_VIEW, routes)
+        self.assertLess(set(PICKLESS), set(routes))
         for width, height in WIDTHS:
             for route, result in zip(routes, self.walk(width, height, routes, REVEAL), strict=True):
                 with self.subTest(width=width, view=route):
                     self.assertNotIn("error", result or {"error": "no result"}, result)
-                    if route != STEER_VIEW:
+                    if route in PICKLESS:
+                        self.assertTrue(result["filled"], result)
+                    else:
                         picks = result["revealed"]["picks"]
                         self.assertGreater(len(picks), 1, result["revealed"])
                         self.assertEqual(([kind for kind, on in picks if not on], result["revealed"]["metric"]), ([], True), result["revealed"])

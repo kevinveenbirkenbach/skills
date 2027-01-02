@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-import re
 import subprocess
 import unittest
 
+from _page_parts import extracted
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
@@ -82,16 +82,6 @@ console.log(JSON.stringify(sandbox.out));
 """
 
 
-def extracted(source: str) -> str:
-    parts = []
-    for name in NAMES:
-        found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
-        if found is None:
-            raise AssertionError(f"{name} not found")
-        parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
-    return "\n".join(parts)
-
-
 def probed(old: str = "", new: str = "") -> dict:
     """Args:
         old: a snippet of page-match.js to replace once, for a negative control; empty for the template as it is.
@@ -106,7 +96,7 @@ def probed(old: str = "", new: str = "") -> dict:
             raise AssertionError(f"page-match.js lost {old!r}")
         source = source.replace(old, new, 1)
     modules = "\n".join((TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES)
-    done = subprocess.run(["node", "-e", PROBE], input=f"{modules}\n{extracted(source)}", capture_output=True, text=True, timeout=60, check=False)
+    done = subprocess.run(["node", "-e", PROBE], input=f"{modules}\n{extracted(source, NAMES)}", capture_output=True, text=True, timeout=60, check=False)
     if done.returncode != 0:
         raise AssertionError(done.stderr[-4000:])
     return json.loads(done.stdout)

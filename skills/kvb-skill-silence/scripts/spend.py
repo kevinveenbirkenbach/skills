@@ -9,6 +9,7 @@ import itertools
 import json
 import re
 import statistics
+import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -19,6 +20,8 @@ HOUR_WRITE = 2 / 1.25
 CHARS_PER_TOKEN = 4
 SUMMARY = 8_000
 STEP = 20_000
+MOST = 10**12
+LONGEST = 32 * 1024 * 1024
 WINDOW = 1_000_000
 SHOWN = 8
 TOOL = re.compile(r"[A-Za-z][A-Za-z0-9_.:-]{0,99}")
@@ -86,10 +89,11 @@ def priced(model: str, families: dict) -> dict | None:
 def count(usage: object, key: str) -> int:
     """Returns:
         The tokens a transcript gives under key, 0 where it gives none: a
-        runtime leaves out a kind it did not use, or writes null.
+        runtime leaves out a kind it did not use, or writes null. A number
+        beyond MOST is none a runtime wrote.
     """
     found = usage.get(key) if isinstance(usage, dict) else None
-    return found if isinstance(found, int) else 0
+    return found if isinstance(found, int) and 0 <= found <= MOST else 0
 
 
 def tokens_of(usage: dict) -> dict[str, float]:
@@ -101,12 +105,23 @@ def tokens_of(usage: dict) -> dict[str, float]:
     }
 
 
-def lines(path: Path) -> Iterator[dict]:
-    with path.open(encoding="utf-8", errors="ignore") as handle:
-        for line in handle:
+def lines(path: Path, offset: int) -> Iterator[dict]:
+    """Args:
+        offset: the byte to start at, the first of a line.
+
+    Returns:
+        The entries of a transcript, up to a line longer than LONGEST, which
+        no runtime writes: stderr names the file then.
+    """
+    with path.open("rb") as handle:
+        handle.seek(offset)
+        for line in iter(lambda: handle.readline(LONGEST), b""):
+            if len(line) == LONGEST:
+                print(f"{path}: read up to a line of over {LONGEST} bytes only; move the file away if no agent wrote it", file=sys.stderr)
+                return
             try:
-                entry = json.loads(line)
-            except ValueError:
+                entry = json.loads(line.decode("utf-8", "ignore"))
+            except (ValueError, RecursionError):
                 continue
             if isinstance(entry, dict):
                 yield entry
@@ -143,7 +158,7 @@ def course_of(path: Path) -> Course:
         usage of an answer per block, so an answer counts once by its id.
     """
     course, held, fresh = Course(), {}, False
-    for entry in lines(path):
+    for entry in lines(path, 0):
         folder = entry["cwd"] if isinstance(entry.get("cwd"), str) else ""
         course.folder = course.folder or folder
         fresh = fresh or entry.get("subtype") == "compact_boundary"
@@ -151,7 +166,7 @@ def course_of(path: Path) -> Course:
         if not isinstance(message, dict):
             continue
         usage = message.get("usage")
-        if isinstance(usage, dict) and message.get("id"):
+        if isinstance(usage, dict) and isinstance(message.get("id"), str):
             size = sum(count(usage, key) for key in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
             known = held.get(message["id"])
             held[message["id"]] = Step(str(message.get("model")), tokens_of(usage), size, known.fresh if known else fresh)

@@ -22,7 +22,7 @@ from .register import (
     runnable,
 )
 from .rowends import word_args
-from .signed import agentstart, notes, operator_signed, rowneed, signing
+from .signed import agentlines, agentstart, notes, operator_signed, rowneed, signing
 from .skill_scripts import OPERATOR_SCRIPT
 
 JOB_OPEN = ("queued", "running")
@@ -35,9 +35,10 @@ QUEUE_JOB = "queue"
 SCHEDULE_JOB = "schedule"
 PRUNE_JOB = signing.PRUNE_KIND
 NOTES_JOB = notes.KIND
+LINES_JOB = agentlines.KIND
 GITHUB_JOB = signing.GITHUB_KIND
 SOURCE_JOB = "source"
-CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB, GITHUB_JOB, SOURCE_JOB)
+CHANGES = (TASK_JOB, GATE_JOB, QUEUE_JOB, SCHEDULE_JOB, PRUNE_JOB, NOTES_JOB, LINES_JOB, GITHUB_JOB, SOURCE_JOB)
 AGENT_JOB = agentstart.KIND
 CLOUD_JOB = "cloud-answer"
 CLOUD_ORDER = "cloud-order"

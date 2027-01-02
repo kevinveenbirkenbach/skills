@@ -12,6 +12,7 @@ import unicodedata
 from .council import HUMAN, read_claims
 from .council import agent as radio_name
 from .denying import requester_of
+from .diffimages import attached_images, taken_images
 from .diffs import (
     DIFF_SUFFIX,
     FILES_SUFFIX,
@@ -56,7 +57,7 @@ REQUEST = ("repo", "worktree", "branch", "tree", "title", "page", "notes", "gate
 PART_DIGESTS = ("sealed_sha256", "files_sha256")
 UNCOMMITTABLE = ("a review without a commit message cannot be committed (approval.py commit refuses it): "
                  "send the card with approval.py request --message, see the kvb-git-diff skill")
-OPTIONAL = ("agent", "agent_session", "diff", "sealed", "files", "salt", *PART_DIGESTS, "rules_sha256", "message", "parent", "view", "upstream", "row")
+OPTIONAL = ("agent", "agent_session", "diff", "sealed", "files", "images", "salt", *PART_DIGESTS, "rules_sha256", "message", "parent", "view", "upstream", "row")
 SIDES = ("old", "new")
 LISTED = ("id", "created", "worktree", "branch", "tree", "title")
 STATE = ("id", "status", "tree", "decided")
@@ -203,6 +204,7 @@ class Reviewing:
         diff = valid_diff(arguments["diff"], self.settings.get()["diffs"]["never"]) if "diff" in arguments else None
         sealed = valid_sealed(arguments["sealed"], diff) if "sealed" in arguments else None
         files = valid_files(arguments["files"], diff) if "files" in arguments else None
+        images = taken_images(arguments, diff, files)
         if diff is None and any(name in arguments for name in PART_DIGESTS):
             raise ToolError("sealed_sha256 and files_sha256 bind the parts of a shipped diff; a review without diff names neither")
         salt = salt_of(arguments)
@@ -219,6 +221,7 @@ class Reviewing:
             attached[SEALED_SUFFIX["review"]] = sealed_bytes(sealed)
         if files:
             attached[FILES_SUFFIX["review"]] = files_bytes(files)
+        attached.update(attached_images(images))
         token = secrets.token_hex(TOKEN_BYTES)
         review = self.reviews.submit({**fields, "title": fields["title"].strip(), **extra, WITHDRAW_DIGEST: token_digest(token)}, page, review_files(page), attached)
         self.automate("review", review)

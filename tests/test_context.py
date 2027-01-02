@@ -72,6 +72,12 @@ class TestContext(unittest.TestCase):
             mean = context.costs(self.root, self.today, families)
         self.assertEqual((list(mean), loaded.call_count), ([self.today], 0))
 
+    def test_a_folder_named_by_a_transcript_adds_no_line_and_moves_no_terminal(self):
+        row = {**json.loads(turn(self.today, "m9", 1)), "cwd": "/gone\x1b[2J\nsession forged\0"}
+        (self.root / "project" / "odd.jsonl").write_text(json.dumps(row) + "\n", encoding="utf-8")
+        said = self._run("--days", "1", "--threshold", "1", "--wanted", "200000").stdout
+        self.assertIn("/gone?[2J?session forged?", said)
+
     def test_usage_errors_exit_2(self):
         self.assertEqual(self._run("--days", "0", "--threshold", "1").returncode, 2)
         self.assertEqual(self._run("--days", "1").returncode, 2)

@@ -490,6 +490,7 @@ skill defines the format.
 - [498 - Cloud Agents Write Through a Sealed Postbox](498-cloud-agents-write-through-a-sealed-postbox.md)
 - [499 - A Question Reads Like a Page](499-a-question-reads-like-a-page.md)
 - [500 - A Figure Tells Who It Is](500-a-figure-tells-who-it-is.md)
+- [501 - Agent Settings in One Table](501-agent-settings-in-one-table.md)
 - [519 - An Old Page Never Signs](519-an-old-page-never-signs.md)
 - [532 - A Cloud Agent Reuses What Is There](532-a-cloud-agent-reuses-what-is-there.md)
 - [551 - A Note Never Shows a Key](551-a-note-never-shows-a-key.md)

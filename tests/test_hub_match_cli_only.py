@@ -6,6 +6,7 @@ import subprocess
 import tempfile
 import unittest
 
+from _page_parts import extracted
 from hub_case import HubCase
 from hub_support import HUB
 
@@ -104,16 +105,6 @@ vm.runInNewContext(`
 `.replace("process_why", JSON.stringify(process.argv[1])), sandbox);
 console.log(JSON.stringify(sandbox.out));
 """
-
-
-def extracted(source: str, names: tuple[str, ...]) -> str:
-    parts = []
-    for name in names:
-        found = re.search(rf"^  const {name} = [^\n]*;$", source, re.MULTILINE) or re.search(rf"^  (?:function {name}\(|const {name} = ).*?^  }};?$", source, re.MULTILINE | re.DOTALL)
-        if found is None:
-            raise AssertionError(f"{name} not found")
-        parts.append(found.group(0).replace(f"const {name} = ", f"var {name} = "))
-    return "\n".join(parts)
 
 
 def probed(changes: dict[str, tuple[str, str]]) -> dict:

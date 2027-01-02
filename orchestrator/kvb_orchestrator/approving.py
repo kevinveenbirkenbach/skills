@@ -3,6 +3,7 @@ from __future__ import annotations
 import secrets
 import time
 
+from .agentsettings import lines_request
 from .asking import ask_state
 from .choosing import (
     PICKED,
@@ -457,6 +458,8 @@ class Approving:
             signed = self.schedule_changes(raw)
         elif notes_request(raw):
             signed = self.notes_changes(raw)
+        elif lines_request(raw):
+            signed = self.lines_changes(raw)
         elif prune_request(raw):
             signed = self.prune_changes(raw)
         elif settings_request(raw):

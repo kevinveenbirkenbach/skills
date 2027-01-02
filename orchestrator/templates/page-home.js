@@ -201,6 +201,7 @@
   Panels.panel("resources-usage", "Resources: usage", overview("resources-usage"), () => homeUsage(), "", [12, 6], "tr.use-row[data-key]");
   Panels.panel("resources-github", "GitHub", overview("resources-github"), () => homeGithub(), "", [6, 3], ".gh-stat[data-stat]");
   Panels.panel("resources/machine", "Resources: machine", "#resources/machine", () => homeMachine(), "", [6, 2], "div.mach-gauge[data-gauge]");
+  Panels.panel("resources/daily", "Resources: per agent", "#resources/daily", (size) => homeAgentDays(size), "", [12, 5], "tr[data-day][data-agent], tr[data-day]");
   Panels.item("metric", (id, view) => metricTitle(view), "#resources/overview", (size, id, view) => homeMetric(id, view));
   Panels.capture("resources-hardware", () => resourcePin("hardware"));
   Panels.capture("resources-tokens", () => resourcePin("tokens"));
@@ -281,10 +282,7 @@
     const found = Panels.reveal(document, id) || showQueueClock(id);
     if (found) {
       found.scrollIntoView({block: "start"});
-      const title = found.querySelector('[tabindex="-1"]');
-      if (title) {
-        title.focus({preventScroll: true});
-      }
+      found.querySelector('[tabindex="-1"]')?.focus({preventScroll: true});
     }
     return Boolean(found);
   }

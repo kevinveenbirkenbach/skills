@@ -17,12 +17,12 @@ from .closers import (
     taken_before,
 )
 from .council import agent, read_claims
+from .diffimages import store_asked, taken_images
 from .diffs import (
     ask_digests,
     drop_sealed,
     shipped_diff,
     store_files,
-    store_shipped,
     valid_documents,
 )
 from .errors import Conflict, Missing, ToolError
@@ -189,6 +189,7 @@ class Asking:
         """
         payload = decode(body)
         shipped = shipped_diff(payload, self.settings.get()["diffs"]["never"])
+        images = taken_images(payload, shipped[0], shipped[2])
         digests = ask_digests(payload, shipped)
         key = field(payload, "call_key") if "call_key" in payload else ""
         payload.pop("call_key", None)
@@ -210,7 +211,7 @@ class Asking:
                 return {"id": before["id"], "status": before["status"]}
             self.forget_lapsed(created)
             ask_id = self.asks.fresh()
-            store_shipped(self.reviews.pages, ask_id, shipped)
+            store_asked(self.reviews.pages, ask_id, shipped, images)
             record = self.asks.insert(ask_id, {**fields, "created_ts": created, "expires": created + lifetime})
         if lifetime:
             self.automate("ask", record)

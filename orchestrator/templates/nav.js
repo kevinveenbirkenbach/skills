@@ -18,8 +18,8 @@ const Nav = (() => {
   const HARBOUR_QUEUE = "queue";
   const STREAM_VIEWS = [["all", "All", "bi-collection"], ["fuer-dich", "For you", "bi-person-check"], ["funk", "Radio", "bi-broadcast"], ["arbeit", "Work", "bi-briefcase"], ["transkripte", "Transcripts", "bi-chat-left-text"]];
   const RULE_SECTIONS = [["signed", "Hub rules", "bi-shield-check"], ["skips", "GitHub skip rules", "bi-github"], ["dialogs", "Undo, dialogs and review", "bi-sliders"], ["settings", "Settings files", "bi-file-earmark-code"], ["patterns", "Never granted", "bi-slash-circle"], ["groups", "Agent groups", "bi-people"], ["limits", "Limits", "bi-distribute-vertical"], ["sets", "Rule sets", "bi-collection"], ["routing", "Routing", "bi-signpost-split"]];
-  const CONTROL_VIEWS = [["overview", "Overview", "bi-grid"], ["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock", RULE_SECTIONS], ["schedules", "Schedules", "bi-clock"], ["models", "Models", "bi-cpu"], ["notes", "Notes", "bi-journal-text"], ["circles", "Circles", "bi-people"], ["diffs", "Diffs", "bi-file-diff"], ["keys", "Keys", "bi-keyboard"], ["machine", "Machine", "bi-thermometer-sun"], ["strip", "Strip", "bi-segmented-nav"]];
-  const RESOURCE_VIEWS = [["overview", "Overview", "bi-graph-up"], ["machine", "Machine", "bi-thermometer-half"]];
+  const CONTROL_VIEWS = [["overview", "Overview", "bi-grid"], ["tools", "Tools", "bi-plug"], ["rules", "Rules", "bi-shield-lock", RULE_SECTIONS], ["schedules", "Schedules", "bi-clock"], ["models", "Models", "bi-cpu"], ["agents", "Agents", "bi-robot"], ["notes", "Notes", "bi-journal-text"], ["circles", "Circles", "bi-people"], ["diffs", "Diffs", "bi-file-diff"], ["keys", "Keys", "bi-keyboard"], ["machine", "Machine", "bi-thermometer-sun"], ["strip", "Strip", "bi-segmented-nav"]];
+  const RESOURCE_VIEWS = [["overview", "Overview", "bi-graph-up"], ["machine", "Machine", "bi-thermometer-half"], ["daily", "Per agent", "bi-calendar3"]];
   const LEAF_FIRST = ["resources"];
   const iconed = (views) => views.map(([id, label]) => [id, label, ICONS[id]]);
   const SUB_VIEWS = {

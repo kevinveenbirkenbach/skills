@@ -59,7 +59,7 @@ RUN chmod 0755 /opt/voices /opt/whisper
 
 COPY server.py health.py /app/
 COPY kvb_orchestrator /app/kvb_orchestrator
-COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/shell_segments.py client/signing.py client/signing_env.py client/notes.py client/rowneed.py client/glyphs.py client/emoji-variation.json client/gh_calls.py client/rule_match.py client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/filemarks.py client/commandpaths.py client/shown_files.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py client/hostkem.py client/hostkey.py client/principal_items.py client/prompts.py client/opscripts.py client/agentstart.py client/checkruns.py client/github_waits.py client/plainlog.py /app/client/
+COPY client/hub_limits.py client/git-grants.json client/rule_scopes.py client/shell_segments.py client/signing.py client/signing_env.py client/notes.py client/rowneed.py client/glyphs.py client/emoji-variation.json client/gh_calls.py client/rule_match.py client/passkey.py client/verifier.py client/pruning.py client/queue_live.py client/sandbox_paths.py client/filemarks.py client/commandpaths.py client/shown_files.py client/github_sources.py client/openproject_sources.py client/source_items.py client/pr_refs.py client/rules.py client/matrix_jobs.py client/hostkem.py client/hostkey.py client/principal_items.py client/prompts.py client/opscripts.py client/agentstart.py client/agentlines.py client/checkruns.py client/github_waits.py client/plainlog.py client/imageparts.py /app/client/
 COPY templates /app/templates
 COPY atlas /app/atlas
 COPY poses /app/poses

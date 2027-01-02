@@ -74,6 +74,15 @@ class TestPictureBytes(unittest.TestCase):
             with self.subTest(data=data[:8]), self.assertRaisesRegex(ToolError, r"logo\.png is no PNG, JPEG or WebP"):
                 picturebytes.cleaned(data, "logo.png")
 
+    def test_a_jpeg_with_a_mark_no_reader_reads_alike_is_refused(self):
+        at = files.JPEG.index(b"\xff", 3)
+        for mark in (0x00, 0x01, 0xD0, 0xD7, 0xD8):
+            hidden = bytes((0xFF, mark, 0, 4, 9, 9))
+            with self.subTest(mark=mark):
+                self.assertEqual(picturebytes.cleaned(files.JPEG[:at] + b"\xff\xfe" + hidden[2:] + files.JPEG[at:], "a.jpg").data, files.JPEG)
+                with self.assertRaises(ToolError):
+                    picturebytes.cleaned(files.JPEG[:at] + hidden + files.JPEG[at:], "a.jpg")
+
     def test_a_broken_picture_is_refused_and_never_answers_without_an_end(self):
         whole = {"png": files.png(7, 5, RED, b""), "jpeg": files.JPEG, "webp": files.WEBP}
         for name, data in whole.items():

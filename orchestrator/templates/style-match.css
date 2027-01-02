@@ -165,7 +165,7 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-pr-state[data-state="loading"] { color: var(--muted); }
 .match-pr-file-link { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .match-pr-capped { margin: 0; padding: 6px 10px; overflow-wrap: anywhere; }
-.match-files { display: grid; gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
+.match-files { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-2); margin: 0; padding: 0; list-style: none; }
 .match-file { min-width: 0; overflow: hidden; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
 .match-file > summary.diff-head { padding: 6px 10px; cursor: pointer; list-style: none; }
 .match-file > summary.diff-head::-webkit-details-marker { display: none; }
@@ -175,7 +175,7 @@ a.match-where { text-decoration: none; cursor: pointer; }
 .match-file-hashes { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--edge) var(--sp-2); margin: 0; padding: var(--sp-1) calc(var(--sp-2) + var(--edge)); font-size: var(--fs-xs); }
 .match-file-hashes dd { margin: 0; overflow-wrap: anywhere; }
 .match-file .diff-scroll { max-height: none; overflow: auto hidden; }
-.match-file .diff-head .note { display: inline-flex; align-items: center; gap: 4px; color: var(--warn); font-size: var(--fs-xs); }
+.match-file .diff-head .note { display: inline-flex; align-items: center; gap: var(--sp-1); min-width: 0; overflow-wrap: anywhere; color: var(--warn); font-size: var(--fs-xs); }
 .diff-head .fold-mark, .rejected-hunk .fold-mark { display: inline-flex; align-items: center; font-size: var(--fs-xs); line-height: 1; cursor: help; }
 .match-marks { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: var(--fs-xs); text-align: center; }
 table.diff tr.marked td.code { box-shadow: inset 3px 0 0 var(--accent); }

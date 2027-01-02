@@ -2,7 +2,8 @@
 """
 Args:
     TASK --class CLASS --harness HARNESS --repo NAME --commit SHA --files PATH ... --claims
-        TEXT ... --memory DIR ... [--ci-jobs N]: prints the brief of the kvb-org-rasci
+        TEXT ... --memory DIR ... [--ci-jobs N] [--work WORD] [--checked-by
+        AGENT]: prints the brief of the kvb-org-rasci
         register task TASK, the one prompt of a lane, local or cloud, on any
         harness: task-class CLASS and the route.py resolve lines for it on
         HARNESS (model, effort, mode, where; the spawn's own resolve()), the task's
@@ -13,7 +14,11 @@ Args:
         one without --scratch, also gets its owner, the register's A, and the
         lines cloudstat.py reads from its commits for the hub; --ci-jobs is
         the number of CI jobs it starts, without which it stays local, and
-        stderr names the rule that keeps it local; of the folders
+        stderr names the rule that keeps it local. A cloud lane also says
+        what it is, --work change, audit or review, which a repository that
+        is not public needs to start, and who planned and checked it,
+        --checked-by "AGENT on opus", which a lane on Sonnet needs:
+        cloud_round.py refuses it otherwise. Of the folders
         DIR it gets the texts alone the operator released for NAME or for
         all (requirement 451), as they were released. A local lane gets the
         notes its worker in the register may see, one without a worker those
@@ -280,6 +285,13 @@ def routed(args: argparse.Namespace, row: dict) -> list[str]:
     return lines[:-2]
 
 
+def said(args: argparse.Namespace) -> list[str]:
+    """Returns:
+        The lines cloud_round.py reads a lane by, of those args names.
+    """
+    return [f"{word}: {value}" for word, value in (("Work", args.work), ("Checked by", args.checked_by)) if value]
+
+
 def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[str]]], list[tuple[str, list[str]]]]:
     """Returns:
         The parts before the memory part and the hand-back part after it.
@@ -291,7 +303,7 @@ def framed(args: argparse.Namespace, row: dict) -> tuple[list[tuple[str, list[st
     else:
         report.append(("the report lines", [*(f"owner: {party}" for party, letters in row["roles"].items() if "A" in letters), *REPORT]))
     head = [
-        ("the task", [f"task-class: {args.task_class}", *routed(args, row), f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
+        ("the task", [f"task-class: {args.task_class}", *routed(args, row), *said(args), f"Task {args.task} in {args.repo}: {row['objective']}", f"Branch {branch} from {row['base']} at exactly {args.commit}."]),
         ("the key results", ["Key results:", *(f"- [{marks[bool(kr.get('met'))]}] {kr['text']}" for kr in row["key_results"])]),
         ("the files", ["Files, the only ones you may change:", *(f"- {path}" for path in args.files)]),
         ("the claims", ["Claims to prove or refute:", *(f"- {claim}" for claim in args.claims)]),
@@ -352,6 +364,8 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--files", nargs="+")
     parser.add_argument("--claims", nargs="+")
     parser.add_argument("--ci-jobs", type=int)
+    parser.add_argument("--work")
+    parser.add_argument("--checked-by")
     parser.add_argument("--memory", nargs="+", type=Path, required=True)
     parser.add_argument("--scratch", type=Path)
     parser.add_argument("--logs", type=Path)

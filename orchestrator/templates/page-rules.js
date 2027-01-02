@@ -338,6 +338,7 @@
       "rules/routing": () => [routingPanel()],
       schedules: () => [schedulesPanel()],
       models: () => [modelsPanel()],
+      agents: () => [agentLinesPanel()],
       notes: () => [notesPanel()],
       circles: () => [circlesPanel()],
       diffs: () => [diffsPanel()],

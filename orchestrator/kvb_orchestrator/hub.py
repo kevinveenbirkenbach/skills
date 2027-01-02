@@ -12,6 +12,7 @@ from markupsafe import Markup
 
 from .accounts import Accounts
 from .admitting import Admissions, Admitting
+from .agentsettings import AgentSettings
 from .agentstarting import AgentStarting
 from .allowing import Allowing
 from .approving import Approving
@@ -41,6 +42,7 @@ from .containers import ContainerBoard, Containers
 from .crons import History, queue_live
 from .declining import Declining
 from .denying import Denying
+from .diffimages import Drawing
 from .engines import Engines, Speech
 from .enrolment import EnrolDesk, Enrolments
 from .events import Log, Watch
@@ -176,7 +178,7 @@ def environment(templates: Path) -> jinja2.Environment:
 
 
 @dataclass(frozen=True)
-class Hub(Mcp, Callers, Reviewing, Revealing, CardGate, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, LiveChecking, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, AccountNotes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
+class Hub(Mcp, Callers, Reviewing, Revealing, CardGate, Asking, Messaging, Choosing, Approving, Handing, Denying, Declining, Following, Requesting, Cleaning, MasterCleaning, Connecting, Connections, Offices, Tasking, Gating, GithubActing, SourceEditing, LiveChecking, Humans, HumanPictures, BeltSigning, Principals, ExternalAgents, PrincipalCalls, PasskeySwitch, SsoLogin, Enrolments, HostPairing, Flowing, FlowTiming, WipLimit, BoardSteering, BoardColumns, Chairman, Queueing, JobLogs, Scheduling, Notes, AccountNotes, Circles, Limiting, Machine, Prunes, Firewall, Triage, Inbox, Matching, CardWork, CardPages, Pictures, Drawing, Previewing, Rules, Allowing, Assisting, Auditing, OptionScoring, ModelMap, Jobs, RowPlaces, AgentSettings, AgentStarting, CloudAsking, CloudOrdering, TakingBack, Admitting, NeedsYou, JobCancelling, Containers, Leaks, Sources, Timeline, View, Language):
     council: Path
     pages: Path
     public_port: int

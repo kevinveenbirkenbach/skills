@@ -381,10 +381,13 @@ def started(task: dict, args: argparse.Namespace) -> str:
 
     Raises:
         rounds.Failed: no session came of it.
-        rounds.Refused: a run of cloud_round.py holds the folder.
+        rounds.Refused: a run of cloud_round.py holds the folder, or the
+            repository is private since the approval and the task may be an
+            audit or a review of it.
         OSError: a link or a pipe lies in place of the log.
     """
     folder, log = Path(task["folder"]), approval.log_of(task)
+    rounds.lanerules.stays_here(task)
     with rounds.alone(folder, fcntl.LOCK_SH):
         startlog.begun(log, task["account"], task)
         if task["session"]:

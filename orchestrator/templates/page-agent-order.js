@@ -134,8 +134,18 @@
     return item;
   }
 
+  /**
+   * @param {string} label what the passkey prompt and the toast name.
+   * @param {string[]} agents every agent in its new rank.
+   * @returns {Promise<boolean>} whether the hub took over the order, which it does only with this one signature over it.
+   */
+  async function signAgentOrder(label, agents) {
+    const signed = await signedProof("/api/board/sign", {action: "order", agents}, label, undefined, [SignItems.items.agentOrder(agents)]);
+    return signed !== null && Boolean(await act("order", label, {agents, proof: signed.proof}));
+  }
+
   async function saveAgentOrder() {
-    if (await act("order", "Priority", {agents: [...ui.order]})) {
+    if (await signAgentOrder("Priority of the agents", [...ui.order])) {
       orderDom.focus = "order:title";
       drawAgentOrder();
     }

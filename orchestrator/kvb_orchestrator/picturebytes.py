@@ -18,6 +18,7 @@ JPEG_KEPT = JPEG_SIZES | {0xC4, 0xCC, 0xDB, 0xDC, 0xDD, SCAN}
 JPEG_LEADS = {0xE0: b"JFIF\0", 0xE2: b"ICC_PROFILE\0", 0xEE: b"Adobe"}
 JPEG_FACTS = {0xE0: (12, b"\0\0"), 0xEE: (12, b"")}
 RESTARTS = frozenset(range(0xD0, 0xD8))
+LONE = RESTARTS | {0x00, 0x01, 0xD8}
 EXIF_LEAD = b"Exif\0\0"
 TURN_TAG = 0x0112
 WEBP_KEPT = frozenset((b"VP8 ", b"VP8L", b"VP8X", b"ALPH", b"ANIM", b"ANMF", b"ICCP"))
@@ -124,6 +125,8 @@ def segments(data: bytes) -> Iterator[tuple[int, bytes, bytes]]:
         if mark == 0xFF:
             at += 1
             continue
+        if mark in LONE:
+            raise ValueError("a mark without a segment is out of place")
         length = struct.unpack_from(">H", data, at + 2)[0]
         segment = data[at : at + 2 + length]
         if length < 2 or len(segment) != 2 + length:

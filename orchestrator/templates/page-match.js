@@ -954,8 +954,9 @@
     }
     const rows = matchFileRows(card, file);
     const diffed = patched(card) || Boolean(file.pr);
-    const table = rows.length ? h("div", {class: "diff-scroll"}, h("table", {class: "diff"}, h("tbody", {}, rows))) : file.pr ? prFileBody(card, file) : h("p", {class: "muted"}, diffed ? "No patch shipped for this file." : "Not read.");
-    return h("details", {class: "match-file", "data-path": file.path, "data-state": diffed ? null : file.state, "data-pin": file.pin || null, "data-fold": mode === "folded" ? fold.reason : null, "data-hunks": hunks, open: opened}, fileHead(card, file), diffed ? null : fileHashes(file), fileNotes(card, file), diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table);
+    const pictures = diffed && !file.pr ? imageBlock(card, file, cardFolds(card, file).reason) : null;
+    const table = rows.length ? h("div", {class: "diff-scroll"}, h("table", {class: "diff"}, h("tbody", {}, rows))) : file.pr ? prFileBody(card, file) : file.status === "B" ? null : h("p", {class: "muted"}, diffed ? "No patch shipped for this file." : "Not read.");
+    return h("details", {class: "match-file", "data-path": file.path, "data-state": diffed ? null : file.state, "data-pin": file.pin || null, "data-fold": mode === "folded" ? fold.reason : null, "data-hunks": hunks, open: opened}, fileHead(card, file), diffed ? null : fileHashes(file), fileNotes(card, file), pictures, diffed && !file.pr ? fileModes(card, file, table, () => viewSeen(card, file)) : table);
   }
 
   /**

@@ -280,6 +280,7 @@ def slug(route: str) -> str:
 class TestRankBadgeViews(base.OrchestratorE2ECase):
     def setUp(self):
         super().setUp()
+        self.base = f"http://localhost:{self.port}/"
         OUT.mkdir(parents=True, exist_ok=True)
 
     def step(self, width: int, height: int, name: str, route: str, source: str) -> dict:

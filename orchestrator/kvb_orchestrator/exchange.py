@@ -16,6 +16,7 @@ from .errors import (
     EngineError,
     Held,
     Missing,
+    Oversized,
     ToolError,
     Unavailable,
     Unsigned,
@@ -33,6 +34,7 @@ PLAIN_CSP = "default-src 'none'; frame-ancestors 'none'"
 LENGTH = re.compile(r"[0-9]{1,9}")
 QUERY_FIELDS = 32
 TAG_LENGTH = 32
+REFUSED_AS = {Oversized: HTTPStatus.REQUEST_ENTITY_TOO_LARGE, Unsigned: HTTPStatus.FORBIDDEN}
 
 
 class HubServer(ThreadingHTTPServer):
@@ -131,8 +133,8 @@ class Exchange(BaseHTTPRequestHandler):
             self.send_text(HTTPStatus.BAD_REQUEST, str(error))
         except Missing:
             self.send_text(HTTPStatus.NOT_FOUND, "not found")
-        except Unsigned as error:
-            self.send_text(HTTPStatus.FORBIDDEN, str(error))
+        except (Oversized, Unsigned) as error:
+            self.send_text(REFUSED_AS[type(error)], str(error))
         except Conflict as error:
             self.send_json(HTTPStatus.CONFLICT, error.payload)
         except Unavailable as error:

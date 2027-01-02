@@ -6,6 +6,12 @@ Args:
         account-1, never an address, "lanes": [{"topic", "branch":
         its own, such as feature/<topic>, "repository": owner/name, "base": a
         branch on GitHub, "model", "effort", "sha256": of the brief}, ...]}.
+        The text of a lane on Sonnet names the agent on Opus that checked it,
+        and one of a repository that is not public says that it is no audit
+        and no review (lanerules.py).
+        A lane without model or effort takes the signed line of the cloud
+        agents (requirement 501), agent-settings.json of the host-only
+        root.
     --claude FILE: the claude program, its path or its name on PATH.
     --seconds N: how long one start may take, 180 without it.
     --adds DIR: a folder whose <topic>.txt goes below the brief of that lane;
@@ -57,12 +63,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import cloud_door as door
+import lanerules
 import package_settings
 import startlog
 import startterminal
 from cloudlanes import NAMED, matched
 from cloudnames import BRIEF_BYTES, OWN_BRANCH, OWN_TOPIC
 
+Refused = lanerules.Refused
 LEAKS = Path(__file__).resolve().parents[2] / "kvb-check-leaks" / "scripts" / "leaks.py"
 CONFIG = Path.home() / ".claude.json"
 CACHE = Path.home() / ".cache"
@@ -92,10 +100,6 @@ QUESTIONS = (
     ("Trust this folder?", "Claude does not trust the clone of {repository}; its entry in the Claude configuration got lost, run this row again"),
     ("Branch {base} is not on GitHub", "{repository} has no branch {base} on GitHub"),
 )
-
-
-class Refused(Exception):
-    pass
 
 
 class Failed(Exception):
@@ -128,7 +132,8 @@ def lane_of(raw: object, folder: Path) -> dict[str, str]:
 
     Raises:
         Refused: a field is missing or malformed, or the brief is not the
-        pinned one, too long, silent on its branch or like an option.
+        pinned one, too long, silent on its branch or like an option, or
+        a lane on Sonnet names no agent that checked it.
     """
     if not isinstance(raw, dict) or set(raw) != set(FIELDS):
         raise Refused(f"a lane holds exactly {', '.join(FIELDS)}: {raw!r}")
@@ -145,8 +150,8 @@ def lane_of(raw: object, folder: Path) -> dict[str, str]:
     text = held.decode("utf-8")
     if matched(NAMED, text) != raw["branch"]:
         raise Refused(f"{brief} has no line that begins: Branch {raw['branch']}")
-    if text.startswith("-"):
-        raise Refused(f"{brief} starts with -, so claude would read it as an option")
+    if fault := lanerules.unfit(text, raw["model"]):
+        raise lanerules.Unfit(f"{brief} {fault}")
     return {**raw, "text": text.rstrip("\n")}
 
 
@@ -186,17 +191,22 @@ def round_of(raw: object, file: Path) -> tuple[Path, str, list[dict[str, str]]]:
     if not isinstance(raw["account"], str) or not ACCOUNT.fullmatch(raw["account"]):
         raise Refused("account is a label such as account-1, never an address")
     folder = Path(raw["folder"])
-    lanes = [lane_of(lane, folder) for lane in raw["lanes"]]
+    lanes = [lane_of(lanerules.lined(lane, FIELDS), folder) for lane in raw["lanes"]]
     told_apart(lanes)
     scanned(lanes)
+    for lane in lanes:
+        lanerules.stays_here(lane)
     return folder, raw["account"], lanes
 
 
 def extended(lanes: list[dict[str, str]], adds: Path) -> list[dict[str, str]]:
     """Returns:
         Every lane with the text of its own file in adds below its brief.
+
+    Raises:
+        Refused: the file says what only the pinned brief may (lanerules.py).
     """
-    return [{**lane, "text": f"{lane['text']}\n\n{(adds / lane['topic']).with_suffix('.txt').read_text(encoding='utf-8')}"} for lane in lanes]
+    return [{**lane, "text": f"{lane['text']}\n\n{lanerules.below(lane['topic'], (adds / lane['topic']).with_suffix('.txt').read_text(encoding='utf-8'))}"} for lane in lanes]
 
 
 @contextlib.contextmanager

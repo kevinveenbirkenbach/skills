@@ -34,7 +34,7 @@ const context = vm.createContext({
   ui: {screen: "rules", views: {rules: "rules/skips"}}, state: {rules: [], schedules: null},
   window: {innerHeight: @TALL@, setTimeout: () => 0, clearTimeout: () => {}, requestAnimationFrame: () => 0, history: {replaceState: (one, two, hash) => hashes.push(hash)}}, document: doc,
   githubSkipsSection: builder("skips"), hubRulesForm: builder("dialogs"), schedulesPanel: builder("schedules"),
-  modelsPanel: fetching("models"), notesPanel: fetching("notes"), circlesPanel: fetching("circles"), diffsPanel: builder("diffs"), keysPanel: builder("keys"), limitsLeaf: builder("limits"), machineControls: builder("machine"), stripControls: builder("strip"),
+  modelsPanel: fetching("models"), agentLinesPanel: fetching("agent-settings"), notesPanel: fetching("notes"), circlesPanel: fetching("circles"), diffsPanel: builder("diffs"), keysPanel: builder("keys"), limitsLeaf: builder("limits"), machineControls: builder("machine"), stripControls: builder("strip"),
 });
 vm.runInContext(["page-leafpager.js", "page-firewall.js", "page-rules.js"].map((name) => fs.readFileSync(`${dir}/${name}`, "utf8")).join("\n"), context);
 vm.runInContext("const realPage = controlsPage; controlsPage = (leaves, bar) => { seen.keys = Object.keys(leaves); return realPage(leaves, bar); };", context);

@@ -23,6 +23,7 @@ from . import (
 )
 from .accounts_io import Transfer
 from .admitting import ADMISSION_ROUTE, ADMISSIONS_ROUTE
+from .agentsettings import LINES_READS, LINES_ROUTE
 from .agentstarting import START_ACTIONS
 from .boardlimits import BOARD_ACTIONS, BOARD_ROUTE
 from .cardpages import CARD_KINDS
@@ -164,6 +165,7 @@ SETTINGS_SIGN_ROUTE = "/api/settings/sign"
 CHOICES_ROUTE = "/api/choices"
 CHOICES_SIGN_ROUTE = "/api/choices/sign"
 DIFF_ROUTE = re.compile(r"/api/diffs/(review|ask)/([0-9a-f]{16})")
+IMAGE_ROUTE = re.compile(r"/api/diffs/(review|ask)/([0-9a-f]{16})/images(?:/([0-9a-f]{40}|[0-9a-f]{64}))?")
 FILE_ROUTE = re.compile(r"/api/files/(review|ask|decision)/([0-9a-f]{16})(/frame)?")
 REVEAL_ROUTE = re.compile(r"/api/diffs/(review|ask)/([0-9a-f]{16})/reveal(/sign)?")
 FIREWALL_ROUTE = "/api/firewall"
@@ -192,7 +194,7 @@ CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_REA
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
 VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view", CHECKS_ROUTE: "live_checks", PACKAGES_ROUTE: "packages_page"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
-ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, *NOTE_ACTIONS, SCHEDULES_ROUTE, NOTES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *CHECK_ACTIONS, *galaxy.ANSWERS)
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, *NOTE_ACTIONS, SCHEDULES_ROUTE, NOTES_ROUTE, LINES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *CHECK_ACTIONS, *galaxy.ANSWERS)
 
 
 class Handler(Exchange):
@@ -388,6 +390,7 @@ class Handler(Exchange):
         office = OFFICE_STATE.fullmatch(path)
         voice = VOICE_ITEM.fullmatch(path)
         diff = DIFF_ROUTE.fullmatch(path)
+        image = IMAGE_ROUTE.fullmatch(path)
         whole = FILE_ROUTE.fullmatch(path)
         firewall = self.firewall_reader(path)
         host = self.host()
@@ -409,6 +412,10 @@ class Handler(Exchange):
             self.answer(firewall, HTTPStatus.OK)
         elif diff:
             self.answer(lambda: hub.diff_of(diff.group(1), diff.group(2)), HTTPStatus.OK)
+        elif image and image.group(3):
+            self.attempt(lambda: hub.image_of(*image.groups()), lambda found: self.send(HTTPStatus.OK, found[0], found[1], {"Content-Security-Policy": PLAIN_CSP}))
+        elif image:
+            self.answer(lambda: hub.images_of(image.group(1), image.group(2)), HTTPStatus.OK)
         elif whole and whole.group(3):
             self.frame(whole.group(1), whole.group(2))
         elif whole:
@@ -529,6 +536,8 @@ class Handler(Exchange):
             self.answer(hub.containers_view, HTTPStatus.OK)
         elif path in CIRCLES_READS:
             self.answer(lambda: getattr(hub, CIRCLES_READS[path])(self.query()), HTTPStatus.OK)
+        elif path in LINES_READS:
+            self.answer(lambda: getattr(hub, LINES_READS[path])(self.query()), HTTPStatus.OK)
         elif path in NOTES_READS:
             self.answer(lambda: getattr(hub, NOTES_READS[path])(self.query()), HTTPStatus.OK)
         elif path == MEMORY_ROUTE:
@@ -592,6 +601,8 @@ class Handler(Exchange):
             return lambda body: self.answer(lambda: hub.accounts.calibrate(account.group(1), body, time.time()), HTTPStatus.OK)
         if account:
             return lambda _body: self.answer(lambda: hub.accounts.drop(account.group(1)), HTTPStatus.OK)
+        if path == LINES_ROUTE:
+            return lambda body: self.answer(lambda: hub.save_agent_lines(body), HTTPStatus.OK)
         if path == NOTES_ROUTE:
             return lambda body: self.answer(lambda: hub.save_notes(body), HTTPStatus.OK)
         if path == SCHEDULES_ROUTE:

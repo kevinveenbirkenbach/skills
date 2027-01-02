@@ -46,9 +46,10 @@
     extension: the lowercased extension of a path's file name, "" without
         one, the key OPAQUE is looked up by.
     NEVER_DIFF: the default never-diff list, the globs of the files that
-        ship opaque (status B, size and sha256, never a patch, never their
-        bytes) under the same mode, "#!" and probe checks as OPAQUE, a kind
-        of OPAQUE only with its magic bytes: one glob per kind of OPAQUE
+        ship opaque (status B, size and sha256, never a patch; of them only
+        a picture travels beside the diff, imageparts.py) under the same
+        mode, "#!" and probe checks as OPAQUE, a kind of OPAQUE only with
+        its magic bytes: one glob per kind of OPAQUE
         (images, 3D models, fonts, audio, video, pdf), so every default
         kind is magic-checked; never an archive, a lockfile or any text, so
         a supply-chain change always shows. The operator edits the list in
