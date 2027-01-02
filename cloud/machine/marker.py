@@ -5,7 +5,6 @@ from __future__ import annotations
 import contextlib
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys
@@ -28,10 +27,10 @@ from loading import (
     programs,
     surroundings,
 )
+from release import NUMBER
 
 ANSWER = 15
 ALL_ANSWERS = 45
-NUMBER = re.compile(r"\d+(?:\.\d+)+[\w.+-]*")
 UNLOADED = "the programs were not all loaded and asked"
 
 

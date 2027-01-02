@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import importlib
 import io
 import json
 import re
 import subprocess
+import sys
 import unittest
 import unittest.mock
 from datetime import UTC, datetime, timedelta
@@ -67,6 +69,11 @@ class TestRaisePins(RaiseCase):
                     code, said = self.raised(part)
                     self.assertEqual((code, self.files()), (1, before))
                     self.assertIn(named, said)
+
+    def test_it_loads_on_a_system_without_fcntl(self):
+        kept = {name: module for name, module in sys.modules.items() if name not in {"raise_pins", "marker", "loading"}}
+        with unittest.mock.patch.dict(sys.modules, {**kept, "fcntl": None}, clear=True):
+            self.assertIsNot(importlib.import_module("raise_pins"), raise_pins)
 
     def test_core_follows_its_newest_release(self):
         self.tags = [f"{MOVED}\trefs/tags/v100.0.0", "a" * 40 + "\trefs/tags/v99.0.0", *self.tagged(self.before["core"]["releases"])]
