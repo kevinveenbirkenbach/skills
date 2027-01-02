@@ -27,6 +27,7 @@ MAX_BYTES = 1024 * 1024
 BINARY = "binary"
 PLACES = re.compile(rb"^(?:index .*|@@ .*? @@)", re.MULTILINE)
 CATALOG = re.compile(r"^(?P<root>(?:.*/)?)locale/[^/]+/LC_MESSAGES/(?P<name>[^/]+)\.pot?$")
+PAGE_FILE = re.compile(r"(?!(?i:.*\.(?:test|spec|d)\.[cm]?[jt]sx?)$)(?!(?:.*/)?(?:tests?|__tests__|fixtures|vendor|node_modules|dist|build)/)(?:(?i:.*\.(?:html?|php|erb|hbs|twig|vue|svelte|css|scss|sass|less|[cm]?[jt]s|[jt]sx)(?:\.(?:j2|jinja2?))?)|(?:.*/)?kvb-check-design/limits\.json)", re.DOTALL)
 ROOT_IDENTITY = {
     "GIT_AUTHOR_NAME": "kvb-code-review",
     "GIT_AUTHOR_EMAIL": "kvb-code-review@localhost",
@@ -161,7 +162,14 @@ def default_ref(repo: Path) -> str | None:
         The remote-tracking ref of the default branch of remote(), None
         without one.
     """
-    where = f"refs/remotes/{remote(repo)}"
+    return default_of(repo, remote(repo))
+
+
+def default_of(repo: Path, name: str) -> str | None:
+    """Returns:
+        The same for the remote of that name.
+    """
+    where = f"refs/remotes/{name}"
     done = subprocess.run(["git", "symbolic-ref", "--quiet", f"{where}/HEAD"], cwd=repo, capture_output=True, text=True, check=False)
     refs = [done.stdout.strip()] if done.returncode == 0 else [f"{where}/{name}" for name in DEFAULTS]
     return next((ref for ref in refs if succeeds(repo, "rev-parse", "--verify", "--quiet", ref)), None)
@@ -285,6 +293,23 @@ def changed(repo: Path, scope: Scope) -> dict[str, str]:
     return blobs
 
 
+def gone(repo: Path, scope: Scope) -> list[str]:
+    """Returns:
+        Every path the change deletes, which changed() leaves out.
+    """
+    return [name for name in git(repo, "diff", "--name-only", "--no-renames", "-z", "--diff-filter=D", *diff_args(scope)).split("\0") if name]
+
+
+def ends(repo: Path, scope: Scope) -> str:
+    """Returns:
+        The tree the change starts from and the one it leaves, for a lens
+        that reads more than the patch; for STAGED a digest of the index, as
+        one with an open conflict makes no tree.
+    """
+    after = hashlib.sha256(git_bytes(repo, ["ls-files", "-s", "-z"], None)).hexdigest() if scope.head is None else tree_of(repo, scope.head)
+    return f"{tree_of(repo, scope.base)} {after}"
+
+
 def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
     """Args:
         files: changed() of the scope.
@@ -330,6 +355,14 @@ def domain(path: str) -> str | None:
 
 def catalogs(paths: list[str]) -> list[str]:
     return sorted(path for path in paths if domain(path) is not None)
+
+
+def pages(paths: list[str]) -> list[str]:
+    """Returns:
+        The pages, styles and scripts among paths, and the limits their marks
+        are held against; nothing of a test or of somebody else.
+    """
+    return sorted(path for path in paths if PAGE_FILE.fullmatch(path))
 
 
 def excludes(paths: list[str]) -> list[str]:

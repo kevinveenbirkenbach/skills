@@ -41,8 +41,7 @@ def runnable(found: dict, parts: list[str]) -> None:
 
 
 def needed(entry: dict, verdicts: dict, tier: str) -> list[str]:
-    roles = review_tiers.skeptic_roles(entry["severity"], tier, review_lenses.BLOCKING)
-    return [role for role in roles if f"{entry['key']}:{role}" not in verdicts]
+    return [role for role in review_lenses.skeptics(entry, tier) if f"{entry['key']}:{role}" not in verdicts]
 
 
 def status_of(item: dict) -> str:

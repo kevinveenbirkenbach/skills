@@ -35,6 +35,7 @@ flowchart LR
   think --> think_criticize[kvb-think-criticize]
   think --> think_brainstorm[kvb-think-brainstorm]
   think --> think_gaps[kvb-think-gaps]
+  create --> create_deck[kvb-create-deck]
   create --> create_plan[kvb-create-plan]
   create --> create_requirement[kvb-create-requirement]
   code --> code_scope_guard[kvb-code-scope-guard]
@@ -87,6 +88,7 @@ flowchart LR
   check --> check_break_risk[kvb-check-break-risk]
   check --> check_gate[kvb-check-gate]
   check --> check_efficiency[kvb-check-efficiency]
+  check --> check_design[kvb-check-design]
   check --> check_ansible[kvb-check-ansible]
   check --> check_leaks[kvb-check-leaks]
   check --> check_score[kvb-check-score]
@@ -160,6 +162,7 @@ flowchart LR
     choice[kvb-think-choice]
   end
   subgraph cat_create [create]
+    deck[kvb-create-deck]
     plan[kvb-create-plan]
     requirement[kvb-create-requirement]
   end
@@ -217,6 +220,7 @@ flowchart LR
     break_risk[kvb-check-break-risk]
     gate[kvb-check-gate]
     efficiency[kvb-check-efficiency]
+    design[kvb-check-design]
     check_ansible[kvb-check-ansible]
     score[kvb-check-score]
   end

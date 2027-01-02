@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="{language}" class="{theme}"{titles}>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="{policy}">
+<meta name="description" content="{about}">
+<meta name="digital-source-type" content="{source}">
+<title>{title}</title>
+<style>{css}</style>
+</head>
+<body>
+<main>{slides}</main>
+{cards}
+<nav class="index" id="index" popover>{index}</nav>
+<footer class="bar">
+<span class="brand">{home}</span>
+<button popovertarget="index">{contents}</button>
+<button class="language">{other}</button>
+<span class="progress"><span></span></span>
+<span class="count" role="status">{slide} <b>1</b> / {count}</span>
+<button class="back"><span aria-hidden="true">←</span>{back}</button>
+<button class="next"><span aria-hidden="true">→</span>{following}</button>
+<small>{note}</small>
+</footer>
+<script>{js}</script>
+</body>
+</html>

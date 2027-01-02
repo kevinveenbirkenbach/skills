@@ -70,18 +70,22 @@ def unanswered(lens: review_lenses.Lens, held: dict) -> bool:
 
 def due(item: dict, files: dict[str, str]) -> bool:
     """Returns:
-        Whether the lens still has to run; SECRETS also for a change that
-        leaves no file, whose commits may have held one.
+        Whether the lens still has to run; SECRETS and DESIGN also for a
+        change that leaves no file: its commits may have held one, and a page
+        may miss it.
     """
-    wanted = files or item["lens"] == review_lenses.SECRETS
+    wanted = files or item["lens"] in (review_lenses.SECRETS, review_lenses.DESIGN)
     return bool(item["lens"].script and wanted and (item["missing"] or item["skipped"] is not None))
 
 
-def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str]]) -> dict[str, str]:
+def given_to(lens: review_lenses.Lens, files: tuple[dict[str, str], dict[str, str], dict[str, str], list[str]]) -> dict[str, str]:
     """Args:
-        files: what a lens with a file list reads, the code and the catalogs.
+        files: what a lens with a file list reads, the code, the catalogs and
+            the paths the change deletes, which DESIGN counts as well.
     """
-    listed, code, catalogs = files
+    listed, code, catalogs, gone = files
+    if lens == review_lenses.DESIGN:
+        return {**code, **dict.fromkeys(gone, "")}
     if lens.scope == "file":
         return listed
     return catalogs if lens == review_lenses.CATALOGS else code
@@ -155,7 +159,8 @@ def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
     Returns:
         The record and the report of the lens: every finding of the parts
         that answered, once each, and as its skip reason the problem of
-        every part that did not, behind FAILED unless none broke off.
+        every part that did not, behind FAILED unless none broke off or the
+        lens says why nobody had to look.
     """
     answers = [parsers.parsed(name, result) for result in results]
     findings = [dict(entry) for entry in dict.fromkeys(tuple(entry.items()) for entries, _ in answers for entry in entries)]
@@ -164,6 +169,8 @@ def ran(name: str, results: list[dict]) -> tuple[dict, dict]:
     if not problems:
         return {"findings": findings}, report
     reason = "; ".join(problems)
+    if reason.startswith(parsers.NOT_LOOKED):
+        return {"findings": findings, "skipped": reason}, {**report, "status": "skipped", "reason": reason}
     if all(problem is None or problem.startswith(parsers.NOTHING) for _, problem in answers):
         reason = f"{parsers.NOTHING}{reason.replace(parsers.NOTHING, '')}"
         return {"findings": findings, "skipped": reason}, {**report, "status": "skipped", "reason": reason}

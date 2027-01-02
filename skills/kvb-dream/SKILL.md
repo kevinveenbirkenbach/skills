@@ -4,7 +4,7 @@ metadata:
   cloud: false
 description: >
   Process the last day of every repository and session: memory,
-  improvements, kvb-optimize, cleanups. Trigger to learn from recent work.
+  improvements, cleanups. Trigger to learn from recent work.
 ---
 
 Replay what happened, separate what held from what broke, keep only

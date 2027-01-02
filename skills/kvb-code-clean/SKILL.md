@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   Purge comments, forbid defaults, check SPOT, DRY, SRP, coupling. Run
-  AUTOMATICALLY while coding and before every commit or stage request.
+  AUTOMATICALLY while coding and before every commit or stage.
 ---
 
 Cloud (`CLAUDE_CODE_REMOTE=true`): only `${CLAUDE_SKILL_DIR}/cloud.md`.

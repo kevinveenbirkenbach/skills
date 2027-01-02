@@ -29,6 +29,8 @@ QUEUE = SKILLS / "kvb-org-queue" / "scripts" / "queue.py"
 CORES = QUEUE.with_name("cores.py")
 LEGAL = SKILLS / "kvb-check-legal" / "checks.md"
 TESTS = HERE / "tests.md"
+DESIGN_CHECK = SKILLS / "kvb-check-design" / "scripts" / "design.py"
+DESIGN_RULES = ("limits.json", "reader.md")
 WAIVERS, CATALOG_CHECK = HERE / "scripts" / "waivers.py", HERE / "scripts" / "catalogs.py"
 PRINCIPLE_LIMITS = ("--ccn", "10", "--nloc", "50", "--params", "5", "--min-tokens", "50")
 BLOCKING = ("critical", "high")
@@ -86,6 +88,7 @@ QUALITY = SCRIPTS[0]
 SECRET_RULES = ("security.secret", "security.binary-code", "security.oversized-code")
 EVERY_COMMIT = "every commit"
 CATALOGS = Lens("catalogs", "diff", True, False, True)
+DESIGN = Lens("design", "diff", True, False)
 RANGED = ("security", "waivers")
 JUDGES = (
     Lens("standards", "file", False, True),
@@ -93,26 +96,42 @@ JUDGES = (
 )
 REVIEWER = Lens("reviewer", "file", False, True)
 LENSES = (*SCRIPTS, *JUDGES)
-MEASURED = frozenset(lens.name for lens in (*SCRIPTS, CATALOGS))
-SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK}
+MEASURED = frozenset(lens.name for lens in (*SCRIPTS, CATALOGS, DESIGN))
+SOURCES = {"security": SECURITY, "principles": PRINCIPLES, "performance": MEASURE, "waivers": WAIVERS, "catalogs": CATALOG_CHECK, "design": DESIGN_CHECK}
 CHECKS = {"security": "kvb-check-security", "principles": "kvb-check-principles", "performance": "kvb-check-efficiency", "legal": "kvb-check-legal"}
 SCORE_BLOCK = ("kvb-check-break-risk", "kvb-check-confidence", "kvb-check-score")
 
 
-def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None, github: bool = False) -> list[Lens]:
+def skeptics(entry: dict, tier: str) -> tuple[str, ...]:
+    """Returns:
+        The skeptic roles the finding needs; none for DESIGN, as a skeptic
+        gets no picture, so only the operator clears its findings.
+    """
+    return () if entry["lens"] == DESIGN.name else review_tiers.skeptic_roles(entry["severity"], tier, BLOCKING)
+
+
+def asked(paths: list[str], gone: list[str]) -> list[Lens]:
+    """Returns:
+        CATALOGS when paths hold a generated catalog, DESIGN when they or
+        gone, the deleted ones, hold a page, a style or a script of a page.
+    """
+    catalogs = [CATALOGS] if review_scope.catalogs(paths) else []
+    return [*catalogs, DESIGN] if review_scope.pages([*paths, *gone]) else catalogs
+
+
+def every(harness: list[str], tier: str = review_tiers.FULL, paths: list[str] | None = None, github: bool = False, gone: list[str] | None = None) -> list[Lens]:
     """Args:
         github: whether review_github.quality_left() names a workflow.
 
     Returns:
         The script lenses, for github without QUALITY but always with SECRETS;
-        CATALOGS when paths hold a generated catalog; one reviewer in SMALL,
-        both judges above it; what review_tiers.harness_lenses() keeps.
+        the ones asked() names; one reviewer in SMALL, both judges above it;
+        what review_tiers.harness_lenses() keeps.
     """
     judges = (REVIEWER,) if tier == review_tiers.SMALL else JUDGES
     kept = review_tiers.harness_lenses(tier, harness, paths or [])
-    catalogs = (CATALOGS,) if review_scope.catalogs(paths or []) else ()
     scripts = [lens for lens in SCRIPTS if not (github and lens == QUALITY)]
-    return [*scripts, *catalogs, *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
+    return [*scripts, *asked(paths or [], gone or []), *judges, *(Lens(f"{HARNESS}{name}", "diff", False, False) for name in kept)]
 
 
 def file_digest(path: Path) -> str:
@@ -120,9 +139,15 @@ def file_digest(path: Path) -> str:
 
 
 def version(lens: Lens, paths: Collection[str]) -> str:
-    """Returns the version of a script lens; for security also the findings accepted on paths."""
+    """Returns:
+        The version of a script lens; for security also the findings accepted
+        on paths, for design also its limits and questions.
+    """
     if lens.name == "security":
         return file_digest(SECURITY) + review_accepted.digest(paths)
+    if lens == DESIGN:
+        skill = DESIGN_CHECK.parents[1]
+        return "".join(map(file_digest, [Path(review_scope.__file__), *sorted(DESIGN_CHECK.parent.rglob("*.py")), *(skill / name for name in DESIGN_RULES)]))
     if lens in (QUALITY, SECRETS):
         binary = shutil.which("quality")
         if binary is None:
@@ -245,6 +270,8 @@ def command(lens: Lens, repo: Path, scope: review_scope.Scope, files: list[str],
     """
     if lens.name == CATALOGS.name:
         return catalogs_command(repo, scope, files)
+    if lens == DESIGN:
+        return [sys.executable, "-I", str(DESIGN_CHECK), "check", "--repo", str(repo), "--base", scope.base, *(["--head", scope.head] if scope.head else [])]
     if lens in (QUALITY, SECRETS):
         return quality_command(lens, repo, scope)
     if lens.name == "security":

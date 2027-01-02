@@ -1,0 +1,95 @@
+pictures:
+  raccoon:
+    cover: {sum: null, still: null}
+    question: {sum: null, still: null}
+    quiz: {sum: null, still: null}
+    end: {sum: null, still: null}
+  beaver: {}
+
+de:
+  thousand: "."
+  contents: "Inhalt"
+  other: "English"
+  previous: "Vorige Folie"
+  following: "Nächste Folie"
+  slide: "Folie"
+  real: "Im echten Code ansehen ↗"
+  lines: "Zeilen"
+  files: "Dateien"
+  made: "KI-generiertes Bild"
+  generated: "Text und Bilder: KI-generiert"
+  checked: "gelesen und geprüft von"
+  unmeasured: "nicht gemessen"
+  "yes": "Richtig."
+  "no": "Noch nicht."
+  rating: ["Kennzahl", "Frage dahinter"]
+  states: ["jetzt", "davor"]
+  checks: ["Prüfung", "Ergebnis"]
+  review: "Review der Änderung"
+  reviews: {clean: "✅ sauber", blocked: "❌ gesperrt", waived: "🟡 von einem Menschen freigegeben"}
+  runs: {green: "✅ bestanden", red: "❌ nicht bestanden", yellow: "⏳ läuft noch", stopped: "⏹ abgebrochen", skipped: "⏭ ausgelassen"}
+  light: {red: "zurück an die Arbeit", yellow: "Mensch fragen", green: "offen, darf weiter", unreviewed: "Tests grün, von niemandem geprüft"}
+  pictures:
+    raccoon:
+      cover: "Ein Comic-Waschbär winkt und schaut durch eine Lupe"
+      question: "Der Waschbär zeigt auf ein Puzzle, in dem ein Teil fehlt"
+      quiz: "Der Waschbär haut in einer Quizsendung auf den roten Knopf"
+      end: "Der Waschbär wandert mit Schatzkarte und Rucksack los"
+  metrics:
+    fix: ["🎯 Fix", "Tut es, was es soll?"]
+    break: ["💥 Break", "Wie wahrscheinlich geht etwas anderes kaputt?"]
+    tokens: ["💸 Tokens", "Kostet die KI-Arbeit danach mehr?"]
+    velocity: ["⏱️ Velocity", "Läuft es danach langsamer?"]
+    security: ["🛡️ Security", "Sind die Scanner sauber?"]
+    legal: ["⚖️ Legal", "Sind Lizenzen und Datenschutz in Ordnung?"]
+    architecture: ["🏛️ Architecture", "Ist es gut gebaut?"]
+    ux: ["✨ Design (UX)", "Kommen Menschen damit zurecht?"]
+    branch: ["🌿 Branch", "Arbeitet jemand an derselben Stelle?"]
+    history: ["📜 History", "Bleibt früher Repariertes heil?"]
+    autonomy: ["🔌 Autonomy", "Läuft es auch ohne KI?"]
+    score: ["🏆 Score", "Alles zusammen"]
+    gate: ["🚦 Ampel", "Darf es weiter?"]
+
+en:
+  thousand: ","
+  contents: "Contents"
+  other: "Deutsch"
+  previous: "Previous slide"
+  following: "Next slide"
+  slide: "Slide"
+  real: "See it in the real code ↗"
+  lines: "lines"
+  files: "files"
+  made: "AI-generated picture"
+  generated: "Text and pictures: AI generated"
+  checked: "read and checked by"
+  unmeasured: "not measured"
+  "yes": "Right."
+  "no": "Not yet."
+  rating: ["Value", "The question behind it"]
+  states: ["now", "before"]
+  checks: ["Check", "Result"]
+  review: "Review of the change"
+  reviews: {clean: "✅ clean", blocked: "❌ blocked", waived: "🟡 waved through by a person"}
+  runs: {green: "✅ passed", red: "❌ failed", yellow: "⏳ still running", stopped: "⏹ stopped", skipped: "⏭ skipped"}
+  light: {red: "back to work", yellow: "ask a person", green: "open, may go on", unreviewed: "tests green, nobody reviewed it"}
+  pictures:
+    raccoon:
+      cover: "A comic raccoon waves and looks through a magnifying glass"
+      question: "The raccoon points at a puzzle with one piece missing"
+      quiz: "The raccoon hits the red button in a quiz show"
+      end: "The raccoon sets off with a treasure map and a backpack"
+  metrics:
+    fix: ["🎯 Fix", "Does it do what it should?"]
+    break: ["💥 Break", "How likely is it to break something else?"]
+    tokens: ["💸 Tokens", "Does the AI work cost more afterwards?"]
+    velocity: ["⏱️ Velocity", "Is it slower afterwards?"]
+    security: ["🛡️ Security", "Are the scanners clean?"]
+    legal: ["⚖️ Legal", "Are licences and data protection in order?"]
+    architecture: ["🏛️ Architecture", "Is it built well?"]
+    ux: ["✨ Design (UX)", "Can people use it?"]
+    branch: ["🌿 Branch", "Is somebody working on the same place?"]
+    history: ["📜 History", "Do earlier repairs stay intact?"]
+    autonomy: ["🔌 Autonomy", "Does it run without AI?"]
+    score: ["🏆 Score", "Everything together"]
+    gate: ["🚦 Light", "May it go on?"]

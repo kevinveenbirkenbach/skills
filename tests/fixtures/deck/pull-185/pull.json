@@ -1,0 +1,32 @@
+{
+ "repository": "kevinveenbirkenbach/skills",
+ "number": 185,
+ "url": "https://github.com/kevinveenbirkenbach/skills/pull/185",
+ "base": "7056282015a7f29bc0f42627eab32b0ed82c222e",
+ "head": "60bb6aca2e5e48404daed9fb8e9860a8c59b71f0",
+ "commits": [
+  {
+   "sha": "60bb6aca2e5e48404daed9fb8e9860a8c59b71f0",
+   "marks": {
+    "fix": "97 %",
+    "break": "1 %",
+    "security": "100 %",
+    "score": "96",
+    "gate": "✅ 90/5, tokens and velocity <= 100, security 100 %"
+   }
+  }
+ ],
+ "review": null,
+ "runs": [
+  {
+   "name": "🔎 Script review",
+   "state": "green",
+   "url": "https://github.com/kevinveenbirkenbach/skills/actions/runs/53019629617"
+  },
+  {
+   "name": "🧪 Test",
+   "state": "green",
+   "url": "https://github.com/kevinveenbirkenbach/skills/actions/runs/53019646737"
+  }
+ ]
+}
