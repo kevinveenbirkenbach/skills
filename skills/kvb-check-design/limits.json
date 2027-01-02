@@ -1,0 +1,7 @@
+{
+  "total": 70,
+  "mark": 50,
+  "loss": 5,
+  "near": 5,
+  "weights": {"order": 25, "readability": 25, "colour": 10, "use": 25, "fit": 15}
+}

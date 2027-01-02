@@ -42,6 +42,19 @@ stays pending. `security` and `waivers` scan the whole range and get each
 catalog as `--exclude`; `quality` has no such flag, so its gitleaks pass
 still reads them and its folder-items rule still counts `locale/`.
 
+A change that touches a page, a style or a script of a page runs the `design`
+lens as well: follow `kvb-check-design` before this run. It compares the marks a
+fresh reader gave the pictures of each page with the limits. In a repository
+that names a camera in `.design.json`, before or after the change, a missing
+picture or mark leaves it unreviewed, so the verdict stays pending and names
+what is missing; without a camera, or for foreign work, it is `skipped` and says
+so, and only a changed limit or a mark somebody took all the same still counts. It also runs
+when a change only deletes such a file, and its answer holds for both whole
+trees, not for the patch. A script no page is known to run asks for no reader.
+Its high findings go to no skeptic, who would get no picture: `plan` lists none
+for them, a `refuted` changes nothing, and only a repair or the waiver below
+clears them.
+
 ## What a reader gets
 
 `review.py brief` holds the parts of the change nobody judged yet, each with
@@ -100,8 +113,10 @@ its answers by the content of the change, not by its commits: in
 a clone of its own, `git reset --soft <base of the range>`, stage the final
 state, note `git write-tree`, then `run --target staged`. Once the commits
 stand, compare: `git rev-parse HEAD^{tree}` is the noted tree and the range
-starts at the same base. Then `run` on the range starts `secrets` alone, which
-reads every commit. With another tree or base the early answers do not count.
+starts at the same base. Then `run` on the range starts `secrets`, which reads
+every commit, and for a change with a page `design`, whose answer is kept by the
+trees of both ends; the marks it reads are kept, so no reader looks again. With
+another tree or base the early answers do not count.
 
 ## Waiver (step 7)
 

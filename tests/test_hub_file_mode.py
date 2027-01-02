@@ -223,11 +223,14 @@ class TestSplitSecret(unittest.TestCase):
         with mock.patch.object(wholefiles, "secret_values", after_last_separator):
             self.assertEqual(quoted_leaks(), dict.fromkeys(QUOTED_CASES, True))
 
-    def test_five_thousand_distinct_values_sharing_a_prefix_mask_within_a_second(self):
-        text = "".join(f'token = "{index:016d}abcdefgh"\n' for index in range(5000))
-        start = time.perf_counter()
-        old, new = staged_diff.masked_texts([text, text.replace("token", "tokem")], QUOTED_RULES)
-        self.assertLess(time.perf_counter() - start, 1.0)
+    def test_ten_times_the_distinct_values_sharing_a_prefix_take_no_more_than_thirty_times_as_long_to_mask(self):
+        spent = []
+        for count in (500, 5000):
+            text = "".join(f'token = "{index:016d}abcdefgh"\n' for index in range(count))
+            start = time.process_time()
+            old, new = staged_diff.masked_texts([text, text.replace("token", "tokem")], QUOTED_RULES)
+            spent.append(time.process_time() - start)
+        self.assertLess(spent[1], 30 * spent[0], spent)
         self.assertEqual((old.split("\n")[7], new.split("\n")[7]), (MASK_TEXT, f'tokem = "{MASK}"'))
         self.assertNotIn("abcdefgh", old + new)
 

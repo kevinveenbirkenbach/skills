@@ -1,0 +1,233 @@
+brand: "veen.world"
+home: "https://veen.world"
+theme: raccoon
+de:
+  title: "Drei Nachrichten, die jetzt ankommen"
+  about: "Comic-Foliensatz, der Pull Request 175 der Skills erklärt: lesbare Karten, Namen der Fenster und Nachrichten an mehrere Agenten. Auf Deutsch und Englisch."
+  glossary:
+    - {word: "Agent", meaning: "Ein KI-Programm, das eine Aufgabe übernimmt und dabei in einem eigenen Fenster arbeitet."}
+    - {word: "Karte", meaning: "Eine Frage oder ein Befehl, den ein Mensch liest und dann freigibt oder ablehnt."}
+    - {word: "Hub", meaning: "Die Seite, auf der alle Karten, Agenten und Nachrichten zusammenlaufen."}
+en:
+  title: "Three messages that arrive now"
+  about: "Comic slide deck that explains pull request 175 of the skills: readable cards, names of windows and messages to several agents. In German and English."
+  glossary:
+    - {word: "agent", meaning: "An AI program that takes on a task and works on it in a window of its own."}
+    - {word: "card", meaning: "A question or a command that a person reads and then allows or refuses."}
+    - {word: "hub", meaning: "The page where all cards, agents and messages come together."}
+
+slides:
+  - id: start
+    picture: cover
+    de:
+      title: "Drei Nachrichten, die jetzt ankommen"
+      lead: "%files% Dateien, %added% neue Zeilen, %removed% alte weg."
+      points:
+        - "Worum es geht: Menschen und {{Agent|Agenten}} sollen sich im {{Hub}} verstehen."
+        - "[Pull Request %number% auf GitHub](https://github.com/kevinveenbirkenbach/skills/pull/175)"
+      say: "Viele Dateien, aber nur drei Ideen."
+    en:
+      title: "Three messages that arrive now"
+      lead: "%files% files, %added% new lines, %removed% old ones gone."
+      points:
+        - "What it is about: people and {{agent|agents}} should understand each other in the {{hub}}."
+        - "[Pull request %number% on GitHub](https://github.com/kevinveenbirkenbach/skills/pull/175)"
+      say: "Many files, but only three ideas."
+
+  - id: problem
+    picture: question
+    de:
+      chapter: "1. Warum?"
+      title: "Drei Dinge gingen schief"
+      cards:
+        - {title: "Eine Wand aus Text", text: "Eine lange Begründung stand ohne Absatz auf der {{Karte}}."}
+        - {title: "Der falsche Name", text: "Ein Agent hieß auf der Karte anders als sein Fenster."}
+        - {title: "Post an niemanden", text: "Eine Nachricht an zwei Agenten erreichte keinen, und niemand merkte es."}
+      say: "Und wer hat meine Nachricht?"
+    en:
+      chapter: "1. Why?"
+      title: "Three things went wrong"
+      cards:
+        - {title: "A wall of text", text: "A long reason stood on the {{card}} without a paragraph."}
+        - {title: "The wrong name", text: "An agent had another name on the card than its window."}
+        - {title: "Post to nobody", text: "A message to two agents reached neither, and nobody noticed."}
+      say: "So who got my message?"
+
+  - id: where
+    bars:
+      - {start: ["tests/"]}
+      - {start: ["orchestrator/"]}
+      - {start: ["skills/"]}
+      - {start: ["docs/"]}
+    de:
+      chapter: "2. Die Änderung"
+      title: "Die meisten neuen Zeilen sind Tests"
+      bars:
+        - {name: "Tests", text: "Sie probieren den Rest aus."}
+        - {name: "Der Hub", text: "Die Seite und das Programm dahinter."}
+        - {name: "Die Skills", text: "Befehle, mit denen Agenten schreiben."}
+        - {name: "Die Anforderungen", text: "Was gewünscht war, schriftlich."}
+    en:
+      chapter: "2. The change"
+      title: "Most of the new lines are tests"
+      bars:
+        - {name: "Tests", text: "They try out the rest."}
+        - {name: "The hub", text: "The page and the program behind it."}
+        - {name: "The skills", text: "Commands with which agents write."}
+        - {name: "The requirements", text: "What was wanted, in writing."}
+
+  - id: reason
+    code:
+      path: "orchestrator/templates/style-match.css"
+      parts: [[".match-reasons { max-height", "@media (max-width: 640px)"]]
+      mark: ["pre-line"]
+    de:
+      chapter: "2. Die Änderung"
+      title: "Absätze bleiben Absätze"
+      points:
+        - "Die hervorgehobene Zeile lässt jeden Zeilenumbruch stehen."
+        - "Ein langer Text bekommt einen eigenen Kasten zum Blättern, höchstens ein Viertel des Fensters hoch."
+        - "So bleibt der Befehl darunter in Sicht."
+    en:
+      chapter: "2. The change"
+      title: "Paragraphs stay paragraphs"
+      points:
+        - "The marked line keeps each line break."
+        - "A long text gets a box of its own to scroll in, at most a quarter of the window high."
+        - "So the command below it stays in sight."
+
+  - id: names
+    code:
+      path: "orchestrator/kvb_orchestrator/names.py"
+      parts: [["def alone(self)", "return {name: self.now(own[0])"]]
+      mark: ["len(own) == 1"]
+    de:
+      chapter: "2. Die Änderung"
+      title: "Der Name des Fensters gilt"
+      points:
+        - "Die Karte zeigt den neuen Namen und dahinter in Klammern den alten."
+        - "Hatten zwei Agenten denselben Namen, bleibt alles, wie es gesendet wurde. Das prüft die hervorgehobene Zeile."
+    en:
+      chapter: "2. The change"
+      title: "The name of the window counts"
+      points:
+        - "The card shows the new name and the old one behind it in brackets."
+        - "When two agents had the same name, all stays as it was sent. The marked line checks that."
+
+  - id: post
+    code:
+      path: "skills/kvb-org-radio/scripts/acl.py"
+      parts: [["found = [name for part", "return found"]]
+      mark: ["split(\",\")", "raise"]
+    de:
+      chapter: "2. Die Änderung"
+      title: "Eine Nachricht an A und B erreicht A und B"
+      points:
+        - "Die erste hervorgehobene Zeile trennt die Namen am Komma."
+        - "Die zweite sagt Nein, wenn kein Name übrig bleibt. Sonst ginge die Nachricht an alle."
+      note: "Vorher galt „A,B“ als ein Name, den es nicht gab."
+    en:
+      chapter: "2. The change"
+      title: "A message to A and B reaches A and B"
+      points:
+        - "The first marked line splits the names at the comma."
+        - "The second one says no when no name is left. Otherwise the message would go to everybody."
+      note: "Before, “A,B” was taken as one name that did not exist."
+
+  - id: marks
+    marks: true
+    de:
+      chapter: "3. Die Kennzahlen"
+      title: "Zwei Commits, zwei Spalten"
+      note: "„Jetzt“ ist der neueste Commit, oben steht sein Score. Alle Zahlen kommen aus den Texten der Commits."
+    en:
+      chapter: "3. The values"
+      title: "Two commits, two columns"
+      note: "“Now” is the newest commit, its score stands above. All numbers come from the texts of the commits."
+
+  - id: checks
+    runs: true
+    picture: question
+    de:
+      chapter: "3. Die Kennzahlen"
+      title: "Was GitHub und das Review sagen"
+      note: "Ein Test war vorher zweimal durch Zufall rot. Er wiederholt jetzt seinen Handgriff. Warum er scheiterte, ist nicht bewiesen."
+      say: "Auch das gehört auf den Tisch."
+    en:
+      chapter: "3. The values"
+      title: "What GitHub and the review say"
+      note: "One test had failed twice by chance before. It repeats its step now. Why it failed is not proven."
+      say: "That belongs on the table too."
+
+  - id: quiz-1
+    picture: quiz
+    right: 2
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Eine Nachricht geht an „,“, also an keinen Namen. Was passiert?"
+      quiz:
+        answers: ["Alle bekommen sie.", "Der Befehl sagt Nein.", "Sie verschwindet still."]
+        why: "Ein Fehler, den man sieht, ist besser als Post an die Falschen. [Zurück zum Code](#post)"
+      say: "Erste Frage, Pfote auf den Knopf!"
+    en:
+      chapter: "4. A little quiz"
+      title: "A message goes to “,”, so to no name at all. What happens?"
+      quiz:
+        answers: ["Everybody gets it.", "The command says no.", "It vanishes silently."]
+        why: "A fault you can see is better than post to the wrong people. [Back to the code](#post)"
+      say: "First question, paws on the button!"
+
+  - id: quiz-2
+    picture: quiz
+    right: 3
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Warum steht der alte Name noch in Klammern da?"
+      quiz:
+        answers: ["Aus Versehen.", "Damit die Karte voller aussieht.", "Weil ein Fenster heißen kann, wie es will."]
+        why: "Ein Titel beweist nicht, wer jemand ist. Der alte Name ist der, der einmal freigegeben wurde. [Zurück zu den Namen](#names)"
+      say: "Hm, ist das eine Fangfrage?"
+    en:
+      chapter: "4. A little quiz"
+      title: "Why does the old name still stand there in brackets?"
+      quiz:
+        answers: ["By mistake.", "So that the card looks fuller.", "Because a window can take any name."]
+        why: "A title does not prove who somebody is. The old name is the one that was allowed once. [Back to the names](#names)"
+      say: "Hm, is this a trick question?"
+
+  - id: quiz-3
+    picture: quiz
+    right: 1
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Die Ampel ist grün. Was heißt das?"
+      quiz:
+        answers: ["Ein Mensch kann jetzt hinsehen.", "Alles ist fehlerfrei.", "Niemand muss mehr lesen."]
+        why: "Grün heißt: Es lohnt sich, dass ein Mensch hinsieht. Mehr nicht. [Zurück zu den Kennzahlen](#marks)"
+      say: "Letzte Frage!"
+    en:
+      chapter: "4. A little quiz"
+      title: "The light is green. What does that mean?"
+      quiz:
+        answers: ["A person can take a look now.", "There are no mistakes.", "Nobody has to read any more."]
+        why: "Green means: it is worth the time of a person. No more than that. [Back to the values](#marks)"
+      say: "Last question!"
+
+  - id: end
+    picture: end
+    de:
+      chapter: "5. Zum Weiterlesen"
+      title: "Selbst nachsehen"
+      cards:
+        - {title: "Der Pull Request", text: "[Begründung und Tests](https://github.com/kevinveenbirkenbach/skills/pull/175)"}
+        - {title: "Die Tests der Namen", text: "[Die Datei](code:tests/test_hub_window_names.py) auf GitHub"}
+        - {title: "Die Kennzahlen", text: "[Was sie bedeuten](https://github.com/kevinveenbirkenbach/skills/blob/master/skills/kvb-check-score/SKILL.md)"}
+      say: "Los geht es!"
+    en:
+      chapter: "5. To read on"
+      title: "See for yourself"
+      cards:
+        - {title: "The pull request", text: "[Reasons and tests](https://github.com/kevinveenbirkenbach/skills/pull/175)"}
+        - {title: "The tests of the names", text: "[The file](code:tests/test_hub_window_names.py) on GitHub"}
+        - {title: "The values", text: "[What they mean](https://github.com/kevinveenbirkenbach/skills/blob/master/skills/kvb-check-score/SKILL.md)"}
+      say: "Off we go!"

@@ -17,7 +17,7 @@ import review_tiers
 import review_vars
 from parsers import SEVERITIES
 from review_left import CLEAN, left, owed, stamp_of, waived_owed
-from review_lenses import BLOCKING
+from review_lenses import BLOCKING, skeptics
 
 BLOCKED = "blocked"
 PENDING = "pending"
@@ -26,6 +26,7 @@ WAIVED = "waived"
 MISSING = "missing"
 CONFIRMED = "confirmed"
 REFUTED = "refuted"
+OPERATOR = "only the operator clears it"
 WAIVE = "Waive"
 KEEP = "Keep blocked"
 OPEN_SCAN = "GitHub still owes a scan of it, and this waives that scan too."
@@ -49,11 +50,11 @@ def skeptic(entry: dict, verdicts: dict, tier: str = review_tiers.FULL) -> str:
     """Returns:
         CONFIRMED or REFUTED once every skeptic role the tier gives the
         finding judged it, PENDING before, UNJUDGED when the tier gives it
-        none.
+        none; OPERATOR for a BLOCKING one no skeptic may judge.
     """
-    roles = review_tiers.skeptic_roles(entry["severity"], tier, BLOCKING)
+    roles = skeptics(entry, tier)
     if not roles:
-        return UNJUDGED
+        return OPERATOR if entry["severity"] in BLOCKING else UNJUDGED
     found = [verdicts.get(f"{entry['key']}:{role}") for role in roles]
     if any(item is not None and item["verdict"] == REFUTED for item in found):
         return REFUTED
@@ -62,7 +63,7 @@ def skeptic(entry: dict, verdicts: dict, tier: str = review_tiers.FULL) -> str:
 
 def decide(findings: list[dict], verdicts: dict, unreviewed: list[str], tier: str = review_tiers.FULL) -> str:
     states = [(entry, skeptic(entry, verdicts, tier)) for entry in findings]
-    if any(entry["severity"] in BLOCKING and state == CONFIRMED for entry, state in states):
+    if any(entry["severity"] in BLOCKING and state in (CONFIRMED, OPERATOR) for entry, state in states):
         return BLOCKED
     return PENDING if unreviewed or any(state == PENDING for _, state in states) else CLEAN
 

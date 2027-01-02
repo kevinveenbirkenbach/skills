@@ -3,8 +3,8 @@ name: kvb-org-robot
 metadata:
   cloud: true
 description: >
-  Work fully autonomously to a goal: no check-ins, no stop before it, only
-  cleared commands. Trigger on a hands-off request.
+  Work autonomously to a goal: no check-ins, only cleared commands.
+  Trigger on a hands-off request.
 ---
 
 Operate as an autonomous robot: given a goal, reach it without hand-holding.

@@ -491,6 +491,8 @@ skill defines the format.
 - [499 - A Question Reads Like a Page](499-a-question-reads-like-a-page.md)
 - [500 - A Figure Tells Who It Is](500-a-figure-tells-who-it-is.md)
 - [501 - Agent Settings in One Table](501-agent-settings-in-one-table.md)
+- [505 - A Deck Explains a Pull Request](505-a-deck-explains-a-pull-request.md)
+- [516 - A Skeptic Looks at Every Changed Page](516-a-skeptic-looks-at-every-changed-page.md)
 - [519 - An Old Page Never Signs](519-an-old-page-never-signs.md)
 - [532 - A Cloud Agent Reuses What Is There](532-a-cloud-agent-reuses-what-is-there.md)
 - [551 - A Note Never Shows a Key](551-a-note-never-shows-a-key.md)

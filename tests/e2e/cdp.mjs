@@ -6,8 +6,8 @@ import {WAITS, connect, dial, discard, missing, opened, place, reach, readPlan, 
 
 /**
  * @param binary the browser, the first argument
- * @param plan plan.json, the second argument: steps {width, height, url, until, wait, keys, drag, probe, shot, media, gesture},
- * until being [what, expression]: the step goes on once the expression holds in the page and fails with what else; without
+ * @param plan plan.json, the second argument: steps {width, height, url, until, wait, keys, drag, probe, shot, media, paper, gesture},
+ * paper showing the page as the printer gets it, until being [what, expression]: the step goes on once the expression holds in the page and fails with what else; without
  * it a step with a url goes on once the page is at rest (rest() of page_waits.mjs), as every step does before and after an
  * input; wait being a number of milliseconds in place of both, 0 for a probe that waits by itself, keys being real key presses
  * (the names of KEYS, each with an optional Shift+ before it) on the focused element before the probe, tabTo a CSS
@@ -91,7 +91,7 @@ try {
   }
   for (const [index, step] of plan.steps.entries()) {
     await page("Emulation.setDeviceMetricsOverride", {width: step.width, height: step.height, deviceScaleFactor: 1, mobile: false});
-    await page("Emulation.setEmulatedMedia", {features: step.media || []});
+    await page("Emulation.setEmulatedMedia", {media: step.paper ? "print" : "", features: step.media || []});
     if ((step.media || []).some((feature) => feature.name === "prefers-reduced-motion" && feature.value === "reduce")) {
       const motion = step.follow === false ? "always" : "system";
       await page("Page.addScriptToEvaluateOnNewDocument", {source: `localStorage.setItem("kvb-orchestrator.motion", JSON.stringify("${motion}")); localStorage.setItem("kvb-orchestrator.motion-hint", "true");`});

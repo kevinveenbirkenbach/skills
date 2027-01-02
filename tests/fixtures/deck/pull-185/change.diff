@@ -1,0 +1,7 @@
+diff --git a/.quality/limits.yml b/.quality/limits.yml
+new file mode 100644
+index 0000000..1654703
+--- /dev/null
++++ b/.quality/limits.yml
+@@ -0,0 +1 @@
++check_seconds: 1500
