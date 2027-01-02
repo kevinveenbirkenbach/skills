@@ -36,6 +36,7 @@ import sys
 from pathlib import Path
 
 import matrix
+import openproject as op_client
 import openproject_sources
 from matrix import KEYRING as LOOKUP
 
@@ -73,11 +74,8 @@ def openproject(url: str) -> list[list[str]]:
     if not openproject_sources.URL.fullmatch(url):
         raise Refused(f"{url!r} is no https base like https://openproject.example")
     path = Path(os.path.expanduser(openproject_sources.HOST_PATH))
-    try:
-        stored = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        stored = {}
-    kept = openproject_sources.picks(stored) if isinstance(stored, dict) and stored.get("url") == url else []
+    stored, _ = op_client.host_config(path)
+    kept = openproject_sources.picks(stored) if stored["url"] == url else []
     script = str(Path(__file__).with_name("openproject.py"))
     return [[sys.executable, script, "pick", "--file", str(path), "--url", url, *kept], shlex.split(openproject_sources.store_command(url))]
 

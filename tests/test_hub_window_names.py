@@ -70,7 +70,7 @@ class TestWindowNames(unittest.TestCase):
         directory = self._directory(now)
         self.assertEqual((directory.now(SESSION), directory.told(SESSION)), ("President", "infinito-nexus-core-3e"))
         self.assertEqual(directory.renamed(), {"infinito-nexus-core-3e": "President"})
-        hub = types.SimpleNamespace(directory=directory)
+        hub = types.SimpleNamespace(directory=directory, diff_gap=lambda *_: "")
         ask = {"command": "make ship", "session": SESSION, "tool": "Bash", "id": "a1", "created_ts": now, "cwd": "/repo"}
         self.assertEqual(Inbox.inbox_ask(hub, ask, [], directory, {})["agent"], "infinito-nexus-core-3e")
         self.assertEqual(Directory([]).told(SESSION), "")

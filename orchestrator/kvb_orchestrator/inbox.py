@@ -4,6 +4,7 @@ import time
 
 from .approving import INBOX_KINDS
 from .asking import IN_CLAUDE_WORDS
+from .carddiffs import drawn_files
 from .choosing import answered, decision_status
 from .council import read_claims
 from .denying import requester_of
@@ -56,7 +57,7 @@ def review_fields(review: dict) -> dict:
         and the handed_row() it hands over, None for none.
     """
     digests = {name: review.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "message", "parent", "view", "upstream")}
-    return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": review.get("diff_files"), "handover": handed_row(review["row"], review["id"]) if review.get("row") else None}
+    return {"repo": review.get("repo", ""), "worktree": review["worktree"], "branch": review["branch"], "tree": review["tree"], **digests, "diff": drawn_files(review), "handover": handed_row(review["row"], review["id"]) if review.get("row") else None}
 
 
 def lapsed_item(item: dict, record: dict) -> dict:
@@ -97,12 +98,14 @@ def decision_item(base: dict, decision: dict) -> dict:
     Returns:
         Its inbox item; a review waiver (the question of kvb-code-review's
         review_stamp.question()) carries waiver true and is never green, so
-        neither Grant all green nor a selection grants it with other items.
+        neither Grant all green nor a selection grants it with other items;
+        the card of a window names whose it is in window.
     """
+    mark = decision.get("window")
     recommended = decision.get("recommended", "")
     waiver = decision["question"].startswith(WAIVER_QUESTION)
     fields = {"title": decision["question"], "agent": decision["agent"], "green": recommended != "" and not waiver and not any(option.get("row") for option in decision["options"]), "options": shown_options(decision["id"], decision["options"]), "recommended": recommended, "multi": bool(decision.get("multi")), "waiver": waiver,
-              "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", ""), **shown_on(decision)}
+              "documents": decision.get("documents", []), "documents_sha256": decision.get("documents_sha256", ""), **shown_on(decision), **({"window": mark["agent"]} if mark else {})}
     return {**base, "kind": "decision", "id": decision["id"], "ts": decision["created_ts"], **fields}
 
 
@@ -145,7 +148,8 @@ class Inbox:
             created = iso_epoch(review["created"]) or now
             gate = review.get("gate", "")
             agent = review.get("agent", "")
-            fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass", "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": review.get("diff_files"), "stale": self.review_moved(review)}
+            gap = self.diff_gap("review", review, agent)
+            fields = {"title": review["title"], "detail": review["branch"], "green": gate == "pass" and not gap, "gate": gate, "score": review.get("score", ""), "directory": review["worktree"], "agent": agent, "to": requester_of(claims, agent)[0], "diff": drawn_files(review), "undrawn": gap, "stale": self.review_moved(review)}
             items.append({**base, "kind": "review", "id": review["id"], "ts": created, **fields, **review_fields(review)})
         return items
 
@@ -164,9 +168,11 @@ class Inbox:
         warnings = signing.warnings(ask["command"])
         raw = bool(ask.get("raw"))
         name = bound.get(ask["session"], "")
-        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": name or directory.told(ask["session"]), "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw and not ask.get("no_diff"), "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
+        who = name or directory.told(ask["session"])
+        undrawn = undrawn_words(ask.get("no_diff", "")) or self.diff_gap("ask", ask, who)
+        fields = {"title": f"{ask['tool']}: {ask['command'][:200]}", "agent": who, "to": name or requester_of(claims, ask["session"])[0], "green": not warnings and not raw and not undrawn, "warnings": warnings, "deniable": True, "diff": ask.get("diff_files")}
         return {**item_base(), "kind": "ask", "id": ask["id"], "ts": ask["created_ts"], **fields, "command": ask["command"], "directory": ask["cwd"], "tool": ask["tool"], "cwd": ask["cwd"], "session": ask["session"], "raw": raw,
-                **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}, "undrawn": undrawn_words(ask.get("no_diff", ""))}
+                **{name: ask.get(name, "") for name in ("diff_sha256", "sealed_sha256", "files_sha256", "rules_sha256", "parent", "branch", "message")}, "undrawn": undrawn}
 
     def lapsed_items(self, now: float, directory: Directory) -> list[dict]:
         """Returns:

@@ -448,7 +448,10 @@ class TestRealTools(CloudCase):
         for tool, path in REAL.items():
             (self.bin / tool).unlink()
             (self.bin / tool).symlink_to(path)
-        self.env["PATH"] = os.pathsep.join([str(self.bin), *(str(Path(path).parent) for path in REAL.values()), "/usr/bin", "/bin"])
+        folders = [str(Path(path).parent) for path in (*REAL.values(), shutil.which("node")) if path]
+        self.env["PATH"] = os.pathsep.join([str(self.bin), *folders, "/usr/bin", "/bin"])
+        if shutil.which("node") is None and subprocess.run([REAL["jscpd"], "--version"], env=self.env, capture_output=True, check=False).returncode:
+            self.skipTest(f"{REAL['jscpd']} does not start: it needs node on the PATH")
         self._commit({"quote.py": COPY, ".jscpd.json": '{"ignore": ["**/*.py"]}\n', "whitelizard.txt": "report\n"})
         self._write({"report.py": LONG})
         self.assertEqual(self._places(PRINCIPLES, "--base", "origin/main"), ["quote.py:1", "report.py:1"])

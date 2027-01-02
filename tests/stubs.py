@@ -1,6 +1,9 @@
+import contextlib
 import os
 import shutil
+import subprocess
 import sys
+from collections.abc import Iterator
 from pathlib import Path
 
 STUBS = Path(__file__).resolve().parent / "fixtures" / "stubs"
@@ -84,3 +87,13 @@ def queue_env(base: Path, root: Path, config: Path) -> dict[str, str]:
         "AGENTS_COUNCIL_ROOT": str(root), "AGENTS_COUNCIL_CONFIG": str(config), "CLAUDE_PROJECT_DIR": str(base / "project"),
         "KVB_QUEUE_SYS": str(cool_sys(base)), **free_memory(base),
     }
+
+
+@contextlib.contextmanager
+def one_busy_core() -> Iterator[None]:
+    """Keep one core of the host busy, so a test that needs load never meets an idle one."""
+    with subprocess.Popen([sys.executable, str(STUBS.parent / "one_busy_core.py")]) as busy:
+        try:
+            yield
+        finally:
+            busy.kill()

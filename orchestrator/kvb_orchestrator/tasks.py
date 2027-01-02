@@ -5,7 +5,7 @@ import re
 import statistics
 import unicodedata
 
-from .council import HUMAN, UNASSIGNED, agent, canonical_agent, canonical_agents
+from .council import HUMAN, UNASSIGNED, agent, canonical_agent
 from .crons import outcome_of
 from .records import epoch, iso_epoch, shown
 from .register import ENDED, OPERATOR, parties, register_row, status_of
@@ -257,24 +257,22 @@ def queue_row(entry: dict, created: float, trees: list[dict]) -> dict:
     }
 
 
-def rank(task: str, row: dict) -> tuple:
-    prio, score = prio_of(row), wsjf(estimates_of(row))
-    return (prio is None, prio or 0, score is None, -(score["score"] if score else 0), task)
-
-
-def task_rows(tasks: dict[str, dict], queue: list[tuple[dict, float]], scan: dict) -> list[dict]:
+def task_rows(tasks: dict[str, dict], queue: list[tuple[dict, float]], scan: dict, ranks: dict[str, int]) -> list[dict]:
     """Args:
         tasks: the register rows by task.
         queue: the kvb-org-queue entries with their enqueue time.
         scan: the pkgmgr tree as read_tree() maps it.
+        ranks: placing.register_places() of the register, in its order.
 
     Returns:
-        The OPEN_SHOWN first open tasks in register rank (pin, then WSJF,
-        then name), the QUEUE_SHOWN oldest queue jobs, then the ENDED_SHOWN
-        most recently ended tasks; each with its worktree's flow and open work.
+        The OPEN_SHOWN first open tasks as ranks holds them, one without a
+        rank behind them by its name, the QUEUE_SHOWN oldest queue jobs, then the
+        ENDED_SHOWN most recently ended tasks; each with its worktree's flow
+        and open work.
     """
     trees = worktrees(scan)
-    current = sorted((task for task, row in tasks.items() if status_of(row) not in ENDED), key=lambda task: rank(task, tasks[task]))
+    places = {task: at for at, task in enumerate(ranks)}
+    current = sorted((task for task, row in tasks.items() if status_of(row) not in ENDED), key=lambda task: (places.get(task, len(places)), task))
     ended = sorted((task for task, row in tasks.items() if status_of(row) in ENDED), key=lambda task: (-(iso_epoch(tasks[task].get("end")) or 0), task))
     jobs = sorted(queue, key=lambda pair: pair[1])[:QUEUE_SHOWN]
     return [
@@ -284,28 +282,10 @@ def task_rows(tasks: dict[str, dict], queue: list[tuple[dict, float]], scan: dic
     ]
 
 
-def register_ranks(tasks: dict[str, dict], agents: list[str]) -> dict[str, int]:
-    """Returns:
-        Each open task's index in rasci.py's ranked(): the place of the
-        worker's canonical_agents() name in the operator's agent order, then
-        pin, WSJF and the name.
-    """
-    order = {name: index for index, name in enumerate(name for name in agents if name != UNASSIGNED)}
-    current = [task for task, row in tasks.items() if status_of(row) not in ENDED]
-    canonical = canonical_agents([tasks[task]["worker"] for task in current if isinstance(tasks[task].get("worker"), str)], agents)
-
-    def key(task: str) -> tuple:
-        worker = tasks[task].get("worker")
-        return (order.get(canonical[worker], len(order)) if isinstance(worker, str) else len(order), *rank(task, tasks[task]))
-
-    current.sort(key=key)
-    return {task: index for index, task in enumerate(current)}
-
-
-def queue_chain(queue: list[tuple[dict, float]], tasks: dict[str, dict], agents: list[str]) -> list[tuple[str, bool]]:
+def queue_chain(queue: list[tuple[dict, float]], ranks: dict[str, int], agents: list[str]) -> list[tuple[str, bool]]:
     """Args:
         queue: the kvb-org-queue entries with their enqueue time.
-        tasks: the register rows by task.
+        ranks: placing.register_places() of the register.
         agents: the operator's agent order.
 
     Returns:
@@ -316,7 +296,6 @@ def queue_chain(queue: list[tuple[dict, float]], tasks: dict[str, dict], agents:
         register rank, the holder's agent order and the enqueue sequence;
         the time waited moves no entry).
     """
-    ranks = register_ranks(tasks, agents)
     order = {name: index for index, name in enumerate(name for name in agents if name != UNASSIGNED)}
 
     def waiting_key(pair: tuple[dict, float]) -> tuple:

@@ -90,8 +90,8 @@ PRIORITY_SCOPES = {"--agent": PRIORITY_AGENT, "--kind": QUEUE_KIND, "--subkind":
 PRIORITY_VERBS = {"set": True, "rm": False}
 PROFILE_KNOBS = {"--order": re.compile(r"leads|keeps_rank"), "--admit": re.compile(r"past_band|reserve|queue"), "--others": re.compile(r"beside|alone"),
                  "--colour": re.compile(r"#[0-9a-f]{6}"), "--style": re.compile(r"solid|dashed|dotted"), "--width": re.compile(r"[1-4]")}
-QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "held_nice", "cpu_overbook_percent", "thermal.polls", *(f"thermal.{step}.{side}.{metric}" for step in ("hold", "light") for side in ("upper", "lower") for metric in ("package", "min", "median", "max"))),
-                  "strategy": ("backfill",), "policy": ("drain_after_minutes", "idle_minutes", "ramp_seconds", "admit_seconds", "log_cap_mb", "log_age_hours", "override_hours"),
+QUEUE_SETTINGS = {"budget_percent": ("ram", "cpu"), "load_limits": ("cpu_percent", "mem_percent", "sample_seconds", "band_low", "band_high", "light_nice", "core_ceiling", "core_floor", "held_nice", "cpu_overbook_percent", "thermal.polls", *(f"thermal.{step}.{side}.{metric}" for step in ("hold", "light") for side in ("upper", "lower") for metric in ("package", "min", "median", "second", "max"))),
+                  "strategy": ("backfill",), "policy": ("drain_after_minutes", "idle_minutes", "ramp_seconds", "admit_seconds", "log_cap_mb", "log_age_hours", "override_hours", "warn_minutes"),
                   "pause": ("who", "start_now", "light", "card_rows"), "slot_limits": None, "ram_cap_percent": None}
 QUEUE_WORDS = {"strategy": re.compile(r"balanced|throughput|fair|hotfix|cool"), "strategy.order": re.compile(r"fifo|lifo|shortest|fair|wsjf|smallest_ram"),
                "priority_ladder": re.compile(r"[a-z_]{1,16}(?::off)?(?:,[a-z_]{1,16}(?::off)?){6}")}

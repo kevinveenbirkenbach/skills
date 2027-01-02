@@ -85,6 +85,14 @@ class TestAddressAndIdentities(unittest.TestCase):
             path.write_text("{", encoding="utf-8")
             self.assertEqual(channels.identities(path), {})
 
+    def test_an_entry_that_lists_a_name_with_a_comma_does_not_load(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "channels.json"
+            for agents, wanted in ((["Main"], [WALLE]), (["Main", "One,Three"], []), (["Main,"], [])):
+                with self.subTest(agents=agents):
+                    path.write_text(json.dumps({"matrix": {WALLE: {**mapping(False), "agents": agents}}}), encoding="utf-8")
+                    self.assertEqual(list(channels.identities(path)), wanted)
+
 
 class TestInbound(unittest.TestCase):
     def setUp(self) -> None:
@@ -151,6 +159,12 @@ class TestCycle(unittest.TestCase):
         self.stub.rooms[ROOM] = [message(f"${at}", WALLE, f"@{AGENT}: {claim}", now + at) for at, claim in enumerate(CLAIMS)]
         self.run_cycle()
         self.assertEqual(self.posted(), [["post", f"via matrix:{WALLE}: {claim}", "--to", AGENT, "--principal", PRINCIPAL] for claim in CLAIMS])
+
+    def test_a_message_with_a_character_no_program_takes_arrives_marked_and_holds_up_nobody(self):
+        now = int(time.time() * 1000) + 1000
+        self.stub.rooms[ROOM] = [message("$1", WALLE, f"@{AGENT}: a\0b\ud800c", now), message("$2", WALLE, f"@{AGENT}: hello", now + 1)]
+        self.run_cycle()
+        self.assertEqual([row[1] for row in self.posted()], [f"via matrix:{WALLE}: a?b?c", f"via matrix:{WALLE}: hello"])
 
     def test_a_row_the_radio_refuses_counts_as_refused(self):
         (self.council / "radio-acl.json").write_text(json.dumps({"principals": {}}), encoding="utf-8")

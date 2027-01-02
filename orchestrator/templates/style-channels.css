@@ -1,0 +1,13 @@
+.channels, .channels .stack { grid-template-columns: minmax(0, 1fr); }
+.channels :is(h2, h3, h4, p, blockquote, dl, dd, fieldset) { margin: 0; }
+.channels [data-channel] + [data-channel], .channels [data-mirror] + [data-mirror], .channel-form { border-top: var(--hair) solid var(--line); padding-top: var(--sp-2); }
+.channel-form fieldset { border: var(--hair) solid var(--line); border-radius: var(--radius); display: flex; flex-wrap: wrap; gap: var(--sp-1) var(--sp-3); min-width: 0; }
+.thread-recipients, .thread-answers, .thread-list { display: grid; gap: var(--sp-1); list-style: none; margin: 0; overflow-wrap: anywhere; padding: 0; }
+.thread-recipients .pill { margin-inline-end: var(--sp-1); max-width: 100%; white-space: normal; }
+.thread-list [data-thread-open] { justify-content: flex-start; max-width: 100%; min-width: 0; text-align: start; width: 100%; }
+.thread-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.thread-view { border-inline-start: var(--edge) solid var(--line); margin-block: var(--sp-1); padding-inline-start: var(--sp-2); }
+.thread-view blockquote, .thread-answers p { white-space: pre-wrap; }
+.thread-marks { display: grid; gap: var(--sp-1); grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.thread-marks dt { color: var(--muted); }
+.thread-marks [data-state="seen"] dd { font-weight: 600; }

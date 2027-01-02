@@ -25,6 +25,7 @@ from typing import NamedTuple
 from urllib.parse import quote
 
 import order
+import scanbase
 import security
 
 ASK_SECONDS = 120
@@ -218,10 +219,10 @@ def git(root: Path, *args: str) -> str:
     """Returns:
         What git printed; raises Stuck where it fails, for what it says then may quote a file.
     """
-    done = subprocess.run(["git", *args], cwd=root, stdin=subprocess.DEVNULL, capture_output=True, check=False)
-    if done.returncode:
-        raise Stuck("git cannot read the change", f"git -C {shlex.quote(str(root))} status", done.stderr.decode(errors="replace"))
-    return done.stdout.decode(errors="replace")
+    printed, said = scanbase.answered(root, *args)
+    if printed is None:
+        raise Stuck("git cannot read the change", f"git -C {shlex.quote(str(root))} status", said)
+    return printed
 
 
 def differing(root: Path, form: str, bases: list[str], *against: str) -> list[str]:

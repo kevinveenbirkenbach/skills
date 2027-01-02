@@ -50,6 +50,8 @@ python3 <this skill>/scripts/package_norm.py seal package --order order.json
 - `broken:` repair it and seal again. A sealed file that changes needs a new
   seal. When it takes a host or an image in `PRIVATE.md` for the place of a
   finding, write that in other words there.
+- `repair:` a note like `notes/tox.ini` that older skills sealed. Take it out
+  and seal again; nothing else has to change.
 - `acts:` the change acts by itself, gives orders to agents or is no text, or
   a file holds characters nobody sees. Say in `HANDOVER.md` why it is needed,
   or leave it out.

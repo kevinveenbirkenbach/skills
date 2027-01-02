@@ -19,7 +19,7 @@ CREATE, CHANGE = "create", "change"
 OPERATOR = "Operator"
 CIRCLES = Path("kvb-dream") / "scripts" / "circles.py"
 HISTORY = CIRCLES.with_name("history.py")
-MEMBERS = "SELECT people.name AS name, people.roles AS roles, identities.value AS value FROM people JOIN identities ON identities.person = people.id WHERE identities.kind = 'openproject' ORDER BY identities.seq DESC"
+MEMBERS = "SELECT people.name AS name, people.roles AS roles, identities.value AS value FROM people JOIN identities ON identities.person = people.id WHERE identities.kind = 'openproject' AND identities.value NOT LIKE '%@%' ORDER BY identities.seq DESC"
 
 
 class Unknown(Exception):
@@ -71,6 +71,22 @@ def people(state: Path) -> dict[str, int]:
     return {named: int(value) for name, told, value in rows for named in ([name, OPERATOR] if "operator" in json.loads(told) else [name])}
 
 
+def the_one(projects: set[int | str], agent: str, names: str) -> tuple[int | None, str]:
+    """Args:
+        projects: what the circles of agent name; text is a project of
+            another instance.
+        names: these circles.
+
+    Returns:
+        Boards.place().
+    """
+    if not projects:
+        return None, f"no project is set for the circle {names}"
+    if any(isinstance(project, str) for project in projects):
+        return None, f"the project of the circle {names} lies on another OpenProject than the one the agents write to"
+    return (projects.pop(), "") if len(projects) == 1 else (None, f"{agent} belongs to {names}, and these name different projects")
+
+
 class Boards(NamedTuple):
     """Args:
         setting: held().
@@ -104,9 +120,7 @@ class Boards(NamedTuple):
             return None, f"{agent} belongs to no circle"
         projects = {self.setting["boards"][circle] for mine in own for circle in self.above(mine, frozenset())}
         names = ", ".join(sorted(self.circles[circle]["name"] for circle in own))
-        if not projects:
-            return None, f"no project is set for the circle {names}"
-        return (projects.pop(), "") if len(projects) == 1 else (None, f"{agent} belongs to {names}, and these name different projects")
+        return the_one(projects, agent, names)
 
     def right(self, agent: str, project: int, act: str) -> str:
         """Returns:

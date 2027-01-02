@@ -161,6 +161,18 @@ class TestApprovedCommitCard(OneConfirmationCase):
         self.assertEqual(self.httpd.hub.reviews.get(review_id)["proof"], before)
         self.assertEqual([job["status"] for job in self.httpd.hub.jobs.listed() if job["task"] == "operator/commit-x"], ["failed"])
 
+    def test_a_retry_without_the_diff_it_would_sign_approves_nothing(self):
+        review_id, _ = self.approved()
+        self.ended("operator/commit-x", 1, "refused")
+        self.httpd.hub.reviews.change(review_id, {"diff_sha256": "0" * 64})
+        before = self.httpd.hub.reviews.get(review_id)["proof"]
+        for route, more in ((handover.RETRY_SIGN_ROUTE, {}), (handover.RETRY_ROUTE, {"proof": before})):
+            with self.subTest(route=route):
+                status, _, body = self.post_json(route, {"card": f"review:{review_id}", **more}, self.guard(self.host))
+                self.assertEqual(status, 400, body)
+                self.assertIn(b"Its diff is no longer in the hub", body)
+        self.assertEqual(self.httpd.hub.reviews.get(review_id)["proof"], before)
+
     def agent_adds(self, command: str) -> dict:
         args = ["add", "commit-x", "--dir", str(self.pages), "--command", command, "--reason", "r", "--check", "manual", "--kind", handover.ROW_KIND, "--session", "Skills"]
         return self.real(OPERATOR_SCRIPT, args)

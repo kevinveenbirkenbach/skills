@@ -6,12 +6,14 @@ import json
 import time
 import urllib.error
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 
 SLACK = 15.0
 AWAY = 120.0
 KNOCK = 0.5
 SENT = "sent"
+BATCH_BYTES = 900_000
+NOT_TAKEN = (400, 413)
 GUARD = {"X-Kvb-Orchestrator": "1"}
 
 
@@ -40,6 +42,48 @@ def call(request: urllib.request.Request, timeout: float) -> dict:
     if not isinstance(data, dict):
         raise TypeError("the hub answered no object")
     return data
+
+
+def batches(rows: list[dict]) -> Iterator[list[dict]]:
+    """Returns:
+        rows in their order, as many at a time as BATCH_BYTES of JSON hold, a
+        larger one alone.
+    """
+    batch: list[dict] = []
+    weight = 0
+    for row in rows:
+        size = len(json.dumps(row))
+        if batch and weight + size > BATCH_BYTES:
+            yield batch
+            batch, weight = [], 0
+        batch.append(row)
+        weight += size
+    if batch:
+        yield batch
+
+
+def handed_on(rows: list[dict], post: Callable[[list[dict]], object], left_out: Callable[[dict, int], None]) -> None:
+    """Args:
+        rows: what came in, the oldest first.
+        post: gives a batch of them to the hub.
+        left_out: names a row the hub does not take, with the status it
+            answered; the rows behind it still reach the hub.
+
+    Raises:
+        What post raises for any other reason than the rows themselves, such
+        as a hub that is away or a key it does not know.
+    """
+    for batch in batches(rows):
+        try:
+            post(batch)
+        except urllib.error.HTTPError as error:
+            if error.code not in NOT_TAKEN:
+                raise
+            if len(batch) == 1:
+                left_out(batch[0], error.code)
+            else:
+                for row in batch:
+                    handed_on([row], post, left_out)
 
 
 def left(deadline: float) -> float:

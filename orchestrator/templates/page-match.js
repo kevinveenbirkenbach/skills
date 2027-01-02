@@ -1287,7 +1287,7 @@
    * diff (files still null and no diff error), else the no-diff icon with none.
    */
   function matchDiffState(card, none) {
-    if (card.kind === "commit" && card.files == null && !card.diff_error) {
+    if (card.kind === "commit" && card.files == null && !card.diff_error && !card.undrawn) {
       return h("div", {class: "match-diff-state", "data-state": "loading", role: "status", title: "The runner has not sent this stage's diff yet"}, glassFace(), h("span", {}, "Loading the diff …"));
     }
     return h("div", {class: "match-diff-state", "data-state": "empty"}, icon("bi-file-earmark-minus"), h("p", {class: "muted"}, none));
@@ -1325,7 +1325,7 @@
     }
     const files = card.files || [];
     const previewed = card.merge ? (card.merge.error ? "No diff to show." : card.merge.kind === "commit-tree" ? "The commit changes no file." : "The merge brings no change.") : "";
-    const none = card.kind === "commit" ? (card.diff_error ? `No diff shipped with this stage. ${card.diff_error}` : "No diff shipped with this stage.") : previewed || (card.kind === "ask" ? "Its tool call changes no file." : "Its command names no file.");
+    const none = card.undrawn ? "No diff to show." : card.kind === "commit" ? (card.diff_error ? `No diff shipped with this stage. ${card.diff_error}` : "No diff shipped with this stage.") : previewed || (card.kind === "ask" ? "Its tool call changes no file." : "Its command names no file.");
     const own = files.filter((file) => !file.pr);
     const diffs = prDiffSections(card);
     const list = own.length ? h("ol", {class: "match-files", "aria-label": `Files: ${own.length}`}, own.map((file, index) => fileBlock(card, file, index))) : ["decision", "rule", "bind"].includes(card.kind) || diffs.length ? null : matchDiffState(card, none);

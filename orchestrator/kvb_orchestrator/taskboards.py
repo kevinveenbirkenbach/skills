@@ -7,7 +7,7 @@ from pathlib import Path
 
 from .council import UNASSIGNED, canonical_agents
 from .errors import ToolError
-from .openproject import DAY, OPENPROJECT, sources, text, whole
+from .openproject import DAY, OPENPROJECT, instances, sources, text, whole
 from .records import read_json
 from .register import ENDED, status_of
 from .signed import notes
@@ -29,6 +29,18 @@ def project_id(value: object, name: str) -> int:
     if not isinstance(value, int) or isinstance(value, bool) or not 0 < value <= sources.ID_LIMIT:
         raise ToolError(f"{name} must be the whole number of an OpenProject project; take it from its address")
     return value
+
+
+def board(value: object) -> int | str:
+    """Args:
+        value: the project of a circle: its id on the default instance, or
+            <instance>:<id> on a further one (375).
+    """
+    name, _, ident = value.partition(":") if isinstance(value, str) else ("", "", "")
+    if instances.further(name) and ident.isdecimal() and ident == str(int(ident)):
+        project_id(int(ident), "task_boards.boards")
+        return value
+    return project_id(value, "task_boards.boards")
 
 
 def rule(raw: object) -> dict:
@@ -66,13 +78,13 @@ def task_boards_setting(raw: object) -> dict:
     return {"on": raw["on"], "size": raw["size"], "boards": boards_of(raw["boards"]), "rights": rules(raw["rights"])}
 
 
-def boards_of(raw: object) -> dict[str, int]:
+def boards_of(raw: object) -> dict[str, int | str]:
     """Returns:
         The project of each circle, sorted by the id of the circle.
     """
     if not isinstance(raw, dict) or len(raw) > LINES_LIMIT or not all(isinstance(circle, str) and notes.CIRCLE_ID.fullmatch(circle) for circle in raw):
         raise ToolError(f"task_boards.boards names a project for at most {LINES_LIMIT} circles by their id")
-    return {circle: project_id(value, "task_boards.boards") for circle, value in sorted(raw.items())}
+    return {circle: board(value) for circle, value in sorted(raw.items())}
 
 
 def rules(raw: object) -> list[dict]:

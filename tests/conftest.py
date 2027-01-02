@@ -1,8 +1,12 @@
 import unittest
 
+import _plain_session
 import fixture_rules
+import gitobjects
 
 fixture_rules.fence()
+_plain_session.hears_signals()
+_plain_session.drops_variables()
 
 SENDABLE = (str, int, float, bool, type(None))
 _subtest = unittest.TestCase.subTest
@@ -32,3 +36,9 @@ def subTest(self, msg=unittest.case._subtest_msg_sentinel, **params):
 
 
 unittest.TestCase.subTest = subTest
+
+
+def pytest_terminal_summary(terminalreporter):
+    lacks = _plain_session.lacks(gitobjects.GIT) if terminalreporter.stats.get("failed") else []
+    if lacks:
+        terminalreporter.write_line(f"Tests can be red for this machine alone. They need: {'; '.join(lacks)}.")

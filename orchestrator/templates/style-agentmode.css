@@ -40,3 +40,5 @@
 .avatar-rings > .ring-hit[data-avatar-ring="priority"] { inset: -10%; }
 .avatar-rings > .ring-hit[data-avatar-ring="isolation"] { inset: -20%; }
 .avatar-rings > .ring-hit[data-avatar-ring="belt"] { inset: -30%; }
+.avatar[data-from-hub] { position: relative; }
+.avatar[data-from-hub]::after { content: ""; position: absolute; top: 0; left: 31%; box-sizing: border-box; width: 38%; height: 30%; background: var(--accent); border: var(--hair) solid var(--panel); border-radius: 25%; }

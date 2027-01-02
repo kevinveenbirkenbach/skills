@@ -267,12 +267,12 @@
    * outlines it while the entry is hovered or focused; icon, a Bootstrap icon shown before a plain entry's label;
    * section, group and recent, what ContextMenu.build() adds, mark the row as data-scope (left out on a recent copy),
    * data-group and data-recent.
-   * @returns the menu entry.
+   * @returns the menu entry; one with off is greyed, and running it only says why.
    */
   function ctxItem(item) {
     const check = typeof item.checked === "function";
     const marks = item.area ? {mouseenter: () => ctxMark(item.area), focus: () => ctxMark(item.area), mouseleave: ctxUnmark, blur: ctxUnmark} : {};
-    const node = h("button", {type: "button", role: check ? (item.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem", tabindex: -1, class: "ctx-item", "data-scope": item.recent ? null : item.section, "data-group": item.group, "data-recent": Boolean(item.recent), title: revealed(item.hint), ...(check ? {"aria-checked": String(item.checked())} : {}), on: {click: () => ctxRun(item), ...marks}}, check ? h("span", {class: "ctx-check", "aria-hidden": "true"}, icon("bi-check-lg")) : null,
+    const node = h("button", {type: "button", role: check ? (item.radio ? "menuitemradio" : "menuitemcheckbox") : "menuitem", tabindex: -1, class: "ctx-item", "data-scope": item.recent ? null : item.section, "data-group": item.group, "data-recent": Boolean(item.recent), title: revealed(item.hint), ...(check ? {"aria-checked": String(item.checked())} : {}), ...(item.off ? {"aria-disabled": "true"} : {}), on: {click: () => ctxRun(item), ...marks}}, check ? h("span", {class: "ctx-check", "aria-hidden": "true"}, icon("bi-check-lg")) : null,
       !check && !item.face && item.icon ? h("span", {class: "ctx-icon", "aria-hidden": "true"}, icon(item.icon)) : null,
       item.face ? ringedFace(item.face, false, {named: false}) : null, h("span", {class: "ctx-label"}, revealed(item.label)), h("span", {class: "muted"}, revealed(item.hint)), item.key ? h("kbd", {class: "ctx-key"}, Shortcuts.shown(item.key)) : null);
     if (check) {

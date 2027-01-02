@@ -16,7 +16,7 @@ BALANCED = PROFILES["balanced"]
 CHOICES = ["default", "performance", "balance_performance", "balance_power", "power"]
 MACHINE = {
     "t": 1_800_000_000, "temp_c": 72.0, "throttle_pct": 4.0, "cpu": 35.0, "load": None, "clock_mhz": 3449.0, "clock_max_mhz": 4600.0, "throughput_pct": 37.4,
-    "epp": "balance_performance", "epp_choices": CHOICES, "epp_ready": True, "temp_median_c": 55.0, "temp_max_c": 80.0, "held_nice": 1, "thermal": {"polls": 3, "bounds": {"temp_c": [40, 105], "polls": [1, 10]}, "legacy": False, "step": "full", "reason": None, "steps": {"hold": {"upper": {"median": 90, "max": 99}, "lower": {"median": 85, "max": 94}}, "light": {"upper": {"median": 82, "max": 96}, "lower": {"median": 77, "max": 91}}}},
+    "epp": "balance_performance", "epp_choices": CHOICES, "epp_ready": True, "temp_median_c": 55.0, "temp_second_c": 72.0, "temp_max_c": 80.0, "held_nice": 1, "thermal": {"polls": 3, "bounds": {"temp_c": [40, 105], "polls": [1, 10]}, "legacy": False, "step": "full", "reason": None, "steps": {"hold": {"upper": {"median": 90, "max": 99}, "lower": {"median": 85, "max": 94}}, "light": {"upper": {"median": 82, "max": 96}, "lower": {"median": 77, "max": 91}}}},
     "bands": {metric: {"lower": BALANCED[metric]["lower"], "upper": BALANCED[metric]["upper"]} for metric in ("cpu", "ram")},
     "stops": {metric: BALANCED[metric]["stop"] for metric in ("cpu", "ram")}, "limits": BALANCED, "base": "limits-base",
 }

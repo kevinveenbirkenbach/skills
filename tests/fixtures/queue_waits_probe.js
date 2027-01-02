@@ -24,6 +24,7 @@ const signedOf = (awaitedOf, jobs) => jobs.map((job) => {
 });
 const {drawQueueWaits: draw, queueAwaited, queueFate, queueTip, queueDetails, awaitedOf} = vm.runInNewContext(`${source}\n({drawQueueWaits, queueAwaited, queueFate, queueTip, queueDetails, awaitedOf})`, {
   state,
+  Placing: require(path.join(templates, "placing.js")), lateLines: () => null,
   QueueTab, MachinePanel, queueTab, machineView, h, fetchMachine, when, shownQueueJobs: () => page.jobs, nowSeconds: () => 0, queueTime: String, revealed: (text) => text, MACHINE_POLL: 15000, Date: {now: () => clock.now},
   document: {createTextNode: (text) => ({text})},
 });

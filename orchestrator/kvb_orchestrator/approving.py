@@ -383,6 +383,8 @@ class Approving:
         renewed = kind_name == "review" and status == "expired" and verb == "approve"
         if status != "pending" and not lapsed and not renewed:
             raise Conflict({"id": item_id, "status": status})
+        if verb == "approve" and kind_name in ("review", "ask"):
+            self.drawn(kind_name, record)
         label = ""
         if kind_name == "decision" and not lapsed:
             if verb != "approve" or not picks(record, raw["label"]):

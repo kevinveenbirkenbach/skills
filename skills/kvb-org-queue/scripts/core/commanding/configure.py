@@ -310,6 +310,23 @@ def placed(tree: dict, path: list[str], value: float) -> dict:
     return {**tree, head: placed(tree.get(head, {}), rest, value) if rest else value}
 
 
+def with_metrics(thermal: dict, steps: dict) -> dict:
+    """Args:
+        thermal: load_limits.thermal with its new values.
+        steps: Gate.steps before them.
+
+    Returns:
+        thermal with every metric of steps its own step lacks now
+        (strategies.over_steps()) written out, so naming max beside the
+        shipped second, or second beside an own max, takes neither away.
+    """
+    after = strategies.over_steps(shipped()[KEY], thermal)
+    lost = [([step, side, metric], value) for step, sides in steps.items() for side, values in sides.items() for metric, value in values.items() if metric not in after[step][side]]
+    for path, value in lost:
+        thermal = placed(thermal, path, value)
+    return thermal
+
+
 def thermal_change(cfg: dict, pairs: list[tuple[str, str]]) -> dict:
     """Returns:
         migrated() cfg with each plain decimal number text at its key,
@@ -332,7 +349,7 @@ def thermal_change(cfg: dict, pairs: list[tuple[str, str]]) -> dict:
         if not NUMBER.fullmatch(text):
             fail(f"{text!r} is no plain decimal number")
         thermal = placed(thermal, path, float(text) if "." in text else int(text))
-    return checked_change({**base, "load_limits": {**limits, KEY: thermal}})
+    return checked_change({**base, "load_limits": {**limits, KEY: with_metrics(thermal, gate_of(base).steps)}})
 
 
 def cmd_config(args: argparse.Namespace) -> int:

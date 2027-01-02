@@ -221,6 +221,13 @@ flowchart TD
 
 ## Acceptance Criteria
 
+Built by 1 January 2027 is what needs no other repository and asks no
+outside service: the place out of the page, the location service off, the
+glass and the grey of P20. Slice 1 needs the files of cosmos and belongs to
+the holder of `work/cosmos` (decision 11); slices 2, 3 and 4 wait for it by
+the table above, slice 5 for slice 2, slice 6 for the weather repository and
+slice 5.
+
 ### Slice 1: cosmos behind every page
 
 - [ ] `orchestrator/vendor/cosmos/PIN.json` names the tag `v0.10.0`, its commit, a sha256 for each vendored file its licence and its path in the hub (the code is MIT, `constellations.js` CC BY-SA 2.0, the star names in `names.js` CC BY 4.0). `LICENSE` and `NOTICE.md` of cosmos lie beside it unchanged. The unit test and `vendor/fetch.py --check`, which the image build runs, fail on a changed, a missing and an extra file. The pull request names the command that compares the files with the tag.
@@ -235,8 +242,16 @@ flowchart TD
 - [ ] A settings file with and without `space.sky` loads with every other setting kept, a tab of the release before keeps drawing and saving, and the release before still reads the file.
 - [ ] `h` opens and leaves the exploring view, `Esc` leaves it and closes nothing else. Meanwhile alarm banners and notices stay visible and usable, Tab reaches nothing of the hidden page, and its keys do nothing.
 - [ ] The command palette opens the panel of cosmos with its credits, at 390 px by touch too.
-- [ ] The page sends `Permissions-Policy: geolocation=()`, and `navigator.geolocation` is gone before cosmos loads.
-- [ ] The source of `/` holds no latitude and no longitude, with sign-in on and off; the place comes from `/api/state`.
+- [x] The page sends `Permissions-Policy: geolocation=()`, and `navigator.geolocation` is gone before cosmos loads.
+      Evidence: `tests/test_hub_page_place.py`, with sign-in on and off;
+      `tests/e2e/test_page_place_e2e.py` finds no location service in the
+      browser. `noplace.js` is the first script of the page, so it runs
+      before anything a later slice adds.
+- [x] The source of `/` holds no latitude and no longitude, with sign-in on and off; the place comes from `/api/state`.
+      Evidence: `test_the_source_holds_no_place_and_the_state_route_does`
+      and `test_a_signed_in_page_holds_no_place_either`; in the browser
+      `test_the_sky_follows_the_place_the_page_reads_after_its_start`. Until
+      the place is there the page keeps the light the browser prefers (P3).
 - [ ] Wikipedia turned on in the panel of cosmos is off again at once, and the browser asks no other host.
 - [ ] A page at rest stays within the limits for processor and memory under Numbers, compared with the old sky measured on the same machine before the change.
 
@@ -246,6 +261,9 @@ flowchart TD
 - [ ] A choice made in the panel of cosmos and the one in the settings never differ after a reload; a cosmos cookie written by a page of another port changes neither the setting nor the picture.
 - [ ] `none` shows sky down to the lower edge.
 - [ ] `text` and `muted` reach 4.5 : 1 on cards and bars and `faint` on cards, over a white and a black ground and over every ground this slice has, for every sun height from −90° to 90° in steps of 1°, in the dark, the light and a custom theme; no text on a bar uses `faint`. Slices 3 and 5 repeat the check with their ground.
+      Open: the values of P20 are set, and
+      `test_every_text_of_a_bar_and_a_card_stays_readable_at_every_height_of_the_sun_and_over_black_and_white`
+      holds them over the sky of today. The box needs the ground of slice 2.
 - [ ] No text stands bare on the sky: every text of every view has a card, a bar or a plate behind it.
 - [ ] Own horizon and none stay within the limits for processor and memory under Numbers.
 

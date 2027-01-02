@@ -46,7 +46,7 @@ if TYPE_CHECKING:
 HISTORY = Path(__file__).resolve().parent / "history.py"
 SETTINGS = "memory-backup.json"
 STATUS = "memory-copy.json"
-LEDGERS = ("memory-circles.json", "memory-releases.json")
+LEDGERS = ("memory-circles.json", "memory-releases.json", "memory-circle-order.json")
 LOCK = "memory-copy.lock"
 STAGE = "memory-copy"
 CACHE = "memory-copy-cache"

@@ -25,7 +25,7 @@ from kvbq_common import (
 KEY = "thermal"
 HEAT_KEYS = ("temp_cap_c", "held_nice", "light_span_c")
 LEGACY_KEYS = ("temp_cap_c", "light_span_c")
-METRICS = ("package", "min", "median", "max")
+METRICS = ("package", "min", "median", "second", "max")
 PACKAGE = METRICS[0]
 STEPS = ("hold", "light")
 RANKED = (FULL, SMALL, NONE)
@@ -146,7 +146,7 @@ def gate_of(cfg: dict) -> Gate:
     if KEY not in limits and any(key in limits for key in LEGACY_KEYS):
         found = heat(cfg)
         return Gate(legacy_steps(found["temp_cap_c"], found["light_span_c"], ship), 1, True)
-    steps = strategies.laid(ship[KEY], limits[KEY]) if KEY in limits else ship[KEY]
+    steps = strategies.over_steps(ship[KEY], limits[KEY]) if KEY in limits else ship[KEY]
     return Gate(kept_steps(steps), steps[POLLS], False)
 
 
@@ -448,8 +448,8 @@ def gate_state(cfg: dict, data: dict, sys_root: Path, now: float) -> dict:
 
     Returns:
         {reading, values, step, reason, steps, polls, legacy, fallback,
-        bounds, note}: the reading taken now ({package, min, median, max},
-        None without a sensor), the values the next pass decides on
+        bounds, note}: the reading taken now ({package, min, median,
+        second, max}, None without a sensor), the values the next pass decides on
         (gate_heat()), the step it takes from the stored one and the reason
         a heavy kind would wait with, the steps in force (gate_of()),
         whether the package alone decides for missing core readings

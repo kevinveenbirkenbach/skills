@@ -22,6 +22,7 @@ ORDER_RULES = (FIFO, LIFO, SHORTEST, FAIR, WSJF, SMALLEST_RAM)
 DEFAULT = "balanced"
 THERMAL, NICE, CAP = "load_limits.thermal", "load_limits.held_nice", "load_limits.temp_cap_c"
 LEGACY_KEYS = ("temp_cap_c", "light_span_c")
+SECOND, MAX = "second", "max"
 BASE = {
     "strategy.order": FIFO,
     "strategy.backfill": 1,
@@ -46,6 +47,7 @@ POLICY = {
     "log_cap_mb": (20, 1, 1024),
     "log_age_hours": (24, 1, 720),
     "override_hours": (24, 1, 168),
+    "warn_minutes": (60, 1, 10080),
 }
 POLICY_KEYS = tuple(f"{POLICY_KEY}.{name}" for name in POLICY)
 
@@ -62,6 +64,31 @@ def laid(base: dict, over: dict) -> dict:
     """
     return {**base, **{key: laid(base[key], value) if isinstance(value, dict) and isinstance(base.get(key), dict) else value
                        for key, value in over.items()}}
+
+
+def older(step: object) -> bool:
+    """Returns:
+        Whether step, one of load_limits.thermal, names max and no second,
+        as a config written before requirement 554 does.
+    """
+    named = {metric for values in step.values() for metric in values} if isinstance(step, dict) else set()
+    return MAX in named and SECOND not in named
+
+
+def over_steps(base: dict, over: dict) -> dict:
+    """Args:
+        base: the polls and steps of thermal.json.
+        over: load_limits.thermal of a config.
+
+    Returns:
+        over laid() over base, where the second of base stands as the max of
+        every older() step, so that a config that sets its own max decides as
+        it did before requirement 554.
+    """
+    def renamed(values: dict) -> dict:
+        return values if MAX in values else {MAX if metric == SECOND else metric: value for metric, value in values.items()}
+
+    return laid({**base, **{name: {side: renamed(values) for side, values in base[name].items()} for name, step in over.items() if older(step)}}, over)
 
 
 def own(ship: dict, name: str) -> dict:

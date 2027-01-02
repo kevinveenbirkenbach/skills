@@ -1,7 +1,7 @@
 """A command of 50 MB that grows past its highest size once per reading _queue_harness.py asks for.
 
 Args:
-    argv[1]: the file that ends the command.
+    argv[1]: the file that ends the command, which ends after five minutes without it.
 """
 
 import os
@@ -25,7 +25,8 @@ def length(path):
 held = [b"\1" * START]
 high = resident()
 asked, grown = Path("asked"), Path("grown")
-while not Path(sys.argv[1]).exists():
+end = time.monotonic() + 300
+while not Path(sys.argv[1]).exists() and time.monotonic() < end:
     if length(grown) < length(asked):
         while resident() <= high:
             held.append(b"\1" * STEP)

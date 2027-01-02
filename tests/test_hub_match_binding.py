@@ -177,7 +177,8 @@ class TestMatchRelease(ReleaseCase):
     def test_a_commit_message_swapped_on_the_hub_after_the_card_showed_it_never_commits(self):
         repo, review = self.shipped({})
         self.httpd.hub.reviews.change(review, {"message": "feat: something the operator never saw"})
-        done = self.released(repo, review)
+        with mock.patch.object(type(self.httpd.hub), "diff_gap", return_value=""):
+            done = self.released(repo, review)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("not the diff the operator was shown", done.stderr)
 
@@ -191,7 +192,8 @@ class TestMatchRelease(ReleaseCase):
     def test_a_parent_swapped_on_the_hub_after_the_card_showed_it_never_commits(self):
         repo, review = self.shipped({})
         self.httpd.hub.reviews.change(review, {"parent": "0" * 40})
-        done = self.released(repo, review)
+        with mock.patch.object(type(self.httpd.hub), "diff_gap", return_value=""):
+            done = self.released(repo, review)
         self.assertEqual(done.returncode, 1, done.stdout)
         self.assertIn("since the review showed parent", done.stderr)
 

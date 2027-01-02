@@ -11,9 +11,9 @@ from .diffs import (
     part_of,
     rules_of,
     sealed_file,
+    store_diff,
     store_files,
     store_sealed,
-    stored_diff,
     valid_diff,
     valid_files,
     valid_sealed,
@@ -196,10 +196,7 @@ class Previewing:
             self.merge_previews.change(review_card(review["id"]), {SEALING_FAILED: True})
 
     def shipped(self, review_id: str) -> bool:
-        try:
-            return bool(stored_diff(self.reviews.pages, "review", review_id)["diff"])
-        except Missing:
-            return False
+        return bool((self.reviews.get(review_id) or {}).get("diff_files"))
 
     def review_preview(self, review_id: str) -> dict | None:
         """Returns:
@@ -340,7 +337,8 @@ class Previewing:
                 store_images(self.reviews.pages, "review", review_id, images)
                 if sealed:
                     store_sealed(self.reviews.pages, "review", review_id, sealed)
-                self.reviews.change(review_id, {**parts, "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head, "", "")})
+                store_diff(self.reviews.pages, "review", review_id, record["diff"])
+                self.reviews.change(review_id, {**parts, "drawn_files": len(record["diff"]), "parent": head, "diff_sha256": signing.bound_digest(record["diff"], parts["sealed_sha256"], parts["files_sha256"], parts["rules_sha256"], review.get("message", ""), head, "", "")})
         self.merge_previews.remove(key)
         self.merge_previews.insert(key, record)
         return {"id": key, "head": head}

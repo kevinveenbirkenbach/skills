@@ -16,6 +16,7 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
+import agentbounds
 import agentlines
 import agentstart
 import councilfolder
@@ -160,7 +161,9 @@ def launch(job: dict, register: tuple[Path, Path, Path | None] | None, hub: str,
         lines of the agent settings cannot be read (line_of()), or another
         agent start runs here. The run gets the prompt on its input,
         environment() and a backstop kill KILL_AFTER plus MARGIN seconds
-        after the box's own end at wall_seconds.
+        after the box's own end at wall_seconds; agentbounds.Bounds ends its
+        call on this computer, not the run in the box, once it spent the
+        signed tokens.
     """
     item = job["item"]
     if not hub:
@@ -183,6 +186,7 @@ def launch(job: dict, register: tuple[Path, Path, Path | None] | None, hub: str,
         if register is not None:
             name_worker(item["task"], register[0], register[1], spawn)
         limit = item["limits"]["wall_seconds"] + agentstart.KILL_AFTER + MARGIN
-        return spawn(argv, item["worktree"], environment(), report, limit, None, job["prompt"].encode("utf-8"))
+        bounds = agentbounds.Bounds(item["limits"], report)
+        return spawn(argv, item["worktree"], environment(), bounds, limit, None, agentbounds.Given(job["prompt"].encode("utf-8"), bounds.heard))
     finally:
         LIVE.drop(job["id"])

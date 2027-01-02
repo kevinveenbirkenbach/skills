@@ -28,6 +28,7 @@ from kvbq_common import (
     STOPPED,
     corespan,
     fail,
+    ladders,
     pausing,
     priorities,
     sibling,
@@ -39,12 +40,13 @@ from kvbq_order import (
     agent_ranks,
     barred,
     grant_order,
+    profiled,
     register_ranks,
     unparked,
 )
 from kvbq_overrides import kept_overrides
 from kvbq_reasons import silent
-from kvbq_settings import config, order_rule
+from kvbq_settings import config, order_rule, profile_knobs, rules_of
 from kvbq_store import store
 
 
@@ -288,8 +290,9 @@ def cmd_barrier(args: argparse.Namespace) -> int:
         else:
             polling = [e for e in data["entries"] if e["status"] == "waiting" and not silent(e, now)]
             ranks, agents = register_ranks(), agent_ranks()
+            modes = profiled(polling, rules_of(cfg), profile_knobs(cfg))[2]
             for entry in chosen:
-                order = [e["id"] for e in barred(grant_order(polling, ranks, agents, rule=order_rule(cfg)))]
+                order = [e["id"] for e in barred(grant_order(polling, ranks, agents, modes, order_rule(cfg), ladders.soft(cfg)))]
                 entry[BARRIER] = {"ts": now, "ahead": order[: order.index(entry["id"])] if entry["id"] in order else []}
     print(f"barrier {'lifted from' if args.lift else 'set on'} {' '.join(args.ids)}")
     return 0

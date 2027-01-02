@@ -10,6 +10,7 @@ const HarbourGalaxyTown = (() => {
   const WINDOW = {w: 1, h: 1.2, columns: 6};
   const HULL = [3, 1, 1.2];
   const SPOT_LIFT = 2;
+  const SHIP = {hull: [7, 1.6, 2.6], mast: [0.25, 6, 0.25], pennant: [3, 1.2]};
 
   /**
    * @param {Object} paper a HarbourGalaxyPaper kit for this surface alone, so its release frees what it made.
@@ -93,6 +94,24 @@ const HarbourGalaxyTown = (() => {
       mesh.name = piece.name;
       return mesh;
     });
+  }
+
+  /**
+   * @param {Object} paper the surface's kit.
+   * @returns {Object[]} a ship leaving the release harbour: hull, mast and the pennant of its building.
+   */
+  function launched(paper) {
+    const P = HarbourGalaxyPaper;
+    const {THREE} = paper;
+    const [hull, mast, pennant] = [[new THREE.BoxGeometry(...SHIP.hull), P.PALETTE.wood, SHIP.hull[1] / 2, "launch-hull"], [new THREE.BoxGeometry(...SHIP.mast), P.PALETTE.darkWood, SHIP.hull[1] + SHIP.mast[1] / 2, "launch-mast"],
+      [new THREE.PlaneGeometry(...SHIP.pennant), P.PALETTE.lamp, SHIP.hull[1] + SHIP.mast[1] - SHIP.pennant[1] / 2, "launch-pennant"]].map(([geometry, colour, y, name]) => {
+      const mesh = new THREE.Mesh(P.held(paper, geometry), P.toon(paper, colour));
+      mesh.position.y = y;
+      mesh.name = name;
+      return mesh;
+    });
+    pennant.position.x = SHIP.pennant[0] / 2;
+    return [hull, mast, pennant];
   }
 
   /**
@@ -194,6 +213,7 @@ const HarbourGalaxyTown = (() => {
         }
         place({...spec, turn: 0}, spec.beam, [plot, ...(beam ? [beam] : [])]);
       });
+      (town.launches || []).forEach((spec) => place(spec, null, launched(paper)));
       before.filter((name) => !asked.includes(name)).forEach(models.release);
     }
 

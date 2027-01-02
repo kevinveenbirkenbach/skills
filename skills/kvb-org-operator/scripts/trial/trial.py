@@ -19,6 +19,7 @@ from types import ModuleType
 from typing import NamedTuple
 
 OWN_PATHS = frozenset({"uv", "uvx", "poetry", "pdm", "pipenv", "coverage", "npx", "pnpx", "bunx"})
+ASSIGNING = frozenset({"", "env", "sudo"})
 SOURCING = frozenset({"source", "."})
 SHELL_SECONDS = 10
 OTHER_SCRIPTS = {"node": re.compile(r".+\.[cm]?js"), "perl": re.compile(r".+\.pl"), "ruby": re.compile(r".+\.rb")}
@@ -103,9 +104,15 @@ def missing(path: str) -> str | None:
 def programs_of(step: Step, watch: ModuleType) -> list[str]:
     """Returns:
         The wrappers in front of the step's program and the program itself,
-        but for one a wrapper of OWN_PATHS looks up on a path of its own.
+        but for one a wrapper of OWN_PATHS looks up on a path of its own. A
+        NAME=value is none of them where no wrapper but ASSIGNING takes it.
     """
-    front = [word for word in step.words[: len(step.words) - len(step.run)] if os.path.basename(word) in watch.WRAPPERS]
+    front = [""]
+    for word in step.words[: len(step.words) - len(step.run)]:
+        name = os.path.basename(word)
+        if name in watch.WRAPPERS and not (watch.ASSIGNMENT.fullmatch(word) and os.path.basename(front[-1]) in ASSIGNING):
+            front.append(word)
+    front.pop(0)
     own = any(os.path.basename(word) in OWN_PATHS for word in front)
     return [*front, *([] if own else step.run[:1])]
 
@@ -334,8 +341,9 @@ def lasting_problem(row: Row, watch: ModuleType) -> str | None:
         What no time mends: the row's syntax, or a program that waits for an
         answer in a row no terminal runs.
     """
-    waiting = sibling("waiting")
-    asking = () if row.attended else (waiting.waits(row.command, asking_words(words, watch), watch) for words in row.commands)
+    waiting, told = sibling("waiting"), sibling("told")
+    asked = () if row.attended else (asking_words(words, watch) for words in row.commands)
+    asking = (waiting.waits(row.command, words, watch) for words in asked if not told.answered(watch.program(words)))
     return syntax_problem(row.command) or next(filter(None, asking), None)
 
 

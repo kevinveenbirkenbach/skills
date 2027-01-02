@@ -4,7 +4,8 @@
         reading the queue's thermal gate (queue.py) and the host sampler
         (orchestrator/client/resources.py) share (requirement 308).
     core_temps / readings: every `Core N` input beside it and the package
-        with the min, median and max over those cores (requirement 410).
+        with the min, median, second hottest and max over those cores
+        (requirements 410, 554).
     told: a line on stderr once per process.
 """
 
@@ -88,8 +89,9 @@ def core_temps(sys_root: Path) -> list[float | None]:
 
 def readings(sys_root: Path) -> dict[str, float] | None:
     """Returns:
-        {package, min, median, max} in °C: package_temp() and the min,
-        median and max of core_temps(); the three core values only while
+        {package, min, median, second, max} in °C: package_temp() and the
+        min, median, second hottest (the only one of a single core) and max
+        of core_temps(); the core values only while
         there is a `Core ` input and every one of them reads, so an
         unreadable hot core never hides behind cooler ones and the gate
         falls back to the package (requirement 410); None without a
@@ -100,5 +102,5 @@ def readings(sys_root: Path) -> dict[str, float] | None:
         return None
     cores = core_temps(sys_root)
     whole = bool(cores) and None not in cores
-    spread = {"min": min(cores), "median": statistics.median(cores), "max": max(cores)} if whole else {}
+    spread = {"min": min(cores), "median": statistics.median(cores), "second": sorted(cores)[-2:][0], "max": max(cores)} if whole else {}
     return {"package": package, **spread}

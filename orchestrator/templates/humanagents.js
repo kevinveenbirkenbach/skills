@@ -8,7 +8,7 @@ const HumanAgents = (() => {
   const FILTERS = [["all", "All", "bi-people"], [INTERNAL, "Internal", "bi-house-door"], [EXTERNAL, "External", "bi-globe2"]];
   const SCOPES = {[INTERNAL]: "Internal", [EXTERNAL]: "External"};
   const MARK = "Dashed ring: external principal";
-  const KINDS = {git_email: "Git e-mail", github: "GitHub", matrix: "Matrix", openproject: "OpenProject", claude: "Claude account", sso: "SSO issuer|subject"};
+  const KINDS = {git_email: "Git e-mail", github: "GitHub", matrix: "Matrix", openproject: "OpenProject", claude: "Claude account", sso: "SSO issuer|subject", email: "E-mail address", radio: "Radio name"};
   const isPerson = (id) => String(id).startsWith(PREFIX);
   const isParticipant = (id) => String(id).startsWith(PARTICIPANT);
   const isListed = (id) => isPerson(id) || isParticipant(id);
@@ -122,7 +122,13 @@ const HumanAgents = (() => {
     return scopeOf(node) === EXTERNAL ? ` · ${SCOPES[EXTERNAL]}` : "";
   }
 
-  return {PREFIX, PARTICIPANT, STORE, INTERNAL, EXTERNAL, FILTERS, SCOPES, MARK, KINDS, isPerson, isParticipant, isListed, known, participantId, scopeOf, scopeNote,
+  /**
+   * @param {Object} node a state.people entry.
+   * @returns {string} scopeNote(), and " · started from the hub" for an agent the operator started there (324).
+   */
+  const originNote = (node) => `${scopeNote(node)}${node && node.from_hub ? " · started from the hub" : ""}`;
+
+  return {PREFIX, PARTICIPANT, STORE, INTERNAL, EXTERNAL, FILTERS, SCOPES, MARK, KINDS, isPerson, isParticipant, isListed, known, participantId, scopeOf, scopeNote, originNote,
     participantNodes, shown, merged, names, byAccount, recipients, heldBy, initials};
 })();
 if (typeof module === "object" && module.exports) {

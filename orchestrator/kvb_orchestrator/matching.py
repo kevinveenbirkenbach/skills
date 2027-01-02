@@ -7,6 +7,7 @@ from collections.abc import Container
 
 from . import readonly
 from .asking import IN_CLAUDE, IN_CLAUDE_WORDS
+from .cloudlenses import with_lenses
 from .council import NEWS, read_claims
 from .denying import LAPSED, requester_of
 from .diffs import bound_diff, stored_diff
@@ -38,7 +39,7 @@ from .jobs import (
 from .matchcards import isolated, listed_card
 from .payloads import awaited_in, listing_hash
 from .prdiffs import wanted, with_diffs
-from .previewing import TREE, merge_hash, preview_line
+from .previewing import TREE, merge_hash, preview_line, review_card
 from .progresscards import Backdrop, done_card, handover_of, progress_card
 from .records import digest, iso_epoch, linked_status
 from .register import REGISTER, adder, operator_rows, read_register
@@ -63,7 +64,6 @@ EXPIRED_REASONS = {
     "ask": f"{LAPSED.capitalize()}: its tool call went back to the terminal, only Reject is left",
     "decision": f"{LAPSED.capitalize()}: its agent stopped waiting for the answer, only Reject is left",
 }
-
 
 HEADLINE = 120
 SHORTENED = "nr|no|dr|mr|ms|st|vs|ca|cf|al|pp|fr|hr|fa|bd|jr|sr|sg"
@@ -231,12 +231,12 @@ class Matching:
         for answer in self.answers.listed():
             if answer["id"] not in asked:
                 self.answers.remove(answer["id"])
-        listed = {card["id"] for card in cards} | releasing
+        listed = {card["id"] for card in cards} | releasing | {review_card(review["id"]) for review in reviews}
         for store in (self.match_snapshots, self.merge_previews):
             for snapshot in store.listed():
                 if snapshot["id"] not in listed:
                     store.remove(snapshot["id"])
-        return {"now": now, "cards": self.with_work(with_heads(with_diffs([headline(card) for card in cards], self.kept / GITHUB), scan), now)}
+        return {"now": now, "cards": self.with_work(with_lenses(with_heads(with_diffs([headline(card) for card in cards], self.kept / GITHUB), scan), self.council), now)}
 
     def match_served(self, watched: bool) -> dict:
         """Args:
@@ -404,7 +404,7 @@ class Matching:
             "diff_error": None if preview is None else preview.get("error"), "diff_sha256": review.get("diff_sha256", ""),
             "sealed_sha256": review.get("sealed_sha256", ""), "files_sha256": review.get("files_sha256", ""), "rules_sha256": review.get("rules_sha256", ""),
             "message": review.get("message", ""), "parent": review.get("parent", ""), "view": review.get("view", ""), "upstream": review.get("upstream", ""),
-            "handover": handover_of(review), "root": hands_sudo([{"handover": handover_of(review)}]),
+            "handover": handover_of(review), "root": hands_sudo([{"handover": handover_of(review)}]), "undrawn": self.waiting_gap(review),
         }
 
     def card_payload(self, row: dict) -> tuple[list[dict], str, dict | None]:
@@ -458,7 +458,7 @@ class Matching:
         files = []
         if item["kind"] == "ask" and item["diff"]:
             try:
-                files = stored_diff(self.reviews.pages, "ask", item["id"])["diff"]
+                files = None if item["undrawn"] else stored_diff(self.reviews.pages, "ask", item["id"])["diff"]
             except Missing:
                 files = None
         preview = self.ask_preview(item["id"]) if item["kind"] == "ask" and item["diff"] is None else None
@@ -472,7 +472,7 @@ class Matching:
             "metrics": metric_chips("\n".join((item["title"], item["command"], item["detail"])), labels, False), "gate": "", "hash": shown, "live_hash": shown, "stale": False, "stale_reason": "",
             "files": files, "folds": diff_folds(files), "verdicts": self.seen_hunks.of(f"{item['kind']}:{item['id']}", files or []), "hunks": hunks_of(files or []), "command": item["command"], "directory": item["directory"], "reason": item["detail"], "sha256": item["sha256"], "options": item["options"],
             "recommended": item["recommended"], "multi": item["multi"], "warnings": item["warnings"], "rule": item["rule"], "dry_run": item["dry_run"], "merge": preview_line(preview),
-            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), **{key: item[key] for key in ("pictures",) if key in item}, "tool": item.get("tool", ""), "message": item.get("message", ""), "diff_sha256": item.get("diff_sha256", ""), "raw": bool(item.get("raw")), "undrawn": item.get("undrawn", ""),
+            "documents": item["documents"], "documents_sha256": item.get("documents_sha256", ""), **{key: item[key] for key in ("pictures", "window") if key in item}, "tool": item.get("tool", ""), "message": item.get("message", ""), "diff_sha256": item.get("diff_sha256", ""), "raw": bool(item.get("raw")), "undrawn": item.get("undrawn", ""),
             "env": env_chips(item), "root": hands_sudo(item["options"]), "wants_diff": item["kind"] != "ask" or not readonly.harmless(self.settings.get()["readonly"], item.get("tool", ""), item["command"]),
         }
 

@@ -3,7 +3,7 @@ const {load, page, clock, Element, Node} = require("./dom.js");
 const REASON = "<img src=x onerror=alert(1)> tests";
 const doc = page();
 const time = clock();
-const window = {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, innerWidth: 360, innerHeight: 640};
+const window = {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, innerWidth: 360, innerHeight: 640};
 const {scoreRing} = load(["scorering.js", "page-dom.js", "page-keep.js", "page-ring.js"], {document: doc, Element, Node, window, getComputedStyle: (node) => ({overflowX: node === card ? "auto" : "visible"})}, ["scoreRing"]);
 const card = doc.createElement("div");
 const beside = doc.createElement("button");

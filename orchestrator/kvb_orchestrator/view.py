@@ -36,6 +36,8 @@ from .jobs import open_of, queue_waits
 from .listenbeat import deaf_agents
 from .needsyou import needs_rows
 from .orbits import TRACK_STEPS, Sampling, track
+from .pageplace import placeless
+from .placing import placed, register_places
 from .presence import Reading, beats, presence, read_snapshot
 from .queue_order import grant_order, live_ids
 from .queuewaits import with_waits
@@ -231,15 +233,16 @@ class View:
         drawn = graph(Scene(radio=radio, grant_rows=grant_rows, tasks=tasks, claims=claims, span=(begin, end), directory=directory))
         first = self.first(news, history, claims, now)
         drawn["track"] = track(Sampling(nodes=drawn["nodes"], radio=radio, tasks=tasks, claims=claims, span=(min(max(begin, first), end), end), directory=directory, steps=steps))
-        people = people_of(drawn["nodes"], directory)
+        people = self.with_origin(people_of(drawn["nodes"], directory))
         settings = self.settings.get()
         self.ask_lanes()
         queue = queue_entries(self.council, self.history.rows)
         queue_jobs = self.queue_order.get(live_ids(queue), now)
         order = current_stored(self.council, directory, now)
         ordered = current_order(tasks, claims, self.council, directory, now)
-        rows = boarded(task_rows(tasks, queue, self.tree.get()), self.kept / OPENPROJECT)
-        chain = grant_order(queue_chain(queue, tasks, order), queue_jobs)
+        ranks, layers, unranked = register_places(self.scripts.skills, self.kept, tasks, order)
+        rows = placed(boarded(task_rows(tasks, queue, self.tree.get(), ranks), self.kept / OPENPROJECT), layers)
+        chain = grant_order(queue_chain(queue, ranks, order), queue_jobs)
         stored = self.messages.rows()
         snapshot = read_snapshot(self.agent_sessions, now)
         signs = Signs(beats(snapshot, claims), news, self.asks.rows(), self.decisions.rows(), self.reviews.rows(), queue, self.watch.listed())
@@ -284,6 +287,7 @@ class View:
             "reasons": derived(stored, recent_reasons),
             "operator": operator_rows(tasks),
             "tasks": rows,
+            "unranked": unranked,
             "task_boards": {"gaps": task_gaps(tasks, order, self.scripts.skills), "problem": problem_of(self.kept / OPENPROJECT)},
             "task_edges": task_edges(rows, chain),
             "queue_line": queue_line(chain, queue),
@@ -466,11 +470,13 @@ class View:
             The hub page and its CSP. Once SSO binds browsers its state, view
             and cloud agents islands hold null, since the cookie alone loads
             the page: the page fetches them through the API with its tab's
-            token.
+            token. The operator's place never stands in the page (445): an
+            embedded state holds None for it, and the page reads it from
+            /api/state.
         """
         now = time.time()
         embedded = not self.sso_enforced()
-        state = self.state(now - RADIO_WINDOW, now, now, 0) if embedded else None
+        state = placeless(self.state(now - RADIO_WINDOW, now, now, 0)) if embedded else None
         view = self.view_store.get() if embedded else None
         cloud_agents = self.cloud_agents() if embedded else None
         page = self.templates.get_template("index.html.j2").render(nonce=nonce, state=state, view=view, cloud_agents=cloud_agents, icons=self.icons, emoji_bases=sorted(signing.EMOJI_BASES), git_grants=limits.GIT_GRANTS)

@@ -72,7 +72,7 @@ class TestParsing(SamplerCase):
             "kind": "pr", "repo": "infinito-nexus/core", "number": 101, "title": "Pin the Mastodon image", "author": "alice", "labels": ["dependencies"], "label_colors": {},
             "created": "2026-11-20T08:00:00Z", "updated": "2026-11-29T09:00:00Z", "url": CORE_PR, "infinito": True, "node": "core_review", "state": "", "permission": "ADMIN", "reviews": [],
             "draft": False, "review_decision": "REVIEW_REQUIRED",
-            "reviewers": ["kevinveenbirkenbach", "maintainers"], "checks": "SUCCESS", "runs": {"first": [], "counts": {}}, "open_threads": 0, "base": "main", "head": "update/mastodon-pin", "files": 3,
+            "reviewers": ["kevinveenbirkenbach", "maintainers"], "checks": "SUCCESS", "runs": {"first": [], "counts": {}}, "open_threads": 0, "base": "main", "head": "update/mastodon-pin", "fork": False, "files": 3,
             "paths": [
                 {"path": "roles/web-app-mastodon/vars/main.yml", "status": "M", "additions": 2, "deletions": 2}, {"path": "roles/web-app-mastodon/README.md", "status": "A", "additions": 5, "deletions": 0},
                 {"path": "roles/web-app-mastodon/old.yml", "status": "D", "additions": 0, "deletions": 9},
@@ -85,7 +85,7 @@ class TestParsing(SamplerCase):
             "created": "2026-11-18T08:00:00Z", "updated": "2026-11-29T09:05:00Z", "url": CORE_ISSUE, "infinito": True, "node": "core_assigned", "state": "", "permission": "ADMIN", "assignees": ["kevinveenbirkenbach"],
             "prs": [{"repo": "infinito-nexus/core", "number": 101, "url": CORE_PR}], "sources": ["admin_issues", "waits"], "waits": ["assigned"],
         })
-        self.assertEqual((rows[FORK_PR]["infinito"], rows[FORK_PR]["draft"], rows[FORK_PR]["sources"]), (True, True, ["created", "open_prs", "waits"]))
+        self.assertEqual((rows[FORK_PR]["infinito"], rows[FORK_PR]["draft"], rows[FORK_PR]["fork"], rows[FORK_PR]["sources"]), (True, True, True, ["created", "open_prs", "waits"]))
         self.assertEqual((rows[SKILLS_PR]["infinito"], rows[SKILLS_PR]["sources"], rows[SKILLS_PR]["waits"]), (False, ["created", "open_prs"], []))
         self.assertEqual((rows[SKILLS_ISSUE]["sources"], rows[GUI_ISSUE]["sources"]), (["waits"], ["admin_issues"]))
         self.assertEqual((result["viewer"], result["t"], result["checked"], result["error"], result["skipped"]), ("kevinveenbirkenbach", NOW, NOW, "", ""))

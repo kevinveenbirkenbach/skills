@@ -57,11 +57,12 @@
 
   /**
    * @param {Object} job a row of state.queue_jobs.
-   * @returns {Array} the [term, value] rows of its sheet: those of QueueTab.details() and the sentence of fateOf().
+   * @returns {Array} the [term, value] rows of its sheet: those of QueueTab.details(), the place of its task in the register
+   * (380) and the sentence of fateOf().
    */
   function queueDetails(job) {
     const found = fateOf(job);
-    return [...QueueTab.details(job), ...(found ? [["Without its session", found.text]] : [])];
+    return [...QueueTab.details(job), ...(job.place ? [["Place", Placing.words(job.place)]] : []), ...(found ? [["Without its session", found.text]] : [])];
   }
 
   /**
@@ -91,7 +92,7 @@
   function queueWaits() {
     const busiest = QueueTab.waitsForCpu(shownQueueJobs()) && machineView.data ? MachinePanel.outsiders(machineView.data) : "";
     const late = QueueTab.late(queueTab.data);
-    return [busiest ? h("p", {class: "muted queue-busiest", role: "status"}, busiest) : null, late ? h("p", {class: "muted queue-late"}, late) : null].filter((line) => line);
+    return [lateLines(), busiest ? h("p", {class: "muted queue-busiest", role: "status"}, busiest) : null, late ? h("p", {class: "muted queue-late"}, late) : null].filter((line) => line);
   }
 
   function drawQueueWaits() {

@@ -74,7 +74,7 @@
     const key = agentKey(who);
     const mode = modeRow(who);
     const [view, parts] = faceDrawn(key);
-    return h("span", {class: `avatar${big ? " big" : ""}${talking(key) ? " speaking" : ""}`, "data-face": key, "data-mode-tone": mode ? mode.tone : null, "data-scope": HumanAgents.scopeNote(people()[key]) ? HumanAgents.EXTERNAL : null, "aria-hidden": "true"},
+    return h("span", {class: `avatar${big ? " big" : ""}${talking(key) ? " speaking" : ""}`, "data-face": key, "data-mode-tone": mode ? mode.tone : null, "data-from-hub": (people()[key] || {}).from_hub ? "" : null, "data-scope": HumanAgents.scopeNote(people()[key]) ? HumanAgents.EXTERNAL : null, "aria-hidden": "true"},
       s("svg", {class: "face-art", viewBox: view, focusable: "false"}, parts));
   };
   const rankBook = {lib: null, claims: null, order: null, people: null, held: [], places: new Map(), waiting: new Set()};

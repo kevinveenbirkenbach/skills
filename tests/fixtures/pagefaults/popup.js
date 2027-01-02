@@ -27,7 +27,7 @@ const anchor = () => {
   looks += 1;
   return covered ? null : {left: 100, top: 100, width: 16, height: 16};
 };
-const given = {document: doc, Element, Node, window: {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval}, getComputedStyle: () => ({flexShrink: "0", minHeight: "0"})};
+const given = {document: doc, Element, Node, window: {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval}, getComputedStyle: () => ({flexShrink: "0", minHeight: "0"})};
 const {openPopup, closePopup, placePopup} = load(["popup.js", "page-dom.js", "page-keep.js", "page-popup.js"], given, ["openPopup", "closePopup", "placePopup"]);
 const shown = () => line.getAttribute("display") === "inline";
 const within = (ms) => {

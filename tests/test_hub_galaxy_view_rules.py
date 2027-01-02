@@ -111,7 +111,7 @@ const thirty = Array.from({length: 30}, (_, index) => ({title: `requirement ${in
 const tags = Array.from({length: 10}, (_, index) => ({name: `v1.${9 - index}.0`}));
 const surface = {readme: {length: 3000}, ci: "green", requirements: thirty, issues: [{id: 1}, {id: 2}], tags, release: "green", checkout: true,
   workshop: [{branch: "feature/a", ci: "green", pr: true}, {branch: "feature/b", ci: "red", pr: false}, {branch: "feature/c", ci: "pending", pr: true}],
-  sites: [{id: "site:galaxy", title: "Galaxy view", stage: "scaffold", ticked: 3, total: 8, ci: "green"}, {id: "site:inspect", title: "Inspect", stage: "inspection", ci: "red"},
+  sites: [{id: "site:galaxy", title: "Galaxy view", stage: "scaffold", ticked: 3, total: 8, beam: "green"}, {id: "site:inspect", title: "Inspect", stage: "inspection", beam: "red"},
     {id: "site:odd", title: "Odd", stage: "bogus"}, {id: "site:done", title: "Done", stage: "finished"}, {id: "site:shipped", title: "Shipped", stage: "launched"}]};
 const library = Array.from({length: 376}, (_, index) => ({id: `site:${index}`, title: `requirement ${index}`, stage: index < 40 ? ["staked", "blueprint", "scaffold", "inspection"][index % 4] : "finished"}));
 const crowd = S.sites({sites: library}, skills);

@@ -9,6 +9,7 @@ import tempfile
 import threading
 import time
 import unittest
+import unittest.mock
 import urllib.parse
 from pathlib import Path
 
@@ -117,6 +118,14 @@ class TestRoomsAndReplies(unittest.TestCase):
         self.assertNotIn(TOKEN, str(raised.exception))
         self.assertNotIn("leak", str(raised.exception))
         self.assertEqual(homeserver.calls[0][3], f"Bearer {TOKEN}")
+
+    def test_an_errcode_that_repeats_the_token_is_not_passed_on(self):
+        for code, shown in (("M_FORBIDDEN", "M_FORBIDDEN"), (TOKEN, "without a Matrix errcode"), (f"M_{TOKEN}", "without a Matrix errcode"), (7, "without a Matrix errcode")):
+            with self.subTest(code=code):
+                server = matrix.Homeserver("https://hs.test", TOKEN, unittest.mock.Mock(return_value=(403, json.dumps({"errcode": code}).encode())))
+                with self.assertRaises(matrix.MatrixError) as raised:
+                    matrix.call(server, "GET", "/sync", None)
+                self.assertEqual(str(raised.exception), f"GET /sync: HTTP 403 {shown}")
 
     def test_only_a_sealed_homeserver_is_used(self):
         with tempfile.TemporaryDirectory() as scratch:

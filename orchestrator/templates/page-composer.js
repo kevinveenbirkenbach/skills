@@ -260,6 +260,9 @@
     if (HumanAgents.isPerson(message.to)) {
       return matrixSend(message.to, message.text);
     }
+    if (ChannelWays.isChannel(message.to)) {
+      return channelSend(message);
+    }
     const label = `${CLASSES[message.cls] || message.cls} to ${message.to === "*" ? "all" : message.to}`;
     const fields = {to: message.to, text: message.text, upload: message.upload, class: message.cls, voice: message.voice};
     const parted = await sendJson("/api/messages/parts", fields);
@@ -639,7 +642,7 @@
     };
     channel.addEventListener("change", sync);
     recipient.addEventListener("change", () => {
-      status.textContent = matrixNote(recipient.value);
+      status.textContent = recipientNote(recipient.value);
     });
     sync();
     const frame = micFrame(text, []);

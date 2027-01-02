@@ -16,6 +16,7 @@ import re
 RECORD_ID = re.compile(r"[0-9a-f]{16}")
 LOGIN = re.compile(r"[A-Za-z0-9](?:[A-Za-z0-9-]{0,37}[A-Za-z0-9])?")
 OP_USER = re.compile(r"[1-9][0-9]{0,11}")
+OP_IDENTITY = re.compile(rf"{OP_USER.pattern}(?:@(?!default\Z)[a-z0-9](?:[a-z0-9-]{{0,28}}[a-z0-9])?)?")
 BOTS = frozenset({"dependabot", "renovate", "github-actions", "copilot", "ghost"})
 HUMANS_WANTED = "/api/humans/wanted"
 OPERATOR_KEY = "operator"

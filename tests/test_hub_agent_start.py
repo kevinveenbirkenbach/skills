@@ -143,6 +143,43 @@ class TestSignedStart(StartCase):
         self.assertEqual(len(self.agent_jobs()), 1)
 
 
+class TestCutOff(StartCase):
+    def left(self, code: int | None, ago: int) -> str:
+        """Args:
+            code: how the call of a start ended that began ago seconds.
+
+        Returns:
+            Its job.
+        """
+        job_id = self.started()
+        self.httpd.hub.jobs.change(job_id, {"status": "failed" if code != 0 else "done", "code": code, "started": time.time() - ago, "finished": time.time()})
+        return job_id
+
+    def refused(self) -> str | None:
+        """Returns:
+            Why the dialog starts nothing now, None when it does; the route
+            that signs answers alike.
+        """
+        reason = self.route(PREVIEW_ROUTE, {"task": TASK, "note": ""})[1]["reason"]
+        status, data = self.route(SIGN_ROUTE, {"task": TASK, "note": ""})
+        self.assertEqual(status, 400 if reason else 200, data)
+        return reason
+
+    def test_no_second_start_while_the_run_of_one_that_was_cut_off_may_still_work(self):
+        for code in (None, -15, 143):
+            with self.subTest(code=code):
+                job_id = self.left(code, 600)
+                self.assertIn(f"up to 111 min: wait, or end it with agentbox --workspace {self.worktree} down", self.refused())
+                self.assertEqual(self.route("/api/inbox/dismiss", {"id": job_id})[0], 200)
+                self.assertIsNone(self.refused())
+
+    def test_a_start_goes_out_again_once_the_signed_time_is_over_or_the_run_ended_by_itself(self):
+        for code, ago in ((None, 7231), (143, 7231), (0, 60), (1, 60), (124, 60)):
+            with self.subTest(code=code, ago=ago):
+                self.left(code, ago)
+                self.assertIsNone(self.refused())
+
+
 class TestRunnerRefusal(StartCase):
     def test_the_runner_takes_the_exact_signed_job(self):
         claimed = self.claim(self.started())
@@ -179,14 +216,17 @@ class TestStop(StartCase):
     def test_stop_ends_a_queued_start_without_a_passkey_and_writes_one_audit_row(self):
         job_id = self.started()
         status, data = self.route(STOP_ROUTE, {"id": job_id})
-        self.assertEqual((status, data), (200, {"id": job_id, "stop": True}))
+        self.assertEqual((status, data), (200, {"id": job_id, "stop": True, "goes_on": ""}))
         self.assertEqual(self.httpd.hub.jobs.get(job_id)["status"], "failed")
         self.assertEqual(len(self.audit()), 1)
+        self.started()
 
-    def test_stop_of_a_running_start_reaches_the_runner_at_its_next_report(self):
+    def test_stop_of_a_running_start_reaches_the_runner_at_its_next_report_and_says_what_goes_on(self):
         job_id = self.started()
         self.claim(job_id)
-        self.assertEqual(self.route(STOP_ROUTE, {"id": job_id})[0], 200)
+        status, data = self.route(STOP_ROUTE, {"id": job_id})
+        self.assertEqual(status, 200, data)
+        self.assertIn(f"up to 121 min; this ends it there: agentbox --workspace {self.worktree} down", data["goes_on"])
         status, _, body = self.call("POST", f"/api/runner/{job_id}/report", json.dumps({"output": "", "code": None, "refused": False}).encode(), {**self.client(), "Content-Type": "application/json"})
         self.assertEqual(status, 200, body)
         self.assertIs(json.loads(body).get("cancel"), True)
@@ -203,7 +243,7 @@ class TestStop(StartCase):
         self.assertEqual(self.audit(), [])
 
 
-class TestRunnerLaunch(StartCase):
+class RunnerCase(StartCase):
     def setUp(self):
         super().setUp()
         self.box = stub("hub/runner/agentbox.sh", self.state / "box" / "agentbox")
@@ -220,6 +260,8 @@ class TestRunnerLaunch(StartCase):
         runner.cycle(runner.hub_api.base_url(self.port), self.trust, scripts, host, forged, rows)
         rows.join()
 
+
+class TestRunnerLaunch(RunnerCase):
     def test_the_runner_starts_one_headless_run_in_the_box_with_the_prompt_on_its_input_and_its_output_in_the_job_log(self):
         job_id = self.started()
         prompt = self.httpd.hub.jobs.get(job_id)["prompt"]

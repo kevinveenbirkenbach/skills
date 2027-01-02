@@ -35,10 +35,10 @@ INIT = w4.GUARD.removesuffix("}") + """  window.localStorage.setItem("kvb-orches
 }"""
 UPPER = 78
 STEPS = {"hold": {"upper": {"package": 85, "median": 90, "max": 99}, "lower": {"package": 80, "median": 85, "max": 94}},
-         "light": {"upper": {"median": 82, "max": 96}, "lower": {"median": 77, "max": 91}}}
-READING = {"package": 94.0, "min": 50.0, "median": 57.0, "max": 88.0}
+         "light": {"upper": {"median": 82, "second": 96}, "lower": {"median": 77, "second": 91}}}
+READING = {"package": 94.0, "min": 50.0, "median": 57.0, "second": 66.0, "max": 88.0}
 RAISED = {"hold.upper.median": 92, "hold.lower.median": 88}
-PATHS = [f"{step}.{side}.{metric}" for step in ("hold", "light") for side in ("upper", "lower") for metric in ("package", "min", "median", "max")]
+PATHS = [f"{step}.{side}.{metric}" for step in ("hold", "light") for side in ("upper", "lower") for metric in ("package", "min", "median", "second", "max")]
 PANEL = """(async () => {@HELPERS@
   if (!(await until(() => document.querySelector('#main [data-control="thermal"] input'), 15000))) {
     return {error: text(document.getElementById("main"))};
@@ -207,7 +207,7 @@ def laid(steps: dict, values: dict[str, int]) -> dict:
 
 
 @unittest.skipUnless(shutil.which(os.environ.get("CHROMIUM", "chromium")), "no Chromium")
-class TestMachinePanel(HubCase):
+class PanelCase(HubCase):
     drive = base.OrchestratorE2ECase.drive
     authenticator = base.OrchestratorE2ECase.authenticator
     sample = w4.TestWorkbenchResources.sample
@@ -244,6 +244,8 @@ class TestMachinePanel(HubCase):
         (script.parent / "learned.json").write_text(json.dumps({**LEARNED, "load_limits": {**LEARNED["load_limits"], "held_nice": 1}, "thermal_gate": gate}), encoding="utf-8")
         self.httpd.hub.queue_order.stale()
 
+
+class TestMachinePanel(PanelCase):
     def test_controls_queue_fits_900_px_with_one_line_names_two_named_thumbs_per_band_the_step_inputs_and_save_only_after_a_change(self):
         script = queue_kit.install(self, time.time())
         self.learned(script, STEPS)
@@ -276,7 +278,7 @@ class TestMachinePanel(HubCase):
             with self.subTest(width=width):
                 self.assertNotIn("error", found, found)
                 self.assertEqual((found["hot"], found["capShown"]), (True, True))
-                self.assertEqual((found["shown"], found["cores"]), (f"{READING['package']:.0f} °C", f"median {READING['median']:.0f} · max {READING['max']:.0f} °C"))
+                self.assertEqual((found["shown"], found["cores"]), (f"{READING['package']:.0f} °C", f"median {READING['median']:.0f} · second {READING['second']:.0f} · max {READING['max']:.0f} °C"))
                 self.assertEqual(found["gauges"], ["temp", "throttle", "load", "clock", "throughput", "watches", "instances"])
                 self.assertEqual(found["steering"], [])
                 self.assertEqual(found["link"], [CONTROLS, "Controls › Queue"])

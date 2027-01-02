@@ -539,7 +539,7 @@ class Message(NamedTuple):
         once_since: a time from which on the log must not hold this text of
             this sender to these addressees yet; it is not sent again when it
             does. None sends it in any case.
-        order: the id of the operator's signed message the row belongs to.
+        marks: what the row carries besides: under orders.KEY the id of the operator's signed message, under thread that of its thread.
     """
 
     cls: str
@@ -547,7 +547,7 @@ class Message(NamedTuple):
     text: str
     sessions: list[str]
     once_since: float | None = None
-    order: str | None = None
+    marks: tuple[tuple[str, str | None], ...] = ()
 
 
 def transmit(message: Message, caller: str | None, silencing: bool, principal: str | None) -> int:
@@ -559,7 +559,7 @@ def transmit(message: Message, caller: str | None, silencing: bool, principal: s
         principal: the external principal acl.posting() admits the row for,
             None for a plain sender; its row, silence and wake entries carry it.
     """
-    cls, to, text, sessions, once_since, order = message
+    cls, to, text, sessions, once_since, marks = message
     if cls in ADDRESSED and not to:
         fail(f"{cls} needs --to")
     if cls not in ADDRESSED and to:
@@ -578,7 +578,7 @@ def transmit(message: Message, caller: str | None, silencing: bool, principal: s
         if once_since is not None and sent_before(sender, to, text, once_since):
             print(f"{BEFORE}{', '.join(map(untrusted.name, to))}")
             return 0
-        ts = store([{"from": sender, "to": to, "text": text, "class": cls, "v": VERSION, **({"to_sessions": sessions} if sessions else {}), **({orders.KEY: order} if order else {}), **own}])
+        ts = store([{"from": sender, "to": to, "text": text, "class": cls, "v": VERSION, **({"to_sessions": sessions} if sessions else {}), **{key: mark for key, mark in marks if mark}, **own}])
         print(f"{STORED}{ts!r}", flush=True)
         active = (silence() or {}) if cls == "mayday" else {}
         silenced = silencing and active.get("by", sender) == sender
@@ -642,13 +642,13 @@ def cmd_send(args: argparse.Namespace) -> int:
         fail("--sid takes a call with a single --to")
     if args.no_silence and cls != "mayday":
         fail("--no-silence goes with mayday only")
-    return transmit(Message(cls, args.to or [], args.text, [args.sid] if args.sid else [], args.once_since), args.session, not args.no_silence, args.principal)
+    return transmit(Message(cls, args.to or [], args.text, [args.sid] if args.sid else [], args.once_since, (("thread", args.thread),)), args.session, not args.no_silence, args.principal)
 
 
 def cmd_post(args: argparse.Namespace) -> int:
     if refusal := orders.refused(args.order, args.to or []):
         fail(refusal)
-    return transmit(Message("post" if args.to else "newsletter", args.to or [], args.text, [], args.once_since, args.order), args.session, False, args.principal)
+    return transmit(Message("post" if args.to else "newsletter", args.to or [], args.text, [], args.once_since, ((orders.KEY, args.order), ("thread", args.thread))), args.session, False, args.principal)
 
 
 def cmd_clear(args: argparse.Namespace) -> int:
@@ -976,9 +976,9 @@ def cmd_block(_: argparse.Namespace) -> int:
 
 def guarded(args: argparse.Namespace) -> int:
     os.environ["PATH"] = organize("parts/hookpath").trusted(os.environ.get("PATH", ""))
-    refused = organize("councilroot").guard(ROOT, hook=args.command in HOOKS)
-    if refused is not None:
+    if (refused := organize("councilroot").guard(ROOT, hook=args.command in HOOKS)) is not None:
         return refused
+    args.to = sibling("acl").addressed(args.to, ROOT, council(), read_json(ROOT / sibling("acl").FILE)) if getattr(args, "to", None) else None
     return args.func(args)
 
 

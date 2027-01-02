@@ -12,8 +12,8 @@ import signing
 KIND = "notes"
 BACK = "back"
 SET = "set"
-CIRCLE, DROP, RELEASE, RECALL, HANDING = "circle", "drop", "release", "recall", "handing"
-SCRIPTS = {BACK: "history.py", SET: "backup.py", **dict.fromkeys((CIRCLE, DROP, RELEASE, RECALL, HANDING), "circles.py")}
+CIRCLE, DROP, RELEASE, RECALL, HANDING, ORDER = "circle", "drop", "release", "recall", "handing", "order"
+SCRIPTS = {BACK: "history.py", SET: "backup.py", **dict.fromkeys((CIRCLE, DROP, RELEASE, RECALL, HANDING, ORDER), "circles.py")}
 COMMIT = re.compile(r"[0-9a-f]{40}")
 NOTE = re.compile(r"\.claude/projects/[^/]+/memory/.+")
 FOLDER = re.compile(r"(?:/[^/\x00-\x1f\x7f]+)+")
@@ -122,7 +122,11 @@ def switch(rest: list[str]) -> bool:
     return len(rest) == 1 and rest[0] in SWITCH
 
 
-SHAPES = {BACK: way_back, SET: settings, CIRCLE: circle, DROP: one_circle, RELEASE: release, RECALL: one_note, HANDING: switch}
+def circles_ranked(rest: list[str]) -> bool:
+    return 0 < len(rest) <= MEMBERS and len(set(rest)) == len(rest) and all(CIRCLE_ID.fullmatch(circle) for circle in rest)
+
+
+SHAPES = {BACK: way_back, SET: settings, CIRCLE: circle, DROP: one_circle, RELEASE: release, RECALL: one_note, HANDING: switch, ORDER: circles_ranked}
 
 
 def notes_argv(argv: object) -> list[str]:
@@ -135,7 +139,8 @@ def notes_argv(argv: object) -> list[str]:
             circles.py `circle <id> --name <name> [--agent <name>]...
             [--person <id>]... [--circle <id>]...` in that order, `drop <id>`,
             `release <commit> <note> all`, `release <commit> <note>
-            repository <owner/name>`, `recall <note>` and `handing on|off`.
+            repository <owner/name>`, `recall <note>`, `handing on|off` and
+            `order <id>...`, the circles in their rank (requirement 380).
 
     Returns:
         argv, whose first word names its script in SCRIPTS.

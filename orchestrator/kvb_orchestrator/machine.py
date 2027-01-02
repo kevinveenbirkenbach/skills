@@ -25,7 +25,7 @@ from .skill_scripts import OPERATOR_SCRIPT
 WINDOW = 15 * 60
 INTERVAL = 60
 HEAT_KEYS = ("load_limits.held_nice", *(f"load_limits.{name}" for name in signing.QUEUE_SETTINGS["load_limits"] if name.startswith("thermal.")))
-CORES = ("min", "median", "max")
+CORES = ("min", "median", "second", "max")
 GATE = ("steps", "polls", "bounds", "legacy", "fallback", "step", "reason")
 BANDED = ("cpu", "ram")
 EPP_SCRIPT = "set_epp"
@@ -147,8 +147,8 @@ def thermal_view(learned: dict) -> dict:
         learned: what `queue.py learned --json` printed, {} without it.
 
     Returns:
-        {temp_min_c, temp_median_c, temp_max_c, thermal}: the core readings
-        of its thermal_gate (None each without one) and its steps, polls,
+        {temp_min_c, temp_median_c, temp_second_c, temp_max_c, thermal}: the
+        core readings of its thermal_gate (None each without one) and its steps, polls,
         thermal.json bounds, legacy and fallback flags, step and reason (None without a
         thermal_gate), which the panel's inputs start from and stay within
         (requirement 410 decision 7).
@@ -208,7 +208,7 @@ class Machine:
         """Returns:
             {t, temp_c, throttle_pct, cpu, load, clock_mhz, clock_max_mhz,
             throughput_pct, epp, epp_choices, temp_min_c, temp_median_c,
-            temp_max_c, thermal, held_nice, bands, stops, limits, base,
+            temp_second_c, temp_max_c, thermal, held_nice, bands, stops, limits, base,
             epp_ready}: the newest samples.jsonl row's readings, clock_mhz,
             clock_max_mhz (the clock gauge's full scale) and throughput_pct
             those of requirement 314, throttle_pct as throttle_mean() over

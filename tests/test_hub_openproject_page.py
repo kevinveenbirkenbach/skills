@@ -9,12 +9,12 @@ import unittest
 from pathlib import Path
 
 from hub_support import HUB
-from kvb_orchestrator import openproject
+from kvb_orchestrator import instances
 from openproject_support import TOKEN, Stub, client, keyring, write_config
 
 TEMPLATES = HUB / "templates"
 NOW = 1_795_000_000
-MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js", "sourceedit.js", "page-boardcard.js", "page-openproject.js")
+MODULES = ("kanban-marks.js", "kanban.js", "cloudboard.js", "boardrules.js", "github.js", "taskquery.js", "openproject.js", "boardsources.js", "sourceedit.js", "page-boardcard.js", "circleboards.js", "page-openproject.js", "page-circletask.js")
 LANE = {"topic": "other-machine", "state": "working", "goal": "work far away", "url": "https://claude.ai/code/s1", "repository": "o/r", "model": "opus", "beat": NOW, "start": NOW, "questions": [], "subagents": [], "pull": None}
 PROBE = r"""
 const vm = require("vm");
@@ -108,7 +108,7 @@ def probed(out: list[str], q: str, failing: tuple[str, ...] = ()) -> dict:
         client.sample(folder, write_config(folder / "host.json", [1, 2], [4]), keyring, Stub(), NOW)
         if failing:
             client.sample(folder, write_config(folder / "host.json", [1, 2], [4]), keyring, Stub(failing=failing), NOW + 300)
-        view = openproject.served(folder)
+        view = instances.served(folder)
     github = [{"task": "o/r#4", "source": "github", "kind": "pr", "title": "Fix OP#124 docs", "url": "https://github.com/o/r/pull/4", "draft": True, "state": "OPEN", "branch": "feature/4", "worker": "dev", "repo": "o/r", "created": NOW - 60}]
     payload = {"sources": [(TEMPLATES / name).read_text(encoding="utf-8") for name in MODULES], "dir": str(TEMPLATES), "now": NOW, "view": view, "github": github, "lanes": [LANE], "out": out, "q": q}
     done = subprocess.run(["node", "-e", PROBE], input=json.dumps(payload), capture_output=True, text=True, timeout=60, check=False)

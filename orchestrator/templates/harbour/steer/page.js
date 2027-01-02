@@ -37,6 +37,9 @@
    * of Row mode's Start agent (324).
    */
   function harbourRun(entity, item, anchor) {
+    if (harbourHeld()) {
+      return undefined;
+    }
     const runs = {
       act: () => queueAct(item.verb, item.ids, item.lift, item.mode),
       drop: () => queueDrop(item.card, item.target),
@@ -127,16 +130,28 @@
 
   /**
    * @param {Element} anchor what the popup hangs on.
+   * @param {Object|null} given {start, known, added} of a caller that names the account and the repositories there and
+   * hears once the row stands; null takes both from the piers of the map.
    */
-  function harbourNewPier(anchor) {
-    const piers = harbourView.scene ? harbourView.scene.entities.filter((one) => one.kind === "pier").map((one) => one.repo) : [];
-    const field = h("input", {type: "text", class: "field", name: "repo", required: true, value: HarbourSteer.prefix(piers), autocomplete: "off", spellcheck: "false", "data-harbour-new-pier": "",
+  function harbourNewPier(anchor, given = null) {
+    const piers = given ? given.known : harbourView.scene ? harbourView.scene.entities.filter((one) => one.kind === "pier").map((one) => one.repo) : [];
+    const field = h("input", {type: "text", class: "field", name: "repo", required: true, value: given ? given.start : HarbourSteer.prefix(piers), autocomplete: "off", spellcheck: "false", "data-harbour-new-pier": "",
       "data-no-history": "a new repository's name", ...named("Repository", "host/owner/name without a port; the hub checks it before any command sees it")});
-    const form = h("form", {class: "row harbour-new-pier", novalidate: true}, field,
-      h("button", {type: "submit", class: "btn primary small icon-only", ...named("Add the operator row", "The hub adds one operator row that runs pkgmgr create; your passkey grants it right away or later on its card")}, icon("bi-hammer")));
+    const add = h("button", {type: "submit", class: "btn primary small icon-only", ...named("Add the operator row", "The hub adds one operator row that runs pkgmgr create; your passkey grants it right away or later on its card")}, icon("bi-hammer"));
+    const why = h("p", {class: "muted harbour-pier-why", "aria-live": "polite"});
+    const check = () => {
+      const typed = field.value.trim();
+      const problem = HarbourPierName.problem(typed, piers);
+      add.disabled = Boolean(problem);
+      why.textContent = typed.split("/")[2] ? problem : "";
+    };
+    field.addEventListener("input", check);
+    check();
+    const form = h("form", {class: "row harbour-new-pier", novalidate: true}, field, add);
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
-      const result = await sendJson(harbourRoute("pier"), {repo: field.value.trim()});
+      const read = harbourView.read ? {ok: true, data: harbourView.read} : await getJson(HARBOUR_VIEW);
+      const result = read.ok && read.data ? await sendJson(read.data.routes.pier, {repo: field.value.trim()}) : read;
       if (!result.ok || !result.data) {
         const refused = result.status === 409 && result.data && HARBOUR_REFUSED[result.data.status];
         toast("New pier: not added", refused ? [refused(result.data)] : fail(result), false);
@@ -145,6 +160,9 @@
       closePopup();
       toast(`New pier ${result.data.repo}: operator row added`, [`${result.data.task}: your passkey grants it now; a cancel leaves its card waiting. The pier is a construction site until the row ends.`], true);
       harbourView.readAt = 0;
+      if (given) {
+        given.added();
+      }
       await load();
       const row = state.inbox.find((item) => HarbourSteer.approvable(item, result.data));
       if (row) {
@@ -153,7 +171,7 @@
         toast(`Run: ${result.data.task}: not signed`, ["The row no longer holds the command and directory the hub added; check it on its card."], false);
       }
     });
-    openPopup("New pier", [popupHead(icon("bi-signpost-split"), "New pier"), form], () => anchor);
+    openPopup("New pier", [popupHead(icon("bi-signpost-split"), given ? "New planet" : "New pier"), form, why], () => anchor);
     field.focus();
   }
 
@@ -176,7 +194,18 @@
    * @param {Element} anchor what a popup an entry opens hangs on.
    * @returns {Object[]} the entries as ctxShow() items.
    */
-  const harbourEntries = (entity, entries, anchor) => entries.map((item) => ({label: item.label, hint: item.hint, run: () => harbourRun(entity, item, anchor)}));
+  const harbourEntries = (entity, entries, anchor) => entries.map((item) => ({label: item.label, hint: harbourReplaying() || item.hint, off: Boolean(harbourReplaying()), run: () => harbourRun(entity, item, anchor)}));
+
+  /**
+   * @returns {boolean} whether the bay replays the past, where a gesture changes nothing (405 decision 7); it then says so.
+   */
+  function harbourHeld() {
+    const why = harbourReplaying();
+    if (why) {
+      toast("Nothing changed", [why], true);
+    }
+    return Boolean(why);
+  }
 
   /**
    * @param {Element} node a spot.
@@ -303,6 +332,9 @@
     window.setTimeout(() => {
       harbourSteer.swallow = false;
     }, 0);
+    if (harbourHeld()) {
+      return;
+    }
     if (HarbourSteer.movable(drag.entity)) {
       if (harbourView.cam) {
         harbourShift(HarbourSteer.shift(drag.entity, harbourView.stored, (event.clientX - drag.x) / harbourView.cam.scale));

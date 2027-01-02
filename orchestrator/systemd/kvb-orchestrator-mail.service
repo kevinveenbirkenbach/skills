@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator mail: sends the mails of channels a pinned passkey signed and posts the answers of people the hub knows, with the password from the operator's keyring
+
+[Service]
+Type=oneshot
+Environment=PATH=/usr/bin:/bin
+EnvironmentFile=%h/.local/share/kvb-orchestrator/.env
+ExecStart=/usr/bin/env python3 %h/.local/share/kvb-orchestrator/client/mail.py --port ${KVB_ORCHESTRATOR_PORT} --config %h/.config/kvb-orchestrator/mail.json --approvers %h/.config/kvb-orchestrator/approvers.json --replay %h/.local/state/kvb-orchestrator-approvals/mail.json --state %h/.local/state/kvb-orchestrator-mail/state.json --secret-tool /usr/bin/secret-tool
+Nice=10
+TimeoutStartSec=300

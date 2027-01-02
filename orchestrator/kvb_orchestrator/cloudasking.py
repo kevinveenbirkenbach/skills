@@ -152,6 +152,7 @@ class CloudAsking(Packaging):
             operator signed for a session is ever written in public.
         """
         self.ask_packages()
+        self.remind_windows()
         try:
             changed = (self.kept / GITHUB / CLOUD_FILE).stat().st_mtime_ns
         except OSError:

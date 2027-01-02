@@ -112,7 +112,7 @@ const models = {load: () => Promise.resolve(null), release: () => {}};
 const body = (id, pos) => ({id, pos, radius: 1, sun: "s", to: "p"});
 const sun = body("s", [0, 0, 0]);
 const planet = body("p", [10, 0, 0]);
-const world = {citadel: body("citadel", [0, 0, 0]), suns: [sun], planets: [planet], moons: [body("m", [12, 0, 0])], stations: [{...body("st", [20, 0, 0]), type: "server"}],
+const world = {citadel: body("citadel", [0, 0, 0]), suns: [sun], planets: [planet], plots: [], moons: [body("m", [12, 0, 0])], stations: [{...body("st", [20, 0, 0]), type: "server"}],
   ships: [body("sh", [5, 0, 0])], bodies: new Map([["s", sun], ["p", planet]])};
 const tier = {edges: false};
 const make = () => Scene.create(THREE, {}, () => "", models);

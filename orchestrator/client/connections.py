@@ -54,6 +54,7 @@ from typing import NamedTuple
 import hostkey
 import hub_api
 import matrix
+import matrix_rooms
 import openproject
 import openproject_sources
 import principal_items
@@ -149,8 +150,7 @@ def matrix_login(url: str, user: str, password: str, send: openproject.Send) -> 
         answer = None
     token = answer.get("access_token") if isinstance(answer, dict) else None
     if status != 200 or not matches(TOKEN, token):
-        code = answer.get("errcode") if isinstance(answer, dict) and isinstance(answer.get("errcode"), str) else "no Matrix answer"
-        raise Refused(f"POST /login: HTTP {status} {code[:60]}")
+        raise Refused(f"POST /login: HTTP {status} {matrix_rooms.errcode_of(answer)}")
     return token
 
 

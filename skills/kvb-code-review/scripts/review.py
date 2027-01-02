@@ -119,6 +119,7 @@ import review_github
 import review_judged
 import review_lenses
 import review_memory
+import review_origin
 import review_own
 import review_parts
 import review_plan
@@ -367,6 +368,7 @@ def cmd_stamp(args: argparse.Namespace) -> int:
     found = state(args.repo, args.target, args.harness, args)
     verdict, _ = summary(found, args.harness)
     tree = review_stamp.stamp(args.repo, found["scope"], verdict, {item["lens"].name: review_run.version_of(item) for item in found["lenses"]}, (found["tier"], found["occasion"]))
+    review_origin.noted(found, tree)
     print(f"stamped {verdict} ({found['tier']}, {found['occasion']}) for tree {tree}")
     return OK
 

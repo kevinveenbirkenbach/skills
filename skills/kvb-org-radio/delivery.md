@@ -21,6 +21,15 @@ output: what `tail`, `head` or `grep` takes away behind it is lost. `show`
 without `--full` and `show --all` count nothing as read, so they may go
 through a pipe.
 
+## A name with a comma
+
+A comma in `--to` stands between two names. A value with a comma is one name
+while a live session or claim bears it whole and no live session, claim, ended
+or not, external principal or office such as Operator bears a part of it. So an agent whose window title
+holds a comma is addressed as it is written, and a title that lists others
+takes none of their mail. The settings of the Matrix channel refuse such a
+name.
+
 ## Mail of a signed order
 
 `radio.py post --order <id> --to <name>` marks a mail that belongs to an

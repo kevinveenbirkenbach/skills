@@ -142,12 +142,12 @@ class TestReader(unittest.TestCase):
 
     def test_one_coretemp_hwmon_with_six_cores_gives_package_min_median_and_max(self):
         coretemp(self.root, 4, 71.0, [50.0, 52.0, 54.0, 60.0, 66.0, 88.0])
-        self.assertEqual(self.thermal.readings(self.root), {"package": 71.0, "min": 50.0, "median": 57.0, "max": 88.0})
+        self.assertEqual(self.thermal.readings(self.root), {"package": 71.0, "min": 50.0, "median": 57.0, "second": 66.0, "max": 88.0})
 
     def test_two_coretemp_hwmons_combine_all_their_cores_and_the_package_is_the_hotter(self):
         coretemp(self.root, 1, 70.0, [50.0, 60.0])
         coretemp(self.root, 6, 72.0, [40.0, 90.0, 80.0])
-        self.assertEqual(self.thermal.readings(self.root), {"package": 72.0, "min": 40.0, "median": 60.0, "max": 90.0})
+        self.assertEqual(self.thermal.readings(self.root), {"package": 72.0, "min": 40.0, "median": 60.0, "second": 80.0, "max": 90.0})
 
     def test_negative_control_other_labels_and_hwmons_count_for_nothing_and_no_package_turns_the_gate_off(self):
         folder = coretemp(self.root, 2, 65.0, [45.0])
@@ -158,7 +158,7 @@ class TestReader(unittest.TestCase):
         put(other / "name", "acpitz\n")
         put(other / "temp2_label", "Core 7\n")
         put(other / "temp2_input", "99000\n")
-        self.assertEqual(self.thermal.readings(self.root), {"package": 65.0, "min": 45.0, "median": 45.0, "max": 45.0})
+        self.assertEqual(self.thermal.readings(self.root), {"package": 65.0, "min": 45.0, "median": 45.0, "second": 45.0, "max": 45.0})
         self.assertIsNone(self.thermal.readings(self.root / "no-sys"))
 
 
@@ -348,7 +348,7 @@ class TestConfigSet(OwnThermal, unittest.TestCase):
         thermal = {"thermal": {"polls": 2}}
         cases = {
             "load_limits.thermal.hold.lower.median 70 °C lies not below its upper 70 °C": ({}, "load_limits.thermal.hold.lower.median", "70"),
-            "load_limits.thermal.light.upper.avg: avg is no metric; one of package, min, median, max": ({}, "load_limits.thermal.light.upper.avg", "60"),
+            "load_limits.thermal.light.upper.avg: avg is no metric; one of package, min, median, second, max": ({}, "load_limits.thermal.light.upper.avg", "60"),
             "load_limits.thermal.hold.upper.max is a whole °C from 45 to 104": ({}, "load_limits.thermal.hold.upper.max", "105"),
             "load_limits.thermal.polls is a whole number of polls from 1 to 6": ({}, "load_limits.thermal.polls", "7"),
             "load_limits.thermal.bounds.temp_c is a bound: the bounds stand in thermal.json and no config sets one": ({}, "load_limits.thermal.bounds.temp_c", "110"),
@@ -404,12 +404,12 @@ class TestHoldAndLearned(fixtures.Commands, unittest.TestCase):
         learned = self.ran("learned", "--json")
         self.assertEqual(learned.returncode, 0, learned.stderr)
         gate = json.loads(learned.stdout)["thermal_gate"]
-        self.assertEqual(gate["reading"], {"package": 60.0, "min": 61.0, "median": 75.0, "max": 92.0})
+        self.assertEqual(gate["reading"], {"package": 60.0, "min": 61.0, "median": 75.0, "second": 76.0, "max": 92.0})
         self.assertEqual((gate["step"], gate["reason"]), ("none", "core median 75 °C reaches the hold step 70 °C"))
         self.assertEqual((gate["polls"], gate["legacy"], gate["bounds"]), (OWN["thermal"]["polls"], False, OWN["bounds"]))
         listed = self.ran("list")
         self.assertEqual(listed.returncode, 0, listed.stderr)
-        self.assertIn("; heat none: package 60 °C, core min 61 °C, core median 75 °C, core max 92 °C over 2 polls; outside", listed.stdout)
+        self.assertIn("; heat none: package 60 °C, core min 61 °C, core median 75 °C, core second 76 °C, core max 92 °C over 2 polls; outside", listed.stdout)
 
     def test_negative_control_a_cool_stub_gives_the_full_step_without_a_reason(self):
         gate = json.loads(self.ran("learned", "--json").stdout)["thermal_gate"]

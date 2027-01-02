@@ -11,7 +11,7 @@ from .records import read_json, stamp
 from .sqlitedb import Database
 
 PEOPLE_DB = "people.db"
-IDENTITY_KINDS = ("git_email", "github", "matrix", "openproject", "claude", "sso")
+IDENTITY_KINDS = ("git_email", "github", "matrix", "openproject", "claude", "sso", "email", "radio")
 EXACT_KINDS = ("sso",)
 RECORD_KINDS = ("github", "openproject", "matrix")
 IMPORTED = ".imported"
@@ -80,6 +80,17 @@ def identity_key(kind: str, value: str) -> str:
         other kind folded().
     """
     return value if kind in EXACT_KINDS else folded(value)
+
+
+def elsewhere(identity: dict) -> bool:
+    """Args:
+        identity: {kind, value}.
+
+    Returns:
+        Whether it is one on a further OpenProject instance (375), which the
+        record, its picture and the agents' own copy know nothing of.
+    """
+    return identity["kind"] == "openproject" and "@" in identity["value"]
 
 
 def roles_problem(scope: object, roles: object) -> str | None:
@@ -170,7 +181,7 @@ class People(Database):
         found = []
         for row in rows:
             identities = held.get(row["id"], [])
-            first = {kind: next((identity["value"] for identity in identities if identity["kind"] == kind), "") for kind in RECORD_KINDS}
+            first = {kind: next((identity["value"] for identity in identities if identity["kind"] == kind and not elsewhere(identity)), "") for kind in RECORD_KINDS}
             found.append({"id": row["id"], "name": row["name"], "created": row["created"], "created_ts": row["created_ts"], "proof": json.loads(row["proof"]), **first, "identities": identities,
                           "scope": row["scope"], "roles": json.loads(row["roles"])})
         return found

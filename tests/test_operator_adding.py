@@ -59,6 +59,10 @@ class TestOperatorAdding(unittest.TestCase):
         shown = self._feed("s\n").stdout.splitlines()
         self.assertIn("  why        Ship it. Takes away: - nothing at all - no row", shown)
 
+    def test_a_point_continued_with_tabs_goes_on_and_one_space_starts_a_line_of_its_own(self):
+        self._add("ship", self.base, "true", "Takes away:\n- nothing\n\tat all\n \t- still\n- no\n row\n", "manual")
+        self.assertEqual(self._register()["operator/ship"]["description"], "Takes away:\n- nothing\n  at all\n  - still\n- no\nrow")
+
     def test_a_reason_of_empty_lines_is_refused(self):
         done = self._run("add", "ship", "--dir", str(self.base), "--command", "true", "--reason", " \n\t\n", "--check", "manual", "--kind", "operator")
         self.assertEqual(done.returncode, 2)

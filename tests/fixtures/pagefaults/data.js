@@ -11,7 +11,7 @@ main.setAttribute("id", "main");
 doc.body.append(main);
 const given = {
   document: doc, Element, Node, state: {now: 100}, settings: {}, ui: {screen: "data", views: {}}, calm: {matches: true}, nowSeconds: () => 1760000100, people: () => ({}),
-  window: {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval, addEventListener: () => {}, location: place, innerHeight: 800},
+  window: {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval, addEventListener: () => {}, location: place, innerHeight: 800},
   getJson: (route) => {
     const asked = new URL(route, "http://hub").searchParams;
     const key = asked.get("key");

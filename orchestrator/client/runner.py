@@ -208,6 +208,8 @@ import imagesides
 import livechecks
 import notes
 import openproject
+import openproject_hosts
+import openproject_instances
 import opscripts
 import prompts
 import pruning
@@ -455,10 +457,12 @@ class Forge(NamedTuple):
 call = runnercall.call
 
 
-def collect(stream: object, tail: prompts.Tail, lock: threading.Lock) -> None:
+def collect(stream: object, tail: prompts.Tail, lock: threading.Lock, given: agentrun.agentbounds.Given | None) -> None:
     # The reader closes the pipe at EOF: a close in execute() would block on the buffer lock this read holds and SIGPIPE a command still running.
     with stream:
         while chunk := stream.read1(CHUNK):
+            if given is not None and given.heard is not None:
+                given.heard(chunk)
             with lock:
                 tail.feed(chunk)
         with lock:
@@ -712,7 +716,7 @@ def source_samples(item: dict, forged: Forge) -> tuple[tuple[dict, dict], dict]:
         if owners[1]:
             raise signing.Refused(owners[1])
         github = (owners[0], github_actions.sample(forged.sample))
-    found = openproject.read_json(forged.op_sample) if "openproject" in sides else {}
+    found = openproject.read_json(openproject_instances.sample_of(forged.op_sample, source_items.instance_of(item["target"]))) if "openproject" in sides else {}
     if not isinstance(found, dict):
         raise signing.Refused(f"the OpenProject sample {forged.op_sample} is unreadable")
     return github, found
@@ -749,14 +753,14 @@ def source_refusal(job: dict, trust: verifier.Trust, now: float, forged: Forge) 
     return None
 
 
-def op_client(forged: Forge) -> source_edits.Op:
+def op_client(forged: Forge, instance: str) -> source_edits.Op:
     """Returns:
-        A maker of the OpenProject client of the host file's url with the
-        keyring token, which stays in this process.
+        A maker of the OpenProject client of the url the host file names for
+        instance with the keyring token of that url, which stays in this process.
     """
 
     def make() -> openproject.Client:
-        config, problem = openproject.host_config(forged.op_config)
+        config, problem = openproject.host_config(forged.op_config) if instance == openproject_instances.DEFAULT else openproject_hosts.config_of(forged.op_config, instance)
         if problem or not config["url"]:
             raise openproject.ApiError(problem or "the OpenProject host file names no url")
         token, why = forged.op_token(config["url"])
@@ -791,7 +795,7 @@ def edit_source(job: dict, gh: github_actions.Gh, forged: Forge, report: Callabl
     """
     item = source_items.checked(job["items"][0])
     try:
-        found = source_edits.act(item, gh, op_client(forged), forged.confirm, source_title(item, forged))
+        found = source_edits.act(item, gh, op_client(forged, source_items.instance_of(item["target"])), forged.confirm, source_title(item, forged))
     except Exception as error:  # noqa: BLE001
         found = {"output": f"failed on host: {type(error).__name__}: {error}"[:ERROR_LIMIT], "code": 1, "refused": False}
     try:
@@ -818,7 +822,7 @@ def post_details(base: str, forged: Forge) -> None:
             outside = source_edits.scope_problem(target, github, sample)
         except (signing.Refused, OSError) as error:
             outside = str(error)
-        found.append({"key": key, "error": outside} if outside else source_edits.details(key, github_actions.gh_runner(forged.gh) if forged.gh else None, op_client(forged)))
+        found.append({"key": key, "error": outside} if outside else source_edits.details(key, github_actions.gh_runner(forged.gh) if forged.gh else None, op_client(forged, openproject_instances.DEFAULT)))
     if found:
         call(base, DETAILS_POST, {"details": found})
 
@@ -1161,7 +1165,7 @@ def scripted(job: dict, host: Host, report: Callable[[dict], object]) -> int | N
     except (opscripts.Refused, OSError) as error:
         report({"output": f"refused: {error}", "code": None, "refused": True})
         return None
-    given = json.dumps({"task": job["task"], "directory": job["directory"], "proof": job.get("proof")}).encode() if script.needs_root else None
+    given = agentrun.agentbounds.Given(json.dumps({"task": job["task"], "directory": job["directory"], "proof": job.get("proof")}).encode(), None) if script.needs_root else None
     env = {"PATH": host.script_path, "LANG": "C.UTF-8", **{key: os.environ[key] for key in ("HOME", "XDG_RUNTIME_DIR", "DOCKER_HOST") if key in os.environ}}
 
     def final(result: dict) -> object:
@@ -1303,7 +1307,7 @@ def hold_slot(base: str, admission: dict, host: Host) -> int | None:
         tell_end(base, path, f"could not start the hold: {error}")
         return None
     tail, lock = prompts.Tail(LINES), threading.Lock()
-    threading.Thread(target=collect, args=(process.stdout, tail, lock), daemon=True).start()
+    threading.Thread(target=collect, args=(process.stdout, tail, lock, None), daemon=True).start()
     heard = time.monotonic()
     try:
         while True:
@@ -1583,7 +1587,7 @@ def stop(process: subprocess.Popen) -> int:
         return process.wait()
 
 
-def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callable[[dict], object], limit: float | None = None, park: Park | None = None, given: bytes | None = None) -> int:
+def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callable[[dict], object], limit: float | None = None, park: Park | None = None, given: agentrun.agentbounds.Given | None = None) -> int:
     """Args:
         argv: the program and its arguments, run without a shell.
         cwd: the directory it runs in.
@@ -1597,8 +1601,8 @@ def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callabl
             let it run.
         park: the row thread's Park; with it the program's input is a pipe
             the operator's answers reach, else it reads /dev/null.
-        given: without park, bytes written to the program's input, which
-            is then closed.
+        given: without park, what is written to the program's input, and
+            who hears what it writes.
 
     Returns:
         The exit code, -9 after the kill. A child the program left running
@@ -1616,10 +1620,10 @@ def spawn(argv: list[str], cwd: str, env: dict[str, str] | None, report: Callabl
         return 127
     if park is None and given is not None:
         with contextlib.suppress(OSError):
-            process.stdin.write(given)
+            process.stdin.write(given.text)
         with contextlib.suppress(OSError):
             process.stdin.close()
-    reader = threading.Thread(target=collect, args=(process.stdout, tail, lock), daemon=True)
+    reader = threading.Thread(target=collect, args=(process.stdout, tail, lock, given), daemon=True)
     reader.start()
     waiting = None if park is None else Waiting(park, process.stdin)
     deadline = None if limit is None else time.monotonic() + limit

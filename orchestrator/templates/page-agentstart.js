@@ -24,7 +24,9 @@
     const stop = h("button", {type: "button", class: "btn small", "data-agent-stop": running.id, ...named("Stop", `Stop ${running.agent}: no passkey, it only takes rights away`), on: {click: async () => {
       stop.disabled = true;
       const result = await sendJson(AGENT_START.stop, {id: running.id});
-      toast(result.ok ? `Stopped: ${revealed(running.agent)}` : `${revealed(running.agent)} not stopped`, result.ok ? [] : fail(result), result.ok);
+      const agent = revealed(running.agent);
+      const {title, lines} = result.ok && result.data ? AgentStart.stopped(agent, result.data) : {title: `${agent} not stopped`, lines: fail(result)};
+      toast(title, lines, result.ok);
       await drawAgentStart();
     }}}, icon("bi-stop-circle"), "Stop");
     return h("p", {class: "agent-start-running", "data-running": running.id}, icon("bi-robot"), ` ${revealed(running.agent)} runs (${running.status}) `, stop);
@@ -37,7 +39,7 @@
    */
   function agentStartFacts(shown) {
     const rows = [["Task", shown.task], ["Agent", shown.agent], ["Worktree", dash(shown.worktree)], ["Runtime", dash(shown.runtime)], ["Profile", dash(shown.profile)], ["Settings", shown.line],
-      ...(shown.limits ? AgentStart.limitRows(shown.limits) : [])];
+      ...(shown.limits ? AgentStart.limitRows(shown) : [])];
     return h("dl", {class: "meta agent-start-facts"}, rows.map(([label, value]) => [h("dt", {}, label), h("dd", {"data-fact": label}, revealed(String(value)))]));
   }
 

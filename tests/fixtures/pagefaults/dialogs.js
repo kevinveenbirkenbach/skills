@@ -19,7 +19,7 @@ const given = {
       this.type = type;
     }
   }, state: {now: 100, tasks: [], graph: {nodes: []}, night_parts: {}, night: "day", radio: [], messages: [], agent_order: [], inbox: [], belts: {}, humans: {belt: {names: {}}, people: [person], matrix: {ready: true}}}, settings: {}, ui: {views: {}}, calm: {matches: true}, nowSeconds: () => 100, people: () => ({}), HUMAN: "Operator",
-  window: {setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval, addEventListener: () => {}},
+  window: {getSelection: () => null, setTimeout: time.setTimeout, clearTimeout: time.clearTimeout, setInterval: time.setInterval, clearInterval: time.clearInterval, addEventListener: () => {}},
   agentKey: (who) => who, nameOf: (who) => who, picked: () => "post", mentionWire: (field) => field.value.trim(), radioSend: ({text}) => asked(text),
   signedProof: (route, fields, label, more, items) => asked(items[0]).then((ok) => (ok ? {proof: {}} : null)), proofFor: ([item]) => asked(item.words).then((ok) => (ok ? {proof: {}} : null)),
   sendJson: () => Promise.resolve({ok: true, data: {jobs: ["job"]}}), SignItems: {items: {matrix: (id, user, words) => words, source: () => null}},

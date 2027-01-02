@@ -24,6 +24,7 @@ from .errors import RpcError, ToolError
 from .fields import MCP_WAIT_CAP, OPTION_LIMIT, REASON_LIMIT
 from .leaks import CLASSES as LEAK_CLASSES
 from .leaks import NOT_NEEDED_LABEL
+from .leaving import LEAVE_TOOL, leave_tool
 from .messaging import PURPOSES
 from .multichoice import PICK_PROPERTIES
 from .optionscores import METRICS
@@ -34,6 +35,7 @@ from .requesting import AGENT_CAP
 from .reviewing import GATES, TOKEN_BYTES
 from .rules import RULE_KINDS
 from .takingback import TOOL as TAKE_BACK
+from .windows import WINDOW_TOOL, window_tool
 
 PROTOCOLS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 
@@ -322,7 +324,7 @@ class Mcp:
             ),
             visible_tool(),
             cloud_tool(),
-            steer_tool(), *package_tools(),
+            steer_tool(), leave_tool(), window_tool(), *package_tools(),
             tool("credential_leak_list", "List the rows of the Leaked credentials tab: id, name, class, owner, where, when, script, status (open, rotated, not-needed) and the job or card that closed it; never a value.", {}),
             tool(
                 "operator_message",
@@ -396,6 +398,8 @@ class Mcp:
             "match_visible": self.match_visible,
             MESSAGE_TOOL: lambda arguments: self.cloud_message(arguments, caller),
             STEER_TOOL: lambda arguments: self.board_steer(arguments, caller),
+            LEAVE_TOOL: lambda arguments: self.caller_leave(arguments, caller),
+            WINDOW_TOOL: lambda arguments: self.window_request(arguments, caller),
             STAND_TOOL: lambda arguments: self.stand_package(arguments, caller), ANSWER_TOOL: lambda arguments: self.answer_agent(arguments, caller),
         }
         name = params.get("name")

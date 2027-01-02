@@ -3,7 +3,7 @@ const MachinePanel = (() => {
   const PERCENT = 100;
   const GAUGES = [
     {id: "temp", key: "temp_c", name: "CPU temperature", icon: "bi-thermometer-half", unit: "°C", per: 1, digits: 0, max: 110, scale: null, chart: true, home: true,
-      tip: "CPU temperature: the hottest coretemp package sensor, /sys/class/hwmon/*/temp1_input, in °C; beside it the median and max of its Core N inputs, which the queue's thermal gate reads"},
+      tip: "CPU temperature: the hottest coretemp package sensor, /sys/class/hwmon/*/temp1_input, in °C; beside it the median, the second hottest and the max of its Core N inputs, which the queue's thermal gate reads"},
     {id: "throttle", key: "throttle_pct", name: "Throttled", icon: "bi-fire", unit: "%", per: 1, digits: 0, max: PERCENT, scale: null, chart: false, home: true,
       tip: "Throttled: share of the last 15 minutes the package was throttled, from /sys/devices/system/cpu/cpu0/thermal_throttle/package_throttle_total_time_ms, in %"},
     {id: "load", key: "cpu", name: "CPU load", icon: "bi-cpu", unit: "%", per: 1, digits: 0, max: PERCENT, scale: null, chart: false, home: true,
@@ -22,11 +22,11 @@ const MachinePanel = (() => {
   ];
   const EDGES = ["lower", "upper"];
   const THERMAL = {key: "load_limits.thermal", name: "Thermal steps", icon: "bi-thermometer-high",
-    tip: "Thermal steps: hold (no job starts) and light (only light kinds start) each start once a value reaches its upper and end once every value is at or under its lower, each value the median of the last polls readings; queue config load_limits.thermal, °C, within the bounds of thermal.json"};
+    tip: "Thermal steps: hold (no job starts) and light (only light kinds start) each start once a value reaches its upper and end once every value is at or under its lower, each value the median of the last polls readings, second the second hottest core; queue config load_limits.thermal, °C, within the bounds of thermal.json"};
   const STEPS = ["hold", "light"];
   const SIDES = ["upper", "lower"];
-  const METRICS = ["package", "min", "median", "max"];
-  const CORES = ["median", "max"];
+  const METRICS = ["package", "min", "median", "second", "max"];
+  const CORES = ["median", "second", "max"];
   const FALLBACK = "core inputs missing: package decides";
   const POLLS = "polls";
   const NICE = {key: "load_limits.held_nice", name: "Jobs nachrangig", icon: "bi-arrow-down-circle",
@@ -90,7 +90,7 @@ const MachinePanel = (() => {
 
   /**
    * @param {Object} data the /api/machine answer.
-   * @returns {string} "median <m> · max <x> °C", the CORES readings of the queue's thermal gate the temperature gauge
+   * @returns {string} "median <m> · second <s> · max <x> °C", the CORES readings of the queue's thermal gate the temperature gauge
    * shows beside the package, each whole; FALLBACK while core inputs are missing and the package decides; "" without
    * either.
    */

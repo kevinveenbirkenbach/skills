@@ -1,8 +1,18 @@
   const skyMoment = () => (live() ? Date.now() : (ui.asOf === null ? state.until : ui.asOf) * 1000);
 
+  /**
+   * @param {number} altitude the height of the sun in degrees.
+   * @returns {string} light or dark by the sun of the operator's place; while the page does not know the place yet,
+   * what the browser prefers.
+   */
+  function skyMode(altitude) {
+    const preferred = window.matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+    return settings.latitude === null ? preferred : Ambience.modeAt(altitude);
+  }
+
   function applyTheme(sun) {
     const custom = settings.theme === "custom";
-    const mode = custom ? Ambience.modeOf(settings.colors.top, settings.colors.bottom) : settings.theme === "sky" ? Ambience.modeAt(sun.alt) : settings.theme;
+    const mode = custom ? Ambience.modeOf(settings.colors.top, settings.colors.bottom) : settings.theme === "sky" ? skyMode(sun.alt) : settings.theme;
     const glass = Boolean(window.CSS && CSS.supports("(backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))")) && !window.matchMedia("(prefers-reduced-transparency: reduce)").matches;
     const key = [mode, custom ? settings.colors.accent : "", glass].join("|");
     if (key === sky.mode) {

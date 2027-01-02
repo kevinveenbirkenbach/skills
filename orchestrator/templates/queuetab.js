@@ -54,7 +54,7 @@ const QueueTab = (() => {
   const STEPS = [
     [/^hotfix first$/, "hotfix", () => "It is a hotfix, and hotfixes go first; whether a task is a hotfix stays its agent's call."],
     [/^aged: waited past (\S+) h/, "aged", (m) => `It waited past ${m[1]} h, so it goes ahead of every ranked job.`],
-    [/^rank (-?\d+)(?:, (\d+) h waited: (-?\d+))?$/, "rank", (m) => `Its task ranks ${m[1]}${m[2] ? `, less ${m[2]} h waited: ${m[3]}` : ""}; a lower number goes first.`],
+    [/^rank (-?\d+)(?:, (\d+) h waited: (-?\d+))?$/, "rank", (m, job) => `Its task ranks ${m[1]}${m[2] ? `, less ${m[2]} h waited: ${m[3]}` : ""}${job.place ? ` (${job.place.text})` : ""}; a lower number goes first.`],
     [/^unranked(?:, (\d+) h waited: (-?\d+))?$/, "rank", (m) => `Its task has no rank, so it comes after the ranked tasks${m[1] ? `, less ${m[1]} h waited: ${m[2]}` : ""}.`],
     [/^agent order (\d+)$/, "agent", (m, job) => `Its agent ${job.agent || "?"} stands at place ${Number(m[1]) + 1} of the agent order.`],
     [/^arrival (\d+)$/, "arrival", (m) => `It arrived as queue job ${m[1]}; among equals the earlier one goes first.`],

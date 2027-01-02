@@ -21,7 +21,7 @@ from pathlib import Path
 import yaml
 
 from . import timing
-from .errors import ToolError
+from .errors import ToolError, Unsigned
 from .fields import decode, expect
 from .inventory_walk import (
     HOST,
@@ -365,13 +365,16 @@ def save(hub: object, body: bytes) -> dict:
 
     Returns:
         {hosts}: the setting, kept with its proof; ToolError, before
-        anything is written, for a malformed setting or a proof that does
-        not list it.
+        anything is written, for a malformed setting, Unsigned for a proof
+        that does not list it.
     """
     payload = decode(body)
     expect(payload, ("hosts", "proof"))
     setting = setting_of(payload["hosts"])
-    proof = hub.operator_proven(payload["proof"], item(setting))
+    try:
+        proof = hub.operator_proven(payload["proof"], item(setting))
+    except ToolError as error:
+        raise Unsigned(str(error)) from None
     path = setting_file(hub)
     path.parent.mkdir(parents=True, exist_ok=True)
     write_atomic(path, json.dumps({"hosts": setting, "proof": proof}, sort_keys=True).encode())

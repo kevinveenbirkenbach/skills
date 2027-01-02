@@ -18,7 +18,7 @@ from hub_case import HubCase
 OUT = Path(tempfile.gettempdir()) / "hub-411-shots"
 ROWS = 120
 HOLDS = ((30, 40, "median"), (60, 70, "median"), (90, 100, "max"))
-LIMITS = {"hold": {"upper": {"median": 90, "max": 98}, "lower": {"median": 85, "max": 93}}, "light": {"upper": {"median": 88}, "lower": {"median": 83}}}
+LIMITS = {"hold": {"upper": {"median": 90, "max": 98}, "lower": {"median": 85, "max": 93}}, "light": {"upper": {"median": 88, "second": 96}, "lower": {"median": 83, "second": 91}}}
 THERMAL = """(async () => {@HELPERS@
   const menu = await e2eWaits.until(() => {
     const node = document.querySelector("#page-tools .res-panels-menu");
@@ -66,7 +66,7 @@ def expected() -> dict:
     """
     changes = sum(held(index) != held(index - 1) for index in range(1, ROWS))
     return {
-        "series": ["package", "min", "median", "max"],
+        "series": ["package", "min", "median", "second", "max"],
         "limits": sorted(f"{step} {bound} {metric}" for step, bounds in LIMITS.items() for bound, metrics in bounds.items() for metric in metrics),
         "step bands": sum(bool(held(index)) and held(index) != held(index - 1) for index in range(ROWS)),
         "fan bands": 1 + changes,
@@ -97,7 +97,7 @@ class TestResourcesThermal(HubCase):
 
     def sample(self, index: int) -> dict:
         hold = held(index)
-        cores = {"temp_c": 70 + index % 10, "temp_min_c": 60, "temp_median_c": 65 + index % 5, "temp_max_c": 75 + index % 7}
+        cores = {"temp_c": 70 + index % 10, "temp_min_c": 60, "temp_median_c": 65 + index % 5, "temp_second_c": 73 + index % 7, "temp_max_c": 75 + index % 7}
         thermal = {"thermal_step": "hold" if hold else "full", "thermal_limits": LIMITS, "thermal_counts": counts(index), "fan_stage": 2 if hold else 1}
         return {"t": self.start + index * 60, "disks": [], "cpu": 10, "ram": 20, "swap": 0, "load": 0.4, "gpus": [], "queue": {"waiting": 0, "active": 0}, **cores, **thermal}
 

@@ -120,7 +120,8 @@
     const groups = {remote, github: boardGithub(), openproject: shownSource(op.rows), gantt: shownSource(op.versions), artifact: shownSource(BoardSources.artifactRows(tree.data))};
     const agents = state.tasks.filter(Kanban.onBoard);
     const every = [...agents, ...remote, ...groups.github, ...groups.openproject, ...groups.gantt, ...groups.artifact];
-    opView.choices = BoardSources.choices(every, opView.data ? opView.data.discovered : null).map((choice) => ({...choice, count: every.filter((row) => choice.id === BoardSources.MERGED || BoardSources.boardsOf(row).includes(choice.id)).length}));
+    const further = opView.data ? opView.data.further.map(({name, discovered}) => ({name, ...discovered})) : [];
+    opView.choices = BoardSources.choices(every, opView.data ? {...opView.data.discovered, further} : null).map((choice) => ({...choice, count: every.filter((row) => choice.id === BoardSources.MERGED || BoardSources.boardsOf(row).includes(choice.id)).length}));
     const saved = ViewStore.get(BOARD_CHOICE);
     opView.view = opView.choices.some((choice) => choice.id === saved) ? saved : BoardSources.MERGED;
     const {out, members} = boardFunnel();
@@ -186,13 +187,14 @@
   function sourceCard(row, lane, column) {
     const source = Kanban.sourceOf(row);
     const sourceName = (BoardSources.SOURCES.find(([id]) => id === source) || [source, source])[1];
+    const shownName = instanceWord(row, source) || sourceName;
     const editable = Boolean(SourceEdit.sourceOf(row));
     const card = () => [...document.querySelectorAll("#main .source-card")].find((node) => node.dataset.sourceTask === row.task) || null;
     const links = [cardLink(row.url, `Open ${sourceName}`, "bi-box-arrow-up-right"), editable ? cardButton("Edit", "bi-pencil", `Edit ${row.task} in the popup`, () => srcSelect(row, card)) : null];
     const members = row.collector ? h("ul", {class: "collector-members", "aria-label": revealed(`Linked to ${row.task}`)}, row.members.map(memberChip)) : null;
     return plainCard(row, [lane, column], {look: BOARD_TONES[column] || "queued", name: `source-card${row.collector ? " collector-card" : ""}`, on: editable ? sourceDrag(row) : null,
       attrs: {"data-source": source, "data-source-task": row.task, "data-kind": row.kind, "data-collector": row.collector ? String(row.members.length) : null, draggable: editable ? "true" : null},
-      head: [pill(sourceName, SOURCE_TONES[source] || "neutral"), row.status && source !== "artifact" ? pill(revealed(row.status), "neutral") : null, row.collector ? pill(`${row.members.length} linked`, "violet") : null],
+      head: [pill(shownName, SOURCE_TONES[source] || "neutral"), row.status && source !== "artifact" ? pill(revealed(row.status), "neutral") : null, row.collector ? pill(`${row.members.length} linked`, "violet") : null],
       more: [cardFacts(row, links), members]});
   }
 
@@ -247,28 +249,31 @@
 
   /**
    * @param {Object} host the served host {projects, boards, command, store, file, script}.
+   * @param {Object} data the served file of the instance.
+   * @param {string} name the further instance it is, "" for the default one.
    * @returns {HTMLElement} the discovery list: a tick per project and board of the instance, and the operator row that
    * writes the ticks into the host file, which the hub cannot write; the row follows every tick.
    */
-  function discoveryList(host) {
-    const found = opView.data.discovered || {projects: [], boards: []};
-    opView.picks = opView.picks || {projects: new Set(host.projects), boards: new Set(host.boards)};
-    const written = () => OpenProjectInbox.pickCommand(host, opView.data.url, opView.picks);
-    const command = h("div", {class: "op-command", id: "op-pick-command"}, commandChip(written()));
+  function discoveryList(host, data, name) {
+    const found = data.discovered || {projects: [], boards: []};
+    opView.picks = {[name]: {projects: new Set(host.projects), boards: new Set(host.boards)}, ...opView.picks};
+    const picks = opView.picks[name];
+    const written = () => OpenProjectInbox.pickCommand(host, data.url, picks, name);
+    const command = h("div", {class: "op-command", id: `op-pick-command${name ? `-${name}` : ""}`}, commandChip(written()));
     let copy = copyButton(written());
     const tick = (kind, id) => (event) => {
-      opView.picks[kind][event.target.checked ? "add" : "delete"](id);
+      picks[kind][event.target.checked ? "add" : "delete"](id);
       command.replaceChildren(commandChip(written()));
       const next = copyButton(written());
       copy.replaceWith(next);
       copy = next;
     };
-    const box = (kind, entry, label) => h("label", {class: "check", "data-op-pick": `${kind}:${entry.id}`}, h("input", {type: "checkbox", checked: opView.picks[kind].has(entry.id), on: {change: tick(kind, entry.id)}}), revealed(label));
+    const box = (kind, entry, label) => h("label", {class: "check", "data-op-pick": `${name ? `${name}:` : ""}${kind}:${entry.id}`}, h("input", {type: "checkbox", checked: picks[kind].has(entry.id), on: {change: tick(kind, entry.id)}}), revealed(label));
     const projects = new Map(found.projects.map((entry) => [entry.id, entry.name]));
     return h("section", {class: "op-discovery", "aria-label": "OpenProject projects and boards"},
       h("h4", {}, "Projects"), found.projects.length ? found.projects.map((entry) => box("projects", entry, entry.name)) : h("p", {class: "muted"}, "No project discovered yet."),
       h("h4", {}, "Boards"), found.boards.length ? found.boards.map((entry) => box("boards", entry, `${entry.name} · ${projects.get(entry.project) || entry.project}`)) : h("p", {class: "muted"}, "No board discovered yet."),
-      h("p", {class: "muted"}, `Set on the host only: run this operator row, the next run of the timer reads the ticks from ${host.file}.`), command, copy);
+      h("p", {class: "muted"}, `Set on the host only: run this operator row, the next run of the timer reads the ticks${name ? "" : ` from ${host.file}`}.`), command, copy);
   }
 
   /**
@@ -288,7 +293,7 @@
     const head = data ? h("p", {class: "muted op-run"}, data.t ? h("span", {}, "Read ", when(data.t)) : "Not read yet", data.error ? pill(revealed(data.error), "bad") : null) : h("p", {class: "muted"}, "The host client has written no file yet.");
     const hint = `OpenProject: ${data && data.url ? revealed(data.url) : "no instance"}; ${errors} sources with an error; projects, boards, the token row and the status mapping`;
     return h("details", {class: "menu op-menu", id: "op-menu"}, h("summary", named("OpenProject", hint), icon("bi-kanban"), h("span", {class: "tool-word"}, "OpenProject"), errors ? counter(errors) : null, caret()),
-      h("div", {class: "menu-box"}, connectForm("openproject", "OpenProject URL", data && data.url ? data.url : ""), head, sources, host && data.url ? discoveryList(host) : null, store, table));
+      h("div", {class: "menu-box"}, connectForm("openproject", "OpenProject URL", data && data.url ? data.url : ""), head, sources, host && data.url ? discoveryList(host, data, "") : null, store, table));
   }
 
   /**

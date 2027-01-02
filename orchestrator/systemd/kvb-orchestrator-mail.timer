@@ -1,0 +1,10 @@
+[Unit]
+Description=Orchestrator mails of channels and the answers to them every two minutes
+
+[Timer]
+OnBootSec=1min
+OnUnitInactiveSec=2min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

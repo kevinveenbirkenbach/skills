@@ -36,7 +36,7 @@ class TestOperatorParts(unittest.TestCase):
 
     def told(self, text: str) -> str:
         with mock.patch.dict(os.environ, self.env):
-            return test_operator.operator_script.told([("One", "s1")], text, "the result")
+            return test_operator.operator_script.told([("One", "s1")], text, "the result", "call", None)
 
     def test_a_release_post_over_the_radio_limit_goes_out_in_numbered_parts_holding_the_whole_command_in_order(self):
         text, done = self.released(LONG)

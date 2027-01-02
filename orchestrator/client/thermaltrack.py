@@ -1,6 +1,6 @@
 """Returns:
     The thermal track of a resources sample row (requirement 411): the core
-    min, median and max beside the package, the queue's step, limits and
+    min, median, second and max beside the package, the queue's step, limits and
     counters, and the fan guard's stage and limits while its state file exists.
 """
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 THERMAL = "thermal.py"
 STORE = "queue.json"
-CORES = {"temp_min_c": "min", "temp_median_c": "median", "temp_max_c": "max"}
+CORES = {"temp_min_c": "min", "temp_median_c": "median", "temp_second_c": "second", "temp_max_c": "max"}
 STEP, LIMITS, COUNTS = "thermal_step", "thermal_limits", "thermal_counts"
 FAN = {"fan_stage": "stage", "fan_limits": "limits"}
 LAST = (STEP, LIMITS, COUNTS, *FAN)

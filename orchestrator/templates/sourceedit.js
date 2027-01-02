@@ -5,7 +5,7 @@ const SourceEdit = (() => {
   const OPEN = ["queued", "running"];
   const GITHUB_FIELDS = [["title", "Title", "text"], ["body", "Body", "textarea"], ["state", "State", "state"], ["labels", "Labels", "list"], ["assignees", "Assignees", "list"], ["milestone", "Milestone", "text"]];
   const OP_FIELDS = [["subject", "Subject", "text"], ["description", "Description", "textarea"], ["status", "Status", "status"], ["start", "Start", "date"], ["due", "Due", "date"], ["version", "Version", "version"], ["assignee", "Assignee", "user"]];
-  const CREATE = {github: ["title", "body", "labels", "assignees"], openproject: ["subject", "description"]};
+  const CREATE = {github: ["title", "body", "labels", "assignees"], openproject: ["subject", "description", "assignee"]};
   const NUMBERS = ["Integer", "Float"];
   const WORDS = {edit: "Save", create: "Create", comment: "Reply", status: "Move", link: "Link", unlink: "Unlink", delete: "Delete"};
   const PR_COLUMNS = {draft: {draft: true}, review: {draft: false}};
@@ -15,9 +15,9 @@ const SourceEdit = (() => {
   /**
    * @param {Object} row a board row.
    * @returns {string} the source a write goes to: github, openproject (a collector card writes its work package), or ""
-   * for a row no source write reaches.
+   * for a row no source write reaches, as one of a further instance (375).
    */
-  const sourceOf = (row) => (row && (row.source === "github" || row.source === "openproject") ? row.source : "");
+  const sourceOf = (row) => (row && !row.instance && (row.source === "github" || row.source === "openproject") ? row.source : "");
 
   /**
    * @param {Object} row a GitHub or work package row.
@@ -172,13 +172,13 @@ const SourceEdit = (() => {
 
   /**
    * @param {string} source github or openproject.
-   * @param {Object} place {repo} or {project}: the picked repository or project.
+   * @param {Object} place {repo} or {project, instance}: the picked repository or project, instance only for a further one.
    * @param {Object} values the typed fields; empty ones stay out.
    * @returns {Object} the create item: an issue of the repository or a work package of the project.
    */
   function createItem(source, place, values) {
     const changes = Object.fromEntries(CREATE[source].filter((key) => Array.isArray(values[key]) ? values[key].length : values[key]).map((key) => [key, values[key]]));
-    return item("create", source, source === "github" ? {repo: place.repo, number: 0, type: "issue"} : {id: 0, project: place.project}, "", changes, null);
+    return item("create", source, source === "github" ? {repo: place.repo, number: 0, type: "issue"} : {id: 0, project: place.project, ...(place.instance ? {instance: place.instance} : {})}, "", changes, null);
   }
 
   const commentItem = (row, body) => item("comment", sourceOf(row), targetOf(row), "", {body}, null);
@@ -283,7 +283,7 @@ const SourceEdit = (() => {
    * @returns {string} what the passkey prompt and the toast name.
    */
   function lineOf(one) {
-    const target = one.action === "create" ? (one.source === "github" ? `new issue in ${one.target.repo}` : `new work package in project ${one.target.project}`) : keyOf(one.source, one.target).replace(/^[a-z]+:/, one.source === "openproject" ? "OP#" : "");
+    const target = one.action === "create" ? (one.source === "github" ? `new issue in ${one.target.repo}` : `new work package in project ${one.target.project}${one.target.instance ? ` on ${one.target.instance}` : ""}`) : keyOf(one.source, one.target).replace(/^[a-z]+:/, one.source === "openproject" ? "OP#" : "");
     const fields = ["edit", "create"].includes(one.action) ? `: ${Object.keys(one.changes).join(", ")}` : one.action === "status" ? `: ${JSON.stringify(one.changes)}` : "";
     const other = one.changes.other ? ` with ${one.changes.other.id ? `OP#${one.changes.other.id}` : `${one.changes.other.repo}#${one.changes.other.number}`}` : "";
     return `${WORDS[one.action]} ${target}${other}${fields}${needsAllow(one) ? " (host Allow)" : ""}`;

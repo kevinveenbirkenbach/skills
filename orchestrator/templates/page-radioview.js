@@ -328,15 +328,17 @@
   function drawSpeak() {
     const names = agentNames();
     const humans = HumanAgents.recipients(humanPeople());
-    const sig = JSON.stringify([names, humans]);
+    const channels = channelRecipients();
+    const sig = JSON.stringify([names, humans, channels]);
     for (const part of liveParts("speaks")) {
       drawMayday(part.mayday);
       if (sig !== part.names) {
         part.names = sig;
         const chosen = part.recipient.value;
-        const values = [...names, ...humans.map(([value]) => value)];
+        const values = [...names, ...[...humans, ...channels].map(([value]) => value)];
         part.recipient.replaceChildren(...names.map((name) => h("option", {value: name, selected: name === chosen}, name)),
           ...humans.map(([value, label]) => h("option", {value, selected: value === chosen, "data-matrix": ""}, label)),
+          ...channels.map(([value, label]) => h("option", {value, selected: value === chosen, "data-channel-option": ""}, label)),
           ...(chosen && !values.includes(chosen) ? [h("option", {value: chosen, selected: true}, chosen)] : []));
       }
     }

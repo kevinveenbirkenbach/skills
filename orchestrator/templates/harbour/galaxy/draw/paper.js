@@ -167,11 +167,16 @@ const HarbourGalaxyPaper = (() => {
    * @param {Object} paper kit()'s kit.
    * @param {Object} spec a world body {id, kind, radius, glow, ring, sites}.
    * @returns {Object} the body's group: a faceted paper ball (lamp-lit for a sun), its glow in GLOW steps, its CI ring,
-   * and for a planet with building sites a crane on its north pole (401).
+   * and for a planet with building sites, or one that is still being built, a crane on its north pole (401); the plot
+   * of a creation that failed a flat disc with two crossed planks (400).
    */
   function body(paper, spec) {
     const {THREE} = paper;
     const group = new THREE.Group();
+    if (spec.kind === "plot") {
+      group.add(...plot(paper, spec.radius));
+      return group;
+    }
     const detail = spec.kind === "sun" ? 2 : spec.kind === "planet" ? 1 : 0;
     const color = spec.kind === "sun" ? PALETTE.lamp : spec.kind === "moon" ? PALETTE.paper : PALETTE[PLANET_PAPERS[pick(spec.id, PLANET_PAPERS.length)]];
     const material = spec.kind === "sun" ? new THREE.MeshBasicMaterial({color}) : toon(paper, color);
@@ -189,10 +194,29 @@ const HarbourGalaxyPaper = (() => {
     if (signal) {
       group.add(signal);
     }
-    if (spec.kind === "planet" && spec.sites > 0) {
+    if (spec.kind === "planet" && (spec.sites > 0 || spec.building)) {
       group.add(crane(paper, spec.radius));
     }
     return group;
+  }
+
+  /**
+   * @param {Object} paper kit()'s kit.
+   * @param {number} radius the radius a new planet would have.
+   * @returns {Object[]} the plot of a creation that failed: a flat disc and two crossed planks.
+   */
+  function plot(paper, radius) {
+    const {THREE} = paper;
+    const disc = new THREE.Mesh(held(paper, new THREE.CylinderGeometry(radius, radius, radius * 0.1, 24)), toon(paper, PALETTE.stone));
+    disc.name = "plot";
+    const planks = [-1, 1].map((side) => {
+      const plank = new THREE.Mesh(held(paper, new THREE.BoxGeometry(radius * 1.6, radius * 0.1, radius * 0.25)), toon(paper, PALETTE.paper));
+      plank.position.y = radius * 0.15;
+      plank.rotation.y = (side * Math.PI) / 4;
+      plank.name = "plank";
+      return plank;
+    });
+    return [disc, ...planks];
   }
 
   /**

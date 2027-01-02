@@ -75,11 +75,17 @@
 
   /**
    * @param {KeyboardEvent} event a key on the stage: the galaxy entries of HarbourGalaxyKeys with the operator's own
-   * bindings; none while an order or a card is open over the world (399), inside a deck or while a lead key waits.
+   * bindings; none while an order or a card is open over the world (399), inside a deck or while a lead key waits. The
+   * menu key opens the galaxy's entries of the focused body, as a right-click on it does, and not the page's own menu.
    */
   function galaxyKey(event) {
     const view = galaxyView;
     if (!view.cam || view.order || event.target.closest(".galaxy-order") || (keyLead.chord && Date.now() - keyLead.at < KEY_LEAD_MS)) {
+      return;
+    }
+    if (event.key === "ContextMenu" || (event.key === "F10" && event.shiftKey)) {
+      event.stopPropagation();
+      galaxyMenuEvent(event);
       return;
     }
     const move = HarbourGalaxyKeys.moveOf(event, galaxyKeys(), "strategy", Shortcuts.chordOf);
@@ -163,7 +169,7 @@
     view.dom.screen.dataset.focus = id;
     if (body.kind === "citadel" && !deeper) {
       galaxyHome();
-    } else if ((body.kind === "planet" || body.kind === "citadel") && deeper) {
+    } else if (((body.kind === "planet" && !body.building) || body.kind === "citadel") && deeper) {
       galaxyLand(body);
     } else {
       galaxyLeave();
@@ -297,21 +303,25 @@
     event.preventDefault();
     const anchor = spot || view.dom.stage;
     const box = anchor.getBoundingClientRect();
-    galaxyMenu(body, anchor, event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : {x: box.left, y: box.bottom});
+    galaxyMenu(body, anchor, spot ? spot.dataset.id : null, event.clientX || event.clientY ? {x: event.clientX, y: event.clientY} : {x: box.left, y: box.bottom});
   }
 
   /**
    * @param {Object} body the body the menu is for.
    * @param {HTMLElement} anchor what the focus returns to when the menu closes.
+   * @param {string|null} thing the id of the spot the click hit, null for the stage itself.
    * @param {Object} at {x, y} the viewport point the menu opens at.
    */
-  function galaxyMenu(body, anchor, at) {
+  function galaxyMenu(body, anchor, thing, at) {
     const view = galaxyView;
     const planet = body.kind === "planet" ? body : body.kind === "moon" ? view.world.bodies.get(body.planet) || null : null;
+    const site = view.surface && view.surface.town ? view.surface.town.sites.find((one) => one.id === thing) || null : null;
+    const levers = HarbourGalaxyLevers.entries(body, site).map((entry) => ({...entry, run: () => galaxyLever(entry, anchor)}));
     const items = [
-      planet ? {label: "Build order", hint: "Order a requirement here: a title and a few sentences of intent; its Match card carries the signature", icon: "bi-hammer",
+      planet && !planet.building ? {label: "Build order", hint: "Order a requirement here: a title and a few sentences of intent; its Match card carries the signature", icon: "bi-hammer",
         run: () => galaxyOrderOpen(planet, view.surface ? view.surface.id : body.id)} : null,
-      body.kind === "planet" && !view.surface ? {label: "Land", hint: "Stand on its surface (double-click)", icon: "bi-box-arrow-in-down", run: () => galaxySelect(body.id, true)} : null,
+      ...levers,
+      body.kind === "planet" && !body.building && !view.surface ? {label: "Land", hint: "Stand on its surface (double-click)", icon: "bi-box-arrow-in-down", run: () => galaxySelect(body.id, true)} : null,
       view.surface ? {label: "Take off", hint: "Back to the sun system (Shift and double-click)", icon: "bi-box-arrow-up", run: galaxyLeave} : null,
       HarbourGalaxyWorld.mapFocus(view.world, body.id) ? {label: "On the map", hint: "Its pier on the pseudo-3D map (V)", icon: "bi-map", run: () => {
         view.focus = body.id;
@@ -323,6 +333,20 @@
       ctxMenu.back = anchor;
       ctxShow([{scope: "harbour", title: body.name, items}], at);
     }, 0);
+  }
+
+  /**
+   * @param {Object} entry an entry of HarbourGalaxyLevers.entries().
+   * @param {HTMLElement} anchor what a popup it opens hangs on.
+   * @returns {Promise<void>|undefined} the run of its twin in Row mode; nothing changes before the passkey there.
+   */
+  function galaxyLever(entry, anchor) {
+    const runs = {
+      planet: () => harbourNewPier(anchor, {start: entry.start, known: galaxyView.world.planets.map((one) => one.id), added: () => Object.assign(galaxyView.schedule, {last: null})}),
+      agent: () => openAgentStart(entry.task, entry.repo),
+      row: () => openItem(requestItems().find((item) => item.id === entry.task)),
+    };
+    return runs[entry.key]();
   }
 
   function galaxyHandOver() {

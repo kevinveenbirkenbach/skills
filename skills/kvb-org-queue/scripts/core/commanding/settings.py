@@ -283,7 +283,7 @@ def thermal_problem(given: object, ship: dict) -> str | None:
         return f"load_limits.{KEY} is no {{{POLLS}, hold, light}} map"
     bounds = {**ship[BOUNDS], PACKAGE: package_bound(ship)}
     problems = (part_problem([name], value, bounds) for name, value in given.items())
-    return next((problem for problem in problems if problem is not None), None) or steps_problem(kept_steps(strategies.laid(ship[KEY], given)))
+    return next((problem for problem in problems if problem is not None), None) or steps_problem(kept_steps(strategies.over_steps(ship[KEY], given)))
 
 
 def package_bound(ship: dict) -> list[int]:
@@ -356,11 +356,21 @@ def steps_problem(steps: dict) -> str | None:
     return next((problem for problem in problems if problem is not None), None)
 
 
+def ceiling(hold: dict, metric: str) -> int | None:
+    """Returns:
+        The upper of the hold step no light upper of metric may exceed: its
+        own, that of max for a second without one, None without either.
+    """
+    bound = strategies.MAX if metric == strategies.SECOND and metric not in hold else metric
+    return hold.get(bound)
+
+
 def pair_problem(steps: dict, step: str, metric: str) -> str | None:
     """Returns:
         Why metric cannot work in step: an upper without a lower or the
         other way round, which flips the step on every poll; a lower at or
         over its upper (decision 3); a light upper over the hold upper,
+        of a second without one over that of max, which no second exceeds,
         which leaves the light step no room; None when it fits.
     """
     upper, lower, hold = steps[step]["upper"], steps[step]["lower"], steps[STEPS[0]]["upper"]
@@ -370,8 +380,9 @@ def pair_problem(steps: dict, step: str, metric: str) -> str | None:
         return f"{setting([step, given, metric])} has no {missing}, so the step would flip on every poll: set both in one `config set {both}`"
     if metric in upper and lower[metric] >= upper[metric]:
         return f"{setting([step, 'lower', metric])} {lower[metric]} °C lies not below its upper {upper[metric]} °C"
-    if step == STEPS[1] and metric in upper and metric in hold and upper[metric] > hold[metric]:
-        return f"{setting([step, 'upper', metric])} {upper[metric]} °C lies over the hold upper {hold[metric]} °C"
+    top = ceiling(hold, metric)
+    if step == STEPS[1] and metric in upper and top is not None and upper[metric] > top:
+        return f"{setting([step, 'upper', metric])} {upper[metric]} °C lies over the hold upper {top} °C"
     return None
 
 

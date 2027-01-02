@@ -53,7 +53,7 @@ class TestCirclesTab(CirclesCase):
         opened = self.pressed("circles", "nothing", base.WIDTHS)
         for found in opened:
             self.assertEqual((found["members"], found["released"], found["wide"]), (["Ada", "Cy", "Bo"], 1, False))
-        fits = dict.fromkeys(("Notes that could climb", "Released", "Circles", "Core", "Store", "Tasks in OpenProject"), True)
+        fits = dict.fromkeys(("Notes that could climb", "Released", "Circles", "Order of the circles", "Channels", "Mirrored groups", "Messages and answers", "Core", "Store", "Tasks in OpenProject"), True)
         self.assertEqual([found["fits"] for (width, _), found in zip(base.WIDTHS, opened, strict=True) if width > PHONE], [fits, fits])
 
 

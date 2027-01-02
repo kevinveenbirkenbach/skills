@@ -168,6 +168,7 @@ class Choosing:
         if not changed:
             self.messages.remove(message["id"])
             return f"already {decided['status']}"
+        self.window_answered(record, item["label"])
         run = self.radioed(message, CHANNELS[ANSWER_CLASS])
         where = f"{ANSWER_CLASS} to {message['address']}"
         return f"decided · {where}" if run["code"] == 0 else f"decided · {where} failed ({run['code']})"

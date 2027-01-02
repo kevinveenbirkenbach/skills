@@ -51,7 +51,7 @@ class TestTaskBoardsPage(TaskBoardsCase):
         for size, fill in ((SIZES[0], True), *((size, False) for size in SIZES)):
             with self.subTest(size=size, fill=fill):
                 found = self.looked(f"task-boards{'-filled' if fill else ''}", "rules/circles", size, page="circles", fill=fill)
-                self.assertEqual(found["before"], {"on": not fill, "parts": [] if fill else ["Project of each circle", "Rules"]})
+                self.assertEqual(found["before"], {"on": not fill, "parts": ["Project of each circle"] if fill else ["Project of each circle", "Rules"]})
                 self.assertEqual((found["circles"], found["size"], found["rules"]), ([["core-tests", "5"], ["store-interface", ""]], "13", [["*:6", "ask", "allow"]]))
                 self.assertIn("the agents have no user of their own yet", found["problem"])
                 self.assertTrue(found["inside"])

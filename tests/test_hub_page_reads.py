@@ -28,9 +28,10 @@ class PackagesTest(unittest.TestCase):
 class CircleBoardsTest(unittest.TestCase):
     def test_a_saved_project_openproject_does_not_name_shows_by_its_id_and_can_be_taken_away(self) -> None:
         seen = probe("circleboards")
-        self.assertEqual({"circle:lost": "Project 41", "circle:known": "Shop", "circle:none": "No project"}, {name: found["shown"] for name, found in seen["before"].items()})
+        self.assertEqual({"circle:lost": "Project 41", "circle:known": "Shop", "circle:none": "No project", "circle:far": "flat: Project 3"}, {name: found["shown"] for name, found in seen["before"].items()})
+        self.assertEqual(["Project 41", "Project 7", "No project", "flat: Project 3"], [found["shown"] for found in seen["unread"].values()])
         self.assertEqual([["No project", "Shop", "Project 41"], ["No project", "Shop"]], [seen["before"][name]["choices"] for name in ("circle:lost", "circle:known")])
-        self.assertEqual(("No project", {"known": 7}), (seen["after"]["circle:lost"]["shown"], seen["boards"]))
+        self.assertEqual(("No project", {"known": 7, "far": "flat:3"}), (seen["after"]["circle:lost"]["shown"], seen["boards"]))
 
 
 @unittest.skipUnless(NODE, "node runs the page scripts")

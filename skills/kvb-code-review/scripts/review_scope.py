@@ -293,19 +293,28 @@ def left_out(repo: Path, scope: Scope, files: dict[str, str]) -> dict[str, str]:
         Per changed file a lens taking a file list leaves out the reason:
         BINARY where git's numstat counts no lines, but not for one that
         became a link, whose text a judge can read, or its size for a blob
-        over MAX_BYTES.
+        over MAX_BYTES; a submodule is no file, has no size and stays in.
+
+    Raises:
+        ScopeError: git names no size for a file, since its content is not
+            here, as in a partial clone.
     """
     if not files:
         return {}
-    out, typed = {}, git(repo, "diff", "--raw", "-z", "--no-renames", "--diff-filter=T", *diff_args(scope)).split("\0")
-    links = {path for meta, path in zip(typed[::2], typed[1::2], strict=False) if meta.split()[1] == "120000"}
+    out, rows = {}, git(repo, "diff", "--raw", "-z", "--no-renames", "--diff-filter=ACMRT", *diff_args(scope)).split("\0")
+    kinds = {path: (meta.split()[1], meta.split()[-1]) for meta, path in zip(rows[::2], rows[1::2], strict=False)}
+    links = {path for path, kind in kinds.items() if kind == ("120000", "T")}
+    modules = {path for path, (mode, _) in kinds.items() if mode == "160000"}
+    held = sizes(repo, files.values())
+    gone = {path: blob for path, blob in files.items() if blob not in held and path not in modules}
+    if gone:
+        raise ScopeError(f"git holds no content here for {', '.join(sorted(gone))}, so nobody can read the change; `git cat-file -p {min(gone.values())}` fetches it in a partial clone")
     for row in git(repo, "diff", "--numstat", "-z", "--no-renames", *diff_args(scope)).split("\0"):
         parts = row.split("\t", 2)
         if parts[:2] == ["-", "-"] and parts[-1] in files.keys() - links:
             out[parts[-1]] = BINARY
-    held = sizes(repo, files.values())
     for path, blob in files.items():
-        if path not in out and held.get(blob, 0) > MAX_BYTES:
+        if path not in out and path not in modules and held[blob] > MAX_BYTES:
             out[path] = f"{held[blob]} bytes, over {MAX_BYTES}"
     return out
 

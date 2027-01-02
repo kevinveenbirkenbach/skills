@@ -4,7 +4,7 @@
   /**
    * @param {Object} gauge an entry of MachinePanel.GAUGES.
    * @returns {Object} {gauge, root, value, fill, cap, cores}: one gauge with its icon and one-line name, the tooltip
-   * naming the source file and unit, and for the temperature the hold marker and the core median and max beside the
+   * naming the source file and unit, and for the temperature the hold marker and the core median, second and max beside the
    * package (MachinePanel.cores(), requirement 410 decision 7); cap and cores null but for the temperature.
    */
   function machineGauge(gauge) {

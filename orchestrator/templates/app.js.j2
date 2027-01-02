@@ -1,5 +1,5 @@
 {# Jinja drops each file's last newline and trim_blocks the one after the tag: the blank lines keep consecutive modules on separate lines #}
-{% include "loadbar/bar.js" %}{% include "session.js" %}{% include "loadbar/view.js" %}
+{% include "noplace.js" %}{% include "loadbar/bar.js" %}{% include "session.js" %}{% include "loadbar/view.js" %}
 {% include "ambience.js" %}
 
 {% include "islands.js" %}
@@ -45,7 +45,7 @@ const FOLD_REASONS = {% include "fold-reasons.json" %};
 {% include "livelog.js" %}
 {% include "leaks.js" %}
 {% include "notes.js" %}
-{% include "circles.js" %}{% include "packages.js" %}
+{% include "circles.js" %}{% include "channels.js" %}{% include "placing.js" %}{% include "circleboards.js" %}{% include "packages.js" %}
 {% include "agentlines.js" %}
 {% include "deckdots.js" %}
 {% include "scriptpick.js" %}
@@ -224,7 +224,7 @@ const HARBOUR_SPRITES = {% include "harbour/scene/sprites.json" %};
 
 {% include "harbour/ui/input.js" %}
 
-{% include "harbour/steer/plan.js" %}
+{% include "harbour/steer/plan.js" %}{% include "harbour/steer/piername.js" %}
 
 {% include "harbour/motion/pace.js" %}
 
@@ -515,7 +515,7 @@ const HARBOUR_POSES = {% include "harbour/island/poses.json" %};
 {% include "harbour/island/page.js" %}{% include "harbour/galaxy/bundle/page.js.j2" %}
 {% include "page-models.js" %}
 {% include "page-notes.js" %}
-{% include "page-circles.js" %}
+{% include "page-circles.js" %}{% include "page-placing.js" %}{% include "page-channels.js" %}{% include "threadview.js" %}{% include "page-circletask.js" %}
 {% include "page-agentlines.js" %}
 {% include "routingmath.js" %}{% include "routingaudit.js" %}{% include "page-routing.js" %}{% include "page-routing-packages.js" %}
 {% include "page-diffmodes.js" %}

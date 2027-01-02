@@ -166,7 +166,7 @@ def evaluate(entries: list[dict], view: Pass, *,
     polling = [e for e in forced_entries if e["status"] == "waiting" and not silent(e, view.now)]
     order = grant_order(polling, view.ranks, view.agents, modes[2], view.order, view.ladder)
     ledger = opened(forced_entries, overrides, order, view, {} if trace is None else trace, modes, halted)
-    order = barred(promoted(order, ledger.drain))
+    order = barred(promoted(order, ledger.drain, modes[2]))
     ledger.by_id = {e["id"]: e for e in order}
     for entry in order:
         judge(ledger, entry)

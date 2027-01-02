@@ -1,5 +1,5 @@
   let inboxDoneOpen = false;
-  const inboxPaged = {cursor: -1};
+  const inboxPaged = {cursor: -1, key: ""};
   const redrawInbox = () => {
     inboxSig = "";
     drawInbox();
@@ -530,10 +530,8 @@
    * its undrawn sentence, or that none came from a hook that gave no reason; "" for every other request.
    */
   function undrawnWhy(ask) {
-    if (ask.kind !== "ask" || ask.tool !== "Bash" || ask.raw || ask.diff_sha256 || gitGrant(ask.command || "") !== gitGrants().commit) {
-      return "";
-    }
-    return ask.undrawn ? ask.undrawn : "Its diff did not reach the hub, please answer in the editor window";
+    const unsent = ask.kind === "ask" && ask.tool === "Bash" && !ask.raw && !ask.diff_sha256 && gitGrant(ask.command || "") === gitGrants().commit;
+    return ask.undrawn || (unsent ? "Its diff did not reach the hub, please answer in the editor window" : "");
   }
 
   /**
@@ -593,10 +591,10 @@
    * for them, computed from the requests the view drew; and [worktree, files] of every approved review diff they bind.
    * {gone}, the entries whose request the page does not list; {refused, words}, the reason and what the toast
    * says, when an approved row has no card here and only its Match card can approve it (carded: on_card), an approved review ships no diff at all (unshipped: no diff_sha256 and none drawn), an approved commit
-   * question has none (undrawable, undrawnWhy()), the diff mode draws
-   * its patches as Files only (undrawn, patchesUndrawn()), this page never showed a picture (pictures, pictureMissing()), a file with a patch was never opened (unopened,
+   * question has none (undrawable, undrawnWhy()), the diff mode draws its patches as Files only (undrawn, patchesUndrawn()), this page never showed a picture (pictures, pictureMissing()), a file with a patch was never opened (unopened,
    * unopenedOf()) or masked code was never revealed (unrevealed, unrevealedOf()); {other: true, why}, why naming the check and for a card the first differing field (never a value), when an entry has no card and no drawn request, a card or sheet showed something else
-   * than would be signed, or an approved review or decision's digest is not the one of the content the view drew.
+   * than would be signed, or an approved review or decision's digest is not the one of the content the view drew; a refusal
+   * of a card without a diff takes the listed digest, since nothing was drawn to compare (553).
    */
   async function inboxSigned(entries, view) {
     const gone = unlisted(entries);
@@ -613,7 +611,7 @@
       const key = requestKey(entry);
       const card = cards.get(key);
       const shown = rendered.get(key) || (card ? listed.get(key) : undefined);
-      const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || "", card.view || "", card.upstream || ""))) : "";
+      const filesSha256 = card && Array.isArray(card.files) ? await textDigest(canonical(SignItems.boundReview(card.files, card.sealed_sha256 || "", card.files_sha256 || "", card.rules_sha256 || "", card.message || "", card.parent || "", card.view || "", card.upstream || ""))) : entry.verb === "approve" ? "" : (shown || {}).diff_sha256;
       const differing = !shown || !card ? "" : entry.kind === "dismiss" ? (card.command === shown.command ? "" : "command") : SignItems.differs(card, shown, await textDigest(shown.command), filesSha256);
       const why = !shown ? "nothing shown for the entry" : !ScriptPick.signedShown(shown, card, entry) ? "picked script params not in the card" : differing && `card differs in ${differing}`;
       if (why) {
@@ -1150,7 +1148,9 @@
     }
     const buttons = [];
     const grant = (button) => buttons.push(grantPress(button, item));
-    if (item.kind === "review") {
+    if (item.kind === "review" && item.undrawn) {
+      buttons.push(blockedButton("bi-check-lg", "Grant", item.undrawn), denySplit(item));
+    } else if (item.kind === "review") {
       const button = iconBtn("bi-check-lg", "Grant", "btn small primary", () => approveOne(item));
       grant(button);
       buttons.push(openGate([item], button, openItem));
@@ -1332,6 +1332,20 @@
   }
 
   /**
+   * @param {Object[]} items the rows about to be drawn.
+   * @returns {number} the row whose text the operator marked, when other rows came or left and the operator did not
+   * move the cursor since: its page stays open; -1 otherwise.
+   */
+  function markedRow(items) {
+    const same = items.length === inboxDrawn.length && items.every((item, at) => keyOf(item) === keyOf(inboxDrawn[at]));
+    if (same || cursorMark.key !== inboxPaged.key || !markedWords(inboxDom)) {
+      return -1;
+    }
+    const row = [...inboxDom.querySelectorAll(".inbox-list > li")].find((node) => node.contains(window.getSelection().anchorNode));
+    return row ? items.findIndex((item) => keyOf(item) === row.dataset.ref) : -1;
+  }
+
+  /**
    * @param {Object[]} items the visible inbox items in cursor order.
    * @returns {Array} the open rows, then the done rows (signed within their undo window, or their job ended) under a
    * Done (n) fold at the end, closed until the operator opens it. The open rows page with ◀ n/m ▶ as the leaf holds
@@ -1345,10 +1359,11 @@
     const fold = done.length ? h("details", {class: "inbox-done", open: inboxDoneOpen, on: {toggle: (event) => {
       inboxDoneOpen = event.currentTarget.open;
     }}}, h("summary", {}, `Done (${done.length})`), h("ol", {class: "inbox-list"}, done.map(([item, index]) => inboxItem(item, index)))) : null;
-    if (ui.cursor !== inboxPaged.cursor) {
-      inboxPaged.cursor = ui.cursor;
-      showRow("tasks/operator", live.findIndex(([, index]) => index === ui.cursor));
+    const marked = markedRow(items);
+    if (marked >= 0 || ui.cursor !== inboxPaged.cursor) {
+      showRow("tasks/operator", live.findIndex(([, index]) => index === (marked >= 0 ? marked : ui.cursor)));
     }
+    Object.assign(inboxPaged, {cursor: ui.cursor, key: cursorMark.key});
     const paged = pagedRows("tasks/operator", live, redrawInbox);
     const rowOf = ([item, index]) => {
       const node = inboxItem(item, index);

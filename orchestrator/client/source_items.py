@@ -7,7 +7,8 @@
     source: github or openproject.
     target: {repo, number, type} of a GitHub PR or issue (number 0 and type
         issue to create one), {id, project} of a work package (id 0 to
-        create one in project).
+        create one in project; that one may name the instance it goes to,
+        a further one of openproject_instances.py).
     base: the version the popup showed: GitHub's updatedAt, a work
         package's lockVersion as text; a Save whose source moved since then
         shows both versions instead of writing.
@@ -29,6 +30,7 @@ import math
 import re
 from typing import NamedTuple
 
+import openproject_instances as instances
 import signing
 
 KIND = "source"
@@ -51,9 +53,17 @@ LABEL = re.compile(r"(?=[^\x00-\x1f\x7f]*\S)[^\x00-\x1f\x7f]{1,50}")
 GITHUB_EDIT = ("title", "body", "state", "labels", "assignees", "milestone")
 GITHUB_CREATE = ("title", "body", "labels", "assignees")
 OP_EDIT = ("subject", "description", "status", "start", "due", "version", "assignee")
-OP_CREATE = ("subject", "description")
+OP_CREATE = ("subject", "description", "assignee")
+INSTANCE = "instance"
 FIELDS = {("github", "edit"): (GITHUB_EDIT, ()), ("github", "create"): (GITHUB_CREATE, ("title",)), ("openproject", "edit"): (OP_EDIT, ()), ("openproject", "create"): (OP_CREATE, ("subject",))}
 CLOSES = "Closes"
+
+
+def instance_of(target: dict) -> str:
+    """Returns:
+        The OpenProject instance target lies on.
+    """
+    return target.get(INSTANCE) or instances.DEFAULT
 
 
 class SourceWrite(NamedTuple):
@@ -86,7 +96,7 @@ def github_target(target: object, creating: bool) -> bool:
 
 
 def work_package_target(target: object, creating: bool) -> bool:
-    if not isinstance(target, dict) or set(target) != {"id", "project"}:
+    if not isinstance(target, dict) or set(target) - {INSTANCE} != {"id", "project"} or INSTANCE in target and not (creating and instances.further(target[INSTANCE])):
         return False
     return whole(target["id"], 0) and (target["id"] == 0) == creating and whole(target["project"], 1)
 
@@ -98,7 +108,7 @@ def target_problem(source: str, target: object, creating: bool) -> str | None:
     """
     if source == "github":
         return None if github_target(target, creating) else "a GitHub target is {repo, number, type}: owner/name, the PR or issue number and pr or issue; a create names number 0 and type issue"
-    return None if work_package_target(target, creating) else "a work package target is {id, project}: its id, 0 to create one, and its project id"
+    return None if work_package_target(target, creating) else "a work package target is {id, project}: its id, 0 to create one, and its project id; a create may name a further instance"
 
 
 def scalar(value: object) -> bool:

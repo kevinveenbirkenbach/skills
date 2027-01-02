@@ -7,3 +7,8 @@
 .climb-row .note-changes { max-height: 25vh; }
 .circles-panel, .circles-panel .stack, .task-boards { grid-template-columns: minmax(0, 1fr); }
 .circles-panel .pill[role="alert"] { justify-self: start; max-width: 100%; white-space: normal; }
+.person-task > label { align-items: center; display: grid; gap: var(--sp-2); grid-template-columns: 5rem minmax(0, 24rem); }
+.op-instances, .op-instances > details, .op-instances .op-discovery { grid-template-columns: minmax(0, 1fr); }
+.op-instances .op-command { display: flex; gap: var(--sp-2); min-width: 0; }
+.op-instances code.cmd-chip { overflow-wrap: anywhere; white-space: normal; }
+.op-instances .op-discovery > button { justify-self: start; }

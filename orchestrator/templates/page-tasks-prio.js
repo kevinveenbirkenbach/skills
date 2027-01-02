@@ -105,7 +105,7 @@
     if (!row) {
       return;
     }
-    const facts = [["Objective", row.objective], ["Key Results", row.total ? `${row.met} of ${row.total} met` : ""], ["Workdir", row.workdir], ["Branch", row.branch], ["Worktree", row.worktree], ["Repository", row.repo]];
+    const facts = [["Objective", row.objective], ["Place", Placing.words(row.place)], ["Key Results", row.total ? `${row.met} of ${row.total} met` : ""], ["Workdir", row.workdir], ["Branch", row.branch], ["Worktree", row.worktree], ["Repository", row.repo]];
     openSheet(row.task, [
       h("div", {class: "who"}, taskBadges(row, true), row.worker !== "-" ? agentLink(row.worker) : null),
       h("p", {class: "text"}, titleOf(row)),

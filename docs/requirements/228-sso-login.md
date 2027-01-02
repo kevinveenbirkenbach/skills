@@ -143,10 +143,11 @@ headers a request carries:
   posts and waits (`POST /api/asks`, `/api/decisions`, `/api/asks/ran`,
   `/api/match/stale`, `/api/match/snapshot`; `GET /api/asks/<id>`,
   `/api/decisions/<id>`), the host-signed routes (`/api/connect/jobs|status`,
-  the principal jobs and report, `/api/host/offer`, the Matrix client), the
-  runner routes (`/api/runner/*`, `/api/sources/wanted|details`,
-  `/api/github/wanted`), the client reads (`/api/humans/wanted`,
-  `/api/matrix/jobs`, `/api/match`, `/api/host`) and `GET /api/reviews/<id>`.
+  the principal jobs and report, `/api/host/offer`, the Matrix and the mail
+  client with `/api/matrix/jobs` and `/api/mail/jobs`), the runner routes
+  (`/api/runner/*`, `/api/sources/wanted|details`, `/api/github/wanted`), the
+  client reads (`/api/humans/wanted`, `/api/match`, `/api/host`) and
+  `GET /api/reviews/<id>`.
 - Cookie of a live session: `/`, `/gibberlink`, `/reviews/<id>/page|files`,
   the file frames, avatars, voice recordings and the accounts export.
 - Cookie and token header: every other route, each page read under `/api/`,

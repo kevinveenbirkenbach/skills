@@ -41,6 +41,7 @@ from kvbq_common import (
     shortlane,
     sibling,
     standstill,
+    starving,
     strategies,
     swapgate,
     watch,
@@ -56,7 +57,13 @@ from kvbq_learning import (
     timing_of,
 )
 from kvbq_load import need_of
-from kvbq_order import ladder_steps_of, mode_of, moved_before, register_view, remembered
+from kvbq_order import (
+    ladder_steps_of,
+    moved_before,
+    register_view,
+    remembered,
+    row_modes,
+)
 from kvbq_overrides import (
     core_span,
     disk_need,
@@ -170,6 +177,22 @@ def pruned(data: dict, now: float) -> list[dict]:
     return kept_overrides(data, now)
 
 
+def register_marks(cfg: dict, found: dict, now: float) -> dict[str, dict]:
+    """Args:
+        cfg: the config.
+        found: ranked() of the pass.
+        now: epoch seconds.
+
+    Returns:
+        By id of an entry what requirement 380 says of it: the place of its
+        task in the register, and starving.KEY once it waits too long.
+    """
+    register, limit = found["register"], strategies.policy(cfg)[starving.NAME]
+    layers = sibling("rasci").order_of(register).layers(register) if register else {}
+    return {entry["id"]: {**({"place": layers[entry["task"]]} if entry["task"] in layers else {}),
+                          **({starving.KEY: limit} if starving.starved(entry, found["competing"], limit, now) else {})} for entry in found["entries"]}
+
+
 def json_rows(cfg: dict, found: dict, rows: list[tuple], seen: tuple[float, int | None, float]) -> list[dict]:
     """Args:
         cfg: the config.
@@ -179,8 +202,8 @@ def json_rows(cfg: dict, found: dict, rows: list[tuple], seen: tuple[float, int 
 
     Returns:
         listed() of the rows with their needs, learning, timing, run
-        spread, ladder step and the pause in force, marked by
-        failsafe.marked(); a timing pass that raises lists them untimed.
+        spread, ladder step, register_marks() and the pause in force, marked
+        by failsafe.marked(); a timing pass that raises lists them untimed.
     """
     free, outside, now = seen
     entries, signatures, kinds = found["entries"], found["signatures"], found["kinds"]
@@ -200,10 +223,10 @@ def json_rows(cfg: dict, found: dict, rows: list[tuple], seen: tuple[float, int 
     spare = free_of(sample if sample and now - sample["at"] <= CLAIM_SECONDS else None, free, meminfo)
     rasci = sibling("rasci")
     shown_rows = listed(rows, found["register"], rasci.wsjf, now, (needs, learning), (spare, outside), timing, rules_of(cfg), profile_knobs(cfg))
-    halt, ladder = found["halt"], found["ladder"]
+    halt, ladder, marks = found["halt"], found["ladder"], register_marks(cfg, found, now)
     for row in shown_rows:
         row.update({**spreads.get(row["id"], {}), **({"ladder_step": ladder[row["id"]]} if row["id"] in ladder else {}),
-                    **({pausing.KEY: halt} if halt is not None else {})})
+                    **marks[row["id"]], **({pausing.KEY: halt} if halt is not None else {})})
     return failsafe.marked(shown_rows, failed, found["arrival"])
 
 
@@ -401,10 +424,11 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
     named = priorities.by_name({}) if knobs is None else knobs
     shown = []
     waiting = waiting_of(rows)
+    modes = row_modes(rows, rules, named)
     for position, e, eta, reason, trace in rows:
         row = register.get(e["task"], {})
         wsjf = score(row)
-        mode, rule = mode_of(e, rules or [], priorities.strictness(named))
+        mode, rule = modes[0][e["id"]]
         shown.append({
             "position": position, "id": e["id"], "status": e["status"], "kind": e["kind"], "task": e["task"],
             "session": e.get("session"), "agent": e["name"], "cmd": e.get("cmd"), "title": e.get("title"),
@@ -412,7 +436,7 @@ def listed(rows: list[tuple], register: dict[str, dict], score: Callable[[dict],
             "wsjf": None if wsjf is None else wsjf[2], "waited_s": round((e["granted"] or now) - e["enqueued"]),
             "eta_s": None if eta is None else round(eta * 60), "reason": reason, "trace": trace, OVERRIDE: OVERRIDE in e,
             "priority": {"mode": mode, "rule": rule, **({"ring": named[mode]["ring"]} if mode in named else {})}, "workdir": e.get("workdir"), "need_gb": e.get("need_gb"), hubrows.STATED: hubrows.STATED in e, LOG: e.get(LOG),
-            MOVED: moved_before(e, waiting, register) if MOVED in e else None, PARKED: e[PARKED]["reason"] if PARKED in e else None, shortlane.LANE: shortlane.LANE in e, JUMP: JUMP in e, BARRIER: BARRIER in e,
+            MOVED: moved_before(e, waiting, register, modes[2]) if MOVED in e else None, PARKED: e[PARKED]["reason"] if PARKED in e else None, shortlane.LANE: shortlane.LANE in e, JUMP: JUMP in e, BARRIER: BARRIER in e,
             "needs": needs[e["id"]], "learning": learning[e["id"]], "free": free, "outside_cpu": outside, **timing[e["id"]],
             **bonds_of(e),
         })

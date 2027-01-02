@@ -72,6 +72,8 @@ flowchart TD
 - [x] A right-click on a planet lists "build order"; the card has a title field and an intent field with the microphone of 013 (e2e) (`tests/e2e/test_harbour_galaxy_e2e.py` `test_chromium_walks_from_the_galaxy_to_the_build_order_on_the_skills_planet`).
 - [x] The signed card adds exactly one register task of kind requirement for that repository, carrying title and intent (integration on the register) (`tests/test_hub_galaxy_feed_orders.py` `test_a_signed_order_adds_one_requirement_task_and_the_surface_shows_its_staked_plot`).
 - [ ] After the signature the planet shows one staked plot with the title; before it, none (e2e).
+      Open: built, each half with its test; the browser proof over both is
+      missing.
 - [x] No agent is started and no file of the repository changes by the signature alone (integration: the agent list and the checkout's status are unchanged) (`tests/test_hub_galaxy_feed_orders.py` `test_the_signature_alone_starts_no_agent_and_leaves_the_checkout_as_it_was`).
 - [x] An empty title disables accept (e2e) (`tests/e2e/test_harbour_galaxy_e2e.py` `test_chromium_walks_from_the_galaxy_to_the_build_order_on_the_skills_planet`).
 
@@ -81,16 +83,25 @@ flowchart TD
 - [x] Ticking one box in the fixture fills exactly one part and the label reads 1 of the total (unit) (`tests/test_hub_galaxy_model_sites.py` `test_one_ticked_box_fills_exactly_one_part_and_the_label_reads_one_of_the_total`).
 - [x] Each of the six stages is reached by its condition of decision 3 and by no other (unit over a fixture per stage) (`tests/test_hub_galaxy_model_sites.py` `test_each_stage_is_reached_by_its_own_condition_and_by_no_other`).
 - [x] A pull request with a failed check puts a red beam on its site; all checks green a green one; one running an amber one (unit) (`tests/test_hub_galaxy_model_sites.py` `test_the_beam_is_red_for_a_failed_check_green_for_green_checks_and_amber_for_a_running_one`).
+      Evidence on the page: `tests/test_hub_galaxy_harbour.py`
+      `test_a_site_under_inspection_shows_the_light_of_its_checks` feeds it
+      with the server's own rows. Until 1 January 2027 it read the light under
+      another name than the server sent, so no site showed it.
 - [x] A requirement with 200 boxes draws 40 parts and the label shows the true ticked of 200 (unit) (`tests/test_hub_galaxy_model_sites.py` `test_two_hundred_boxes_draw_forty_parts_and_keep_the_true_numbers`).
 - [x] A repository without `docs/requirements` shows a task in progress as a plain scaffold labelled with the task's title (unit) (`tests/test_hub_galaxy_model_sites.py` `test_a_repository_without_requirements_shows_a_running_task_as_a_plain_scaffold_with_its_title`).
 - [x] A requirement whose number matches no task shows as a blueprint without a worker, never as an error (unit) (`tests/test_hub_galaxy_model_sites.py` `test_a_requirement_whose_number_no_task_names_is_a_blueprint_without_a_worker`).
-- [ ] A tag containing the merge shows one launching ship with that site's pennant on the next read (unit).
+- [x] A tag containing the merge shows one launching ship with that site's pennant on the next read (unit).
+      Evidence: `tests/test_hub_galaxy_harbour.py`
+      `test_a_tag_that_contains_the_merge_lets_one_ship_leave_with_the_pennant_of_the_building`,
+      from the rows the server builds to the drawn town.
 - [x] The surface answer of a planet with two unfinished sites carries both under `sites`, and the galaxy feed carries `sites: 2` for that planet (integration) (`tests/test_hub_galaxy_feed.py` `test_the_surface_of_a_fixture_checkout_holds_every_key_and_both_unfinished_sites` and `test_the_feed_holds_two_suns_three_planets_and_five_moons_with_every_socket_refused`).
 - [x] A planet with `sites` above 0 shows a crane at Z1; one with 0 shows none (unit) (`tests/test_hub_galaxy_view_paper.py` `test_a_planet_with_building_sites_carries_a_crane_and_one_without_none`).
 
 ### Priority grid
 
 - [ ] The grid of a planet lists every hero of the hub as a row and the six trades as columns (e2e).
+      Open: the grid needs the heroes of 402, none of which is built. The
+      same holds for every box of Priority grid and Fine control.
 - [ ] Changing two cells and applying shows one card whose body lists exactly those two changes (e2e).
 - [ ] Before the signature the stored grid is unchanged; after it both cells hold their new values (integration).
 - [ ] With trades build at 1 and inspect at 2 for an agent and one ready task of each, the next-task answer for that agent lists the build task first (unit).

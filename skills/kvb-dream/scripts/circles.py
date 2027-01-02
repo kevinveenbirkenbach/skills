@@ -10,12 +10,15 @@
         hides or reorders text.
     recall NOTE: no text of NOTE is released any more.
     handing on|off: hand.py hands out notes, or does not.
+    order ID...: the circles in their rank, the first one first; the tasks of
+        a circle rank before those of the ones behind it (requirement 380).
 
 Returns:
     Only the runner calls it, once the operator's passkey signed the argv.
     What it keeps lies in the durable council root, which no sandbox may
-    write: memory-circles.json, memory-releases.json and, while notes are
-    handed out, the empty file memory-handing.on.
+    write: memory-circles.json, memory-circle-order.json,
+    memory-releases.json and, while notes are handed out, the empty file
+    memory-handing.on.
 """
 
 from __future__ import annotations
@@ -36,6 +39,7 @@ HERE = Path(__file__).resolve().parent
 UNTRUSTED = HERE.parents[1] / "kvb-org-radio" / "scripts" / "untrusted.py"
 SHOWN = "\t "
 CIRCLES = "memory-circles.json"
+ORDER = "memory-circle-order.json"
 RELEASES = "memory-releases.json"
 HANDING = "memory-handing.on"
 MEMBERS = ("agent", "person", "circle")
@@ -103,6 +107,20 @@ class Ledger:
             raise LookupError(UNKNOWN_CIRCLE.format(circle))
         del circles[circle]
         self.history.keep(CIRCLES, circles)
+
+    def order(self) -> list[str]:
+        """Returns:
+            The circles the operator ranked, the first one first, without
+            those that are gone.
+        """
+        circles = self.circles()
+        return [circle for circle in self.history.read(ORDER).get("order", []) if circle in circles]
+
+    def rank(self, order: list[str]) -> None:
+        missing = next((circle for circle in order if circle not in self.circles()), None)
+        if missing:
+            raise LookupError(UNKNOWN_CIRCLE.format(missing))
+        self.history.keep(ORDER, {"order": order})
 
     def release(self, commit: str, note: str, level: str, repository: str) -> None:
         """Raises:
@@ -176,6 +194,7 @@ def parsed(argv: list[str]) -> argparse.Namespace:
     levels.add_parser(sibling("levels").EVERYONE).set_defaults(repository="")
     levels.add_parser(sibling("levels").REPOSITORY).add_argument("repository")
     commands.add_parser("recall").add_argument("note", type=Path)
+    commands.add_parser("order").add_argument("ids", nargs="+")
     commands.add_parser("handing").add_argument("state", choices=(ON, OFF))
     return parser.parse_args(argv)
 
@@ -191,6 +210,9 @@ def carried_out(ledger: Ledger, args: argparse.Namespace) -> str:
     if args.command == "drop":
         ledger.drop(args.id)
         return f"circle {args.id} is gone"
+    if args.command == "order":
+        ledger.rank(args.ids)
+        return f"the circles rank {', '.join(args.ids)}"
     if args.command == "release":
         ledger.release(args.commit, note, args.level, args.repository)
         return f"{note} is released to {args.repository or args.level}"

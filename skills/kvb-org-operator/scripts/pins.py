@@ -9,9 +9,11 @@ Args:
         0700, into a fresh 0700 directory, runs argv with every word equal
         to a pinned path replaced by that copy, removes the directory and
         exits with the command's code; a file changed after the check never
-        runs. A file `git add` stages keeps its own path, see staged(): it is
+        runs. An argv that starts with NAME=value goes through env, since no
+        shell reads it here. A file `git add`, `git commit` or `git rm` names as a file of
+        its work tree keeps its own path, see staged(): it is
         read once more after git ended, and exit REFUSED names one that
-        changed meanwhile, since git may have staged other bytes. One run of a set of pinned paths at a time: while one runs, a
+        changed meanwhile, since git may have taken other bytes. One run of a set of pinned paths at a time: while one runs, a
         second start refuses with exit RUNNING, naming the holder's pid and
         start on stderr, and runs nothing; the lock is a flock on
         ~/.local/state/kvb-pins/<sha256 of the paths>.lock, which the
@@ -45,6 +47,11 @@ OPERATORS = frozenset("();<>|&")
 SHELL_SUFFIXES = (".sh", ".bash", ".dash", ".ksh", ".zsh")
 SHELL_SHEBANG = re.compile(r"#!.*\b[a-z]*sh\b")
 SCRIPT_SUFFIXES = (*SHELL_SUFFIXES, ".py", ".js", ".mjs")
+ASSIGNED = re.compile(r"[A-Za-z_]\w*=.*", re.DOTALL)
+TREE = {"add": "read `git diff --cached` and stage the file again", "commit": "read `git show` before the commit goes anywhere", "rm": "look at the file before you commit"}
+ALONE = re.compile(
+    r"-(?:[aqsvnioepz]+|[aqsvnioepz]*(?:[mFCct].+|[Su].*))|--[\w-]+=.*|--no-[a-z-]+"
+    r"|--(?:all|quiet|signoff|verbose|include|only|amend|allow-empty|allow-empty-message|edit|patch|reset-author|gpg-sign|untracked-files|status|verify|dry-run|branch|null)", re.DOTALL)
 KEPT = ("~/.claude/skills", "~/.agents/skills", "~/.local/share/kvb-orchestrator", "~/.local/bin", "~/.nix-profile", "/nix/store")
 
 
@@ -244,24 +251,46 @@ def mismatch(pins: list[tuple[str, str]]) -> str | None:
     return None
 
 
-def staged(argv: list[str]) -> set[str]:
+def tree_step(argv: list[str]) -> tuple[str, list[str]]:
     """Returns:
-        The words of argv that only name files of a work tree: those behind
-        `git add` or `git -C <dir> add`. None of any other command, which may
-        run or read them, and not the value of --pathspec-from-file, which
-        git reads.
+        The TREE command of `git <step>` or `git -C <dir> <step>` and its
+        words; an empty one for any other command.
     """
     at = 1
     while argv[at:at + 1] == ["-C"]:
         at += 2
-    if argv[0] != "git" or argv[at:at + 1] != ["add"]:
-        return set()
-    return {word for before, word in zip(argv[at:], argv[at + 1:], strict=False) if not before.startswith("--pathspec")}
+    step = "".join(argv[at:at + 1])
+    return (step, argv[at + 1:]) if argv[0] == "git" and step in TREE else ("", [])
+
+
+def committed(words: list[str]) -> set[str]:
+    """Returns:
+        The words behind `git commit` that only name files: every one behind
+        --, and before it none an option may take, such as the file of -F,
+        which git reads; an option of ALONE takes no word or holds its own.
+    """
+    end = words.index("--") if "--" in words else len(words)
+    pairs = list(zip(["", *words[:end]], words[:end], strict=False))
+    taken = {word for before, word in pairs if before.startswith("-") and not ALONE.fullmatch(before)}
+    return ({word for _, word in pairs} | set(words[end + 1:])) - taken
+
+
+def staged(argv: list[str]) -> set[str]:
+    """Returns:
+        The words of argv that only name files of a work tree: those behind
+        a TREE command of git, of a commit only committed(). None of any
+        other command, which may run or read them, and not the value of
+        --pathspec-from-file, which git reads.
+    """
+    step, words = tree_step(argv)
+    if step == "commit":
+        return committed(words)
+    return {word for before, word in zip([step, *words], words, strict=False) if not before.startswith("--pathspec")}
 
 
 def other_staged(path: str, data: bytes) -> str | None:
     """Args:
-        path: a file `git add` staged.
+        path: a file `git add` staged or `git commit` took.
         data: its pinned bytes.
 
     Returns:
@@ -277,17 +306,21 @@ def other_staged(path: str, data: bytes) -> str | None:
     return f"{path} was staged with other bytes than its pin"
 
 
-def changed_while(pins: list[tuple[str, str]], contents: list[tuple[str, bytes]], names: set[str]) -> str | None:
+def changed_while(pins: list[tuple[str, str]], contents: list[tuple[str, bytes]], names: set[str], step: str) -> str | None:
     """Args:
         pins: (path, digest) of the row.
         contents: (path, the bytes read before the command ran).
         names: staged() of the command.
+        step: its TREE command.
 
     Returns:
-        Why a file the command staged is not the pinned one, in its folder
-        or in the index, None when each is.
+        Why a file the command took is not the pinned one, in its folder
+        or in the index, None when each is; of `git rm` only a file that
+        still lies there.
     """
-    left = mismatch([(path, digest) for path, digest in pins if path in names])
+    left = mismatch([(path, digest) for path, digest in pins if path in names and (step != "rm" or os.path.lexists(path))])
+    if step == "rm":
+        return left
     return left or next(filter(None, (other_staged(path, data) for path, data in contents if path in names)), None)
 
 
@@ -298,7 +331,7 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
         if path not in named:
             raise Refused(f"pinned file {path} is no word of the command")
         contents.append((path, read_pinned(path, digest)))
-    names = staged(argv)
+    names, (step, _) = staged(argv), tree_step(argv)
     lock = locked(pins)
     private = tempfile.mkdtemp(prefix="kvb-pinned-", dir=Path.home() / LOCKS)
     try:
@@ -313,10 +346,11 @@ def run(pins: list[tuple[str, str]], argv: list[str]) -> int:
             with os.fdopen(handle, "wb") as target:
                 target.write(data)
             copies[path] = str(copy)
-        code = subprocess.run([copies.get(word, word) for word in argv], check=False).returncode
-        changed = changed_while(pins, contents, names) if code == 0 else None
+        front = ["env"] if ASSIGNED.fullmatch(argv[0]) else []
+        code = subprocess.run([*front, *(copies.get(word, word) for word in argv)], check=False).returncode
+        changed = changed_while(pins, contents, names, step) if code == 0 else None
         if changed:
-            print(f"pins: {changed} since git started; read `git diff --cached` and stage the file again", file=sys.stderr)
+            print(f"pins: {changed} since git started; run `git status` and {TREE[step]}", file=sys.stderr)
             return REFUSED
         return code
     finally:
