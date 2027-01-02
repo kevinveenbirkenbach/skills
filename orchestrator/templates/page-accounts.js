@@ -132,7 +132,7 @@
       autorenewCell(account), accountCell(account, "limit", limit, row.estimated ? `Weekly token limit: none stored, ${row.limit} estimated from the value by hand` : ""),
       h("td", {}, count(row.used.since)), h("td", {}, count(row.used.today)), h("td", {}, count(row.used.total)),
       useCell(row),
-      accountCell(account, "note", cellText(account, "note", now)), h("td", {}, removeAccountButton(account)));
+      noteCell(account), h("td", {}, removeAccountButton(account)));
   }
 
   /**

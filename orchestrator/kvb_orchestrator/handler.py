@@ -66,6 +66,7 @@ from .livechecks import WANTED_ROUTE as CHECKS_WANTED
 from .memory import MEMORY_ROUTE
 from .memory import view as memory_view
 from .needsyou import NEEDS_ACTIONS
+from .notecover import NOTE_ACTIONS
 from .notes import NOTES_READS, NOTES_ROUTE
 from .openproject import OPENPROJECT
 from .openproject import served as openproject_served
@@ -193,7 +194,7 @@ CLIENT_GETS = (*MATCH_READS, HOST_ROUTE, JOBS_ROUTE, PRINCIPAL_JOBS, *CLIENT_REA
 CLIENT_POSTS = (*HOOK_POSTS, *LOCAL_POSTS, STATUS_ROUTE, PRINCIPAL_REPORT, HOST_OFFER, *runnerdoor.RECORDS, galaxy.FACTS_ROUTE)
 VIEWS = {HUMANS_ROUTE: "humans_page", FLOWS_ROUTE: "flows_view", BOARD_ROUTE: "operator_board", WIP_ROUTE: "wip_view", CHECKS_ROUTE: "live_checks", PACKAGES_ROUTE: "packages_page"}
 COOKIE_VALUE = re.compile(r"[A-Za-z0-9_-]{16,128}")
-ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, SCHEDULES_ROUTE, NOTES_ROUTE, LINES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *CHECK_ACTIONS, *galaxy.ANSWERS)
+ACTION_POSTS = (*JOB_LOG_POSTS, ACCOUNTS_ROUTE, *ACCOUNTS_IMPORT, ACCOUNT_PIN_ROUTE, ACCOUNT_PIN_SIGN_ROUTE, *NOTE_ACTIONS, SCHEDULES_ROUTE, NOTES_ROUTE, LINES_ROUTE, LIMITS_SIGN_ROUTE, MACHINE_ROUTE, MACHINE_SIGN_ROUTE, OPENED_ROUTE, MARKS_ROUTE, "/api/rules", "/api/nl", SETTINGS_ROUTE, TTS_ROUTE, STT_ROUTE, SIGN_ROUTE, RULE_SIGN_ROUTE, RULE_MATCH_ROUTE, RULE_SUGGEST_ROUTE, RULE_ASSIST_ROUTE, CLEANUP_ROUTE, MASTER_ROUTE, MASTER_PLAN_ROUTE, OFFICES_ROUTE, TASKS_ROUTE, VOICE_ROUTE, MESSAGE_SIGN_ROUTE, MESSAGE_PARTS_ROUTE, SETTINGS_SIGN_ROUTE, CHOICES_ROUTE, CHOICES_SIGN_ROUTE, GATES_ROUTE, QUEUE_ROUTE, GITHUB_ACTIONS_ROUTE, SOURCE_ACTIONS_ROUTE, SOURCE_WANT_ROUTE, PRUNE_ROUTE, DISMISS_ROUTE, TOKEN_ROUTE, CONNECT_ROUTE, *FIREWALL_POSTS, *NEEDS_ACTIONS, *CANCEL_ACTIONS, *RETRY_ACTIONS, *LEAK_ACTIONS, *START_ACTIONS, *ORDER_ACTIONS, *BOARD_ACTIONS, *CHECK_ACTIONS, *galaxy.ANSWERS)
 
 
 class Handler(Exchange):
@@ -206,8 +207,7 @@ class Handler(Exchange):
         self.answer(lambda: self.server.hub.speech.transcribe(body), HTTPStatus.OK)
 
     def export_accounts(self) -> None:
-        transfer = Transfer(self.server.hub.accounts.ledger)
-        self.attempt(lambda: transfer.exported(single(self.query(), "format") or "", datetime.date.today()), self.send_file)
+        self.attempt(lambda: Transfer(self.server.hub.accounts).exported(single(self.query(), "format") or "", datetime.date.today()), self.send_file)
 
     def send_file(self, exported: tuple[str, bytes, str]) -> None:
         content_type, data, name = exported
@@ -577,7 +577,7 @@ class Handler(Exchange):
             return self.sso_logout
         if path in galaxy.ANSWERS:
             return lambda body: galaxy.ANSWERS[path](self, path, body)
-        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS, **CHECK_ACTIONS, SOURCE_WANT_ROUTE: "want_details"}
+        guarded = {**HUMAN_ACTIONS, **CONNECT_ACTIONS, **FLOW_ACTIONS, **FOLLOW_ACTIONS, **PRINCIPAL_ACTIONS, **SWITCH_ACTIONS, **PAIR_ACTIONS, **NEEDS_ACTIONS, **CANCEL_ACTIONS, **RETRY_ACTIONS, **LEAK_ACTIONS, **EXTERNAL_ACTIONS, **callers.CALLER_ACTIONS, **START_ACTIONS, **ORDER_ACTIONS, **BOARD_ACTIONS, **CHECK_ACTIONS, **NOTE_ACTIONS, SOURCE_WANT_ROUTE: "want_details"}
         if path in guarded:
             method = getattr(hub, guarded[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
@@ -591,7 +591,7 @@ class Handler(Exchange):
         if path == ACCOUNTS_ROUTE:
             return lambda body: self.answer(lambda: hub.accounts.save(body), HTTPStatus.OK)
         if path in ACCOUNTS_IMPORT:
-            method = getattr(Transfer(hub.accounts.ledger), ACCOUNTS_IMPORT[path])
+            method = getattr(Transfer(hub.accounts), ACCOUNTS_IMPORT[path])
             return lambda body: self.answer(lambda: method(body), HTTPStatus.OK)
         if path == ACCOUNT_PIN_SIGN_ROUTE:
             return lambda body: self.answer(lambda: hub.accounts.sign_pin(body, hub.challenge_for), HTTPStatus.OK)

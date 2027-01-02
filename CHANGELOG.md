@@ -1,5 +1,61 @@
 # Changelog
 
+## [0.6.0] - 2027-01-01
+
+Added:
+
+- Hub: Artifacts shows each package a cloud agent hands in, already checked
+- Hub: an agent's owner answers it three times without a click, then by card
+- Hub: your answer reaches the agent's session, else its pull request
+- Hub: a second card on one subject is refused until its agent read the first
+- Hub: OpenProject can take large tasks, requirements, releases; off at first
+- Hub: the board shows issues, requirements and packages that wait
+- Accounts: the use of the signed-in account is read, with its age
+- Cloud: a new setup text brings skills, Quality, scanners and linters
+- Cloud: *before_start.py* names an agent or a package you can reuse
+
+Changed:
+
+- Rows: a row is checked before its card: programs, files and pins
+- Rows: one that waits for an answer is refused, and says the way out
+- Queue: a job without Docker goes on when its Claude window closes
+- Queue: a job you moved ahead stays ahead; running reviews stand on top
+- Reviews: read only what a rule applies to and remember their answers
+- Hub: an agent shows its window's name, the older name in brackets
+- Hub: the reason of a card keeps its paragraphs and points
+- Accounts: a pin ends when another account signs in
+- Security: trivy's database loads only when two servers name one digest
+- Security: an accepted finding counts in its own repository only
+
+Fixed:
+
+- Security: trivy's database comes from three servers at once, so faster
+- Security: sandboxed scans share one copy when the timer's copy is missing
+- Security: a lock nobody gives back no longer stops a scan for good
+- Flows: a repository inside a worktree starts no program during a merge
+- Postbox: a message of a cloud agent cannot choose where its file lands
+- Radio: a message to several agents reaches each of them
+- Rows: a pinned file behind *git add* is staged under its own path again
+- OpenProject: a long text can be edited, a person can be taken out
+- Runner, queue and install say what they could not read or start
+
+Upgrade notes:
+
+- Put *CLAUDE_CODE_AUTO_COMPACT_WINDOW* in *~/.claude/settings.json* first
+- Run *make install* with an empty queue; hub and skills belong together
+- Reload every open page of the hub once after the install
+- All pins of accounts end once with this update
+- Cards that are hard to read get a warning for 14 days, then are refused
+- Two new timers run: account use every 15 minutes, packages every 2 minutes
+- Install *trivy* or stop *kvb-trivy-database.timer*, else its service fails
+- Hosts a sandbox needs: *HOSTS* in *kvb-check-security/scripts/trivyfetch.py*
+- Without *curl* each scan lets trivy load its own database, which is slow
+- Cloud: print a new setup text with *cloud/setup.sh* and paste it, see README
+
+Contributors:
+
+- [Kevin Veen-Birkenbach](https://veen.world)
+
 ## [0.5.1] - 2026-12-31
 
 Changed:

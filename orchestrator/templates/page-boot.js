@@ -73,6 +73,7 @@
   syncRadio();
   ratesBar();
   accountChipBoot();
+  accountNoteBoot();
   notifyLabel();
   announce();
   grantBoot();

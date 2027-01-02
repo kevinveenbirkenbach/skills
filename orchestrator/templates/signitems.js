@@ -113,6 +113,7 @@ const SignItems = (() => {
     joblog: (job) => ({kind: "joblog", job}),
     flow: (action, repo, from, to) => ({kind: "flow", action, repo, from, to}),
     accountPin: (id) => ({kind: "account-pin", id}),
+    accountNote: (id) => ({kind: "account-note", id}),
     needsAnswer: (job, answer) => ({kind: "needs-you", job, answer}),
     jobCancel: (job) => ({kind: "job-cancel", job}),
     leakClose: (leak, kind, ref) => ({kind: "leak-close", leak, job: kind === "job" ? ref : "", decision: kind === "decision" ? ref : ""}),

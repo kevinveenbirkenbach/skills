@@ -493,3 +493,4 @@ skill defines the format.
 - [501 - Agent Settings in One Table](501-agent-settings-in-one-table.md)
 - [519 - An Old Page Never Signs](519-an-old-page-never-signs.md)
 - [532 - A Cloud Agent Reuses What Is There](532-a-cloud-agent-reuses-what-is-there.md)
+- [551 - A Note Never Shows a Key](551-a-note-never-shows-a-key.md)

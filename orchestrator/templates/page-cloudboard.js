@@ -89,7 +89,7 @@
     dom.warnings.hidden = !warnings.length;
     dom.calm.replaceChildren(...calm);
     const key = focusKey(dom.owners);
-    dom.owners.replaceChildren(...CloudBoard.groups(lanes, cloudAgentNames()).map(cloudOwner));
+    dom.owners.replaceChildren(...CloudBoard.groups(lanes, cloudAgentNames(), Organigram.chairman(state.claims)).map(cloudOwner));
     refocus(dom.owners, key);
     paintCloudOrders();
   }

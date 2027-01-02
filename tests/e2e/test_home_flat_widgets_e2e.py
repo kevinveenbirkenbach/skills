@@ -5,7 +5,6 @@ import os
 import shutil
 import sys
 import tempfile
-import time
 import unittest
 from pathlib import Path
 
@@ -102,6 +101,7 @@ class TestHomeFlatWidgets(HubCase):
     subagents = base.OrchestratorE2ECase.subagents
     drive = base.OrchestratorE2ECase.drive
     sample = w4.TestWorkbenchResources.sample
+    sampled = w4.TestWorkbenchResources.sampled
 
     def setUp(self):
         super().setUp()
@@ -110,11 +110,7 @@ class TestHomeFlatWidgets(HubCase):
         second = {**self.arguments("feat: second card", "", self.page("second.html", "<!doctype html><title>p</title>")), **self.branched("feature/second"), "agent": "Skills session", "diff": base.SHIPPED}
         result = self.tool("review_request", second)
         self.assertFalse(result["isError"], result)
-        now = int(time.time())
-        self.start = now - now % 60 - w4.ROWS * 60
-        folder = self.kept / "resources"
-        folder.mkdir()
-        (folder / "samples.jsonl").write_text(self.jsonl([self.sample(index) for index in range(w4.ROWS)]), encoding="utf-8")
+        self.sampled(w4.ROWS)
 
     def steps(self) -> list[dict]:
         steps = []

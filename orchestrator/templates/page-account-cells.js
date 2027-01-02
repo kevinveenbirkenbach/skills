@@ -1,5 +1,5 @@
   const ACCOUNT_LABELS = {provider: "Provider", email: "Email", reset: "Weekly reset", resubscribe: "Resubscribe", autorenew: "Autorenew", limit: "Weekly token limit", note: "Note"};
-  const ACCOUNT_INPUTS = {provider: ["text", {maxlength: 40}], email: ["email", {}], resubscribe: ["date", {}], limit: ["number", {min: 0, step: 1}], note: ["text", {maxlength: 200}]};
+  const ACCOUNT_INPUTS = {provider: ["text", {maxlength: 40}], email: ["email", {}], resubscribe: ["date", {}], limit: ["number", {min: 0, step: 1}], note: ["text", {maxlength: 200, "data-history": null, "data-no-history": "a note may hold a key"}]};
   const CELL_HINT = "click or Enter edits; Enter or leaving the cell saves, Esc restores";
   const blankAccount = () => ({id: "", provider: "", email: "", reset: {day: 1, time: "00:00"}, resubscribe: "", autorenew: false, limit: null, note: ""});
   const cellOwner = (account) => account.email || "the new account";
@@ -84,6 +84,7 @@
         return result.text || fail(result)[0];
       }
       accountsView.draft = null;
+      noteHint("note", result.data);
       return null;
     }
     const result = await sendJson("/api/accounts", {id: latest.id, account: AccountState.withField(latest, field, value)});
@@ -93,6 +94,7 @@
     if (accountsView.data && result.data) {
       accountsView.data.accounts = accountsView.data.accounts.map((item) => (item.id === account.id ? result.data : item));
     }
+    noteHint(field, result.data);
     return null;
   }
 
@@ -115,6 +117,9 @@
   function editCell(cell, account, field) {
     if (cell.hasAttribute("data-editing")) {
       return;
+    }
+    if (field === "note") {
+      coverNote();
     }
     const shown = [...cell.childNodes];
     const editor = cellEditor(field, account);

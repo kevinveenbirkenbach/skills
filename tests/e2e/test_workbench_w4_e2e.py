@@ -87,17 +87,25 @@ class TestWorkbenchResources(HubCase):
     def setUp(self):
         super().setUp()
         OUT.mkdir(parents=True, exist_ok=True)
-        now = int(time.time())
-        self.start = now - now % 60 - ROWS * 60
-        samples = [self.sample(index) for index in range(ROWS)]
+        folder = self.sampled(ROWS)
         hour = self.start - self.start % 3600
         tokens = [{"t": hour + step * 3600, "agent": "Skills", "model": "claude-opus-5-5", "input": 1000 * (step + 1), "output": 500, "cache_read": 20000, "cache_write": 1000} for step in range(7)]
         tokens += [{"t": hour + step * 3600, "agent": "Stage", "model": "claude-haiku-4-5", "input": 200, "output": 100, "cache_read": 3000, "cache_write": 0} for step in range(0, 7, 2)]
+        (folder / "tokens.jsonl").write_text(self.jsonl([row for row in tokens if row["t"] <= time.time()]), encoding="utf-8")
+        self.base = f"http://{self.host}/"
+
+    def sampled(self, rows: int) -> Path:
+        """Writes one sample for each of the last minutes, as many as rows.
+
+        Returns:
+            The folder the hub reads them from.
+        """
+        now = int(time.time())
+        self.start = now - now % 60 - rows * 60
         folder = self.kept / "resources"
         folder.mkdir()
-        (folder / "samples.jsonl").write_text(self.jsonl(samples), encoding="utf-8")
-        (folder / "tokens.jsonl").write_text(self.jsonl([row for row in tokens if row["t"] <= now]), encoding="utf-8")
-        self.base = f"http://{self.host}/"
+        (folder / "samples.jsonl").write_text(self.jsonl([self.sample(index) for index in range(rows)]), encoding="utf-8")
+        return folder
 
     def sample(self, index: int) -> dict:
         waited, saturated = WAITED[0] <= index < WAITED[1], WAITED[1] <= index < WAITED[1] + 60

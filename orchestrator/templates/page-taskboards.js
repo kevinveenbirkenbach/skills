@@ -45,6 +45,16 @@
     return found ? found.projects.map((row) => [row.id, revealed(row.name)]) : [];
   }
 
+  /**
+   * @param {number|null} saved the project a circle has, null without one.
+   * @returns {Array[]} [id, name] of each project to pick, with the saved one also while OpenProject does not name it,
+   * so it shows and can be taken away.
+   */
+  function projectChoices(saved) {
+    const found = boardProjects();
+    return saved === null || found.some(([id]) => id === saved) ? found : [...found, [saved, projectName(saved)]];
+  }
+
   function projectName(id) {
     const found = boardProjects().find(([project]) => project === id);
     return found ? found[1] : `Project ${id}`;
@@ -63,8 +73,9 @@
       const others = Object.fromEntries(Object.entries(boards).filter(([id]) => id !== circle.id));
       return saveTaskBoards({boards: value ? {...others, [circle.id]: Number(value)} : others}, `${revealed(circle.name)}: ${value ? projectName(Number(value)) : "no project"}`);
     };
+    const savedOf = (circle) => (Object.hasOwn(boards, circle.id) ? boards[circle.id] : null);
     return h("div", {class: "task-boards-list"}, circles.map((circle) => h("label", {class: "task-board"}, h("span", {}, revealed(circle.name)),
-      boardPicker(`circle:${circle.id}`, `Project of the circle ${revealed(circle.name)}`, [["", "No project"], ...boardProjects()], Object.hasOwn(boards, circle.id) ? String(boards[circle.id]) : "", pick(circle)))));
+      boardPicker(`circle:${circle.id}`, `Project of the circle ${revealed(circle.name)}`, [["", "No project"], ...projectChoices(savedOf(circle))], savedOf(circle) === null ? "" : String(savedOf(circle)), pick(circle)))));
   }
 
   /**

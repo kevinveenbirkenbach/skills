@@ -13,7 +13,7 @@ from pathlib import Path
 from hub_support import HUB
 
 TEMPLATES = HUB / "templates"
-FILES = ("page-accounts.js", "page-account-cells.js", "page-account-use.js", "page-account-calendar.js", "page-account-bar.js")
+FILES = ("page-accounts.js", "page-account-cells.js", "page-account-note.js","page-account-use.js", "page-account-calendar.js", "page-account-bar.js")
 PROBE = r"""
 const fs = require("fs");
 const path = require("path");
@@ -169,7 +169,7 @@ const context = {
   h, s: h, icon, document: doc, ui: {offline: false}, Intl, Date, JSON, Math, Number, String, Boolean, Object, Array, Map, Set, Promise,
   settings: {forecast: false, accounts: {show: "used", chip: false, view: "table", span: "month"}},
   absolute: {format: (date) => `at ${date.getTime()}`},
-  named: (label, hint) => ({title: hint || label, "aria-label": label}),
+  named: (label, hint) => ({title: hint || label, "aria-label": label}), MASK: "••••",
   iconBtn: (name, label, cls, run, hint) => h("button", {type: "button", class: `${cls} icon-only`, title: hint || label, "aria-label": label, on: {click: run}}, icon(name)),
   btn: (label, cls, run) => h("button", {type: "button", class: cls, on: {click: run}}, label),
   ago: (ts) => `since ${ts - hour}`, nowSeconds: () => NOW / 1000, when: (ts) => h("time", {"data-ts": ts}, `at ${ts}`), toast: () => null, fail: (result) => [`${result.status} ${result.text}`], window: {setTimeout: (run, delay) => (delay === 0 ? setImmediate(run) : 0), clearTimeout: () => null, addEventListener: () => null, removeEventListener: () => null},

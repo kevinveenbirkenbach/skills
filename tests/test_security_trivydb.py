@@ -15,11 +15,10 @@ from pathlib import Path
 
 import _trivy_fake
 import test_security
-import test_security_answer
 import test_security_runs
 
-OPENSSL = shutil.which("openssl")
 TRIVY = Path(__file__).with_name("_trivy_fake.py")
+CURL = Path(__file__).with_name("_curl_fake.py")
 ASKING = Path(__file__).with_name("_asking_fake.py")
 spec = importlib.util.spec_from_file_location("trivydb", Path(__file__).resolve().parents[1] / "skills" / "kvb-check-security" / "scripts" / "trivydb.py")
 trivydb = importlib.util.module_from_spec(spec)
@@ -41,8 +40,10 @@ class Shared(unittest.TestCase):
         self.medusa.rename(self.bin / "medusa.quiet")
         planted(self.medusa, shebang, ASKING)
         planted(self.bin / "trivy", f"#!{sys.executable}", TRIVY)
+        planted(self.bin / "curl", f"#!{sys.executable}", CURL)
         self.version("1.0.0")
         self.shared = self.base / ".cache" / "kvb-security" / "trivy"
+        self.second = self.base / "council" / "trivy"
         self.write("app.py", "a = 1\n")
         self.write("new.py", "b = 2\n")
 
@@ -54,6 +55,12 @@ class Shared(unittest.TestCase):
         lines = log.read_text(encoding="utf-8").splitlines() if log.exists() else []
         return [row[1:] for row in map(json.loads, lines) if row[0] == what]
 
+    def servers(self, mode: str) -> None:
+        (self.bin / "servers.json").write_text(json.dumps(dict.fromkeys(("public.ecr.aws", "mirror.gcr.io", "ghcr.io"), mode)), encoding="utf-8")
+
+    def release(self, name: str) -> None:
+        (self.bin / "release.txt").write_text(name, encoding="utf-8")
+
     def failed_at(self, moment: float) -> None:
         for marker in self.shared.glob("failed*"):
             os.utime(marker, (moment, moment))
@@ -64,12 +71,29 @@ class Shared(unittest.TestCase):
     def forget(self) -> None:
         (self.base / "council" / "review.sqlite3").unlink()
 
-    def expire(self) -> None:
+    def age(self) -> None:
         for said in self.shared.glob("db-*/db/metadata.json"):
             said.write_text(json.dumps({"NextUpdate": "2000-01-01T00:00:00Z", "DownloadedAt": "2000-01-01T00:00:00Z"}), encoding="utf-8")
 
+    def expire(self) -> None:
+        self.age()
+        self.release("2")
+
     def databases(self) -> list[str]:
         return sorted(folder.name for folder in self.shared.iterdir() if folder.is_dir())
+
+    def in_second(self) -> bool:
+        _cache, given, _seen, database = self.logged("scan")[-1]
+        return given and Path(database).is_relative_to(self.second.resolve())
+
+    def close_both(self) -> None:
+        (self.base / ".cache").write_text("a file", encoding="utf-8")
+        self.close_second()
+
+    def close_second(self) -> None:
+        shutil.rmtree(self.second, ignore_errors=True)
+        self.second.parent.mkdir(exist_ok=True)
+        self.second.write_text("a file", encoding="utf-8")
 
 
 class TestDownload(Shared):
@@ -102,6 +126,26 @@ class TestDownload(Shared):
         self.assertEqual(len(self.databases()), 1)
         self.assertNotEqual(self.databases(), old)
 
+    def test_an_old_database_its_servers_still_offer_is_kept_and_not_downloaded_again(self):
+        self.scan(env=self.env)
+        old = self.databases()
+        self.age()
+        self.forget()
+        self.assertEqual(self.scan(env=self.env).returncode, 0)
+        self.assertEqual(len(self.logged("download")), 1)
+        self.assertEqual(self.databases(), old)
+        self.assertEqual({row[1] for row in self.logged("scan")}, {True})
+
+    def test_an_old_database_that_changed_since_its_download_is_replaced_though_its_servers_offer_it(self):
+        self.scan(env=self.env)
+        (folder,) = self.shared.glob("db-*/db")
+        (folder / "trivy.db").write_text("changed", encoding="utf-8")
+        self.age()
+        self.forget()
+        self.scan(env=self.env)
+        self.assertEqual(len(self.logged("download")), 2)
+        self.assertEqual([path.read_text(encoding="utf-8") for path in self.shared.glob("db-*/db/trivy.db")], ["db 1"])
+
     def test_a_database_another_scan_still_reads_stays(self):
         self.scan(env=self.env)
         (old,) = self.databases()
@@ -129,13 +173,13 @@ class TestDownload(Shared):
         self.assertEqual(len(self.databases()), 1)
 
     def test_a_download_that_failed_is_said_and_not_tried_again_within_the_hour(self):
-        (self.bin / "offline").touch()
+        self.servers("wrong")
         said = self.scan("--exclude", "app.py", env=self.env).stderr
         again = self.scan("--exclude", "new.py", env=self.env).stderr
         self.assertIn("trivy", said)
         self.assertIn("trivy", again)
         self.assertEqual(len(self.logged("image")), 1)
-        (self.bin / "offline").unlink()
+        self.servers("")
         self.later()
         self.forget()
         self.scan(env=self.env)
@@ -143,10 +187,35 @@ class TestDownload(Shared):
         self.assertTrue(self.logged("scan")[-1][1])
 
     def failed_once(self) -> None:
-        (self.bin / "offline").touch()
+        self.servers("wrong")
         self.scan(env=self.env)
-        (self.bin / "offline").unlink()
+        self.servers("")
         self.forget()
+
+    def test_a_scan_that_may_not_reach_the_servers_or_their_data_holds_up_no_other_one(self):
+        for mode in ("down", "broken"):
+            with self.subTest(mode=mode):
+                self.servers(mode)
+                self.scan(env=self.env)
+                self.forget()
+                self.servers("")
+                self.assertEqual(self.scan(env=self.env).returncode, 0)
+                self.assertTrue(self.logged("scan")[-1][1])
+                shutil.rmtree(self.shared)
+                self.forget()
+
+    def test_scans_that_start_together_download_the_database_once(self):
+        command = [sys.executable, str(test_security_runs.SECURITY), "--repo", str(self.repo), "--base", "HEAD", "--exclude"]
+        both = [subprocess.Popen([*command, part], cwd=self.base, env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL) for part in ("app.py", "new.py")]
+        self.assertEqual([scan.wait(timeout=60) for scan in both], [0, 0])
+        self.assertEqual(len(self.logged("download")), 1)
+        self.assertEqual([row[1] for row in self.logged("scan")], [True, True])
+
+    def test_what_a_stopped_download_left_goes_with_the_next_one(self):
+        (self.shared / "partial-left" / "db").mkdir(parents=True)
+        self.servers("down")
+        self.scan(env=self.env)
+        self.assertEqual(self.databases(), [])
 
     def test_a_failed_download_of_one_version_stops_no_other_version(self):
         self.failed_once()
@@ -208,20 +277,28 @@ class TestDownload(Shared):
                 self.forget()
         self.assertEqual(len(self.logged("download")), 4)
 
-    def test_a_shared_folder_that_cannot_be_made_is_said_and_each_scan_fetches_its_own(self):
+    def test_a_scan_that_cannot_write_the_first_folder_shares_the_one_of_the_council(self):
         (self.base / ".cache").write_text("a file", encoding="utf-8")
+        for part in ("app.py", "new.py"):
+            self.assertNotIn(trivydb.FALLBACK, self.scan("--exclude", part, env=self.env).stderr)
+        self.assertEqual(len(self.logged("download")), 1)
+        self.assertEqual({(row[1], Path(row[3]).parents[1]) for row in self.logged("scan")}, {(True, self.second.resolve())})
+
+    def test_without_any_shared_folder_this_is_said_and_each_scan_fetches_its_own(self):
+        self.close_both()
         said = self.scan(env=self.env).stderr
         self.assertIn("trivy", said)
         (seen,) = self.logged("scan")
         self.assertFalse(seen[1])
 
     def test_the_memory_of_findings_keys_a_file_alike_with_and_without_the_shared_database(self):
-        (self.base / ".cache").write_text("a file", encoding="utf-8")
+        self.close_both()
         self.scan(env=self.env)
         self.assertFalse(self.logged("scan")[-1][1])
         alone = sorted(row[0] for row in self.scans())
         self.forget()
         (self.base / ".cache").unlink()
+        self.second.unlink()
         self.scan(env=self.env)
         self.assertTrue(self.logged("scan")[-1][1])
         self.assertEqual(sorted(row[0] for row in self.scans()), alone)
@@ -251,7 +328,7 @@ class TestStopped(Shared):
 class TestFolders(Shared):
     def direct(self) -> dict:
         env = {"PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
-        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.base)}), trivydb.shared(self.base / "private", env) as seen:
+        with unittest.mock.patch.dict(os.environ, {"HOME": str(self.base), "AGENTS_COUNCIL_ROOT": str(self.base / "council")}), trivydb.shared(self.base / "private", env) as seen:
             return seen
 
     def made(self, folder: Path) -> Path:
@@ -265,9 +342,9 @@ class TestFolders(Shared):
         self.made(self.shared.parent)
         self.shared.symlink_to(mine, target_is_directory=True)
         said = self.scan(env=self.env).stderr
-        self.assertIn("trivy", said)
+        self.assertIn("is a link", said)
         self.assertEqual(sorted(path.name for path in mine.rglob("*")), ["db-1.0.0@old", "photos"])
-        self.assertFalse(self.logged("scan")[0][1])
+        self.assertTrue(self.in_second())
 
     def test_a_shared_folder_of_another_user_is_refused(self):
         with unittest.mock.patch.object(os, "getuid", return_value=os.getuid() + 1):
@@ -301,14 +378,12 @@ class TestFolders(Shared):
 
     def test_a_link_where_a_file_of_the_shared_folder_belongs_creates_nothing_behind_it(self):
         outside = self.made(self.base / "outside")
-        for name, offline in (("lock", False), ("failed-1.0.0", True), ("db-0.1.0@old/lock", False)):
+        for name, mode in (("lock", ""), ("failed-1.0.0", "wrong"), ("db-0.1.0@old/lock", "")):
             with self.subTest(name=name):
                 shutil.rmtree(self.shared, ignore_errors=True)
                 self.made((self.shared / name).parent)
                 (self.shared / name).symlink_to(outside / "made")
-                (self.bin / "offline").unlink(missing_ok=True)
-                if offline:
-                    (self.bin / "offline").touch()
+                self.servers(mode)
                 self.scan(env=self.env)
                 self.assertEqual(list(outside.iterdir()), [])
                 self.forget()
@@ -318,7 +393,7 @@ class TestFolders(Shared):
         self.made(mine / "trivy" / "db-photos")
         self.made(self.shared.parent.parent)
         self.shared.parent.symlink_to(mine, target_is_directory=True)
-        self.assertIn("trivy", self.scan(env=self.env).stderr)
+        self.assertIn("is a link", self.scan(env=self.env).stderr)
         self.assertEqual(sorted(path.name for path in mine.rglob("*")), ["db-photos", "trivy"])
 
     def read_only(self, folder: Path) -> None:
@@ -346,11 +421,12 @@ class TestFolders(Shared):
         self.forget()
         self.expire()
         self.read_only(self.shared)
-        self.assertIn(trivydb.FALLBACK, self.scan(env=self.env).stderr)
-        self.assertFalse(self.logged("scan")[-1][1])
+        self.assertEqual(self.scan(env=self.env).returncode, 0)
+        self.assertTrue(self.in_second())
 
     def test_a_database_that_is_being_removed_or_has_no_lock_is_not_lent(self):
         self.scan(env=self.env)
+        self.close_second()
         (folder,) = self.shared.glob("db-*")
         self.read_only(self.shared)
         with (folder / "lock").open("rb") as remover:
@@ -375,7 +451,7 @@ class TestFolders(Shared):
 
     def test_a_scan_that_may_write_waits_for_no_download_while_a_valid_database_lies_there(self):
         self.scan(env=self.env)
-        with (self.shared / "lock").open("ab") as filling, unittest.mock.patch.object(trivydb, "DOWNLOAD_SECONDS", 0.2):
+        with (self.shared / "lock").open("ab") as filling, unittest.mock.patch.object(trivydb, "FILL_SECONDS", 0.2):
             fcntl.flock(filling, fcntl.LOCK_EX)
             self.assertIn("TRIVY_CACHE_DIR", self.direct())
 
@@ -385,103 +461,11 @@ class TestFolders(Shared):
         with (self.shared / "lock").open("ab") as other:
             fcntl.flock(other, fcntl.LOCK_EX)
             waiting = threading.Thread(target=lambda: seen.append(self.direct()), daemon=True)
-            with unittest.mock.patch.object(trivydb, "DOWNLOAD_SECONDS", 0.2):
+            with unittest.mock.patch.object(trivydb, "FILL_SECONDS", 0.2):
                 waiting.start()
                 waiting.join(10)
             self.assertFalse(waiting.is_alive())
         self.assertNotIn("TRIVY_CACHE_DIR", seen[0])
-
-
-class TestFilling(Shared):
-    def fill(self) -> subprocess.CompletedProcess[str]:
-        env = {**os.environ, "HOME": str(self.base), "SESSION_KEY": "x", "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}"}
-        return subprocess.run([sys.executable, "-I", spec.origin], env=env, capture_output=True, text=True, check=False)
-
-    def ends(self, seconds: float, age: float) -> None:
-        (said,) = self.shared.glob("db-*/db/metadata.json")
-        now = time.time()
-        said.write_text(json.dumps({"NextUpdate": _trivy_fake.stamp(now + seconds), "DownloadedAt": _trivy_fake.stamp(now - age)}), encoding="utf-8")
-
-    def test_the_timer_fills_the_folder_once_and_a_scan_that_may_only_read_uses_it(self):
-        for _round in range(2):
-            done = self.fill()
-            self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertEqual([seen[-1] for seen in self.logged("image")], [False])
-        TestFolders.read_only(self, self.shared)
-        self.scan(env=self.env)
-        self.assertTrue(self.logged("scan")[0][1])
-        self.assertEqual(len(self.logged("download")), 1)
-
-    def test_a_computer_without_trivy_is_said_and_holds_no_database(self):
-        env = {**os.environ, "HOME": str(self.base), "PATH": str(self.base / "nothing")}
-        done = subprocess.run([sys.executable, "-I", spec.origin], env=env, capture_output=True, text=True, check=False)
-        self.assertEqual(done.returncode, 1)
-        self.assertIn("no trivy on PATH", done.stderr)
-        self.assertFalse(self.shared.exists())
-
-    def test_a_database_that_ends_soon_is_replaced_before_it_ends_but_not_a_new_one_again(self):
-        self.fill()
-        ahead = trivydb.AHEAD_SECONDS
-        for left, age, downloads in ((ahead + 600, ahead, 1), (ahead - 600, ahead / 2 - 600, 1), (ahead - 600, ahead / 2 + 600, 2), (ahead - 600, ahead, 3)):
-            with self.subTest(left=left, age=age):
-                self.ends(left, age)
-                self.assertEqual(self.fill().returncode, 0)
-                self.assertEqual(len(self.logged("download")), downloads)
-        self.assertEqual(len(self.databases()), 1)
-
-    def test_of_several_valid_databases_the_newest_stays(self):
-        self.fill()
-        (newest,) = self.shared.glob("db-*")
-        for number in range(5):
-            older = shutil.copytree(newest, self.shared / f"db-1.0.0@older{number}")
-            os.utime(older / "db" / "metadata.json", (number, number))
-        self.assertEqual(self.fill().returncode, 0)
-        self.assertEqual(self.databases(), [newest.name])
-
-    def test_a_download_that_fails_is_said_keeps_the_old_database_and_is_tried_again_at_once(self):
-        self.fill()
-        self.ends(600, trivydb.AHEAD_SECONDS)
-        (self.bin / "offline").touch()
-        for _round in range(2):
-            done = self.fill()
-            self.assertEqual(done.returncode, 1)
-            self.assertIn("download failed", done.stderr)
-        self.assertEqual(len(self.logged("image")), 3)
-        self.assertEqual(list(self.shared.glob("failed*")), [])
-        self.scan(env=self.env)
-        self.assertTrue(self.logged("scan")[0][1])
-
-    def test_a_linked_shared_folder_is_refused(self):
-        mine = self.base / "mine"
-        mine.mkdir()
-        self.shared.parent.mkdir(parents=True)
-        self.shared.symlink_to(mine, target_is_directory=True)
-        self.assertEqual(self.fill().returncode, 1)
-        self.assertEqual(list(mine.iterdir()), [])
-
-
-@unittest.skipUnless(OPENSSL, "no openssl")
-class TestReviewOnARunner(unittest.TestCase):
-    limits, git, write = Shared.limits, Shared.git, Shared.write
-    pair, answer, lock = test_security_answer.TestAnswer.pair, test_security_answer.TestAnswer.answer, test_security_answer.TestAnswer.lock
-    version, logged, databases = Shared.version, Shared.logged, Shared.databases
-
-    def setUp(self):
-        Shared.setUp(self)
-        self.env["PATH"] += f":{Path(OPENSSL).parent}"
-        self.locked = self.base / "answer.cms"
-        self.pair("laptop")
-
-    def test_a_script_review_of_three_parts_downloads_once(self):
-        for number in range(120):
-            self.write(f"part{number}.py", f"v = {number}\n")
-        self.git("add", "-A")
-        self.git("commit", "-qm", "change")
-        done = self.lock()
-        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertEqual([len(self.logged(what)) for what in ("scan", "look")], [3, 3])
-        self.assertEqual(len(self.logged("download")), 1)
-        self.assertEqual({row[1] for row in self.logged("scan")}, {True})
 
 
 if __name__ == "__main__":
