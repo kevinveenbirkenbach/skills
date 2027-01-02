@@ -9,8 +9,10 @@ import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 
-GIT = ("git", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false")
-NO_HOOKS = ("-c", "core.hooksPath=/dev/null")
+GIT = ("git", "-c", "maintenance.auto=false", "-c", "core.fsmonitor=false", "-c", "log.showSignature=false", "-c", "core.quotePath=true")
+NO_HOOKS = ("-c", "core.hooksPath=/dev/null", "-c", "submodule.recurse=false")
+NOT_INSIDE = "--ignore-submodules=all"
+LINK, SHOWN = "160000 ", 3
 PROGRAMS = re.compile(r"(?:local|worktree)\t(filter\..+|merge\..+\.driver|hook\..+|gpg\..+|core\.worktree)", re.IGNORECASE)
 UNFINISHED = ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")
 
@@ -92,19 +94,29 @@ def job_in(worktree: Path, jobs: list[dict]) -> dict | None:
     return next((job for job in jobs if inside(job.get("workdir"), worktree)), None)
 
 
+def linked(worktree: Path) -> str | None:
+    """Returns:
+        Why no merge runs in worktree: it lists a repository of its own, whose
+        settings could start a program and whose work a merge could remove.
+    """
+    listed = git_out(worktree, "ls-files", "--stage").splitlines()
+    names = [line.partition("\t")[2] for line in listed if line.startswith(LINK)]
+    return f"{worktree} holds a repository of its own, so merge there by hand: {', '.join(names[:SHOWN])}" if names else None
+
+
 def busy(worktree: Path, jobs: list[dict] | str) -> str | None:
     """Args:
         jobs: the running queue jobs, or why the queue could not be read.
 
     Returns:
-        Why a merge into worktree must wait: programs(), tracked changes, an
+        Why a merge into worktree must wait: programs(), linked(), tracked changes, an
         unfinished merge or similar, a queue job running there, or an unread queue;
         None when it is free.
     """
-    named = programs(worktree)
+    named = programs(worktree) or linked(worktree)
     if named:
         return named
-    if git_out(worktree, "status", "--porcelain", "--untracked-files=no"):
+    if git_out(worktree, "status", "--porcelain", "--untracked-files=no", "--ignore-submodules=dirty"):
         return f"uncommitted changes in {worktree}"
     git_dir = Path(git_out(worktree, "rev-parse", "--absolute-git-dir"))
     unfinished = [name for name in UNFINISHED if (git_dir / name).exists()]
@@ -125,7 +137,7 @@ def merge_in(worktree: Path, source: str, behind: int, heads: str) -> dict:
     if done.returncode == 0:
         return outcome("merged", "", behind)
     if git(worktree, "rev-parse", "--quiet", "--verify", "MERGE_HEAD").returncode == 0:
-        files = git_out(worktree, "diff", "--name-only", "--diff-filter=U").splitlines()
+        files = git_out(worktree, "diff", "--name-only", "--diff-filter=U", NOT_INSIDE).splitlines()
         git_out(worktree, *NO_HOOKS, "merge", "--abort")
         return outcome("conflict", f"merging {source} conflicts in {len(files)} files", behind, files, heads)
     return outcome("waiting", f"git merge refused: {first_line(done.stderr or done.stdout)}", behind)

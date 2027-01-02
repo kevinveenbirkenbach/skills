@@ -1,11 +1,11 @@
 {
   "name": "kvb-portable",
   "description": "Skills for thinking, checking principles, clean code and refactoring that need no host of their own.",
-  "version": "0.5.1",
+  "version": "0.6.0",
   "author": {
     "name": "Kevin Veen-Birkenbach"
   },
-  "homepage": "https://github.com/kevinveenbirkenbach/skills/tree/v0.5.1",
+  "homepage": "https://github.com/kevinveenbirkenbach/skills/tree/v0.6.0",
   "repository": "https://github.com/kevinveenbirkenbach/skills",
   "license": "MIT",
   "skills": [

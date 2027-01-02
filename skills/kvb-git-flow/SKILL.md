@@ -27,8 +27,8 @@ flow.py apply [--json]
   cycle (exit 2); pick another edge, never edit the database.
 - `apply` merges with `git merge --no-edit --no-verify` and never pushes;
   pushing stays an operator row (`kvb-org-operator`).
-- A target worktree with tracked changes, an unfinished merge or a running
-  `kvb-org-queue` job waits until the next run.
+- A target worktree with tracked changes, a nested repository, an unfinished
+  merge or a running `kvb-org-queue` job waits until the next run.
 - A conflict is aborted and raises the decision row `operator/flow-<id>`
   plus a radio call to the agent the register places in the target
   worktree: merge the source yourself and resolve it there, then the edge

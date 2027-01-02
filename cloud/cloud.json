@@ -73,6 +73,8 @@
   ],
   "allow": {
     "kvb-check-legal/scripts/legal/registry.py": ["network"],
+    "kvb-check-security/scripts/trivydb.py": ["network"],
+    "kvb-check-security/scripts/trivyfetch.py": ["network"],
     "kvb-ci-observe/SKILL.md": ["radio.py"],
     "kvb-ci-triage/SKILL.md": ["radio.py"],
     "kvb-ci-triage/funnel.md": ["queue.py", "radio.py"],

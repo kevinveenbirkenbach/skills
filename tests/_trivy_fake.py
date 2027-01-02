@@ -27,16 +27,6 @@ def fetch(cache: Path) -> None:
     note("download", str(cache))
 
 
-def download(cache: Path) -> int:
-    note("image", str(cache), "SESSION_KEY" in os.environ)
-    if (HERE / "offline").exists():
-        (cache / "db").mkdir(parents=True)
-        (cache / "db" / "trivy.db").write_text("half", encoding="utf-8")
-        return 1
-    fetch(cache)
-    return 0
-
-
 def scan(tree: Path) -> int:
     cache = Path(os.environ["TRIVY_CACHE_DIR"] if "TRIVY_CACHE_DIR" in os.environ else os.environ["HOME"] + "/.cache/trivy")
     skips = "TRIVY_SKIP_DB_UPDATE" in os.environ
@@ -63,8 +53,6 @@ def main(args: list[str]) -> int:
     if args == ["--version"]:
         print("Version: " + (HERE / "version.txt").read_text(encoding="utf-8").strip())
         return 0
-    if args[0] == "image":
-        return download(Path(args[args.index("--cache-dir") + 1]))
     return scan(Path(args[-1]))
 
 
