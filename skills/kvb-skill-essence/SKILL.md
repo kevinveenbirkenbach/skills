@@ -3,7 +3,7 @@ name: kvb-skill-essence
 metadata:
   cloud: true
 description: >
-  Compact skills and memory after a dead-weight health pass. Trigger when
+  Compact skills and memory after a dead-weight pass. Trigger when
   skills or MEMORY.md grow too long or duplicate.
 ---
 

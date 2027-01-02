@@ -3,7 +3,7 @@ name: kvb-think-criticize
 metadata:
   cloud: true
 description: >
-  Constructive, dialectic-hardened criticism of a plan, design, text or code.
+  Dialectic-hardened criticism of a plan, design, text or code.
   Trigger on "kritisiere", "konstruktive Kritik", "was haeltst du davon", or
   honest feedback.
 ---

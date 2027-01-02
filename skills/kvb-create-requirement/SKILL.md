@@ -3,8 +3,7 @@ name: kvb-create-requirement
 metadata:
   cloud: true
 description: >
-  Write a requirement: user story, decisions, Mermaid approach, acceptance
-  criteria, tests. Trigger on "requirement schreiben" or a kvb-think-gaps
+  Write a requirement: story, decisions, approach, criteria, tests. Trigger on "requirement schreiben" or a kvb-think-gaps
   pick.
 ---
 

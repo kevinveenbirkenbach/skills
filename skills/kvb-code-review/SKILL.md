@@ -43,7 +43,7 @@ In one message:
 
 - **Scripts**: `review.py run --target <spec> --task <register task>
   [--measure "<command>"]` in the background; read `run.md` first
-  (its one queue hold, memory cap, left-out files, 50-file limit, catalogs).
+  (its one queue hold, memory cap, left-out files, 50-file limit, catalogs, design).
   The `catalogs` lens checks generated gettext catalogs, never their
   msgstr text. A push leaves `quality`, and in the skills repository
   `security`, to GitHub where it runs them; `secrets` runs here always.

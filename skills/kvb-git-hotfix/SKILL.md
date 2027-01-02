@@ -3,8 +3,8 @@ name: kvb-git-hotfix
 metadata:
   cloud: true
 description: >
-  Share hotfixes through a register table; merge main and
-  upstream before every deploy, merge or gate; match failures first.
+  Share hotfixes through a register; merge main and
+  upstream before every deploy, merge, gate; match failures first.
 ---
 
 In a cloud session (`CLAUDE_CODE_REMOTE=true`) `cloud.md` next to this file

@@ -4,7 +4,7 @@ metadata:
   cloud: true
 description: >
   Report calibrated fix confidence and break risk unprompted when staging,
-  declaring a fix or bundle ready, or summarizing shippable work.
+  declaring a fix or bundle ready or summarizing shippable work.
 ---
 
 Before the closing `kvb-check-score` block, invoke `kvb-check-break-risk`

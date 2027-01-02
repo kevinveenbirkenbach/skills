@@ -34,19 +34,20 @@ ALLOWED = (
 SELF = Path(__file__).resolve().relative_to(REPO_ROOT).as_posix()
 VENDORED = "orchestrator/vendor/"
 CARD_WORDS = "skills/kvb-git-pr-merge/card-words.json"
+DECKS = "skills/kvb-create-deck/content/"
 
 
 def german_lines() -> list[str]:
     """Returns:
         Every `path:line` of a tracked text file outside the vendored
-        third-party code and CARD_WORDS, a card's words in the operator's
-        language, that carries German once the allowed trigger phrases are
+        third-party code, CARD_WORDS, a card's words in the operator's
+        language, and DECKS, whose decks are bilingual, that carries German once the allowed trigger phrases are
         removed from it.
     """
     files = subprocess.run(["git", "ls-files"], cwd=REPO_ROOT, capture_output=True, text=True, check=True).stdout.split()
     hits = []
     for name in files:
-        if name in (SELF, CARD_WORDS) or name.startswith(VENDORED):
+        if name in (SELF, CARD_WORDS) or name.startswith((VENDORED, DECKS)):
             continue
         try:
             text = (REPO_ROOT / name).read_text(encoding="utf-8")

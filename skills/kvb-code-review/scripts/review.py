@@ -149,6 +149,20 @@ def diff_state(connection: sqlite3.Connection, lens: review_lenses.Lens, files: 
     return {"lens": lens, "version": versions[0], "key": keys[0], "required": need[0], "missing": missing, "findings": held.get("findings", []), "skipped": held.get("skipped")}
 
 
+def read_of(lens: review_lenses.Lens, given: tuple[str, str, str]) -> str:
+    """Args:
+        given: the change, what it makes public, and its review_scope.ends().
+
+    Returns:
+        What the answer of the lens holds for: the ends for DESIGN, as a page
+        changes with every file it shows.
+    """
+    patch, sent, ends = given
+    if lens == review_lenses.SECRETS:
+        return sent
+    return ends if lens == review_lenses.DESIGN else patch
+
+
 def required(found: dict, lens: review_lenses.Lens) -> dict | None:
     """Returns:
         The level a remembered result of the lens needs in this review: the
@@ -208,10 +222,12 @@ def state(repo: Path, spec: str, harness: list[str], tiering: argparse.Namespace
     found = {"repo": repo, "scope": scope, "files": files, "left_out": left_out, "github": github, "scan": scan, "standards": review_rules.names(rules), "rules": rules, "changes": changes,
              "parts": review_parts.split_all(changes), "tier": tier, "occasion": occasion, "effort": review_tiers.EFFORT[occasion],
              "runtime": runtime, "models": models, "order": models["order"]}
+    gone = review_scope.gone(repo, scope)
+    given = (patch, sent, review_scope.ends(repo, scope))
     with review_store.opened() as connection:
         review_store.adopt(connection, review_scope.common_dir(repo))
-        lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs)), sent if lens == review_lenses.SECRETS else patch)
-                  for lens in review_lenses.every(harness, tier, list(files), github is not None)]
+        lenses = [lens_state(connection, found, lens, review_run.given_to(lens, (inputs, code, catalogs, gone)), read_of(lens, given))
+                  for lens in review_lenses.every(harness, tier, list(files), github is not None, gone)]
         lenses = review_answer.without(lenses, scan)
         raw = review_files.settled(repo, files, [entry for item in lenses for entry in item["findings"]])
         findings, accepted = review_accepted.parted(repo, review_files.keyed(found, review_own.own(repo, scope, raw), sent))

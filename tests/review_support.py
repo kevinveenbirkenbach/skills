@@ -21,14 +21,16 @@ SESSIONDOOR = "kvb-org-organize/scripts/parts/sessiondoor.py"
 CORES = "kvb-org-queue/scripts/cores.py"
 SHELF = "kvb-check-security/scripts/shelf.py"
 ACCEPTS = "kvb-check-security/scripts/accepts.py"
+DESIGN_RULES = ("kvb-check-design/limits.json", "kvb-check-design/reader.md")
 STORE = "council/review.sqlite3"
 LENS_SCRIPTS = {
     "security": "kvb-check-security/scripts/security.py",
     "principles": "kvb-check-principles/scripts/principles.py",
     "performance": "kvb-check-efficiency/scripts/measure.py",
     "queue": "kvb-org-queue/scripts/queue.py",
+    "design": "kvb-check-design/scripts/design.py",
 }
-OUTPUTS = {"security": {"security": 100, "findings": []}, "principles": [], "performance": {"efficiency": 90, "speed": 95}, "quality": {"findings": []}}
+OUTPUTS = {"security": {"security": 100, "findings": []}, "principles": [], "performance": {"efficiency": 90, "speed": 95}, "quality": {"findings": []}, "design": {"findings": [], "problem": None}}
 FAKE = """import json, os, subprocess, sys, time
 NAME = {name!r}
 if NAME == "quality" and sys.argv[1:] == ["--version"]:
@@ -109,7 +111,7 @@ def install(root: Path, with_quality: bool) -> dict[str, str]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(FAKE.format(name=name, default=OUTPUTS.get(name, {})), encoding="utf-8")
     shutil.copy2(REPO_ROOT / "skills" / CORES, root / "skills" / CORES)
-    for name in (SHELF, ACCEPTS):
+    for name in (SHELF, ACCEPTS, *DESIGN_RULES):
         shutil.copy2(REPO_ROOT / "skills" / name, root / "skills" / name)
     (root / "skills" / "kvb-check-legal").mkdir(parents=True, exist_ok=True)
     (root / "skills" / "kvb-check-legal" / "checks.md").write_text("# Legal checks\n\n## Licences\n\nCheck them.\n", encoding="utf-8")

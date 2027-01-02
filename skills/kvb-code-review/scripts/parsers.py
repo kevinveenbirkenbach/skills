@@ -8,6 +8,7 @@ LIMIT = 100
 UNREAD = "security.unread"
 ANSWERED = (0, 1)
 NOTHING = "nothing to scan: "
+NOT_LOOKED = "not looked at: "
 
 
 def finding(lens: str, entry: dict, severity: str, rule: str, message: str) -> dict:
@@ -64,6 +65,18 @@ def catalog_findings(data: object) -> tuple[list[dict], str | None]:
     return [finding("catalogs", entry, "high", entry["rule"], entry["message"]) for entry in data], None
 
 
+def design_findings(data: object) -> tuple[list[dict], str | None]:
+    """Returns:
+        What the marks of the touched pages stop or tell, and as problem every
+        page nobody looked at, or behind NOT_LOOKED the line that says why
+        this stops nothing.
+    """
+    if not isinstance(data, dict) or not isinstance(data.get("findings"), list):
+        return [], "unreadable report"
+    problem = f"{NOT_LOOKED}{data['skipped']}" if data["skipped"] else data["problem"]
+    return [finding("design", entry, entry["severity"], entry["rule"], entry["message"]) for entry in data["findings"]], problem
+
+
 def told(entry: dict, *names: str) -> str:
     """Returns:
         The first of names the entry fills, as text; empty for none.
@@ -93,7 +106,7 @@ def secret_findings(data: object) -> tuple[list[dict], str | None]:
 
 
 PARSERS = {"quality": quality_findings, "secrets": secret_findings, "security": security_findings, "principles": principle_findings, "performance": performance_findings, "waivers": waiver_findings,
-           "catalogs": catalog_findings}
+           "catalogs": catalog_findings, "design": design_findings}
 
 
 def parsed(lens: str, result: dict) -> tuple[list[dict], str | None]:

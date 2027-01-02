@@ -1,0 +1,191 @@
+brand: "veen.world"
+home: "https://veen.world"
+theme: raccoon
+de:
+  title: "Mehr Zeit für die Prüfung"
+  about: "Comic-Foliensatz, der Pull Request 185 der Skills erklärt: eine Zeile, die der Qualitätsprüfung mehr Zeit gibt. Auf Deutsch und Englisch."
+  glossary:
+    - {word: "Pull Request", meaning: "Ein Vorschlag: „Bitte übernimm diese Änderung.“ Vorher kann jeder sie lesen und Fragen stellen."}
+    - {word: "Quality", meaning: "Ein Programm, das jede Änderung auf Regeln, Lizenzen und bekannte Fehler prüft."}
+    - {word: "master", meaning: "Der Hauptstand des Projekts. Was hier liegt, gilt für alle."}
+en:
+  title: "More time for the check"
+  about: "Comic slide deck that explains pull request 185 of the skills: one line that gives the quality check more time. In German and English."
+  glossary:
+    - {word: "pull request", meaning: "A proposal: “Please take over this change.” Before that, everybody can read it and ask questions."}
+    - {word: "Quality", meaning: "A program that checks each change for rules, licences and known mistakes."}
+    - {word: "master", meaning: "The main state of the project. What lies here counts for everybody."}
+
+slides:
+  - id: start
+    picture: cover
+    de:
+      title: "Mehr Zeit für die Prüfung"
+      lead: "Ein {{Pull Request}} mit %added% neuen Zeile in %files% Datei."
+      points:
+        - "Er sagt dem Prüfprogramm, dass dieses Projekt länger braucht."
+        - "[Pull Request %number% auf GitHub](https://github.com/kevinveenbirkenbach/skills/pull/185)"
+      say: "Klein, aber ich schaue trotzdem genau hin."
+    en:
+      title: "More time for the check"
+      lead: "A {{pull request}} with %added% new line in %files% file."
+      points:
+        - "It tells the checking program that this project needs longer."
+        - "[Pull request %number% on GitHub](https://github.com/kevinveenbirkenbach/skills/pull/185)"
+      say: "Small, but I take a close look all the same."
+
+  - id: problem
+    picture: question
+    de:
+      chapter: "1. Warum?"
+      title: "Die Prüfung brach ab und sagte nichts"
+      points:
+        - "{{Quality}} beendet eine Prüfung seit Version 1.10 nach 600 Sekunden."
+        - "Dieses Projekt hat mehr als 4300 Dateien. Allein die Suche nach Lizenzen dauert länger."
+        - "Die Prüfung eines anderen Pull Requests hörte deshalb mittendrin auf."
+      note: "Eine Prüfung ohne Ergebnis ist kein grünes Licht."
+      say: "Zeit um, und keiner weiß, ob alles gut ist?"
+    en:
+      chapter: "1. Why?"
+      title: "The check broke off and said nothing"
+      points:
+        - "Since version 1.10, {{Quality}} ends a check after 600 seconds."
+        - "This project has more than 4300 files. The search for licences alone takes longer."
+        - "So the check of another pull request stopped half way."
+      note: "A check without a result is no green light."
+      say: "Time is up, and nobody knows whether all is well?"
+
+  - id: change
+    code:
+      path: ".quality/limits.yml"
+      parts: [["check_seconds", "check_seconds"]]
+      mark: ["1500"]
+    de:
+      chapter: "2. Die Änderung"
+      title: "Das ist die ganze Änderung"
+      points:
+        - "1500 Sekunden sind 25 Minuten."
+        - "Frühere Prüfungen dauerten 12 bis 13 Minuten. Es bleibt also Luft."
+      note: "Die Zeile ist aus der echten Änderung ausgeschnitten, nicht abgetippt."
+    en:
+      chapter: "2. The change"
+      title: "This is the whole change"
+      points:
+        - "1500 seconds are 25 minutes."
+        - "Earlier checks took 12 to 13 minutes, so there is room."
+      note: "The line is cut out of the real change, not typed."
+
+  - id: alone
+    picture: question
+    de:
+      chapter: "2. Die Änderung"
+      title: "Warum ein eigener Pull Request für eine Zeile?"
+      steps:
+        - {title: "Quality liest den Wert aus dem Hauptstand", text: "So kann kein Pull Request seine eigene Grenze anheben."}
+        - {title: "Also muss die Zeile zuerst dorthin", text: "Erst danach gilt sie für die Änderungen, die folgen."}
+        - {title: "Heute ändert sich nichts", text: "Der Hauptstand nutzt noch eine Version ohne Grenze."}
+      say: "Wer geprüft wird, stellt nicht selbst die Uhr."
+    en:
+      chapter: "2. The change"
+      title: "Why a pull request of its own for one line?"
+      steps:
+        - {title: "Quality reads the value from the main state", text: "So no pull request can raise its own limit."}
+        - {title: "So the line has to go there first", text: "Only then it counts for the changes that follow."}
+        - {title: "Nothing changes today", text: "The main state still uses a version without a limit."}
+      say: "Whoever is checked does not set the clock."
+
+  - id: marks
+    marks: true
+    de:
+      chapter: "3. Die Kennzahlen"
+      title: "So steht die Änderung da"
+      note: "Jede Zahl stammt aus dem Commit selbst. „Nicht gemessen“ ist weder gut noch schlecht, es ist eine Lücke."
+    en:
+      chapter: "3. The values"
+      title: "This is how the change stands"
+      note: "Each number comes from the commit itself. “Not measured” is neither good nor bad, it is a gap."
+
+  - id: checks
+    runs: true
+    picture: question
+    de:
+      chapter: "3. Die Kennzahlen"
+      title: "Was GitHub und das Review sagen"
+      say: "Hier tippt niemand selbst ein Ergebnis ein."
+    en:
+      chapter: "3. The values"
+      title: "What GitHub and the review say"
+      say: "Nobody types a result in here."
+
+  - id: quiz-1
+    picture: quiz
+    right: 2
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Eine Prüfung bricht ab und meldet nichts. Was weißt du?"
+      quiz:
+        answers: ["Alles ist in Ordnung.", "Gar nichts.", "Alles ist kaputt."]
+        why: "Ohne Ergebnis hat niemand etwas geprüft. Keine Meldung ist keine gute Nachricht. [Zurück zum Problem](#problem)"
+      say: "Erste Frage, Pfote auf den Knopf!"
+    en:
+      chapter: "4. A little quiz"
+      title: "A check breaks off and reports nothing. What do you know?"
+      quiz:
+        answers: ["All is well.", "Nothing at all.", "All is broken."]
+        why: "Without a result nobody has checked anything. No news is no good news here. [Back to the problem](#problem)"
+      say: "First question, paws on the button!"
+
+  - id: quiz-2
+    picture: quiz
+    right: 1
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Warum liest Quality die Grenze aus dem Hauptstand?"
+      quiz:
+        answers: ["Damit niemand seine eigene Grenze anhebt.", "Weil das schneller geht.", "Weil dort mehr Platz ist."]
+        why: "Ein Pull Request könnte sich sonst selbst mehr Zeit geben. [Zurück zu den Schritten](#alone)"
+      say: "Denk an die Uhr!"
+    en:
+      chapter: "4. A little quiz"
+      title: "Why does Quality read the limit from the main state?"
+      quiz:
+        answers: ["So that nobody raises a limit for themselves.", "Because it is faster.", "Because there is more room."]
+        why: "Otherwise a pull request could give itself more time. [Back to the steps](#alone)"
+      say: "Think of the clock!"
+
+  - id: quiz-3
+    picture: quiz
+    right: 3
+    de:
+      chapter: "4. Ein kleines Quiz"
+      title: "Bei Tokens steht „nicht gemessen“. Was heißt das?"
+      quiz:
+        answers: ["Es kostet nichts.", "Es ist zu teuer.", "Niemand hat nachgesehen."]
+        why: "Eine Lücke ist kein Ergebnis. Wer es wissen will, muss messen. [Zurück zu den Kennzahlen](#marks)"
+      say: "Letzte Frage!"
+    en:
+      chapter: "4. A little quiz"
+      title: "Tokens say “not measured”. What does that mean?"
+      quiz:
+        answers: ["It costs nothing.", "It is too expensive.", "Nobody has looked."]
+        why: "A gap is no result. Whoever wants to know has to measure. [Back to the values](#marks)"
+      say: "Last question!"
+
+  - id: end
+    picture: end
+    de:
+      chapter: "5. Zum Weiterlesen"
+      title: "Selbst nachsehen"
+      cards:
+        - {title: "Die Datei", text: "[Die eine Zeile](code:.quality/limits.yml#check_seconds) auf GitHub"}
+        - {title: "Der Pull Request", text: "[Begründung und Prüfungen](https://github.com/kevinveenbirkenbach/skills/pull/185)"}
+        - {title: "Die Kennzahlen", text: "[Was sie bedeuten](https://github.com/kevinveenbirkenbach/skills/blob/master/skills/kvb-check-score/SKILL.md)"}
+      say: "Los geht es!"
+    en:
+      chapter: "5. To read on"
+      title: "See for yourself"
+      cards:
+        - {title: "The file", text: "[The one line](code:.quality/limits.yml#check_seconds) on GitHub"}
+        - {title: "The pull request", text: "[Reasons and checks](https://github.com/kevinveenbirkenbach/skills/pull/185)"}
+        - {title: "The values", text: "[What they mean](https://github.com/kevinveenbirkenbach/skills/blob/master/skills/kvb-check-score/SKILL.md)"}
+      say: "Off we go!"

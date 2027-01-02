@@ -34,6 +34,7 @@ WIDTH, HEIGHT = 1366, 900
 FILTER = "agent:Skills"
 QUEUE = "panel:stream/queue"
 MATCH = "panel:tasks/match"
+LONGEST_WAITING_FIRST = "panel:tasks/operator"
 ITEM_ATTRIBUTE = re.compile(r"\[[\w-]+")
 KIT = r"""
   const REGISTERED = new Map(Panels.registered().filter((entry) => entry.kind === Panels.PANEL).map((entry) => [`${entry.kind}:${entry.id}`, entry.items]));
@@ -106,6 +107,9 @@ PAGES = """(async () => {@HELPERS@@HOME@@KIT@
     pages.push({key, found: Boolean(root), ids: itemsIn(root, items), ...cellsIn(root, items), query: ViewStore.get("filter.query")});
   }
   await go("home");
+  const {inbox} = await (await fetch("/api/state", {cache: "no-store"})).json();
+  const since = new Map(inbox.map((item) => [`${item.kind}:${item.id}`, item.ts]));
+  pages.find((page) => page.key === "@LONGEST@").ids.sort((one, other) => since.get(one) - since.get(other));
   return {pages};
 })()"""
 
@@ -127,6 +131,7 @@ def probe(template: str, **names: str) -> str:
         "filter": FILTER,
         "queue": QUEUE,
         "match": MATCH,
+        "longest": LONGEST_WAITING_FIRST,
         **names,
     }.items():
         filled = filled.replace(f"@{mark.upper()}@", value)
@@ -140,7 +145,8 @@ def problems(scene: bool, widget: dict | None, page: dict | None) -> list[str]:
         page: its page as PAGES reports it, None when PAGES did not visit one.
 
     Returns:
-        Why the widget is not its page cut at the end, its ids the page's first ids in the same order, as a tile
+        Why the widget is not its page cut at the end, its ids the page's first ids in the same order (those of
+        LONGEST_WAITING_FIRST come sorted by requirement 333), as a tile
         that cuts its list to its size shows them; [] for a SCENE panel, which the audit skips.
     """
     if scene:
