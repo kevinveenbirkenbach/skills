@@ -13,6 +13,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import sys
 import tempfile
 import time
@@ -26,6 +27,7 @@ PACKAGES, TEXTS = "postbox-packages", "postbox-texts"
 FILE = "cloud-postbox.json"
 OUT = "KVB_POSTBOX_OUT"
 PARCEL = "parcel"
+KIND = re.compile(r"[a-z][a-z-]{0,31}")
 MOST_PACKAGES, MOST_BYTES, MOST_TEXTS = 20, 512 << 20, 200
 
 
@@ -46,13 +48,24 @@ def packages(folder: Path, topic: str) -> list[Path]:
     return [path for path in folder.glob("*.zip") if path.name.rsplit("-", 2)[0] == topic]
 
 
+def label(message: dict) -> str:
+    """Returns:
+        The number and the kind of message for the name of its file; the
+        digest of its text instead when one of them could lead elsewhere.
+    """
+    number, kind = message["number"], str(message["kind"])
+    if KIND.fullmatch(kind) and type(number) is int and number >= 0:
+        return f"{number}-{kind}"
+    return f"unnamed-{hashlib.sha256(message['text'].encode()).hexdigest()[:16]}"
+
+
 def place(out: Path, topic: str, message: dict) -> tuple[Path, bool]:
     """Returns:
         (where the message goes, whether an earlier try filed it already): the
         text of a parcel begins with its sha256.
     """
     if message["kind"] != PARCEL:
-        path = out / TEXTS / topic / f"{stamp(message['time'])}-{message['number']}-{message['kind']}.txt"
+        path = out / TEXTS / topic / f"{stamp(message['time'])}-{label(message)}.txt"
         return path, path.exists() and path.read_text(encoding="utf-8") == plain(message["text"])
     folder, digest = out / PACKAGES, message["text"].partition(" ")[0]
     there = any(hashlib.sha256(path.read_bytes()).hexdigest() == digest for path in packages(folder, topic))

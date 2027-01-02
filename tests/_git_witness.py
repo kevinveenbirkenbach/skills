@@ -34,6 +34,26 @@ def witness(repo: Path, folder: Path) -> Path:
     return seen
 
 
+def nested(tree: Path, folder: Path) -> Path:
+    """Returns:
+        The file a program leaves behind once git looks into the repository
+        this makes in tree / "inner".
+    """
+    seen, probe, inner = folder / "started", program(folder), tree / "inner"
+    inner.mkdir()
+    (inner / "a.txt").write_text("a\n", encoding="utf-8")
+    steps = (
+        (inner, "init", "--quiet"), (inner, "add", "a.txt"), (inner, "commit", "--quiet", "-m", "inner"),
+        (inner, "config", "filter.probe.clean", str(probe)),
+    )
+    for place, *step in steps:
+        subprocess.run(["git", *step], cwd=place, capture_output=True, check=True)
+    (inner / ".git" / "info").mkdir(exist_ok=True)
+    (inner / ".git" / "info" / "attributes").write_text("* filter=probe\n", encoding="utf-8")
+    (inner / "a.txt").write_text("b\n", encoding="utf-8")
+    return seen
+
+
 def signed(repo: Path, env: dict[str, str]) -> None:
     """Args:
         env: names the author, the committer and PATH.

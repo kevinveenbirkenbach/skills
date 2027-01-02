@@ -338,6 +338,23 @@ class TestTimer(PostboxCase):
         self.assertEqual((len(list((self.post / "incoming").iterdir())), "handle" in self.held(turn.FILE)["error"]), (1, True))
         self.assertEqual(self.held(turn.FILE)["fetched"], fetched)
 
+    def test_a_kind_or_a_number_that_leads_out_of_the_folder_names_no_file_and_holds_up_nobody(self):
+        self.joins()
+        folder = self.home / DOOR / arrive.TEXTS / TOPIC
+        before = set(self.home.rglob("*.txt"))
+        for kind, number in (("x/../../../../outside", 1), ("message", "1/../../../outside"), ("", 1), ("message", -1), ("message", True)):
+            with self.subTest(kind=kind, number=number):
+                text = f"{kind} {number}"
+                message = {"id": "m", "sender": ROLE, "kind": kind, "number": number, "time": int(time.time()), "text": text}
+                self.assertEqual(arrive.filed(self.box, self.home / DOOR, message), "")
+                file, = set(self.home.rglob("*.txt")) - before
+                self.assertEqual((file.parent, "-unnamed-" in file.name, file.read_text(encoding="utf-8")), (folder, True, text))
+                file.unlink()
+        self.comes(1, "x/../../../../outside", "first")
+        self.comes(2, "message", "second")
+        self.turn()
+        self.assertEqual(sorted(file.read_text(encoding="utf-8") for file in folder.iterdir()), ["first", "second"])
+
     def test_a_server_that_does_not_answer_is_named_and_stops_nothing(self):
         (self.post / "down").touch()
         self.joins()
