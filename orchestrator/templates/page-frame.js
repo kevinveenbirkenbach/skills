@@ -138,6 +138,7 @@
       const shut = active.closest("details:not([open])");
       (shut ? shut.querySelector(":scope > summary") : active).focus({preventScroll: true});
     }
+    document.querySelectorAll("#dock details.menu[open]").forEach(menuInside);
   }
 
   function frameBoot() {
