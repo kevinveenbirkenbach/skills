@@ -172,6 +172,16 @@ class TestCalls(TimerCase):
         self.turn()
         self.assertEqual((len(self.posts()), self.held("cloud-calls.json")["error"]), (1, ""))
 
+    def test_a_package_without_a_line_waits_for_who_holds_the_chair(self):
+        claim = self.chair_claim.read_text(encoding="utf-8")
+        self.chair_claim.unlink()
+        self.hand_in("walle-tv", 1, "ready")
+        self.turn()
+        self.assertEqual((self.posts(), "nobody holds the chair" in self.held("cloud-calls.json")["error"]), ([], True))
+        self.chair_claim.write_text(claim, encoding="utf-8")
+        self.turn()
+        self.assertEqual([post["to"] for post in self.posts()], [["Cosmos"]])
+
     def test_a_package_that_breaks_the_norm_is_named_calls_nobody_and_hides_no_good_one(self):
         self.hand_in("walle-tv", 1, "working")
         wrong = ("{", json.dumps({"topic": "walle-other", "version": 3, "state": "ready"}), json.dumps({"topic": "walle-tv", "version": "4", "state": "ready"}), "")

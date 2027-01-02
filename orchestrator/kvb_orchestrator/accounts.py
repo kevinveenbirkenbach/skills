@@ -14,6 +14,7 @@ from .errors import Missing, ToolError
 from .fields import FIELDS, decode, visible
 from .frozen import frozen
 from .ledger import Ledger
+from .notecover import NoteCover
 from .records import read_json, read_jsonl, write_atomic
 from .resources import HOUR, RESOURCES, TOKENS, rows_between
 from .settings import flag, section
@@ -200,7 +201,8 @@ def estimates(current: dict[str, dict], hours: dict[str, list], begun: dict[str,
 
 
 class Accounts:
-    def __init__(self, state: Path, kept: Path, council: Path) -> None:
+    def __init__(self, state: Path, kept: Path, council: Path, cover: NoteCover) -> None:
+        self.cover = cover
         self.ledger = AccountLedger(state / ACCOUNTS)
         self.calibrations = Calibrations(state / CALIBRATION)
         self.tokens = kept / RESOURCES / TOKENS
@@ -280,7 +282,8 @@ class Accounts:
     def view(self, now: float) -> dict:
         """Returns:
             {accounts, active, hooked, pinned, usage, calibrations,
-            estimates, use, reader}: the stored accounts, the active
+            estimates, use, reader}: the stored accounts, each key in a
+            note covered, the active
             account's email (resolve(): the pin over the sign-in) or None,
             the email of the sign-in or None and the pinned account's id or
             None (standing()), usage() of every token row, per
@@ -299,7 +302,7 @@ class Accounts:
         begun = {account["id"]: last_reset(weekly[account["id"]], now) for account in listed if account["limit"] is None}
         hooked, pinned = self.standing(listed)
         return {
-            "accounts": listed, "active": resolve(listed, hooked, pinned), "hooked": hooked, "pinned": pinned, "usage": used,
+            "accounts": list(map(self.cover.served, listed)), "active": resolve(listed, hooked, pinned), "hooked": hooked, "pinned": pinned, "usage": used,
             "calibrations": {key: {"share": entry["share"], "at": entry["at"]} for key, entry in current.items()}, "estimates": estimates(current, hours, begun),
             "use": {
                 account["id"]: use_of({**read[account["id"]], "hand": current.get(account["id"]), "hours": hours[account["id"]], "limit": account["limit"]}, weekly[account["id"]], now)
@@ -326,13 +329,21 @@ class Accounts:
                 the account of that id.
         """
         data = section(decode(body), "body", ("account", "id"))
-        account = valid_account(data["account"])
-        if data["id"] == "":
-            return self.ledger.add(account)
-        changed = self.ledger.change(self.known(data), account)
-        if changed is None:
-            raise Missing("no such account")
-        return changed
+        with self.ledger.changed:
+            if data["id"] == "":
+                return self.cover.served(self.ledger.add(valid_account(self.restored(data["account"], None))))
+            account_id = self.known(data)
+            stored = self.ledger.get(account_id)
+            if stored is None:
+                raise Missing("no such account")
+            return self.cover.served(self.ledger.change(account_id, valid_account(self.restored(data["account"], stored["note"]))))
+
+    def restored(self, raw: object, note: str | None) -> object:
+        """Args:
+            raw: the account as the page sent it, its note perhaps covered.
+            note: the stored plain note, None for a new account.
+        """
+        return {**raw, "note": self.cover.kept(raw["note"], note)} if isinstance(raw, dict) and "note" in raw else raw
 
     def drop(self, account_id: str) -> dict:
         if not self.ledger.remove(account_id):

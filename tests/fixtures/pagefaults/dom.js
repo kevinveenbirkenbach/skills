@@ -416,4 +416,9 @@ const settle = async () => {
   }
 };
 
-module.exports = {Element, Node, Text, clock, load, page, settle, stub};
+/**
+ * @param name - a page script that exports what it offers.
+ */
+const real = (name) => require(path.join(__dirname, "../../../orchestrator/templates", name));
+
+module.exports = {Element, Node, Text, clock, load, page, real, settle, stub};
